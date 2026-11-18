@@ -1,3 +1,5 @@
 /target
 .idea
 /private
+/.agents
+skills-lock.json
