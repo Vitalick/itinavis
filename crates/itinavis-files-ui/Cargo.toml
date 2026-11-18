@@ -1,0 +1,8 @@
+[package]
+name = "itinavis-files-ui"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+itinavis-files = { version = "0.1.0", path = "../itinavis-files" }

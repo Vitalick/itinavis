@@ -4,7 +4,6 @@ members = ["crates/*"]
 exclude = ["sdk", "plugins"]
 
 [workspace.package]
-name = "itinavis"
 version = "0.1.0"
 edition = "2024"
 authors = ["Vitalii Neumoin", "Itinavis contributors"]
