@@ -9,3 +9,4 @@ edition = "2024"
 authors = ["Vitalii Neumoin", "Itinavis contributors"]
 
 [workspace.dependencies]
+gpui-kit = "0.11.0"

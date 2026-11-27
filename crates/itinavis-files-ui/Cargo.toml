@@ -6,3 +6,5 @@ authors.workspace = true
 
 [dependencies]
 itinavis-files = { version = "0.1.0", path = "../itinavis-files" }
+gpui-kit.workspace = true
+itinavis = { version = "0.1.0", path = "../itinavis" }

@@ -5,4 +5,4 @@ edition.workspace = true
 authors.workspace = true
 
 [dependencies]
-itinavis-files = { version = "0.1.0", path = "../itinavis-files" }
+rust-i18n = "4.2"
