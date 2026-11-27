@@ -1,0 +1,11 @@
+[package]
+name = "itinavis-viewer-ui"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+gpui-kit.workspace = true
+itinavis = { version = "0.1.0", path = "../itinavis" }
+itinavis-files = { version = "0.1.0", path = "../itinavis-files" }
+itinavis-viewer = { version = "0.1.0", path = "../itinavis-viewer" }

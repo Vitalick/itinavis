@@ -150,6 +150,9 @@ impl FilePane {
                 Some(
                     div()
                         .id(("entry", i))
+                        .w_full()
+                        .role(Role::ListBoxOption)
+                        .aria_label(name.clone())
                         .h(px(30.))
                         .px_3()
                         .flex()
@@ -227,6 +230,7 @@ impl Render for FilePane {
                             .small()
                             .icon(IconName::ArrowUp)
                             .tooltip(label("up"))
+                            .accessibility_label(label("up"))
                             .disabled(self.folder.path.parent().is_none())
                             .on_click(cx.listener(|p, _, _, cx| {
                                 cx.emit(PaneEvent::Activate);
@@ -240,6 +244,7 @@ impl Render for FilePane {
                             .small()
                             .icon(IconName::RefreshCw)
                             .tooltip(label("refresh"))
+                            .accessibility_label(label("refresh"))
                             .on_click(cx.listener(|p, _, _, cx| {
                                 cx.emit(PaneEvent::Activate);
                                 p.reload(cx);

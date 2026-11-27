@@ -9,6 +9,11 @@ use std::{
 pub trait FileSource: Send + Sync {
     fn list(&self, folder: &Path) -> io::Result<Vec<Entry>>;
     fn open(&self, file: &Path) -> io::Result<Box<dyn Read + Send>>;
+
+    /// Publish a new file only after reading the complete input.
+    fn write_new(&self, _file: &Path, _input: &mut dyn Read) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
 }
 
 #[derive(Clone)]
@@ -23,6 +28,12 @@ impl Location {
             source: self.source.clone(),
             path,
         }
+    }
+
+    pub fn copy_into(&self, folder: &Location) -> io::Result<()> {
+        let name = self.path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+        let mut input = self.source.open(&self.path)?;
+        folder.source.write_new(&folder.path.join(name), &mut input)
     }
 }
 
@@ -78,11 +89,41 @@ impl FileSource for LocalFiles {
         }
         Ok(Box::new(fs::File::open(file)?))
     }
+
+    fn write_new(&self, file: &Path, input: &mut dyn Read) -> io::Result<()> {
+        if file.try_exists()? {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        let parent = file.parent().ok_or(io::ErrorKind::InvalidInput)?;
+        let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+        io::copy(input, temporary.as_file_mut())?;
+        temporary.persist_noclobber(file)?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copy_preserves_an_existing_destination() {
+        let destination = tempfile::tempdir().unwrap();
+        let source = Location {
+            source: Arc::new(LocalFiles),
+            path: Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"),
+        };
+        let folder = source.at(destination.path().into());
+        source.copy_into(&folder).unwrap();
+        let target = folder.path.join("Cargo.toml");
+        assert_eq!(fs::read(&source.path).unwrap(), fs::read(&target).unwrap());
+        fs::write(&target, "keep").unwrap();
+        assert_eq!(
+            source.copy_into(&folder).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(fs::read(target).unwrap(), b"keep");
+    }
     #[test]
     fn local_entries_can_be_opened_through_the_source() {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR"));
