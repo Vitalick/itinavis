@@ -27,3 +27,7 @@ dependencies = [
  "itinavis",
  "itinavis-files-ui",
 ]
+
+[[package]]
+name = "itinavis-viewer"
+version = "0.1.0"

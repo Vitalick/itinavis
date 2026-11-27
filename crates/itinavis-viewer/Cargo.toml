@@ -1,0 +1,5 @@
+[package]
+name = "itinavis-viewer"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
