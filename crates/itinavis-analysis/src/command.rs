@@ -2,7 +2,7 @@ use crate::{Analyzer, FolderSize, Progress, Report, Scan};
 use itinavis_files::Location;
 use std::{
     io::{self, Read, Seek},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
     time::Duration,
@@ -16,6 +16,25 @@ impl Analyzer for SizeCommand {
         if root.source.is_remote() {
             return FolderSize.analyze(root, scan);
         }
+        run(self.command(root, scan)?, scan)
+    }
+
+    fn breakdown(&self, root: &Location, scan: &Scan) -> io::Result<Report> {
+        if root.source.is_remote() {
+            return FolderSize.breakdown(root, scan);
+        }
+        let mut command = self.command(root, scan)?;
+        let dir = tempfile::tempdir()?;
+        let export = dir.path().join("sizes.csv");
+        command.arg("--export").arg(&export);
+        let mut result = run(command, scan)?;
+        read_sizes(&export, &root.path.canonicalize()?, &mut result, scan)?;
+        Ok(result)
+    }
+}
+
+impl SizeCommand {
+    fn command(&self, root: &Location, scan: &Scan) -> io::Result<Command> {
         scan.check()?;
         if !self.0.is_absolute() || !root.path.is_absolute() || root.source.is_link(&root.path)? {
             return Err(io::ErrorKind::InvalidInput.into());
@@ -37,8 +56,41 @@ impl Analyzer for SizeCommand {
         command
             .args(["--no-gui", "--max-depth", "0", "--scan"])
             .arg(&root.path);
-        run(command, scan)
+        Ok(command)
     }
+}
+
+// Stream the snapshot. Only the names in the active directory are needed.
+fn read_sizes(path: &Path, root: &Path, report: &mut Report, scan: &Scan) -> io::Result<()> {
+    let mut reader = csv::Reader::from_path(path)?;
+    let headers = reader.headers()?;
+    let index = |name| {
+        headers
+            .iter()
+            .position(|v| v == name)
+            .ok_or(io::ErrorKind::InvalidData)
+    };
+    let (path, kind, bytes) = (index("path")?, index("kind")?, index("logical_bytes")?);
+    let mut row = csv::StringRecord::new();
+    let mut found = false;
+    while reader.read_record(&mut row)? {
+        scan.check()?;
+        let entry = Path::new(&row[path]);
+        if entry == root && &row[kind] == "directory" {
+            found = true;
+        }
+        if entry.parent() == Some(root) && matches!(&row[kind], "file" | "directory") {
+            let name = entry.file_name().ok_or(io::ErrorKind::InvalidData)?;
+            let size = row[bytes].parse().map_err(|_| io::ErrorKind::InvalidData)?;
+            if report.sizes.insert(name.into(), size).is_some() {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+        }
+    }
+    if !found {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(())
 }
 
 fn run(mut command: Command, scan: &Scan) -> io::Result<Report> {
@@ -73,7 +125,7 @@ fn run(mut command: Command, scan: &Scan) -> io::Result<Report> {
     scan.publish(progress);
     Ok(Report {
         progress,
-        issues: Vec::new(),
+        ..Report::default()
     })
 }
 

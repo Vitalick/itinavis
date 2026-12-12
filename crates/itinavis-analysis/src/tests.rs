@@ -26,6 +26,36 @@ fn nested_folders_include_empty_ones_and_non_ascii_names() {
     );
     assert_eq!(scan.progress(), result.progress);
     assert!(result.issues.is_empty());
+    assert!(result.sizes.is_empty());
+    let full = FolderSize.breakdown(&root, &Scan::default()).unwrap();
+    assert_eq!(full.progress, result.progress);
+    assert_eq!(full.sizes.len(), 3);
+    assert_eq!(full.sizes[std::ffi::OsStr::new("вложенная")], 257);
+    assert_eq!(full.sizes[std::ffi::OsStr::new("zero")], 0);
+}
+
+#[test]
+#[ignore = "set ITINAVIS_SIZE_ANALYZER to a trusted CLI supporting CSV export"]
+fn external_scanner_matches_local_breakdown() {
+    let program = std::env::var_os("ITINAVIS_SIZE_ANALYZER").unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let root = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    fs::create_dir_all(root.path.join("Каталог, с пробелами/empty")).unwrap();
+    fs::write(root.path.join("Каталог, с пробелами/nested.dat"), [0; 2048]).unwrap();
+    fs::write(root.path.join("notes.txt"), [0; 1024]).unwrap();
+    let external = command::SizeCommand(program.into());
+    let report = external.breakdown(&root, &Scan::default()).unwrap();
+    let native = FolderSize.breakdown(&root, &Scan::default()).unwrap();
+    assert_eq!(native.progress, report.progress);
+    assert_eq!(report.progress.bytes, 3072);
+    assert_eq!(native.sizes, report.sizes);
+    assert_eq!(
+        external.analyze(&root, &Scan::default()).unwrap().progress,
+        native.progress
+    );
 }
 
 #[test]
@@ -100,6 +130,10 @@ fn remote_paths_stay_on_the_source_and_omissions_are_explicit() {
     let scan = Scan::default();
     let command = command::SizeCommand("must-not-run".into());
     let report = command.analyze(&root, &scan).unwrap();
+    let map = command.breakdown(&root, &Scan::default()).unwrap();
+    assert_eq!(map.progress, report.progress);
+    assert_eq!(map.sizes.len(), 1);
+    assert_eq!(map.sizes[std::ffi::OsStr::new("readable")], 41);
     assert_eq!(
         report.progress,
         Progress {
