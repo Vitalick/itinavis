@@ -1,3 +1,5 @@
+mod palette;
+
 use gpui_kit::{
     App, Window,
     component::{Theme, ThemeMode},
@@ -33,6 +35,8 @@ impl Appearance {
             Self::Light => Theme::change(ThemeMode::Light, Some(window), cx),
             Self::Dark => Theme::change(ThemeMode::Dark, Some(window), cx),
         }
+        // A mode change reloads the toolkit defaults, including in system mode.
+        Theme::update(cx, palette::apply);
     }
 }
 
