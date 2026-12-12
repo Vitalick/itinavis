@@ -1,0 +1,241 @@
+//! SSH transport shared by SFTP and an interactive terminal.
+mod files;
+mod terminal;
+#[cfg(test)]
+mod tests;
+
+use std::{
+    io,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+
+use itinavis_files::Location;
+use russh::{
+    Channel, ChannelMsg, client,
+    keys::{self, HashAlg, PrivateKeyWithHashAlg, PublicKey, known_hosts},
+};
+use russh_sftp::client::SftpSession;
+pub use terminal::Terminal;
+use thiserror::Error;
+use tokio::runtime::Builder;
+use zeroize::Zeroizing;
+
+/// One connection attempt. The password doubles as the passphrase for a key.
+#[derive(Clone)]
+pub struct Options {
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+    pub password: String,
+    pub private_key: Option<PathBuf>,
+    /// Set only after the user verifies this exact fingerprint for this endpoint.
+    pub trusted_fingerprint: Option<String>,
+}
+
+/// SFTP starts in the server's canonical login directory.
+pub struct Session {
+    pub folder: Location,
+    pub terminal: Terminal,
+}
+
+/// Unknown keys can be confirmed. A changed key always aborts the connection.
+#[derive(Debug, Error)]
+pub enum ConnectError {
+    #[error("Unknown SSH host key ({0})")]
+    UnknownKey(String),
+    #[error("SSH host key changed ({0})")]
+    ChangedKey(String),
+    #[error("SSH authentication rejected")]
+    Authentication,
+    #[error("SSH request rejected: {0}")]
+    Rejected(&'static str),
+    #[error(transparent)]
+    Ssh(#[from] russh::Error),
+    #[error(transparent)]
+    Keys(#[from] keys::Error),
+    #[error(transparent)]
+    Sftp(#[from] russh_sftp::client::error::Error),
+    #[error(transparent)]
+    Io(#[from] io::Error),
+}
+
+struct HostKey {
+    host: String,
+    port: u16,
+    path: PathBuf,
+    confirmation: Option<String>,
+}
+
+impl client::Handler for HostKey {
+    type Error = ConnectError;
+
+    async fn check_server_key(&mut self, key: &PublicKey) -> Result<bool, Self::Error> {
+        // The helper treats all open failures as an empty file. Only a genuinely
+        // missing file should let us prompt for trust.
+        let records = match std::fs::read_to_string(&self.path) {
+            Ok(records) => records,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(error.into()),
+        };
+        let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
+        if self
+            .confirmation
+            .as_ref()
+            .is_some_and(|s| s != &fingerprint)
+        {
+            return Err(ConnectError::ChangedKey(fingerprint));
+        }
+        // russh's host matcher ignores marker lines. Refuse a revoked key even
+        // if it is also present in an ordinary record.
+        for line in records.lines() {
+            let mut fields = line.split_whitespace();
+            if fields.next() == Some("@revoked")
+                && let Some(encoded) = fields.nth(2)
+                && keys::parse_public_key_base64(encoded)?.key_data() == key.key_data()
+            {
+                return Err(ConnectError::ChangedKey(fingerprint));
+            }
+        }
+        let known = known_hosts::known_host_keys_path(&self.host, self.port, &self.path)?;
+        if known.iter().any(|(_, k)| k.key_data() == key.key_data()) {
+            return Ok(true);
+        }
+        if !known.is_empty() {
+            return Err(ConnectError::ChangedKey(fingerprint));
+        }
+        if self.confirmation.is_none() {
+            return Err(ConnectError::UnknownKey(fingerprint));
+        }
+        known_hosts::learn_known_hosts_path(&self.host, self.port, key, &self.path)?;
+        Ok(true)
+    }
+}
+
+/// Connect on a blocking worker, outside of the GUI and any Tokio runtime.
+pub fn connect(options: Options) -> Result<Session, ConnectError> {
+    let home = std::env::home_dir().ok_or(keys::Error::NoHomeDir)?;
+    connect_with(
+        options,
+        home.join(".ssh").join("known_hosts"),
+        |config, handler| {
+            let addr = (handler.host.clone(), handler.port);
+            client::connect(config, addr, handler)
+        },
+    )
+}
+
+fn connect_with<F>(
+    options: Options,
+    path: PathBuf,
+    dial: impl FnOnce(Arc<client::Config>, HostKey) -> F,
+) -> Result<Session, ConnectError>
+where
+    F: Future<Output = Result<client::Handle<HostKey>, ConnectError>>,
+{
+    let password = Zeroizing::new(options.password);
+    let host = options.host.to_ascii_lowercase();
+    // Never interpolate arbitrary text or patterns into a known_hosts record.
+    if host.is_empty()
+        || !host
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b".-_:".contains(&c))
+        || options.port == 0
+        || options.user.is_empty()
+    {
+        return Err(io::Error::from(io::ErrorKind::InvalidInput).into());
+    }
+    let handler = HostKey {
+        host,
+        port: options.port,
+        path,
+        confirmation: options.trusted_fingerprint,
+    };
+    let runtime = Arc::new(
+        Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()?,
+    );
+    let setup = async {
+        let config = client::Config {
+            keepalive_interval: Some(Duration::from_secs(30)),
+            nodelay: true,
+            ..Default::default()
+        };
+        let ssh = dial(Arc::new(config), handler).await?;
+        open_channels(
+            ssh,
+            &options.user,
+            &password,
+            options.private_key.as_deref(),
+        )
+        .await
+    };
+    let (sftp, path, shell) = runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(30), setup)
+            .await
+            .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))?
+    })?;
+    let source = Arc::new(files::Remote {
+        sftp,
+        runtime: runtime.clone(),
+    });
+    Ok(Session {
+        folder: Location { source, path },
+        terminal: Terminal::new(runtime, shell),
+    })
+}
+
+type ChannelHandle = Channel<client::Msg>;
+
+async fn open_channels(
+    mut ssh: client::Handle<HostKey>,
+    user: &str,
+    password: &str,
+    private_key: Option<&Path>,
+) -> Result<(SftpSession, PathBuf, ChannelHandle), ConnectError> {
+    let auth = if let Some(path) = private_key {
+        let passphrase = (!password.is_empty()).then_some(password);
+        let key = keys::load_secret_key(path, passphrase)?;
+        let hash = if matches!(key.algorithm(), keys::Algorithm::Rsa { .. }) {
+            ssh.best_supported_rsa_hash().await?.flatten()
+        } else {
+            None
+        };
+        ssh.authenticate_publickey(user, PrivateKeyWithHashAlg::new(Arc::new(key), hash))
+            .await?
+    } else {
+        ssh.authenticate_password(user, password).await?
+    };
+    if !auth.success() {
+        return Err(ConnectError::Authentication);
+    }
+
+    let mut files = ssh.channel_open_session().await?;
+    files.request_subsystem(true, "sftp").await?;
+    accepted(&mut files, "SFTP").await?;
+    let sftp = SftpSession::new(files.into_stream()).await?;
+    let path = files::login_path(sftp.canonicalize(".").await?)?;
+
+    let mut shell = ssh.channel_open_session().await?;
+    shell
+        .request_pty(true, "xterm-256color", 80, 24, 0, 0, &[])
+        .await?;
+    accepted(&mut shell, "PTY").await?;
+    shell.request_shell(true).await?;
+    accepted(&mut shell, "shell").await?;
+    Ok((sftp, path, shell))
+}
+
+async fn accepted(channel: &mut ChannelHandle, name: &'static str) -> Result<(), ConnectError> {
+    while let Some(message) = channel.wait().await {
+        match message {
+            ChannelMsg::Success => return Ok(()),
+            ChannelMsg::Failure | ChannelMsg::Eof | ChannelMsg::Close => break,
+            _ => {}
+        }
+    }
+    Err(ConnectError::Rejected(name))
+}

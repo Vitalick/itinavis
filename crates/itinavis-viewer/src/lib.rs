@@ -1,4 +1,10 @@
 //! Bounded previews for local files and streams supplied by other sources.
+mod plugins;
+#[cfg(windows)]
+mod wlx;
+
+pub use plugins::{ViewerPlugin, ensure_plugin_config, plugin_config_path, run_plugin_host};
+
 use std::{
     fmt::Write as _,
     io::{self, Read},
