@@ -153,6 +153,30 @@ fn ssh_sftp_and_pty_share_one_connection() {
         .unwrap();
     assert_eq!(payload.len(), received.len());
     assert_eq!(received, payload);
+    let renamed = file.rename("новое имя.bin".as_ref()).unwrap();
+    assert_eq!(renamed, folder.path.join("новое имя.bin"));
+    let listed = folder.source.list(&folder.path).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].path, renamed);
+    file.source
+        .write_new(&file.path, &mut &b"keep"[..])
+        .unwrap();
+    let moved = folder.at(renamed);
+    assert_eq!(
+        moved.rename("тест.bin".as_ref()).unwrap_err().kind(),
+        io::ErrorKind::AlreadyExists
+    );
+    for (location, expected) in [(&file, b"keep".as_slice()), (&moved, payload.as_slice())] {
+        let mut contents = Vec::new();
+        location
+            .source
+            .open(&location.path)
+            .unwrap()
+            .read_to_end(&mut contents)
+            .unwrap();
+        assert_eq!(contents, expected);
+    }
+    moved.source.remove(&moved.path, Kind::File).unwrap();
     file.source.remove(&file.path, Kind::File).unwrap();
     let mut failing = b"partial".as_slice().chain(Broken);
     assert!(file.source.write_new(&file.path, &mut failing).is_err());
@@ -370,8 +394,11 @@ impl russh_sftp::server::Handler for Memory {
         })
     }
     async fn rename(&mut self, id: u32, from: String, to: String) -> Result<Status, StatusCode> {
-        let data = self.files.remove(&from).unwrap();
-        assert!(self.files.insert(to, data).is_none());
+        if self.files.contains_key(&to) {
+            return Err(StatusCode::Failure);
+        }
+        let data = self.files.remove(&from).ok_or(StatusCode::NoSuchFile)?;
+        self.files.insert(to, data);
         Ok(ok(id))
     }
     async fn remove(&mut self, id: u32, path: String) -> Result<Status, StatusCode> {

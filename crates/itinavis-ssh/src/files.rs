@@ -51,6 +51,17 @@ fn child(folder: &Path, name: &str) -> io::Result<PathBuf> {
     Ok(folder.join(name))
 }
 
+impl Remote {
+    fn new_target(&self, path: &Path) -> io::Result<String> {
+        let target = wire(path)?;
+        match self.runtime.block_on(self.sftp.symlink_metadata(&target)) {
+            Ok(_) => Err(io::ErrorKind::AlreadyExists.into()),
+            Err(Error::Status(s)) if s.status_code == StatusCode::NoSuchFile => Ok(target),
+            Err(error) => Err(error.into()),
+        }
+    }
+}
+
 impl FileSource for Remote {
     fn is_remote(&self) -> bool {
         true
@@ -100,6 +111,13 @@ impl FileSource for Remote {
         Ok(self.runtime.block_on(self.sftp.create_dir(wire(path)?))?)
     }
 
+    fn rename_new(&self, from: &Path, to: &Path) -> io::Result<()> {
+        let from = wire(from)?;
+        let target = self.new_target(to)?;
+        // Standard v3 RENAME must also reject a target created after the LSTAT.
+        Ok(self.runtime.block_on(self.sftp.rename(from, target))?)
+    }
+
     fn remove(&self, path: &Path, kind: Kind) -> io::Result<()> {
         let path = wire(path)?;
         match kind {
@@ -121,12 +139,7 @@ impl FileSource for Remote {
     }
 
     fn write_new(&self, path: &Path, input: &mut dyn Read) -> io::Result<()> {
-        let target = wire(path)?;
-        match self.runtime.block_on(self.sftp.symlink_metadata(&target)) {
-            Ok(_) => return Err(io::ErrorKind::AlreadyExists.into()),
-            Err(Error::Status(s)) if s.status_code == StatusCode::NoSuchFile => {}
-            Err(error) => return Err(error.into()),
-        }
+        let target = self.new_target(path)?;
         let temp =
             wire(&path.with_file_name(format!(".itinavis-{:032x}.part", rand::random::<u128>())))?;
         let flags = OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE;

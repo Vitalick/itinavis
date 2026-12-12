@@ -4374,7 +4374,9 @@ dependencies = [
 name = "itinavis-files"
 version = "0.1.0"
 dependencies = [
+ "rustix",
  "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

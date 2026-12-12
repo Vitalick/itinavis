@@ -1,6 +1,7 @@
 //! File sources supply directory entries and readable content to independent features.
 mod transfer;
 use std::{
+    ffi::OsStr,
     fs,
     io::{self, Read},
     path::{Path, PathBuf},
@@ -16,6 +17,10 @@ pub trait FileSource: Send + Sync {
         Err(io::ErrorKind::Unsupported.into())
     }
     fn create_dir(&self, _path: &Path) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    /// Rename an entry without replacing any existing target.
+    fn rename_new(&self, _from: &Path, _to: &Path) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
     }
     fn remove(&self, _path: &Path, _kind: Kind) -> io::Result<()> {
@@ -61,6 +66,17 @@ impl Location {
         folder
             .source
             .write_new(&child_path(&folder.path, name)?, &mut input)
+    }
+
+    /// Rename this entry in its current directory and return the new path.
+    ///
+    /// # Errors
+    /// Rejects invalid names, occupied targets and unsupported or failed renames.
+    pub fn rename(&self, new_name: &OsStr) -> io::Result<PathBuf> {
+        let parent = self.path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+        let target = child_path(parent, new_name)?;
+        self.source.rename_new(&self.path, &target)?;
+        Ok(target)
     }
 }
 
@@ -130,6 +146,36 @@ impl FileSource for LocalFiles {
     fn create_dir(&self, path: &Path) -> io::Result<()> {
         fs::create_dir(path)
     }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn rename_new(&self, from: &Path, to: &Path) -> io::Result<()> {
+        use rustix::fs::{CWD, RenameFlags, renameat_with};
+        renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE).map_err(Into::into)
+    }
+    #[cfg(windows)]
+    fn rename_new(&self, from: &Path, to: &Path) -> io::Result<()> {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+
+        let parent = from.parent().ok_or(io::ErrorKind::InvalidInput)?;
+        if to.parent() != Some(parent) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        // Get an extended-length path without following the entry or normalizing its name.
+        let folder = fs::canonicalize(parent.join("."))?;
+        let wide = |path: &Path| -> io::Result<Vec<u16>> {
+            let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+            let path = child_path(&folder, name)?;
+            Ok(path.as_os_str().encode_wide().chain([0]).collect())
+        };
+
+        let from = wide(from)?;
+        let to = wide(to)?;
+        // SAFETY: both UTF-16 buffers are NUL-terminated and live throughout the call.
+        if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
     fn remove(&self, path: &Path, kind: Kind) -> io::Result<()> {
         match kind {
             Kind::Folder => fs::remove_dir(path),
@@ -189,6 +235,59 @@ impl FileSource for LocalFiles {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rename_stays_in_the_folder_and_preserves_existing_entries() {
+        let root = tempfile::tempdir().unwrap();
+        let file = Location {
+            source: Arc::new(LocalFiles),
+            path: root.path().join("old"),
+        };
+        fs::write(&file.path, b"source").unwrap();
+        let occupied = root.path().join("taken");
+        fs::write(&occupied, b"keep").unwrap();
+        for invalid in ["", "..", "../escape", "a/b", "bad\0name"] {
+            assert_eq!(
+                file.rename(invalid.as_ref()).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput
+            );
+        }
+        #[cfg(windows)]
+        assert_eq!(
+            file.at(root.path().join("old."))
+                .rename("alias".as_ref())
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidInput
+        );
+        assert_eq!(
+            file.rename("taken".as_ref()).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(fs::read(&occupied).unwrap(), b"keep");
+        let renamed = file.rename("новое имя".as_ref()).unwrap();
+        assert_eq!(renamed, root.path().join("новое имя"));
+        assert_eq!(fs::read(renamed).unwrap(), b"source");
+        assert!(!file.path.exists());
+    }
+
+    #[test]
+    fn rename_keeps_directory_contents_and_supports_long_paths() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = Location {
+            source: Arc::new(LocalFiles),
+            path: root
+                .path()
+                .join("long-name".repeat(17))
+                .join("part".repeat(32))
+                .join("old"),
+        };
+        fs::create_dir_all(&folder.path).unwrap();
+        fs::write(folder.path.join("child"), b"keep").unwrap();
+        let renamed = folder.rename("new".as_ref()).unwrap();
+        assert_eq!(fs::read(renamed.join("child")).unwrap(), b"keep");
+        assert!(!folder.path.exists());
+    }
 
     #[test]
     fn copy_preserves_an_existing_destination() {
