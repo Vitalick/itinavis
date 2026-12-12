@@ -4,19 +4,23 @@ use gpui_kit::{
 };
 use itinavis::label;
 use itinavis_files::Location;
-use itinavis_viewer::{Format, Preview, Viewer};
+use itinavis_viewer::{Format, Viewer};
 use std::sync::Arc;
 
 enum Content {
     Idle,
     Loading,
-    Ready(Preview),
-    Error(String),
+    Ready {
+        format: Format,
+        body: SharedString,
+        truncated: bool,
+    },
+    Error(SharedString),
 }
 
 pub struct PreviewPane {
     viewer: Arc<Viewer>,
-    name: String,
+    name: SharedString,
     content: Content,
     load: Option<Task<()>>,
     scroll: ScrollHandle,
@@ -26,7 +30,7 @@ impl PreviewPane {
     pub fn new(viewer: Arc<Viewer>) -> Self {
         Self {
             viewer,
-            name: String::new(),
+            name: SharedString::default(),
             content: Content::Idle,
             load: None,
             scroll: ScrollHandle::new(),
@@ -36,7 +40,7 @@ impl PreviewPane {
     pub fn show(&mut self, file: Option<Location>, cx: &mut Context<Self>) {
         self.load = None;
         self.scroll = ScrollHandle::new();
-        self.name.clear();
+        self.name = SharedString::default();
         self.content = Content::Idle;
         if let Some(file) = file {
             self.name = file
@@ -44,7 +48,7 @@ impl PreviewPane {
                 .file_name()
                 .unwrap_or_default()
                 .to_string_lossy()
-                .into_owned();
+                .into();
             self.content = Content::Loading;
             let viewer = self.viewer.clone();
             let job = cx.background_spawn(async move {
@@ -54,8 +58,12 @@ impl PreviewPane {
                 let result = job.await;
                 let _ = pane.update(cx, |pane, cx| {
                     pane.content = match result {
-                        Ok(preview) => Content::Ready(preview),
-                        Err(e) => Content::Error(e.to_string()),
+                        Ok(preview) => Content::Ready {
+                            format: preview.format,
+                            body: preview.body.into(),
+                            truncated: preview.truncated,
+                        },
+                        Err(e) => Content::Error(e.to_string().into()),
                     };
                     cx.notify();
                 });
@@ -68,25 +76,29 @@ impl PreviewPane {
 impl Render for PreviewPane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (summary, body) = match &self.content {
-            Content::Idle => (String::new(), label("pick")),
-            Content::Loading => (String::new(), label("loading")),
+            Content::Idle => (String::new(), label("pick").into()),
+            Content::Loading => (String::new(), label("loading").into()),
             Content::Error(e) => (label("failed"), e.clone()),
-            Content::Ready(p) => {
-                let mut format = match &p.format {
+            Content::Ready {
+                format,
+                body,
+                truncated,
+            } => {
+                let mut summary = match format {
                     Format::Text => label("text"),
                     Format::Hex => label("hex"),
                     Format::Custom(name) => name.clone(),
                 };
-                if p.truncated {
-                    format.push_str(" · ");
-                    format.push_str(&label("limit"));
+                if *truncated {
+                    summary.push_str(" · ");
+                    summary.push_str(&label("limit"));
                 }
-                let body = if p.body.is_empty() {
-                    label("emptyfile")
+                let body = if body.is_empty() {
+                    label("emptyfile").into()
                 } else {
-                    p.body.clone()
+                    body.clone()
                 };
-                (format, body)
+                (summary, body)
             }
         };
         div()

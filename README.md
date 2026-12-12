@@ -2,63 +2,96 @@ English | [Русский](README.ru.md)
 
 # Itinavis
 
-Itinavis is a Rust desktop workspace for browsing local folders and inspecting files side by side. It opens two independent file panes. Split the active pane into columns or rows, drag a divider to resize it, or close panes to work in a single view.
+Itinavis is a Rust desktop file manager with local and SFTP panes, background transfers, file viewers and an interactive SSH terminal. It opens one folder by default. Press **Ctrl+T** to add a pane, open another folder there, then use **Tab** to return to the source and **F5** to copy.
 
 ## Run
 
-Run this command from the repository root.
+Use Rust 1.100 or later to build the desktop application. Run this command from the repository root.
 
 ```sh
 cargo run --locked -p itinavis-ui
 ```
 
-To choose a starting directory, append `-- "path/to/folder"`. The desktop uses GPUI Kit. See its [platform build requirements](https://gpui-kit.com/docs/installation/).
+Append `-- "path/to/folder"` to choose a starting directory. See the [GPUI Kit build requirements](https://gpui-kit.com/docs/installation/).
 
-## File panes and preview
+## File panes
 
-Select a file and press **Ctrl+Q**. The adjacent pane displays its contents and follows your selection. Press **Ctrl+Q** again or **Esc** to restore that pane's folder and selection. With a single pane, the workspace opens a temporary preview beside it.
+Each pane owns its folder, selection and sorting. The toolbar splits the active pane horizontally or vertically. Drag the divider to resize. The highlighted header identifies the source.
 
 | Control | Action |
 | --- | --- |
-| Up / Down | Select the previous or next entry. |
-| Enter or double-click | Enter a folder or preview a file. |
-| Backspace | Go to the parent folder and select the folder you left. |
-| F5 | Refresh the active folder. |
-| F6 | Activate the next visible file pane. |
-| F7 or the copy button | Copy the selected file into the adjacent file pane's folder. Choose a different destination folder first. Existing files are preserved. |
+| Ctrl+T / Tab / Ctrl+W | Add a pane alongside, switch panes or close the active pane. |
+| Up / Down / Home / End | Move the cursor in the list. |
+| Enter or double-click | Open a folder or show a quick preview. |
+| Backspace / Ctrl+L | Go up or enter a folder path. |
+| Alt+Left / Alt+Right | Go back or forward in this pane's folder history. |
+| Insert / Ctrl+click / Ctrl+A | Mark items or toggle all marks. Insert advances the cursor. |
+| Space | Calculate a folder's logical size in the background. Press again to cancel. On a file, toggle its mark. |
+| Ctrl+Shift+S | Calculate sizes for the open folder and show the size map under its file list. Esc closes the map. |
+| Ctrl+F / Ctrl+G | Find an item in the current folder by part of its name and minimum bytes, or find the next match. Size searches use known sizes. |
+| Ctrl+F3 / Ctrl+F6 | Sort by name or size. Repeat or click the column heading to reverse. |
+| F2 / Ctrl+R | Refresh the active folder. |
+| F3 / Ctrl+Q | Open the configured viewer or toggle the built-in quick preview. |
+| F4 | Edit a local file with an external application. |
+| F5 | Copy marked files and folders, or the current item, to the nearest visible sibling file pane. |
+| F6 | Move one file to the other folder after confirmation. |
+| F7 | Create a folder. |
+| F8 / Delete | Permanently delete one file or empty folder after confirmation. |
+| Ctrl+Down | Focus the local command line or the active SSH terminal. |
 
-The toolbar includes language and appearance controls. English, Russian, light, dark and system appearance are available. Preferences are saved for the next launch.
+Enter a command at the bottom to run it in the current local folder. `cd` changes the pane's folder. Other commands run separately in `cmd.exe` on Windows or `/bin/sh` on Unix. The output area shows up to 16 KiB.
 
-## Components
+Language and appearance switches are in the toolbar. **Settings** (Ctrl+,) saves the startup layout, function key bar, command line, compact rows, dotfile visibility and size units. The application supports English and Russian, and light, dark and system themes.
+
+## Transfers and SSH
+
+**Transfers** (Ctrl+J) at the top right shows the combined byte progress of active jobs. Open it for individual paths, progress, errors and controls to pause, resume or cancel each job. An indeterminate indicator appears while planning or when the total size is unknown. A destination must be open, distinct from the source directory and visible. A preview is never a destination.
+
+Up to two transfers run at once. Enable **Run one transfer at a time** in Settings to queue new jobs until the current ones finish. A paused running job keeps its slot and resumes from its current offset once any pending I/O completes. Paused jobs waiting to start can be skipped. The queue lasts for the current app session.
+
+Transfers preserve existing items. Each new file is staged before publication. Cancelling leaves completed files and created folders in place. A folder containing unsupported entries such as symbolic links can stop the job. A move deletes the source file only after the copy succeeds.
+
+**SSH** (Ctrl+N) opens a new pane beside the current one. Enter the host, port and username, then supply a password or a private key path and its optional passphrase. Verify an unfamiliar fingerprint before saving the host key to `~/.ssh/known_hosts`. A changed host key blocks the connection. Credentials are not saved.
+
+The server must support SFTP and an interactive shell with a PTY. The session starts in the SFTP login directory. Use the same selection, preview and transfer commands locally and remotely. Transfers between two servers stream through the desktop.
+
+- **Expand terminal** (Ctrl+Shift+Enter in the terminal) and **Show both** switch views without restarting the shell.
+- **Show files here** (Ctrl+Shift+F) opens the shell directory in the associated pane. It uses OSC 7 when available. Otherwise it sends a `printf` command to query `$PWD`.
+- **Go to pane folder** sends a quoted `cd` to the same shell. Use these commands at an idle POSIX shell prompt with matching SFTP paths.
+- Ctrl+Shift+V pastes into the terminal. Ctrl+Shift+Up returns focus to files. While the terminal has focus it receives normal function keys.
+
+## Viewers and analysis
+
+Ctrl+Q follows the cursor and reads the first 16 KiB as text or hex. Esc restores the adjacent folder and selection. With one pane, the preview opens temporarily beside it. This preview never launches external code.
+
+**Settings > Configure viewers** opens `viewers.conf` in the Itinavis configuration directory. Map comma-separated extensions to an absolute path, one association per line. The first match handles F3. Without a match, F3 uses the built-in viewer.
+
+```ini
+pdf,djvu=C:\Viewers\reader.wlx64
+log=C:\Viewers\text.exe
+```
+
+Use only trusted programs and plugins. External programs receive the path as their sole argument. On Windows, the basic WLX host loads compatible DLLs of the application's bitness in a separate process without sandboxing. Remote files are downloaded to temporary copies for these viewers. Keep the viewer process open while reading. The temporary copy is removed when it exits. Changes are discarded.
+
+The **Size map** button by the path or Ctrl+Shift+S scans the open directory. Each rectangle represents a file or subfolder in proportion to its logical bytes. Up to 24 non-empty entries appear individually. The remainder includes hidden items. Click to select an entry, double-click to open it or use the file list and Enter. Hover for the full name, size and percentage. Results also populate the size column for sorting and searching.
+
+The built-in size analyzer skips links, counts hard links by name and reports incomplete totals. An optional local analyzer can be selected with `ITINAVIS_SIZE_ANALYZER`. Set it to the absolute path of a trusted executable accepting `--no-gui --max-depth 0 --scan <folder>` and printing a line like `5 files, 3 folders, 1234 logical bytes, 0 scan errors`. It reports a final result only. For the map it must also accept `--export <file.csv>` with columns `path` (absolute canonical path), `kind` (`file` or `directory`) and `logical_bytes`, including a row for the root. The temporary report is removed after reading. Remote scans use SFTP metadata through the built-in analyzer.
+
+## Components and tests
 
 | Crate | Responsibility |
 | --- | --- |
-| `itinavis-ui` | GPUI Kit window, focus, pane commands and connections between components. |
-| `itinavis` | Recursive layout, pane identities and interface translations. |
-| `itinavis-files` | File source interface, local directory listing, streams and copying. |
-| `itinavis-files-ui` | Independent file pane with virtualized rows, navigation and selection events. |
-| `itinavis-viewer` | Stream preview, handler registry and built-in text and hex formats. |
-| `itinavis-viewer-ui` | Preview pane, background loading and presentation. |
+| `itinavis-ui` | GPUI Kit window, keyboard commands, transfer panel, preferences and terminal display. |
+| `itinavis` | Recursive pane layout and translations. |
+| `itinavis-files` / `itinavis-files-ui` | File sources, copy operations and virtualized lists. |
+| `itinavis-ssh` | SSH authentication, SFTP and interactive PTY channels. |
+| `itinavis-viewer` / `itinavis-viewer-ui` | Stream previews, external viewers, Windows plugin host and preview pane. |
+| `itinavis-analysis` | Analyzer interface, progress, cancellation and directory size calculation. |
 
-A selection identifies a path **and its source**. The preview pane opens a stream through `FileSource`. The Viewer reads up to 16 KiB for display plus one byte to detect truncation. A custom format crate implements `PreviewHandler` and registers its handler with `Viewer::register` when the workspace constructs the Viewer. Handlers receive the name, prefix and truncation flag in registration order. A handler may claim a file by extension or content. The fallback displays printable UTF-8 or a hex dump with offsets.
+Implement `FileSource` to add storage, `PreviewHandler` to register a stream format with `Viewer::register`, or `Analyzer` to add a scanner. Run tests with `cargo test --locked --workspace`.
 
-Feature crates are linked at build time. The `sdk/` and `plugins/` directories are reserved for future installable extensions. Remote file sources, integrated terminals, search and disk usage analysis are also planned.
+[Releases](https://github.com/Vitalick/itinavis/releases) · [Star history](https://www.star-history.com/#Vitalick/itinavis&Date)
 
-Run the workspace tests with `cargo test --locked --workspace`.
+## Support development
 
-## Planned components
-
-The planned connection interface pairs file access with terminal sessions when the source supports both. An SSH connection could open a shell in the selected folder or send its current working directory back to a file pane. An S3 connection would provide file access.
-
-| Package | Responsibility |
-| --- | --- |
-| `itinavis-ssh` | SSH connection with SFTP file access and remote shell sessions. |
-| `itinavis-ftp` | FTP file source for browsing and transferring files. |
-| `itinavis-s3` | S3-compatible file source for listing buckets and working with objects. |
-| `itinavis-terminal` | Terminal sessions, terminal emulation, and working-directory updates for local and remote shells. |
-| `itinavis-terminal-ui` | Terminal view, keyboard input, and session controls. |
-| `itinavis-connections` | Defines the common connection interface and handles actions that use both file access and a terminal. |
-| `itinavis-search` | File and folder queries, scoping, and filtering. Can reuse the index from a completed disk scan. |
-| `itinavis-search-ui` | Search form, results list, and opening results in a file pane. |
-| `itinavis-disk-usage` | Directory scanning, size calculations, progress, cancellation, and reporting partial results when some paths cannot be read. |
-| `itinavis-disk-usage-ui` | Scan controls, progress, errors, and disk usage visualization. |
+If Itinavis is useful to you, you can [support development](https://app.lava.top/4026101527) with any amount. Contributions are optional and do not purchase services.
