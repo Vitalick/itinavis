@@ -1,13 +1,38 @@
 //! File sources supply directory entries and readable content to independent features.
+mod transfer;
 use std::{
     fs,
     io::{self, Read},
     path::{Path, PathBuf},
     sync::Arc,
 };
+pub use transfer::{CopyProgress, child_path, copy_items};
 
 pub trait FileSource: Send + Sync {
+    fn is_remote(&self) -> bool {
+        false
+    }
+    fn is_link(&self, _path: &Path) -> io::Result<bool> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    fn create_dir(&self, _path: &Path) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    fn remove(&self, _path: &Path, _kind: Kind) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
     fn list(&self, folder: &Path) -> io::Result<Vec<Entry>>;
+    /// Return immediate children without following links during recursive operations.
+    fn list_tree(&self, folder: &Path) -> io::Result<Vec<Entry>> {
+        let mut entries = self.list(folder)?;
+        for item in &mut entries {
+            if self.is_link(&item.path)? {
+                item.kind = Kind::Other;
+                item.size = None;
+            }
+        }
+        Ok(entries)
+    }
     fn open(&self, file: &Path) -> io::Result<Box<dyn Read + Send>>;
 
     /// Publish a new file only after reading the complete input.
@@ -33,17 +58,20 @@ impl Location {
     pub fn copy_into(&self, folder: &Location) -> io::Result<()> {
         let name = self.path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
         let mut input = self.source.open(&self.path)?;
-        folder.source.write_new(&folder.path.join(name), &mut input)
+        folder
+            .source
+            .write_new(&child_path(&folder.path, name)?, &mut input)
     }
 }
 
+#[derive(Clone)]
 pub struct Entry {
     pub path: PathBuf,
     pub kind: Kind,
     pub size: Option<u64>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     Folder,
     File,
@@ -53,6 +81,62 @@ pub enum Kind {
 pub struct LocalFiles;
 
 impl FileSource for LocalFiles {
+    fn list_tree(&self, folder: &Path) -> io::Result<Vec<Entry>> {
+        fs::read_dir(folder)?
+            .map(|item| {
+                let item = item?;
+                let Ok(meta) = item.metadata() else {
+                    return Ok(Entry {
+                        path: item.path(),
+                        kind: Kind::Other,
+                        size: None,
+                    });
+                };
+                #[cfg(windows)]
+                let link = {
+                    use std::os::windows::fs::MetadataExt;
+                    meta.file_attributes() & 0x400 != 0
+                };
+                #[cfg(not(windows))]
+                let link = meta.is_symlink();
+                let kind = if link {
+                    Kind::Other
+                } else if meta.is_file() {
+                    Kind::File
+                } else if meta.is_dir() {
+                    Kind::Folder
+                } else {
+                    Kind::Other
+                };
+                Ok(Entry {
+                    path: item.path(),
+                    kind,
+                    size: (kind == Kind::File).then_some(meta.len()),
+                })
+            })
+            .collect()
+    }
+    fn is_link(&self, path: &Path) -> io::Result<bool> {
+        let meta = fs::symlink_metadata(path)?;
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            // Directory junctions and other reparse points can also create cycles.
+            Ok(meta.file_attributes() & 0x400 != 0)
+        }
+        #[cfg(not(windows))]
+        Ok(meta.is_symlink())
+    }
+    fn create_dir(&self, path: &Path) -> io::Result<()> {
+        fs::create_dir(path)
+    }
+    fn remove(&self, path: &Path, kind: Kind) -> io::Result<()> {
+        match kind {
+            Kind::Folder => fs::remove_dir(path),
+            Kind::File => fs::remove_file(path),
+            Kind::Other => Err(io::ErrorKind::Unsupported.into()),
+        }
+    }
     fn list(&self, folder: &Path) -> io::Result<Vec<Entry>> {
         let mut entries = Vec::new();
         for item in fs::read_dir(folder)? {
