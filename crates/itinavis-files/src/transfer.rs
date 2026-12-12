@@ -4,7 +4,7 @@ use std::{
     io::{self, Read},
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Condvar, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
     },
 };
@@ -52,7 +52,16 @@ pub struct CopyProgress {
     bytes: AtomicU64,
     total: AtomicU64,
     ready: AtomicBool,
-    cancelled: AtomicBool,
+    control: Mutex<Control>,
+    wake: Condvar,
+}
+
+#[derive(Default, PartialEq, Eq)]
+enum Control {
+    #[default]
+    Running,
+    Paused,
+    Cancelled,
 }
 
 impl CopyProgress {
@@ -63,14 +72,37 @@ impl CopyProgress {
         )
     }
     pub fn cancel(&self) {
-        self.cancelled.store(true, Relaxed);
+        *self.control.lock().unwrap_or_else(|e| e.into_inner()) = Control::Cancelled;
+        self.wake.notify_all();
     }
     pub fn cancelled(&self) -> bool {
-        self.cancelled.load(Relaxed)
+        *self.control.lock().unwrap_or_else(|e| e.into_inner()) == Control::Cancelled
     }
-    fn check(&self) -> io::Result<()> {
+    pub fn paused(&self) -> bool {
+        *self.control.lock().unwrap_or_else(|e| e.into_inner()) == Control::Paused
+    }
+    pub fn set_paused(&self, paused: bool) {
+        let mut state = self.control.lock().unwrap_or_else(|e| e.into_inner());
+        if *state != Control::Cancelled {
+            *state = if paused {
+                Control::Paused
+            } else {
+                Control::Running
+            };
+            if !paused {
+                self.wake.notify_all();
+            }
+        }
+    }
+    /// Blocks only the transfer's own worker, with no locks held during file I/O.
+    pub fn checkpoint(&self) -> io::Result<()> {
+        let state = self.control.lock().unwrap_or_else(|e| e.into_inner());
+        let state = self
+            .wake
+            .wait_while(state, |s| *s == Control::Paused)
+            .unwrap_or_else(|e| e.into_inner());
         // io::copy retries Interrupted, so cancellation must use a different kind.
-        if self.cancelled() {
+        if *state == Control::Cancelled {
             Err(io::ErrorKind::ConnectionAborted.into())
         } else {
             Ok(())
@@ -86,8 +118,9 @@ struct CountingReader<'a> {
 
 impl Read for CountingReader<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.progress.check()?;
+        self.progress.checkpoint()?;
         let n = self.input.read(buf)?;
+        self.progress.checkpoint()?;
         if let Some(remaining) = &mut self.remaining {
             if !buf.is_empty() && n == 0 && *remaining != 0 {
                 return Err(io::ErrorKind::UnexpectedEof.into());
@@ -118,7 +151,7 @@ pub fn copy_items(
     let mut total = 0u64;
     let mut known = true;
     while let Some((item, parent, target)) = pending.pop() {
-        progress.check()?;
+        progress.checkpoint()?;
         if item.path.parent() != Some(&parent) || item.kind == Kind::Other {
             return Err(io::ErrorKind::InvalidInput.into());
         }
@@ -151,7 +184,7 @@ pub fn copy_items(
     progress.total.store(total, Relaxed);
     progress.ready.store(known, Relaxed);
     for (item, path) in plan {
-        progress.check()?;
+        progress.checkpoint()?;
         let result = if item.kind == Kind::Folder {
             dest.source.create_dir(&path)
         } else {
@@ -171,6 +204,42 @@ pub fn copy_items(
 mod tests {
     use super::*;
     use crate::LocalFiles;
+
+    #[test]
+    fn paused_reader_can_resume_or_cancel_without_losing_its_offset() {
+        use std::{sync::mpsc, time::Duration};
+        for cancel in [false, true] {
+            let progress = CopyProgress::default();
+            let mut reader = CountingReader {
+                input: Box::new(&b"first second"[..]),
+                progress: &progress,
+                remaining: Some(12),
+            };
+            reader.read_exact(&mut [0; 6]).unwrap();
+            progress.set_paused(true);
+            std::thread::scope(|scope| {
+                let (tx, rx) = mpsc::channel();
+                scope.spawn(move || {
+                    let mut rest = String::new();
+                    tx.send(reader.read_to_string(&mut rest).map(|_| rest))
+                        .unwrap();
+                });
+                assert!(rx.recv_timeout(Duration::from_millis(50)).is_err());
+                assert_eq!(progress.bytes().0, 6);
+                if cancel {
+                    progress.cancel();
+                }
+                progress.set_paused(false);
+                let result = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+                if cancel {
+                    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::ConnectionAborted);
+                } else {
+                    assert_eq!(result.unwrap(), "second");
+                    assert_eq!(progress.bytes().0, 12);
+                }
+            });
+        }
+    }
 
     #[test]
     fn rejects_paths_and_reserved_names() {
