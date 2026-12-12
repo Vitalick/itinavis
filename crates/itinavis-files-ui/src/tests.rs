@@ -1,0 +1,322 @@
+use super::{FilePane, PaneOptions};
+use gpui_kit::{
+    AppContext, TestAppContext,
+    test::{TestQueryExt, TestWindowExt},
+};
+use itinavis_files::{Entry, FileSource, Kind, Location};
+use std::{
+    io::{self, Read},
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
+
+#[derive(Default)]
+struct Source(AtomicUsize);
+
+impl FileSource for Source {
+    fn is_remote(&self) -> bool {
+        true
+    }
+
+    fn list(&self, folder: &Path) -> io::Result<Vec<Entry>> {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        if folder.ends_with("blocked") {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok([
+            ("alpha", Kind::Folder, None),
+            ("beta", Kind::Folder, Some(2)),
+            (".a", Kind::File, Some(6)),
+            ("a.log", Kind::File, Some(1)),
+            ("отчёт1.TXT", Kind::File, Some(4)),
+        ]
+        .map(|(name, kind, size)| Entry {
+            path: folder.join(name),
+            kind,
+            size,
+        })
+        .into())
+    }
+
+    fn is_link(&self, _: &Path) -> io::Result<bool> {
+        Ok(false)
+    }
+
+    fn list_tree(&self, folder: &Path) -> io::Result<Vec<Entry>> {
+        if folder.ends_with("alpha") {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        if folder.ends_with("beta") {
+            return Ok(vec![]);
+        }
+        self.list(folder)
+    }
+
+    fn open(&self, _: &Path) -> io::Result<Box<dyn Read + Send>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+fn root(source: Arc<Source>) -> Location {
+    Location {
+        source,
+        path: "/root".into(),
+    }
+}
+
+fn cursor(pane: &FilePane) -> &Path {
+    &pane.current().unwrap().path
+}
+
+#[gpui_kit::test]
+async fn partial_scan_details_show_the_remote_path_and_survive_filtering(cx: &mut TestAppContext) {
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, |_, cx| {
+                cx.new(|cx| FilePane::new(root(Arc::default()), PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("size-map", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        p.set_mask("*.log".into(), cx);
+        assert!(p.map.is_some());
+        assert!(p.partial.is_some());
+    });
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("scan-details", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let report = win.find_by_label(&itinavis::label("scan_details"));
+        let text = report.value().unwrap();
+        assert!(text.contains("/root/alpha"), "{text}");
+        assert!(text.contains(&io::Error::from(io::ErrorKind::PermissionDenied).to_string()));
+        win.press("escape", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert!(p.map_open());
+        p.go_to("/new".into(), cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, _| {
+        assert!(!p.map_open());
+        assert!(p.partial.is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn failed_and_superseded_visits_keep_the_last_successful_location(cx: &mut TestAppContext) {
+    let pane = cx.new(|cx| FilePane::new(root(Arc::default()), PaneOptions::default(), cx));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        p.go_to("/obsolete".into(), cx);
+        p.go_to("/next".into(), cx);
+        p.reload(cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.folder().path, Path::new("/next"));
+        p.history(false, cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.folder().path, Path::new("/root"));
+        p.step(1, cx);
+        p.mark(cx);
+        p.go_to("/blocked".into(), cx);
+        assert!(!p.ready());
+        assert_eq!(p.folder().path, Path::new("/root"));
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert!(p.ready());
+        assert!(p.error.as_deref().unwrap().contains("blocked"));
+        assert_eq!(cursor(p), Path::new("/root/beta"));
+        assert!(p.marked.contains(cursor(p)));
+        p.history(true, cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.folder().path, Path::new("/next"));
+        assert!(p.error.is_none());
+        assert!(p.marked.is_empty());
+        p.history(false, cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, _| assert_eq!(cursor(p), Path::new("/root/beta")));
+}
+
+#[gpui_kit::test]
+fn sorting_keeps_folders_first_and_the_cursor_on_its_path(cx: &mut TestAppContext) {
+    let source = Arc::new(Source::default());
+    let pane = cx.new(|cx| FilePane::new(root(source.clone()), PaneOptions::default(), cx));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        p.step(1, cx);
+        let target = PathBuf::from(cursor(p));
+        p.mark(cx);
+        for (size, folder, file) in [
+            (false, "beta", "отчёт1.TXT"),
+            (false, "alpha", "a.log"),
+            (true, "beta", "отчёт1.TXT"),
+            (true, "beta", "a.log"),
+        ] {
+            p.sort(size, cx);
+            assert!(p.entries[0].path.ends_with(folder));
+            assert_eq!(p.entries[1].kind, Kind::Folder);
+            assert!(p.entries[2].path.ends_with(file));
+            assert_eq!(cursor(p), target);
+            assert!(p.marked.contains(cursor(p)));
+        }
+    });
+    assert_eq!(source.0.load(Ordering::Relaxed), 1);
+}
+
+#[gpui_kit::test]
+fn filtering_during_navigation_uses_the_new_listing_and_keeps_other_panes_intact(
+    cx: &mut TestAppContext,
+) {
+    let source = Arc::new(Source::default());
+    let make = |cx: &mut TestAppContext| {
+        cx.new(|cx| FilePane::new(root(source.clone()), PaneOptions::default(), cx))
+    };
+    let pane = make(cx);
+    let other = make(cx);
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        p.go_to("/new".into(), cx);
+        p.set_mask("*.log".into(), cx);
+        assert!(p.selected_items().is_empty());
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.entries.len(), 1);
+        assert_eq!(cursor(p), Path::new("/new/a.log"));
+        p.mark(cx);
+        p.set_mask("miss".into(), cx);
+        assert!(p.current().is_none());
+        assert!(!p.has_selection() && !p.can_delete() && !p.can_move());
+        p.set_mask("*.log".into(), cx);
+        assert!(p.marked.is_empty());
+        p.history(false, cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(cursor(p), Path::new("/root/a.log"));
+        assert_eq!(p.masks.len(), 2);
+        p.set_mask("".into(), cx);
+        p.set_options(
+            PaneOptions {
+                show_dotfiles: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        assert_eq!(p.entries.len(), 5);
+        p.mark(cx);
+        p.reload_selecting("/root/beta".into(), cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, _| {
+        assert_eq!(cursor(p), Path::new("/root/beta"));
+        assert_eq!(p.selected_items()[0].path, Path::new("/root/a.log"));
+        assert_eq!(p.history_target(true), Some(1));
+    });
+    other.update(cx, |p, _| {
+        assert!(p.mask.is_empty() && p.masks.is_empty());
+        assert_eq!(p.entries.len(), 4);
+    });
+    assert_eq!(source.0.load(Ordering::Relaxed), 5);
+}
+
+#[gpui_kit::test]
+async fn mask_dialog_filters_in_memory_and_discards_hidden_marks(cx: &mut TestAppContext) {
+    let source = Arc::new(Source::default());
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            let location = root(source.clone());
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(location, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| p.mark_all(cx));
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("filter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("filter-mask").focused(), Some(true));
+        win.input("ОТ*?.txt", cx);
+        win.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, _| {
+        assert_eq!(p.entries.len(), 1);
+        assert_eq!(cursor(p), Path::new("/root/отчёт1.TXT"));
+        assert_eq!(p.selected_items().len(), 1);
+    });
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("clear-filter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, _| {
+        assert_eq!(p.entries.len(), 4);
+        assert_eq!(p.selected_items().len(), 1);
+        assert!(p.marked.contains(cursor(p)));
+    });
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("filter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("filter-history", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.press("down", cx);
+        win.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("filter-mask").value(), Some("ОТ*?.txt"));
+        win.press("escape", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, _| assert!(p.mask.is_empty()));
+    assert_eq!(source.0.load(Ordering::Relaxed), 1);
+}

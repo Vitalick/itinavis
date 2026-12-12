@@ -10,3 +10,6 @@ itinavis-analysis = { path = "../itinavis-analysis" }
 itinavis-files = { version = "0.1.0", path = "../itinavis-files" }
 gpui-kit.workspace = true
 itinavis = { version = "0.1.0", path = "../itinavis" }
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }
