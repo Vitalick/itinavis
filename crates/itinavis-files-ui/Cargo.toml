@@ -7,11 +7,29 @@ authors.workspace = true
 
 [dependencies]
 chrono = "0.4"
+dirs = "6"
 serde = { version = "1", features = ["derive"] }
 itinavis-analysis = { path = "../itinavis-analysis" }
 itinavis-files = { version = "0.1.0", path = "../itinavis-files" }
 gpui-kit.workspace = true
 itinavis = { version = "0.1.0", path = "../itinavis" }
+
+[target.'cfg(windows)'.dependencies]
+image = { version = "0.25.10", default-features = false }
+windows = { version = "0.62.2", features = [
+    "Win32_Storage_EnhancedStorage",
+    "Win32_System_Com",
+    "Win32_System_SystemServices",
+    "Win32_UI_Shell",
+] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }

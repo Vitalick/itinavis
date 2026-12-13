@@ -1,4 +1,6 @@
 mod media;
+mod text;
+use itinavis_viewer::document::{Document, Mode, Rules};
 
 use gpui_kit::{
     component::{
@@ -29,6 +31,7 @@ enum Content {
         body: SharedString,
         truncated: bool,
         fallback: bool,
+        document: Option<Result<Document, String>>,
     },
     Error(SharedString),
 }
@@ -37,6 +40,7 @@ impl Content {
     fn text(preview: itinavis_viewer::Preview, fallback: bool) -> Self {
         Self::Ready {
             fallback,
+            document: None,
             format: preview.format,
             body: preview.body.into(),
             truncated: preview.truncated,
@@ -44,8 +48,14 @@ impl Content {
     }
 }
 
+pub struct ViewChanged(pub itinavis_viewer::document::Kind, pub Mode);
+impl EventEmitter<ViewChanged> for PreviewPane {}
+
 pub struct PreviewPane {
     actual_size: bool,
+    rules: Rules,
+    text: text::State,
+    file: Option<Location>,
     release: Option<Subscription>,
     viewer: Arc<Viewer>,
     name: SharedString,
@@ -59,12 +69,34 @@ impl PreviewPane {
         Self {
             viewer,
             actual_size: false,
+            rules: Rules::default(),
+            text: Default::default(),
+            file: None,
             release: None,
             name: SharedString::default(),
             content: Content::Idle,
             load: None,
             scroll: ScrollHandle::new(),
         }
+    }
+
+    pub fn sample(rule: &itinavis_viewer::document::Rule) -> Self {
+        let mut pane = Self::new(Arc::new(Viewer::default()));
+        let body = rule.kind.sample();
+        pane.name = rule.kind.name().into();
+        pane.text.mode = rule.mode;
+        pane.content = Content::Ready {
+            format: Format::Text,
+            body: body.into(),
+            truncated: false,
+            fallback: false,
+            document: Some(Document::parse(rule.kind, body)),
+        };
+        pane
+    }
+
+    pub fn configure(&mut self, rules: Rules) {
+        self.rules = rules;
     }
 
     pub fn show(&mut self, file: Option<Location>, cx: &mut Context<Self>) {
@@ -82,6 +114,7 @@ impl PreviewPane {
             self.release = Some(cx.on_release(|pane, cx| pane.discard(cx)));
         }
         self.actual_size = false;
+        self.file = file.clone();
         self.name = SharedString::default();
         if let Some(file) = file {
             self.name = file
@@ -90,7 +123,7 @@ impl PreviewPane {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into();
-            self.read(file, plugin, false, cx);
+            self.read(file, plugin, media::ReadMode::Initial, cx);
         } else {
             self.discard(cx);
             cx.notify();
@@ -99,6 +132,7 @@ impl PreviewPane {
 
     fn discard(&mut self, cx: &mut App) {
         self.load = None;
+        self.text = Default::default();
         self.scroll = ScrollHandle::new();
         if let Content::Picture(picture) = std::mem::replace(&mut self.content, Content::Idle) {
             cx.drop_image(picture.image, None);
@@ -109,18 +143,37 @@ impl PreviewPane {
         &mut self,
         file: Location,
         plugin: Option<ViewerPlugin>,
-        confirmed: bool,
+        read_mode: media::ReadMode,
         cx: &mut Context<Self>,
     ) {
         let viewer = self.viewer.clone();
+        let rule = self
+            .rules
+            .choose(&file.path, file.source.is_remote())
+            .cloned();
+        let mode = rule.as_ref().map_or(Mode::Formatted, |r| r.mode);
         self.start(
             move |request| {
-                media::load(file, &viewer, plugin, confirmed, || {
+                let mut result = media::load(file, &viewer, plugin, read_mode, || {
                     request.strong_count() > 0
-                })
+                })?;
+                if let Some(rule) = rule
+                    && let Content::Ready {
+                        format: Format::Text,
+                        body,
+                        truncated: false,
+                        document,
+                        ..
+                    } = &mut result
+                    && document.is_none()
+                {
+                    *document = Some(Document::parse(rule.kind, body));
+                }
+                Ok(result)
             },
             cx,
         );
+        self.text.mode = mode;
     }
 
     fn start(
@@ -256,6 +309,10 @@ impl Render for PreviewPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (summary, body) = match &self.content {
             Content::Picture(picture) => return self.media_view(picture, window, cx),
+            Content::Ready {
+                format: Format::Text,
+                ..
+            } => return self.text_view(window, cx),
             Content::Request(file) => {
                 let file = file.clone();
                 return div()
@@ -271,7 +328,7 @@ impl Render for PreviewPane {
                         Button::new("preview-download")
                             .label(label("preview_media_load"))
                             .on_click(cx.listener(move |pane, _, _, cx| {
-                                pane.read(file.clone(), None, true, cx)
+                                pane.read(file.clone(), None, media::ReadMode::Media, cx)
                             })),
                     )
                     .into_any_element();
@@ -284,6 +341,7 @@ impl Render for PreviewPane {
                 body,
                 truncated,
                 fallback,
+                ..
             } => {
                 let mut summary = match format {
                     Format::Text => label("text"),

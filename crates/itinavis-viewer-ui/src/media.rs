@@ -93,15 +93,24 @@ fn extend(
     Ok(())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ReadMode {
+    Initial,
+    Media,
+    Text,
+}
+
 pub(super) fn load(
     file: Location,
     viewer: &Viewer,
     plugin: Option<ViewerPlugin>,
-    confirmed: bool,
+    mode: ReadMode,
     active: impl Fn() -> bool,
 ) -> io::Result<Content> {
     let remote = file.source.is_remote();
-    let budget = if plugin.is_some() || (remote && !confirmed) {
+    let budget = if mode == ReadMode::Text {
+        itinavis_viewer::document::MAX_BYTES + 1
+    } else if plugin.is_some() || (remote && mode == ReadMode::Initial) {
         SNIFF
     } else {
         MEDIA_LIMIT + 1
@@ -111,8 +120,14 @@ pub(super) fn load(
     extend(&mut input, &mut bytes, SNIFF, &active)?;
     let fallback = plugin.is_some();
     if let Some(plugin) = plugin {
-        match plugin.preview_while(bytes.as_slice(), &active) {
-            Ok(preview) => return Ok(Content::text(preview, false)),
+        match plugin.document_while(bytes.as_slice(), &active) {
+            Ok((preview, model)) => {
+                let mut result = Content::text(preview, false);
+                if let Content::Ready { document, .. } = &mut result {
+                    *document = model.map(Ok);
+                }
+                return Ok(result);
+            }
             Err(_) if !active() => return Err(ErrorKind::Interrupted.into()),
             Err(_) => {}
         }
@@ -128,7 +143,7 @@ pub(super) fn load(
             return Ok(display(Err(ErrorKind::Unsupported.into())));
         }
         if bytes.len() == SNIFF {
-            if remote && !confirmed {
+            if mode == ReadMode::Text || (remote && mode == ReadMode::Initial) {
                 return Ok(Content::Request(file));
             }
             extend(&mut input, &mut bytes, MEDIA_LIMIT + 1, &active)?;
@@ -145,9 +160,23 @@ pub(super) fn load(
             display(raster::decode(&bytes).map(|pixels| Picture::new(pixels, None)))
         });
     }
-    viewer
-        .read(&file.path, bytes.as_slice())
-        .map(|preview| Content::text(preview, fallback))
+    let mut preview = viewer.read(&file.path, bytes.as_slice())?;
+    if preview.format == itinavis_viewer::Format::Text {
+        if mode == ReadMode::Text && preview.truncated {
+            let limit = itinavis_viewer::document::MAX_BYTES;
+            extend(&mut input, &mut bytes, limit + 1, &active)?;
+            preview.truncated = bytes.len() > limit;
+            bytes.truncate(limit);
+        } else {
+            bytes.truncate(PREVIEW_LIMIT);
+        }
+        // Keep the exact line endings available for source selection and copying.
+        let Some(src) = itinavis_viewer::text_fragment(&bytes, preview.truncated) else {
+            return Ok(Content::Error(label("doc_encoding").into()));
+        };
+        preview.body = src.to_owned();
+    }
+    Ok(Content::text(preview, fallback))
 }
 
 #[cfg(test)]
@@ -202,11 +231,14 @@ mod tests {
     fn large_remote_picture_waits_for_confirmation_then_converts_to_bgra() {
         let viewer = Viewer::default();
         let (source, file) = sample(true);
-        let Content::Request(file) = load(file, &viewer, None, false, || true).unwrap() else {
+        let Content::Request(file) = load(file, &viewer, None, ReadMode::Initial, || true).unwrap()
+        else {
             panic!("expected confirmation")
         };
         assert_eq!(*source.requests.lock().unwrap(), [SNIFF as u64]);
-        let Content::Picture(picture) = load(file, &viewer, None, true, || true).unwrap() else {
+        let Content::Picture(picture) =
+            load(file, &viewer, None, ReadMode::Media, || true).unwrap()
+        else {
             panic!("expected picture")
         };
         assert_eq!((picture.width, picture.height), (100, 100));
@@ -224,7 +256,7 @@ mod tests {
     fn large_local_image_keeps_the_same_stream() {
         let (source, file) = sample(false);
         assert!(matches!(
-            load(file, &Viewer::default(), None, false, || true),
+            load(file, &Viewer::default(), None, ReadMode::Initial, || true),
             Ok(Content::Picture(_))
         ));
         assert_eq!(source.requests.lock().unwrap().len(), 1);
@@ -241,13 +273,30 @@ mod tests {
             }),
         };
         assert!(matches!(
-            load(file, &Viewer::default(), None, false, || true),
+            load(file, &Viewer::default(), None, ReadMode::Initial, || true),
             Ok(Content::Ready {
                 format: itinavis_viewer::Format::Text,
                 truncated: true,
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn text_expansion_has_its_own_remote_range_budget() {
+        let limit = itinavis_viewer::document::MAX_BYTES;
+        let source = Arc::new(Source {
+            bytes: vec![b'a'; limit + 4096],
+            requests: Mutex::default(),
+            remote: true,
+        });
+        let file = Location {
+            path: "notes.md".into(),
+            source: source.clone(),
+        };
+        let content = load(file, &Viewer::default(), None, ReadMode::Text, || true).unwrap();
+        assert!(matches!(content,Content::Ready{body,truncated:true,..} if body.len()==limit));
+        assert_eq!(*source.requests.lock().unwrap(), [(limit + 1) as u64]);
     }
 
     #[test]

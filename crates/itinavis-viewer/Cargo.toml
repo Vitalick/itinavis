@@ -5,6 +5,11 @@ edition.workspace = true
 authors.workspace = true
 
 [dependencies]
+pulldown-cmark = { version = "0.12.2", default-features = false }
+serde_json = { version = "1", features = ["raw_value"] }
+toml_edit = { version = "0.22", default-features = false, features = ["parse"] }
+yaml-rust = "0.4.5"
+serde = {version = "1", features = ["derive"]}
 image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "tiff", "webp"] }
 itinavis-viewer-sdk = { version = "0.1.0", path = "../../sdk/itinavis-viewer-sdk" }
 itinavis-config = { path = "../itinavis-config" }

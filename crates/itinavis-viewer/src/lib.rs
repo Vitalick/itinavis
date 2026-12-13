@@ -1,4 +1,5 @@
 //! Bounded previews for local files and streams supplied by other sources.
+pub mod document;
 #[cfg(windows)]
 pub mod pdf;
 mod plugins;
@@ -74,18 +75,20 @@ impl Viewer {
     }
 }
 
-fn fallback(bytes: &[u8], truncated: bool) -> (Format, String) {
-    let text = match str::from_utf8(bytes) {
-        Ok(s) => Some(s),
+pub fn text_fragment(bytes: &[u8], truncated: bool) -> Option<&str> {
+    let s = match str::from_utf8(bytes) {
+        Ok(s) => s,
         Err(e) if truncated && e.error_len().is_none() => {
-            str::from_utf8(&bytes[..e.valid_up_to()]).ok()
+            str::from_utf8(&bytes[..e.valid_up_to()]).ok()?
         }
-        _ => None,
+        _ => return None,
     };
-    if let Some(s) = text.filter(|s| {
-        s.chars()
-            .all(|c| !c.is_control() || matches!(c, '\r' | '\n' | '\t'))
-    }) {
+    s.chars()
+        .all(|c| !c.is_control() || matches!(c, '\r' | '\n' | '\t'))
+        .then_some(s.trim_start_matches('\u{feff}'))
+}
+fn fallback(bytes: &[u8], truncated: bool) -> (Format, String) {
+    if let Some(s) = text_fragment(bytes, truncated) {
         return (
             Format::Text,
             s.trim_start_matches('\u{feff}').replace("\r\n", "\n"),

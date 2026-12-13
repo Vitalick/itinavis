@@ -40,6 +40,7 @@ pub struct ViewerPlugin {
     program: PathBuf,
     extension: String,
     preview: bool,
+    blocks: bool,
 }
 
 fn extension(path: &Path) -> Option<&str> {
@@ -92,7 +93,7 @@ impl ViewerPlugin {
             }
             let viewer = viewer.trim();
             let (preview, program) = match viewer.split_once('|') {
-                Some((sdk::VERSION, path)) => (true, PathBuf::from(path)),
+                Some((sdk::VERSION | sdk::BLOCKS_VERSION, path)) => (true, PathBuf::from(path)),
                 Some(_) if !Path::new(viewer).is_absolute() => {
                     return Err(io::ErrorKind::Unsupported.into());
                 }
@@ -115,6 +116,9 @@ impl ViewerPlugin {
                 program,
                 extension: ext.to_owned(),
                 preview,
+                blocks: viewer
+                    .split_once('|')
+                    .is_some_and(|(version, _)| version == sdk::BLOCKS_VERSION),
             }));
         }
         Ok(None)
@@ -140,6 +144,17 @@ impl ViewerPlugin {
         input: impl Read,
         active: impl Fn() -> bool,
     ) -> io::Result<Preview> {
+        self.document_while(input, active)
+            .map(|(preview, _)| preview)
+    }
+
+    /// Like the v1 preview, with optional inert, validated blocks from a v2 helper.
+    pub fn document_while(
+        &self,
+        input: impl Read,
+        active: impl Fn() -> bool,
+    ) -> io::Result<(Preview, Option<crate::document::Document>)> {
+        use crate::document::{Document, Row, Style};
         if !self.preview {
             return Err(io::ErrorKind::InvalidInput.into());
         }
@@ -151,15 +166,51 @@ impl ViewerPlugin {
         let mut command = Command::new(&self.program);
         command
             .current_dir(self.program.parent().ok_or(io::ErrorKind::InvalidInput)?)
-            .arg(sdk::VERSION)
+            .arg(if self.blocks {
+                sdk::BLOCKS_VERSION
+            } else {
+                sdk::VERSION
+            })
             .arg(std::path::absolute(&temp)?)
             .arg(if truncated { "truncated" } else { "complete" });
-        let (name, body) = run_preview(command, Duration::from_secs(5), active)?;
-        Ok(Preview {
-            body,
-            format: Format::Custom(name),
-            truncated,
-        })
+        let output = run_preview(command, Duration::from_secs(5), active)?;
+        if self.blocks {
+            let (title, blocks) = sdk::decode_blocks(&output, &bytes)?;
+            let source =
+                crate::text_fragment(&bytes, truncated).ok_or(io::ErrorKind::InvalidData)?;
+            let rows = blocks
+                .into_iter()
+                .map(|b| Row {
+                    text: b.text,
+                    line: b.start,
+                    end_line: Some(b.end),
+                    style: match b.kind {
+                        sdk::BlockKind::Heading => Style::Heading(2),
+                        sdk::BlockKind::Code => Style::Code,
+                        sdk::BlockKind::Quote => Style::Quote,
+                        sdk::BlockKind::Paragraph => Style::Paragraph,
+                    },
+                    ..Row::default()
+                })
+                .collect();
+            return Ok((
+                Preview {
+                    body: source.to_owned(),
+                    format: Format::Text,
+                    truncated,
+                },
+                Some(Document { title, rows }),
+            ));
+        }
+        let (name, body) = sdk::decode(&output)?;
+        Ok((
+            Preview {
+                body,
+                format: Format::Custom(name),
+                truncated,
+            },
+            None,
+        ))
     }
 
     /// Run a trusted viewer, blocking until it exits. Call on a worker thread.
@@ -242,7 +293,7 @@ fn run_preview(
     mut command: Command,
     timeout: Duration,
     active: impl Fn() -> bool,
-) -> io::Result<(String, String)> {
+) -> io::Result<Vec<u8>> {
     if !active() {
         return Err(io::ErrorKind::Interrupted.into());
     }
@@ -287,7 +338,7 @@ fn run_preview(
     output
         .take(sdk::OUTPUT_LIMIT as u64 + 1)
         .read_to_end(&mut bytes)?;
-    sdk::decode(&bytes)
+    Ok(bytes)
 }
 
 #[cfg(windows)]
@@ -358,7 +409,9 @@ mod tests {
             io::ErrorKind::InvalidInput
         );
 
-        for version in ["itinavis-viewer-v2", "itinavis-viewer-v1 ", ""] {
+        let v2 = format!("md={}|{}", sdk::BLOCKS_VERSION, demo().display());
+        assert!(ViewerPlugin::resolve(file, &v2).unwrap().unwrap().blocks);
+        for version in ["itinavis-viewer-v3", "itinavis-viewer-v1 ", ""] {
             let config = format!("md={version}|{}", demo().display());
             assert_eq!(
                 ViewerPlugin::resolve(file, &config).unwrap_err().kind(),

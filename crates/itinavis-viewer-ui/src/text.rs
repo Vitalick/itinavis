@@ -1,0 +1,604 @@
+use super::*;
+use gpui_kit::{
+    component::{
+        Selectable,
+        input::{Editor, EditorState, Input, InputEvent, InputState},
+        menu::{DropdownMenu, PopupMenuItem},
+        resizable::{ResizableState, h_resizable, resizable_panel, v_resizable},
+    },
+    prelude::FluentBuilder,
+};
+use itinavis_viewer::document::{Row, Style};
+use std::collections::BTreeSet;
+
+#[derive(Default)]
+pub(super) struct State {
+    pub mode: Mode,
+    editor: Option<Entity<EditorState>>,
+    splits: [Option<Entity<ResizableState>>; 2],
+    source_cursor: usize,
+    source_top: usize,
+    source_anchor: Option<(usize, f64)>,
+    search: Option<Entity<InputState>>,
+    collapsed: BTreeSet<usize>,
+    selected: Option<usize>,
+    scroll: ScrollHandle,
+    more: usize,
+    outline: bool,
+}
+
+impl PreviewPane {
+    // Track logical buffer lines, including when a long line wraps in the narrower pane.
+    fn source_changed(&mut self, editor: Entity<EditorState>, cx: &mut Context<Self>) {
+        let Content::Ready {
+            document: Some(Ok(doc)),
+            ..
+        } = &self.content
+        else {
+            return;
+        };
+        let ed = editor.read(cx);
+        let cursor = ed.cursor();
+        let top = ed
+            .line_height()
+            .filter(|&height| height > px(0.))
+            .map(|height| {
+                let display = (-ed.scroll_y_f64() / f64::from(f32::from(height))) as usize;
+                let map = ed.display_map();
+                map.display_row_to_buffer_line(
+                    display.min(map.display_row_count().saturating_sub(1)),
+                )
+            })
+            .unwrap_or_default();
+        let moved = self.text.source_cursor != cursor;
+        let scrolled = self.text.source_top != top;
+        self.text.source_cursor = cursor;
+        self.text.source_top = top;
+        if self.text.mode == Mode::Formatted || (!moved && !scrolled) {
+            return;
+        }
+        let caret = ed.cursor_position().line as usize;
+        // A selection made from the tree may also scroll the editor. Do not send that
+        // scroll back to the tree while the selected source line is still in view.
+        if !moved
+            && ed
+                .visible_row_range()
+                .is_some_and(|range| (top..top + range.len()).contains(&caret))
+        {
+            return;
+        }
+        let line = 1 + if moved { caret } else { top };
+        let query = self
+            .text
+            .search
+            .as_ref()
+            .map(|s| s.read(cx).value())
+            .unwrap_or_default();
+        let visible = doc.matching(&query, &self.text.collapsed);
+        // Prefer a containing block, then the closest source line. A folded branch
+        // stays folded, and a filter or the outline stays in force.
+        let target = visible
+            .into_iter()
+            .filter(|&i| !self.text.outline || matches!(doc.rows[i].style, Style::Heading(_)))
+            .enumerate()
+            .min_by_key(|&(_, i)| {
+                let row = &doc.rows[i];
+                let end = row.end_line.unwrap_or(row.line);
+                let distance = row.line.saturating_sub(line).max(line.saturating_sub(end));
+                (
+                    distance,
+                    row.line.abs_diff(line),
+                    self.text.selected != Some(i),
+                    std::cmp::Reverse(row.depth),
+                )
+            });
+        if let Some((position, index)) = target {
+            self.text.selected = Some(index);
+            self.text.more = position / 300 * 300;
+            if moved {
+                self.text.scroll.scroll_to_item(position % 300);
+            } else {
+                self.text.scroll.scroll_to_top_of_item(position % 300);
+            }
+            cx.notify();
+        }
+    }
+
+    fn jump(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Content::Ready {
+            body,
+            document: Some(Ok(doc)),
+            ..
+        } = &self.content
+        else {
+            return;
+        };
+        let Some(row) = doc.rows.get(index) else {
+            return;
+        };
+        let line = row.line.saturating_sub(1);
+        if self.text.mode == Mode::Formatted {
+            self.text.source_anchor = Some((line, 0.));
+        }
+        if let Some(editor) = &self.text.editor {
+            let mut lines = body.split_inclusive('\n');
+            let start = lines.by_ref().take(line).map(str::len).sum::<usize>();
+            let end = start
+                + lines
+                    .take(row.end_line.unwrap_or(row.line).saturating_sub(line))
+                    .map(str::len)
+                    .sum::<usize>();
+            self.text.source_cursor = editor.update(cx, |ed, cx| {
+                // Keep the caret on the first line and never focus an invisible editor.
+                ed.set_selected_range_with_direction(start..end, true, cx);
+                ed.cursor()
+            });
+        }
+        if self.text.outline {
+            self.text.outline = false;
+            let query = self
+                .text
+                .search
+                .as_ref()
+                .map(|s| s.read(cx).value())
+                .unwrap_or_default();
+            let matches = doc.matching(&query, &self.text.collapsed);
+            let target = matches.iter().position(|&i| i == index).unwrap_or_default();
+            self.text.more = target / 300 * 300;
+            self.text.scroll.scroll_to_top_of_item(target % 300);
+        }
+        self.text.selected = Some(index);
+        cx.notify();
+    }
+
+    fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
+        if self.text.mode == mode {
+            return;
+        }
+        if self.text.mode != Mode::Source {
+            // Text reflows when the divider disappears. Anchor by item, not by pixels.
+            self.text
+                .scroll
+                .scroll_to_top_of_item(self.text.scroll.top_item());
+        }
+        if self.text.mode != Mode::Formatted
+            && let Some(editor) = &self.text.editor
+        {
+            let ed = editor.read(cx);
+            if let Some(visible) = ed.visible_row_range()
+                && let Some(height) = ed.line_height().filter(|&h| h > px(0.))
+                && let Some(rows) = ed
+                    .display_map()
+                    .buffer_line_to_display_row_range(visible.start)
+            {
+                let offset = -ed.scroll_y_f64() / f64::from(f32::from(height)) - rows.start as f64;
+                self.text.source_anchor = Some((visible.start, offset.max(0.)));
+            }
+        }
+        self.text.mode = mode;
+        if self.rules.remember
+            && let Some(file) = &self.file
+            && let Some(r) = self.rules.choose(&file.path, file.source.is_remote())
+        {
+            let kind = r.kind;
+            if let Some(rule) = self.rules.formats.iter_mut().find(|r| r.kind == kind) {
+                rule.mode = mode;
+                cx.emit(super::ViewChanged(kind, mode));
+            }
+        }
+        cx.notify();
+    }
+
+    pub(super) fn text_view(&mut self, win: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let Content::Ready {
+            body,
+            truncated,
+            document,
+            fallback,
+            ..
+        } = &self.content
+        else {
+            unreachable!()
+        };
+        let editor = self
+            .text
+            .editor
+            .get_or_insert_with(|| {
+                let editor = cx.new(|cx| {
+                    EditorState::new(win, cx)
+                        .line_number(true)
+                        .searchable(true)
+                        .soft_wrap(true)
+                        .default_value(body.clone())
+                });
+                if matches!(document, Some(Ok(_))) {
+                    cx.observe(&editor, Self::source_changed).detach();
+                }
+                editor
+            })
+            .clone();
+        if self.text.mode != Mode::Formatted
+            && let Some((line, offset)) = self.text.source_anchor.take()
+        {
+            // The new wrapping width is known only after the editor has been laid out.
+            self.text.source_top = line;
+            let editor = editor.downgrade();
+            win.on_next_frame(move |_, cx| {
+                let _ = editor.update(cx, |ed, cx| {
+                    if let Some(rows) = ed.display_map().buffer_line_to_display_row_range(line)
+                        && let Some(height) = ed.line_height()
+                    {
+                        let row =
+                            rows.start as f64 + offset.min(rows.len().saturating_sub(1) as f64);
+                        ed.set_scroll_y_f64(-row * f64::from(f32::from(height)), cx);
+                    }
+                });
+            });
+        }
+        let raw = div()
+            .id("preview-body")
+            .size_full()
+            .child(Editor::new(&editor).h(relative(1.)).readonly(true).small());
+        let mut header = div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_1()
+            .px_2()
+            .py_1()
+            .child(div().min_w_0().flex_1().truncate().child(self.name.clone()));
+        let mut view = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .text_sm()
+            .bg(cx.theme().background);
+        if *fallback {
+            header = header.child(label("preview_fallback"));
+        }
+        if *truncated {
+            header = header.child(label("limit"));
+            if body.len() < itinavis_viewer::document::MAX_BYTES - 4
+                && let Some(file) = self.file.clone()
+            {
+                header = header.child(
+                    Button::new("text-load")
+                        .small()
+                        .label(label("doc_load_text"))
+                        .tooltip(label("doc_incomplete"))
+                        .on_click(cx.listener(move |p, _, _, cx| {
+                            p.read(file.clone(), None, media::ReadMode::Text, cx)
+                        })),
+                );
+            }
+        }
+        let Some(Ok(doc)) = document else {
+            view = view.child(header);
+            if let Some(Err(message)) = document {
+                let reason = if message == "limit" {
+                    label("limit")
+                } else {
+                    message.clone()
+                };
+                view = view.child(
+                    div()
+                        .px_2()
+                        .py_1()
+                        .text_color(cx.theme().danger)
+                        .child(reason),
+                );
+            }
+            return view
+                .child(div().flex_1().min_h_0().child(raw))
+                .into_any_element();
+        };
+        header = header.child(
+            div()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(doc.title.clone()),
+        );
+        let mut modes = div()
+            .flex()
+            .flex_wrap()
+            .gap_1()
+            .px_2()
+            .py_1()
+            .flex_shrink_0()
+            .bg(cx.theme().sidebar);
+        for (mode, key) in [
+            (Mode::Source, "doc_raw"),
+            (Mode::Formatted, "doc_rich"),
+            (Mode::Both, "doc_both"),
+        ] {
+            modes = modes.child(
+                Button::new(key)
+                    .small()
+                    .ghost()
+                    .label(label(key))
+                    .selected(self.text.mode == mode)
+                    .on_click(cx.listener(move |p, _, _, cx| p.set_mode(mode, cx))),
+            );
+        }
+        view = view.child(header).child(modes);
+        if self.text.mode == Mode::Source {
+            return view
+                .child(div().flex_1().min_h_0().child(raw))
+                .into_any_element();
+        }
+        let search = self
+            .text
+            .search
+            .get_or_insert_with(|| {
+                let field =
+                    cx.new(|cx| InputState::new(win, cx).placeholder(label("doc_tree_filter")));
+                cx.subscribe(&field, |p, _, e: &InputEvent, cx| {
+                    if matches!(e, InputEvent::Change) {
+                        p.text.more = 0;
+                        p.text.scroll.set_offset(Point::default());
+                        cx.notify();
+                    }
+                })
+                .detach();
+                field
+            })
+            .clone();
+        let mut indices = doc.matching(&search.read(cx).value(), &self.text.collapsed);
+        let has_headings = doc
+            .rows
+            .iter()
+            .any(|r| matches!(r.style, Style::Heading(_)));
+        if self.text.outline {
+            indices.retain(|i| matches!(doc.rows[*i].style, Style::Heading(_)));
+        }
+        // Render bounded pages even after jumping to the last heading.
+        let start = self
+            .text
+            .more
+            .min(indices.len().saturating_sub(1) / 300 * 300);
+        let count = (start + 300).min(indices.len());
+        let mut tools = div()
+            .flex()
+            .gap_1()
+            .items_center()
+            .p_1()
+            .flex_shrink_0()
+            .child(
+                div().min_w_0().flex_1().child(
+                    Input::new(&search)
+                        .id("tree-query")
+                        .small()
+                        .cleanable(true)
+                        .aria_label(label("doc_tree_filter")),
+                ),
+            );
+        if has_headings {
+            tools = tools.child(
+                Button::new("doc-outline")
+                    .small()
+                    .label(label("doc_outline"))
+                    .selected(self.text.outline)
+                    .on_click(cx.listener(|p, _, _, cx| {
+                        p.text.outline = !p.text.outline;
+                        p.text.more = 0;
+                        p.text.scroll.set_offset(Point::default());
+                        cx.notify();
+                    })),
+            );
+        }
+        if indices.len() > 300 {
+            tools = tools
+                .child(
+                    Button::new("previous-blocks")
+                        .xsmall()
+                        .icon(IconName::ChevronLeft)
+                        .accessibility_label(label("preview_page_back"))
+                        .disabled(start == 0)
+                        .on_click(cx.listener(move |p, _, _, cx| {
+                            p.text.more = start.saturating_sub(300);
+                            p.text.scroll.set_offset(Point::default());
+                            cx.notify();
+                        })),
+                )
+                .child(format!(
+                    "{}/{}",
+                    start / 300 + 1,
+                    indices.len().div_ceil(300)
+                ))
+                .child(
+                    Button::new("next-blocks")
+                        .xsmall()
+                        .icon(IconName::ChevronRight)
+                        .accessibility_label(label("preview_page_next"))
+                        .disabled(count == indices.len())
+                        .on_click(cx.listener(move |p, _, _, cx| {
+                            p.text.more = count;
+                            p.text.scroll.set_offset(Point::default());
+                            cx.notify();
+                        })),
+                );
+        }
+        let owner = cx.weak_entity();
+        if doc.rows.iter().any(|r| r.children > 0) {
+            let depth = doc.rows.iter().map(|r| r.depth).max().unwrap_or_default();
+            tools = tools.child(
+                Button::new("doc-depth")
+                    .small()
+                    .label(label("doc_depth"))
+                    .dropdown_menu(move |mut menu, _, _| {
+                        for n in (1..=depth.min(12)).chain(std::iter::once(usize::MAX)) {
+                            let owner = owner.clone();
+                            let name = if n == usize::MAX {
+                                label("doc_expand")
+                            } else {
+                                format!("{} {n}", label("doc_depth"))
+                            };
+                            menu = menu.item(PopupMenuItem::new(name).on_click(move |_, _, cx| {
+                                let _ = owner.update(cx, |p, cx| {
+                                    if let Content::Ready {
+                                        document: Some(Ok(d)),
+                                        ..
+                                    } = &p.content
+                                    {
+                                        p.text.collapsed = d
+                                            .rows
+                                            .iter()
+                                            .enumerate()
+                                            .filter_map(|(i, r)| {
+                                                (r.depth >= n && r.children > 0).then_some(i)
+                                            })
+                                            .collect();
+                                        cx.notify();
+                                    }
+                                });
+                            }));
+                        }
+                        menu.scrollable(true)
+                    }),
+            );
+        }
+        let rows = div()
+            .id("doc-tree")
+            .flex_1()
+            .min_h_0()
+            .overflow_scroll()
+            .track_scroll(&self.text.scroll)
+            .p_2()
+            .children(
+                indices[start..count]
+                    .iter()
+                    .map(|&i| self.row(i, &doc.rows[i], cx)),
+            );
+        let formatted = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .min_w_0()
+            .child(tools)
+            .child(rows);
+        let content = if self.text.mode == Mode::Both {
+            let stacked = win.viewport_size().width < win.rem_size() * 85.;
+            // Retain the dragged width and height independently even while the split
+            // is unmounted in a single-view mode.
+            let state = self.text.splits[usize::from(stacked)]
+                .get_or_insert_with(|| cx.new(|_| ResizableState::default()));
+            let split = if stacked {
+                v_resizable("doc-pair-stacked")
+            } else {
+                h_resizable("doc-pair-columns")
+            };
+            split
+                .with_state(state)
+                .child(resizable_panel().child(raw))
+                .child(resizable_panel().child(formatted))
+                .into_any_element()
+        } else {
+            formatted.into_any_element()
+        };
+        view.child(div().flex_1().min_h_0().min_w_0().child(content))
+            .into_any_element()
+    }
+
+    fn row(&self, i: usize, row: &Row, cx: &Context<Self>) -> AnyElement {
+        let t = cx.theme();
+        let folded = self.text.collapsed.contains(&i);
+        let mut text = div().min_w_0().flex_1().child(row.text.clone());
+        text = match row.style {
+            Style::Heading(n) => text
+                .text_size(rems((1.55 - 0.13 * n as f32).max(0.95)))
+                .font_weight(FontWeight::BOLD)
+                .text_color(t.primary)
+                .pt_2()
+                .pb_1(),
+            Style::Quote => text
+                .border_l_2()
+                .border_color(t.primary)
+                .pl_2()
+                .text_color(t.muted_foreground),
+            Style::Code | Style::Table => text
+                .font_family("monospace")
+                .bg(t.muted)
+                .rounded_sm()
+                .px_2()
+                .py_1()
+                .whitespace_nowrap(),
+            Style::Paragraph => text.py_1(),
+            _ => text.font_family("monospace").text_color(t.foreground),
+        };
+        let mut item = div()
+            .id(("rich-row", i))
+            .pl(rems(row.depth.min(12) as f32 * 0.8))
+            .py_0p5()
+            .flex()
+            .gap_1()
+            .items_start()
+            .when(self.text.selected == Some(i), |d| d.bg(t.accent))
+            .hover(|s| s.bg(t.muted))
+            .on_click(cx.listener(move |p, _, _, cx| p.jump(i, cx)));
+        if row.children > 0 {
+            item = item.child(
+                Button::new(("fold", i))
+                    .xsmall()
+                    .ghost()
+                    .accessibility_label(label(if folded { "doc_expand" } else { "doc_collapse" }))
+                    .icon(if folded {
+                        IconName::ChevronRight
+                    } else {
+                        IconName::ChevronDown
+                    })
+                    .on_click(cx.listener(move |p, _, _, cx| {
+                        if !p.text.collapsed.remove(&i) {
+                            p.text.collapsed.insert(i);
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                    })),
+            );
+        }
+        if !row.title.is_empty() {
+            item = item.child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(t.primary)
+                    .child(row.title.clone()),
+            );
+        }
+        item = item.child(text);
+        if !row.path.is_empty() {
+            let path = row.path.clone();
+            item = item.child(
+                Button::new(("copy-path", i))
+                    .xsmall()
+                    .ghost()
+                    .icon(IconName::Copy)
+                    .accessibility_label(label("doc_copy_path"))
+                    .tooltip(path.clone())
+                    .on_click(move |_, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(path.clone()));
+                        cx.stop_propagation();
+                    }),
+            );
+        }
+        if row.links.is_empty() {
+            return item.into_any_element();
+        }
+        div()
+            .child(item)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .children(row.links.iter().enumerate().map(|(k, (name, url))| {
+                        let url = url.clone();
+                        Button::new(("web-link", i * 32 + k))
+                            .small()
+                            .ghost()
+                            .label(format!("↗ {name}"))
+                            .tooltip(url.clone())
+                            .on_click(move |_, _, cx| cx.open_url(&url))
+                    })),
+            )
+            .into_any_element()
+    }
+}

@@ -4,6 +4,9 @@
 //! host. A request carries a temporary copy of a file prefix. The host owns
 //! that copy and removes it when the process exits.
 
+mod blocks;
+pub use blocks::{BLOCKS_VERSION, Block, BlockKind, decode_blocks, run_blocks};
+
 use std::{
     env,
     ffi::OsString,
