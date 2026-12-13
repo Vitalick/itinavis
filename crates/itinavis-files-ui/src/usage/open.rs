@@ -44,6 +44,7 @@ pub(super) fn resolve(
                 Visit {
                     path,
                     cursor: Some(next),
+                    computer: false,
                 },
                 entries,
             ));
@@ -51,7 +52,14 @@ pub(super) fn resolve(
         path = next;
     }
     let entries = root.source.list(&path)?;
-    Ok((Visit { path, cursor: None }, entries))
+    Ok((
+        Visit {
+            path,
+            cursor: None,
+            computer: false,
+        },
+        entries,
+    ))
 }
 
 impl FilePane {

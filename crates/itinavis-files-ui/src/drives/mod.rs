@@ -5,7 +5,13 @@ use itinavis_files::drives::{Drive, DriveKind};
 use std::collections::HashMap;
 
 mod catalog;
+mod computer;
 mod header;
+pub use computer::DriveStyle;
+#[cfg(windows)]
+mod pinned;
+#[cfg(windows)]
+mod shell;
 mod status;
 #[cfg(test)]
 mod tests;
@@ -26,6 +32,8 @@ pub(super) struct Drives {
     server: Option<String>,
     last: HashMap<PathBuf, PathBuf>,
     popup: Option<DriveMenu>,
+    place: usize,
+    place_scroll: UniformListScrollHandle,
 }
 
 struct DriveMenu {
@@ -43,6 +51,8 @@ impl Drives {
             server: remote.then(|| String::from("SFTP")),
             last: HashMap::new(),
             popup: None,
+            place: 0,
+            place_scroll: UniformListScrollHandle::default(),
         };
         if remote {
             state.items.push(Drive::new("/", DriveKind::Network));
@@ -179,6 +189,18 @@ impl FilePane {
         let current = self.drives.current(&self.folder.path);
         if let Some(server) = &self.drives.server {
             menu = menu.label(server.clone());
+        } else {
+            let owner = owner.clone();
+            menu = menu
+                .item(
+                    PopupMenuItem::new(label("all_drives"))
+                        .icon(assets::IconName::Monitor)
+                        .checked(self.is_computer())
+                        .on_click(move |_, _, cx| {
+                            let _ = owner.update(cx, FilePane::show_computer);
+                        }),
+                )
+                .separator();
         }
         for drive in &self.drives.items {
             let owner = owner.clone();

@@ -43,6 +43,84 @@ fn location(source: Arc<Source>, path: &str) -> Location {
     }
 }
 
+#[gpui_kit::test]
+async fn computer_is_read_only_supports_history_and_shows_all_drives(cx: &mut TestAppContext) {
+    struct Local;
+    impl FileSource for Local {
+        fn list(&self, folder: &Path) -> io::Result<Vec<Entry>> {
+            Ok(vec![Entry::posix(
+                folder.join("file"),
+                Kind::File,
+                Some(12),
+            )])
+        }
+        fn open(&self, _: &Path) -> io::Result<Box<dyn Read + Send>> {
+            Err(io::ErrorKind::Unsupported.into())
+        }
+    }
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| {
+                    FilePane::new(
+                        Location {
+                            source: Arc::new(Local),
+                            path: "/".into(),
+                        },
+                        PaneOptions {
+                            parent_at_root: true,
+                            ..Default::default()
+                        },
+                        cx,
+                    )
+                })
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(550.), px(480.)));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        p.drives.monitor = None;
+        p.drives.items = (0..20)
+            .map(|i| Drive::new(format!("/disk{i}"), DriveKind::Local))
+            .collect();
+        assert!(p.on_parent());
+        p.open(cx);
+        assert!(p.is_computer());
+        assert!(!p.can_create() && !p.has_selection() && !p.writable());
+        p.mark_all(cx);
+        assert!(p.marked.is_empty());
+        p.step(isize::MAX, cx);
+        assert_eq!(p.drives.place, 19);
+    });
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find(("place", 19usize)).visible());
+    })
+    .unwrap();
+    pane.update(cx, |p, cx| p.open(cx));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert!(!p.is_computer());
+        assert_eq!(p.folder.path, Path::new("/disk19"));
+        p.history(false, cx);
+        assert!(p.is_computer());
+        p.history(false, cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.folder.path, Path::new("/"));
+        p.history(true, cx);
+        assert!(p.is_computer());
+        p.history(true, cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, _| assert_eq!(p.folder.path, Path::new("/disk19")));
+}
+
 // Substitute a deterministic mount table, without ever touching the host's network.
 fn mounts(pane: &mut FilePane) {
     pane.drives.server = None;

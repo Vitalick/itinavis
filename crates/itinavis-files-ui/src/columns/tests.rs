@@ -88,7 +88,12 @@ impl FileSource for Source {
     }
     fn list(&self, folder: &Path) -> io::Result<Vec<Entry>> {
         self.0.fetch_add(1, Ordering::Relaxed);
-        Ok((0..200)
+        let count = if folder == Path::new("/large") {
+            10_000
+        } else {
+            200
+        };
+        Ok((0..count)
             .map(|i| {
                 let mut item = Entry::posix(
                     folder.join(format!("отчёт-{i:03}.txt")),
@@ -280,10 +285,15 @@ async fn brief_rows_fill_down_and_follow_the_cursor_through_resize_and_back(
         p.step(1, cx);
         p.mark(cx);
         let mut settings = ColumnSettings::default();
-        settings.remote.brief = true;
         settings.remote.brief_width = 150;
         p.set_columns(settings, cx);
     });
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("list-mode", cx);
+    })
+    .unwrap();
     cx.run_until_parked();
     let path = |i| Arc::<Path>::from(Path::new(&format!("/work/отчёт-{i:03}.txt")));
     let rows = cx
@@ -306,6 +316,45 @@ async fn brief_rows_fill_down_and_follow_the_cursor_through_resize_and_back(
         assert_eq!(p.current().unwrap().path, path(rows).as_ref());
         p.navigate_side(false, cx);
         assert_eq!(p.current().unwrap().path, path(0).as_ref());
+        for _ in 0..5 {
+            p.navigate_side(true, cx);
+        }
+    });
+    cx.run_until_parked();
+    let saved = cx
+        .update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let p = pane.read(cx);
+            assert!(p.table.brief_scroll.offset().x < px(0.));
+            let target = win.find(path(rows * 5)).bounds();
+            assert!(
+                target.left() >= px(0.) && target.right() <= px(570.),
+                "{target:?}"
+            );
+            p.position()
+        })
+        .unwrap();
+    pane.update(cx, |p, cx| {
+        for _ in 0..6 {
+            p.navigate_side(false, cx);
+        }
+        assert!(p.on_parent());
+    });
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(pane.read(cx).table.brief_scroll.offset().x, px(0.));
+    })
+    .unwrap();
+    pane.update(cx, |p, cx| p.restore_position(saved.clone(), cx));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(pane.read(cx).position(), saved);
+        assert!(win.find(path(rows * 5)).visible());
+    })
+    .unwrap();
+    pane.update(cx, |p, cx| {
         p.step(isize::MAX, cx);
     });
     cx.run_until_parked();
@@ -344,6 +393,66 @@ async fn brief_rows_fill_down_and_follow_the_cursor_through_resize_and_back(
         assert!(win.find(path(199)).bounds().bottom() <= px(535.));
     })
     .unwrap();
+    assert_eq!(source.0.load(Ordering::Relaxed), 1);
+}
+
+#[gpui_kit::test]
+async fn large_listing_virtualizes_columns_in_both_directions(cx: &mut TestAppContext) {
+    let source = Arc::new(Source::default());
+    let folder = Location {
+        source: source.clone(),
+        path: "/large".into(),
+    };
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.entries.len(), 10_000);
+        p.set_brief(true, cx);
+    });
+    cx.run_until_parked();
+    for (width, height) in [
+        (760., 480.),
+        (800., 600.),
+        (1280., 800.),
+        (1920., 1080.),
+        (1707., 960.),
+    ] {
+        cx.simulate_window_resize(window, size(px(width), px(height)));
+        cx.run_until_parked();
+        for end in [true, false] {
+            let item = pane.update(cx, |p, cx| {
+                p.step(if end { isize::MAX } else { -isize::MAX }, cx);
+                if !end {
+                    p.step(1, cx);
+                }
+                Arc::<Path>::from(p.current().unwrap().path.as_path())
+            });
+            cx.run_until_parked();
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                let viewport = win.find("brief-files").bounds();
+                let bounds = win.find(item).bounds();
+                assert!(
+                    bounds.left() >= viewport.left() - px(1.)
+                        && bounds.right() <= viewport.right() + px(1.),
+                    "{bounds:?} {viewport:?}"
+                );
+                assert!(
+                    win.find_all(Arc::<Path>::from(Path::new("/large/отчёт-5000.txt")))
+                        .is_empty()
+                );
+            })
+            .unwrap();
+        }
+    }
     assert_eq!(source.0.load(Ordering::Relaxed), 1);
 }
 

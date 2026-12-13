@@ -2,6 +2,22 @@
 use super::*;
 use serde::{Deserialize, Serialize};
 
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DriveLabels {
+    Letter,
+    #[default]
+    LetterName,
+    IconName,
+}
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FolderSpace {
+    #[default]
+    MarkAndMeasure,
+    Mark,
+    Measure,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PaneOptions {
@@ -14,6 +30,9 @@ pub struct PaneOptions {
     pub parent_at_root: bool,
     pub left_to_root: bool,
     pub drive_bar: bool,
+    pub drive_labels: DriveLabels,
+    pub folder_space: FolderSpace,
+    pub auto_measure_remote: bool,
     pub drive_selector: bool,
     pub always_root: bool,
     pub show_path: bool,
@@ -23,6 +42,7 @@ pub struct PaneOptions {
     pub hidden_overlay: bool,
     pub trailing_separator: bool,
     pub show_dots: bool,
+    #[serde(deserialize_with = "read_selection")]
     pub selection: SelectionStyle,
 }
 
@@ -38,6 +58,9 @@ impl Default for PaneOptions {
             parent_at_root: false,
             left_to_root: false,
             drive_bar: true,
+            drive_labels: DriveLabels::default(),
+            folder_space: FolderSpace::default(),
+            auto_measure_remote: false,
             drive_selector: true,
             always_root: false,
             show_path: true,
@@ -92,26 +115,55 @@ impl Default for SelectionStyle {
     fn default() -> Self {
         let cursor = RowStyle {
             mono: false,
-            weight: Weight::Semibold,
+            weight: Weight::Normal,
             ink: Ink::Text,
-            fill: Fill::Highlight,
+            fill: Fill::Subtle,
         };
         let marked = RowStyle {
             mono: false,
-            weight: Weight::Bold,
+            weight: Weight::Normal,
             ink: Ink::Link,
-            fill: Fill::Plain,
+            fill: Fill::Highlight,
         };
         Self {
             dim_hidden: true,
             cursor,
             marked,
-            both: RowStyle {
-                fill: Fill::Highlight,
-                ..marked
-            },
+            both: marked,
         }
     }
+}
+
+/// Older settings always serialized all three styles, even if the user
+/// never opened the preferences. Only upgrade that exact stock combination.
+fn read_selection<'de, D: serde::Deserializer<'de>>(input: D) -> Result<SelectionStyle, D::Error> {
+    let style = SelectionStyle::deserialize(input)?;
+    let old_mark = RowStyle {
+        mono: false,
+        weight: Weight::Bold,
+        ink: Ink::Link,
+        fill: Fill::Plain,
+    };
+    let old_cursor = RowStyle {
+        mono: false,
+        weight: Weight::Semibold,
+        ink: Ink::Text,
+        fill: Fill::Highlight,
+    };
+    let old_both = RowStyle {
+        fill: Fill::Highlight,
+        ..old_mark
+    };
+    Ok(
+        if (style.cursor, style.marked, style.both) == (old_cursor, old_mark, old_both) {
+            SelectionStyle {
+                dim_hidden: style.dim_hidden,
+                ..Default::default()
+            }
+        } else {
+            style
+        },
+    )
 }
 
 impl PaneOptions {
@@ -164,7 +216,7 @@ impl SelectionStyle {
     pub fn row<T: Styled>(self, row: T, selected: bool, marked: bool, active: bool, cx: &App) -> T {
         let theme = cx.theme();
         let border = if selected && active {
-            theme.list_active_border
+            theme.primary
         } else if selected {
             theme.muted_foreground
         } else {
@@ -177,6 +229,15 @@ impl SelectionStyle {
         let bg = match style.fill {
             Fill::Plain => theme.background,
             Fill::Subtle => theme.muted,
+            Fill::Highlight if marked => {
+                theme
+                    .background
+                    .blend(
+                        theme
+                            .primary
+                            .opacity(if theme.is_dark() { 0.28 } else { 0.17 }),
+                    )
+            }
             Fill::Highlight => theme.list_active,
         };
         let bg = if active {
@@ -197,7 +258,32 @@ impl SelectionStyle {
         cx: &App,
     ) -> Div {
         let theme = cx.theme();
-        let name = div().flex_1().min_w_0().truncate().child(text);
+        // Only a clipped filename needs a tooltip. Use the actual remaining
+        // width after the icon, padding and any badges have taken their space.
+        let name = div().flex_1().min_w_0().h_full().child(container_query(
+            move |size: Size<Pixels>, window, _| {
+                let style = window.text_style();
+                let font_size = style.font_size.to_pixels(window.rem_size());
+                let run = style.to_run(text.len());
+                let clipped = window
+                    .text_system()
+                    .shape_line(text.clone(), font_size, &[run], None)
+                    .width
+                    > size.width;
+                div()
+                    .flex()
+                    .size_full()
+                    .items_center()
+                    .min_w_0()
+                    .child(div().w_full().truncate().child(text.clone()))
+                    .id("filename")
+                    .when(clipped, |d| {
+                        d.tooltip(move |win, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(win, cx)
+                        })
+                    })
+            },
+        ));
         let Some(style) = self.role(selected, marked) else {
             return name.when(hidden && self.dim_hidden, |d| {
                 d.text_color(theme.muted_foreground)

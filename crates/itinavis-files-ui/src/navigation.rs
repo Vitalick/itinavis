@@ -212,17 +212,21 @@ impl FilePane {
 
     /// Left jumps to the first row or root in panels, and up a level in hierarchical views.
     pub fn navigate_side(&mut self, right: bool, cx: &mut Context<Self>) {
+        if self.is_computer() {
+            self.step(if right { 1 } else { -1 }, cx);
+            return;
+        }
         if self.brief() {
             self.step_column(right, cx);
             return;
         }
         if self.navigation() == Navigation::Panels {
-            if !right {
-                if self.options.left_to_root {
-                    self.root(cx);
-                } else {
-                    self.step(isize::MIN, cx);
-                }
+            if right {
+                self.step(isize::MAX, cx);
+            } else if self.options.left_to_root {
+                self.root(cx);
+            } else {
+                self.step(isize::MIN, cx);
             }
             return;
         }

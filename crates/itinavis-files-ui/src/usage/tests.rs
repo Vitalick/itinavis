@@ -1,4 +1,5 @@
 use super::{FilePane, PaneOptions, SizeMap, Target, Tile, layout, open};
+use crate::FolderSpace;
 use gpui_kit::{AppContext, TestAppContext, point, px, size, test::TestWindowExt};
 use itinavis_analysis::{Analyzer, FolderSize, Node, Report, Scan};
 use itinavis_files::{Entry, FileSource, Kind, Location};
@@ -19,6 +20,13 @@ struct Source {
     denied: AtomicBool,
     hidden: AtomicBool,
     system: AtomicBool,
+}
+
+fn measure_settings() -> PaneOptions {
+    PaneOptions {
+        folder_space: FolderSpace::Measure,
+        ..Default::default()
+    }
 }
 
 impl FileSource for Source {
@@ -75,9 +83,65 @@ fn id(map: &SizeMap, path: &str) -> usize {
 }
 
 #[gpui_kit::test]
-fn measurement_map_navigation_and_return_reuse_one_tree(cx: &mut TestAppContext) {
+async fn folder_preview_is_lazy_and_details_open_the_same_tree(cx: &mut TestAppContext) {
+    use gpui_kit::{Context, Entity, IntoElement, ParentElement, Render, Styled, Window, div};
+    struct Preview(Entity<FilePane>);
+    impl Render for Preview {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .children(FilePane::folder_preview(&self.0, cx))
+        }
+    }
     let source = Arc::new(Source::default());
     let pane = cx.new(|cx| FilePane::new(root(source.clone()), PaneOptions::default(), cx));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| p.step(1, cx));
+    let owner = pane.clone();
+    let (window, _preview) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| {
+                    cx.observe(&owner, |_, _, cx| cx.notify()).detach();
+                    Preview(owner)
+                })
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(source.scans.load(Relaxed), 0);
+        assert!(win.try_find("folder-details").is_none());
+        win.click("folder-measure", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let report = pane.update(cx, |p, _| {
+        assert_eq!(p.current().unwrap().size, Some(600));
+        assert!(p.marked.is_empty());
+        p.snapshots.get(&p.folder.at("/root/A".into())).unwrap().0
+    });
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("folder-details", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, _| {
+        assert_eq!(p.folder.path, Path::new("/root/A"));
+        assert!(p.on_parent());
+        assert!(Arc::ptr_eq(&report, &p.map.as_ref().unwrap().report));
+    });
+    assert_eq!(source.scans.load(Relaxed), 2);
+}
+
+#[gpui_kit::test]
+fn measurement_map_navigation_and_return_reuse_one_tree(cx: &mut TestAppContext) {
+    let source = Arc::new(Source::default());
+    let pane = cx.new(|cx| FilePane::new(root(source.clone()), measure_settings(), cx));
     cx.run_until_parked();
     pane.update(cx, |p, cx| {
         p.step(1, cx);
@@ -163,7 +227,7 @@ fn measurement_map_navigation_and_return_reuse_one_tree(cx: &mut TestAppContext)
 fn incomplete_measurements_keep_their_warning_and_retry_after_refresh(cx: &mut TestAppContext) {
     let source = Arc::new(Source::default());
     source.denied.store(true, Relaxed);
-    let pane = cx.new(|cx| FilePane::new(root(source.clone()), PaneOptions::default(), cx));
+    let pane = cx.new(|cx| FilePane::new(root(source.clone()), measure_settings(), cx));
     cx.run_until_parked();
     pane.update(cx, |p, cx| {
         p.step(1, cx);
@@ -214,7 +278,7 @@ fn pending_measurement_can_feed_a_map_but_cancelled_and_stale_results_cannot(
     cx: &mut TestAppContext,
 ) {
     let source = Arc::new(Source::default());
-    let pane = cx.new(|cx| FilePane::new(root(source.clone()), PaneOptions::default(), cx));
+    let pane = cx.new(|cx| FilePane::new(root(source.clone()), measure_settings(), cx));
     cx.run_until_parked();
     pane.update(cx, |p, cx| {
         p.step(1, cx);

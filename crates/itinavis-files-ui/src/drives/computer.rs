@@ -1,0 +1,459 @@
+//! An overview is a navigation destination, never a writable file source.
+use super::*;
+use gpui_kit::component::{
+    WindowExt,
+    dialog::DialogButtonProps,
+    input::{Input, InputState},
+    scroll::ScrollableElement,
+};
+
+#[derive(Default)]
+pub(super) struct Volume {
+    pub id: String,
+    pub icon: Option<Arc<RenderImage>>,
+}
+
+impl Volume {
+    pub fn probe(drive: &Drive) -> Self {
+        #[cfg(windows)]
+        {
+            super::shell::probe(drive)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = drive;
+            Self::default()
+        }
+    }
+
+    pub fn matches(&self, other: &Self) -> bool {
+        self.id == other.id
+            && self.icon.as_ref().and_then(|i| i.as_bytes(0))
+                == other.icon.as_ref().and_then(|i| i.as_bytes(0))
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct DriveStyle {
+    name: String,
+    icon: Option<String>,
+}
+
+const ICONS: [(&str, assets::IconName); 5] = [
+    ("drive_local", assets::IconName::HardDrive),
+    ("drive_removable", assets::IconName::Usb),
+    ("drive_network", assets::IconName::Network),
+    ("drive_cloud", assets::IconName::Cloud),
+    ("drive_optical", assets::IconName::Disc),
+];
+
+pub(super) fn system_places() -> Vec<(&'static str, PathBuf)> {
+    let mut seen = HashSet::new();
+    [
+        ("place_home", dirs::home_dir()),
+        ("place_desktop", dirs::desktop_dir()),
+        ("place_downloads", dirs::download_dir()),
+        ("place_documents", dirs::document_dir()),
+        ("place_pictures", dirs::picture_dir()),
+        ("place_music", dirs::audio_dir()),
+        ("place_video", dirs::video_dir()),
+        ("place_temp", Some(std::env::temp_dir())),
+    ]
+    .into_iter()
+    .filter_map(|(key, path)| {
+        let path = path?;
+        (path.is_absolute() && seen.insert(path.clone())).then_some((key, path))
+    })
+    .collect()
+}
+
+impl FilePane {
+    pub fn is_computer(&self) -> bool {
+        self.history
+            .get(self.history_ix)
+            .is_some_and(|visit| visit.computer)
+    }
+
+    pub fn show_computer(&mut self, cx: &mut Context<Self>) {
+        if self.is_computer() {
+            return;
+        }
+        self.enter_computer(None, cx);
+    }
+
+    pub(crate) fn enter_computer(&mut self, ix: Option<usize>, cx: &mut Context<Self>) {
+        if self.folder.source.is_remote() {
+            return;
+        }
+        if self.path_locked {
+            self.error = Some(label("tab_path_locked"));
+            cx.notify();
+            return;
+        }
+        self.load = None;
+        self.retry = None;
+        self.error = None;
+        self.map = None;
+        self.finish_address(cx);
+        let cursor = self.current().map(|e| e.path.clone());
+        if let Some(current) = self.history.get_mut(self.history_ix) {
+            current.cursor = cursor;
+        }
+        self.history_ix = ix.unwrap_or_else(|| {
+            self.push_visit(Visit {
+                path: self.folder.path.clone(),
+                cursor: None,
+                computer: true,
+            })
+        });
+        let root = self.drives.root(&self.folder.path);
+        self.drives.place = self
+            .drives
+            .items
+            .iter()
+            .position(|d| d.root == root)
+            .unwrap_or_default();
+        self.step_computer(0, cx);
+        cx.emit(PaneEvent::Selection);
+    }
+
+    pub(crate) fn refresh_computer(&self, cx: &mut Context<Self>) {
+        if let Some((catalog, _)) = &self.drives.monitor {
+            catalog.update(cx, |catalog, cx| catalog.refresh(true, cx));
+        }
+    }
+
+    fn catalog<'a>(&'a self, cx: &'a App) -> Option<&'a Catalog> {
+        self.drives
+            .monitor
+            .as_ref()
+            .map(|(catalog, _)| catalog.read(cx))
+    }
+
+    pub fn system_places<'a>(&'a self, cx: &'a App) -> &'a [(&'static str, PathBuf)] {
+        self.catalog(cx).map_or(&[], |c| c.places.as_slice())
+    }
+
+    pub fn pinned_places<'a>(&'a self, cx: &'a App) -> &'a [PathBuf] {
+        self.catalog(cx).map_or(&[], |c| c.pinned.as_slice())
+    }
+
+    fn place_count(&self, cx: &App) -> usize {
+        self.drives.items.len() + self.system_places(cx).len() + self.pinned_places(cx).len()
+    }
+
+    pub(crate) fn step_computer(&mut self, delta: isize, cx: &mut Context<Self>) {
+        self.drives.place = self
+            .drives
+            .place
+            .saturating_add_signed(delta)
+            .min(self.place_count(cx).saturating_sub(1));
+        self.drives
+            .place_scroll
+            .scroll_to_item(self.drives.place, ScrollStrategy::Nearest);
+        cx.notify();
+    }
+
+    pub(crate) fn open_place(&mut self, cx: &mut Context<Self>) {
+        let ix = self.drives.place;
+        if let Some(drive) = self.drives.items.get(ix) {
+            self.go_to(drive.root.clone(), cx);
+        } else if let Some((_, path)) = self.system_places(cx).get(ix - self.drives.items.len()) {
+            self.go_to(path.clone(), cx);
+        } else if let Some(path) = self
+            .pinned_places(cx)
+            .get(ix - self.drives.items.len() - self.system_places(cx).len())
+        {
+            self.go_to(path.clone(), cx);
+        }
+    }
+
+    fn drive_key(&self, drive: &Drive, cx: &App) -> String {
+        if let Some(volume) = self.catalog(cx).and_then(|c| c.extras.get(&drive.root))
+            && !volume.id.is_empty()
+        {
+            return volume.id.clone();
+        }
+        format!("{:?}|{}|{}", drive.kind, drive.root.display(), drive.label)
+    }
+
+    pub(super) fn drive_caption(&self, drive: &Drive, cx: &App) -> SharedString {
+        let root = self.short_root(&drive.root);
+        if self.folder.source.is_remote() || self.options.drive_labels == DriveLabels::Letter {
+            return root;
+        }
+        let name = self
+            .columns
+            .drives
+            .get(&self.drive_key(drive, cx))
+            .map(|s| s.name.as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&drive.label);
+        if name.is_empty() {
+            return root;
+        }
+        match self.options.drive_labels {
+            DriveLabels::Letter => root,
+            DriveLabels::LetterName => format!("{root} {name}").into(),
+            DriveLabels::IconName => name.to_owned().into(),
+        }
+    }
+
+    pub(super) fn drive_image(&self, drive: &Drive, cx: &App) -> AnyElement {
+        let custom = self
+            .columns
+            .drives
+            .get(&self.drive_key(drive, cx))
+            .and_then(|s| s.icon.as_ref())
+            .and_then(|id| {
+                ICONS
+                    .iter()
+                    .find(|(key, _)| id == key)
+                    .map(|(_, icon)| icon)
+            });
+        if custom.is_none()
+            && let Some(image) = self
+                .catalog(cx)
+                .and_then(|c| c.extras.get(&drive.root))
+                .and_then(|v| v.icon.clone())
+        {
+            return img(image).size_4().flex_none().into_any_element();
+        }
+        Icon::new(
+            custom
+                .cloned()
+                .unwrap_or_else(|| header::drive_icon(drive.kind)),
+        )
+        .small()
+        .into_any_element()
+    }
+
+    fn drive_style(&self, drive: &Drive, win: &mut Window, cx: &mut Context<Self>) {
+        let key = self.drive_key(drive, cx);
+        let style = self.columns.drives.get(&key).cloned().unwrap_or_default();
+        let name = cx.new(|cx| {
+            InputState::new(win, cx)
+                .default_value(style.name)
+                .placeholder(drive.label.clone())
+        });
+        let target = cx.weak_entity();
+        win.open_alert_dialog(cx, move |dialog, _, _| {
+            let field = name.clone();
+            let key = key.clone();
+            let target = target.clone();
+            dialog
+                .confirm()
+                .title(label("drive_personal"))
+                .button_props(
+                    DialogButtonProps::default()
+                        .ok_text(label("apply"))
+                        .cancel_text(label("cancel")),
+                )
+                .child(
+                    Input::new(&name)
+                        .id("volume-name")
+                        .aria_label(label("drive_custom_name")),
+                )
+                .child(div().text_xs().child(label("drive_custom_hint")))
+                .on_ok(move |_, _, cx| {
+                    let name = field.read(cx).value().trim().to_owned();
+                    let _ = target.update(cx, |p, cx| {
+                        p.columns.drives.entry(key.clone()).or_default().name = name;
+                        p.commit_columns(cx);
+                    });
+                    true
+                })
+        });
+    }
+
+    fn edit_drive_button(&self, drive: &Drive, cx: &Context<Self>) -> impl IntoElement + use<> {
+        use gpui_kit::component::menu::DropdownMenu;
+        let key = self.drive_key(drive, cx);
+        let drive = drive.clone();
+        let owner = cx.weak_entity();
+        Button::new("edit-volume")
+            .small()
+            .ghost()
+            .icon(assets::IconName::Settings)
+            .accessibility_label(label("drive_personal"))
+            .tooltip(label("drive_personal"))
+            .dropdown_menu(move |mut menu, _, _| {
+                let target = owner.clone();
+                let volume = drive.clone();
+                menu = menu
+                    .item(PopupMenuItem::new(label("drive_custom_name")).on_click(
+                        move |_, win, cx| {
+                            let _ = target.update(cx, |p, cx| p.drive_style(&volume, win, cx));
+                        },
+                    ))
+                    .separator();
+                for (id, icon) in ICONS {
+                    let target = owner.clone();
+                    let key = key.clone();
+                    menu = menu.item(PopupMenuItem::new(label(id)).icon(icon).on_click(
+                        move |_, _, cx| {
+                            let _ = target.update(cx, |p, cx| {
+                                p.columns.drives.entry(key.clone()).or_default().icon =
+                                    Some(id.to_owned());
+                                p.commit_columns(cx);
+                            });
+                        },
+                    ));
+                }
+                let target = owner.clone();
+                let key = key.clone();
+                menu.separator()
+                    .item(
+                        PopupMenuItem::new(label("drive_reset")).on_click(move |_, _, cx| {
+                            let _ = target.update(cx, |p, cx| {
+                                p.columns.drives.remove(&key);
+                                p.commit_columns(cx);
+                            });
+                        }),
+                    )
+            })
+    }
+
+    fn place_row(&self, ix: usize, cx: &Context<Self>) -> AnyElement {
+        let drive = self.drives.items.get(ix);
+        let (icon, name, subtitle, path) = if let Some(d) = drive {
+            let description = d.space.map_or_else(
+                || label("drive_unavailable"),
+                |s| {
+                    format!(
+                        "{} {} / {}",
+                        label("drive_free"),
+                        format_size(s.available, false),
+                        format_size(s.total, false)
+                    )
+                },
+            );
+            let caption = self.drive_caption(d, cx);
+            let name = if d.label.is_empty() || caption.contains(d.label.as_str()) {
+                caption.to_string()
+            } else {
+                format!("{caption} · {}", d.label)
+            };
+            let description = format!("{} · {description}", self.path_label(&d.root));
+            (self.drive_image(d, cx), name, description, d.root.clone())
+        } else if let Some((key, path)) = self.system_places(cx).get(ix - self.drives.items.len()) {
+            (
+                Icon::new(IconName::Folder).small().into_any_element(),
+                label(key),
+                self.path_label(path).to_string(),
+                path.clone(),
+            )
+        } else if let Some(path) = self
+            .pinned_places(cx)
+            .get(ix - self.drives.items.len() - self.system_places(cx).len())
+        {
+            (
+                Icon::new(assets::IconName::Pin).small().into_any_element(),
+                format!("{} · {}", label("place_explorer"), self.short_root(path)),
+                self.path_label(path).to_string(),
+                path.clone(),
+            )
+        } else {
+            return div().into_any_element();
+        };
+        let hover = cx.theme().list_hover;
+        let selected = ix == self.drives.place;
+        self.options
+            .selection
+            .row(div(), selected, false, self.active, cx)
+            .id(("place", ix))
+            .test_support()
+            .role(Role::ListBoxOption)
+            .aria_selected(selected)
+            .aria_label(format!("{name} · {subtitle}"))
+            .w_full()
+            .h(rems(3.5))
+            .px_3()
+            .flex()
+            .gap_3()
+            .items_center()
+            .when(!selected, |d| d.hover(move |s| s.bg(hover)))
+            .child(icon)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(div().truncate().child(name))
+                    .child(
+                        div()
+                            .truncate()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(subtitle),
+                    ),
+            )
+            .when_some(drive, |d, drive| d.child(self.edit_drive_button(drive, cx)))
+            .on_click(cx.listener(move |pane, event: &ClickEvent, _, cx| {
+                if !pane.is_computer() {
+                    return;
+                }
+                pane.drives.place = ix;
+                if event.click_count() == 2 {
+                    pane.go_to(path.clone(), cx);
+                }
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    pub(crate) fn computer_view(&self, cx: &Context<Self>) -> AnyElement {
+        let count = self.place_count(cx);
+        div()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .h_8()
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .bg(cx.theme().list_head)
+                    .child(format!(
+                        "{} · {}     {} · {}",
+                        label("pref_drives"),
+                        self.drives.items.len(),
+                        label("folder_tree"),
+                        self.system_places(cx).len()
+                    ))
+                    .child(
+                        Button::new("place-favorites")
+                            .ghost()
+                            .small()
+                            .icon(assets::IconName::Bookmark)
+                            .label(label("place_favorites"))
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(PaneEvent::Bookmarks))),
+                    ),
+            )
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        uniform_list(
+                            "places",
+                            count,
+                            cx.processor(|p, range: Range<usize>, _, cx| {
+                                range.map(|ix| p.place_row(ix, cx)).collect::<Vec<_>>()
+                            }),
+                        )
+                        .track_scroll(&self.drives.place_scroll)
+                        .size_full(),
+                    )
+                    .vertical_scrollbar(&self.drives.place_scroll),
+            )
+            .into_any_element()
+    }
+}

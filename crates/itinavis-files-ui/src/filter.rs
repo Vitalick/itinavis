@@ -128,7 +128,7 @@ impl FilePane {
                 .and_then(|path| self.entries.iter().position(|e| e.path == path))
                 .or_else(|| (!self.entries.is_empty()).then_some(0))
                 .map(Row::Entry)
-                .or_else(|| self.folder.path.parent().map(|_| Row::Parent));
+                .or_else(|| self.can_parent().then_some(Row::Parent));
         }
         self.scroll_to_cursor();
         // Filtering can replace the selected path without changing its row index.

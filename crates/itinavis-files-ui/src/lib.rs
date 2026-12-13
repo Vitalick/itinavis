@@ -1,8 +1,17 @@
+mod address;
 mod appearance;
+pub use address::directory;
+mod shortcut;
+pub use shortcut::menu_item;
 mod columns;
-pub use columns::{Column, ColumnSet, ColumnSettings, FileColors, SortKey, edit_column_settings};
+pub use columns::{
+    Column, ColumnSet, ColumnSettings, FileColors, PanePosition, SortKey, edit_column_settings,
+};
 mod drives;
-pub use appearance::{Fill, Ink, PaneOptions, RowStyle, SelectionStyle, Weight};
+pub use appearance::{
+    DriveLabels, Fill, FolderSpace, Ink, PaneOptions, RowStyle, SelectionStyle, Weight,
+};
+pub use drives::DriveStyle;
 mod filter;
 mod navigation;
 pub use navigation::Navigation;
@@ -35,6 +44,7 @@ pub enum PaneEvent {
     Selection,
     OpenFile,
     OpenPath,
+    OpenServer(String),
     LocalTerminal(PathBuf),
     Bookmarks,
     Rename,
@@ -69,6 +79,8 @@ pub struct FilePane {
     selected: Option<Row>,
     active: bool,
     path_locked: bool,
+    address: Option<address::Editor>,
+    restore: Option<PanePosition>,
     scroll: UniformListScrollHandle,
     error: Option<String>,
     retry: Option<(Visit, Option<usize>)>,
@@ -79,6 +91,7 @@ pub struct FilePane {
     columns: ColumnSettings,
     table: columns::Table,
     scan: Option<SizeJob>,
+    sizes: usage::Measurements,
     snapshots: Snapshots,
     map: Option<usage::SizeMap>,
     partial: Option<usage::PartialScan>,
@@ -92,6 +105,7 @@ struct SizeJob {
     path: PathBuf,
     show_map: bool,
     scan: Scan,
+    started: std::time::Instant,
     _ticker: Task<()>,
 }
 
@@ -99,6 +113,7 @@ struct SizeJob {
 struct Visit {
     path: PathBuf,
     cursor: Option<PathBuf>,
+    computer: bool,
 }
 
 struct Load {
@@ -152,6 +167,8 @@ impl FilePane {
             selected: None,
             active: true,
             path_locked: false,
+            address: None,
+            restore: None,
             scroll: Default::default(),
             error: None,
             retry: None,
@@ -162,6 +179,7 @@ impl FilePane {
             marked: Default::default(),
             marked_size: Default::default(),
             scan: None,
+            sizes: Default::default(),
             snapshots: Snapshots::default(),
             map: None,
             partial: None,
@@ -212,6 +230,11 @@ impl FilePane {
             || self.options.show_dots != options.show_dots
             || self.options.show_system != options.show_system;
         self.options = options;
+        if self.on_parent() && !self.can_parent() {
+            self.selected = (!self.entries.is_empty()).then_some(Row::Entry(0));
+            self.scroll_to_cursor();
+            cx.emit(PaneEvent::Selection);
+        }
         if refilter {
             let cursor = self.current().map(|e| e.path.clone());
             let marked = !self.marked.is_empty();
@@ -222,7 +245,7 @@ impl FilePane {
             if self.marked.is_empty()
                 && (marked || cursor.as_ref() != self.current().map(|e| &e.path))
             {
-                self.selected = self.folder.path.parent().map(|_| Row::Parent);
+                self.selected = self.can_parent().then_some(Row::Parent);
                 self.scroll_to_cursor();
                 self.preview_folder(cx);
                 cx.emit(PaneEvent::Selection);
@@ -242,10 +265,13 @@ impl FilePane {
     }
 
     pub fn ready(&self) -> bool {
-        self.load.is_none() && !self.history.is_empty()
+        self.load.is_none() && !self.history.is_empty() && !self.is_computer()
     }
 
     pub fn current(&self) -> Option<&Entry> {
+        if self.is_computer() {
+            return None;
+        }
         let Row::Entry(ix) = self.selected? else {
             return None;
         };
@@ -253,7 +279,13 @@ impl FilePane {
     }
 
     pub fn on_parent(&self) -> bool {
-        self.selected == Some(Row::Parent)
+        !self.is_computer() && self.selected == Some(Row::Parent)
+    }
+
+    pub fn on_folder(&self) -> bool {
+        self.ready()
+            && !self.nested_map_selection()
+            && self.current().is_some_and(|e| e.kind == Kind::Folder)
     }
     /// Creating in an empty listing still targets the current folder.
     pub fn can_create(&self) -> bool {
@@ -262,7 +294,8 @@ impl FilePane {
             && (!self.on_parent() || self.entries.is_empty() || !self.marked.is_empty())
     }
     pub fn writable(&self) -> bool {
-        self.folder.source.publication() != itinavis_files::Publication::ReadOnly
+        !self.is_computer()
+            && self.folder.source.publication() != itinavis_files::Publication::ReadOnly
     }
     pub fn has_selection(&self) -> bool {
         self.ready()
@@ -290,7 +323,7 @@ impl FilePane {
             .collect()
     }
     pub fn mark(&mut self, cx: &mut Context<Self>) {
-        if self.nested_map_selection() {
+        if !self.ready() || self.nested_map_selection() {
             return;
         }
         if let Some(Row::Entry(i)) = self.selected {
@@ -309,6 +342,9 @@ impl FilePane {
         }
     }
     pub fn mark_all(&mut self, cx: &mut Context<Self>) {
+        if !self.ready() {
+            return;
+        }
         if self.marked.is_empty() {
             self.marked.extend(
                 self.entries
@@ -347,7 +383,16 @@ impl FilePane {
         }
         self.error = None;
         self.retry = None;
-        self.accept_listing(Visit { path, cursor: None }, None, entries, cx);
+        self.accept_listing(
+            Visit {
+                path,
+                cursor: None,
+                computer: false,
+            },
+            None,
+            entries,
+            cx,
+        );
         true
     }
 
@@ -395,6 +440,10 @@ impl FilePane {
     }
 
     pub fn reload(&mut self, cx: &mut Context<Self>) {
+        if self.is_computer() {
+            self.refresh_computer(cx);
+            return;
+        }
         self.refresh(self.current().map(|e| e.path.clone()), cx);
     }
 
@@ -417,8 +466,17 @@ impl FilePane {
     }
 
     fn navigate(&mut self, path: PathBuf, cursor: Option<PathBuf>, cx: &mut Context<Self>) {
-        let ix = (!self.history.is_empty() && path == self.folder.path).then_some(self.history_ix);
-        self.load_directory(Visit { path, cursor }, ix, cx);
+        let ix = (!self.history.is_empty() && !self.is_computer() && path == self.folder.path)
+            .then_some(self.history_ix);
+        self.load_directory(
+            Visit {
+                path,
+                cursor,
+                computer: false,
+            },
+            ix,
+            cx,
+        );
     }
 
     fn history_target(&self, forward: bool) -> Option<usize> {
@@ -453,26 +511,25 @@ impl FilePane {
         // A descent in columns mode moves the current entries into a side column.
         let cursor = self.current().map(|e| e.path.clone());
         self.prepare_columns(&target.path);
+        if self.folder.path != target.path {
+            self.sizes.leave(&target.path);
+        }
         if ix != Some(self.history_ix) {
             if let Some(current) = self.history.get_mut(self.history_ix) {
                 current.cursor = cursor;
             }
             self.marked.clear();
             // Start on [..] unless the visit restores a particular item below.
-            self.selected = target.path.parent().map(|_| Row::Parent);
             self.folder.path = target.path;
+            self.selected = self.can_parent().then_some(Row::Parent);
             self.history_ix = if let Some(ix) = ix {
                 ix
             } else {
-                self.history.truncate(self.history_ix + 1);
-                self.history.push_back(Visit {
+                self.push_visit(Visit {
                     path: self.folder.path.clone(),
                     cursor: None,
-                });
-                if self.history.len() > 128 {
-                    self.history.pop_front();
-                }
-                self.history.len() - 1
+                    computer: false,
+                })
             };
         }
         if let Some(job) = &mut self.scan {
@@ -488,11 +545,23 @@ impl FilePane {
         self.restore_sizes();
         self.hidden.clear();
         self.remember_drive(cx);
+        self.finish_address(cx);
         self.refilter(target.cursor, cx);
+        self.apply_position(cx);
         self.reveal_tree(false);
+        if self.sizes.map_after_open.take().as_ref() == Some(&self.folder.path) {
+            self.toggle_map(cx);
+        }
     }
 
     fn load_directory(&mut self, target: Visit, history_ix: Option<usize>, cx: &mut Context<Self>) {
+        if self.sizes.map_after_open.as_ref() != Some(&target.path) {
+            self.sizes.map_after_open = None;
+        }
+        if target.computer {
+            self.enter_computer(history_ix, cx);
+            return;
+        }
         self.retry = None;
         if self.blocked_by_lock(&target.path, cx) {
             return;
@@ -524,6 +593,7 @@ impl FilePane {
                 match result {
                     Ok(entries) => pane.accept_listing(target, history_ix, entries, cx),
                     Err(error) => {
+                        pane.failed_address();
                         pane.error = Some(format!("{} · {error}", pane.path_label(&target.path)));
                         pane.retry = Some((target, history_ix));
                         cx.emit(PaneEvent::Selection);
@@ -541,14 +611,32 @@ impl FilePane {
     }
 
     pub fn parent(&mut self, cx: &mut Context<Self>) {
-        if let Some(parent) = self.folder.path.parent() {
+        if self.is_computer() {
+            self.history(false, cx);
+        } else if let Some(parent) = self.folder.path.parent() {
             self.navigate(parent.to_owned(), Some(self.folder.path.clone()), cx);
+        } else if self.can_parent() {
+            self.show_computer(cx);
         }
+    }
+
+    fn can_parent(&self) -> bool {
+        self.folder.path.parent().is_some()
+            || (self.options.parent_at_root && !self.folder.source.is_remote())
+    }
+
+    fn push_visit(&mut self, visit: Visit) -> usize {
+        self.history.truncate(self.history_ix + 1);
+        self.history.push_back(visit);
+        if self.history.len() > 128 {
+            self.history.pop_front();
+        }
+        self.history.len() - 1
     }
 
     fn root(&mut self, cx: &mut Context<Self>) {
         let root = self.drives.root(&self.folder.path);
-        if root != self.folder.path {
+        if root != self.folder.path || self.is_computer() {
             self.navigate(root.to_owned(), None, cx);
         }
     }
@@ -592,7 +680,11 @@ impl FilePane {
     }
 
     pub fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
-        let offset = usize::from(self.folder.path.parent().is_some());
+        if self.is_computer() {
+            self.step_computer(delta, cx);
+            return;
+        }
+        let offset = usize::from(self.can_parent());
         let count = self.entries.len() + offset;
         if count == 0 {
             return;
@@ -612,6 +704,10 @@ impl FilePane {
     }
 
     pub fn open(&mut self, cx: &mut Context<Self>) {
+        if self.is_computer() {
+            self.open_place(cx);
+            return;
+        }
         if self.nested_map_selection() {
             self.open_selected_tile(cx);
             return;
@@ -631,9 +727,15 @@ impl FilePane {
     }
 
     fn parent_row(&self, folder: &Path, listing: bool, cx: &Context<Self>) -> AnyElement {
-        let enabled = folder.parent().is_some();
+        let enabled = folder.parent().is_some() || (listing && self.can_parent());
         let selected = listing && self.on_parent();
-        let help = label(if enabled { "up" } else { "already_root" });
+        let help = label(if enabled && folder.parent().is_none() {
+            "all_drives"
+        } else if enabled {
+            "up"
+        } else {
+            "already_root"
+        });
         let hover = cx.theme().list_hover;
         let style = self.options.selection;
         let folder = folder.to_owned();
@@ -642,7 +744,8 @@ impl FilePane {
             .id("parent-row")
             .test_support()
             .role(Role::ListBoxOption)
-            .aria_selected(selected)
+            .aria_selected(false)
+            .when(selected, |d| d.aria_active_descendant())
             .aria_label(format!("[..] · {help}"))
             .tooltip(move |win, cx| {
                 gpui_kit::component::tooltip::Tooltip::new(help.clone()).build(win, cx)
@@ -708,17 +811,10 @@ impl FilePane {
             .min_w_0()
             .overflow_hidden()
             .role(Role::ListBoxOption)
-            .aria_selected(marked || selected)
+            .aria_selected(marked || (selected && self.marked.is_empty()))
+            .when(selected, |d| d.aria_active_descendant())
+            .when(marked, |d| d.aria_description(label("marked_row")))
             .aria_label(name.clone())
-            .when(
-                self.brief() || self.navigation() == Navigation::Columns,
-                |d| {
-                    let name = name.clone();
-                    d.tooltip(move |win, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(name.clone()).build(win, cx)
-                    })
-                },
-            )
             .when(self.options.compact, |d| d.h_6())
             .when(!self.options.compact, |d| d.h_8())
             .min_h(self.min_row_height())
@@ -775,7 +871,7 @@ impl FilePane {
             let marks = marks.clone();
             let owner = cx.weak_entity();
             menu = menu.item(
-                PopupMenuItem::new(format!("{}    {shortcut}", label(key)))
+                menu_item(label(key), shortcut, None)
                     .disabled(!self.command_enabled(action, &path))
                     .on_click(move |_, _, cx| {
                         let _ = owner.update(cx, |p, cx| {
@@ -805,13 +901,12 @@ impl FilePane {
             ));
         }
         let owner = cx.weak_entity();
-        menu.separator().item(
-            PopupMenuItem::new(format!("{}    Ctrl+R", label("refresh"))).on_click(
-                move |_, _, cx| {
+        menu.separator()
+            .item(
+                menu_item(label("refresh"), "Ctrl+R", None).on_click(move |_, _, cx| {
                     let _ = owner.update(cx, FilePane::reload);
-                },
-            ),
-        )
+                }),
+            )
     }
 
     fn command_enabled(&self, action: Option<PaneCommand>, path: &Path) -> bool {
@@ -821,7 +916,7 @@ impl FilePane {
                     && self.has_single_selection()
                     && (self.marked.is_empty() || self.marked.contains(path))
             }
-            Some(PaneCommand::View) => self.selected_file_path().is_some(),
+            Some(PaneCommand::View) => self.selected_file_path().is_some() || self.on_folder(),
             Some(PaneCommand::Edit) => self.selected_file_path().is_some(),
             Some(PaneCommand::Create) => self.can_create(),
             Some(PaneCommand::Copy) => self.has_selection(),
@@ -857,7 +952,10 @@ impl FilePane {
             options.drive_bar = false;
             options.show_path = false;
         }
-        let share = compact && options.show_path;
+        if self.address.is_some() {
+            options.show_path = true;
+        }
+        let share = compact && options.show_path && self.address.is_none();
         let status = options.status_bar && !compact;
         div()
             .flex()
@@ -917,7 +1015,7 @@ impl FilePane {
                         }),
                 )
             })
-            .when(!self.mask.is_empty(), |d| {
+            .when(!self.is_computer() && !self.mask.is_empty(), |d| {
                 d.child(
                     div()
                         .flex()
@@ -938,9 +1036,13 @@ impl FilePane {
                         ),
                 )
             })
-            .child(self.navigation_view(cx))
+            .child(if self.is_computer() {
+                self.computer_view(cx)
+            } else {
+                self.navigation_view(cx)
+            })
             .when_some(self.map.as_ref(), |d, map| d.child(map.render(self, cx)))
-            .when(status || progress, |d| {
+            .when(!self.is_computer() && (status || progress), |d| {
                 d.child(
                     div()
                         .px_3()
@@ -954,19 +1056,21 @@ impl FilePane {
                         .gap_3()
                         .when(status, |d| d.child(self.item_status()))
                         .when_some(self.scan.as_ref(), |d, job| {
-                            d.child(format!(
-                                "{} · {}",
+                            let path = job.path.clone();
+                            let name = self.entry_name(&job.path, true);
+                            d.child(div().min_w_0().truncate().child(format!(
+                                "{name} · {} · {}",
                                 label("scanning"),
                                 job.scan.progress().files
-                            ))
+                            )))
                             .child(
                                 Button::new("stop-scan")
                                     .small()
                                     .ghost()
                                     .label(label("cancel"))
-                                    .on_click(
-                                        cx.listener(|pane, _, _, cx| pane.measure_or_cancel(cx)),
-                                    ),
+                                    .on_click(cx.listener(move |pane, _, _, cx| {
+                                        pane.stop_measurement(&path, cx)
+                                    })),
                             )
                         })
                         .when_some(self.partial.as_ref(), |d, partial| {

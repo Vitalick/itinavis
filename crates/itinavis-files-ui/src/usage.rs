@@ -11,6 +11,8 @@ use std::{collections::HashMap, fmt::Write as _};
 
 mod layout;
 mod open;
+mod preview;
+pub(super) use preview::Measurements;
 mod scan;
 mod search;
 #[cfg(test)]

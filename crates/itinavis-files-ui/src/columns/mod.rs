@@ -6,7 +6,9 @@ use std::{cell::Cell, collections::BTreeMap};
 mod editor;
 mod header;
 pub use editor::edit_column_settings;
+mod position;
 mod render;
+pub use position::PanePosition;
 #[cfg(test)]
 mod tests;
 mod values;
@@ -50,6 +52,8 @@ pub struct FileColors {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ColumnSettings {
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub drives: BTreeMap<String, DriveStyle>,
     pub local: ColumnSet,
     pub remote: ColumnSet,
     pub named: BTreeMap<String, ColumnSet>,
@@ -63,6 +67,7 @@ pub struct ColumnSettings {
 impl Default for ColumnSettings {
     fn default() -> Self {
         Self {
+            drives: BTreeMap::new(),
             local: ColumnSet::default(),
             remote: ColumnSet::new(true),
             named: BTreeMap::new(),
@@ -203,6 +208,7 @@ pub(super) struct Table {
     detail_scroll: ScrollHandle,
     brief_scroll: ScrollHandle,
     brief_rows: Cell<usize>,
+    restored_rows: Cell<Option<usize>>,
     pub(super) reveal: Cell<bool>,
     pinned_width: Cell<Pixels>,
     offset: Cell<Pixels>,
@@ -246,7 +252,7 @@ impl FilePane {
         cx.notify();
     }
 
-    fn commit_columns(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn commit_columns(&mut self, cx: &mut Context<Self>) {
         self.scroll_to_cursor();
         cx.emit(PaneEvent::ColumnsChanged);
         cx.notify();
@@ -257,7 +263,7 @@ impl FilePane {
     }
 
     pub fn set_brief(&mut self, brief: bool, cx: &mut Context<Self>) {
-        if brief && self.navigation() == Navigation::Columns {
+        if self.navigation() == Navigation::Columns {
             self.set_navigation(Navigation::Panels, cx);
         }
         self.set_mut().brief = brief;

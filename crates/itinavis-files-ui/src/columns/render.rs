@@ -130,15 +130,8 @@ impl FilePane {
         marked: bool,
         cx: &Context<Self>,
     ) -> Div {
-        let measuring = self.scan.as_ref().filter(|job| job.path == entry.path);
         let size = || {
-            measuring
-                .map(|job| {
-                    format!(
-                        "… {}",
-                        format_size(job.scan.progress().bytes, self.options.exact_bytes)
-                    )
-                })
+            self.size_state(entry)
                 .or_else(|| values::value(entry, "size", self.options.exact_bytes))
         };
         if self.brief() || self.navigation() == Navigation::Columns {
@@ -163,10 +156,6 @@ impl FilePane {
             if field.id == "name" {
                 return cell
                     .child(self.row_content(entry, name.clone(), selected, marked, cx))
-                    .tooltip({
-                        let name = name.clone();
-                        move |win, cx| Tooltip::new(name.clone()).build(win, cx)
-                    })
                     .into_any_element();
             }
             let value = if field.id == "size" {
@@ -188,7 +177,10 @@ impl FilePane {
                         })
                         .child(text.clone()),
                 )
-                .tooltip(move |win, cx| Tooltip::new(text.clone()).build(win, cx))
+                .when(
+                    text.chars().count() as f32 * 8. > f32::from(width),
+                    |cell| cell.tooltip(move |win, cx| Tooltip::new(text.clone()).build(win, cx)),
+                )
                 .into_any_element()
         })
     }
@@ -215,7 +207,7 @@ impl FilePane {
         let width = size.width;
         // The menu at the right edge of the header must never cover the last resize handle.
         let mut content = if header && !finder && !brief {
-            height
+            height * 2.
         } else {
             px(0.)
         };
@@ -356,12 +348,20 @@ impl FilePane {
         let rows = (((height - px(10.)) / row_height).floor() as usize).max(1);
         let resized = self.table.brief_rows.replace(rows) != rows;
         let cols = count.div_ceil(rows);
-        let column_width = px(f32::from(self.set().brief_width)).min(width.max(px(80.)));
+        // Fit whole columns. Revealing a row should never leave a sliver of
+        // the adjacent column visible or hide the rightmost file name.
+        let visible = (width / px(f32::from(self.set().brief_width)))
+            .floor()
+            .max(1.);
+        let column_width = (width / visible).max(px(1.));
         let total_width = column_width * cols as f32;
         let overflow = (total_width - width).max(px(0.));
         let scroll = &self.table.brief_scroll;
         let mut left = (-scroll.offset().x).clamp(px(0.), overflow);
-        if self.table.reveal.replace(false) || resized || scroll.bounds().size.width != width {
+        let same_height = self.table.restored_rows.take() == Some(rows);
+        if self.table.reveal.replace(false)
+            || (!same_height && (resized || scroll.bounds().size.width != width))
+        {
             let index = match self.selected {
                 Some(Row::Entry(i)) => i + usize::from(self.has_parent_row()),
                 _ => 0,
@@ -434,18 +434,24 @@ impl FilePane {
         let count = self.entries.len() + offset;
         let stride = self.table.brief_rows.get().max(1);
         let col = position / stride;
-        if count == 0 || (!right && col == 0) || (right && (col + 1) * stride >= count) {
+        if count == 0 {
             return;
         }
-        let ix = if right {
+        let ix = if !right && col == 0 {
+            0
+        } else if right && (col + 1) * stride >= count {
+            count - 1
+        } else if right {
             (position + stride).min(count - 1)
         } else {
             position - stride
         };
         if let Some(i) = ix.checked_sub(offset) {
             self.select(i, cx);
-        } else if self.folder.path.parent().is_some() {
+        } else if self.can_parent() {
             self.choose(Row::Parent, cx);
+        } else if !self.entries.is_empty() {
+            self.select(0, cx);
         }
     }
 
@@ -486,11 +492,37 @@ impl FilePane {
                             .into_any_element()
                     }),
             )
+            .when(self.navigation() != Navigation::Columns, |d| {
+                d.child(
+                    Button::new("list-mode")
+                        .small()
+                        .ghost()
+                        .icon(if self.brief() {
+                            assets::IconName::List
+                        } else {
+                            assets::IconName::Columns3
+                        })
+                        .accessibility_label(label(if self.brief() {
+                            "detail_mode"
+                        } else {
+                            "menu_brief"
+                        }))
+                        .tooltip(if self.brief() {
+                            format!("{} · Ctrl+F2", label("detail_mode"))
+                        } else {
+                            format!("{} · Ctrl+F1", label("menu_brief"))
+                        })
+                        .on_click(cx.listener(|pane, _, _, cx| {
+                            cx.emit(PaneEvent::Activate);
+                            pane.toggle_brief(cx);
+                        })),
+                )
+            })
             .child(
                 Button::new("columns-menu")
                     .ghost()
                     .small()
-                    .icon(assets::IconName::Columns3)
+                    .icon(assets::IconName::Settings)
                     .accessibility_label(label("field_menu"))
                     .tooltip(label("field_menu"))
                     .dropdown_menu(move |menu, _, cx| {

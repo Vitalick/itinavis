@@ -6,6 +6,9 @@ impl Global for Shared {}
 
 pub(super) struct Catalog {
     pub drives: Vec<Drive>,
+    pub places: Vec<(&'static str, PathBuf)>,
+    pub pinned: Vec<PathBuf>,
+    pub extras: HashMap<PathBuf, super::computer::Volume>,
     discovery: Option<Task<()>>,
     probing: HashMap<PathBuf, Task<()>>,
     _timer: Task<()>,
@@ -31,6 +34,32 @@ impl Catalog {
             return catalog;
         }
         let catalog = cx.new(|cx: &mut Context<Self>| {
+            let places = cx.background_spawn(async { super::computer::system_places() });
+            cx.spawn(async move |owner, cx| {
+                let places = places.await;
+                let _ = owner.update(cx, |catalog, cx| {
+                    catalog.places = places;
+                    cx.notify();
+                });
+                #[cfg(windows)]
+                {
+                    let mut pinned = cx.background_spawn(async { super::pinned::load() }).await;
+                    let _ = owner.update(cx, |catalog, cx| {
+                        pinned.retain(|p| !catalog.places.iter().any(|(_, system)| system == p));
+                        catalog.pinned = pinned;
+                        cx.notify();
+                    });
+                }
+            })
+            .detach();
+            cx.on_release(|catalog, cx| {
+                for (_, volume) in catalog.extras.drain() {
+                    if let Some(icon) = volume.icon {
+                        cx.drop_image(icon, None);
+                    }
+                }
+            })
+            .detach();
             let timer = cx.spawn(async move |owner, cx| {
                 let mut tick = 0;
                 loop {
@@ -47,6 +76,9 @@ impl Catalog {
             });
             Self {
                 drives: Vec::new(),
+                places: Vec::new(),
+                pinned: Vec::new(),
+                extras: HashMap::new(),
                 discovery: None,
                 probing: HashMap::new(),
                 _timer: timer,
@@ -88,24 +120,47 @@ impl Catalog {
         // A removed device's late results must not populate a replacement at the same path.
         self.probing
             .retain(|root, _| drives.iter().any(|d| d.root == *root));
+        self.extras.retain(|root, volume| {
+            if drives.iter().any(|drive| drive.root == *root) {
+                true
+            } else {
+                if let Some(icon) = volume.icon.take() {
+                    cx.drop_image(icon, None);
+                }
+                false
+            }
+        });
         for drive in &mut drives {
             let old = self.drives.iter().find(|old| old.root == drive.root);
             if (probe_all || old.is_none()) && !self.probing.contains_key(&drive.root) {
                 let mut sample = drive.clone();
                 let job = cx.background_spawn(async move {
                     sample.probe();
-                    sample
+                    let volume = super::computer::Volume::probe(&sample);
+                    (sample, volume)
                 });
                 let task = cx.spawn(async move |owner, cx| {
-                    let result = job.await;
+                    let (result, volume) = job.await;
                     let _ = owner.update(cx, |catalog, cx| {
                         catalog.probing.remove(&result.root);
                         if let Some(slot) =
                             catalog.drives.iter_mut().find(|d| d.root == result.root)
-                            && *slot != result
                         {
-                            *slot = result;
-                            cx.notify();
+                            let changed = catalog
+                                .extras
+                                .get(&result.root)
+                                .is_none_or(|old| !old.matches(&volume));
+                            if changed
+                                && let Some(old) =
+                                    catalog.extras.insert(result.root.clone(), volume)
+                                && let Some(icon) = old.icon
+                            {
+                                cx.drop_image(icon, None);
+                            }
+                            if changed || *slot != result {
+                                *slot = result;
+                                cx.notify();
+                            }
                         }
                     });
                 });
@@ -136,6 +191,9 @@ mod tests {
         let network = Drive::new("/test/pending-share", DriveKind::Network);
         let catalog = cx.new(|cx| Catalog {
             drives: vec![network.clone()],
+            places: Vec::new(),
+            pinned: Vec::new(),
+            extras: HashMap::new(),
             probing: HashMap::from([(
                 network.root.clone(),
                 cx.spawn(async |_, _| std::future::pending().await),

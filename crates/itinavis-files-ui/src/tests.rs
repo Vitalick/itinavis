@@ -71,6 +71,95 @@ fn cursor(pane: &FilePane) -> &Path {
 }
 
 #[gpui_kit::test]
+async fn inline_address_keeps_invalid_input_and_cancels_without_navigation(
+    cx: &mut TestAppContext,
+) {
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(root(Arc::default()), PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.update_window(window, |_, win, _| win.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+    let edit = |cx: &mut TestAppContext, value: &str, key: &str| {
+        cx.update_window(window, |_, win, cx| {
+            pane.update(cx, |p, cx| p.edit_path(win, cx));
+            win.render_frame(cx);
+            assert!(win.find("address-input").visible());
+            win.input(value, cx);
+            win.press(key, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    edit(cx, "/root/blocked", "enter");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("address-input").value(), Some("/root/blocked"));
+        assert!(pane.read(cx).error.is_some());
+        assert_eq!(pane.read(cx).folder().path, Path::new("/root"));
+    })
+    .unwrap();
+    edit(cx, "/root/beta", "escape");
+    pane.update(cx, |p, _| {
+        assert!(p.address.is_none());
+        assert!(p.error.is_none());
+        assert_eq!(p.folder.path, Path::new("/root"));
+    });
+    edit(cx, "/root/папка с пробелами", "enter");
+    pane.update(cx, |p, _| {
+        assert!(p.address.is_none());
+        assert!(p.on_parent());
+        assert_eq!(p.folder.path, Path::new("/root/папка с пробелами"));
+        assert_eq!(super::directory(&p.folder, "../../.."), None);
+        assert_eq!(
+            super::directory(&p.folder, "../alpha"),
+            Some(PathBuf::from("/root/alpha"))
+        );
+        assert_eq!(super::directory(&p.folder, "ssh://name:password@foo"), None);
+    });
+}
+
+#[gpui_kit::test]
+fn remote_space_policy_and_queue_cancel_only_the_requested_folder(cx: &mut TestAppContext) {
+    let pane = cx.new(|cx| FilePane::new(root(Arc::default()), PaneOptions::default(), cx));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        p.step(1, cx);
+        p.measure(cx);
+        assert!(p.marked.contains(cursor(p)) && p.scan.is_none());
+        p.measure(cx);
+        p.set_options(
+            PaneOptions {
+                auto_measure_remote: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        p.measure(cx);
+        let running = p.scan.as_ref().unwrap().scan.clone();
+        p.measure(cx);
+        assert!(p.marked.is_empty() && !running.is_cancelled());
+        p.step(1, cx);
+        p.measure(cx);
+        assert!(p.measurement_pending(Path::new("/root/beta")));
+        p.stop_measurement(Path::new("/root/beta"), cx);
+        assert!(!p.measurement_pending(Path::new("/root/beta")));
+        assert!(!running.is_cancelled());
+        p.stop_measurement(Path::new("/root/alpha"), cx);
+        assert!(running.is_cancelled());
+        assert_eq!(p.selected_items()[0].path, Path::new("/root/beta"));
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, _| assert!(p.scan.is_none()));
+}
+
+#[gpui_kit::test]
 fn remote_names_and_commands_respect_source_and_current_selection(cx: &mut TestAppContext) {
     use super::PaneCommand::{Copy, Create, Delete, Edit, Move, View};
     let options = PaneOptions {
