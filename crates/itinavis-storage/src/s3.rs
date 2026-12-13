@@ -27,6 +27,10 @@ fn entry(path: PathBuf, object: Object) -> Entry {
 fn revision(o: &Object) -> u128 {
     use ring::digest::{Context, SHA256};
     let mut digest = Context::new(&SHA256);
+    // In particular, "dir" and its marker "dir/" can both have the
+    // empty-content ETag and no version ID. They are separate objects.
+    digest.update(&(o.key.len() as u64).to_le_bytes());
+    digest.update(o.key.as_bytes());
     digest.update(o.etag.as_bytes());
     digest.update(&[0]);
     digest.update(o.version_id.as_deref().unwrap_or("").as_bytes());
@@ -98,6 +102,7 @@ impl Mount {
         let mut by_parent = TreeListing::from([(folder.to_owned(), Vec::new())]);
         let mut token = None;
         let mut seen = HashSet::new();
+        let mut slash_objects = HashSet::new();
         loop {
             check()?;
             let page = self.client.list(&prefix, true, token.as_deref())?;
@@ -106,6 +111,11 @@ impl Mount {
             }
             for o in page.objects {
                 check()?;
+                // Empty markers are hidden in the projected tree, so the
+                // final duplicate-name check would miss a conflicting page.
+                if o.key.ends_with('/') && !slash_objects.insert(o.key.clone()) {
+                    return Err(ErrorKind::InvalidData.into());
+                }
                 let rest = o.key.strip_prefix(&prefix).ok_or(ErrorKind::InvalidData)?;
                 let mut parts = rest.split('/').peekable();
                 let mut parent = folder.to_owned();
@@ -316,11 +326,23 @@ impl FileSource for Mount {
             return Ok(Some(entry(path.to_owned(), o)));
         }
         let prefix = key(&self.prefix, path, true)?;
-        let page = self.client.list(&prefix, false, None)?;
-        Ok(
-            (path.parent().is_none() || !page.objects.is_empty() || !page.prefixes.is_empty())
-                .then(|| Entry::posix(path.to_owned(), Kind::Folder, None)),
-        )
+        let mut token = None;
+        let mut seen = HashSet::new();
+        loop {
+            let page = self.client.list(&prefix, false, token.as_deref())?;
+            if path.parent().is_none() || !page.objects.is_empty() || !page.prefixes.is_empty() {
+                return Ok(Some(Entry::posix(path.to_owned(), Kind::Folder, None)));
+            }
+            // A filtered or sparse page may be empty yet have a successor.
+            // Only the last page can confirm that a prefix does not exist.
+            let Some(next) = page.next else {
+                return Ok(None);
+            };
+            if !seen.insert(next.clone()) {
+                return Err(ErrorKind::InvalidData.into());
+            }
+            token = Some(next);
+        }
     }
     fn open(&self, file: &Path) -> io::Result<Box<dyn Read + Send>> {
         self.client.open(&key(&self.prefix, file, false)?)

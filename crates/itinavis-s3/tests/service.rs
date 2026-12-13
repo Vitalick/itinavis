@@ -416,3 +416,33 @@ fn unsupported_destinations_and_anonymous_writes_fail_before_io() {
     assert!(client.copy_new(&Object::default(), "empty").is_err());
     handle.join().unwrap();
 }
+
+#[test]
+fn an_empty_final_page_must_match_the_requested_scope() {
+    let wrong = [
+        "<Name>different</Name>",
+        "<Prefix>b/</Prefix><KeyCount>0</KeyCount>",
+        "<Delimiter>/</Delimiter>",
+        "<ContinuationToken>stale</ContinuationToken>",
+        "<StartAfter>a/z</StartAfter>",
+        "<KeyCount>1</KeyCount>",
+    ];
+    let (client, handle) = service(
+        wrong
+            .iter()
+            .map(|field| {
+                xml(&format!(
+                    "<ListBucketResult>{field}<IsTruncated>false</IsTruncated></ListBucketResult>"
+                ))
+            })
+            .collect(),
+    );
+    for field in wrong {
+        assert_eq!(
+            client.list("a/", true, Some("next")).unwrap_err().kind(),
+            ErrorKind::InvalidData,
+            "{field}"
+        );
+    }
+    assert_eq!(handle.join().unwrap().len(), wrong.len());
+}

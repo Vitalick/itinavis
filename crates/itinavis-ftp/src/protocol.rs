@@ -9,6 +9,13 @@ use std::{
 use zeroize::Zeroizing;
 const TIMEOUT: Duration = Duration::from_secs(30);
 
+fn decimal<T: std::str::FromStr>(field: &str) -> io::Result<T> {
+    if !field.bytes().all(|c| c.is_ascii_digit()) {
+        return Err(malformed());
+    }
+    field.parse().map_err(|_| malformed())
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Mode {
     Plain,
@@ -196,12 +203,12 @@ impl Reply {
                 let ["", "", "", number, ""] = &fields[..] else {
                     return Err(malformed());
                 };
-                number.parse::<u16>().map_err(|_| malformed())?
+                decimal(number)?
             }
             227 => {
                 let fields = value
                     .split(',')
-                    .map(|s| s.trim().parse::<u8>().map_err(|_| malformed()))
+                    .map(|s| decimal(s.trim()))
                     .collect::<io::Result<Vec<_>>>()?;
                 let [_, _, _, _, hi, lo] = fields[..] else {
                     return Err(malformed());
@@ -254,7 +261,7 @@ impl Control {
             if !last.starts_with(&first[..3]) || last.get(3) != Some(&b' ') {
                 return Err(malformed());
             }
-        } else if !matches!(first[3], b' ' | b'\r') {
+        } else if first[3] != b' ' && first[3..] != *b"\r\n" {
             return Err(malformed());
         }
         Ok(Reply {
@@ -276,12 +283,25 @@ impl Control {
         stream.flush()?;
         self.reply()
     }
+    pub fn size(&mut self, path: &str) -> io::Result<u64> {
+        let response = self.command("SIZE", path)?;
+        response.expect(&[213])?;
+        decimal(
+            response
+                .line
+                .strip_prefix("213 ")
+                .and_then(|s| s.strip_suffix("\r\n"))
+                .ok_or_else(malformed)?,
+        )
+    }
     pub fn data(&mut self, verb: &str, path: &str, offset: u64) -> io::Result<Stream> {
         let mut response = self.command("EPSV", "")?;
         if self.peer.is_ipv4() && matches!(response.code, 500 | 501 | 502 | 504 | 522) {
             response = self.command("PASV", "")?;
+            response.expect(&[227])?;
+        } else {
+            response.expect(&[229])?;
         }
-        response.expect(&[227, 229])?;
         // Never open a connection to an address from a PASV response.
         let mut address = self.peer;
         address.set_port(response.passive_port()?);
@@ -297,13 +317,15 @@ impl Control {
 pub(super) struct Transfer {
     control: Control,
     stream: Option<Stream>,
+    remaining: Option<u64>,
     confirmed: bool,
 }
 impl Transfer {
-    pub fn new(control: Control, stream: Stream) -> Self {
+    pub fn new(control: Control, stream: Stream, remaining: Option<u64>) -> Self {
         Self {
             control,
             stream: Some(stream),
+            remaining,
             confirmed: false,
         }
     }
@@ -318,12 +340,27 @@ impl Read for Transfer {
             .as_mut()
             .ok_or(ErrorKind::ConnectionAborted)?
             .read(buffer);
-        if matches!(result,Ok(n) if n>0) {
+        if let Ok(n) = result
+            && n > 0
+        {
+            if let Some(remaining) = &mut self.remaining {
+                let Some(next) = remaining.checked_sub(n as u64) else {
+                    self.stream.take();
+                    return Err(malformed());
+                };
+                *remaining = next;
+            }
+            return Ok(n);
+        }
+        if matches!(&result, Err(error) if error.kind() == ErrorKind::Interrupted) {
             return result;
         }
         self.stream.take();
         result?;
         self.control.reply()?.expect(&[226, 250])?;
+        if self.remaining.is_some_and(|remaining| remaining > 0) {
+            return Err(ErrorKind::UnexpectedEof.into());
+        }
         self.confirmed = true;
         Ok(0)
     }

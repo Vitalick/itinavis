@@ -165,6 +165,96 @@ fn pages_flat_scan_and_bounded_preview() {
 }
 
 #[test]
+fn empty_intermediate_page_cannot_hide_a_folder_or_a_failed_listing() {
+    let (folder, server) = mount(vec![
+        response(404, ""),
+        listing("", true),
+        listing(
+            "<Name>demo</Name><EncodingType>url</EncodingType><Prefix>data%2Fx%2F</Prefix><Delimiter>%2F</Delimiter><ContinuationToken>next</ContinuationToken><Contents><Key>data%2Fx%2Fy</Key><Size>3</Size></Contents>",
+            false,
+        ),
+        response(404, ""),
+        listing("", true),
+        response(403, ""),
+    ]);
+    let path = folder.path.join("x");
+    let entry = folder.source.transfer_info(&path).unwrap().unwrap();
+    assert_eq!(entry.kind, Kind::Folder);
+    assert_eq!(
+        folder.source.transfer_info(&path).unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+    let requests = server.join().unwrap();
+    for i in [2, 5] {
+        assert!(requests[i].contains("continuation-token=next"));
+    }
+}
+
+#[test]
+fn a_marker_and_an_empty_file_cannot_authorize_each_others_deletion() {
+    let (folder, server) = mount(vec![
+        response(200, ""),
+        response(200, ""),
+        listing(
+            "<Contents><Key>data/x/</Key><Size>0</Size></Contents>",
+            false,
+        ),
+        response(200, ""),
+        response(200, ""),
+    ]);
+    let source = &folder.source;
+    let file = folder.path.join("x");
+    let marker = folder.path.join("x~p");
+    let file_id = source.transfer_id(&file).unwrap();
+    let marker_id = source.transfer_id(&marker).unwrap();
+    assert_ne!(file_id, marker_id);
+    for (path, kind, wrong_id) in [
+        (&marker, Kind::Folder, file_id),
+        (&file, Kind::File, marker_id),
+    ] {
+        assert_eq!(
+            source
+                .remove_checked(path, kind, wrong_id)
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::InvalidData
+        );
+    }
+    let requests = server.join().unwrap();
+    assert!(requests[0].starts_with("HEAD /demo/data/x "));
+    assert!(requests[1].starts_with("HEAD /demo/data/x/ "));
+    assert!(requests.iter().all(|r| !r.starts_with("DELETE ")));
+}
+
+#[test]
+fn a_flat_scan_rejects_conflicting_slash_keys_and_stale_empty_pages() {
+    let first = listing(
+        "<Contents><Key>data/x/</Key><Size>0</Size></Contents>",
+        true,
+    );
+    let (folder, server) = mount(vec![
+        first.clone(),
+        listing(
+            "<Contents><Key>data/x/</Key><Size>4</Size></Contents>",
+            false,
+        ),
+        first,
+        listing("<Prefix>data/other/</Prefix><KeyCount>0</KeyCount>", false),
+    ]);
+    for _ in 0..2 {
+        assert_eq!(
+            folder
+                .source
+                .flat_tree(&folder.path, &|| Ok(()))
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::InvalidData
+        );
+    }
+    assert_eq!(server.join().unwrap().len(), 4);
+}
+
+#[test]
 fn uploads_go_straight_to_a_conditional_commit() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("hello"), "hello world").unwrap();
@@ -190,4 +280,39 @@ fn uploads_go_straight_to_a_conditional_commit() {
     assert!(requests[2].to_lowercase().contains("if-none-match: *"));
     assert!(requests[2].ends_with("hello world"));
     assert_eq!(progress.bytes().0, 11);
+}
+
+#[test]
+fn a_new_source_version_with_the_same_etag_after_copy_cannot_be_deleted() {
+    let source_head = |version: &str| {
+        response(200, "").replace("ETag:", &format!("x-amz-version-id: {version}\r\nETag:"))
+    };
+    let (folder, server) = mount(vec![
+        source_head("original"),
+        source_head("original"),
+        response(
+            200,
+            "<CopyObjectResult><ETag>\"copy\"</ETag></CopyObjectResult>",
+        ),
+        source_head("replaced"),
+    ]);
+    let source = &folder.source;
+    let file = folder.path.join("x");
+    let id = source.transfer_id(&file).unwrap();
+    assert!(
+        source
+            .copy_new_checked(&file, &folder.path.join("y"), id)
+            .unwrap()
+    );
+    assert_eq!(
+        source
+            .remove_checked(&file, Kind::File, id)
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::InvalidData
+    );
+    let requests = server.join().unwrap();
+    assert!(requests[2].starts_with("PUT /demo/data/y "));
+    assert!(requests[2].contains("x-amz-copy-source: demo/data/x?versionId=original"));
+    assert!(requests[3].starts_with("HEAD /demo/data/x "));
 }

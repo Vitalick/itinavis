@@ -61,6 +61,11 @@ fn parse_xml<T: serde::de::DeserializeOwned>(data: &[u8], root: &[u8]) -> io::Re
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct ListResult {
+    name: Option<String>,
+    prefix: Option<String>,
+    delimiter: Option<String>,
+    continuation_token: Option<String>,
+    start_after: Option<String>,
     #[serde(default)]
     contents: Vec<Contents>,
     #[serde(default)]
@@ -108,7 +113,13 @@ pub(crate) fn decode_key(raw: String, encoded: bool) -> io::Result<String> {
 }
 
 impl ListResult {
-    fn page(self, prefix: &str, recursive: bool, token: Option<&str>) -> io::Result<Page> {
+    fn page(
+        self,
+        bucket: &str,
+        prefix: &str,
+        recursive: bool,
+        token: Option<&str>,
+    ) -> io::Result<Page> {
         let count = self.contents.len() + self.common_prefixes.len();
         if count > 1000 || self.key_count.is_some_and(|n| n != count) {
             return Err(malformed("Unexpected S3 entry count"));
@@ -126,6 +137,27 @@ impl ListResult {
             None => false,
             _ => return Err(malformed("Unknown S3 key encoding")),
         };
+        // Compatible servers can omit the request echoes. When present they
+        // must describe this page, even when it contains no keys to validate.
+        // A stale empty page must never become the source of a mirror delete.
+        if self.name.is_some_and(|name| name != bucket)
+            || self.start_after.is_some_and(|s| !s.is_empty())
+            || self
+                .continuation_token
+                .is_some_and(|s| s != token.unwrap_or_default())
+        {
+            return Err(malformed("Unexpected S3 listing scope"));
+        }
+        if let Some(reflected) = self.prefix
+            && decode_key(reflected, encoded)? != prefix
+        {
+            return Err(malformed("Unexpected S3 listing prefix"));
+        }
+        if let Some(delimiter) = self.delimiter
+            && decode_key(delimiter, encoded)? != if recursive { "" } else { "/" }
+        {
+            return Err(malformed("Unexpected S3 listing delimiter"));
+        }
         let mut page = Page {
             next,
             ..Page::default()
@@ -210,7 +242,7 @@ impl Client {
         let list: ListResult = self
             .request(Method::GET, "", &query, &[], vec![])?
             .xml(b"ListBucketResult")?;
-        list.page(prefix, recursive, token)
+        list.page(self.bucket(), prefix, recursive, token)
     }
 
     pub fn head(&self, key: &str) -> io::Result<Option<Object>> {

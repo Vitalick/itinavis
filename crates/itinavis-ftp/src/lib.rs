@@ -49,6 +49,13 @@ fn parse(raw: &str) -> io::Result<(Url, PathBuf, Mode)> {
     let mut prefix = PathBuf::from("/");
     if !path.is_empty() {
         for raw in path.strip_suffix('/').unwrap_or(path).split('/') {
+            if raw.match_indices('%').any(|(i, _)| {
+                raw.as_bytes()
+                    .get(i + 1..i + 3)
+                    .is_none_or(|hex| !hex.iter().all(u8::is_ascii_hexdigit))
+            }) {
+                return Err(invalid());
+            }
             let name = percent_decode_str(raw)
                 .decode_utf8()
                 .map_err(|_| invalid())?;
@@ -81,6 +88,32 @@ pub fn connect_with_account(
             "FTP does not support conditional publishing",
         ));
     }
+    Ok(Location {
+        source: Arc::new(mount(url, user, password, account)?),
+        path: "/".into(),
+    })
+}
+
+/// Read a file URL from a byte offset. A nonzero offset requires SIZE and REST.
+/// Drain the stream to verify the length and final status. Callers must verify
+/// their existing prefix independently as FTP provides no snapshot guarantee.
+pub fn open_at(
+    file_url: &str,
+    user: &str,
+    password: &str,
+    account: &str,
+    offset: u64,
+) -> io::Result<Box<dyn Read + Send>> {
+    if file_url.ends_with('/') {
+        return Err(invalid());
+    }
+    let mut source = mount(file_url, user, password, account)?;
+    let file = Path::new("/").join(source.prefix.file_name().ok_or_else(invalid)?);
+    source.prefix.pop();
+    source.retrieve(&file, offset)
+}
+
+fn mount(url: &str, user: &str, password: &str, account: &str) -> io::Result<Mount> {
     let (url, prefix, mode) = parse(url)?;
     let host = url
         .host_str()
@@ -93,15 +126,11 @@ pub fn connect_with_account(
         21
     });
     let settings = Settings::new(host.clone(), port, mode, user, password, account)?;
-    let source = Arc::new(Mount {
+    Ok(Mount {
         settings,
         prefix,
         url,
         endpoint: format!("ftp:{host}"),
-    });
-    Ok(Location {
-        source,
-        path: "/".into(),
     })
 }
 
@@ -133,22 +162,22 @@ impl Mount {
                 Ok(stream) => {
                     let mut input = Vec::new();
                     const LIMIT: u64 = 4 * 1024 * 1024;
-                    Transfer::new(control, stream)
+                    Transfer::new(control, stream, None)
                         .take(LIMIT + 1)
                         .read_to_end(&mut input)?;
                     if input.len() as u64 > LIMIT {
                         return Err(malformed());
                     }
+                    return listing::entries(folder, &path, method, &input);
+                }
+                Err(error) if error.kind() == ErrorKind::Unsupported && method != "NLST" => {
                     // LIST/NLST may omit hidden files. They cannot prove absence.
-                    if strict && method != "MLSD" {
+                    if strict {
                         return Err(io::Error::new(
                             ErrorKind::Unsupported,
                             "FTP recursive operations require MLSD",
                         ));
                     }
-                    return listing::entries(folder, method, &input);
-                }
-                Err(error) if error.kind() == ErrorKind::Unsupported && method != "NLST" => {
                     continue;
                 }
                 Err(error) => return Err(error),
@@ -162,8 +191,18 @@ impl Mount {
             return Err(invalid());
         }
         let mut control = self.settings.login()?;
+        let remaining = if offset == 0 {
+            None
+        } else {
+            Some(
+                control
+                    .size(&path)?
+                    .checked_sub(offset)
+                    .ok_or_else(invalid)?,
+            )
+        };
         let data = control.data("RETR", &path, offset)?;
-        Ok(Box::new(Transfer::new(control, data)))
+        Ok(Box::new(Transfer::new(control, data, remaining)))
     }
 }
 
