@@ -29,6 +29,8 @@ On Windows, extract the ZIP to an empty folder. For per-user installation, run `
 3. Use **F5** for transfers. On S3, prefixes act as directories. A move can copy, verify and then delete. This sequence can leave both objects after interruption. Provider support for conditional writes, history, tags and restore varies. Select a file and open the versions command to inspect available revisions.
 4. For WebDAV enter an HTTPS collection URL. For a single HTTP resource enter the direct HTTPS link. FTP and FTPS open for reading. Use `ftps://` for explicit TLS or `ftpsi://` for implicit TLS. Plain FTP exposes passwords and contents on the network. For other storage types choose a preconfigured rclone remote. Its panel is read only and requires a separate rclone installation.
 
+A server-side S3 copy needs permission to read source tags and complete a multipart upload. The destination condition is checked on completion, including for a small object. If a service ignores conditional DELETE, another client can change an object between the last check and removal. For shared buckets, enable versioning and check the copy before deleting the original.
+
 ## Editing and comparison
 
 Use **Find regex** to jump to the next match. **Replace all by regex** inserts the replacement literally. An empty replacement removes matches. Undo with Ctrl+Z before saving. Toggle **Wrap lines** to change how both comparison panes display long lines.
@@ -227,6 +229,15 @@ Include each file and directory with its parent and the root. Rows may be out of
 | `itinavis-analysis` | Analyzer interface, progress, cancellation and directory size calculation. |
 
 Implement `FileSource` to add storage, `PreviewHandler` to register a stream format with `Viewer::register`, or `Analyzer` to add a scanner. Run tests with `cargo test --locked --workspace`.
+
+Run local protocol checks from the repository with PowerShell 7.3 or later, Docker running Linux containers and the Cargo dependencies already downloaded. The Azure and GCS checks also need rclone on PATH. The first run downloads images and some test servers install Debian packages. The scripts use temporary credentials, publish ports on loopback and remove the test containers on exit.
+
+```powershell
+./testing/docker/Test-Protocols.ps1
+./testing/docker/Test-Protocols.ps1 -Service S3,OpenSSH
+```
+
+The S3 check includes a disk to S3 to SFTP round trip with SHA-256 verification. Local emulators cover protocol behavior. Production IAM policies, external certificates and network routes need separate verification.
 
 [Releases](https://github.com/Vitalick/itinavis/releases) · [Star history](https://www.star-history.com/#Vitalick/itinavis&Date)
 

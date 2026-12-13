@@ -185,9 +185,12 @@ impl Object {
     }
 }
 fn header<'a>(response: &'a Response<Incoming>, name: &str) -> io::Result<Option<&'a str>> {
-    response
-        .headers()
-        .get(name)
+    let mut headers = response.headers().get_all(name).iter();
+    let first = headers.next();
+    if headers.next().is_some() {
+        return Err(malformed());
+    }
+    first
         .map(|h| h.to_str().map_err(|_| malformed()))
         .transpose()
 }
@@ -244,15 +247,33 @@ impl Mount {
         if self.file.is_some() {
             return Err(ErrorKind::Unsupported.into());
         }
-        let response = self.transport.send(
-            "PROPFIND",
-            &self.url(path, children)?,
-            &[
-                ("Depth", if children { "1" } else { "0" }),
-                ("Content-Type", "application/xml; charset=utf-8"),
-            ],
-            body(xml::FIND),
-        )?;
+        let query = |url: &str| {
+            self.transport.send(
+                "PROPFIND",
+                url,
+                &[
+                    ("Depth", if children { "1" } else { "0" }),
+                    ("Content-Type", "application/xml; charset=utf-8"),
+                ],
+                body(xml::FIND),
+            )
+        };
+        let mut response = query(&self.url(path, children)?)?;
+        let redirected = response.status().is_redirection();
+        if redirected {
+            // Some DAV servers require a trailing slash for collection stats.
+            // Only retry our own canonical URL, never a server-chosen target.
+            let canonical = self.url(path, true)?;
+            let location = header(&response, "location")?.ok_or_else(malformed)?;
+            if children
+                || path.parent().is_none()
+                || (location != canonical
+                    && Some(location) != canonical.strip_prefix(&self.endpoint))
+            {
+                return Err(ErrorKind::PermissionDenied.into());
+            }
+            response = query(&canonical)?;
+        }
         valid_status(&response, &[207])?;
         let items = xml::parse(Reader::new(response))?;
         let mut parent = None;
@@ -282,7 +303,7 @@ impl Mount {
             }
         }
         let parent = parent.ok_or_else(malformed)?;
-        if children && parent.entry.kind != Kind::Folder {
+        if (children || redirected) && parent.entry.kind != Kind::Folder {
             return Err(ErrorKind::NotADirectory.into());
         }
         Ok((parent, entries))

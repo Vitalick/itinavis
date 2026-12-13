@@ -127,7 +127,13 @@ impl Transport {
             }
         })?;
         let status = response.status();
-        if status.is_success() {
+        if status.is_success()
+            || (method == "PROPFIND"
+                && matches!(
+                    status,
+                    StatusCode::MOVED_PERMANENTLY | StatusCode::PERMANENT_REDIRECT
+                ))
+        {
             return Ok(response);
         }
         let kind = match status {

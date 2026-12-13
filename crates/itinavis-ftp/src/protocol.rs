@@ -33,13 +33,21 @@ pub(super) struct Settings {
 }
 pub(super) enum Stream {
     Plain(TcpStream),
-    Tls(Box<StreamOwned<ClientConnection, TcpStream>>),
+    Tls(Box<TlsStream>),
+}
+pub(super) struct TlsStream(StreamOwned<ClientConnection, TcpStream>);
+impl Drop for TlsStream {
+    fn drop(&mut self) {
+        // Close both FTPS channels cleanly, including after the server's data EOF.
+        self.0.conn.send_close_notify();
+        let _ = self.0.flush();
+    }
 }
 impl Read for Stream {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         match self {
             Self::Plain(io) => io.read(buf),
-            Self::Tls(io) => io.read(buf),
+            Self::Tls(io) => io.0.read(buf),
         }
     }
 }
@@ -47,13 +55,13 @@ impl Write for Stream {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         match self {
             Self::Plain(io) => io.write(buf),
-            Self::Tls(io) => io.write(buf),
+            Self::Tls(io) => io.0.write(buf),
         }
     }
     fn flush(&mut self) -> io::Result<()> {
         match self {
             Self::Plain(io) => io.flush(),
-            Self::Tls(io) => io.flush(),
+            Self::Tls(io) => io.0.flush(),
         }
     }
 }
@@ -122,7 +130,9 @@ impl Settings {
         let mut connection = ClientConnection::new(config, name).map_err(|_| invalid())?;
         let mut socket = socket;
         connection.complete_io(&mut socket)?;
-        Ok(Stream::Tls(Box::new(StreamOwned::new(connection, socket))))
+        Ok(Stream::Tls(Box::new(TlsStream(StreamOwned::new(
+            connection, socket,
+        )))))
     }
     pub fn login(self: &Arc<Self>) -> io::Result<Control> {
         let mut addresses = (self.host.as_str(), self.port).to_socket_addrs()?;
@@ -273,13 +283,17 @@ impl Control {
         if arg.chars().any(char::is_control) {
             return Err(invalid());
         }
-        let stream = self.stream.get_mut();
-        stream.write_all(verb.as_bytes())?;
+        // Avoid fragmenting a command into several tiny TCP packets or TLS records.
+        // The same buffer may contain PASS or ACCT.
+        let mut line = Zeroizing::new(Vec::with_capacity(verb.len() + arg.len() + 3));
+        line.extend_from_slice(verb.as_bytes());
         if !arg.is_empty() {
-            stream.write_all(b" ")?;
-            stream.write_all(arg.as_bytes())?;
+            line.push(b' ');
+            line.extend_from_slice(arg.as_bytes());
         }
-        stream.write_all(b"\r\n")?;
+        line.extend_from_slice(b"\r\n");
+        let stream = self.stream.get_mut();
+        stream.write_all(&line)?;
         stream.flush()?;
         self.reply()
     }

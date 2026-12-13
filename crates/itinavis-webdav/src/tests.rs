@@ -253,3 +253,40 @@ fn writes_are_conditional_and_deletes_never_expand_a_directory() {
     assert_eq!(del.first, "DELETE /root/file HTTP/1.1");
     assert!(del.contains("If-Match: \"v1\""));
 }
+
+#[test]
+fn depth_zero_may_retry_only_one_exact_collection_slash() {
+    let slash = "Location: /root/sub/\r\n";
+    let target = Path::new("/sub");
+    let (url, rx) = server(vec![
+        reply("308 Permanent Redirect", slash, ""),
+        listing(&prop("/root/sub/", true)),
+        reply("301 Moved Permanently", "Location: /root/other/\r\n", ""),
+        reply(
+            "301 Moved Permanently",
+            "Location: http://127.0.0.1:0/root/sub/\r\n",
+            "",
+        ),
+        reply(
+            "301 Moved Permanently",
+            "Location: /root/sub/\r\nLocation: /root/other/\r\n",
+            "",
+        ),
+        reply("301 Moved Permanently", slash, ""),
+        reply("301 Moved Permanently", slash, ""),
+        reply("301 Moved Permanently", slash, ""),
+        listing(&prop("/root/sub/", false)),
+    ]);
+    let root = connect(&url, "user", "pass", false).unwrap();
+    let info = root.source.transfer_info(target).unwrap().unwrap();
+    assert_eq!(info.kind, Kind::Folder);
+    for expected in ["/root/sub", "/root/sub/"] {
+        let req = rx.recv().unwrap();
+        assert_eq!(req.first, format!("PROPFIND {expected} HTTP/1.1"));
+        assert!(req.contains("Depth: 0"));
+    }
+    for _ in 0..5 {
+        assert!(root.source.transfer_info(target).is_err());
+    }
+    assert_eq!(rx.into_iter().count(), 7);
+}
