@@ -1,10 +1,10 @@
-//! Single-document WLX host. Only the dedicated child process enters this module.
+//! Single-document WLX host. Only the dedicated child process loads libraries.
 use libloading::os::windows::{
     LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, Library,
 };
 use std::{
     cell::Cell,
-    io,
+    io::{self, Read, Seek, SeekFrom},
     os::windows::ffi::OsStrExt,
     path::Path,
     ptr::{null, null_mut},
@@ -12,11 +12,20 @@ use std::{
 use windows_sys::{
     Win32::{
         Foundation::{
-            ERROR_BAD_FORMAT, ERROR_NO_UNICODE_TRANSLATION, HWND, LPARAM, LRESULT, MAX_PATH, RECT,
-            WPARAM,
+            ERROR_BAD_EXE_FORMAT, ERROR_BAD_FORMAT, ERROR_EXE_MACHINE_TYPE_MISMATCH,
+            ERROR_NO_UNICODE_TRANSLATION, HWND, LPARAM, LRESULT, MAX_PATH, RECT, WPARAM,
         },
         Globalization::{CP_UTF8, GetACP, WC_NO_BEST_FIT_CHARS, WideCharToMultiByte},
-        System::LibraryLoader::GetModuleHandleW,
+        System::{
+            Diagnostics::Debug::{
+                IMAGE_FILE_DLL, IMAGE_NT_OPTIONAL_HDR32_MAGIC, IMAGE_NT_OPTIONAL_HDR64_MAGIC,
+            },
+            LibraryLoader::GetModuleHandleW,
+            SystemInformation::{
+                IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_ARMNT,
+                IMAGE_FILE_MACHINE_I386,
+            },
+        },
         UI::{
             Input::KeyboardAndMouse::{SetFocus, VK_ESCAPE},
             WindowsAndMessaging::*,
@@ -32,6 +41,51 @@ type Initialize = unsafe extern "system" fn(*mut Defaults);
 type Close = unsafe extern "system" fn(HWND);
 type Notify = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> i32;
 type AnsiPath = [u8; MAX_PATH as usize];
+
+// Compare with the host process, which may itself be running under emulation.
+fn host_machine() -> io::Result<u16> {
+    match std::env::consts::ARCH {
+        "x86" => Ok(IMAGE_FILE_MACHINE_I386),
+        "x86_64" => Ok(IMAGE_FILE_MACHINE_AMD64),
+        "aarch64" => Ok(IMAGE_FILE_MACHINE_ARM64),
+        "arm" => Ok(IMAGE_FILE_MACHINE_ARMNT),
+        _ => Err(io::ErrorKind::Unsupported.into()),
+    }
+}
+
+/// Read only the DOS header, PE signature, COFF header and optional header magic.
+pub(super) fn check_architecture(path: &Path) -> io::Result<()> {
+    let mut file = std::fs::File::open(path)?;
+    let mut dos = [0; 64];
+    file.read_exact(&mut dos)?;
+    let offset = u32::from_le_bytes([dos[60], dos[61], dos[62], dos[63]]);
+    if &dos[..2] != b"MZ" || offset < 64 {
+        return Err(io::Error::from_raw_os_error(ERROR_BAD_EXE_FORMAT as i32));
+    }
+    let mut pe = [0; 26];
+    file.seek(SeekFrom::Start(u64::from(offset)))?;
+    file.read_exact(&mut pe)?;
+    let word = |i: usize| u16::from_le_bytes([pe[i], pe[i + 1]]);
+    let optional_size = word(20);
+    if &pe[..4] != b"PE\0\0"
+        || optional_size < 2
+        || word(22) & IMAGE_FILE_DLL == 0
+        || u64::from(offset) + 24 + u64::from(optional_size) > file.metadata()?.len()
+    {
+        return Err(io::Error::from_raw_os_error(ERROR_BAD_EXE_FORMAT as i32));
+    }
+    let magic = if cfg!(target_pointer_width = "64") {
+        IMAGE_NT_OPTIONAL_HDR64_MAGIC
+    } else {
+        IMAGE_NT_OPTIONAL_HDR32_MAGIC
+    };
+    if word(4) != host_machine()? || word(24) != magic {
+        return Err(io::Error::from_raw_os_error(
+            ERROR_EXE_MACHINE_TYPE_MISMATCH as i32,
+        ));
+    }
+    Ok(())
+}
 
 pub(super) fn exit_code(error: io::Error) -> i32 {
     // libloading wraps the OS error. Keep it intact so the parent can report
@@ -237,6 +291,8 @@ fn pump() -> io::Result<()> {
 }
 
 pub(super) fn show(program: &Path, file: &Path) -> io::Result<()> {
+    // The host resolves the association again after the download.
+    check_architecture(program)?;
     // SAFETY: program is an absolute, explicitly trusted config entry, never
     // a name supplied by the viewed file. Restrict its dependency lookup.
     let library = unsafe {
@@ -284,6 +340,57 @@ pub(super) fn show(program: &Path, file: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wlx_compatibility_uses_the_dll_header_not_the_suffix() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("viewer.wlx");
+        let check = |bytes: &[u8]| {
+            std::fs::write(&path, bytes).unwrap();
+            check_architecture(&path)
+        };
+        let machine = host_machine().unwrap();
+        let other_machine = match machine {
+            IMAGE_FILE_MACHINE_AMD64 => IMAGE_FILE_MACHINE_ARM64,
+            IMAGE_FILE_MACHINE_ARM64 => IMAGE_FILE_MACHINE_AMD64,
+            IMAGE_FILE_MACHINE_ARMNT => IMAGE_FILE_MACHINE_I386,
+            _ => IMAGE_FILE_MACHINE_ARMNT,
+        };
+        let (magic, wrong_magic) = if cfg!(target_pointer_width = "64") {
+            (IMAGE_NT_OPTIONAL_HDR64_MAGIC, IMAGE_NT_OPTIONAL_HDR32_MAGIC)
+        } else {
+            (IMAGE_NT_OPTIONAL_HDR32_MAGIC, IMAGE_NT_OPTIONAL_HDR64_MAGIC)
+        };
+        let mut bytes = [0; 512];
+        bytes[..2].copy_from_slice(b"MZ");
+        bytes[60..64].copy_from_slice(&256_u32.to_le_bytes());
+        bytes[256..260].copy_from_slice(b"PE\0\0");
+        bytes[260..262].copy_from_slice(&machine.to_le_bytes());
+        bytes[276..278].copy_from_slice(&224_u16.to_le_bytes());
+        bytes[278..280].copy_from_slice(&IMAGE_FILE_DLL.to_le_bytes());
+        bytes[280..282].copy_from_slice(&magic.to_le_bytes());
+        check(&bytes).unwrap();
+        for (index, word) in [(260, other_machine), (280, wrong_magic)] {
+            let mut foreign = bytes;
+            foreign[index..index + 2].copy_from_slice(&word.to_le_bytes());
+            assert_eq!(
+                check(&foreign).unwrap_err().raw_os_error(),
+                Some(ERROR_EXE_MACHINE_TYPE_MISMATCH as i32)
+            );
+        }
+        assert!(check(&bytes[..281]).is_err());
+        assert!(check(&bytes[..300]).is_err());
+        for index in [0, 256, 279] {
+            let mut malformed = bytes;
+            malformed[index] = 0;
+            assert_eq!(
+                check(&malformed).unwrap_err().raw_os_error(),
+                Some(ERROR_BAD_EXE_FORMAT as i32)
+            );
+        }
+        bytes[60..64].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(check(&bytes).is_err());
+    }
 
     #[test]
     fn paths_match_the_wlx_abi() {

@@ -108,6 +108,10 @@ impl ViewerPlugin {
         if extension(file) != Some(&self.extension) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
+        #[cfg(windows)]
+        if is_wlx(&self.program) {
+            crate::wlx::check_architecture(&self.program)?;
+        }
         let temp;
         let path = if let Some(input) = remote {
             temp = self.stage(input)?;
@@ -230,5 +234,24 @@ mod tests {
             let plugin = ViewerPlugin::resolve(path, &config).unwrap().unwrap();
             assert!(is_wlx(&plugin.program));
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn invalid_wlx_never_reads_the_remote_document() {
+        struct Unread;
+        impl Read for Unread {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                panic!("unexpected remote download");
+            }
+        }
+        let root = tempfile::tempdir().unwrap();
+        let program = root.path().join("broken.wlx64");
+        fs::write(&program, b"not a library").unwrap();
+        let file = Path::new("/remote/path.txt");
+        let plugin = ViewerPlugin::resolve(file, &format!("txt={}", program.display()))
+            .unwrap()
+            .unwrap();
+        assert!(plugin.open(file, Some(Box::new(Unread))).is_err());
     }
 }
