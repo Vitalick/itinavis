@@ -1,0 +1,28 @@
+[package]
+name = "itinavis-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+itinavis-files = { path = "../itinavis-files" }
+itinavis-analysis = { path = "../itinavis-analysis" }
+csv = "1"
+itinavis-config = { path = "../itinavis-config" }
+shlex = "2"
+base64 = "0.22"
+notify = "9"
+itinavis-ssh = { path = "../itinavis-ssh" }
+itinavis-storage = { path = "../itinavis-storage" }
+itinavis-rclone = { path = "../itinavis-rclone" }
+itinavis-webdav = { path = "../itinavis-webdav" }
+itinavis-ftp = { path = "../itinavis-ftp" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+clap = "4"
+tempfile = "3"
+url = "2"
+percent-encoding = "2"
+jiff = "0.2"
