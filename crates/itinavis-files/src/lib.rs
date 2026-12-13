@@ -1,6 +1,8 @@
 //! File sources supply directory entries and readable content to independent features.
+pub mod document;
 pub mod drives;
 pub mod transfer;
+pub mod versions;
 use std::{
     ffi::OsStr,
     fs,
@@ -10,7 +12,134 @@ use std::{
 };
 pub use transfer::{CopyProgress, child_path, copy_items};
 
+/// Whether writes use a staged sibling or a provider's conditional commit.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Publication {
+    #[default]
+    Staged,
+    Conditional,
+    ReadOnly,
+}
+
+pub struct Listing {
+    pub entries: Vec<Entry>,
+    pub next: Option<String>,
+}
+
+/// Immediate children grouped by parent from a single recursive query.
+pub type TreeListing = std::collections::HashMap<PathBuf, Vec<Entry>>;
+
 pub trait FileSource: Send + Sync {
+    /// Only the native filesystem supports durable, locked staging files.
+    fn local_staging(&self) -> bool {
+        false
+    }
+
+    fn versions(&self) -> Option<&dyn versions::VersionStore> {
+        None
+    }
+
+    fn publication(&self) -> Publication {
+        Publication::Staged
+    }
+    /// Some providers present a prefix as a folder while it has children.
+    fn virtual_directories(&self) -> bool {
+        false
+    }
+    /// Ok(false) means the caller should fall back to streaming the file.
+    fn copy_new_checked(
+        &self,
+        _from: &Path,
+        _to: &Path,
+        _expected: Option<u128>,
+    ) -> io::Result<bool> {
+        Ok(false)
+    }
+    /// Resolve a driver-specific URI, rejecting addresses outside the current mount.
+    fn resolve_uri(&self, _uri: &str) -> Option<PathBuf> {
+        None
+    }
+
+    /// Path within the physical namespace, including the mounted prefix.
+    fn storage_path(&self, path: &Path) -> PathBuf {
+        path.to_owned()
+    }
+    fn display_path(&self, path: &Path) -> String {
+        path.to_string_lossy().into_owned()
+    }
+    /// Convert one entry back to a real name before crossing storage boundaries.
+    fn transfer_name(&self, path: &Path) -> io::Result<std::ffi::OsString> {
+        path.file_name()
+            .map(OsStr::to_owned)
+            .ok_or_else(|| io::ErrorKind::InvalidInput.into())
+    }
+    fn child(&self, parent: &Path, name: &OsStr) -> io::Result<PathBuf> {
+        child_path(parent, name)
+    }
+    fn list_page(&self, folder: &Path, token: Option<&str>) -> io::Result<Listing> {
+        if token.is_some() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        Ok(Listing {
+            entries: self.list(folder)?,
+            next: None,
+        })
+    }
+    fn finish_listing(&self, _entries: &mut [Entry]) -> io::Result<()> {
+        Ok(())
+    }
+    fn list_checked(
+        &self,
+        folder: &Path,
+        check: &dyn Fn() -> io::Result<()>,
+    ) -> io::Result<Vec<Entry>> {
+        let mut token = None;
+        let mut seen = std::collections::HashSet::new();
+        let mut entries = Vec::new();
+        loop {
+            check()?;
+            let page = self.list_page(folder, token.as_deref())?;
+            entries.extend(page.entries);
+            token = page.next;
+            let Some(t) = &token else { break };
+            if t.is_empty() || !seen.insert(t.clone()) {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+        }
+        check()?;
+        self.finish_listing(&mut entries)?;
+        Ok(entries)
+    }
+    /// Flat-list providers may avoid one network round trip per directory.
+    fn flat_tree(
+        &self,
+        _root: &Path,
+        _check: &dyn Fn() -> io::Result<()>,
+    ) -> io::Result<Option<TreeListing>> {
+        Ok(None)
+    }
+    fn preview(&self, file: &Path, _limit: u64) -> io::Result<Box<dyn Read + Send>> {
+        self.open(file)
+    }
+    fn open_checked(
+        &self,
+        file: &Path,
+        _expected: Option<u128>,
+    ) -> io::Result<Box<dyn Read + Send>> {
+        self.open(file)
+    }
+    /// A missing identity means create only. An existing identity must match.
+    fn publish(
+        &self,
+        _path: &Path,
+        _expected: Option<u128>,
+        _input: &mut dyn Read,
+    ) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    fn remove_checked(&self, path: &Path, kind: Kind, _expected: Option<u128>) -> io::Result<()> {
+        self.remove(path, kind)
+    }
     /// Two independent sessions to one server can expose the same files.
     fn transfer_endpoint(&self) -> Option<(&str, u16)> {
         None
@@ -86,6 +215,10 @@ pub struct Location {
 }
 
 impl Location {
+    pub fn storage_path(&self) -> PathBuf {
+        self.source.storage_path(&self.path)
+    }
+
     pub fn same_storage(&self, other: &Location) -> bool {
         Arc::ptr_eq(&self.source, &other.source)
             || (!self.source.is_remote() && !other.source.is_remote())
@@ -103,11 +236,11 @@ impl Location {
     }
 
     pub fn copy_into(&self, folder: &Location) -> io::Result<()> {
-        let name = self.path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+        let name = self.source.transfer_name(&self.path)?;
         let mut input = self.source.open(&self.path)?;
         folder
             .source
-            .write_new(&child_path(&folder.path, name)?, &mut input)
+            .write_new(&folder.source.child(&folder.path, &name)?, &mut input)
     }
 
     /// Rename this entry in its current directory and return the new path.
@@ -116,8 +249,33 @@ impl Location {
     /// Rejects invalid names, occupied targets and unsupported or failed renames.
     pub fn rename(&self, new_name: &OsStr) -> io::Result<PathBuf> {
         let parent = self.path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-        let target = child_path(parent, new_name)?;
-        self.source.rename_new(&self.path, &target)?;
+        let target = self.source.child(parent, new_name)?;
+        if self.source.publication() == Publication::Conditional {
+            let item = self
+                .source
+                .transfer_info(&self.path)?
+                .ok_or(io::ErrorKind::NotFound)?;
+            let progress = CopyProgress::default();
+            let folder = self.at(parent.to_owned());
+            let manifest = transfer::Manifest::scan(folder.clone(), vec![item], &progress)?;
+            let options = transfer::Options {
+                name: Some(
+                    new_name
+                        .to_str()
+                        .ok_or(io::ErrorKind::InvalidInput)?
+                        .to_owned(),
+                ),
+                collision: transfer::Collision::Fail,
+                verify: true,
+                ..Default::default()
+            };
+            manifest.execute(transfer::Action::Move, Some(&folder), &options, &progress)?;
+            if progress.stats().skipped != 0 {
+                return Err(io::ErrorKind::DirectoryNotEmpty.into());
+            }
+        } else {
+            self.source.rename_new(&self.path, &target)?;
+        }
         Ok(target)
     }
 }
@@ -252,6 +410,10 @@ pub enum Kind {
 pub struct LocalFiles;
 
 impl FileSource for LocalFiles {
+    fn local_staging(&self) -> bool {
+        true
+    }
+
     #[cfg(any(windows, unix))]
     fn transfer_id(&self, path: &Path) -> io::Result<Option<u128>> {
         transfer::local::identity(path).map(Some)

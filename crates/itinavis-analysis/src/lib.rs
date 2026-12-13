@@ -12,6 +12,7 @@ use std::{
 };
 
 mod command;
+pub mod search;
 mod snapshots;
 pub use snapshots::Snapshots;
 
@@ -71,6 +72,7 @@ pub struct Node {
     /// Visibility on the source at scan time, independent of the file name on Windows.
     pub hidden: bool,
     pub system: bool,
+    pub modified: Option<std::time::SystemTime>,
     /// Logical size, including a directory's descendants exactly once.
     pub bytes: u64,
     /// Ordered by decreasing size, then decreasing name.
@@ -133,6 +135,7 @@ impl Report {
             kind: entry.kind,
             hidden: entry.hidden,
             system: entry.system,
+            modified: entry.metadata.modified,
             bytes: entry.size.unwrap_or_default(),
             children: Vec::new(),
             complete: true,
@@ -243,6 +246,7 @@ fn walk(
     cached: &HashMap<&Path, &Report>,
 ) -> io::Result<Report> {
     let start = Entry::posix(root.path.clone(), Kind::Folder, None);
+    let mut flat = root.source.flat_tree(&root.path, &|| scan.check())?;
     let mut pending = vec![(start, None::<usize>)];
     let mut report = Report::default();
     while let Some((directory, parent)) = pending.pop() {
@@ -258,7 +262,12 @@ fn walk(
                     report.attach(parent, &directory, branch, scan)?;
                     continue;
                 }
-                root.source.list_tree(folder)
+                match &mut flat {
+                    Some(listing) => listing
+                        .remove(folder)
+                        .ok_or_else(|| io::ErrorKind::InvalidData.into()),
+                    None => root.source.list_tree(folder),
+                }
             }
             Ok(true) => Err(io::ErrorKind::InvalidInput.into()),
             Err(error) => Err(error),

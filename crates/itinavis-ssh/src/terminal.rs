@@ -1,4 +1,8 @@
-use std::{io, sync::Arc};
+use itinavis_terminal::{Emulation, Session};
+use std::{
+    io,
+    sync::{Arc, OnceLock},
+};
 
 use async_channel::{Receiver, Sender, TrySendError};
 use russh::ChannelMsg;
@@ -16,13 +20,17 @@ enum Request {
 pub struct Terminal {
     input: Sender<Request>,
     output: Receiver<Vec<u8>>,
+    emulation: Emulation,
+    status: Arc<OnceLock<u32>>,
     _runtime: Arc<Runtime>,
 }
 
 impl Terminal {
-    pub(super) fn new(runtime: Arc<Runtime>, channel: ChannelHandle) -> Self {
+    pub(super) fn new(runtime: Arc<Runtime>, channel: ChannelHandle, emulation: Emulation) -> Self {
         let (input, requests) = async_channel::bounded(256);
         let (responses, output) = async_channel::bounded(64);
+        let status = Arc::new(OnceLock::new());
+        let result = status.clone();
         runtime.spawn(async move {
             let (mut reader, writer) = channel.split();
             let read = async {
@@ -32,6 +40,9 @@ impl Terminal {
                             if responses.send(data.to_vec()).await.is_err() {
                                 break;
                             }
+                        }
+                        ChannelMsg::ExitStatus { exit_status } => {
+                            let _ = result.set(exit_status);
                         }
                         ChannelMsg::Close | ChannelMsg::Eof => break,
                         _ => {}
@@ -63,6 +74,8 @@ impl Terminal {
         Self {
             input,
             output,
+            emulation,
+            status,
             _runtime: runtime,
         }
     }
@@ -87,5 +100,31 @@ impl Terminal {
     /// Receive a chunk of raw terminal output, or None after disconnect.
     pub async fn recv(&self) -> Option<Vec<u8>> {
         self.output.recv().await.ok()
+    }
+}
+
+impl Session for Terminal {
+    fn output(&self) -> Receiver<Vec<u8>> {
+        self.output.clone()
+    }
+
+    fn send(&self, bytes: Vec<u8>) -> io::Result<()> {
+        self.send(bytes)
+    }
+
+    fn resize(&self, cols: u16, rows: u16) -> io::Result<()> {
+        self.resize(cols, rows)
+    }
+
+    fn can_send(&self) -> bool {
+        !self.input.is_closed() && !self.input.is_full()
+    }
+
+    fn emulation(&self) -> Emulation {
+        self.emulation
+    }
+
+    fn exit_code(&self) -> Option<u32> {
+        self.status.get().copied()
     }
 }

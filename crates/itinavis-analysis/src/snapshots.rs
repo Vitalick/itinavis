@@ -162,6 +162,7 @@ impl Report {
         }
         self.nodes[offset].hidden = directory.hidden;
         self.nodes[offset].system = directory.system;
+        self.nodes[offset].modified = directory.metadata.modified;
         self.omitted.extend(
             branch
                 .omitted

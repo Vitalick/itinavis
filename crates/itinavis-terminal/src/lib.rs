@@ -1,4 +1,9 @@
-//! Color schemes and text runs for a visible VT100 screen.
+//! Character terminal sessions, emulation profiles and text runs.
+
+mod selection;
+mod session;
+pub use selection::Selection;
+pub use session::{Emulation, Session};
 
 use std::ops::Range;
 use vt100::{Color, Screen};
@@ -75,6 +80,8 @@ impl Scheme {
                 foreground,
                 background,
                 bold: false,
+                italic: false,
+                underline: false,
             },
             ansi,
         }
@@ -106,6 +113,8 @@ pub struct Style {
     foreground: u32,
     background: u32,
     bold: bool,
+    italic: bool,
+    underline: bool,
 }
 
 impl Style {
@@ -122,6 +131,16 @@ impl Style {
     /// Whether this run uses bold text.
     pub fn is_bold(self) -> bool {
         self.bold
+    }
+
+    /// Whether this run uses italic text.
+    pub fn is_italic(self) -> bool {
+        self.italic
+    }
+
+    /// Whether this run is underlined.
+    pub fn is_underlined(self) -> bool {
+        self.underline
     }
 }
 
@@ -164,12 +183,24 @@ impl Palette {
             foreground,
             background,
             bold: cell.bold(),
+            italic: cell.italic(),
+            underline: cell.underline(),
         }
     }
 
     /// Return visible text and non-default byte ranges, including colored blanks.
     /// A disconnected terminal retains its contents without the input cursor.
     pub fn render(&self, screen: &Screen, connected: bool) -> (String, Vec<(Range<usize>, Style)>) {
+        self.render_selected(screen, connected, None)
+    }
+
+    /// Render the visible grid with an optional highlighted range.
+    pub fn render_selected(
+        &self,
+        screen: &Screen,
+        connected: bool,
+        selected: Option<Selection>,
+    ) -> (String, Vec<(Range<usize>, Style)>) {
         let (rows, cols) = screen.size();
         let (y, x) = screen.cursor_position();
         let x = x.min(cols.saturating_sub(1));
@@ -189,7 +220,13 @@ impl Palette {
                     continue;
                 }
                 let here = cursor && row == y && (col == x || cell.is_wide() && col + 1 == x);
-                let style = self.style(cell, here);
+                let mut style = self.style(cell, here);
+                if selected.is_some_and(|s| {
+                    s.contains(row, col) || cell.is_wide() && s.contains(row, col + 1)
+                }) {
+                    style.foreground = self.plain.background;
+                    style.background = self.plain.foreground;
+                }
                 let start = text.len();
                 if cell.has_contents() {
                     text.push_str(cell.contents());

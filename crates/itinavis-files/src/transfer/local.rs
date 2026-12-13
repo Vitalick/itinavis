@@ -10,23 +10,46 @@ pub(crate) fn identity(path: &Path) -> io::Result<u128> {
 
 #[cfg(windows)]
 pub(crate) fn identity(path: &Path) -> io::Result<u128> {
-    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use std::os::windows::fs::OpenOptionsExt;
     use windows_sys::Win32::Storage::FileSystem::{
-        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-        FILE_READ_ATTRIBUTES, GetFileInformationByHandle,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
     };
     let handle = fs::OpenOptions::new()
         .access_mode(FILE_READ_ATTRIBUTES)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path)?;
+    handle_id(&handle, false)
+}
+
+#[cfg(windows)]
+pub(super) fn handle_id(handle: &fs::File, staging: bool) -> io::Result<u128> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_REPARSE_POINT, GetFileInformationByHandle,
+    };
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
     // SAFETY: the live file handle and an initialized output buffer are valid during this call.
     if unsafe { GetFileInformationByHandle(handle.as_raw_handle(), &mut info) } == 0 {
         return Err(io::Error::last_os_error());
     }
+    if staging
+        && (info.nNumberOfLinks != 1 || info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0)
+    {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
     Ok((u128::from(info.dwVolumeSerialNumber) << 64)
         | (u128::from(info.nFileIndexHigh) << 32)
         | u128::from(info.nFileIndexLow))
+}
+
+#[cfg(unix)]
+pub(super) fn handle_id(handle: &fs::File, _: bool) -> io::Result<u128> {
+    use std::os::unix::fs::MetadataExt;
+    let m = handle.metadata()?;
+    if !m.is_file() || m.nlink() != 1 {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok((u128::from(m.dev()) << 64) | u128::from(m.ino()))
 }
 
 pub(crate) fn info(path: &Path) -> io::Result<Option<Entry>> {

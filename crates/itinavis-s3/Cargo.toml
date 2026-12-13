@@ -1,0 +1,25 @@
+[package]
+name = "itinavis-s3"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+aws-credential-types = "1"
+aws-sigv4 = { version = "1", default-features = false, features = ["sign-http", "http1"] }
+bytes = "1"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+dirs = "6"
+http = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "native-tokio", "ring", "tls12"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
+percent-encoding = "2"
+quick-xml = { version = "0.41", features = ["serialize", "overlapped-lists"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde.workspace = true
+tokio.workspace = true
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+zeroize = "1"

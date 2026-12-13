@@ -11,3 +11,5 @@ authors = ["Vitalii Neumoin", "Itinavis contributors"]
 
 [workspace.dependencies]
 gpui-kit = { version = "0.13.0", features = ["gpui-fast"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util", "net", "fs"] }
+serde = { version = "1", features = ["derive"] }

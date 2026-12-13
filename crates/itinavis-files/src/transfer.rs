@@ -4,6 +4,8 @@ mod checks;
 mod engine;
 pub(crate) mod local;
 mod progress;
+mod resume;
+pub use resume::{LocalJournal, PartialCopy};
 #[cfg(windows)]
 mod recycle_guard;
 pub use engine::{Action, Collision, Manifest, Options};
@@ -61,11 +63,13 @@ pub fn child_path(folder: &Path, name: &OsStr) -> io::Result<PathBuf> {
 
 #[derive(Default)]
 pub struct CopyProgress {
+    journal: std::sync::OnceLock<std::sync::Arc<dyn LocalJournal>>,
     bytes: AtomicU64,
     files: AtomicU64,
     folders: AtomicU64,
     total: AtomicU64,
     ready: AtomicBool,
+    batch: AtomicBool,
     stats: Mutex<Stats>,
     log: Mutex<Vec<LogItem>>,
     control: Mutex<Control>,
@@ -73,6 +77,21 @@ pub struct CopyProgress {
 }
 
 impl CopyProgress {
+    /// Keep a single total when executing a reviewed batch of manifests.
+    pub fn prepare_batch(&self, total: u64, count: usize) {
+        self.batch.store(true, Relaxed);
+        self.total.store(total, Relaxed);
+        self.ready.store(true, Relaxed);
+        self.stats.lock().unwrap_or_else(|e| e.into_inner()).count = count;
+    }
+
+    /// Record a single directory applied without recursively scanning a manifest.
+    pub fn completed_directory(&self, folder: &Entry, target: Option<&Path>) {
+        debug_assert_eq!(folder.kind, Kind::Folder);
+        self.folders.fetch_add(1, Relaxed);
+        self.record(folder, target, Outcome::Completed, String::new());
+    }
+
     /// Completed files and folders, excluding skipped or unfinished items.
     pub fn completed(&self) -> (u64, u64) {
         (self.files.load(Relaxed), self.folders.load(Relaxed))

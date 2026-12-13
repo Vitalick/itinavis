@@ -23,6 +23,7 @@ fn host_patterns_cannot_be_recorded() {
         user: "test".into(),
         password: String::new(),
         private_key: None,
+        agent: None,
         trusted_fingerprint: None,
     };
     assert!(matches!(connect(options), Err(ConnectError::Io(_))));
@@ -37,6 +38,7 @@ fn ssh_sftp_and_pty_share_one_connection() {
         user: "user".into(),
         password: "example".into(),
         private_key: None,
+        agent: None,
         trusted_fingerprint: None,
     };
     let host = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
@@ -105,7 +107,7 @@ fn ssh_sftp_and_pty_share_one_connection() {
     std::fs::write(&path, format!("{records}@revoked * {host_public}\n")).unwrap();
     assert!(matches!(
         attempt(options.clone()),
-        Err(ConnectError::ChangedKey(_))
+        Err(ConnectError::RevokedKey(_))
     ));
     let other = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
     std::fs::write(
@@ -386,6 +388,7 @@ fn each_service_can_be_used_when_the_other_is_disabled() {
             user: "user".into(),
             password: "example".into(),
             private_key: None,
+            agent: None,
             trusted_fingerprint: Some(fingerprint.clone()),
         };
         let connection = connect_with(
@@ -407,6 +410,16 @@ fn each_service_can_be_used_when_the_other_is_disabled() {
             },
         )
         .unwrap();
+        let output = connection
+            .execute("echo 'a b'", Duration::from_secs(5))
+            .unwrap();
+        assert_eq!(output.stdout, b"echo 'a b'");
+        assert_eq!(output.stderr, b"warning");
+        assert_eq!(output.status, 12);
+        assert!(matches!(
+            connection.execute("reject", Duration::from_secs(5)),
+            Err(ConnectError::Rejected("exec"))
+        ));
         if files_only {
             let files = connection.files().unwrap();
             assert_eq!(files.path, Path::new("/home/test"));
@@ -569,6 +582,22 @@ impl server::Handler for Echo {
             return session.channel_failure(id);
         }
         session.channel_success(id)
+    }
+    async fn exec_request(
+        &mut self,
+        id: ChannelId,
+        data: &[u8],
+        session: &mut ServerSession,
+    ) -> Result<(), Self::Error> {
+        if data == b"reject" {
+            return session.channel_failure(id);
+        }
+        session.channel_success(id)?;
+        session.data(id, data.to_vec())?;
+        session.extended_data(id, 1, "warning")?;
+        session.eof(id)?;
+        session.exit_status_request(id, 12)?;
+        session.close(id)
     }
     async fn shell_request(
         &mut self,

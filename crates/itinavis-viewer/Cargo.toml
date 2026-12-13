@@ -6,7 +6,7 @@ authors.workspace = true
 
 [dependencies]
 itinavis-viewer-sdk = { version = "0.1.0", path = "../../sdk/itinavis-viewer-sdk" }
-dirs = "6"
+itinavis-config = { path = "../itinavis-config" }
 tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]

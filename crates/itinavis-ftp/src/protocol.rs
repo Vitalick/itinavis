@@ -1,0 +1,330 @@
+use super::{invalid, malformed};
+use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned, pki_types::ServerName};
+use std::{
+    io::{self, BufRead, BufReader, ErrorKind, Read, Write},
+    net::{SocketAddr, TcpStream, ToSocketAddrs},
+    sync::Arc,
+    time::Duration,
+};
+use zeroize::Zeroizing;
+const TIMEOUT: Duration = Duration::from_secs(30);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Mode {
+    Plain,
+    Explicit,
+    Implicit,
+}
+pub(super) struct Settings {
+    host: String,
+    pub port: u16,
+    mode: Mode,
+    user: String,
+    password: Zeroizing<String>,
+    account: Zeroizing<String>,
+    tls: Option<Arc<ClientConfig>>,
+}
+pub(super) enum Stream {
+    Plain(TcpStream),
+    Tls(Box<StreamOwned<ClientConnection, TcpStream>>),
+}
+impl Read for Stream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Plain(io) => io.read(buf),
+            Self::Tls(io) => io.read(buf),
+        }
+    }
+}
+impl Write for Stream {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::Plain(io) => io.write(buf),
+            Self::Tls(io) => io.write(buf),
+        }
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Self::Plain(io) => io.flush(),
+            Self::Tls(io) => io.flush(),
+        }
+    }
+}
+
+fn connect(addr: SocketAddr) -> io::Result<TcpStream> {
+    let socket = TcpStream::connect_timeout(&addr, TIMEOUT)?;
+    socket.set_nodelay(true)?;
+    socket.set_read_timeout(Some(TIMEOUT))?;
+    socket.set_write_timeout(Some(TIMEOUT))?;
+    Ok(socket)
+}
+
+impl Settings {
+    pub fn new(
+        host: String,
+        port: u16,
+        mode: Mode,
+        user: &str,
+        password: &str,
+        account: &str,
+    ) -> io::Result<Arc<Self>> {
+        if [user, password, account]
+            .iter()
+            .any(|s| s.chars().any(char::is_control) || s.len() > 4096)
+        {
+            return Err(invalid());
+        }
+        let tls = if mode == Mode::Plain {
+            None
+        } else {
+            let mut roots = RootCertStore::empty();
+            roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+            if roots.is_empty() {
+                return Err(io::Error::new(ErrorKind::NotFound, "No trusted TLS roots"));
+            }
+            let builder = ClientConfig::builder_with_provider(Arc::new(
+                rustls::crypto::ring::default_provider(),
+            ))
+            .with_safe_default_protocol_versions()
+            .map_err(|_| invalid())?;
+            Some(Arc::new(
+                builder.with_root_certificates(roots).with_no_client_auth(),
+            ))
+        };
+        let user = if user.is_empty() { "anonymous" } else { user };
+        let password = if user == "anonymous" && password.is_empty() {
+            "anonymous@"
+        } else {
+            password
+        };
+        Ok(Arc::new(Self {
+            host,
+            port,
+            mode,
+            user: user.into(),
+            password: Zeroizing::new(password.into()),
+            account: Zeroizing::new(account.into()),
+            tls,
+        }))
+    }
+    fn secure(&self, socket: TcpStream) -> io::Result<Stream> {
+        let Some(config) = self.tls.clone() else {
+            return Ok(Stream::Plain(socket));
+        };
+        let name = ServerName::try_from(self.host.clone()).map_err(|_| invalid())?;
+        let mut connection = ClientConnection::new(config, name).map_err(|_| invalid())?;
+        let mut socket = socket;
+        connection.complete_io(&mut socket)?;
+        Ok(Stream::Tls(Box::new(StreamOwned::new(connection, socket))))
+    }
+    pub fn login(self: &Arc<Self>) -> io::Result<Control> {
+        let mut addresses = (self.host.as_str(), self.port).to_socket_addrs()?;
+        let socket = addresses
+            .find_map(|a| connect(a).ok())
+            .ok_or(ErrorKind::NotConnected)?;
+        let peer = socket.peer_addr()?;
+        let stream = if self.mode == Mode::Implicit {
+            self.secure(socket)?
+        } else {
+            Stream::Plain(socket)
+        };
+        let mut control = Control {
+            settings: self.clone(),
+            peer,
+            stream: BufReader::new(stream),
+        };
+        control.reply()?.expect(&[220])?;
+        if self.mode == Mode::Explicit {
+            control.command("AUTH", "TLS")?.expect(&[234])?;
+            if !control.stream.buffer().is_empty() {
+                return Err(malformed());
+            }
+            let Stream::Plain(socket) = control.stream.into_inner() else {
+                return Err(invalid());
+            };
+            control.stream = BufReader::new(self.secure(socket)?);
+        }
+        if self.mode != Mode::Plain {
+            control.command("PBSZ", "0")?.expect(&[200])?;
+            control.command("PROT", "P")?.expect(&[200])?;
+        }
+        let mut response = control.command("USER", &self.user)?;
+        if response.code == 331 {
+            response = control.command("PASS", &self.password)?;
+        }
+        if response.code == 332 && !self.account.is_empty() {
+            response = control.command("ACCT", &self.account)?;
+        }
+        response.expect(&[230])?;
+        control.command("TYPE", "I")?.expect(&[200])?;
+        Ok(control)
+    }
+}
+
+struct Reply {
+    code: u16,
+    line: String,
+}
+impl Reply {
+    fn expect(&self, codes: &[u16]) -> io::Result<()> {
+        if codes.contains(&self.code) {
+            return Ok(());
+        }
+        let kind = match self.code {
+            500 | 501 | 502 | 504 | 522 => ErrorKind::Unsupported,
+            332 | 530 | 532 | 550 => ErrorKind::PermissionDenied,
+            421 | 425 | 426 => ErrorKind::ConnectionAborted,
+            _ => ErrorKind::InvalidData,
+        };
+        Err(io::Error::new(kind, format!("FTP response {}", self.code)))
+    }
+    fn passive_port(&self) -> io::Result<u16> {
+        let value = self
+            .line
+            .split_once('(')
+            .and_then(|(_, rest)| rest.split_once(')'))
+            .map(|(v, _)| v)
+            .ok_or_else(malformed)?;
+        let port = match self.code {
+            229 => {
+                let delim = value
+                    .chars()
+                    .next()
+                    .filter(|c| c.is_ascii_graphic())
+                    .ok_or_else(malformed)?;
+                let fields = value.split(delim).collect::<Vec<_>>();
+                let ["", "", "", number, ""] = &fields[..] else {
+                    return Err(malformed());
+                };
+                number.parse::<u16>().map_err(|_| malformed())?
+            }
+            227 => {
+                let fields = value
+                    .split(',')
+                    .map(|s| s.trim().parse::<u8>().map_err(|_| malformed()))
+                    .collect::<io::Result<Vec<_>>>()?;
+                let [_, _, _, _, hi, lo] = fields[..] else {
+                    return Err(malformed());
+                };
+                u16::from_be_bytes([hi, lo])
+            }
+            _ => return Err(malformed()),
+        };
+        if port == 0 {
+            return Err(malformed());
+        }
+        Ok(port)
+    }
+}
+
+pub(super) struct Control {
+    settings: Arc<Settings>,
+    peer: SocketAddr,
+    stream: BufReader<Stream>,
+}
+
+impl Control {
+    fn line(&mut self) -> io::Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        (&mut self.stream)
+            .take(8192)
+            .read_until(b'\n', &mut bytes)?;
+        if !bytes.ends_with(b"\r\n") {
+            return Err(malformed());
+        }
+        Ok(bytes)
+    }
+    fn reply(&mut self) -> io::Result<Reply> {
+        let first = self.line()?;
+        if first.len() < 5 || !first[..3].iter().all(u8::is_ascii_digit) {
+            return Err(malformed());
+        }
+        let code = std::str::from_utf8(&first[..3])
+            .map_err(|_| malformed())?
+            .parse()
+            .map_err(|_| malformed())?;
+        let mut last = first.clone();
+        if first[3] == b'-' {
+            for _ in 0..256 {
+                last = self.line()?;
+                if last.starts_with(&first[..3]) && last.get(3) == Some(&b' ') {
+                    break;
+                }
+            }
+            if !last.starts_with(&first[..3]) || last.get(3) != Some(&b' ') {
+                return Err(malformed());
+            }
+        } else if !matches!(first[3], b' ' | b'\r') {
+            return Err(malformed());
+        }
+        Ok(Reply {
+            code,
+            line: String::from_utf8_lossy(&last).into_owned(),
+        })
+    }
+    fn command(&mut self, verb: &str, arg: &str) -> io::Result<Reply> {
+        if arg.chars().any(char::is_control) {
+            return Err(invalid());
+        }
+        let stream = self.stream.get_mut();
+        stream.write_all(verb.as_bytes())?;
+        if !arg.is_empty() {
+            stream.write_all(b" ")?;
+            stream.write_all(arg.as_bytes())?;
+        }
+        stream.write_all(b"\r\n")?;
+        stream.flush()?;
+        self.reply()
+    }
+    pub fn data(&mut self, verb: &str, path: &str, offset: u64) -> io::Result<Stream> {
+        let mut response = self.command("EPSV", "")?;
+        if self.peer.is_ipv4() && matches!(response.code, 500 | 501 | 502 | 504 | 522) {
+            response = self.command("PASV", "")?;
+        }
+        response.expect(&[227, 229])?;
+        // Never open a connection to an address from a PASV response.
+        let mut address = self.peer;
+        address.set_port(response.passive_port()?);
+        let socket = connect(address)?;
+        if offset > 0 {
+            self.command("REST", &offset.to_string())?.expect(&[350])?;
+        }
+        self.command(verb, path)?.expect(&[125, 150])?;
+        self.settings.secure(socket)
+    }
+}
+
+pub(super) struct Transfer {
+    control: Control,
+    stream: Option<Stream>,
+    confirmed: bool,
+}
+impl Transfer {
+    pub fn new(control: Control, stream: Stream) -> Self {
+        Self {
+            control,
+            stream: Some(stream),
+            confirmed: false,
+        }
+    }
+}
+impl Read for Transfer {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if buffer.is_empty() || self.confirmed {
+            return Ok(0);
+        }
+        let result = self
+            .stream
+            .as_mut()
+            .ok_or(ErrorKind::ConnectionAborted)?
+            .read(buffer);
+        if matches!(result,Ok(n) if n>0) {
+            return result;
+        }
+        self.stream.take();
+        result?;
+        self.control.reply()?.expect(&[226, 250])?;
+        self.confirmed = true;
+        Ok(0)
+    }
+}

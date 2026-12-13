@@ -6,7 +6,39 @@ use std::{
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
+
+// Set before opening a window. A running job must never switch profiles when
+// another window opens or the process changes its working directory.
+static WORKSPACE: OnceLock<PathBuf> = OnceLock::new();
+
+/// Return the data directory beside the running executable.
+pub fn portable_dir() -> io::Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    Ok(exe.parent().ok_or(io::ErrorKind::NotFound)?.join("data"))
+}
+
+/// Select an isolated data directory before initializing any user settings.
+pub fn set_workspace(path: PathBuf) -> io::Result<()> {
+    if !path.is_absolute() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    if WORKSPACE.get().is_some() {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    fs::create_dir_all(&path)?;
+    let root = path.canonicalize()?;
+    WORKSPACE
+        .set(root)
+        .map_err(|_| io::ErrorKind::AlreadyExists.into())
+}
+
+/// The default profile uses the platform SSH trust file. A custom workspace
+/// keeps its own host decisions. Keys and external credentials are never copied.
+pub fn workspace() -> Option<&'static Path> {
+    WORKSPACE.get().map(PathBuf::as_path)
+}
 
 /// Return a file location under the current user's Itinavis configuration directory.
 ///
@@ -15,6 +47,9 @@ use std::{
 pub fn config_file(name: &str) -> io::Result<PathBuf> {
     if Path::new(name).file_name() != Some(name.as_ref()) {
         return Err(io::ErrorKind::InvalidInput.into());
+    }
+    if let Some(dir) = workspace() {
+        return Ok(dir.join(name));
     }
     let dir = dirs::config_dir().ok_or(io::ErrorKind::NotFound)?;
     Ok(dir.join("Itinavis").join(name))

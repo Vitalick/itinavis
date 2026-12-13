@@ -19,8 +19,7 @@ const EXAMPLES: &str = r"# md=itinavis-viewer-v1|C:\Viewers\itinavis-outline.exe
 
 /// Returns the per-user viewer associations file, independent of the current folder.
 pub fn plugin_config_path() -> io::Result<PathBuf> {
-    let dir = dirs::config_dir().ok_or(io::ErrorKind::NotFound)?;
-    Ok(dir.join("Itinavis").join("viewers.conf"))
+    itinavis_config::config_file("viewers.conf")
 }
 
 /// Create a commented example only on the first visit to the plugin settings.

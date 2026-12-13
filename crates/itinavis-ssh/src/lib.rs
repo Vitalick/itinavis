@@ -1,4 +1,6 @@
 //! SSH transport shared by SFTP and an interactive terminal.
+mod exec;
+pub use exec::{CommandOutput, public_key_fingerprint};
 mod files;
 mod terminal;
 #[cfg(test)]
@@ -22,6 +24,12 @@ use thiserror::Error;
 use tokio::runtime::Builder;
 use zeroize::Zeroizing;
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Agent {
+    OpenSsh,
+    Pageant,
+}
+
 /// One connection attempt. The password doubles as the passphrase for a key.
 #[derive(Clone)]
 pub struct Options {
@@ -30,6 +38,7 @@ pub struct Options {
     pub user: String,
     pub password: String,
     pub private_key: Option<PathBuf>,
+    pub agent: Option<Agent>,
     /// Set only after the user verifies this exact fingerprint for this endpoint.
     pub trusted_fingerprint: Option<String>,
 }
@@ -55,6 +64,8 @@ pub enum ConnectError {
     UnknownKey(String),
     #[error("SSH host key changed ({0})")]
     ChangedKey(String),
+    #[error("Revoked SSH host key ({0})")]
+    RevokedKey(String),
     #[error("SSH authentication rejected")]
     Authentication,
     #[error("SSH request rejected: {0}")]
@@ -103,7 +114,7 @@ impl client::Handler for HostKey {
                 && let Some(encoded) = fields.nth(2)
                 && keys::parse_public_key_base64(encoded)?.key_data() == key.key_data()
             {
-                return Err(ConnectError::ChangedKey(fingerprint));
+                return Err(ConnectError::RevokedKey(fingerprint));
             }
         }
         let known = known_hosts::known_host_keys_path(&self.host, self.port, &self.path)?;
@@ -137,15 +148,17 @@ pub fn connect(options: Options) -> Result<Session, ConnectError> {
 impl Connection {
     /// Authenticate and verify the host before requesting any service.
     pub fn open(options: Options) -> Result<Self, ConnectError> {
-        let home = std::env::home_dir().ok_or(keys::Error::NoHomeDir)?;
-        connect_with(
-            options,
-            home.join(".ssh").join("known_hosts"),
-            |config, handler| {
-                let addr = (handler.host.clone(), handler.port);
-                client::connect(config, addr, handler)
-            },
-        )
+        let trust = match itinavis_config::workspace() {
+            Some(root) => root.join("known_hosts"),
+            None => std::env::home_dir()
+                .ok_or(keys::Error::NoHomeDir)?
+                .join(".ssh")
+                .join("known_hosts"),
+        };
+        connect_with(options, trust, |config, handler| {
+            let addr = (handler.host.clone(), handler.port);
+            client::connect(config, addr, handler)
+        })
     }
 
     fn wait<T>(
@@ -179,17 +192,25 @@ impl Connection {
 
     /// Each request has a separate PTY, input queue and output stream.
     pub fn terminal(&self) -> Result<Terminal, ConnectError> {
+        self.terminal_with_type(itinavis_terminal::Emulation::default())
+    }
+
+    /// Request the profile's TERM without changing existing channels.
+    pub fn terminal_with_type(
+        &self,
+        emulation: itinavis_terminal::Emulation,
+    ) -> Result<Terminal, ConnectError> {
         let shell = self.wait(async {
             let mut shell = self.ssh.channel_open_session().await?;
             shell
-                .request_pty(true, "xterm-256color", 80, 24, 0, 0, &[])
+                .request_pty(true, emulation.term(), 80, 24, 0, 0, &[])
                 .await?;
             accepted(&mut shell, "PTY").await?;
             shell.request_shell(true).await?;
             accepted(&mut shell, "shell").await?;
             Ok(shell)
         })?;
-        Ok(Terminal::new(self.runtime.clone(), shell))
+        Ok(Terminal::new(self.runtime.clone(), shell, emulation))
     }
 
     fn both(&self) -> Result<Session, ConnectError> {
@@ -239,6 +260,7 @@ where
             &options.user,
             &password,
             options.private_key.as_deref(),
+            options.agent,
         )
         .await
     };
@@ -261,7 +283,11 @@ async fn authenticate(
     user: &str,
     password: &str,
     private_key: Option<&Path>,
+    agent: Option<Agent>,
 ) -> Result<client::Handle<HostKey>, ConnectError> {
+    if let Some(agent) = agent {
+        return authenticate_agent(ssh, user, agent).await;
+    }
     let auth = if let Some(path) = private_key {
         let passphrase = (!password.is_empty()).then_some(password);
         let key = keys::load_secret_key(path, passphrase)?;
@@ -280,6 +306,52 @@ async fn authenticate(
     }
 
     Ok(ssh)
+}
+
+async fn authenticate_agent(
+    mut ssh: client::Handle<HostKey>,
+    user: &str,
+    choice: Agent,
+) -> Result<client::Handle<HostKey>, ConnectError> {
+    use keys::agent::{AgentIdentity, client::AgentClient};
+    let mut agent = match choice {
+        #[cfg(windows)]
+        Agent::OpenSsh => AgentClient::connect_named_pipe(r"\\.\pipe\openssh-ssh-agent")
+            .await?
+            .dynamic(),
+        #[cfg(windows)]
+        Agent::Pageant => AgentClient::connect_pageant().await?.dynamic(),
+        #[cfg(unix)]
+        Agent::OpenSsh => AgentClient::connect_env().await?.dynamic(),
+        #[cfg(not(windows))]
+        Agent::Pageant => return Err(io::Error::from(io::ErrorKind::Unsupported).into()),
+    };
+    // Keep attempts bounded. Never fall back to a password or forward the agent.
+    for identity in agent.request_identities().await?.into_iter().take(4) {
+        let hash = if matches!(
+            identity.public_key().algorithm(),
+            keys::Algorithm::Rsa { .. }
+        ) {
+            ssh.best_supported_rsa_hash().await?.flatten()
+        } else {
+            None
+        };
+        let result = match identity {
+            AgentIdentity::PublicKey { key, .. } => {
+                ssh.authenticate_publickey_with(user, key, hash, &mut agent)
+                    .await
+            }
+            AgentIdentity::Certificate { certificate, .. } => {
+                ssh.authenticate_certificate_with(user, certificate, hash, &mut agent)
+                    .await
+            }
+        }
+        .map_err(io::Error::other)?;
+        if result.success() {
+            return Ok(ssh);
+        }
+    }
+    Err(ConnectError::Authentication)
 }
 
 async fn accepted(channel: &mut ChannelHandle, name: &'static str) -> Result<(), ConnectError> {

@@ -20,6 +20,7 @@ pub struct Question {
     pub item: Entry,
     pub target: Option<PathBuf>,
     pub existing: Option<Entry>,
+    pub local_target: bool,
     pub detail: String,
 }
 
@@ -39,6 +40,16 @@ impl Question {
             Decision::Retry => matches!(self.issue, Issue::Failure(_) | Issue::RemoveAfterCopy(_)),
             Decision::Merge => self.issue == Issue::Folder,
             Decision::Replace => self.issue == Issue::File,
+            Decision::Resume => {
+                self.local_target
+                    && self.issue == Issue::File
+                    && self
+                        .existing
+                        .as_ref()
+                        .and_then(|e| e.size)
+                        .zip(self.item.size)
+                        .is_some_and(|(have, total)| have > 0 && have < total)
+            }
             Decision::Newer => self.can_compare(),
             Decision::KeepBoth => matches!(
                 self.issue,
@@ -58,6 +69,7 @@ pub enum Decision {
     Retry,
     Merge,
     Replace,
+    Resume,
     Newer,
     KeepBoth,
     Rename(String),

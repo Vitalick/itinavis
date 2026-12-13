@@ -5,7 +5,9 @@ edition.workspace = true
 authors.workspace = true
 
 [dependencies]
+itinavis-config = { path = "../itinavis-config" }
 itinavis-files = { path = "../itinavis-files" }
+itinavis-terminal = { path = "../itinavis-terminal" }
 async-channel = "2"
 rand = "0.10"
 russh = { version = "0.62", default-features = false, features = ["ring", "rsa"] }

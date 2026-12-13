@@ -6,4 +6,6 @@ rust-version.workspace = true
 authors.workspace = true
 
 [dependencies]
+async-channel = "2"
+serde = { version = "1", features = ["derive"] }
 vt100 = "0.16"

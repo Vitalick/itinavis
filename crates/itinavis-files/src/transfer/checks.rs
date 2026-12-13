@@ -58,6 +58,40 @@ fn once(decision: Decision) -> Answer {
     }
 }
 
+#[test]
+fn resume_requires_a_matching_prefix_and_keeps_mismatches_untouched() {
+    let from = tempfile::tempdir().unwrap();
+    let to = tempfile::tempdir().unwrap();
+    fs::write(from.path().join("object"), b"the exact bytes").unwrap();
+    let path = to.path().join("object");
+    let manifest = plan(&location(from.path()));
+    let dest = location(to.path());
+    for (prefix, valid) in [("the wrong", false), ("the ex", true)] {
+        fs::write(&path, prefix).unwrap();
+        let (progress, result) = run(
+            &manifest,
+            Action::Copy,
+            Some(&dest),
+            Options::default(),
+            |q| {
+                if q.issue == Issue::File {
+                    assert!(q.allows(&Decision::Resume));
+                    once(Decision::Resume)
+                } else {
+                    assert_eq!(q.issue, Issue::Failure(io::ErrorKind::InvalidData));
+                    once(Decision::Skip)
+                }
+            },
+        );
+        result.unwrap();
+        assert_eq!(progress.completed().0, u64::from(valid));
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            if valid { "the exact bytes" } else { prefix }
+        );
+    }
+}
+
 // Simulate SFTP metadata without file IDs and an external change during stat.
 // The worker observes the old response even if pause + resume both happened
 // while the request was in flight.

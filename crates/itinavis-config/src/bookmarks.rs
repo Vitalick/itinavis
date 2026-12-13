@@ -10,6 +10,12 @@ use std::{collections::HashSet, io, path::Path};
 pub enum Owner {
     /// Local bookmarks are shared by all local panes.
     Local,
+    /// An object store or externally configured filesystem and its exact access scope.
+    Storage {
+        id: u64,
+        address: String,
+        identity: String,
+    },
     /// Name-based identity from the original profile format.
     Sftp {
         /// Name of the selected connection profile.
@@ -39,6 +45,15 @@ struct Group {
 
 impl Owner {
     fn accepts(&self, paths: &[String]) -> bool {
+        if let Self::Storage {
+            id,
+            address,
+            identity,
+        } = self
+            && (*id == 0 || address.is_empty() || identity.is_empty())
+        {
+            return false;
+        }
         if let Self::Server {
             id,
             host,
@@ -73,7 +88,7 @@ impl Owner {
                 && match self {
                     Self::Local => Path::new(path).is_absolute(),
                     // SFTP paths use POSIX separators even on Windows, just like the wire format.
-                    Self::Sftp { .. } | Self::Server { .. } => {
+                    Self::Sftp { .. } | Self::Server { .. } | Self::Storage { .. } => {
                         path.starts_with('/')
                             && !path.starts_with("//")
                             && !path.contains('\\')

@@ -54,6 +54,14 @@ pub struct Manifest {
 }
 
 impl Manifest {
+    /// The exact filesystem object included in the reviewed transfer.
+    pub fn reviewed_id(&self, path: &Path) -> Option<u128> {
+        if path == self.source.path {
+            return self.root_id;
+        }
+        self.identities.get(path).copied().flatten()
+    }
+
     pub fn entries(&self) -> &[Entry] {
         &self.entries
     }
@@ -129,6 +137,9 @@ impl Manifest {
 
     /// Counts and known bytes are available even if a queued job is cancelled before starting.
     pub fn prepare(&self, progress: &CopyProgress) {
+        if progress.batch.load(Relaxed) {
+            return;
+        }
         progress.total.store(self.total.unwrap_or(0), Relaxed);
         progress.ready.store(self.total.is_some(), Relaxed);
         progress
@@ -145,7 +156,61 @@ impl Manifest {
         options: &Options,
         progress: &CopyProgress,
     ) -> io::Result<()> {
+        self.run(action, target, options, progress, None)
+    }
+
+    /// Copy one file over an explicitly approved destination revision without
+    /// ever prompting. A target that disappeared or changed invalidates approval.
+    pub fn replace_matching(
+        &self,
+        dest: &Location,
+        expected: &Entry,
+        expected_id: Option<u128>,
+        options: &Options,
+        progress: &CopyProgress,
+    ) -> io::Result<()> {
+        if self.entries.len() != 1
+            || self.entries[0].kind != Kind::File
+            || expected.kind != Kind::File
+            || options.collision != Collision::Fail
+            || !options.matches(&self.entries[0])
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        self.run(
+            Action::Copy,
+            Some(dest),
+            options,
+            progress,
+            Some((expected, expected_id)),
+        )
+    }
+
+    fn run(
+        &self,
+        action: Action,
+        target: Option<&Location>,
+        options: &Options,
+        progress: &CopyProgress,
+        approved: Option<(&Entry, Option<u128>)>,
+    ) -> io::Result<()> {
         progress.checkpoint()?;
+        if action != Action::Copy
+            && self.source.source.publication() == crate::Publication::ReadOnly
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        if let Some(dest) = target {
+            match dest.source.publication() {
+                crate::Publication::ReadOnly => return Err(io::ErrorKind::PermissionDenied.into()),
+                crate::Publication::Conditional
+                    if options.preserve_time || options.preserve_attributes =>
+                {
+                    return Err(io::ErrorKind::Unsupported.into());
+                }
+                _ => {}
+            }
+        }
         if self.selected > 1 && options.name.is_some() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
@@ -160,6 +225,7 @@ impl Manifest {
             progress,
             answers: Vec::new(),
             parents: BTreeMap::new(),
+            approved,
         };
         match (action, target) {
             (Action::Delete | Action::Recycle, None) => {
@@ -204,6 +270,7 @@ struct Worker<'a> {
     progress: &'a CopyProgress,
     answers: Vec<(Issue, Kind, String, Decision)>,
     parents: BTreeMap<PathBuf, u128>,
+    approved: Option<(&'a Entry, Option<u128>)>,
 }
 
 enum Step {
@@ -256,10 +323,15 @@ impl Worker<'_> {
     fn check_source(&self, item: &Entry) -> io::Result<()> {
         let source = &self.manifest.source;
         check_parents(source, &item.path)?;
-        let current = source
-            .source
-            .transfer_info(&item.path)?
-            .ok_or(io::ErrorKind::NotFound)?;
+        let Some(current) = source.source.transfer_info(&item.path)? else {
+            if item.kind == Kind::Folder
+                && source.source.virtual_directories()
+                && self.manifest.identities[&item.path].is_none()
+            {
+                return Ok(());
+            }
+            return Err(io::ErrorKind::NotFound.into());
+        };
         if current.kind != item.kind
             || source.source.transfer_id(&source.path)? != self.manifest.root_id
             || (item.kind == Kind::File && !same_version(item, &current))
@@ -338,6 +410,7 @@ impl Worker<'_> {
                 item: item.clone(),
                 target: target.map(Path::to_owned),
                 existing: None,
+                local_target: false,
                 detail: error.to_string(),
             },
             false,
@@ -420,7 +493,11 @@ impl Worker<'_> {
                 if self.action == Action::Recycle {
                     source.source.recycle(&item.path)?;
                 } else {
-                    source.source.remove(&item.path, item.kind)?;
+                    source.source.remove_checked(
+                        &item.path,
+                        item.kind,
+                        self.manifest.identities[&item.path],
+                    )?;
                 }
                 Ok(Some(true))
             })();
@@ -445,7 +522,6 @@ impl Worker<'_> {
         for item in &self.manifest.entries {
             self.progress.checkpoint()?;
             self.current(item);
-            let name = item.path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
             let parent = item.path.parent().ok_or(io::ErrorKind::InvalidInput)?;
             let Some(folder) = directories
                 .get(parent)
@@ -455,13 +531,16 @@ impl Worker<'_> {
                     .record(item, None, Outcome::Skipped, String::new());
                 continue;
             };
-            let name = self
+            let name = match self
                 .options
                 .name
                 .as_deref()
                 .filter(|_| parent == source.path)
-                .map_or(name, std::ffi::OsStr::new);
-            let mut path = child_path(folder, name)?;
+            {
+                Some(override_name) => std::ffi::OsString::from(override_name),
+                None => source.source.transfer_name(&item.path)?,
+            };
+            let mut path = dest.source.child(folder, &name)?;
             let mut changed = false;
             loop {
                 self.progress.checkpoint()?;
@@ -553,12 +632,12 @@ impl Worker<'_> {
         let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
         self.check_destination_parent(dest, path)?;
         if source.same_storage(dest)
-            && (item.path == path
-                || self
-                    .manifest
-                    .folders
-                    .iter()
-                    .any(|root| parent.starts_with(root)))
+            && (source.source.storage_path(&item.path) == dest.source.storage_path(path)
+                || self.manifest.folders.iter().any(|root| {
+                    dest.source
+                        .storage_path(parent)
+                        .starts_with(source.source.storage_path(root))
+                }))
         {
             return Err(io::ErrorKind::InvalidInput.into());
         }
@@ -590,7 +669,11 @@ impl Worker<'_> {
         self.check_source(item)?;
         self.validate_destination(item, dest, path)?;
         let mut existing = dest.source.transfer_info(path)?;
+        if self.approved.is_some() && existing.is_none() {
+            return Err(io::ErrorKind::NotFound.into());
+        }
         let mut confirmed = None;
+        let mut resume = false;
         while let Some(previous) = &existing {
             let identity = dest.source.transfer_id(path)?;
             if identity.is_some()
@@ -605,10 +688,52 @@ impl Worker<'_> {
                 (Kind::File, Kind::File) => Issue::File,
                 _ => Issue::DifferentKinds,
             };
+            if self.action == Action::Copy
+                && self.progress.journal.get().is_some_and(|j| j.recovering())
+                && self.manifest.source.source.local_staging()
+                && dest.source.local_staging()
+            {
+                if issue == Issue::Folder {
+                    self.check_directory_id(dest, path)?;
+                    return Ok(Step::Merged);
+                }
+                if issue == Issue::File && previous.size == item.size {
+                    match self.compare(item, dest, path) {
+                        Ok(()) => {
+                            self.check_source(item)?;
+                            if dest.source.transfer_id(path)? != identity
+                                || !dest
+                                    .source
+                                    .transfer_info(path)?
+                                    .is_some_and(|f| same_version(&f, previous))
+                                || !self.progress.still_ready(generation)?
+                            {
+                                return Ok(Step::Changed);
+                            }
+                            self.progress
+                                .bytes
+                                .fetch_add(item.size.unwrap_or_default(), Relaxed);
+                            return Ok(Step::Copied);
+                        }
+                        Err(e) if e.kind() == io::ErrorKind::InvalidData => {}
+                        Err(e) => return Err(e),
+                    }
+                }
+            }
             let decision = match self.options.collision {
                 Collision::Skip => Decision::Skip,
                 Collision::KeepBoth => Decision::KeepBoth,
-                Collision::Fail => return Err(io::ErrorKind::AlreadyExists.into()),
+                Collision::Fail => match self.approved {
+                    Some((entry, id))
+                        if entry.path == *path
+                            && same_version(entry, previous)
+                            && id == identity =>
+                    {
+                        Decision::Replace
+                    }
+                    Some(_) => return Err(io::ErrorKind::InvalidData.into()),
+                    None => return Err(io::ErrorKind::AlreadyExists.into()),
+                },
                 Collision::Ask => self.decide(
                     Question {
                         id: 0,
@@ -616,6 +741,7 @@ impl Worker<'_> {
                         item: item.clone(),
                         target: Some(path.clone()),
                         existing: Some(previous.clone()),
+                        local_target: dest.source.local_staging(),
                         detail: String::new(),
                     },
                     changed,
@@ -647,11 +773,12 @@ impl Worker<'_> {
                 Decision::Newer if item.metadata.modified <= previous.metadata.modified => {
                     return Ok(Step::Skip);
                 }
-                Decision::Newer | Decision::Replace => {
+                Decision::Newer | Decision::Replace | Decision::Resume => {
                     if read_only(previous) {
                         return Err(io::ErrorKind::PermissionDenied.into());
                     }
                     confirmed = identity;
+                    resume = decision == Decision::Resume;
                     break;
                 }
                 Decision::KeepBoth => {
@@ -675,6 +802,7 @@ impl Worker<'_> {
         let source = &self.manifest.source;
         if self.action == Action::Move
             && existing.is_none()
+            && source.source.publication() == crate::Publication::Staged
             && (Arc::ptr_eq(&source.source, &dest.source)
                 || (!source.source.is_remote() && !dest.source.is_remote()))
         {
@@ -696,11 +824,29 @@ impl Worker<'_> {
                 Err(e) => return Err(e),
             }
         }
+        if existing.is_none()
+            && Arc::ptr_eq(&source.source, &dest.source)
+            && dest.source.copy_new_checked(
+                &item.path,
+                path,
+                self.manifest.identities[&item.path],
+            )?
+        {
+            self.progress.checkpoint()?;
+            if self.options.verify && self.action == Action::Copy {
+                self.compare(item, dest, path)?;
+            }
+            self.progress
+                .bytes
+                .fetch_add(item.size.unwrap_or_default(), Relaxed);
+            return Ok(Step::Copied);
+        }
         self.copy(
             item,
             dest,
             path,
             existing.as_ref().map(|previous| (previous, confirmed)),
+            resume,
         )
     }
 
@@ -730,13 +876,49 @@ impl Worker<'_> {
         dest: &Location,
         path: &Path,
         existing: Option<(&Entry, Option<u128>)>,
+        resume: bool,
     ) -> io::Result<Step> {
         let mut reader = CountingReader {
-            input: self.manifest.source.source.open(&item.path)?,
+            input: self
+                .manifest
+                .source
+                .source
+                .open_checked(&item.path, self.manifest.identities[&item.path])?,
             progress: self.progress,
             remaining: item.size,
         };
         let opts = self.options;
+        if resume {
+            let (previous, id) = existing.ok_or(io::ErrorKind::NotFound)?;
+            let prefix = previous.size.ok_or(io::ErrorKind::InvalidData)?;
+            let mut other = dest.source.open_checked(path, id)?;
+            super::resume::compare_prefix(&mut reader.input, &mut other, prefix, self.progress)?;
+            if other.read(&mut [0])? != 0 {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            // Read only the tail from the still-open, checked source. Rebuild
+            // the complete sibling before the normal conditional replacement.
+            let first = dest.source.open_checked(path, id)?.take(prefix);
+            reader.input = Box::new(first.chain(reader.input));
+        }
+        match dest.source.publication() {
+            crate::Publication::ReadOnly => return Err(io::ErrorKind::PermissionDenied.into()),
+            crate::Publication::Conditional => {
+                let expected = match existing {
+                    Some((_, None)) => return Err(io::ErrorKind::Unsupported.into()),
+                    Some((_, Some(id))) => Some(id),
+                    None => None,
+                };
+                dest.source.publish(path, expected, &mut reader)?;
+                self.progress.checkpoint()?;
+                self.check_source(item)?;
+                if opts.verify && self.action != Action::Move {
+                    self.compare(item, dest, path)?;
+                }
+                return Ok(Step::Copied);
+            }
+            crate::Publication::Staged => {}
+        }
         // The destination owns the staging file. Never publish or replace before
         // all writes, verification and optional metadata updates have succeeded.
         static SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -752,7 +934,17 @@ impl Worker<'_> {
         if stage == path {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
-        dest.source.write_new(&stage, &mut reader)?;
+        let stage = if self.action == Action::Copy
+            && existing.is_none()
+            && self.manifest.source.source.local_staging()
+            && dest.source.local_staging()
+            && let Some(journal) = self.progress.journal.get()
+        {
+            super::resume::write(journal.as_ref(), item, path, stage, &mut reader)?
+        } else {
+            dest.source.write_new(&stage, &mut reader)?;
+            stage
+        };
         let stage_id = dest.source.transfer_id(&stage)?;
         let result = (|| {
             self.progress.checkpoint()?;
@@ -797,7 +989,7 @@ impl Worker<'_> {
                 )?;
             }
             let generation = self.progress.ready_generation()?;
-            if opts.verify || (self.action == Action::Move && existing.is_some()) {
+            if resume || opts.verify || (self.action == Action::Move && existing.is_some()) {
                 self.compare(item, dest, &stage)?;
             }
             self.check_source(item)?;
@@ -917,7 +1109,7 @@ fn redirect_requires_a_drive_for_local_windows_paths_only() {
 }
 
 impl Options {
-    fn matches(&self, item: &Entry) -> bool {
+    pub fn matches(&self, item: &Entry) -> bool {
         let name = item
             .path
             .file_name()
