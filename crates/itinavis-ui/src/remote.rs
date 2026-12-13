@@ -1,14 +1,25 @@
 mod catalog;
-mod channels;
+pub(super) mod channels;
 mod profiles;
+mod storage;
+use storage::{Login, Storage};
 
 use super::*;
 use catalog::{FileView, Mode, Preferences};
 use commands::buttons;
 use itinavis_ssh::{ConnectError, Connection, Options};
+use itinavis_terminal::Emulation;
 use std::sync::OnceLock;
 
 pub(super) use profiles::Manager;
+
+pub(crate) fn profile_names(path: &std::path::Path) -> std::io::Result<BTreeMap<u64, String>> {
+    Ok(catalog::load(path)?
+        .profiles
+        .into_iter()
+        .map(|p| (p.id, p.name))
+        .collect())
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Destination {
@@ -20,6 +31,10 @@ enum Destination {
 
 #[derive(Clone)]
 pub(super) struct Request {
+    via: Option<Connection>,
+    interactive: bool,
+    storage: Option<Storage>,
+    credentials: Option<Login>,
     options: Options,
     profile: Option<u64>,
     prefs: Preferences,
@@ -31,6 +46,9 @@ pub(super) struct Request {
 
 impl Request {
     fn title(&self) -> String {
+        if let Some(s) = &self.storage {
+            return s.title();
+        }
         format!(
             "{}@{}:{}",
             self.options.user, self.options.host, self.options.port
@@ -43,27 +61,38 @@ pub(super) struct Live {
     pub title: String,
     pub profile: Option<u64>,
     pub files: OnceLock<Location>,
-    connection: Box<dyn channels::Channels>,
+    connection: Option<Box<dyn channels::Channels>>,
     prefs: Preferences,
 }
 
+impl Live {
+    pub(crate) fn has_terminal(&self) -> bool {
+        self.connection.is_some()
+    }
+}
+
 struct Opened {
-    connection: Connection,
+    connection: Option<Connection>,
     files: Option<Location>,
     terminal: Option<itinavis_ssh::Terminal>,
 }
 
 impl Opened {
-    fn connect(options: Options, mode: Mode) -> Result<Self, ConnectError> {
-        let connection = Connection::open(options)?;
+    fn connect(
+        options: Options,
+        mode: Mode,
+        emulation: Emulation,
+        via: Option<Connection>,
+    ) -> Result<Self, ConnectError> {
+        let connection = Connection::open_via(options, via.as_ref())?;
         let files = (mode != Mode::Terminal)
             .then(|| connection.files())
             .transpose()?;
         let terminal = (mode != Mode::Files)
-            .then(|| connection.terminal())
+            .then(|| connection.terminal_with_type(emulation))
             .transpose()?;
         Ok(Self {
-            connection,
+            connection: Some(connection),
             files,
             terminal,
         })
@@ -71,6 +100,24 @@ impl Opened {
 }
 
 impl Workspace {
+    pub(crate) fn review_saved_profile(
+        &self,
+        tab: PaneId,
+        id: Option<u64>,
+        files: bool,
+        terminal: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let form = Manager::open(self, Some(tab), None, win, cx);
+        let mode = match (files, terminal) {
+            (true, true) => "server_both",
+            (_, true) => "server_terminal",
+            _ => "server_files",
+        };
+        form.update(cx, |m, cx| m.load_saved_tab(id, mode, win, cx));
+    }
+
     pub(super) fn connect_dialog(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.connect_at(None, window, cx);
     }
@@ -142,7 +189,7 @@ impl Workspace {
                         true
                     })
             });
-        } else if req.prompt {
+        } else if req.prompt && req.options.agent.is_none() && !req.interactive {
             req.prompt = false;
             let owner = cx.weak_entity();
             let field = cx.new(|cx| InputState::new(win, cx).masked(true));
@@ -182,9 +229,80 @@ impl Workspace {
     }
 
     fn start_connection(&mut self, request: Request, window: &mut Window, cx: &mut Context<Self>) {
-        let options = request.options.clone();
+        let mut options = request.options.clone();
+        if request.interactive {
+            let (send, recv) = async_channel::bounded::<itinavis_ssh::Challenge>(1);
+            options.challenges = Some(send);
+            let host = format!("{}@{}:{}", options.user, options.host, options.port);
+            cx.spawn_in(window, async move |owner, cx| {
+                while let Ok(challenge) = recv.recv().await {
+                    if owner
+                        .update_in(cx, |_, win, cx| {
+                            let host = host.clone();
+                            let challenge = Arc::new(challenge);
+                            let fields: Vec<_> = challenge
+                                .prompts
+                                .iter()
+                                .map(|_| cx.new(|cx| InputState::new(win, cx).masked(true)))
+                                .collect();
+                            let focus = fields.first().cloned();
+                            win.open_alert_dialog(cx, move |d, _, _| {
+                                let reply = challenge.clone();
+                                let inputs = fields.clone();
+                                let mut d = d
+                                    .confirm()
+                                    .title(host.clone())
+                                    .button_props(buttons("login"))
+                                    .child(challenge.instructions.clone());
+                                for (i, (text, field)) in
+                                    challenge.prompts.iter().zip(&fields).enumerate()
+                                {
+                                    d = d.child(text.clone()).child(
+                                        Input::new(field)
+                                            .id(("ssh-challenge", i))
+                                            .aria_label(text.clone()),
+                                    );
+                                }
+                                d.on_ok(move |_, _, cx| {
+                                    reply.answer(
+                                        inputs
+                                            .iter()
+                                            .map(|f| f.read(cx).value().to_string())
+                                            .collect(),
+                                    );
+                                    true
+                                })
+                            });
+                            if let Some(field) = focus {
+                                win.on_next_frame(move |win, cx| {
+                                    field.update(cx, |f, cx| f.focus(win, cx))
+                                });
+                            }
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
         let mode = request.prefs.mode.unwrap_or_default();
-        let job = cx.background_spawn(async move { Opened::connect(options, mode) });
+        let emulation = request.prefs.emulation.unwrap_or_default();
+        let storage = request.storage.clone();
+        let credentials = request.credentials.clone();
+        let via = request.via.clone();
+        let job = cx.background_spawn(async move {
+            if let Some(storage) = storage {
+                let folder = storage.connect(credentials)?;
+                return Ok(Opened {
+                    connection: None,
+                    files: Some(folder),
+                    terminal: None,
+                });
+            }
+            Opened::connect(options, mode, emulation, via)
+        });
         cx.spawn_in(window, async move |owner, cx| {
             let result = job.await;
             let _ = owner.update_in(cx, |w, win, cx| {
@@ -224,6 +342,9 @@ impl Workspace {
                             ConnectError::ChangedKey(key) => {
                                 format!("{} · {key}", label("changed_key"))
                             }
+                            ConnectError::RevokedKey(key) => {
+                                format!("{} · {key}", label("revoked_key"))
+                            }
                             ConnectError::Authentication => label("auth_failed"),
                             _ => format!("{} · {e}", label("connection_error")),
                         };
@@ -255,8 +376,12 @@ impl Workspace {
         } else {
             self.active
         };
-        let bookmarks = bookmarks::Scope::remote(req.profile, &req.options, cx);
-        if let Some(path) = &req.prefs.remote_dir
+        let bookmarks = match &req.storage {
+            Some(storage) => storage.bookmarks(req.profile, cx),
+            None => bookmarks::Scope::remote(req.profile, &req.options, cx),
+        };
+        if req.storage.is_none()
+            && let Some(path) = &req.prefs.remote_dir
             && let Some(location) = &mut opened.files
         {
             location.path = path.into();
@@ -270,7 +395,9 @@ impl Workspace {
             title,
             profile: req.profile,
             files: opened.files.map(OnceLock::from).unwrap_or_default(),
-            connection: Box::new(opened.connection),
+            connection: opened
+                .connection
+                .map(|c| Box::new(c) as Box<dyn channels::Channels>),
             prefs: req.prefs,
         });
         let neighbor = self
@@ -282,6 +409,7 @@ impl Workspace {
             Destination::Active
                 if anchor == req.anchor
                     && !self.files[&anchor].pinned
+                    && !self.locked(anchor, cx)
                     && !self.files[&anchor].pane.read(cx).path_locked()
                     && req.replace == Some(self.files[&anchor].pane.entity_id()) =>
             {
@@ -386,12 +514,16 @@ impl Workspace {
         div()
             .capture_key_down(cx.listener(|w, e: &KeyDownEvent, win, cx| {
                 let key = &e.keystroke;
-                if key.modifiers.control && key.modifiers.alt && key.key == "l" {
+                if key.modifiers.control && key.modifiers.alt && key.key == "p" {
+                    w.local_terminal_dialog(w.active, win, cx);
+                    cx.stop_propagation();
+                } else if key.modifiers.control && key.modifiers.alt && key.key == "l" {
                     w.environment_dialog(view::Purpose::Startup, win, cx);
                     cx.stop_propagation();
                 } else if key.modifiers.control && key.modifiers.shift {
                     match key.key.as_str() {
                         "p" => w.colors_dialog(win, cx),
+                        "m" => w.send_dialog(win, cx),
                         "l" => w.environment_dialog(view::Purpose::Current, win, cx),
                         "enter" => w.toggle_full(win, cx),
                         "f" => w.show_shell_files(win, cx),
@@ -432,6 +564,7 @@ impl Workspace {
                     })
                     .child(
                         Button::new("shell-files")
+                            .disabled(!shell.read(cx).has_files())
                             .small()
                             .ghost()
                             .label(label("shell_files"))

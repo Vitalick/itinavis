@@ -3,9 +3,11 @@ use super::*;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
 
 mod persistence;
+pub(crate) use persistence::Resume;
 mod strip;
 #[cfg(test)]
 mod tests;
+mod windows;
 
 pub(super) type TabId = usize;
 
@@ -70,10 +72,33 @@ impl Workspace {
         if let Some(title) = &slot.title {
             return title.clone();
         }
+        if let Some(restore) = &slot.resume {
+            return restore.caption();
+        }
         if slot.terminal_tab
-            && let Some(live) = &slot.session
+            && let Some(shell) = &slot.shell
         {
-            return live.title.clone();
+            let shell = shell.read(cx);
+            let count = self
+                .files
+                .range(..id)
+                .filter(|(_, slot)| {
+                    slot.terminal_tab
+                        && slot.title.is_none()
+                        && slot
+                            .shell
+                            .as_ref()
+                            .is_some_and(|s| s.read(cx).title == shell.title)
+                })
+                .count();
+            let mut title = shell.title.clone();
+            if count != 0 {
+                title.push_str(&format!(" ({count})"));
+            }
+            if !shell.running() {
+                title.push_str(&format!(" · {}", label("disconnected")));
+            }
+            return title;
         }
         let path = &slot.pane.read(cx).folder().path;
         path.file_name()
@@ -83,6 +108,7 @@ impl Workspace {
     }
 
     pub(super) fn copy_session(&mut self, from: TabId, to: TabId, cx: &mut Context<Self>) {
+        let resume = self.files[&from].resume.clone();
         let original = self.files[&from].pane.clone();
         let shell = self.files[&from].shell.clone();
         let session = self.files[&from].session.clone();
@@ -95,6 +121,7 @@ impl Workspace {
             slot.pane.update(cx, |p, cx| p.set_server_name(title, cx));
         }
         slot.shell = shell;
+        slot.resume = resume;
         slot.session = session;
         slot.bookmarks = bookmarks;
     }
@@ -216,7 +243,11 @@ impl Workspace {
             let slot = &self.files[&id];
             let folder = slot.pane.read(cx).folder();
             let Some(live) = &slot.session else {
-                lines.push(self.describe(folder, cx));
+                lines.push(if slot.shell.is_some() {
+                    self.display_name(id, cx)
+                } else {
+                    self.describe(folder, cx)
+                });
                 continue;
             };
             if !seen.insert(Arc::as_ptr(live)) {
@@ -257,6 +288,11 @@ impl Workspace {
     }
 
     pub(super) fn close_tab(&mut self, id: TabId, win: &mut Window, cx: &mut Context<Self>) {
+        if self.locked(id, cx) {
+            self.notice = Some(label("terminal_locked"));
+            cx.notify();
+            return;
+        }
         if self.files.get(&id).is_none_or(|s| s.pinned) {
             return;
         }
@@ -266,16 +302,18 @@ impl Workspace {
             self.close_active(win, cx);
             return;
         }
-        if let Some(live) = self.files[&id].session.as_ref()
-            && (self.files[&id].terminal_tab
-                || self.files.values().filter(|s| s.belongs_to(live)).count() == 1
-                || self.files[&id].shell.as_ref().is_some_and(|shell| {
-                    self.files
-                        .values()
-                        .filter(|s| s.shell.as_ref() == Some(shell))
-                        .count()
-                        == 1
-                }))
+        if self.files[&id].terminal_tab
+            || self.files[&id]
+                .session
+                .as_ref()
+                .is_some_and(|live| self.files.values().filter(|s| s.belongs_to(live)).count() == 1)
+            || self.files[&id].shell.as_ref().is_some_and(|shell| {
+                self.files
+                    .values()
+                    .filter(|s| s.shell.as_ref() == Some(shell))
+                    .count()
+                    == 1
+            })
         {
             let owner = cx.weak_entity();
             let text = self.closing_details(&[id], cx);
@@ -303,7 +341,73 @@ impl Workspace {
         self.remove_tab(group, id, win, cx);
     }
 
+    fn close_siblings(
+        &mut self,
+        keep: TabId,
+        right: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let group = self.group(keep);
+        let tabs = &self.groups[&group].tabs;
+        let start = if right {
+            tabs.iter().position(|&id| id == keep).unwrap() + 1
+        } else {
+            0
+        };
+        let ids = tabs[start..]
+            .iter()
+            .copied()
+            .filter(|&id| id != keep && !self.files[&id].pinned && !self.locked(id, cx))
+            .collect::<Vec<_>>();
+        if ids.is_empty() {
+            return;
+        }
+        let anchors = ids
+            .iter()
+            .map(|&id| (id, self.files[&id].pane.entity_id()))
+            .collect::<Vec<_>>();
+        let body = self.closing_details(&ids, cx);
+        let owner = cx.weak_entity();
+        win.open_alert_dialog(cx, move |d, _, _| {
+            let owner = owner.clone();
+            let anchors = anchors.clone();
+            d.confirm()
+                .title(label(if right {
+                    "tab_close_right"
+                } else {
+                    "tab_close_others"
+                }))
+                .description(body.clone())
+                .button_props(commands::buttons("close"))
+                .on_ok(move |_, win, cx| {
+                    let _ = owner.update(cx, |w, cx| {
+                        let Some(tabs) = w.groups.get(&group) else {
+                            return;
+                        };
+                        if !tabs.tabs.contains(&keep)
+                            || anchors.iter().any(|&(id, pane)| {
+                                !tabs.tabs.contains(&id)
+                                    || w.locked(id, cx)
+                                    || w.files[&id].pinned
+                                    || w.files[&id].pane.entity_id() != pane
+                            })
+                        {
+                            return;
+                        }
+                        for &(id, _) in &anchors {
+                            w.remove_tab(group, id, win, cx);
+                        }
+                    });
+                    true
+                })
+        });
+    }
+
     fn remove_tab(&mut self, group: PaneId, id: TabId, win: &mut Window, cx: &mut Context<Self>) {
+        if self.locked(id, cx) {
+            return;
+        }
         self.dismiss_preview();
         let next = self.groups.get_mut(&group).unwrap().remove(id).unwrap();
         self.forget_tab(id, cx);
@@ -318,15 +422,29 @@ impl Workspace {
         self.expanded = false;
         let group = self.group(self.active);
         let tabs = &self.groups[&group].tabs;
+        if tabs.iter().any(|id| self.locked(*id, cx)) {
+            self.notice = Some(label("terminal_locked"));
+            cx.notify();
+            return;
+        }
         if tabs.iter().any(|id| self.files[id].pinned) {
             self.notice = Some(label("unpin_first"));
             cx.notify();
             return;
         }
-        if self.groups.len() == 1 && tabs.len() == 1 && self.files[&self.active].session.is_none() {
+        if self.groups.len() == 1
+            && tabs.len() == 1
+            && self.files[&self.active].session.is_none()
+            && self.files[&self.active].resume.is_none()
+            && self.shell().is_none()
+        {
             return;
         }
-        if tabs.len() > 1 || tabs.iter().any(|id| self.files[id].session.is_some()) {
+        if tabs.len() > 1
+            || tabs
+                .iter()
+                .any(|id| self.files[id].session.is_some() || self.files[id].shell.is_some())
+        {
             let owner = cx.weak_entity();
             let ids = tabs.clone();
             let names = self.closing_details(&ids, cx);
@@ -353,6 +471,13 @@ impl Workspace {
     }
 
     fn close_group(&mut self, group: PaneId, win: &mut Window, cx: &mut Context<Self>) {
+        if self.groups[&group]
+            .tabs
+            .iter()
+            .any(|id| self.locked(*id, cx))
+        {
+            return;
+        }
         let old = self.groups.remove(&group).unwrap();
         if let Some(next) = self.layout.neighbor(group) {
             self.layout.close(group);

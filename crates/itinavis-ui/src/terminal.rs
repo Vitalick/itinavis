@@ -1,12 +1,35 @@
 use super::*;
-use itinavis_ssh::Terminal;
-use itinavis_terminal::{Palette, Scheme};
+use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
+use itinavis_terminal::{Emulation, Palette, Scheme, Selection, Session};
 use percent_encoding::percent_decode_str;
 use std::{path::Path, sync::LazyLock};
+
+mod dispatch;
+mod history;
+#[cfg(test)]
+#[path = "terminal/tests.rs"]
+mod interaction_tests;
+mod journal;
+mod local;
+mod lock;
+mod pointer;
+mod stream;
+use local::Launch;
+
+const FONT: &str = if cfg!(windows) {
+    "Consolas"
+} else {
+    "monospace"
+};
 
 #[derive(Default)]
 struct Directory {
     path: Option<PathBuf>,
+    local: bool,
+    host: Option<String>,
+    replies: Vec<u8>,
+    emulation: Emulation,
+    focus_events: bool,
 }
 
 fn absolute(path: &str) -> Option<PathBuf> {
@@ -22,6 +45,40 @@ fn absolute(path: &str) -> Option<PathBuf> {
 }
 
 impl vt100::Callbacks for Directory {
+    fn unhandled_csi(
+        &mut self,
+        screen: &mut vt100::Screen,
+        i1: Option<u8>,
+        i2: Option<u8>,
+        params: &[&[u16]],
+        command: char,
+    ) {
+        if i2.is_some() || self.replies.len() >= 4096 {
+            return;
+        }
+        let param = params
+            .first()
+            .and_then(|p| p.first())
+            .copied()
+            .unwrap_or_default();
+        match (i1, command, param) {
+            (None, 'n', 5) => self.replies.extend_from_slice(b"\x1b[0n"),
+            (None | Some(b'?'), 'n', 6) => {
+                let (r, c) = screen.cursor_position();
+                let prefix = if i1.is_some() { "?" } else { "" };
+                self.replies
+                    .extend_from_slice(format!("\x1b[{prefix}{};{}R", r + 1, c + 1).as_bytes());
+            }
+            (None, 'c', 0) => self
+                .replies
+                .extend_from_slice(self.emulation.primary_device_attributes()),
+            (Some(b'?'), 'h' | 'l', _) if params.contains(&&[1004][..]) => {
+                self.focus_events = command == 'h'
+            }
+            _ => {}
+        }
+    }
+
     fn unhandled_osc(&mut self, _: &mut vt100::Screen, params: &[&[u8]]) {
         let Some((code, rest)) = params.split_first() else {
             return;
@@ -31,12 +88,26 @@ impl vt100::Callbacks for Directory {
             return;
         };
         let path = match *code {
-            b"7" => value
-                .strip_prefix("file://")
-                .and_then(|v| v.find('/').map(|i| &v[i..]))
-                .and_then(|path| percent_decode_str(path).decode_utf8().ok())
-                .and_then(|v| absolute(&v)),
-            b"777" => value.strip_prefix("itinavis;").and_then(absolute),
+            b"7" => value.strip_prefix("file://").and_then(|v| {
+                let (host, path) = v.split_at(v.find('/')?);
+                if !host.is_empty()
+                    && !(self.local && host.eq_ignore_ascii_case("localhost"))
+                    && self
+                        .host
+                        .as_ref()
+                        .is_some_and(|expected| !host.eq_ignore_ascii_case(expected))
+                {
+                    return None;
+                }
+                let path = percent_decode_str(path).decode_utf8().ok()?;
+                if self.local {
+                    local::reported_path(&path)
+                } else {
+                    absolute(&path)
+                }
+            }),
+            b"9" if self.local => value.strip_prefix("9;").and_then(local::reported_path),
+            b"777" if !self.local => value.strip_prefix("itinavis;").and_then(absolute),
             _ => return,
         };
         if path.is_some() {
@@ -51,15 +122,27 @@ fn change_dir(path: &Path) -> Option<Vec<u8>> {
     Some(format!("cd '{}'\r", raw.replace('\'', "'\\''")).into_bytes())
 }
 
-fn key_bytes(key: &Keystroke, application: bool) -> Option<Vec<u8>> {
+fn key_bytes(key: &Keystroke, application: bool, emulation: Emulation) -> Option<Vec<u8>> {
     let name = key.key.as_str();
+    if key.modifiers.control
+        && key.modifiers.alt
+        && let Some(s) = &key.key_char
+    {
+        return Some(s.as_bytes().to_vec());
+    }
+    if key.modifiers.control && name == "space" {
+        return Some(vec![0]);
+    }
     if key.modifiers.control && name.len() == 1 {
         let c = name.as_bytes()[0].to_ascii_uppercase();
         return (b'@'..=b'_').contains(&c).then(|| vec![c & 31]);
     }
     let bytes = match name {
         "enter" => "\r",
+        "backspace" if key.modifiers.control => "\x17",
+        "backspace" if matches!(emulation, Emulation::Ansi | Emulation::Vt100) => "\x08",
         "backspace" => "\x7f",
+        "tab" if key.modifiers.shift => "\x1b[Z",
         "tab" => "\t",
         "escape" => "\x1b",
         "space" => " ",
@@ -72,12 +155,22 @@ fn key_bytes(key: &Keystroke, application: bool) -> Option<Vec<u8>> {
                 "home" => b'H',
                 _ => b'F',
             };
+            let modifier = 1
+                + u8::from(key.modifiers.shift)
+                + 2 * u8::from(key.modifiers.alt)
+                + 4 * u8::from(key.modifiers.control);
+            if modifier > 1 && matches!(emulation, Emulation::Xterm | Emulation::Xterm256) {
+                return Some(vec![27, b'[', b'1', b';', b'0' + modifier, last]);
+            }
             return Some(vec![27, if application { b'O' } else { b'[' }, last]);
         }
         "delete" => "\x1b[3~",
         "insert" => "\x1b[2~",
         "pageup" => "\x1b[5~",
         "pagedown" => "\x1b[6~",
+        "f1" | "f2" | "f3" | "f4" | "f5" if emulation == Emulation::Linux => {
+            return Some(vec![27, b'[', b'[', b'A' + (name.as_bytes()[1] - b'1')]);
+        }
         "f1" => "\x1bOP",
         "f2" => "\x1bOQ",
         "f3" => "\x1bOR",
@@ -102,38 +195,65 @@ fn key_bytes(key: &Keystroke, application: bool) -> Option<Vec<u8>> {
     Some(result)
 }
 
+#[derive(Clone, Copy)]
+enum CopyMode {
+    Normal,
+    Block,
+    ScreenRows,
+}
+
 pub(super) struct Shell {
+    owner: WeakEntity<Workspace>,
+    guard: Option<Arc<lock::Guard>>,
+    epoch: u64,
     pub title: String,
     pub focus: FocusHandle,
-    terminal: Terminal,
+    terminal: Box<dyn Session>,
+    local: Option<Launch>,
+    stream: Option<itinavis_local::transport::Profile>,
     parser: vt100::Parser<Directory>,
     scheme: Scheme,
     pending: Option<PaneId>,
     error: Option<String>,
     closed: bool,
+    pointer: pointer::Pointer,
+    search: history::Search,
+    recording: Option<async_channel::Sender<Vec<u8>>>,
+    log_id: u64,
+    draft: Option<Entity<gpui_kit::component::input::TextareaState>>,
+    focus_events: Option<[Subscription; 2]>,
     _read: Task<()>,
 }
 
 impl Shell {
     pub fn new(
-        terminal: Terminal,
+        terminal: impl Session,
         title: String,
         owner: WeakEntity<Workspace>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let reader = terminal.clone();
+        let reader = terminal.output();
+        let emulation = terminal.emulation();
         let task = cx.spawn(async move |shell, cx| {
-            while let Some(data) = reader.recv().await {
+            while let Ok(data) = reader.recv().await {
                 let Ok(request) = shell.update(cx, |s, cx| {
+                    s.record_output(&data);
                     s.parser.process(&data);
+                    let replies = std::mem::take(&mut s.parser.callbacks_mut().replies);
+                    if !replies.is_empty()
+                        && let Err(error) = s.terminal.send(replies)
+                    {
+                        s.error = Some(error.to_string());
+                    }
                     cx.notify();
                     s.pending
                         .zip(s.parser.callbacks().path.clone())
                         .inspect(|_| s.pending = None)
+                        .map(|(id, path)| (s.owner.clone(), id, path))
                 }) else {
                     return;
                 };
-                if let Some((id, path)) = request {
+                if let Some((owner, id, path)) = request {
                     let _ = owner.update(cx, |w, cx| {
                         if let Some(slot) = w.files.get(&id)
                             && slot
@@ -149,24 +269,78 @@ impl Shell {
             }
             let _ = shell.update(cx, |s, cx| {
                 s.closed = true;
+                s.recording = None;
+                let _ = s.owner.update(cx, |_, cx| cx.notify());
+                if let Some(error) = s.terminal.error() {
+                    s.error = Some(error);
+                }
                 cx.notify();
             });
         });
+        let host = title
+            .rsplit_once('@')
+            .and_then(|(_, host)| host.rsplit_once(':'))
+            .map(|(host, _)| host.to_owned());
         Self {
-            terminal,
+            terminal: Box::new(terminal),
+            guard: None,
+            epoch: 0,
+            owner,
+            local: None,
+            stream: None,
             title,
             focus: cx.focus_handle(),
-            parser: vt100::Parser::new_with_callbacks(24, 80, 4000, Directory::default()),
+            parser: vt100::Parser::new_with_callbacks(
+                24,
+                80,
+                4000,
+                Directory {
+                    emulation,
+                    host,
+                    ..Directory::default()
+                },
+            ),
             scheme: Scheme::default(),
             pending: None,
             error: None,
             closed: false,
+            pointer: pointer::Pointer::default(),
+            search: history::Search::default(),
+            recording: None,
+            log_id: 0,
+            draft: None,
+            focus_events: None,
             _read: task,
         }
     }
 
     pub(super) fn scheme(&self) -> Scheme {
         self.scheme
+    }
+
+    pub(crate) fn rebind(
+        &mut self,
+        owner: WeakEntity<Workspace>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.owner = owner;
+        self.epoch += 1;
+        self.pending = None;
+        self.focus_events = None;
+        if let Some(draft) = self.draft.take() {
+            let text = draft.read(cx).value();
+            self.draft = Some(cx.new(|cx| {
+                gpui_kit::component::input::TextareaState::new(win, cx)
+                    .rows(4)
+                    .default_value(text)
+            }));
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn has_files(&self) -> bool {
+        self.stream.is_none()
     }
 
     pub(super) fn set_scheme(&mut self, scheme: Scheme, cx: &mut Context<Self>) {
@@ -177,15 +351,27 @@ impl Shell {
     }
 
     fn send(&mut self, data: Vec<u8>, cx: &mut Context<Self>) {
-        self.parser.callbacks_mut().path = None;
+        if self.locked() {
+            return;
+        }
+        if self.local.is_none() {
+            self.parser.callbacks_mut().path = None;
+        }
+        self.pointer.selected = None;
         self.parser.screen_mut().set_scrollback(0);
         self.error = self.terminal.send(data).err().map(|e| e.to_string());
         cx.notify();
     }
 
     pub fn follow(&mut self, id: PaneId, cx: &mut Context<Self>) -> Option<PathBuf> {
+        if self.locked() || self.stream.is_some() {
+            return None;
+        }
         if let Some(path) = self.parser.callbacks().path.clone() {
             return Some(path);
+        }
+        if let Some(local) = &self.local {
+            return Some(local.cwd.clone());
         }
         self.send(
             b"printf '\\033]777;itinavis;%s\\007' \"$PWD\"\r".to_vec(),
@@ -198,7 +384,14 @@ impl Shell {
     }
 
     pub fn cd(&mut self, path: &Path, cx: &mut Context<Self>) {
-        if let Some(bytes) = change_dir(path) {
+        if self.locked() || self.stream.is_some() {
+            return;
+        }
+        let bytes = match &self.local {
+            Some(local) => local.change_dir(path),
+            None => change_dir(path),
+        };
+        if let Some(bytes) = bytes {
             self.send(bytes, cx);
         } else {
             self.error = Some(label("invalid_path"));
@@ -206,21 +399,115 @@ impl Shell {
         }
     }
 
-    fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn copy(&self, mode: CopyMode, cx: &mut Context<Self>) {
+        if self.locked() {
+            return;
+        }
+        let screen = self.parser.screen();
+        let text = match (mode, self.pointer.selected) {
+            (CopyMode::Block, None) => return,
+            (CopyMode::Block, Some(s)) => s.as_block().text(screen),
+            (CopyMode::ScreenRows, Some(s)) => s.text_with_wraps(screen),
+            (CopyMode::ScreenRows, None) => screen
+                .rows(0, screen.size().1)
+                .collect::<Vec<_>>()
+                .join("\n")
+                .trim_end_matches('\n')
+                .to_owned(),
+            (CopyMode::Normal, Some(s)) => s.text(screen),
+            (CopyMode::Normal, None) => screen.contents(),
+        };
+        if !text.is_empty() {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+    }
+
+    fn paste(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if self.locked() {
+            return;
+        }
+        let Some(text) = cx.read_from_clipboard().and_then(|clip| clip.text()) else {
+            return;
+        };
+        let text = clipboard_text(&text);
+        if text.is_empty() || self.closed {
+            return;
+        }
+        if text.contains('\n') {
+            let owner = cx.weak_entity();
+            let title = self.title.clone();
+            win.open_alert_dialog(cx, move |dialog, _, _| {
+                let owner = owner.clone();
+                let text = text.clone();
+                dialog
+                    .confirm()
+                    .title(label("terminal_paste"))
+                    .button_props(commands::buttons("terminal_paste"))
+                    .child(title.clone())
+                    .child(label("terminal_paste_confirm"))
+                    .on_ok(move |_, _, cx| {
+                        let _ = owner.update(cx, |s, cx| s.send_paste(&text, cx));
+                        true
+                    })
+            });
+        } else {
+            self.send_paste(&text, cx);
+        }
+    }
+
+    fn send_paste(&mut self, text: &str, cx: &mut Context<Self>) {
+        if self.closed {
+            return;
+        }
+        let text = if self.parser.screen().bracketed_paste() {
+            format!("\x1b[200~{text}\x1b[201~")
+        } else {
+            text.replace('\n', "\r")
+        };
+        self.send(text.into_bytes(), cx);
+    }
+
+    fn key(&mut self, event: &KeyDownEvent, win: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
-        if key.modifiers.control && key.modifiers.shift && key.key == "v" {
-            if let Some(mut text) = cx.read_from_clipboard().and_then(|c| c.text()) {
-                if self.parser.screen().bracketed_paste() {
-                    text.retain(|c| c != '\x1b');
-                    text = format!("\x1b[200~{text}\x1b[201~");
-                }
-                self.send(text.into_bytes(), cx);
-            }
-        } else if let Some(bytes) = key_bytes(key, self.parser.screen().application_cursor()) {
+        let mods = key.modifiers;
+        if mods.control && mods.shift && key.key == "h" {
+            self.find_dialog(win, cx);
+        } else if key.key == "f3" && mods.control {
+            self.find_again(mods.shift, cx);
+        } else if mods.control && mods.shift && key.key == "b" && self.pointer.selected.is_some() {
+            self.copy(CopyMode::Block, cx);
+        } else if mods.control && ((mods.shift && key.key == "c") || key.key == "insert") {
+            self.copy(CopyMode::Normal, cx);
+        } else if mods.shift && ((mods.control && key.key == "v") || key.key == "insert") {
+            self.paste(win, cx);
+        } else if mods.shift && matches!(key.key.as_str(), "pageup" | "pagedown") {
+            let screen = self.parser.screen_mut();
+            let offset = screen.scrollback();
+            let rows = usize::from(screen.size().0).saturating_sub(1);
+            screen.set_scrollback(if key.key == "pageup" {
+                offset + rows
+            } else {
+                offset.saturating_sub(rows)
+            });
+            self.pointer.selected = None;
+            cx.notify();
+        } else if !self.closed
+            && let Some(bytes) = key_bytes(
+                key,
+                self.parser.screen().application_cursor(),
+                self.terminal.emulation(),
+            )
+        {
             self.send(bytes, cx);
         }
         cx.stop_propagation();
     }
+}
+
+fn clipboard_text(text: &str) -> String {
+    let mut text = text.replace("\r\n", "\n").replace('\r', "\n");
+    text.retain(|c| matches!(c, '\n' | '\t') || !c.is_control());
+    text
 }
 
 fn palette(scheme: Scheme, cx: &App) -> Palette {
@@ -237,8 +524,13 @@ fn palette(scheme: Scheme, cx: &App) -> Palette {
     )
 }
 
-fn screen_text(screen: &vt100::Screen, connected: bool, palette: &Palette) -> Div {
-    let (text, runs) = palette.render(screen, connected);
+fn screen_text(
+    screen: &vt100::Screen,
+    connected: bool,
+    palette: &Palette,
+    selected: Option<Selection>,
+) -> Div {
+    let (text, runs) = palette.render_selected(screen, connected, selected);
     let plain = palette.plain();
     let highlights = runs.into_iter().map(|(range, style)| {
         let highlight = HighlightStyle {
@@ -246,17 +538,18 @@ fn screen_text(screen: &vt100::Screen, connected: bool, palette: &Palette) -> Di
             background_color: (style.background() != plain.background())
                 .then(|| rgb(style.background()).into()),
             font_weight: style.is_bold().then_some(FontWeight::BOLD),
+            font_style: style.is_italic().then_some(FontStyle::Italic),
+            underline: style.is_underlined().then_some(UnderlineStyle {
+                thickness: px(1.),
+                ..Default::default()
+            }),
             ..Default::default()
         };
         (range, highlight)
     });
     div()
         .overflow_hidden()
-        .font_family(if cfg!(windows) {
-            "Consolas"
-        } else {
-            "monospace"
-        })
+        .font_family(FONT)
         .text_sm()
         .line_height(rems(1.25))
         .whitespace_nowrap()
@@ -273,7 +566,7 @@ pub(super) fn preview(scheme: Scheme, cx: &App) -> impl IntoElement + use<> {
         parser
     });
     let palette = palette(scheme, cx);
-    screen_text(SAMPLE.screen(), true, &palette)
+    screen_text(SAMPLE.screen(), true, &palette, None)
         .px_3()
         .py_2()
         .rounded(cx.theme().radius)
@@ -283,21 +576,88 @@ pub(super) fn preview(scheme: Scheme, cx: &App) -> impl IntoElement + use<> {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.locked() {
+            let owner = self.owner.clone();
+            let id = cx.entity_id();
+            return div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .track_focus(&self.focus)
+                .child(label("terminal_locked"))
+                .child(
+                    Button::new("unlock-terminal")
+                        .label(label("terminal_unlock"))
+                        .on_click(move |_, win, cx| {
+                            let _ = owner.update(cx, |w, cx| {
+                                if let Some((&tab, _)) = w.files.iter().find(|(_, s)| {
+                                    s.shell.as_ref().is_some_and(|s| s.entity_id() == id)
+                                }) {
+                                    w.lock_dialog(tab, false, win, cx);
+                                }
+                            });
+                        }),
+                )
+                .into_any_element();
+        }
+        if self.focus_events.is_none() {
+            self.focus_events = Some([
+                cx.on_focus(&self.focus, window, |s, _, cx| {
+                    if s.parser.callbacks().focus_events {
+                        s.report(b"\x1b[I".to_vec(), cx);
+                    }
+                }),
+                cx.on_blur(&self.focus, window, |s, _, cx| {
+                    if s.parser.callbacks().focus_events {
+                        s.report(b"\x1b[O".to_vec(), cx);
+                    }
+                }),
+            ]);
+        }
         let screen = self.parser.screen();
         let (rows, cols) = screen.size();
         let focused = self.focus.is_focused(window);
         let palette = palette(self.scheme, cx);
         let view = cx.weak_entity();
+        let menu_owner = view.clone();
+        let selected = self.pointer.selected.is_some();
+        let recording = self.recording.is_some();
+        let closed = self.closed;
+        let alternate = screen.alternate_screen();
+        let serial = self
+            .stream
+            .as_ref()
+            .is_some_and(|p| matches!(&p.endpoint, itinavis_local::transport::Endpoint::Serial(_)));
+        let grid = self.pointer.grid.clone();
         let measure = canvas(
             move |bounds, window, _| {
                 let rem = f32::from(window.rem_size());
-                let lines = (f32::from(bounds.size.height) / (rem * 1.25)).clamp(2., 300.) as u16;
-                let columns = (f32::from(bounds.size.width) / (rem * 0.55)).clamp(10., 600.) as u16;
+                let fonts = window.text_system();
+                let id = fonts.resolve_font(&font(FONT));
+                let width = fonts
+                    .ch_advance(id, px(rem * 0.875))
+                    .map(f32::from)
+                    .ok()
+                    .filter(|w| *w > 0.)
+                    .unwrap_or(rem * 0.55);
+                let height = rem * 1.25;
+                grid.set(pointer::Grid {
+                    origin: bounds.origin,
+                    width,
+                    height,
+                });
+                let lines = (f32::from(bounds.size.height) / height).clamp(2., 300.) as u16;
+                let columns = (f32::from(bounds.size.width) / width).clamp(10., 600.) as u16;
                 if (lines, columns) != (rows, cols) {
                     window.on_next_frame(move |_, cx| {
                         let _ = view.update(cx, |s, cx| {
                             s.parser.screen_mut().set_size(lines, columns);
-                            if let Err(e) = s.terminal.resize(columns, lines) {
+                            s.pointer.selected = None;
+                            if !s.closed
+                                && let Err(e) = s.terminal.resize(columns, lines)
+                            {
                                 s.error = Some(e.to_string());
                             }
                             cx.notify();
@@ -325,35 +685,85 @@ impl Render for Shell {
             } else {
                 cx.theme().border
             })
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|s, _, win, cx| {
-                    win.focus(&s.focus, cx);
-                    cx.notify();
-                }),
-            )
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::press))
+            .on_mouse_down(MouseButton::Middle, cx.listener(Self::press))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::press))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::release))
+            .on_mouse_up(MouseButton::Middle, cx.listener(Self::release))
+            .on_mouse_up(MouseButton::Right, cx.listener(Self::release))
+            .on_mouse_move(cx.listener(Self::motion))
             .on_key_down(cx.listener(Self::key))
-            .on_scroll(cx.listener(|s, event: &ScrollEvent, _, cx| {
-                let offset = s.parser.screen().scrollback();
-                let up = event.delta.pixel_delta(px(20.)).y > px(0.);
-                s.parser.screen_mut().set_scrollback(if up {
-                    offset + 3
-                } else {
-                    offset.saturating_sub(3)
-                });
-                cx.notify();
-            }))
+            .on_scroll(cx.listener(Self::scroll))
             .child(
-                screen_text(screen, !self.closed, &palette)
+                screen_text(screen, !self.closed, &palette, self.pointer.selected)
                     .relative()
                     .flex_1()
                     .min_h_0()
                     .child(measure),
             )
-            .when(self.closed, |d| d.child(label("disconnected")))
-            .when_some(self.error.clone().filter(|_| !self.closed), |d, e| {
-                d.child(e)
+            .when(recording, |d| {
+                d.child(
+                    Button::new("term-stop-log")
+                        .small()
+                        .label(label("terminal_stop_log"))
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            s.recording = None;
+                            cx.notify();
+                        })),
+                )
             })
+            .when(self.closed, |d| {
+                d.child(self.terminal.exit_code().map_or_else(
+                    || label("disconnected"),
+                    |code| format!("{} · {code}", label("terminal_exit_code")),
+                ))
+            })
+            .when_some(self.error.clone(), |d, e| d.child(e))
+            .context_menu(move |menu, _, _| {
+                let copy = menu_owner.clone();
+                let block = menu_owner.clone();
+                let rows = menu_owner.clone();
+                let paste = menu_owner.clone();
+                let send_break = menu_owner.clone();
+                let menu = menu
+                    .item(PopupMenuItem::new(label("copy")).on_click(move |_, _, cx| {
+                        let _ = copy.update(cx, |s, cx| s.copy(CopyMode::Normal, cx));
+                    }))
+                    .item(
+                        PopupMenuItem::new(format!(
+                            "{}    Ctrl+Shift+B",
+                            label("terminal_block_copy")
+                        ))
+                        .disabled(!selected)
+                        .on_click(move |_, _, cx| {
+                            let _ = block.update(cx, |s, cx| s.copy(CopyMode::Block, cx));
+                        }),
+                    )
+                    .item(PopupMenuItem::new(label("terminal_copy_rows")).on_click(
+                        move |_, _, cx| {
+                            let _ = rows.update(cx, |s, cx| s.copy(CopyMode::ScreenRows, cx));
+                        },
+                    ))
+                    .when(serial, |m| {
+                        m.item(PopupMenuItem::new("Break").on_click(move |_, _, cx| {
+                            let _ = send_break.update(cx, |s, cx| {
+                                if s.locked() {
+                                    return;
+                                }
+                                s.error = s.terminal.send_break().err().map(|e| e.to_string());
+                                cx.notify();
+                            });
+                        }))
+                    })
+                    .item(PopupMenuItem::new(label("terminal_paste")).on_click(
+                        move |_, win, cx| {
+                            let _ = paste.update(cx, |s, cx| s.paste(win, cx));
+                        },
+                    ));
+                let menu = Self::history_menu(menu, &menu_owner, alternate);
+                Self::log_menu(menu, &menu_owner, closed, recording)
+            })
+            .into_any_element()
     }
 }
 
@@ -363,10 +773,56 @@ mod tests {
     use gpui_kit::{TestAppContext, rgb};
 
     #[test]
+    fn queries_reply_in_order_and_focus_reports_require_opt_in() {
+        let mut p = vt100::Parser::new_with_callbacks(24, 80, 0, Directory::default());
+        p.process(b"abc\x1b[5n\x1b[");
+        p.process(b"6n\x1b[c\x1b[?1004h");
+        assert_eq!(p.callbacks().replies, b"\x1b[0n\x1b[1;4R\x1b[?1;2c");
+        assert!(p.callbacks().focus_events);
+        p.process(b"\x1b[?1004l");
+        assert!(!p.callbacks().focus_events);
+    }
+
+    #[test]
+    fn foreign_osc_and_paste_controls_are_filtered() {
+        let directory = Directory {
+            host: Some("node".to_string()),
+            ..Default::default()
+        };
+        let mut p = vt100::Parser::new_with_callbacks(24, 80, 0, directory);
+        p.process(b"\x1b]7;file://other/tmp\x07");
+        assert!(p.callbacks().path.is_none());
+        p.process(b"\x1b]7;file://NODE/tmp\x07");
+        assert_eq!(p.callbacks().path, Some("/tmp".into()));
+        assert_eq!(
+            super::clipboard_text("a\r\nb\r\x1b[201~\x00\t\u{009B}"),
+            "a\nb\n[201~\t"
+        );
+    }
+
+    #[test]
+    fn key_profiles_encode_modifiers_and_console_keys() {
+        use super::Emulation::*;
+        for (name, profile, expected) in [
+            ("ctrl-left", Xterm, b"\x1b[1;5D".as_slice()),
+            ("shift-tab", Xterm256, b"\x1b[Z"),
+            ("ctrl-space", Vt220, b"\0"),
+            ("f3", Linux, b"\x1b[[C"),
+            ("backspace", Vt100, b"\x08"),
+        ] {
+            let key = gpui_kit::Keystroke::parse(name).unwrap();
+            assert_eq!(super::key_bytes(&key, false, profile).unwrap(), expected);
+        }
+    }
+
+    #[test]
     fn f2_reaches_the_shell_in_both_cursor_modes() {
         let key = gpui_kit::Keystroke::parse("f2").unwrap();
         for application in [true, false] {
-            assert_eq!(super::key_bytes(&key, application).unwrap(), b"\x1bOQ");
+            assert_eq!(
+                super::key_bytes(&key, application, super::Emulation::default()).unwrap(),
+                b"\x1bOQ"
+            );
         }
     }
 

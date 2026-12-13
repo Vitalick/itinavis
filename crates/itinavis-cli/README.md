@@ -76,12 +76,70 @@ Use `run backup.json --watch --apply --cancel-file stop.txt` to watch two local 
 For SSH agent authentication, set `ITINAVIS_SSH_AGENT=openssh` or `ITINAVIS_SSH_AGENT=pageant` on supported platforms.
 
 - Local paths may be relative, absolute or UNC paths on Windows.
-- `sftp://user@host:22/path` needs a verified host key. Bind the credential to `ITINAVIS_SSH_TARGET=user@host:22`. Set `ITINAVIS_SSH_KEY` to the private key path and `ITINAVIS_SSH_PASSWORD` to the passphrase or login password when needed. `key FILE.pub` reads a public-key fingerprint. `sftp sftp://user@host` starts an interactive session with `pwd`, `ls`, `cd`, `stat`, `reconnect` and `quit`. Add `--apply` to allow `get REMOTE LOCAL_DIR` and `put LOCAL_FILE`. Quote paths with spaces. Use `exec sftp://user@host "pwd" --timeout 30 --apply` for an explicit server command. The server interprets the command. Output fields `stdout_base64` and `stderr_base64` preserve bytes, with an 8 MiB combined limit. On timeout, check the remote result before retrying.
+- `sftp://user@host:22/path` needs a verified host key. Bind the credential to `ITINAVIS_SSH_TARGET=user@host:22`. Set `ITINAVIS_SSH_KEY` to the private key path and `ITINAVIS_SSH_PASSWORD` to the passphrase or login password when needed. `key FILE.pub` reads a public-key fingerprint. Use `exec sftp://user@host "pwd" --timeout 30 --apply` for an explicit server command. The server interprets the command. Output fields `stdout_base64` and `stderr_base64` preserve bytes, with an 8 MiB combined limit. On timeout, check the remote result before retrying.
 - `s3://bucket/prefix` uses `AWS_PROFILE` or environment credentials and `AWS_REGION` or `AWS_DEFAULT_REGION`. Set `ITINAVIS_S3_ENDPOINT` and optionally `ITINAVIS_S3_PATH_STYLE=1` for a custom service. Anonymous reads use `ITINAVIS_S3_ANONYMOUS=1`.
 - `rclone://profile/folder` reads a configured profile with the installed rclone executable.
 - Read-only FTP supports `ftp://host/folder/` (unencrypted), `ftps://host/folder/` (explicit TLS), and `ftpsi://host/folder/` (implicit TLS). Access defaults to anonymous. Set `ITINAVIS_FTP_ORIGIN` to the exact scheme and authority, such as `ftps://host:21`, and supply `ITINAVIS_FTP_USER`, `ITINAVIS_FTP_PASSWORD` and optionally `ITINAVIS_FTP_ACCOUNT`. Prefer FTPS. Recursive comparisons require MLSD. LIST and NLST serve only for browsing.
 - `webdav+https://host/folder/` lists a WebDAV collection. A plain HTTPS URL selects one HTTP file for `stat` or `copy`. Optional Basic credentials require a matching `ITINAVIS_DAV_ORIGIN=https://host`, `ITINAVIS_DAV_USER` and `ITINAVIS_DAV_PASSWORD`. Plain HTTP is restricted to loopback. Redirects fail closed. Replacements and deletions require strong entity tags. Recursive WebDAV collection deletion is disabled.
 - Use the process environment or a credential manager. Keep secrets out of command lines and jobs. Run unattended tasks with a restricted account.
+
+## Interactive SFTP
+
+Start `itinavis-cli sftp sftp://user@host/incoming` in a terminal with the SSH settings above. The default session previews all file changes. Start with `--apply` to perform transfers, create folders and rename items. The prompt shows the remote working directory and goes to stderr. Each command returns one JSON value on stdout. Errors include the CLI code and leave the session open.
+
+```text
+help
+pwd
+ls
+lcd 'C:\Users\Me\Downloads'
+get "monthly report.csv"
+cd ../outgoing
+put 'new report.csv'
+help chmod
+quit
+```
+
+| Commands | Action |
+| --- | --- |
+| `pwd`, `cd PATH`, `ls [PATH]`, `stat PATH` | Navigate and inspect the server. |
+| `lpwd`, `lcd PATH`, `lls [PATH]`, `lstat PATH` | Navigate and inspect the local computer independently. |
+| `get REMOTE [LOCAL_DIR]`, `put LOCAL [REMOTE_DIR]` | Copy an item into an existing directory. Omitting the destination uses the current directory on that side. No replacements. |
+| `mkdir PATH`, `lmkdir PATH` | Create one directory remotely or locally. |
+| `rename PATH NEW_NAME` | Rename a remote item within its parent. |
+| `rm PATH`, `chmod 640 PATH` | Preview permanent recursive deletion or a Unix permissions change. |
+| `reconnect`, `quit` | Reopen the same server and directory, or leave the session. |
+
+Use `/` for remote paths, including absolute paths, `.` and `..`. Enter names directly without URL encoding. Single or double quotes protect spaces. Single quotes preserve Windows backslashes literally. The session does not expand environment variables, wildcards or shell commands. Each input line is limited to 16 KiB.
+
+Even with `--apply`, review the response to `rm` or `chmod` and repeat the same command with `--approve TOKEN`. A changed item requires a new preview. The current remote directory and its parents cannot be removed or renamed. A failed transfer is never replayed on reconnect.
+
+## JSON Lines API
+
+Start `itinavis-cli api` and send one UTF-8 JSON object per line on standard input. Each response is flushed to standard output immediately. No port or socket listener starts. Nothing loads from a profile. Example requests follow.
+
+```jsonl
+{"id":"info","method":"capabilities"}
+{"id":1,"method":"stat","args":["Source/report.txt"]}
+{"id":"scan","method":"compare","args":["Source","Target","--checksum"]}
+{"id":2,"method":"status","target":"scan"}
+{"id":3,"method":"cancel","target":"scan"}
+```
+
+Use a unique unsigned integer or a string of 1-64 ASCII letters, digits, periods, underscores or hyphens as `id`. Each argument is one string. No command interpreter expands it. A response contains the same `id`, a numeric `code` from the table below and either `result` or `error`. A malformed request can return a null ID. A partial analysis includes a result with code 7.
+
+The worker processes operations in order. The three control methods can reply ahead of earlier requests. `status` and `cancel` accept only an active or queued ID as `target`. Wait for the original request's final response after cancellation. A finished request returns code 4 to a later control call. Cancellation takes effect at an operation checkpoint. Already committed changes remain. Closing stdin drains accepted work. A well-formed stream exits with code 0 even if individual requests fail.
+
+Supported operations are `list`, `stat`, `search`, `analyze`, `compare`, `sync`, `mkdir`, `copy`, `move`, `rename`, `delete` and `chmod`. The process defaults to local reads and previews. Only the launching process can enable more permissions.
+
+- `--allow-remote` enables remote addresses and network shares.
+- `--allow-write` permits requests with `--apply`. The same safety checks as in the CLI still apply.
+- `--allow-write --allow-reviewed` permits `--approve TOKEN`. A matching preview token is still required.
+
+Requests cannot switch workspaces, export files, save or run jobs, execute shell commands or start nested API sessions. These checks do not isolate the process from files accessible to the current account. Use trusted callers and a restricted account.
+
+For a batch, explicitly run `itinavis-cli api --file trusted.jsonl`. A script is a sequence of the same operations. The client checks the entire file's request structure, options, IDs and permissions before the first operation. It stops at the first runtime error and returns that code. `status` and `cancel` require stdin. Use `--cancel-file stop.txt` to interrupt a batch. Review the file before granting writes, especially with network access.
+
+Limits are 64 KiB per request, 64 arguments, 8 MiB per reply, 5,000 rows, 32 pending operations and 4,096 requests per stream. Search and analysis default to 1,000 rows per root. Set `--limit` to keep their combined row limit within 5,000. Files are limited to 4 MiB and 128 calls. An oversized input line terminates the stream. Large result sets should be split across requests or exported using the regular CLI.
 
 ## Exit codes
 

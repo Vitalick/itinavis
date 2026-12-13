@@ -6,7 +6,7 @@ use gpui_kit::component::{
     radio::{Radio, RadioGroup},
     tooltip::Tooltip,
 };
-use itinavis_files::child_path;
+use itinavis_files::Publication;
 
 #[derive(Clone)]
 struct Destination {
@@ -44,6 +44,9 @@ impl Drop for Form {
 }
 
 fn display(folder: &Location) -> String {
+    if folder.source.virtual_directories() {
+        return folder.source.display_path(&folder.path);
+    }
     if folder.source.is_remote() {
         folder.path.to_string_lossy().replace('\\', "/")
     } else {
@@ -86,13 +89,17 @@ impl Form {
             return Some((folder.clone(), None, folder.path));
         };
         let name = self.name.read(cx).value();
-        let original = item.path.file_name()?;
+        let original = self.source.source.transfer_name(&item.path).ok()?;
         let new_name = (original.to_string_lossy() != name.as_str()).then(|| name.to_string());
-        let target = child_path(
-            &folder.path,
-            new_name.as_deref().map_or(original, std::ffi::OsStr::new),
-        )
-        .ok()?;
+        let target = folder
+            .source
+            .child(
+                &folder.path,
+                new_name
+                    .as_deref()
+                    .map_or(original.as_os_str(), std::ffi::OsStr::new),
+            )
+            .ok()?;
         Some((folder, new_name, target))
     }
 
@@ -119,10 +126,12 @@ impl Form {
             };
             if self.source.same_storage(&folder)
                 && self.items.iter().any(|e| {
-                    (self.items.len() == 1 && e.path == target)
-                        || (self.items.len() > 1 && self.source.path == folder.path)
+                    let physical = self.source.source.storage_path(&e.path);
+                    (self.items.len() == 1 && physical == folder.source.storage_path(&target))
+                        || (self.items.len() > 1
+                            && self.source.storage_path() == folder.storage_path())
                         || (e.kind == itinavis_files::Kind::Folder
-                            && folder.path.starts_with(&e.path))
+                            && folder.storage_path().starts_with(&physical))
                 })
             {
                 self.error = Some(label("tx_self"));
@@ -133,8 +142,10 @@ impl Form {
             options.include = self.include.read(cx).value().to_string();
             options.exclude = self.exclude.read(cx).value().to_string();
             options.verify = self.options.verify;
-            options.preserve_time = self.options.preserve_time;
-            options.preserve_attributes = self.options.preserve_attributes;
+            if folder.source.publication() == Publication::Staged {
+                options.preserve_time = self.options.preserve_time;
+                options.preserve_attributes = self.options.preserve_attributes;
+            }
             options.collision = match self.options.collision {
                 settings::Collision::Ask => Collision::Ask,
                 settings::Collision::Skip => Collision::Skip,
@@ -147,6 +158,7 @@ impl Form {
                 if self.remember {
                     let mut settings = w.settings.clone();
                     settings.transfer = self.options.clone();
+                    settings.transfer.rate_kib = w.settings.transfer.rate_kib;
                     if let Err(e) = settings.save() {
                         self.error = Some(format!("{} · {e}", label("settings_error")));
                         return false;
@@ -232,18 +244,23 @@ impl Form {
                         cx.notify();
                     })),
             )
-            .child(self.check(
-                "tx_time",
-                |s| &mut s.options.preserve_time,
-                self.options.preserve_time,
-                cx,
-            ))
-            .child(self.check(
-                "tx_attrs",
-                |s| &mut s.options.preserve_attributes,
-                self.options.preserve_attributes,
-                cx,
-            ))
+            .when(
+                self.destinations[self.index].folder.source.publication() == Publication::Staged,
+                |view| {
+                    view.child(self.check(
+                        "tx_time",
+                        |s| &mut s.options.preserve_time,
+                        self.options.preserve_time,
+                        cx,
+                    ))
+                    .child(self.check(
+                        "tx_attrs",
+                        |s| &mut s.options.preserve_attributes,
+                        self.options.preserve_attributes,
+                        cx,
+                    ))
+                },
+            )
             .child(self.check(
                 "tx_verify",
                 |s| &mut s.options.verify,
@@ -481,11 +498,27 @@ impl Workspace {
         }
         let source = pane.folder().clone();
         let source_name = self.describe(&source, cx);
+        self.transfer_entries(action, source, source_name, items, win, cx);
+    }
+
+    pub(crate) fn transfer_entries(
+        &self,
+        action: TaskAction,
+        source: Location,
+        source_name: String,
+        items: Vec<Entry>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if action != TaskAction::Copy && source.source.publication() == Publication::ReadOnly {
+            return;
+        }
         let mut destinations = Vec::new();
         if action != TaskAction::Delete {
             for (&id, slot) in &self.files {
                 let pane = slot.pane.read(cx);
                 if slot.terminal_tab
+                    || pane.folder().source.publication() == Publication::ReadOnly
                     || !pane.ready()
                     || self
                         .preview
@@ -525,6 +558,7 @@ impl Workspace {
         }
         let preferred = self.destination(cx).unwrap_or(&source);
         if action != TaskAction::Delete
+            && preferred.source.publication() != Publication::ReadOnly
             && !destinations
                 .iter()
                 .any(|d| same_folder(&d.folder, preferred))
@@ -538,10 +572,13 @@ impl Workspace {
             .iter()
             .position(|d| same_folder(&d.folder, preferred))
             .unwrap_or_default();
-        let initial = display(preferred);
+        if destinations.is_empty() && action != TaskAction::Delete {
+            return;
+        }
+        let initial = display(destinations.get(index).map_or(preferred, |d| &d.folder));
         let name = items
             .first()
-            .and_then(|e| e.path.file_name())
+            .and_then(|e| source.source.transfer_name(&e.path).ok())
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();

@@ -242,6 +242,7 @@ pub fn connect_ssh(address: &str) -> io::Result<itinavis_ssh::Connection> {
         },
         password: env::var("ITINAVIS_SSH_PASSWORD").unwrap_or_default(),
         trusted_fingerprint: None,
+        challenges: None,
     };
     itinavis_ssh::Connection::open(options).map_err(|_| {
         io::Error::new(

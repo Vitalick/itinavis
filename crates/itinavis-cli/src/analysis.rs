@@ -298,13 +298,12 @@ fn csv_report(out: impl Write, groups: &[Group], scan: &Scan) -> io::Result<()> 
     writer.flush()
 }
 
-pub fn run(cmd: &str, args: &ArgMatches) -> io::Result<Value> {
+pub fn run(cmd: &str, args: &ArgMatches, scan: Scan) -> io::Result<Value> {
     let query = if cmd == "search" {
         query(args)?
     } else {
         Query::default()
     };
-    let scan = Scan::default();
     let mut analysis = Analysis {
         snapshots: Snapshots::default(),
         scan: scan.clone(),

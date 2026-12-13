@@ -1,4 +1,5 @@
 use super::*;
+use crate::settings::{DoubleClick, TabWidth};
 use gpui_kit::component::{Icon, menu::ContextMenuExt};
 
 #[derive(Clone, Copy)]
@@ -102,9 +103,18 @@ impl Workspace {
             .item(action("tab_duplicate", |w, id, win, cx| {
                 w.create_tab(id, None, win, cx)
             }))
+            .item(action("tab_detach", |w, id, win, cx| {
+                w.new_window(Some(id), win, cx)
+            }))
             .item(action("tab_local", |w, id, win, cx| {
                 w.create_tab(id, Some(w.local.clone()), win, cx);
                 w.path_dialog(PathAction::Open, win, cx);
+            }))
+            .item(action("local_terminal", |w, id, win, cx| {
+                w.local_terminal_dialog(id, win, cx)
+            }))
+            .item(action("stream_session", |w, id, win, cx| {
+                w.stream_dialog(id, win, cx)
             }))
             .item(
                 action("tab_connect", |w, id, win, cx| {
@@ -132,14 +142,49 @@ impl Workspace {
                 .checked(slot.pane.read(cx).path_locked()),
             )
             .item(
-                action("tab_close", |w, id, win, cx| w.close_tab(id, win, cx))
-                    .disabled(slot.pinned || (self.files.len() == 1 && slot.session.is_none())),
+                action("tab_close", |w, id, win, cx| w.close_tab(id, win, cx)).disabled(
+                    slot.pinned
+                        || self.locked(id, cx)
+                        || (self.files.len() == 1
+                            && slot.session.is_none()
+                            && slot.resume.is_none()
+                            && slot.shell.is_none()),
+                ),
             )
+            .when(self.groups[&group].tabs.len() > 1, |m| {
+                m.item(action("tab_close_others", |w, id, win, cx| {
+                    w.close_siblings(id, false, win, cx)
+                }))
+                .item(
+                    action("tab_close_right", |w, id, win, cx| {
+                        w.close_siblings(id, true, win, cx)
+                    })
+                    .disabled(self.groups[&group].tabs.last() == Some(&id)),
+                )
+            })
             .item(
                 action("tab_reopen", |w, _, win, cx| w.reopen_tab(win, cx))
                     .disabled(self.closed.is_empty()),
             );
-        if slot.session.is_some() {
+        for (caption, target) in Self::other_windows(cx) {
+            let owner = cx.weak_entity();
+            menu = menu.item(PopupMenuItem::new(caption).on_click(move |_, win, cx| {
+                let _ = owner.update(cx, |w, cx| {
+                    w.transfer_to_window(id, &target, false, win, cx)
+                });
+            }));
+        }
+        if slot.shell.is_some() {
+            let action_name = if self.locked(id, cx) {
+                "terminal_unlock"
+            } else {
+                "terminal_lock"
+            };
+            menu = menu.item(action(action_name, |w, id, win, cx| {
+                w.lock_dialog(id, false, win, cx)
+            }));
+        }
+        if slot.session.as_ref().is_some_and(|s| s.has_terminal()) {
             menu = menu.item(action("server_new_terminal", |w, id, win, cx| {
                 w.open_terminal(id, win, cx)
             }));
@@ -182,7 +227,9 @@ impl Workspace {
         let name = self.display_name(id, cx);
         let full = self.describe(slot.pane.read(cx).folder(), cx);
         let owner = cx.weak_entity();
-        let icon = if slot.pinned {
+        let icon = if self.locked(id, cx) {
+            assets::IconName::Lock
+        } else if slot.pinned {
             assets::IconName::Pin
         } else if slot.pane.read(cx).path_locked() {
             assets::IconName::Lock
@@ -191,7 +238,13 @@ impl Workspace {
         } else {
             assets::IconName::Folder
         };
-        let close = selected && !slot.pinned && (self.files.len() > 1 || slot.session.is_some());
+        let close = selected
+            && !self.locked(id, cx)
+            && !slot.pinned
+            && (self.files.len() > 1
+                || slot.session.is_some()
+                || slot.shell.is_some()
+                || slot.resume.is_some());
         div()
             .id(("tab", id))
             .test_support()
@@ -201,7 +254,15 @@ impl Workspace {
             .flex()
             .items_center()
             .min_w_0()
-            .flex_1()
+            .when(self.settings.tab_bar.width == TabWidth::Equal, |d| {
+                d.flex_1()
+            })
+            .when(self.settings.tab_bar.width == TabWidth::Fixed, |d| {
+                d.w(rems(10.))
+            })
+            .when(self.settings.tab_bar.width == TabWidth::Title, |d| {
+                d.w_auto().min_w(rems(4.))
+            })
             .max_w(rems(14.))
             .h_full()
             .gap_1()
@@ -227,7 +288,15 @@ impl Workspace {
             } else {
                 cx.theme().muted_foreground
             }))
-            .child(div().min_w_0().flex_1().truncate().child(name.clone()))
+            .child(
+                div()
+                    .min_w_0()
+                    .when(self.settings.tab_bar.width != TabWidth::Title, |d| {
+                        d.flex_1()
+                    })
+                    .truncate()
+                    .child(name.clone()),
+            )
             .when(close, |d| {
                 d.child(
                     Button::new(("tab-close", id))
@@ -242,7 +311,18 @@ impl Workspace {
                         })),
                 )
             })
-            .on_click(cx.listener(move |w, _, win, cx| w.select_tab(id, win, cx)))
+            .on_click(cx.listener(move |w, e: &ClickEvent, win, cx| {
+                if e.click_count() == 2 && !win.has_active_dialog(cx) {
+                    match w.settings.tab_bar.double_click {
+                        DoubleClick::None => w.select_tab(id, win, cx),
+                        DoubleClick::Close => w.close_tab(id, win, cx),
+                        DoubleClick::Duplicate => w.create_tab(id, None, win, cx),
+                        DoubleClick::Move => w.new_window(Some(id), win, cx),
+                    }
+                } else {
+                    w.select_tab(id, win, cx);
+                }
+            }))
             .on_mouse_down(
                 MouseButton::Middle,
                 cx.listener(move |w, _, win, cx| w.close_tab(id, win, cx)),
@@ -285,7 +365,14 @@ impl Workspace {
             win.refresh();
             Badge::start(&name, cx)
         };
-        let limit = (((f32::from(width) - 96.) / 105.).floor() as usize).max(1);
+        let show =
+            self.settings.show_tabs && (!self.settings.tab_bar.hide_single || data.tabs.len() > 1);
+        let min = if self.settings.tab_bar.width == TabWidth::Fixed {
+            160.
+        } else {
+            105.
+        };
+        let limit = (((f32::from(width) - 96.) / min).floor() as usize).max(1);
         let ix = data.tabs.iter().position(|&t| t == id).unwrap();
         let from = (ix / limit) * limit;
         let visible = &data.tabs[from..(from + limit).min(data.tabs.len())];
@@ -335,10 +422,10 @@ impl Workspace {
                     )
                     .on_drag(Drag::Group(group), drag_group.clone()),
             )
-            .when(self.settings.show_tabs, |d| {
+            .when(show, |d| {
                 d.children(visible.iter().map(|&id| self.tab_button(group, id, cx)))
             })
-            .when(!self.settings.show_tabs, |d| {
+            .when(!show, |d| {
                 d.child(
                     div()
                         .flex_1()
@@ -372,10 +459,9 @@ impl Workspace {
                     .small()
                     .ghost()
                     .icon(IconName::ChevronDown)
-                    .when(
-                        visible.len() < data.tabs.len() || !self.settings.show_tabs,
-                        |b| b.label(data.tabs.len().to_string()),
-                    )
+                    .when(visible.len() < data.tabs.len() || !show, |b| {
+                        b.label(data.tabs.len().to_string())
+                    })
                     .tooltip(label("tab_menu"))
                     .accessibility_label(label("tab_menu"))
                     .dropdown_menu(move |menu, _, cx| {
@@ -551,7 +637,9 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .overflow_hidden()
-                    .child(self.strip(group, area.width, cx))
+                    .when(!self.settings.tab_bar.bottom, |d| {
+                        d.child(self.strip(group, area.width, cx))
+                    })
                     .child(
                         div()
                             .id(("body", group))
@@ -570,7 +658,9 @@ impl Workspace {
                                     }
                                 }),
                             )
-                            .child(if slot.terminal_tab {
+                            .child(if let Some(restore) = &slot.resume {
+                                restore.view(id, cx)
+                            } else if slot.terminal_tab {
                                 self.terminal_tab_view(id, cx)
                             } else {
                                 slot.pane.clone().into_any_element()
@@ -581,18 +671,25 @@ impl Workspace {
                         slot.command.as_ref().filter(|_| self.settings.command),
                         |d, cmd| d.child(self.command_bar(id, cmd, cx)),
                     )
-                    .when(slot.session.is_some() && !slot.terminal_tab, |d| {
-                        d.child(
-                            Button::new(("tab-terminal", id))
-                                .small()
-                                .ghost()
-                                .icon(assets::IconName::SquareTerminal)
-                                .label(label("tab_terminal"))
-                                .tooltip("Ctrl+↓")
-                                .on_click(cx.listener(move |w, _, win, cx| {
-                                    w.linked_terminal(id, win, cx);
-                                })),
-                        )
+                    .when(
+                        slot.session.as_ref().is_some_and(|s| s.has_terminal())
+                            && !slot.terminal_tab,
+                        |d| {
+                            d.child(
+                                Button::new(("tab-terminal", id))
+                                    .small()
+                                    .ghost()
+                                    .icon(assets::IconName::SquareTerminal)
+                                    .label(label("tab_terminal"))
+                                    .tooltip("Ctrl+↓")
+                                    .on_click(cx.listener(move |w, _, win, cx| {
+                                        w.linked_terminal(id, win, cx);
+                                    })),
+                            )
+                        },
+                    )
+                    .when(self.settings.tab_bar.bottom, |d| {
+                        d.child(self.strip(group, area.width, cx))
                     })
                     .into_any_element()
             }

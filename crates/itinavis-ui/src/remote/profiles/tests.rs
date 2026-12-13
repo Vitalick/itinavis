@@ -398,3 +398,86 @@ async fn group_review_cancel_apply_and_separate_login_prompts(cx: &mut TestAppCo
         assert!(w.read(cx).files.values().all(|slot| slot.session.is_none()));
     });
 }
+
+#[gpui_kit::test]
+async fn s3_profile_round_trip_without_credentials(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            let folder = Location {
+                source: Arc::new(LocalFiles),
+                path: temp.path().into(),
+            };
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(760.), px(480.)),
+                ))),
+                ..Default::default()
+            };
+            gpui_kit::open_window(options, cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    let form = cx
+        .update_window(window, |_, win, cx| {
+            let store = Store::open(Ok(path.clone()), cx);
+            workspace.update(cx, |w, cx| {
+                Manager::dialog(store, None, None, w.active, win, cx)
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("storage_type", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.press("down", cx);
+        win.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find("s3_bucket").visible());
+        win.click("s3_bucket", cx);
+        win.input("s3://demo/data/reports", cx);
+        form.update(cx, |m, cx| {
+            m.name.update(cx, |f, cx| f.set_value("Archive", win, cx));
+            m.storage
+                .auth
+                .update(cx, |f, cx| f.set_selected_value(&"s3_manual", win, cx));
+            for field in [&m.storage.secret, &m.storage.access, &m.storage.token] {
+                field.update(cx, |f, cx| f.set_value("never-persist-this-value", win, cx));
+            }
+            let request = m.connection(cx).unwrap();
+            assert!(request.credentials.is_some());
+            assert_eq!(request.title(), "s3://demo/data/reports");
+            assert!(request.options.password.is_empty());
+        });
+        win.click("ssh-save", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let raw = fs::read_to_string(&path).unwrap();
+    assert!(!raw.contains("never-persist"));
+    let saved = catalog::load(&path).unwrap();
+    assert_eq!(saved.profiles[0].caption(), "s3://demo/data/reports");
+    cx.update_window(window, |_, win, cx| {
+        form.update(cx, |m, cx| {
+            m.choose(Some(saved.profiles[0].id), win, cx);
+            assert!(m.storage.secret.read(cx).value().is_empty());
+            assert!(m.connection(cx).is_none());
+            assert_eq!(m.error, Some("s3_keys_needed"));
+        });
+    })
+    .unwrap();
+}

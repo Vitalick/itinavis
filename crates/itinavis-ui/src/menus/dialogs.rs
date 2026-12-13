@@ -38,6 +38,58 @@ impl Workspace {
     }
 
     pub(super) fn help_dialog(&self, cmd: Item, win: &mut Window, cx: &mut Context<Self>) {
+        if matches!(cmd, Item::Handbook | Item::Diagnostics) {
+            use gpui_kit::component::input::{Textarea, TextareaState};
+            let text = if cmd == Item::Handbook {
+                if self.settings.language == "ru" {
+                    concat!(
+                        include_str!("../../../../README.ru.md"),
+                        "\n\n",
+                        include_str!("../../../itinavis-cli/README.ru.md")
+                    )
+                    .to_owned()
+                } else {
+                    concat!(
+                        include_str!("../../../../README.md"),
+                        "\n\n",
+                        include_str!("../../../itinavis-cli/README.md")
+                    )
+                    .to_owned()
+                }
+            } else {
+                // Allow list only. No command lines, environment, paths, identities, or user content.
+                serde_json::json!({
+                    "version":env!("CARGO_PKG_VERSION"),"os":std::env::consts::OS,"arch":std::env::consts::ARCH,
+                    "debug":cfg!(debug_assertions),"language":self.settings.language,
+                    "custom_workspace":itinavis_config::workspace().is_some(),"panes":self.groups.len(),
+                    "tabs":self.files.len(),"terminals":self.files.values().filter(|s|s.shell.is_some()).count(),
+                    "connections":self.files.values().filter(|s|s.session.is_some()).count(),
+                    "profile_read_error":self.settings.read_error.is_some(),
+                }).to_string()
+            };
+            let body = cx.new(|cx| {
+                TextareaState::new(win, cx)
+                    .rows(14)
+                    .default_value(text.clone())
+            });
+            win.open_dialog(cx, move |dialog, win, _| {
+                let report = text.clone();
+                dialog
+                    .title(label(cmd.label()))
+                    .width((win.viewport_size().width - px(32.)).min(win.rem_size() * 54.))
+                    .child(
+                        Textarea::new(&body)
+                            .aria_label(label(cmd.label()))
+                            .readonly(true),
+                    )
+                    .child(Button::new("copy-help").label(label("copy")).on_click(
+                        move |_, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(report.clone()))
+                        },
+                    ))
+            });
+            return;
+        }
         let legacy = self.settings.legacy_pane_keys;
         win.open_dialog(cx, move |dialog, win, cx| {
             let dialog = dialog

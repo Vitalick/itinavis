@@ -2,9 +2,15 @@ use super::*;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 
 fn matches_query(profile: &Profile, query: &str) -> bool {
-    [&profile.name, &profile.host, &profile.user, &profile.group]
-        .into_iter()
-        .any(|field| field.to_lowercase().contains(query))
+    [
+        &profile.name,
+        &profile.host,
+        &profile.user,
+        &profile.group,
+        &profile.caption(),
+    ]
+    .into_iter()
+    .any(|field| field.to_lowercase().contains(query))
 }
 
 fn group_contains(group: &str, path: &str) -> bool {
@@ -128,15 +134,19 @@ impl Manager {
         let requests = data
             .profiles
             .iter()
-            .filter(|p| self.checked.contains(&p.id))
+            .filter(|p| self.checked.contains(&p.id) && !p.unavailable())
             .map(|p| Request {
+                via: None,
+                interactive: p.agent.as_deref() == Some("ssh_interactive"),
+                storage: p.storage.clone(),
+                credentials: None,
                 options: p.options(String::new()),
                 profile: Some(p.id),
                 prefs: p.prefs.resolved(&data.defaults),
                 anchor: self.anchor,
                 replace: None,
                 target: Destination::Tab,
-                prompt: true,
+                prompt: p.storage.is_none(),
             })
             .collect::<Vec<_>>();
         if requests.is_empty() {
@@ -150,7 +160,7 @@ impl Manager {
 
     fn profile_row(&self, profile: &Profile, depth: usize, cx: &Context<Self>) -> AnyElement {
         let id = profile.id;
-        let caption = format!("{}@{}:{}", profile.user, profile.host, profile.port);
+        let caption = profile.caption();
         let name = if profile.favorite {
             format!("★ {}", profile.name)
         } else {
@@ -494,7 +504,7 @@ impl Manager {
                     )
                     .child(div().flex_1())
                     .when(!self.sidebar, |d| {
-                        d.child(
+                        d.child(self.legacy_menu(cx)).child(
                             short("server_group_new", assets::IconName::FolderPlus).on_click(
                                 cx.listener(|m, _, win, cx| m.group_dialog(None, false, win, cx)),
                             ),

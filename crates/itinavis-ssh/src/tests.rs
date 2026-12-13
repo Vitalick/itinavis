@@ -24,6 +24,7 @@ fn host_patterns_cannot_be_recorded() {
         password: String::new(),
         private_key: None,
         agent: None,
+        challenges: None,
         trusted_fingerprint: None,
     };
     assert!(matches!(connect(options), Err(ConnectError::Io(_))));
@@ -39,6 +40,7 @@ fn ssh_sftp_and_pty_share_one_connection() {
         password: "example".into(),
         private_key: None,
         agent: None,
+        challenges: None,
         trusted_fingerprint: None,
     };
     let host = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
@@ -59,9 +61,10 @@ fn ssh_sftp_and_pty_share_one_connection() {
             let fail_io = fail_io.clone();
             tokio::spawn(async move {
                 let session = server::run_stream(
-                    config,
+                    config.clone(),
                     socket,
                     Echo {
+                        nested: Some(config),
                         fail_io,
                         ..Default::default()
                     },
@@ -85,10 +88,46 @@ fn ssh_sftp_and_pty_share_one_connection() {
     assert!(!path.exists());
     options.trusted_fingerprint = Some(fingerprint.clone());
     let connection = attempt(options.clone()).unwrap();
+    assert!(
+        matches!(connection.jump(options.clone(),path.clone()),Err(ConnectError::Io(e)) if e.kind()==io::ErrorKind::InvalidInput)
+    );
+    let mut through = options.clone();
+    through.host = "private.example".into();
+    through.trusted_fingerprint = None;
+    let nested_path = home.path().join("nested_hosts");
+    assert!(matches!(
+        connection.jump(through.clone(), nested_path.clone()),
+        Err(ConnectError::UnknownKey(_))
+    ));
+    through.trusted_fingerprint = Some(fingerprint.clone());
+    let inner = connection.jump(through, nested_path.clone()).unwrap();
+    assert!(inner.files().is_ok());
+    assert!(
+        matches!(inner.jump(options.clone(),nested_path),Err(ConnectError::Io(e)) if e.kind()==io::ErrorKind::InvalidInput)
+    );
     let Session { folder, terminal } = connection.both().unwrap();
     assert!(path.exists());
     options.trusted_fingerprint = None;
     options.password.clear();
+    let (sender, receiver) = async_channel::bounded::<Challenge>(1);
+    let mut interactive = options.clone();
+    interactive.challenges = Some(sender);
+    let responder = std::thread::spawn(move || {
+        let challenge = receiver.recv_blocking().unwrap();
+        assert_eq!(challenge.prompts, ["Password", "Code"]);
+        assert!(!challenge.answer(vec!["missing".into()]));
+        assert!(challenge.answer(vec!["example".into(), "123456".into()]));
+    });
+    assert!(attempt(interactive).is_ok());
+    responder.join().unwrap();
+    let (sender, receiver) = async_channel::bounded::<Challenge>(1);
+    drop(receiver);
+    let mut cancelled = options.clone();
+    cancelled.challenges = Some(sender);
+    assert!(matches!(
+        attempt(cancelled),
+        Err(ConnectError::Authentication)
+    ));
     assert!(matches!(
         attempt(options.clone()),
         Err(ConnectError::Authentication)
@@ -389,6 +428,7 @@ fn each_service_can_be_used_when_the_other_is_disabled() {
             password: "example".into(),
             private_key: None,
             agent: None,
+            challenges: None,
             trusted_fingerprint: Some(fingerprint.clone()),
         };
         let connection = connect_with(
@@ -512,6 +552,7 @@ impl Read for Broken {
 
 #[derive(Default)]
 struct Echo {
+    nested: Option<Arc<server::Config>>,
     fail_io: Arc<AtomicBool>,
     deny_pty: bool,
     deny_sftp: bool,
@@ -521,11 +562,56 @@ struct Echo {
 
 impl server::Handler for Echo {
     type Error = russh::Error;
+    async fn channel_open_direct_tcpip(
+        &mut self,
+        channel: Channel<server::Msg>,
+        host: &str,
+        port: u32,
+        _: &str,
+        _: u32,
+        reply: ChannelOpenHandle,
+        _: &mut ServerSession,
+    ) -> Result<(), Self::Error> {
+        assert_eq!((host, port), ("private.example", 2222));
+        let config = self.nested.clone().unwrap();
+        reply.accept().await;
+        tokio::spawn(async move {
+            if let Ok(session) =
+                server::run_stream(config, channel.into_stream(), Echo::default()).await
+            {
+                let _ = session.await;
+            }
+        });
+        Ok(())
+    }
     async fn auth_publickey(&mut self, user: &str, _: &PublicKey) -> Result<Auth, Self::Error> {
         Ok(if user == "user" {
             Auth::Accept
         } else {
             Auth::reject()
+        })
+    }
+    async fn auth_keyboard_interactive<'a>(
+        &'a mut self,
+        _: &str,
+        _: &str,
+        response: Option<server::Response<'a>>,
+    ) -> Result<Auth, Self::Error> {
+        if let Some(mut response) = response {
+            return Ok(
+                if response.next().as_deref() == Some(b"example")
+                    && response.next().as_deref() == Some(b"123456")
+                {
+                    Auth::Accept
+                } else {
+                    Auth::reject()
+                },
+            );
+        }
+        Ok(Auth::Partial {
+            name: "Sign in".into(),
+            instructions: "Two factors".into(),
+            prompts: vec![("Password".into(), false), ("Code".into(), false)].into(),
         })
     }
     async fn auth_password(&mut self, user: &str, password: &str) -> Result<Auth, Self::Error> {

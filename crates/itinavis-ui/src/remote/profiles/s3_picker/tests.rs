@@ -1,0 +1,97 @@
+use super::{FieldKind, Manager, S3Profile, Storage, Store, text};
+use crate::{Workspace, bind_keys};
+use gpui_kit::{AppContext, TestAppContext, test::TestWindowExt};
+use itinavis_files::{LocalFiles, Location};
+use std::sync::Arc;
+
+#[gpui_kit::test]
+async fn s3_picker_uses_explicit_region_and_confirms_custom_origin_before_query(
+    cx: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: dir.path().to_owned(),
+    };
+    let (window, w) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    let manager = cx
+        .update_window(window, |_, win, cx| {
+            let store = Store::open(Ok(dir.path().join("profiles.json")), cx);
+            w.update(cx, |w, cx| {
+                Manager::dialog(store, None, None, w.active, win, cx)
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        manager.update(cx, |m, cx| {
+            m.storage.select(
+                Some(&Storage::S3 {
+                    settings: S3Profile {
+                        endpoint: "https://storage.invalid".into(),
+                        region: "us-east-1".into(),
+                        ..Default::default()
+                    },
+                    ask: false,
+                }),
+                win,
+                cx,
+            );
+            cx.notify();
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("s3_regions", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.input("eu-west-2", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(text(&manager.read(cx).storage.region, cx), "eu-west-2");
+        win.click("s3_buckets", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find("s3_load_buckets").visible());
+        win.press("escape", cx);
+        manager.update(cx, |m, cx| {
+            m.apply_s3_choice(
+                FieldKind::Bucket,
+                ("chosen".into(), Some("ca-central-1".into())),
+                win,
+                cx,
+            );
+            assert_eq!(text(&m.storage.bucket, cx), "chosen");
+            assert_eq!(text(&m.storage.region, cx), "ca-central-1");
+            m.apply_s3_choice(FieldKind::Profile, ("offline".into(), None), win, cx);
+            assert_eq!(text(&m.storage.profile, cx), "offline");
+        });
+    })
+    .unwrap();
+}

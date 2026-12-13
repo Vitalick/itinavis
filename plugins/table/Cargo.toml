@@ -1,0 +1,17 @@
+[package]
+name = "itinavis-table"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "Bounded CSV, TSV and JSON Lines previews for Itinavis"
+
+[dependencies]
+itinavis-viewer-sdk = { path = "../../sdk/itinavis-viewer-sdk" }
+csv = "1.4"
+serde_json = { version = "1", features = ["raw_value"] }
+unicode-width = "0.2"
+unicode-segmentation = "1"
+
+[dev-dependencies]
+itinavis-viewer = { path = "../../crates/itinavis-viewer" }

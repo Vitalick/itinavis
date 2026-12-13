@@ -8,6 +8,19 @@ impl Preferences {
             self.check("serial", self.draft.serial, |p, v| p.draft.serial = v, cx)
                 .hint("pref_queue_hint", cx),
             self.choice(
+                "tx_speed",
+                [
+                    ("tx_speed_off", 0),
+                    ("tx_speed_128", 128),
+                    ("tx_speed_1m", 1024),
+                    ("tx_speed_10m", 10240),
+                ],
+                options.rate_kib,
+                |p, v| p.draft.transfer.rate_kib = v,
+                cx,
+            )
+            .hint("tx_speed_hint", cx),
+            self.choice(
                 "tx_collision",
                 [
                     ("tx_ask", Collision::Ask),

@@ -123,6 +123,7 @@ impl Render for BookmarkList {
         let scope = match &self.scope {
             Scope::Session(_) => label("bookmarks_session"),
             Scope::Saved(Owner::Local) => label("bookmarks_local"),
+            Scope::Saved(Owner::Storage { address, .. }) => address.clone(),
             Scope::Saved(Owner::Server {
                 host, user, port, ..
             }) => format!("{user}@{host}:{port}"),

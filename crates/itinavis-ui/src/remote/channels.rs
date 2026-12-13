@@ -3,13 +3,19 @@ use itinavis_files_ui::Navigation;
 use std::io;
 
 pub(super) trait Channels: Send + Sync {
-    fn terminal(&self) -> Result<itinavis_ssh::Terminal, ConnectError>;
+    fn gateway(&self) -> Option<Connection> {
+        None
+    }
+    fn terminal(&self, emulation: Emulation) -> Result<itinavis_ssh::Terminal, ConnectError>;
     fn files(&self) -> Result<Location, ConnectError>;
 }
 
 impl Channels for Connection {
-    fn terminal(&self) -> Result<itinavis_ssh::Terminal, ConnectError> {
-        Connection::terminal(self)
+    fn gateway(&self) -> Option<Connection> {
+        Some(self.clone())
+    }
+    fn terminal(&self, emulation: Emulation) -> Result<itinavis_ssh::Terminal, ConnectError> {
+        self.terminal_with_type(emulation)
     }
 
     fn files(&self) -> Result<Location, ConnectError> {
@@ -22,7 +28,7 @@ impl Live {
     pub(crate) fn for_test(title: &str, folder: Location) -> Arc<Self> {
         struct NoNetwork;
         impl Channels for NoNetwork {
-            fn terminal(&self) -> Result<itinavis_ssh::Terminal, ConnectError> {
+            fn terminal(&self, _: Emulation) -> Result<itinavis_ssh::Terminal, ConnectError> {
                 panic!("session navigation must not request a new terminal")
             }
             fn files(&self) -> Result<Location, ConnectError> {
@@ -33,7 +39,7 @@ impl Live {
             title: title.into(),
             profile: Some(1),
             files: OnceLock::from(folder),
-            connection: Box::new(NoNetwork),
+            connection: Some(Box::new(NoNetwork)),
             prefs: Preferences::default(),
         })
     }
@@ -54,7 +60,7 @@ impl itinavis_files::FileSource for TerminalView {
     }
 }
 
-pub(super) fn terminal_location() -> Location {
+pub(crate) fn terminal_location() -> Location {
     Location {
         source: Arc::new(TerminalView),
         path: "/".into(),
@@ -123,6 +129,9 @@ impl Workspace {
         let Some(session) = slot.session.as_ref() else {
             return;
         };
+        if !session.has_terminal() {
+            return;
+        }
         let target = if slot.shell.is_some() {
             Some(id)
         } else {
@@ -145,10 +154,17 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.locked(id, cx) {
+            return;
+        }
         let Some(slot) = self.files.get(&id) else {
             return;
         };
         let Some(session) = slot.session.as_ref() else {
+            if let Some(path) = slot.shell.as_ref().and_then(|s| s.read(cx).local_folder()) {
+                self.expanded = false;
+                self.create_tab(id, Some(self.local.at(path)), win, cx);
+            }
             return;
         };
         if let Some((&target, _)) = self
@@ -170,23 +186,36 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.locked(id, cx) {
+            return;
+        }
         let Some(slot) = self.files.get(&id) else {
             return;
         };
         let Some(live) = slot.session.clone() else {
+            self.clone_local_terminal(id, split, win, cx);
             return;
         };
+        if terminal && !live.has_terminal() {
+            return;
+        }
         let bookmarks = slot.bookmarks.clone();
         let session = live.clone();
         let job = cx.background_spawn(async move {
             if terminal {
                 return session
                     .connection
-                    .terminal()
+                    .as_ref()
+                    .ok_or(ConnectError::Rejected("No terminal for this storage"))?
+                    .terminal(session.prefs.emulation.unwrap_or_default())
                     .map(|t| (terminal_location(), Some(t)));
             }
             if session.files.get().is_none() {
-                let mut files = session.connection.files()?;
+                let mut files = session
+                    .connection
+                    .as_ref()
+                    .ok_or(ConnectError::Rejected("Files unavailable"))?
+                    .files()?;
                 if let Some(path) = &session.prefs.remote_dir {
                     files.path = path.into();
                 }
@@ -228,6 +257,8 @@ impl Workspace {
 
     pub(crate) fn terminal_tab_view(&self, id: tabs::TabId, cx: &Context<Self>) -> AnyElement {
         let shell = self.files[&id].shell.as_ref().unwrap();
+        let local = self.files[&id].session.is_none();
+        let files = shell.read(cx).has_files();
         let focus = shell.read(cx).focus.clone();
         div()
             .size_full()
@@ -246,11 +277,14 @@ impl Workspace {
                 if !key.modifiers.control {
                     return;
                 }
-                if key.key == "tab" {
+                if key.modifiers.alt && key.key == "p" {
+                    w.local_terminal_dialog(id, win, cx);
+                } else if key.key == "tab" {
                     w.cycle_tab(if key.modifiers.shift { -1 } else { 1 }, win, cx);
                 } else if key.modifiers.shift {
                     match key.key.as_str() {
                         "p" => w.colors_dialog(win, cx),
+                        "m" => w.send_dialog(win, cx),
                         "f" | "up" => w.open_linked_files(id, win, cx),
                         "enter" => {
                             w.expanded = true;
@@ -282,9 +316,10 @@ impl Workspace {
                     )
                     .child(
                         Button::new(("term-files", id))
+                            .disabled(!files)
                             .small()
                             .ghost()
-                            .label(label("server_files"))
+                            .label(label(if local { "files" } else { "server_files" }))
                             .on_click(
                                 cx.listener(move |w, _, win, cx| w.open_linked_files(id, win, cx)),
                             ),
@@ -294,7 +329,11 @@ impl Workspace {
                             .small()
                             .ghost()
                             .icon(assets::IconName::Plus)
-                            .tooltip(label("server_new_terminal"))
+                            .tooltip(label(if local {
+                                "local_terminal_clone"
+                            } else {
+                                "server_new_terminal"
+                            }))
                             .on_click(
                                 cx.listener(move |w, _, win, cx| w.open_terminal(id, win, cx)),
                             ),

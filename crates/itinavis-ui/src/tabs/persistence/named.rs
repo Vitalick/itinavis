@@ -1,0 +1,339 @@
+//! Named layouts are opt-in. Remote, device and process tabs reopen as
+//! inactive placeholders. Opening a layout cannot execute commands or sign in.
+use super::*;
+#[cfg(test)]
+mod tests;
+use itinavis_terminal::Emulation;
+use std::io;
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum Resume {
+    Server {
+        profile: Option<u64>,
+        terminal: bool,
+        files: bool,
+        #[serde(skip)]
+        caption: Option<String>,
+    },
+    Local {
+        program: String,
+        folder: Option<PathBuf>,
+        emulation: Emulation,
+        #[serde(skip)]
+        missing: bool,
+    },
+    Stream {
+        protocol: String,
+        device: Option<PathBuf>,
+        #[serde(skip)]
+        missing: bool,
+    },
+    Hidden,
+}
+
+impl Resume {
+    pub(crate) fn capture(slot: &FileSlot, cx: &App) -> Option<Self> {
+        if let Some(resume) = &slot.resume {
+            return Some(resume.clone());
+        }
+        if slot.shell.as_ref().is_some_and(|s| s.read(cx).locked()) {
+            return Some(Self::Hidden);
+        }
+        if let Some(session) = &slot.session {
+            return Some(Self::Server {
+                profile: session.profile,
+                files: !slot.terminal_tab,
+                terminal: slot.shell.is_some(),
+                caption: None,
+            });
+        }
+        slot.shell.as_ref()?.read(cx).resume()
+    }
+    pub(crate) fn caption(&self) -> String {
+        match self {
+            Self::Server {
+                caption, profile, ..
+            } => caption.clone().unwrap_or_else(|| match profile {
+                Some(id) => format!("{} · {id}", label("snapshot_missing")),
+                None => label("snapshot_unsaved"),
+            }),
+            Self::Local {
+                program, missing, ..
+            } => {
+                if *missing {
+                    format!("{} · {program}", label("snapshot_missing"))
+                } else {
+                    program.clone()
+                }
+            }
+            Self::Stream {
+                protocol,
+                device,
+                missing,
+            } => {
+                let name = device.as_ref().map_or_else(
+                    || protocol.clone(),
+                    |d| format!("{protocol} · {}", d.display()),
+                );
+                if *missing {
+                    format!("{} · {name}", label("snapshot_missing"))
+                } else {
+                    name
+                }
+            }
+            Self::Hidden => label("snapshot_hidden"),
+        }
+    }
+    pub(crate) fn view(&self, id: PaneId, cx: &Context<Workspace>) -> AnyElement {
+        let restore = self.clone();
+        let hidden = matches!(self, Self::Hidden);
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .justify_center()
+            .items_center()
+            .gap_2()
+            .p_3()
+            .text_sm()
+            .child(self.caption())
+            .when(!hidden, |d| {
+                d.child(label("snapshot_manual")).child(
+                    Button::new(("snapshot-review", id))
+                        .small()
+                        .label(label("snapshot_review"))
+                        .on_click(cx.listener(move |w, _, win, cx| {
+                            if !w.files.contains_key(&id) {
+                                return;
+                            }
+                            w.activate(id, cx);
+                            match &restore {
+                                Self::Server {
+                                    profile,
+                                    files,
+                                    terminal,
+                                    ..
+                                } => {
+                                    w.review_saved_profile(id, *profile, *files, *terminal, win, cx)
+                                }
+                                Self::Local { folder, .. } => w.choose_local_terminal(
+                                    id,
+                                    None,
+                                    folder.clone().filter(|p| restorable(p)),
+                                    win,
+                                    cx,
+                                ),
+                                Self::Stream { .. } => w.stream_dialog(id, win, cx),
+                                Self::Hidden => {}
+                            }
+                        })),
+                )
+            })
+            .into_any_element()
+    }
+}
+
+type Library = BTreeMap<String, Vec<SavedLayout>>;
+
+fn store(path: &std::path::Path, name: String, windows: Vec<SavedLayout>) -> io::Result<()> {
+    if windows.is_empty()
+        || windows.len() > 64
+        || windows.iter().any(|w| {
+            !w.valid() || w.groups.len() > 256 || w.groups.values().any(|g| g.tabs.len() > 512)
+        })
+    {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    static SAVE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = SAVE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut existing: Library = settings::read_json(path)?;
+    if existing.contains_key(&name) {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    if existing
+        .values()
+        .flatten()
+        .any(|w| w.version != 1 || !w.valid())
+    {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    existing.insert(name, windows);
+    settings::write_json(path, &existing)
+}
+
+fn load(path: &std::path::Path, catalog: &std::path::Path) -> io::Result<Library> {
+    let mut data: Library = settings::read_json(path)?;
+    let names = remote::profile_names(catalog).unwrap_or_default();
+    let ports = itinavis_local::transport::ports().unwrap_or_default();
+    let programs = Shell::program_names();
+    for windows in data.values_mut() {
+        if windows.is_empty()
+            || windows.len() > 64
+            || windows.iter().any(|w| {
+                w.version != 1
+                    || !w.valid()
+                    || w.groups.len() > 256
+                    || w.groups.values().any(|g| g.tabs.len() > 512)
+            })
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        for tab in windows
+            .iter_mut()
+            .flat_map(|w| w.groups.values_mut())
+            .flat_map(|g| &mut g.tabs)
+        {
+            match &mut tab.resume {
+                Some(Resume::Server {
+                    profile: Some(id),
+                    caption,
+                    ..
+                }) => *caption = names.get(id).cloned(),
+                Some(Resume::Local {
+                    program, missing, ..
+                }) => *missing = !programs.contains(program),
+                Some(Resume::Stream {
+                    device: Some(port),
+                    missing,
+                    ..
+                }) => *missing = !ports.contains(port),
+                _ => {}
+            }
+        }
+    }
+    Ok(data)
+}
+
+impl Workspace {
+    pub(crate) fn save_named(&self, win: &mut Window, cx: &mut Context<Self>) {
+        let input = cx.new(|cx| InputState::new(win, cx));
+        let focus = input.clone();
+        let owner = cx.weak_entity();
+        win.open_alert_dialog(cx, move |d, _, _| {
+            let owner = owner.clone();
+            let input = input.clone();
+            d.confirm()
+                .title(label("snapshot_save"))
+                .button_props(commands::buttons("save_view"))
+                .child(label("snapshot_hint"))
+                .child(
+                    Input::new(&input)
+                        .id("snapshot-name")
+                        .aria_label(label("snapshot_name")),
+                )
+                .on_ok(move |_, _, cx| {
+                    let name = input.read(cx).value().trim().to_owned();
+                    if name.is_empty() || name.len() > 256 || name.chars().any(char::is_control) {
+                        return false;
+                    }
+                    let _ = owner.update(cx, |w, cx| {
+                        let mut layouts = vec![w.capture_layout(true, cx)];
+                        for workspace in Self::other_workspaces(cx) {
+                            layouts.push(workspace.read(cx).capture_layout(true, cx));
+                        }
+                        let path = settings::config_file("workspaces.json");
+                        let job = cx.background_spawn(async move { store(&path?, name, layouts) });
+                        cx.spawn(async move |owner, cx| {
+                            let result = job.await;
+                            let _ = owner.update(cx, |w, cx| {
+                                w.notice = Some(match result {
+                                    Ok(()) => label("snapshot_saved"),
+                                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                                        label("snapshot_duplicate")
+                                    }
+                                    Err(e) => e.to_string(),
+                                });
+                                cx.notify();
+                            });
+                        })
+                        .detach();
+                    });
+                    true
+                })
+        });
+        win.on_next_frame(move |win, cx| focus.update(cx, |f, cx| f.focus(win, cx)));
+    }
+
+    pub(crate) fn open_named(&self, win: &mut Window, cx: &mut Context<Self>) {
+        let path = settings::config_file("workspaces.json");
+        let catalog = settings::config_file("ssh-profiles.json");
+        let job = cx.background_spawn(async move { load(&path?, &catalog?) });
+        cx.spawn_in(win, async move |owner, cx| {
+            let result = job.await;
+            let _ = owner.update_in(cx, |w, win, cx| {
+                let library = match result {
+                    Ok(data) if !data.is_empty() => data,
+                    other => {
+                        w.notice = Some(
+                            other
+                                .err()
+                                .map_or_else(|| label("snapshot_empty"), |e| e.to_string()),
+                        );
+                        cx.notify();
+                        return;
+                    }
+                };
+                let names = library
+                    .iter()
+                    .map(|(name, windows)| (name.clone(), windows.len()))
+                    .collect::<Vec<_>>();
+                let library = std::rc::Rc::new(std::cell::RefCell::new(library));
+                let owner = cx.weak_entity();
+                win.open_alert_dialog(cx, move |d, _, _| {
+                    let mut list = div()
+                        .id("saved-layouts")
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .max_h(rems(14.))
+                        .overflow_y_scroll();
+                    for (i, (name, count)) in names.iter().enumerate() {
+                        let name = name.clone();
+                        let owner = owner.clone();
+                        let library = library.clone();
+                        list = list.child(
+                            Button::new(("snapshot", i))
+                                .label(format!("{name} · {count}"))
+                                .on_click(move |_, win, cx| {
+                                    let Some(windows) = library.borrow_mut().remove(&name) else {
+                                        return;
+                                    };
+                                    win.close_dialog(cx);
+                                    let _ = owner.update(cx, |w, cx| w.restore_named(windows, cx));
+                                }),
+                        );
+                    }
+                    d.title(label("snapshot_open"))
+                        .child(label("snapshot_open_hint"))
+                        .child(list)
+                });
+            });
+        })
+        .detach();
+    }
+
+    fn restore_named(&self, windows: Vec<SavedLayout>, cx: &mut Context<Self>) {
+        // Keep the initiating window and any active background operations alive.
+        for saved in windows.into_iter().rev() {
+            let open = Self::workspace_window(self.local.clone(), cx);
+            cx.spawn(async move |owner, cx| match open.await {
+                Ok((handle, w)) => {
+                    let _ = handle.update(cx, |_, win, cx| {
+                        w.update(cx, |w, cx| {
+                            w.install_layout(saved, true, win, cx);
+                            win.focus(&w.focus, cx);
+                        });
+                    });
+                }
+                Err(e) => {
+                    let _ = owner.update(cx, |w, cx| {
+                        w.notice = Some(e.to_string());
+                        cx.notify();
+                    });
+                }
+            })
+            .detach();
+        }
+    }
+}

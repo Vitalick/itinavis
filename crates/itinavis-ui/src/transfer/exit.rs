@@ -10,10 +10,19 @@ pub(super) enum Exit {
 
 impl Workspace {
     pub(crate) fn request_exit(&mut self, win: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.files.keys().any(|id| self.locked(*id, cx)) {
+            self.notice = Some(label("terminal_locked"));
+            cx.notify();
+            return false;
+        }
         if self.transfers.exit != Exit::Idle {
             return false;
         }
-        if !self.transfers.busy() && self.files.values().all(|slot| slot.session.is_none()) {
+        if !self.transfers.busy()
+            && self.files.values().all(|slot| {
+                slot.session.is_none() && slot.shell.as_ref().is_none_or(|s| !s.read(cx).running())
+            })
+        {
             self.save_layout(cx);
             return true;
         }
@@ -43,6 +52,14 @@ impl Workspace {
                 .filter_map(|s| s.session.as_ref())
                 .filter(|s| seen.insert(Arc::as_ptr(s)))
                 .map(|s| s.title.as_str())
+                .chain(
+                    w.files
+                        .values()
+                        .filter(|s| s.session.is_none())
+                        .filter_map(|s| s.shell.as_ref())
+                        .filter(|s| s.read(cx).running())
+                        .map(|s| s.read(cx).title.as_str()),
+                )
                 .collect::<Vec<_>>();
             let busy = w.transfers.busy();
             let jobs = w.transfers.jobs.iter().filter(|j| j.pending()).map(|j| {
@@ -130,10 +147,16 @@ impl Workspace {
     }
 
     fn stop_and_exit(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if self.files.keys().any(|id| self.locked(*id, cx)) {
+            return;
+        }
         self.transfers.exit = Exit::Stopping;
         self.transfers.ticker = None;
         for job in self.transfers.jobs.iter_mut().filter(|j| j.pending()) {
             job.cancel();
+            if matches!(job.state, Status::Cancelled) {
+                self.transfers.recovery.retire(job, cx);
+            }
             win.remove_notification1::<Operation>(job.id, cx);
         }
         self.close_when_idle(win, cx);

@@ -82,6 +82,34 @@ struct Document<T> {
     preferences: T,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TabBar {
+    pub bottom: bool,
+    pub hide_single: bool,
+    pub width: TabWidth,
+    pub double_click: DoubleClick,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TabWidth {
+    #[default]
+    Equal,
+    Fixed,
+    Title,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DoubleClick {
+    #[default]
+    None,
+    Close,
+    Duplicate,
+    Move,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
@@ -109,6 +137,8 @@ pub struct Settings {
     pub legacy_pane_keys: bool,
     #[serde(default = "enabled")]
     pub show_tabs: bool,
+    #[serde(default)]
+    pub tab_bar: TabBar,
     #[serde(default = "enabled")]
     pub restore_layout: bool,
     #[serde(deserialize_with = "read_language")]
@@ -130,6 +160,7 @@ pub enum Collision {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct TransferSettings {
+    pub rate_kib: u32,
     pub collision: Collision,
     pub preserve_time: bool,
     pub preserve_attributes: bool,
@@ -143,6 +174,7 @@ pub struct TransferSettings {
 impl Default for TransferSettings {
     fn default() -> Self {
         Self {
+            rate_kib: 0,
             collision: Collision::Ask,
             preserve_time: false,
             preserve_attributes: false,
@@ -294,6 +326,7 @@ impl Settings {
             imported: Default::default(),
             legacy_pane_keys: false,
             show_tabs: true,
+            tab_bar: TabBar::default(),
             restore_layout: true,
             startup: Environment::default(),
             configured: false,
@@ -387,6 +420,8 @@ mod tests {
         assert!(prefs.transfer.collision == super::Collision::Ask);
         assert!(prefs.transfer.start_notice && prefs.transfer.finish_notice);
         assert_eq!(prefs.transfer.seconds, 5);
+        assert_eq!(prefs.transfer.rate_kib, 0);
+        prefs.transfer.rate_kib = 1024;
         prefs.transfer.collision = super::Collision::Both;
         prefs.transfer.verify = true;
         prefs.transfer.start_notice = false;
@@ -398,6 +433,7 @@ mod tests {
         assert!(restored.transfer.verify && restored.transfer.sound);
         assert!(!restored.transfer.start_notice && restored.transfer.finish_notice);
         assert_eq!(restored.transfer.seconds, 10);
+        assert_eq!(restored.transfer.rate_kib, 1024);
         saved["transfer"]["collision"] = "replace".into();
         assert!(serde_json::from_value::<Settings>(saved).is_err());
     }

@@ -2,6 +2,9 @@ use super::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+mod named;
+pub(crate) use named::Resume;
+
 #[derive(Serialize, Deserialize)]
 struct SavedLayout {
     version: u8,
@@ -22,6 +25,8 @@ struct SavedGroup {
 
 #[derive(Serialize, Deserialize)]
 struct SavedTab {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    resume: Option<Resume>,
     path: Option<PathBuf>,
     title: Option<String>,
     pinned: bool,
@@ -53,6 +58,9 @@ impl SavedLayout {
 
 impl Workspace {
     fn snapshot(&self, cx: &App) -> SavedLayout {
+        self.capture_layout(false, cx)
+    }
+    fn capture_layout(&self, named: bool, cx: &App) -> SavedLayout {
         let mut layout = self.layout.clone();
         if let Some(preview) = &self.preview
             && preview.temporary
@@ -71,25 +79,36 @@ impl Workspace {
                     let pane = slot.pane.read(cx);
                     let folder = pane.folder();
                     // Do not store connection information or reopen a network session on startup.
-                    if folder.source.is_remote() || !restorable(&folder.path) {
+                    let resume = named.then(|| Resume::capture(slot, cx)).flatten();
+                    if resume.is_none() && (folder.source.is_remote() || !restorable(&folder.path))
+                    {
                         continue;
                     }
                     if tab == group.active {
                         selected = tabs.len();
                     }
                     tabs.push(SavedTab {
-                        path: Some(folder.path.clone()),
-                        title: slot.title.clone(),
+                        path: resume.is_none().then(|| folder.path.clone()),
+                        title: slot
+                            .title
+                            .clone()
+                            .filter(|_| !matches!(resume, Some(Resume::Hidden))),
                         pinned: slot.pinned,
                         locked: pane.path_locked(),
                         navigation: pane.navigation(),
-                        filter: pane.filter().to_owned(),
+                        filter: if resume.is_some() {
+                            String::new()
+                        } else {
+                            pane.filter().to_owned()
+                        },
+                        resume,
                         columns: (pane.columns().local != defaults.local)
                             .then(|| pane.columns().local.clone()),
                     });
                 }
                 if tabs.is_empty() {
                     tabs.push(SavedTab {
+                        resume: None,
                         path: None,
                         title: None,
                         pinned: false,
@@ -115,7 +134,8 @@ impl Workspace {
     }
 
     pub(crate) fn save_layout(&mut self, cx: &mut Context<Self>) {
-        if !self.settings.restore_layout
+        if self.secondary_window
+            || !self.settings.restore_layout
             || !self.settings.configured
             || self.settings.read_error.is_some()
         {
@@ -155,6 +175,18 @@ impl Workspace {
         if saved.version != 1 || !saved.valid() || saved.startup != self.settings.startup {
             return false;
         }
+        self.install_layout(saved, false, win, cx);
+        true
+    }
+
+    fn install_layout(
+        &mut self,
+        saved: SavedLayout,
+        named: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.files.clear();
         self.layout = saved.layout;
         self.ratios = saved.ratios;
         self.next_id = saved.groups.keys().max().copied().unwrap_or_default() + 1;
@@ -181,8 +213,17 @@ impl Workspace {
             );
         }
         self.active = self.groups[&saved.active].active;
+        self.recent = vec![self.active];
         for (id, tab) in sources {
-            let explicit = id == self.active && !cfg!(test) && std::env::args_os().nth(1).is_some();
+            let explicit = !named && id == self.active && crate::startup::explicit_folder();
+            if named && let Some(resume) = tab.resume {
+                self.add_files(id, remote::channels::terminal_location(), win, cx);
+                let slot = self.files.get_mut(&id).unwrap();
+                slot.resume = Some(resume);
+                slot.title = tab.title;
+                slot.pinned = tab.pinned;
+                continue;
+            }
             let path = tab.path.filter(|p| !explicit && restorable(p));
             let restored = path.is_some();
             let folder = path.map_or_else(|| self.local.clone(), |p| self.local.at(p));
@@ -206,7 +247,7 @@ impl Workspace {
         if saved.servers_pinned && !self.servers_visible() {
             self.toggle_servers(win, cx);
         }
-        true
+        cx.notify();
     }
 }
 

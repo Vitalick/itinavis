@@ -1,5 +1,6 @@
 //! Character terminal sessions, emulation profiles and text runs.
 
+pub mod history;
 mod selection;
 mod session;
 pub use selection::Selection;

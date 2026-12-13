@@ -93,15 +93,36 @@ impl Program {
         options: &[&str],
         check: &dyn Fn() -> io::Result<()>,
     ) -> io::Result<T> {
+        let mut cmd = self.command("lsjson");
+        cmd.arg("--no-mimetype")
+            .args(options)
+            .arg("--")
+            .arg(address);
+        Self::collect(&mut cmd, check)
+    }
+
+    pub(super) fn remotes(&self) -> io::Result<Vec<super::Remote>> {
+        let mut cmd = self.command("listremotes");
+        let mut remotes: Vec<super::Remote> = Self::collect(cmd.arg("--json"), &|| Ok(()))?;
+        remotes.retain(|r| {
+            super::validate_mount(&r.name, "").is_ok()
+                && !r.backend.is_empty()
+                && r.backend.len() <= 128
+                && r.backend
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"-_ .".contains(&c))
+        });
+        remotes.sort_by_cached_key(|r| (r.backend.to_lowercase(), r.name.to_lowercase()));
+        Ok(remotes)
+    }
+
+    fn collect<T: DeserializeOwned>(
+        cmd: &mut Command,
+        check: &dyn Fn() -> io::Result<()>,
+    ) -> io::Result<T> {
         const MAX_BYTES: u64 = 64 * 1024 * 1024;
         check()?;
-        let mut cmd = self.command("lsjson");
-        let (mut child, stdout) = Running::spawn(
-            cmd.arg("--no-mimetype")
-                .args(options)
-                .arg("--")
-                .arg(address),
-        )?;
+        let (mut child, stdout) = Running::spawn(cmd)?;
         let (tx, rx) = mpsc::sync_channel(1);
         std::thread::Builder::new()
             .name("rclone-list".into())

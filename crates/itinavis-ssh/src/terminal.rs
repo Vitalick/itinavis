@@ -23,10 +23,16 @@ pub struct Terminal {
     emulation: Emulation,
     status: Arc<OnceLock<u32>>,
     _runtime: Arc<Runtime>,
+    _via: Option<Arc<super::Connection>>,
 }
 
 impl Terminal {
-    pub(super) fn new(runtime: Arc<Runtime>, channel: ChannelHandle, emulation: Emulation) -> Self {
+    pub(super) fn new(
+        runtime: Arc<Runtime>,
+        channel: ChannelHandle,
+        emulation: Emulation,
+        via: Option<Arc<super::Connection>>,
+    ) -> Self {
         let (input, requests) = async_channel::bounded(256);
         let (responses, output) = async_channel::bounded(64);
         let status = Arc::new(OnceLock::new());
@@ -77,6 +83,7 @@ impl Terminal {
             emulation,
             status,
             _runtime: runtime,
+            _via: via,
         }
     }
 

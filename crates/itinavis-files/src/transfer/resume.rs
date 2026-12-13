@@ -19,10 +19,15 @@ pub trait LocalJournal: Send + Sync {
 }
 
 impl CopyProgress {
+    /// Attach a single local copy journal before running its manifest. The
+    /// worker takes ownership so completed UI history retains only counters.
     pub fn track_local_copy(&self, journal: Arc<dyn LocalJournal>) -> io::Result<()> {
-        self.journal
-            .set(journal)
-            .map_err(|_| io::ErrorKind::AlreadyExists.into())
+        let mut slot = self.journal.lock().unwrap_or_else(|e| e.into_inner());
+        if slot.is_some() {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        *slot = Some(journal);
+        Ok(())
     }
 }
 

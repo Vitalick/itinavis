@@ -38,6 +38,8 @@ pub(super) struct Preferences {
     pub remote_dir: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub terminal_scheme: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub emulation: Option<Emulation>,
 }
 
 impl Preferences {
@@ -49,6 +51,7 @@ impl Preferences {
     pub fn resolved(&self, defaults: &Self) -> Self {
         Self {
             mode: self.mode.or(defaults.mode),
+            emulation: self.emulation.or(defaults.emulation),
             view: self.view.or(defaults.view),
             local_dir: self
                 .local_dir
@@ -87,6 +90,8 @@ impl Preferences {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Profile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage: Option<Storage>,
     pub id: u64,
     pub name: String,
     pub group: String,
@@ -95,6 +100,8 @@ pub(super) struct Profile {
     pub port: u16,
     pub user: String,
     pub private_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
     pub prefs: Preferences,
 }
 
@@ -111,11 +118,30 @@ pub(super) fn valid_group(group: &str) -> bool {
 }
 
 impl Profile {
+    pub fn unavailable(&self) -> bool {
+        matches!(self.storage, Some(Storage::Unavailable(_)))
+    }
+    pub fn caption(&self) -> String {
+        self.storage.as_ref().map_or_else(
+            || format!("{}@{}:{}", self.user, self.host, self.port),
+            Storage::title,
+        )
+    }
     pub fn same_endpoint(&self, other: &Self) -> bool {
+        if self.storage.is_some() || other.storage.is_some() {
+            return self.storage == other.storage;
+        }
         self.host == other.host && self.port == other.port && self.user == other.user
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
+        if let Some(storage) = &self.storage {
+            storage.validate()?;
+            if !valid_group(&self.group) {
+                return Err("server_group_error");
+            }
+            return self.prefs.validate();
+        }
         if !itinavis_ssh::valid_host(&self.host) {
             return Err("ssh_invalid_host");
         }
@@ -125,7 +151,11 @@ impl Profile {
         if !valid_name(&self.user) {
             return Err("ssh_invalid_user");
         }
-        if self.private_key.contains(char::is_control)
+        if self
+            .agent
+            .as_deref()
+            .is_some_and(|s| !matches!(s, "ssh_agent" | "ssh_pageant" | "ssh_interactive"))
+            || self.private_key.contains(char::is_control)
             || self.private_key.contains("PRIVATE KEY-----")
         {
             return Err("server_key_error");
@@ -143,7 +173,13 @@ impl Profile {
             user: self.user.clone(),
             password,
             private_key: (!self.private_key.is_empty()).then(|| self.private_key.clone().into()),
+            agent: match self.agent.as_deref() {
+                Some("ssh_agent") => Some(itinavis_ssh::Agent::OpenSsh),
+                Some("ssh_pageant") => Some(itinavis_ssh::Agent::Pageant),
+                _ => None,
+            },
             trusted_fingerprint: None,
+            challenges: None,
         }
     }
 }
@@ -319,6 +355,7 @@ fn read(path: &Path) -> io::Result<Catalog> {
         };
         for (name, p) in old {
             catalog.profiles.push(Profile {
+                storage: None,
                 id: catalog.new_id(),
                 name,
                 group: String::new(),
@@ -327,6 +364,7 @@ fn read(path: &Path) -> io::Result<Catalog> {
                 port: p.port,
                 user: p.user,
                 private_key: p.private_key,
+                agent: None,
                 prefs: Preferences {
                     terminal_scheme: p.terminal_scheme,
                     ..Default::default()
@@ -370,7 +408,35 @@ pub(super) fn load(path: &Path) -> io::Result<Catalog> {
 pub(super) fn save(
     path: &Path,
     previous: &Catalog,
+    next: Catalog,
+) -> Result<Catalog, &'static str> {
+    save_change(path, previous, next, false)
+}
+
+#[derive(Serialize, Deserialize)]
+struct Undo {
+    before: Catalog,
+    after: Catalog,
+}
+
+pub(super) fn before_import(path: &Path, current: &Catalog) -> Result<Catalog, &'static str> {
+    let mut undo: Undo = serde_json::from_slice(
+        &std::fs::read(path.with_extension("before-toml.json")).map_err(|_| "legacy_no_backup")?,
+    )
+    .map_err(|_| "legacy_no_backup")?;
+    undo.after.recent.clone_from(&current.recent);
+    if &undo.after != current {
+        return Err("ssh_conflict");
+    }
+    undo.before.validate()?;
+    Ok(undo.before)
+}
+
+pub(super) fn save_change(
+    path: &Path,
+    previous: &Catalog,
     mut next: Catalog,
+    importing: bool,
 ) -> Result<Catalog, &'static str> {
     let _guard = EDIT.lock().unwrap_or_else(|e| e.into_inner());
     let current = read(path).map_err(|_| "ssh_read_error")?;
@@ -386,6 +452,27 @@ pub(super) fn save(
         .filter(|id| next.profile(*id).is_some())
         .collect();
     next.validate()?;
+    if path.is_file()
+        && next.profiles.iter().any(|p| p.storage.is_some())
+        && !previous.profiles.iter().any(|p| p.storage.is_some())
+    {
+        let backup = path.with_extension("before-storage.json");
+        if !backup.exists() {
+            let mut out = std::fs::File::create_new(backup).map_err(|_| "ssh_write_error")?;
+            let mut input = std::fs::File::open(path).map_err(|_| "ssh_read_error")?;
+            io::copy(&mut input, &mut out)
+                .and_then(|_| out.sync_all())
+                .map_err(|_| "ssh_write_error")?;
+        }
+    }
+    if importing {
+        let backup = Undo {
+            before: expected,
+            after: next.clone(),
+        };
+        settings::write_json(&path.with_extension("before-toml.json"), &backup)
+            .map_err(|_| "ssh_write_error")?;
+    }
     settings::write_json(path, &next).map_err(|_| "ssh_write_error")?;
     Ok(next)
 }

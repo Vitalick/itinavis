@@ -322,6 +322,7 @@ fn filtered_grouped_and_unaccounted_bytes_stay_in_their_own_folder() {
         kind: Kind::Folder,
         hidden: false,
         system: false,
+        modified: None,
         bytes: 5150,
         children: (1..=90).collect(),
         complete: false,
@@ -336,6 +337,7 @@ fn filtered_grouped_and_unaccounted_bytes_stay_in_their_own_folder() {
                 kind,
                 hidden: false,
                 system: false,
+                modified: None,
                 bytes: if id == 1 { 5010 } else { 1 },
                 children: if id == 1 {
                     (91..=5090).collect()
@@ -353,6 +355,7 @@ fn filtered_grouped_and_unaccounted_bytes_stay_in_their_own_folder() {
         kind: Kind::File,
         hidden: false,
         system: false,
+        modified: None,
         bytes: 1,
         children: vec![],
         complete: true,

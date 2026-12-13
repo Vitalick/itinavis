@@ -1,5 +1,6 @@
 use super::*;
 use std::fs;
+mod azure;
 
 #[test]
 fn no_inline_options_or_traversal() {
@@ -55,12 +56,25 @@ fn named_local_fixture_exposes_only_the_selected_root() {
     fs::write(
         &config,
         format!(
-            "[itinavis_fixture]\ntype = alias\nremote = {}\n",
+            "[itinavis_fixture]\ntype = alias\nremote = {}\n[photos]\ntype = azureblob\ndescription = invisible\n[backup]\ntype = google cloud storage\n",
             data.display()
         ),
     )
     .unwrap();
     program.config = Some(config);
+    let remotes = program.remotes().unwrap();
+    assert_eq!(
+        remotes
+            .iter()
+            .map(|r| (r.name.as_str(), r.backend.as_str()))
+            .collect::<Vec<_>>(),
+        vec![
+            ("itinavis_fixture", "alias"),
+            ("photos", "azureblob"),
+            ("backup", "google cloud storage")
+        ]
+    );
+    assert!(!format!("{remotes:?}").contains("invisible"));
     let Location { source, path } = mount("itinavis_fixture", "folder", program);
     assert!(source.publication() == Publication::ReadOnly);
     let items = source.list(&path).unwrap();

@@ -14,6 +14,21 @@ use std::io::{self, ErrorKind, Read};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
+/// Display-only references from rclone listremotes. Backend settings and
+/// free-form descriptions are intentionally not exposed.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct Remote {
+    #[serde(alias = "Name")]
+    pub name: String,
+    #[serde(rename = "type", alias = "Type")]
+    pub backend: String,
+}
+
+/// Enumerate configured names and types on request, without opening a mount.
+pub fn remotes() -> io::Result<Vec<Remote>> {
+    Program::locate()?.remotes()
+}
+
 /// Mount a configured remote. Only a profile name and an optional relative
 /// subdirectory are accepted, never inline backend options or local paths.
 pub fn connect(remote: &str, root: &str, read_only: bool) -> io::Result<Location> {

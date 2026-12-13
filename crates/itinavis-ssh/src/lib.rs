@@ -30,6 +30,20 @@ pub enum Agent {
     Pageant,
 }
 
+/// One SSH keyboard-interactive round. Dropping the challenge cancels authentication.
+pub struct Challenge {
+    pub instructions: String,
+    pub prompts: Vec<String>,
+    reply: async_channel::Sender<Zeroizing<Vec<String>>>,
+}
+
+impl Challenge {
+    pub fn answer(&self, answers: Vec<String>) -> bool {
+        let answers = Zeroizing::new(answers);
+        answers.len() == self.prompts.len() && self.reply.try_send(answers).is_ok()
+    }
+}
+
 /// One connection attempt. The password doubles as the passphrase for a key.
 #[derive(Clone)]
 pub struct Options {
@@ -39,8 +53,15 @@ pub struct Options {
     pub password: String,
     pub private_key: Option<PathBuf>,
     pub agent: Option<Agent>,
+    pub challenges: Option<async_channel::Sender<Challenge>>,
     /// Set only after the user verifies this exact fingerprint for this endpoint.
     pub trusted_fingerprint: Option<String>,
+}
+
+impl Drop for Options {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.password);
+    }
 }
 
 /// SFTP starts in the server's canonical login directory.
@@ -55,6 +76,7 @@ pub struct Connection {
     endpoint: (String, u16),
     ssh: Arc<client::Handle<HostKey>>,
     runtime: Arc<tokio::runtime::Runtime>,
+    via: Option<Arc<Self>>,
 }
 
 /// Unknown keys can be confirmed. A changed key always aborts the connection.
@@ -148,6 +170,12 @@ pub fn connect(options: Options) -> Result<Session, ConnectError> {
 impl Connection {
     /// Authenticate and verify the host before requesting any service.
     pub fn open(options: Options) -> Result<Self, ConnectError> {
+        Self::open_via(options, None)
+    }
+
+    /// Connect through an existing authenticated SSH session. Each destination
+    /// still completes its own key verification and user authentication.
+    pub fn open_via(options: Options, gateway: Option<&Self>) -> Result<Self, ConnectError> {
         let trust = match itinavis_config::workspace() {
             Some(root) => root.join("known_hosts"),
             None => std::env::home_dir()
@@ -155,10 +183,36 @@ impl Connection {
                 .join(".ssh")
                 .join("known_hosts"),
         };
+        if let Some(gateway) = gateway {
+            return gateway.jump(options, trust);
+        }
         connect_with(options, trust, |config, handler| {
             let addr = (handler.host.clone(), handler.port);
             client::connect(config, addr, handler)
         })
+    }
+
+    fn jump(&self, options: Options, trust: PathBuf) -> Result<Self, ConnectError> {
+        let target = (options.host.to_ascii_lowercase(), options.port);
+        for (depth, hop) in std::iter::successors(Some(self), |c| c.via.as_deref()).enumerate() {
+            if depth >= 8 || hop.endpoint == target {
+                return Err(io::Error::from(io::ErrorKind::InvalidInput).into());
+            }
+        }
+        let mut connection = connect_with(options, trust, |config, handler| async move {
+            let channel = self
+                .ssh
+                .channel_open_direct_tcpip(
+                    handler.host.clone(),
+                    handler.port.into(),
+                    "127.0.0.1",
+                    0,
+                )
+                .await?;
+            client::connect_stream(config, channel.into_stream(), handler).await
+        })?;
+        connection.via = Some(Arc::new(self.clone()));
+        Ok(connection)
     }
 
     fn wait<T>(
@@ -183,6 +237,7 @@ impl Connection {
             Ok((sftp, path))
         })?;
         let source = Arc::new(files::Remote {
+            _via: self.via.clone(),
             endpoint: self.endpoint.clone(),
             sftp,
             runtime: self.runtime.clone(),
@@ -210,7 +265,12 @@ impl Connection {
             accepted(&mut shell, "shell").await?;
             Ok(shell)
         })?;
-        Ok(Terminal::new(self.runtime.clone(), shell, emulation))
+        Ok(Terminal::new(
+            self.runtime.clone(),
+            shell,
+            emulation,
+            self.via.clone(),
+        ))
     }
 
     fn both(&self) -> Result<Session, ConnectError> {
@@ -222,14 +282,19 @@ impl Connection {
 }
 
 fn connect_with<F>(
-    options: Options,
+    mut options: Options,
     path: PathBuf,
     dial: impl FnOnce(Arc<client::Config>, HostKey) -> F,
 ) -> Result<Connection, ConnectError>
 where
     F: Future<Output = Result<client::Handle<HostKey>, ConnectError>>,
 {
-    let password = Zeroizing::new(options.password);
+    let password = Zeroizing::new(std::mem::take(&mut options.password));
+    let timeout = if options.challenges.is_some() {
+        180
+    } else {
+        30
+    };
     let host = options.host.to_ascii_lowercase();
     // Never interpolate arbitrary text or patterns into a known_hosts record.
     if !valid_host(&host) || options.port == 0 || options.user.is_empty() {
@@ -240,7 +305,7 @@ where
         host,
         port: options.port,
         path,
-        confirmation: options.trusted_fingerprint,
+        confirmation: options.trusted_fingerprint.take(),
     };
     let runtime = Arc::new(
         Builder::new_multi_thread()
@@ -261,15 +326,17 @@ where
             &password,
             options.private_key.as_deref(),
             options.agent,
+            options.challenges.as_ref(),
         )
         .await
     };
     let ssh = runtime.block_on(async {
-        tokio::time::timeout(Duration::from_secs(30), setup)
+        tokio::time::timeout(Duration::from_secs(timeout), setup)
             .await
             .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))?
     })?;
     Ok(Connection {
+        via: None,
         endpoint,
         ssh: Arc::new(ssh),
         runtime,
@@ -284,7 +351,49 @@ async fn authenticate(
     password: &str,
     private_key: Option<&Path>,
     agent: Option<Agent>,
+    challenges: Option<&async_channel::Sender<Challenge>>,
 ) -> Result<client::Handle<HostKey>, ConnectError> {
+    if let Some(tx) = challenges {
+        use client::KeyboardInteractiveAuthResponse as Response;
+        let mut reply = ssh
+            .authenticate_keyboard_interactive_start(user, None)
+            .await?;
+        for _ in 0..16 {
+            match reply {
+                Response::Success => return Ok(ssh),
+                Response::InfoRequest {
+                    instructions,
+                    prompts,
+                    ..
+                } if prompts.len() <= 8 => {
+                    let clean = |s: &str| {
+                        s.chars()
+                            .filter(|c| !c.is_control())
+                            .take(512)
+                            .collect::<String>()
+                    };
+                    let (back, receiver) = async_channel::bounded(1);
+                    let challenge = Challenge {
+                        instructions: clean(&instructions),
+                        prompts: prompts.iter().map(|p| clean(&p.prompt)).collect(),
+                        reply: back,
+                    };
+                    tx.send(challenge)
+                        .await
+                        .map_err(|_| ConnectError::Authentication)?;
+                    let mut answers = receiver
+                        .recv()
+                        .await
+                        .map_err(|_| ConnectError::Authentication)?;
+                    reply = ssh
+                        .authenticate_keyboard_interactive_respond(std::mem::take(&mut *answers))
+                        .await?;
+                }
+                _ => break,
+            }
+        }
+        return Err(ConnectError::Authentication);
+    }
     if let Some(agent) = agent {
         return authenticate_agent(ssh, user, agent).await;
     }

@@ -1,7 +1,6 @@
 use super::*;
 #[cfg(test)]
 mod tests;
-use itinavis_files::child_path;
 use std::{
     collections::VecDeque,
     io::{self, Read},
@@ -43,7 +42,11 @@ impl PathForm {
             cx.notify();
             return false;
         }
-        let Ok(path) = child_path(&self.folder.path, std::ffi::OsStr::new(name.as_str())) else {
+        let Ok(path) = self
+            .folder
+            .source
+            .child(&self.folder.path, std::ffi::OsStr::new(name.as_str()))
+        else {
             self.error = Some(label("name_invalid"));
             cx.notify();
             return false;
@@ -133,6 +136,24 @@ pub(super) struct CommandLine {
 }
 
 impl CommandLine {
+    pub(crate) fn rebind(
+        self,
+        id: PaneId,
+        pane: &Entity<FilePane>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Self {
+        let mut current = Self::new(id, pane, window, cx);
+        let text = self.input.read(cx).value();
+        current
+            .input
+            .update(cx, |field, cx| field.set_value(text, window, cx));
+        current.drafts = self.drafts;
+        current.history = self.history;
+        current.browsing = self.browsing;
+        current
+    }
+
     pub(super) fn new(
         id: PaneId,
         pane: &Entity<FilePane>,
@@ -263,6 +284,9 @@ pub(super) fn edit(path: &Path) -> io::Result<()> {
 }
 
 pub(super) fn directory(folder: &Location, text: &str) -> Option<PathBuf> {
+    if text.starts_with("s3://") {
+        return folder.source.resolve_uri(text);
+    }
     let text = text.trim().trim_matches('"');
     if text.is_empty() {
         return None;
@@ -348,7 +372,11 @@ impl Workspace {
                 cx.notify();
             }
             window.focus(&shell.read(cx).focus.clone(), cx);
-        } else if self.files[&self.active].session.is_some() {
+        } else if self.files[&self.active]
+            .session
+            .as_ref()
+            .is_some_and(|s| s.has_terminal())
+        {
             self.open_terminal(self.active, window, cx);
         } else if self.settings.command
             && let Some(line) = &self.files[&self.active].command
@@ -392,6 +420,17 @@ impl Workspace {
                         w.activate(id, cx);
                         w.focus_command(win, cx);
                     })),
+            )
+            .child(
+                Button::new(("local-terminal", id))
+                    .small()
+                    .ghost()
+                    .icon(assets::IconName::SquareTerminal)
+                    .accessibility_label(label("local_terminal"))
+                    .tooltip(format!("{}  Ctrl+Alt+P", label("local_terminal")))
+                    .on_click(
+                        cx.listener(move |w, _, win, cx| w.local_terminal_dialog(id, win, cx)),
+                    ),
             )
             .child(
                 div()
@@ -586,11 +625,11 @@ impl Workspace {
             PathAction::Create if view.can_create() => {
                 (String::new(), label("folder_name"), "create", None)
             }
-            PathAction::Rename if view.has_single_selection() => {
+            PathAction::Rename if view.writable() && view.has_single_selection() => {
                 let Some(item) = view.selected_items().pop() else {
                     return;
                 };
-                let Some(name) = item.path.file_name() else {
+                let Ok(name) = folder.source.transfer_name(&item.path) else {
                     return;
                 };
                 let name = name.to_string_lossy().into_owned();

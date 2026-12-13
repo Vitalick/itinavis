@@ -28,6 +28,10 @@ impl Manager {
         let scheme = p.scheme().map_or("server_inherit", Scheme::key);
         for (field, key) in [
             (&self.scheme, scheme),
+            (
+                &self.emulation,
+                p.emulation.map_or("server_inherit", Emulation::term),
+            ),
             (&self.mode, mode),
             (&self.view, view),
         ] {
@@ -41,6 +45,9 @@ impl Manager {
             local_dir: optional(&self.local, cx),
             remote_dir: optional(&self.remote, cx),
             terminal_scheme: (scheme != "server_inherit").then(|| scheme.to_owned()),
+            emulation: Emulation::ALL
+                .into_iter()
+                .find(|e| e.term() == value(&self.emulation, cx)),
             mode: match value(&self.mode, cx) {
                 "server_files" => Some(Mode::Files),
                 "server_terminal" => Some(Mode::Terminal),
@@ -58,22 +65,48 @@ impl Manager {
     }
 
     pub(super) fn profile(&self, cx: &App) -> Profile {
+        let storage = self.storage.settings(cx);
+        let ssh = storage.is_none();
         Profile {
+            storage,
             id: self
                 .selected
                 .unwrap_or_else(|| self.store.read(cx).data.new_id()),
             name: text(&self.name, cx),
             group: text(&self.group, cx),
             favorite: self.favorite,
-            host: text(&self.host, cx),
-            port: text(&self.port, cx).parse().unwrap_or(0),
-            user: text(&self.user, cx),
-            private_key: text(&self.key, cx),
+            host: if ssh {
+                text(&self.host, cx)
+            } else {
+                String::new()
+            },
+            port: if ssh {
+                text(&self.port, cx).parse().unwrap_or(0)
+            } else {
+                0
+            },
+            user: if ssh {
+                text(&self.user, cx)
+            } else {
+                String::new()
+            },
+            agent: (ssh && value(&self.authentication, cx) != "ssh_password_key")
+                .then(|| value(&self.authentication, cx).to_owned()),
+            private_key: if ssh && value(&self.authentication, cx) == "ssh_password_key" {
+                text(&self.key, cx)
+            } else {
+                String::new()
+            },
             prefs: self.prefs(cx),
         }
     }
 
     fn save(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if self.unavailable(cx) {
+            self.error = Some("storage_unknown");
+            cx.notify();
+            return;
+        }
         let mut next = self.store.read(cx).data.clone();
         let selection = match self.page {
             Page::Batch => {
@@ -86,6 +119,12 @@ impl Manager {
             }
             Page::Account | Page::Options => {
                 let profile = self.profile(cx);
+                if matches!(&profile.storage,Some(Storage::S3{settings,..}) if value(&self.storage.auth,cx)=="s3_profile" && settings.profile.is_empty())
+                {
+                    self.error = Some("s3_keys_needed");
+                    cx.notify();
+                    return;
+                }
                 let id = profile.id;
                 if let Err(key) = next.save_profile(profile) {
                     self.error = Some(key);
@@ -106,10 +145,7 @@ impl Manager {
         let Some(profile) = store.data.profile(id) else {
             return;
         };
-        let mut description = format!(
-            "{} · {}@{}:{}",
-            profile.name, profile.user, profile.host, profile.port
-        );
+        let mut description = format!("{} · {}", profile.name, profile.caption());
         if let Some(w) = self.owner.upgrade() {
             let count = w
                 .read(cx)
@@ -146,7 +182,7 @@ impl Manager {
         let patch = self.profile(cx);
         let mut lines = Vec::new();
         for p in &mut next.profiles {
-            if self.checked.contains(&p.id) {
+            if self.checked.contains(&p.id) && !p.unavailable() {
                 let changes = apply_changes(p, &patch, &self.changes);
                 if !changes.is_empty() {
                     lines.push(format!("{} · {}\n{}", p.name, p.host, changes.join("\n")));
@@ -204,6 +240,14 @@ impl Manager {
     }
 
     pub(super) fn editor(&self, cx: &Context<Self>) -> AnyElement {
+        if self.unavailable(cx) {
+            return div()
+                .flex_1()
+                .p_3()
+                .text_sm()
+                .child(label("storage_unknown"))
+                .into_any_element();
+        }
         let store = self.store.read(cx);
         let busy = store.busy;
         let batch = self.page == Page::Batch;
@@ -270,18 +314,148 @@ impl Manager {
             .overflow_y_scroll()
             .gap_1()
             .pr_1();
+        let form = &self.storage;
+        let kind = value(&form.kind, cx);
+        let storage = kind != "storage_ssh" && !batch && !defaults;
         if self.page == Page::Account {
-            rows = rows.child(row("ssh_name", input("ssh_name", &self.name)));
+            rows = rows
+                .child(row("ssh_name", input("ssh_name", &self.name)))
+                .child(row("storage_type", picker("storage_type", &form.kind)));
         }
-        if self.page == Page::Account || batch {
+        if self.page == Page::Account && storage {
+            if kind == "storage_s3" {
+                rows = rows
+                    .child(self.s3_choices(busy, cx))
+                    .child(row("s3_bucket", input("s3_bucket", &form.bucket)))
+                    .child(row("storage_root", input("storage_root", &form.prefix)))
+                    .child(row("s3_endpoint", input("s3_endpoint", &form.endpoint)))
+                    .child(row("s3_region", input("s3_region", &form.region)))
+                    .child(row("s3_auth", picker("s3_auth", &form.auth)));
+                match value(&form.auth, cx) {
+                    "s3_profile" => {
+                        rows = rows.child(row("s3_profile", input("s3_profile", &form.profile)))
+                    }
+                    "s3_manual" => {
+                        rows = rows
+                            .child(row("s3_access", input("s3_access", &form.access)))
+                            .child(row("s3_secret", input("s3_secret", &form.secret)))
+                            .child(row("s3_token", input("s3_token", &form.token)))
+                    }
+                    _ => {}
+                }
+                rows = rows
+                    .child(
+                        Checkbox::new("s3-path")
+                            .label(label("s3_path"))
+                            .checked(form.path_style)
+                            .on_change(cx.listener(|m, v, _, cx| {
+                                m.storage.path_style = *v;
+                                m.storage.reset_test();
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Checkbox::new("s3-ro")
+                            .label(label("storage_ro"))
+                            .checked(form.read_only || value(&form.auth, cx) == "s3_public")
+                            .disabled(value(&form.auth, cx) == "s3_public")
+                            .on_change(cx.listener(|m, v, _, cx| {
+                                m.storage.read_only = *v;
+                                m.storage.reset_test();
+                                cx.notify();
+                            })),
+                    );
+                if !text(&form.endpoint, cx).is_empty() {
+                    rows = rows.child(div().text_xs().child(label("s3_endpoint_warning")));
+                }
+            } else if matches!(kind, "storage_dav" | "storage_http" | "storage_ftp") {
+                let url_key = if kind == "storage_ftp" {
+                    "ftp_url"
+                } else {
+                    "web_url"
+                };
+                rows = rows
+                    .child(row(url_key, input(url_key, &form.bucket)))
+                    .child(row("user", input("user", &form.web_user)))
+                    .child(row("password", input("password", &form.web_password)))
+                    .child(div().text_xs().child(label(if kind == "storage_ftp" {
+                        "ftp_hint"
+                    } else {
+                        "web_hint"
+                    })))
+                    .when(kind == "storage_dav", |rows| {
+                        rows.child(
+                            Checkbox::new("web-ro")
+                                .label(label("storage_ro"))
+                                .checked(form.read_only)
+                                .on_change(cx.listener(|m, v, _, cx| {
+                                    m.storage.read_only = *v;
+                                    m.storage.reset_test();
+                                    cx.notify();
+                                })),
+                        )
+                    });
+            } else {
+                rows = rows
+                    .child(
+                        button("rclone_remotes")
+                            .disabled(busy || form.testing)
+                            .on_click(cx.listener(|m, _, win, cx| m.pick_remote(win, cx))),
+                    )
+                    .child(row("rclone_remote", input("rclone_remote", &form.bucket)))
+                    .child(row("storage_root", input("storage_root", &form.prefix)))
+                    .child(div().text_xs().child(label("rclone_hint")));
+            }
+            rows = rows.child(
+                button("storage_check")
+                    .disabled(form.testing || busy)
+                    .on_click(cx.listener(|m, _, _, cx| m.check_storage(cx))),
+            );
+            if let Some(result) = &form.result {
+                rows = rows.child(div().text_xs().child(result.clone()));
+            }
+        } else if self.page == Page::Account || batch {
             rows = rows
                 .child(row("host", input("host", &self.host)))
                 .child(row("port", input("port", &self.port)))
                 .child(row("user", input("user", &self.user)));
-            if !batch {
+            if !batch && value(&self.authentication, cx) == "ssh_password_key" {
                 rows = rows.child(row("password", input("password", &self.password)));
             }
-            rows = rows.child(row("keyfile", input("keyfile", &self.key)));
+            if batch || value(&self.authentication, cx) == "ssh_password_key" {
+                rows = rows.child(row("keyfile", input("keyfile", &self.key)));
+            }
+            if !batch {
+                rows = rows.child(row("ssh_auth", picker("ssh_auth", &self.authentication)));
+                if let Some(session) = self.gateway(cx) {
+                    let weak = Arc::downgrade(&session);
+                    let checked = self
+                        .jump
+                        .as_ref()
+                        .is_some_and(|s| std::sync::Weak::ptr_eq(s, &weak));
+                    rows = rows.child(
+                        Checkbox::new("ssh-gateway")
+                            .label(format!("{} · {}", label("jump_via"), session.title))
+                            .checked(checked)
+                            .on_change(cx.listener(move |m, v: &bool, _, cx| {
+                                m.jump = v.then(|| weak.clone());
+                                cx.notify();
+                            })),
+                    );
+                } else if self.jump.is_some() {
+                    rows = rows.child(
+                        Button::new("jump-clear")
+                            .label(label("jump_gone"))
+                            .on_click(cx.listener(|m, _, _, cx| {
+                                m.jump = None;
+                                cx.notify()
+                            })),
+                    );
+                }
+            }
+        }
+        if self.page == Page::Account && selected && self.access_fields(cx).is_some() {
+            rows = rows.child(self.vault_bar(busy, cx));
         }
         if self.page != Page::Account {
             if !defaults {
@@ -294,10 +468,17 @@ impl Manager {
                             .child(label("server_group_hint")),
                     );
             }
+            rows = rows.child(row("server_local", input("server_local", &self.local)));
+            if !storage {
+                rows = rows
+                    .child(row("server_remote", input("server_remote", &self.remote)))
+                    .child(row("ssh_scheme", picker("ssh-scheme", &self.scheme)))
+                    .child(row(
+                        "terminal_emulation",
+                        picker("ssh-emulation", &self.emulation),
+                    ));
+            }
             rows = rows
-                .child(row("server_local", input("server_local", &self.local)))
-                .child(row("server_remote", input("server_remote", &self.remote)))
-                .child(row("ssh_scheme", picker("ssh-scheme", &self.scheme)))
                 .child(row("server_view", picker("server_view", &self.view)))
                 .child(
                     div()
@@ -306,7 +487,9 @@ impl Manager {
                         .child(label("server_defaults_hint")),
                 );
         }
-        rows = rows.child(row("server_mode", picker("server_mode", &self.mode)));
+        if !storage {
+            rows = rows.child(row("server_mode", picker("server_mode", &self.mode)));
+        }
         if !batch && !defaults {
             rows = rows.child(row("server_target", picker("server_target", &self.target)));
         }
@@ -329,6 +512,7 @@ impl Manager {
             .when(selected && !defaults && !batch, |d| {
                 d.child(button("server_copy").on_click(cx.listener(|m, _, win, cx| {
                     m.selected = None;
+                    m.unlocked = None;
                     let name = format!("{} {}", text(&m.name, cx), label("server_copy_suffix"));
                     m.name.update(cx, |f, cx| {
                         f.set_value(name, win, cx);
@@ -336,6 +520,14 @@ impl Manager {
                         f.focus(win, cx);
                     });
                     m.password.update(cx, |f, cx| f.set_value("", win, cx));
+                    for field in [
+                        &m.storage.secret,
+                        &m.storage.access,
+                        &m.storage.token,
+                        &m.storage.web_password,
+                    ] {
+                        field.update(cx, |f, cx| f.set_value("", win, cx));
+                    }
                     m.page = Page::Account;
                     cx.notify();
                 })))
@@ -413,6 +605,9 @@ pub(super) fn apply_changes(
     patch: &Profile,
     fields: &BTreeSet<&str>,
 ) -> Vec<String> {
+    if p.storage.is_some() {
+        return Vec::new();
+    }
     let mut changes = Vec::new();
     let mut update = |key: &'static str, before: String, after: String| {
         if fields.contains(key) && before != after {
@@ -478,6 +673,15 @@ pub(super) fn apply_changes(
     };
     if update("server_mode", mode(p.prefs.mode), mode(patch.prefs.mode)) {
         p.prefs.mode = patch.prefs.mode;
+    }
+    let term =
+        |e: Option<Emulation>| e.map_or_else(|| label("server_inherit"), |e| e.term().to_owned());
+    if update(
+        "terminal_emulation",
+        term(p.prefs.emulation),
+        term(patch.prefs.emulation),
+    ) {
+        p.prefs.emulation = patch.prefs.emulation;
     }
     let view = |v| {
         label(match v {

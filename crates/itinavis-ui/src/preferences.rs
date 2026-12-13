@@ -139,6 +139,7 @@ impl Preferences {
             }
             Section::Tabs => {
                 self.draft.show_tabs = defaults.show_tabs;
+                self.draft.tab_bar = defaults.tab_bar;
                 self.draft.legacy_pane_keys = defaults.legacy_pane_keys;
             }
             Section::Listing => self.edit(|p| {
@@ -483,6 +484,9 @@ impl Render for Preferences {
 
 impl Workspace {
     pub(super) fn publish_settings(&mut self, next: Settings, cx: &mut Context<Self>) {
+        if self.settings.transfer.rate_kib != next.transfer.rate_kib {
+            self.set_transfer_rate(next.transfer.rate_kib, cx);
+        }
         let old = std::mem::replace(&mut self.settings, next);
         self.settings_error = None;
         for &id in self.files.keys() {

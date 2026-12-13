@@ -100,10 +100,9 @@ fn remote_names_and_commands_respect_source_and_current_selection(cx: &mut TestA
         p.step(1, cx);
         assert_eq!(cursor(p), hidden);
         assert!(p.command_enabled(None, hidden));
-        for action in [Create, Copy, Move, Delete, View] {
+        for action in [Create, Copy, Move, Delete, View, Edit] {
             assert!(p.command_enabled(Some(action), hidden));
         }
-        assert!(!p.command_enabled(Some(Edit), hidden));
         p.clear_filter(cx);
         p.mark_mask("*.log", true, cx);
         assert!(!p.command_enabled(None, hidden));

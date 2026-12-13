@@ -13,6 +13,8 @@ pub(super) enum WorkMode {
     Files,
     Ssh,
     Both,
+    Local,
+    LocalBoth,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -38,22 +40,37 @@ struct LayoutForm {
 
 impl Render for LayoutForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let modes = [WorkMode::Files, WorkMode::Ssh, WorkMode::Both];
+        let modes = [
+            WorkMode::Files,
+            WorkMode::Ssh,
+            WorkMode::Both,
+            WorkMode::Local,
+            WorkMode::LocalBoth,
+        ];
         let navigation = [Navigation::Panels, Navigation::Tree, Navigation::Columns];
         let radio = |key| Radio::new(key).label(label(key));
         let group = |key| div().font_weight(FontWeight::SEMIBOLD).child(label(key));
         div()
             .flex()
             .flex_col()
-            .gap_3()
+            .gap_2()
             .text_sm()
             .child(group("use_question"))
             .child(
                 RadioGroup::horizontal("work-mode")
-                    .selected_index(modes.iter().position(|&m| m == self.choices.mode))
+                    .selected_index(modes[..3].iter().position(|&m| m == self.choices.mode))
                     .children(["mode_files", "mode_ssh", "mode_both"].map(radio))
                     .on_change(cx.listener(move |form, ix, _, cx| {
                         form.choices.mode = modes[*ix];
+                        cx.notify();
+                    })),
+            )
+            .child(
+                RadioGroup::horizontal("local-mode")
+                    .selected_index(modes[3..].iter().position(|&m| m == self.choices.mode))
+                    .children(["mode_local", "mode_local_both"].map(radio))
+                    .on_change(cx.listener(move |form, ix, _, cx| {
+                        form.choices.mode = modes[3 + *ix];
                         cx.notify();
                     })),
             )
@@ -152,6 +169,8 @@ impl Workspace {
     pub(super) fn startup(&self, win: &mut Window, cx: &mut Context<Self>) {
         if !self.settings.configured {
             self.environment_dialog(Purpose::FirstRun, win, cx);
+        } else if matches!(self.mode, WorkMode::Local | WorkMode::LocalBoth) {
+            self.start_local_terminal(self.mode == WorkMode::LocalBoth, win, cx);
         } else if self.mode != WorkMode::Files {
             self.connect_dialog(win, cx);
         }
@@ -226,6 +245,13 @@ impl Workspace {
         self.dismiss_preview();
         self.dismiss_operations();
         self.mode = choices.mode;
+        if matches!(self.mode, WorkMode::Local | WorkMode::LocalBoth) {
+            self.update_pane(cx, |p, cx| p.set_navigation(choices.navigation, cx));
+            self.expanded = false;
+            self.start_local_terminal(self.mode == WorkMode::LocalBoth, win, cx);
+            cx.notify();
+            return;
+        }
         if self.mode != WorkMode::Files
             && self.shell().is_none()
             && let Some((&id, _)) = self.files.iter().find(|(_, slot)| slot.shell.is_some())

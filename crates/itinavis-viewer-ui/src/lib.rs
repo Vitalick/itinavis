@@ -5,7 +5,10 @@ use gpui_kit::{
 use itinavis::label;
 use itinavis_files::Location;
 use itinavis_viewer::{Format, Viewer, ViewerPlugin};
-use std::sync::Arc;
+use std::{
+    io::{self, Read},
+    sync::Arc,
+};
 
 enum Content {
     Idle,
@@ -14,6 +17,7 @@ enum Content {
         format: Format,
         body: SharedString,
         truncated: bool,
+        fallback: bool,
     },
     Error(SharedString),
 }
@@ -61,18 +65,37 @@ impl PreviewPane {
                 .into();
             self.content = Content::Loading;
             let viewer = self.viewer.clone();
+            let lifetime = Arc::new(());
+            let request = Arc::downgrade(&lifetime);
             let job = cx.background_spawn(async move {
-                let input = file.source.open(&file.path)?;
-                match plugin {
-                    Some(plugin) => plugin.preview(input),
-                    None => viewer.read(&file.path, input),
+                let input = file
+                    .source
+                    .preview(&file.path, itinavis_viewer::PREVIEW_LIMIT as u64 + 1)?;
+                let Some(plugin) = plugin else {
+                    return viewer
+                        .read(&file.path, input)
+                        .map(|preview| (preview, false));
+                };
+                let mut bytes = Vec::new();
+                input
+                    .take(itinavis_viewer::PREVIEW_LIMIT as u64 + 1)
+                    .read_to_end(&mut bytes)?;
+                let active = || request.strong_count() > 0;
+                match plugin.preview_while(bytes.as_slice(), active) {
+                    Ok(preview) => Ok((preview, false)),
+                    Err(_) if active() => viewer
+                        .read(&file.path, bytes.as_slice())
+                        .map(|preview| (preview, true)),
+                    Err(_) => Err(io::ErrorKind::Interrupted.into()),
                 }
             });
             self.load = Some(cx.spawn(async move |pane, cx| {
                 let result = job.await;
+                drop(lifetime);
                 let _ = pane.update(cx, |pane, cx| {
                     pane.content = match result {
-                        Ok(preview) => Content::Ready {
+                        Ok((preview, fallback)) => Content::Ready {
+                            fallback,
                             format: preview.format,
                             body: preview.body.into(),
                             truncated: preview.truncated,
@@ -97,12 +120,17 @@ impl Render for PreviewPane {
                 format,
                 body,
                 truncated,
+                fallback,
             } => {
                 let mut summary = match format {
                     Format::Text => label("text"),
                     Format::Hex => label("hex"),
                     Format::Custom(name) => name.clone(),
                 };
+                if *fallback {
+                    summary.push_str(" · ");
+                    summary.push_str(&label("preview_fallback"));
+                }
                 if *truncated {
                     summary.push_str(" · ");
                     summary.push_str(&label("limit"));

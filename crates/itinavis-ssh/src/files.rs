@@ -15,6 +15,7 @@ use tokio::{
 };
 
 pub(super) struct Remote {
+    pub _via: Option<Arc<super::Connection>>,
     pub endpoint: (String, u16),
     pub sftp: SftpSession,
     pub runtime: Arc<Runtime>,

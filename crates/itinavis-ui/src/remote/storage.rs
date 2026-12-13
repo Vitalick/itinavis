@@ -1,0 +1,189 @@
+use super::{App, Location, bookmarks, label};
+use itinavis_config::bookmarks::Owner;
+use itinavis_storage::{Credentials, S3Profile};
+use serde::{Deserialize, Serialize};
+use std::io;
+
+#[test]
+fn unknown_storage_remains_inert_and_round_trips_without_losing_options() {
+    let payload = serde_json::json!({"type":"future","settings":{"label":"future","v":[1,2]}});
+    let value: Storage = serde_json::from_value(payload.clone()).unwrap();
+    assert!(matches!(value, Storage::Unavailable(_)));
+    assert!(value.validate().is_ok());
+    assert!(value.connect(None).is_err());
+    assert_eq!(serde_json::to_value(value).unwrap(), payload);
+    if let Ok(invalid) =
+        serde_json::from_value::<Storage>(serde_json::json!({"type":"s3","settings":42}))
+    {
+        assert!(invalid.validate().is_err());
+    }
+}
+
+#[test]
+fn web_profiles_reject_inline_secrets_and_scheme_changes() {
+    for (url, valid) in [
+        ("https://store.example.org/team/", true),
+        ("http://localhost:9000/", true),
+        ("https://user:token@store.example.org/", false),
+        ("https://store.example.org/?signature=x", false),
+        ("http://store.example.org/", false),
+        ("ftp://store.example.org/", false),
+    ] {
+        let s = Storage::Web {
+            url: url.into(),
+            user: String::new(),
+            collection: true,
+            read_only: true,
+        };
+        assert_eq!(s.validate().is_ok(), valid);
+    }
+}
+
+#[derive(Clone)]
+pub(super) enum Login {
+    S3(Credentials),
+    Web(zeroize::Zeroizing<String>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum Storage {
+    S3 {
+        settings: S3Profile,
+        #[serde(default)]
+        ask: bool,
+    },
+    Rclone {
+        remote: String,
+        root: String,
+    },
+    Web {
+        url: String,
+        user: String,
+        collection: bool,
+        read_only: bool,
+    },
+    Ftp {
+        url: String,
+        user: String,
+    },
+    // Keep an unknown connector's payload intact on edits to unrelated profiles.
+    // A malformed known connector is always rejected in validate().
+    #[serde(untagged)]
+    Unavailable(serde_json::Value),
+}
+
+impl Storage {
+    pub(super) fn title(&self) -> String {
+        match self {
+            Self::Unavailable(_) => label("storage_unknown"),
+            Self::S3 { settings: s, .. } => format!("s3://{}/{}", s.bucket, s.prefix),
+            Self::Rclone { remote, root } => format!("{remote}:{root}"),
+            Self::Web { url, .. } | Self::Ftp { url, .. } => url.clone(),
+        }
+    }
+
+    pub(super) fn validate(&self) -> Result<(), &'static str> {
+        match self {
+            Self::Unavailable(raw) => match raw.get("type").and_then(serde_json::Value::as_str) {
+                Some("" | "s3" | "web" | "ftp" | "rclone") | None => Err("ssh_read_error"),
+                _ => Ok(()),
+            },
+            Self::S3 { settings: s, .. } => s.validate().map_err(|_| "s3_invalid"),
+            Self::Web { url, user, .. } | Self::Ftp { url, user } => {
+                let address = url::Url::parse(url).map_err(|_| "web_invalid")?;
+                let local = matches!(
+                    address.host_str(),
+                    Some("localhost" | "127.0.0.1" | "[::1]")
+                );
+                let scheme = match self {
+                    Self::Ftp { .. } => matches!(address.scheme(), "ftp" | "ftps" | "ftpsi"),
+                    _ => address.scheme() == "https" || (address.scheme() == "http" && local),
+                };
+                if !scheme
+                    || address.host().is_none()
+                    || address.password().is_some()
+                    || !address.username().is_empty()
+                    || address.query().is_some()
+                    || address.fragment().is_some()
+                    || url.contains(char::is_control)
+                    || url.contains('\\')
+                    || user.contains(':')
+                    || user.contains(char::is_control)
+                {
+                    return Err(if matches!(self, Self::Ftp { .. }) {
+                        "ftp_hint"
+                    } else {
+                        "web_invalid"
+                    });
+                }
+                Ok(())
+            }
+            Self::Rclone { remote, root } => {
+                if remote.is_empty()
+                    || remote.starts_with('-')
+                    || remote.contains(['/', ':', '\\'])
+                    || remote.contains(char::is_control)
+                    || root.contains(char::is_control)
+                    || root.contains('\\')
+                    || root.starts_with('/')
+                    || root.split('/').any(|p| matches!(p, "." | ".."))
+                {
+                    return Err("storage_invalid_path");
+                }
+                Ok(())
+            }
+        }
+    }
+
+    pub(super) fn bookmarks(&self, id: Option<u64>, cx: &mut App) -> bookmarks::Scope {
+        if let Some(id) = id
+            && !matches!(self, Self::S3 { ask: true, .. })
+        {
+            return bookmarks::Scope::Saved(Owner::Storage {
+                id,
+                address: self.title(),
+                identity: serde_json::to_string(self).expect("serializable storage settings"),
+            });
+        }
+        bookmarks::Scope::new(true, cx)
+    }
+
+    pub(super) fn connect(&self, credentials: Option<Login>) -> io::Result<Location> {
+        self.validate()
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, label(e)))?;
+        match self {
+            Self::Web { url, user, .. } | Self::Ftp { url, user } => {
+                let password = match credentials.as_ref() {
+                    Some(Login::Web(password)) => password.as_str(),
+                    None if user.is_empty() => "",
+                    _ => return Err(io::ErrorKind::PermissionDenied.into()),
+                };
+                if let Self::Web {
+                    collection,
+                    read_only,
+                    ..
+                } = self
+                {
+                    if !collection {
+                        return itinavis_webdav::resource(url, user, password);
+                    }
+                    itinavis_webdav::connect(url, user, password, *read_only)
+                } else {
+                    itinavis_ftp::connect(url, user, password, true)
+                }
+            }
+            Self::S3 { settings, ask } => match credentials {
+                Some(Login::S3(credentials)) => settings.connect_with(credentials),
+                Some(Login::Web(_)) => Err(io::ErrorKind::InvalidInput.into()),
+                None if *ask => Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    label("s3_keys_needed"),
+                )),
+                None => settings.connect(),
+            },
+            Self::Rclone { remote, root } => itinavis_rclone::connect(remote, root, true),
+            Self::Unavailable(_) => Err(io::ErrorKind::Unsupported.into()),
+        }
+    }
+}

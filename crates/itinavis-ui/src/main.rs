@@ -1,16 +1,22 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod bookmarks;
 mod commands;
+mod editor;
+mod linked;
 mod menus;
 mod migration;
 mod preferences;
+mod properties;
 mod remote;
 mod settings;
+mod sql;
+mod startup;
 mod tabs;
 mod terminal;
 #[cfg(test)]
 mod tests;
 mod transfer;
+mod versions;
 mod view;
 use commands::PathAction;
 use gpui_kit::component::{
@@ -64,6 +70,7 @@ actions!(
         SplitFiles,
         CloseFiles,
         ViewFile,
+        EntryProperties,
         NewFolder,
         DeleteFile,
         MoveFile,
@@ -77,6 +84,8 @@ actions!(
         Preferences,
         Connect,
         FocusCommand,
+        LocalTerminal,
+        TerminalDispatch,
         Operations,
         SortSize,
         SortName,
@@ -101,6 +110,7 @@ actions!(
 const WORKSPACE_CONTEXT: &str = "Workspace";
 
 struct FileSlot {
+    resume: Option<tabs::Resume>,
     pane: Entity<FilePane>,
     _events: Subscription,
     temporary_options: menus::TabOptions,
@@ -126,6 +136,8 @@ struct Workspace {
     groups: BTreeMap<PaneId, tabs::Group>,
     ratios: BTreeMap<PaneId, f32>,
     closed: std::collections::VecDeque<PathBuf>,
+    recent: Vec<tabs::TabId>,
+    secondary_window: bool,
     layout_epoch: usize,
     active: PaneId,
     next_id: PaneId,
@@ -139,6 +151,8 @@ struct Workspace {
     solo: bool,
     settings_error: Option<String>,
     transfers: transfer::Transfers,
+    editor: Option<(AnyWindowHandle, WeakEntity<editor::Documents>)>,
+    linked: Option<linked::Pair>,
     notice: Option<String>,
     connecting: bool,
     servers: Option<Entity<remote::Manager>>,
@@ -149,6 +163,15 @@ struct Workspace {
 
 impl Workspace {
     fn new(folder: Location, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::open_workspace(folder, false, window, cx)
+    }
+
+    fn open_workspace(
+        folder: Location,
+        secondary_window: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let settings = Settings::read();
         let settings_error = settings.read_error.clone();
         gpui_kit::component::set_locale(settings.language);
@@ -165,6 +188,8 @@ impl Workspace {
             groups: BTreeMap::from([(0, tabs::Group::new(0))]),
             ratios: BTreeMap::new(),
             closed: Default::default(),
+            recent: vec![0],
+            secondary_window,
             layout_epoch: 0,
             active: 0,
             next_id: 1,
@@ -178,6 +203,8 @@ impl Workspace {
             settings,
             settings_error,
             transfers: Default::default(),
+            editor: None,
+            linked: None,
             notice: None,
             connecting: false,
             servers: None,
@@ -185,6 +212,14 @@ impl Workspace {
             expanded: false,
             local: folder.clone(),
         };
+        Self::register_window(window, cx);
+        if secondary_window {
+            workspace.mode = view::WorkMode::Files;
+            workspace.solo = false;
+            workspace.add_files(0, folder, window, cx);
+            return workspace;
+        }
+        workspace.load_recovery(cx);
         if workspace.restore_layout(window, cx) {
             return workspace;
         }
@@ -218,80 +253,12 @@ impl Workspace {
             p.set_columns(self.settings.columns_for(self.group(id)), cx);
             p.set_navigation(options.navigation.unwrap_or(mode), cx);
         });
-        let events =
-            cx.subscribe_in(
-                &pane,
-                window,
-                move |workspace, pane, event, win, cx| match event {
-                    PaneEvent::Activate => {
-                        workspace.activate(id, cx);
-                        cx.notify();
-                    }
-                    PaneEvent::OpenPath => {
-                        workspace.activate(id, cx);
-                        workspace.path_dialog(PathAction::Open, win, cx);
-                    }
-                    PaneEvent::Bookmarks => {
-                        workspace.activate(id, cx);
-                        workspace.bookmark_dialog(win, cx);
-                    }
-                    PaneEvent::Rename => {
-                        workspace.activate(id, cx);
-                        workspace.perform(menus::Item::Rename, win, cx);
-                    }
-                    PaneEvent::Command(command) => {
-                        workspace.activate(id, cx);
-                        workspace.perform(menus::Item::from(*command), win, cx);
-                    }
-                    PaneEvent::ColumnsChanged => {
-                        let group = workspace.group(id);
-                        let old = workspace.settings.columns_for(group);
-                        let mut saved = pane.read(cx).columns().clone();
-                        // Headers and named layouts belong to the pane. Sort order and
-                        // brief mode live in the tab and are included in its snapshot.
-                        for (dst, base) in [
-                            (&mut saved.local, &old.local),
-                            (&mut saved.remote, &old.remote),
-                        ] {
-                            dst.sort.clone_from(&base.sort);
-                            dst.brief = base.brief;
-                        }
-                        if saved != old {
-                            workspace.settings.pane_columns.insert(group, saved);
-                            workspace.save_settings(cx);
-                            for &tab in &workspace.groups[&group].tabs {
-                                if tab != id {
-                                    workspace.refresh_tab_columns(tab, cx);
-                                }
-                            }
-                        }
-                        cx.notify();
-                    }
-                    PaneEvent::Selection => {
-                        cx.notify();
-                        if let Some(link) = &workspace.preview
-                            && link.source == id
-                        {
-                            let selected = pane.read(cx).selected_file();
-                            link.pane.update(cx, |p, cx| p.show(selected, cx));
-                        }
-                    }
-                    PaneEvent::OpenFile => {
-                        workspace.activate(id, cx);
-                        if workspace
-                            .preview
-                            .as_ref()
-                            .is_none_or(|link| link.source != id)
-                        {
-                            workspace.toggle_preview(cx);
-                        }
-                    }
-                },
-            );
+        let events = Self::subscribe_pane(id, &pane, window, cx);
         let command = (!remote).then(|| commands::CommandLine::new(id, &pane, window, cx));
         self.files.insert(
             id,
             FileSlot {
+                resume: None,
                 pane,
                 _events: events,
                 temporary_options: Default::default(),
@@ -306,6 +273,88 @@ impl Workspace {
         );
     }
 
+    fn subscribe_pane(
+        id: PaneId,
+        pane: &Entity<FilePane>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Subscription {
+        cx.subscribe_in(
+            pane,
+            window,
+            move |workspace, pane, event, win, cx| match event {
+                PaneEvent::Activate => {
+                    workspace.activate(id, cx);
+                    cx.notify();
+                }
+                PaneEvent::OpenPath => {
+                    workspace.activate(id, cx);
+                    workspace.path_dialog(PathAction::Open, win, cx);
+                }
+                PaneEvent::LocalTerminal(path) => {
+                    workspace.activate(id, cx);
+                    workspace.choose_local_terminal(id, None, Some(path.clone()), win, cx);
+                }
+                PaneEvent::Bookmarks => {
+                    workspace.activate(id, cx);
+                    workspace.bookmark_dialog(win, cx);
+                }
+                PaneEvent::Rename => {
+                    workspace.activate(id, cx);
+                    workspace.perform(menus::Item::Rename, win, cx);
+                }
+                PaneEvent::Command(command) => {
+                    workspace.activate(id, cx);
+                    workspace.perform(menus::Item::from(*command), win, cx);
+                }
+                PaneEvent::ColumnsChanged => {
+                    let group = workspace.group(id);
+                    let old = workspace.settings.columns_for(group);
+                    let mut saved = pane.read(cx).columns().clone();
+                    // Headers and named layouts belong to the pane. Sort order and
+                    // brief mode live in the tab and are included in its snapshot.
+                    for (dst, base) in [
+                        (&mut saved.local, &old.local),
+                        (&mut saved.remote, &old.remote),
+                    ] {
+                        dst.sort.clone_from(&base.sort);
+                        dst.brief = base.brief;
+                    }
+                    if saved != old {
+                        workspace.settings.pane_columns.insert(group, saved);
+                        workspace.save_settings(cx);
+                        for &tab in &workspace.groups[&group].tabs {
+                            if tab != id {
+                                workspace.refresh_tab_columns(tab, cx);
+                            }
+                        }
+                    }
+                    cx.notify();
+                }
+                PaneEvent::Selection => {
+                    cx.notify();
+                    workspace.follow_folder(id, cx);
+                    if let Some(link) = &workspace.preview
+                        && link.source == id
+                    {
+                        let selected = pane.read(cx).selected_file();
+                        link.pane.update(cx, |p, cx| p.show(selected, cx));
+                    }
+                }
+                PaneEvent::OpenFile => {
+                    workspace.activate(id, cx);
+                    if workspace
+                        .preview
+                        .as_ref()
+                        .is_none_or(|link| link.source != id)
+                    {
+                        workspace.toggle_preview(cx);
+                    }
+                }
+            },
+        )
+    }
+
     fn activate(&mut self, id: PaneId, cx: &mut Context<Self>) {
         let group = self.group(id);
         if self.groups[&group].active != id {
@@ -313,6 +362,9 @@ impl Workspace {
             self.groups.get_mut(&group).unwrap().active = id;
         }
         if self.active != id {
+            self.recent
+                .retain(|&t| t != id && self.files.contains_key(&t));
+            self.recent.push(id);
             if let Some(old) = self.files.get(&self.active) {
                 old.pane.update(cx, |p, cx| p.set_active(false, cx));
             }
@@ -409,6 +461,9 @@ impl Workspace {
         self.files[&self.active].shell.clone()
     }
     fn describe(&self, folder: &Location, cx: &App) -> String {
+        if folder.source.virtual_directories() {
+            return folder.source.display_path(&folder.path);
+        }
         if !folder.source.is_remote() {
             return folder.path.display().to_string();
         }
@@ -564,6 +619,9 @@ impl Workspace {
             .on_action(
                 cx.listener(|w, _: &ViewFile, win, cx| w.perform(menus::Item::View, win, cx)),
             )
+            .on_action(cx.listener(|w, _: &EntryProperties, win, cx| {
+                w.perform(menus::Item::Properties, win, cx)
+            }))
             .on_action(
                 cx.listener(|w, _: &EditFile, win, cx| w.perform(menus::Item::Edit, win, cx)),
             )
@@ -628,6 +686,12 @@ impl Workspace {
             .on_action(
                 cx.listener(|w, _: &FocusCommand, win, cx| w.perform(menus::Item::Focus, win, cx)),
             )
+            .on_action(cx.listener(|w, _: &LocalTerminal, win, cx| {
+                w.perform(menus::Item::LocalShell, win, cx)
+            }))
+            .on_action(cx.listener(|w, _: &TerminalDispatch, win, cx| {
+                w.perform(menus::Item::SendCommand, win, cx)
+            }))
             .on_action(
                 cx.listener(|w, _: &Connect, win, cx| w.perform(menus::Item::Servers, win, cx)),
             )
@@ -791,6 +855,7 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-r", RefreshFolder, context),
         KeyBinding::new("f2", RenameEntry, context),
         KeyBinding::new("f3", ViewFile, context),
+        KeyBinding::new("alt-enter", EntryProperties, context),
         KeyBinding::new("f4", EditFile, context),
         KeyBinding::new("f5", CopyFile, context),
         KeyBinding::new("f6", MoveFile, context),
@@ -831,15 +896,16 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-j", Operations, context),
         KeyBinding::new("ctrl-,", Preferences, context),
         KeyBinding::new("ctrl-down", FocusCommand, context),
+        KeyBinding::new("ctrl-alt-p", LocalTerminal, context),
+        KeyBinding::new("ctrl-shift-m", TerminalDispatch, context),
     ]);
 }
 fn main() {
     itinavis_viewer::run_plugin_host();
-    let path = std::env::args_os()
-        .nth(1)
-        .and_then(|path| std::path::absolute(path).ok())
-        .or_else(|| std::env::current_dir().ok())
-        .unwrap_or_else(|| ".".into());
+    let path = startup::configure().unwrap_or_else(|error| {
+        eprintln!("Itinavis [--portable | --workspace DIR] [--] [FOLDER]\n{error}");
+        std::process::exit(2)
+    });
     application().with_assets(assets::AllAssets).run(move |cx| {
         gpui_kit::init(cx);
         bind_keys(cx);

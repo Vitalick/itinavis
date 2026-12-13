@@ -25,7 +25,11 @@ macro_rules! items {
 items! {
     Rename => ("rename_entry", "F2"),
     View => ("preview", "F3"),
+    Properties => ("entry_properties", "Alt+Enter"),
+    Versions => ("object_versions", ""),
     Edit => ("edit", "F4"),
+    NewFile => ("doc_new", ""),
+    ExternalEditor => ("doc_external", ""),
     Copy => ("copy", "F5"),
     Move => ("move", "F6"),
     Create => ("mkdir", "F7"),
@@ -34,6 +38,9 @@ items! {
     Path => ("open_path", "Ctrl+L"),
     Refresh => ("refresh", "Ctrl+R"),
     Transfers => ("operations", "Ctrl+J"),
+    Synchronize => ("sync_folders", ""),
+    LinkFolders => ("linked_paths", ""),
+    Sqlite => ("sql_menu", ""),
     Mark => ("menu_mark", "Insert"),
     All => ("menu_all", "Ctrl+A"),
     Invert => ("menu_invert", ""),
@@ -49,6 +56,11 @@ items! {
     Bookmarks => ("bookmarks", "Ctrl+D"),
     Drive => ("drive_choose", "Alt+D"),
     Focus => ("command", "Ctrl+↓"),
+    LocalShell => ("local_terminal", "Ctrl+Alt+P"),
+    Stream => ("stream_session", ""),
+    SendCommand => ("terminal_dispatch", "Ctrl+Shift+M"),
+    TerminalLock => ("terminal_toggle_lock", "Ctrl+Alt+K"),
+    LockAll => ("terminal_toggle_all", ""),
     Quick => ("quick_view", "Ctrl+Q"),
     Servers => ("ssh_manager", "Ctrl+N"),
     Sidebar => ("ssh_sidebar", ""),
@@ -63,6 +75,10 @@ items! {
     Brackets => ("brackets", ""),
     ResetTab => ("menu_inherit", ""),
     New => ("tab_new", "Ctrl+T"),
+    NewWindow => ("window_new", "Ctrl+Alt+N"),
+    SaveWorkspace => ("snapshot_save", ""),
+    OpenWorkspace => ("snapshot_open", ""),
+    Detach => ("tab_detach", "Ctrl+Alt+W"),
     CloseTab => ("tab_close", "Ctrl+W"),
     Columns => ("columns", "Ctrl+Shift+T"),
     Rows => ("rows", ""),
@@ -77,6 +93,8 @@ items! {
     Launch => ("menu_add_command", ""),
     Manage => ("menu_manage", ""),
     Shortcuts => ("menu_keys", "F1"),
+    Handbook => ("manual", ""),
+    Diagnostics => ("diagnostics", ""),
     About => ("menu_about", ""),
 }
 impl From<PaneCommand> for Item {
@@ -115,7 +133,11 @@ const MENUS: &[Menu] = &[
         &[
             Item::Rename,
             Item::View,
+            Item::Properties,
+            Item::Versions,
             Item::Edit,
+            Item::NewFile,
+            Item::ExternalEditor,
             Item::Copy,
             Item::Move,
             Item::Create,
@@ -123,6 +145,8 @@ const MENUS: &[Menu] = &[
             Item::Open,
             Item::Path,
             Item::Refresh,
+            Item::Synchronize,
+            Item::LinkFolders,
             Item::Transfers,
         ],
     ),
@@ -148,9 +172,15 @@ const MENUS: &[Menu] = &[
             Item::Measure,
             Item::Map,
             Item::Details,
+            Item::Sqlite,
             Item::Bookmarks,
             Item::Drive,
             Item::Focus,
+            Item::LocalShell,
+            Item::Stream,
+            Item::SendCommand,
+            Item::TerminalLock,
+            Item::LockAll,
             Item::Quick,
         ],
     ),
@@ -173,6 +203,10 @@ const MENUS: &[Menu] = &[
             Item::Brackets,
             Item::ResetTab,
             Item::New,
+            Item::NewWindow,
+            Item::SaveWorkspace,
+            Item::OpenWorkspace,
+            Item::Detach,
             Item::CloseTab,
             Item::Columns,
             Item::Rows,
@@ -193,7 +227,16 @@ const MENUS: &[Menu] = &[
         ],
     ),
     ("menu_launch", "launch-menu", &[Item::Launch, Item::Manage]),
-    ("menu_help", "help-menu", &[Item::Shortcuts, Item::About]),
+    (
+        "menu_help",
+        "help-menu",
+        &[
+            Item::Shortcuts,
+            Item::Handbook,
+            Item::Diagnostics,
+            Item::About,
+        ],
+    ),
 ];
 
 struct Popup {
@@ -229,6 +272,7 @@ impl Workspace {
                 .as_ref()
                 .is_some_and(|p| p.source == self.active),
             Item::Map => self.active_pane(cx).map_open(),
+            Item::LinkFolders => self.linked.is_some(),
             _ => false,
         }
     }
@@ -241,11 +285,16 @@ impl Workspace {
             cmd,
             Open | Rename
                 | View
+                | Properties
+                | Versions
                 | Edit
+                | NewFile
+                | ExternalEditor
                 | Copy
                 | Move
                 | Create
                 | Delete
+                | Synchronize
                 | Path
                 | Refresh
                 | Mark
@@ -268,18 +317,32 @@ impl Workspace {
                 | Brackets
                 | Hidden
         );
-        if file_actions && (slot.terminal_tab || self.expanded) {
+        if file_actions && (slot.terminal_tab || slot.resume.is_some() || self.expanded) {
             return Some("needs_pane");
         }
         match cmd {
+            Rename | Move | Delete | Create | NewFile if !p.writable() => Some("storage_ro"),
             Rename if !p.has_single_selection() => Some("needs_single"),
-            View | Edit if p.selected_file_path().is_none() => Some("needs_file"),
-            Edit if p.folder().source.is_remote() => Some("needs_local"),
+            Properties if !properties::available(p) => Some("needs_single"),
+            Synchronize if self.sync_pair(cx).is_none() => Some("sync_needs_pair"),
+            LinkFolders if self.linked.is_none() && self.sync_pair(cx).is_none() => {
+                Some("sync_needs_pair")
+            }
+            Versions if p.folder().source.versions().is_none() => Some("versions_unsupported"),
+            View | Edit | ExternalEditor | Versions if p.selected_file_path().is_none() => {
+                Some("needs_file")
+            }
+            ExternalEditor if p.folder().source.is_remote() => Some("needs_local"),
             Copy | Move | Delete if !p.has_selection() || !p.ready() => Some("needs_selection"),
             Create if !p.can_create() => Some("needs_dir"),
             Mark | Measure if p.current().is_none() || !p.ready() => Some("needs_selection"),
             Quick if self.preview.is_none() && p.on_parent() => Some("needs_selection"),
             Manage if self.settings.bars.commands.is_empty() => Some("no_commands"),
+            SendCommand | LockAll if !self.files.values().any(|slot| slot.shell.is_some()) => {
+                Some("terminal_missing")
+            }
+            TerminalLock if slot.shell.is_none() => Some("terminal_missing"),
+            Close | CloseTab | Session if self.locked(self.active, cx) => Some("terminal_locked"),
             Close
                 if self.groups[&self.group(self.active)]
                     .tabs
@@ -290,7 +353,10 @@ impl Workspace {
             }
             CloseTab if slot.pinned => Some("unpin_first"),
             Close | CloseTab
-                if self.files.len() == 1 && slot.session.is_none() && slot.shell.is_none() =>
+                if self.files.len() == 1
+                    && slot.session.is_none()
+                    && slot.shell.is_none()
+                    && slot.resume.is_none() =>
             {
                 Some("needs_another")
             }
@@ -303,6 +369,9 @@ impl Workspace {
             }
             Undo if self.settings.imported.restore.is_none() => Some("no_import"),
             Servers | Session if self.connecting => Some("connecting"),
+            Focus if slot.session.as_ref().is_some_and(|s| !s.has_terminal()) => {
+                Some("needs_command")
+            }
             Focus if !self.settings.command && !p.folder().source.is_remote() => {
                 Some("needs_command")
             }
@@ -332,7 +401,10 @@ impl Workspace {
         match cmd {
             Rename => self.path_dialog(PathAction::Rename, win, cx),
             View => self.view_file(cx),
-            Edit => self.edit_file(cx),
+            Properties => self.property_dialog(win, cx),
+            Versions => self.version_dialog(win, cx),
+            Edit | NewFile => self.edit_document(cmd == NewFile, cx),
+            ExternalEditor => self.edit_file(cx),
             Copy => self.copy_file(win, cx),
             Move | Delete => self.confirm_file(cmd == Delete, win, cx),
             Create => self.path_dialog(PathAction::Create, win, cx),
@@ -340,6 +412,9 @@ impl Workspace {
             Path => self.path_dialog(PathAction::Open, win, cx),
             Refresh => self.update_pane(cx, FilePane::reload),
             Transfers => self.toggle_transfers(cx),
+            Synchronize => self.sync_dialog(win, cx),
+            LinkFolders => self.link_folders(cx),
+            Sqlite => self.open_sqlite(cx),
             Mark => self.update_pane(cx, |p, cx| {
                 p.mark(cx);
                 p.step(1, cx)
@@ -356,7 +431,15 @@ impl Workspace {
             Details => self.update_pane(cx, |p, cx| p.scan_details(win, cx)),
             Bookmarks => self.bookmark_dialog(win, cx),
             Drive => self.open_drives(None, win, cx),
+            SaveWorkspace => self.save_named(win, cx),
+            OpenWorkspace => self.open_named(win, cx),
+            NewWindow => self.new_window(None, win, cx),
+            Detach => self.new_window(Some(self.active), win, cx),
             Focus => self.focus_command(win, cx),
+            LocalShell => self.local_terminal_dialog(self.active, win, cx),
+            Stream => self.stream_dialog(self.active, win, cx),
+            SendCommand => self.send_dialog(win, cx),
+            TerminalLock | LockAll => self.lock_dialog(self.active, cmd == LockAll, win, cx),
             Quick => self.toggle_preview(cx),
             Servers => self.connect_dialog(win, cx),
             Sidebar => self.toggle_servers(win, cx),
@@ -409,7 +492,7 @@ impl Workspace {
                 self.save_settings(cx);
             }
             Launch | Manage => self.launch_dialog((cmd == Manage).then_some(0), win, cx),
-            Shortcuts | About => self.help_dialog(cmd, win, cx),
+            Shortcuts | About | Handbook | Diagnostics => self.help_dialog(cmd, win, cx),
         }
     }
 
@@ -501,6 +584,11 @@ impl Workspace {
             self.menus.alt = false;
         }
         if win.has_active_dialog(cx) {
+            return;
+        }
+        if self.menus.popup.is_none() && self.tab_keys(&e.keystroke, win, cx) {
+            win.prevent_default();
+            cx.stop_propagation();
             return;
         }
         if let Some(menu) = &self.menus.popup {

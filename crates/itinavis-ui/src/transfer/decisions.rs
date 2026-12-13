@@ -135,6 +135,7 @@ impl Render for Prompt {
                         ("tx_retry", Decision::Retry),
                         (skip, Decision::Skip),
                         ("tx_merge", Decision::Merge),
+                        ("resume", Decision::Resume),
                         ("tx_replace", Decision::Replace),
                         ("tx_newer", Decision::Newer),
                         ("tx_both", Decision::KeepBoth),
@@ -208,7 +209,7 @@ impl Workspace {
                 .and_then(Weak::upgrade)
                 .is_some_and(|source| source.is_remote()),
             route: match &job.action {
-                Action::Copy(target) | Action::Move(target) => format!(
+                Action::Copy(target) | Action::Move(target) | Action::Sync(target) => format!(
                     "{} · {} · {} · {}",
                     label("from"),
                     job.source,

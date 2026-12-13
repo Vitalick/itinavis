@@ -15,11 +15,28 @@ pub(super) fn details(root: &Location, e: &Entry) -> Value {
         "permissions":meta.permissions.map(|value|format!("{value:o}")),"attributes":meta.attributes,"hidden":e.hidden,"system":e.system})
 }
 
-pub(super) fn run(cmd: &str, args: &ArgMatches, p: &CopyProgress) -> io::Result<Value> {
+pub(super) fn run(
+    cmd: &str,
+    args: &ArgMatches,
+    p: &CopyProgress,
+    max_rows: usize,
+) -> io::Result<Value> {
+    run_with(cmd, args, p, max_rows, address::open)
+}
+
+/// An interactive session supplies already connected endpoints. All checks,
+/// previews and approval tokens follow the same path as one-shot commands.
+pub(super) fn run_with(
+    cmd: &str,
+    args: &ArgMatches,
+    p: &CopyProgress,
+    max_rows: usize,
+    open: impl Fn(&str, bool) -> io::Result<Location>,
+) -> io::Result<Value> {
     let mut requests = vec![];
     let destination = if matches!(cmd, "copy" | "move") {
         let path = value(args, "to");
-        let target = address::open(path, false)?;
+        let target = open(path, false)?;
         writable(&target)?;
         if target.source.is_link(&target.path)?
             || target
@@ -30,13 +47,16 @@ pub(super) fn run(cmd: &str, args: &ArgMatches, p: &CopyProgress) -> io::Result<
             return Err(invalid("expected a destination folder"));
         }
         for item in args.get_many::<String>("from").into_iter().flatten() {
-            requests.push(address::open(item, true)?);
+            requests.push(open(item, true)?);
         }
         Some(target)
     } else {
-        let item = address::open(value(args, "path"), cmd != "list")?;
+        let item = open(value(args, "path"), cmd != "list")?;
         if cmd == "list" {
-            let entries = item.source.list(&item.path)?;
+            let entries = item.source.list_checked(&item.path, &|| p.checkpoint())?;
+            if entries.len() > max_rows {
+                return Err(invalid("too many entries for a single response"));
+            }
             return Ok(Value::Array(
                 entries.iter().map(|e| details(&item, e)).collect(),
             ));
@@ -49,7 +69,7 @@ pub(super) fn run(cmd: &str, args: &ArgMatches, p: &CopyProgress) -> io::Result<
                 .ok_or_else(|| io::ErrorKind::NotFound.into());
         }
         if matches!(cmd, "mkdir" | "rename" | "chmod") {
-            return single(cmd, args, item);
+            return single(cmd, args, item, p);
         }
         requests.push(item);
         None
@@ -111,6 +131,10 @@ pub(super) fn run(cmd: &str, args: &ArgMatches, p: &CopyProgress) -> io::Result<
             &(source.source.transfer_endpoint(), source.storage_path()),
         )?;
         for entry in plan.entries() {
+            p.checkpoint()?;
+            if rows.len() == max_rows {
+                return Err(invalid("too many entries for a single response"));
+            }
             let row = details(&source, entry);
             total = total.saturating_add(entry.size.unwrap_or_default());
             serde_json::to_writer(&mut hash, &(&row, source.source.transfer_id(&entry.path)?))?;
@@ -157,7 +181,7 @@ fn writable(target: &Location) -> io::Result<()> {
     Ok(())
 }
 
-fn single(cmd: &str, args: &ArgMatches, item: Location) -> io::Result<Value> {
+fn single(cmd: &str, args: &ArgMatches, item: Location, p: &CopyProgress) -> io::Result<Value> {
     writable(&item)?;
     let parent = item
         .path
@@ -175,6 +199,7 @@ fn single(cmd: &str, args: &ArgMatches, item: Location) -> io::Result<Value> {
             return Err(invalid("use --apply for creation"));
         }
         if apply {
+            p.checkpoint()?;
             item.source.create_dir(&item.path)?;
         }
         return Ok(
@@ -198,6 +223,7 @@ fn single(cmd: &str, args: &ArgMatches, item: Location) -> io::Result<Value> {
         }
         let apply = args.get_flag("apply");
         if apply {
+            p.checkpoint()?;
             item.rename(name.as_ref())?;
         }
         apply
@@ -227,6 +253,7 @@ fn single(cmd: &str, args: &ArgMatches, item: Location) -> io::Result<Value> {
             }
             let mut meta = entry.metadata;
             meta.permissions = Some(mode);
+            p.checkpoint()?;
             item.source.set_file_info(&item.path, &meta, false, true)?;
         }
         apply

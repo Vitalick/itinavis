@@ -96,7 +96,11 @@ impl Preferences {
     ) -> Field {
         let vertical = matches!(
             key,
-            "navigation_question" | "terminal_colors" | "pane_navigation"
+            "navigation_question"
+                | "terminal_colors"
+                | "pane_navigation"
+                | "tab_double_click"
+                | "use_question"
         );
         let inline = matches!(
             key,
@@ -184,6 +188,8 @@ impl Preferences {
                         ("mode_files", WorkMode::Files),
                         ("mode_ssh", WorkMode::Ssh),
                         ("mode_both", WorkMode::Both),
+                        ("mode_local", WorkMode::Local),
+                        ("mode_local_both", WorkMode::LocalBoth),
                     ],
                     draft.startup.mode,
                     |p, v| p.draft.startup.mode = v,
@@ -226,6 +232,41 @@ impl Preferences {
                     "pref_show_tabs",
                     draft.show_tabs,
                     |p, v| p.draft.show_tabs = v,
+                    cx,
+                ),
+                self.check(
+                    "tab_bottom",
+                    draft.tab_bar.bottom,
+                    |p, v| p.draft.tab_bar.bottom = v,
+                    cx,
+                ),
+                self.check(
+                    "tab_hide_single",
+                    draft.tab_bar.hide_single,
+                    |p, v| p.draft.tab_bar.hide_single = v,
+                    cx,
+                ),
+                self.choice(
+                    "tab_width",
+                    [
+                        ("tab_equal", crate::settings::TabWidth::Equal),
+                        ("tab_fixed", crate::settings::TabWidth::Fixed),
+                        ("tab_fit", crate::settings::TabWidth::Title),
+                    ],
+                    draft.tab_bar.width,
+                    |p, v| p.draft.tab_bar.width = v,
+                    cx,
+                ),
+                self.choice(
+                    "tab_double_click",
+                    [
+                        ("tab_ignore", crate::settings::DoubleClick::None),
+                        ("tab_close", crate::settings::DoubleClick::Close),
+                        ("tab_duplicate", crate::settings::DoubleClick::Duplicate),
+                        ("tab_detach", crate::settings::DoubleClick::Move),
+                    ],
+                    draft.tab_bar.double_click,
+                    |p, v| p.draft.tab_bar.double_click = v,
                     cx,
                 ),
                 self.check(

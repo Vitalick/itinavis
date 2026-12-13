@@ -220,6 +220,11 @@ impl Manifest {
         self.prepare(progress);
         let mut worker = Worker {
             manifest: self,
+            journal: progress
+                .journal
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take(),
             action,
             options,
             progress,
@@ -265,6 +270,7 @@ fn read_only(entry: &Entry) -> bool {
 
 struct Worker<'a> {
     manifest: &'a Manifest,
+    journal: Option<Arc<dyn super::LocalJournal>>,
     action: Action,
     options: &'a Options,
     progress: &'a CopyProgress,
@@ -689,7 +695,7 @@ impl Worker<'_> {
                 _ => Issue::DifferentKinds,
             };
             if self.action == Action::Copy
-                && self.progress.journal.get().is_some_and(|j| j.recovering())
+                && self.journal.as_ref().is_some_and(|j| j.recovering())
                 && self.manifest.source.source.local_staging()
                 && dest.source.local_staging()
             {
@@ -938,7 +944,10 @@ impl Worker<'_> {
             && existing.is_none()
             && self.manifest.source.source.local_staging()
             && dest.source.local_staging()
-            && let Some(journal) = self.progress.journal.get()
+            && let Some(journal) = self.journal.as_ref()
+            // Small new files can restart as units. Avoid syncing a sidecar
+            // for every thumbnail in a directory of thousands of files.
+            && (journal.recovering() || item.size.is_some_and(|n| n >= 1024 * 1024))
         {
             super::resume::write(journal.as_ref(), item, path, stage, &mut reader)?
         } else {

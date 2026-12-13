@@ -1,0 +1,220 @@
+use super::*;
+use std::cell::Cell;
+use std::rc::Rc;
+use vt100::{MouseProtocolEncoding as Encoding, MouseProtocolMode as Mode};
+
+#[derive(Default)]
+pub(super) struct Pointer {
+    pub grid: Rc<Cell<Grid>>,
+    pub selected: Option<Selection>,
+    anchor: Option<((u16, u16), bool)>,
+    previous: Option<(u16, u16)>,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct Grid {
+    pub origin: Point<Pixels>,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl Grid {
+    fn locate(self, point: Point<Pixels>, (rows, cols): (u16, u16)) -> (u16, u16) {
+        let local = point - self.origin;
+        let y = f32::from(local.y) / self.height.max(1.);
+        let x = f32::from(local.x) / self.width.max(1.);
+        ((y as u16).min(rows - 1), (x as u16).min(cols - 1))
+    }
+}
+
+fn button(button: Option<MouseButton>) -> u8 {
+    match button {
+        Some(MouseButton::Left) => 0,
+        Some(MouseButton::Middle) => 1,
+        Some(MouseButton::Right) => 2,
+        _ => 3,
+    }
+}
+
+fn encode(encoding: Encoding, code: u8, up: bool, (row, col): (u16, u16)) -> Option<Vec<u8>> {
+    if encoding == Encoding::Sgr {
+        let last = if up { 'm' } else { 'M' };
+        return Some(format!("\x1b[<{code};{};{}{last}", col + 1, row + 1).into_bytes());
+    }
+    let code = if up { code | 3 } else { code };
+    let mut bytes = vec![27, b'[', b'M', 32 + code];
+    for index in [col, row] {
+        let coord = index.checked_add(33)?;
+        if encoding == Encoding::Utf8 {
+            let c = char::from_u32(u32::from(coord))?;
+            bytes.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
+        } else {
+            bytes.push(u8::try_from(coord).ok()?);
+        }
+    }
+    Some(bytes)
+}
+
+impl Shell {
+    pub(super) fn report(&mut self, data: Vec<u8>, cx: &mut Context<Self>) {
+        if self.locked() {
+            return;
+        }
+        if !self.closed
+            && let Err(error) = self.terminal.send(data)
+        {
+            self.error = Some(error.to_string());
+            cx.notify();
+        }
+    }
+
+    fn captures(&self, modifiers: Modifiers) -> bool {
+        !self.closed && !modifiers.shift && self.parser.screen().mouse_protocol_mode() != Mode::None
+    }
+
+    fn track(
+        &mut self,
+        code: u8,
+        up: bool,
+        at: (u16, u16),
+        modifiers: Modifiers,
+        cx: &mut Context<Self>,
+    ) {
+        let code = code | (8 * u8::from(modifiers.alt)) | (16 * u8::from(modifiers.control));
+        if let Some(data) = encode(self.parser.screen().mouse_protocol_encoding(), code, up, at) {
+            self.report(data, cx);
+        }
+        cx.stop_propagation();
+    }
+
+    pub(super) fn press(
+        &mut self,
+        event: &MouseDownEvent,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        win.focus(&self.focus, cx);
+        let screen = self.parser.screen();
+        let at = self
+            .pointer
+            .grid
+            .get()
+            .locate(event.position, screen.size());
+        self.pointer.anchor = None;
+        self.pointer.previous = Some(at);
+        if self.captures(event.modifiers) {
+            self.track(button(Some(event.button)), false, at, event.modifiers, cx);
+        } else if event.button == MouseButton::Left {
+            self.pointer.anchor = Some((at, event.modifiers.alt));
+            self.pointer.selected = match event.click_count {
+                1 => None,
+                2 => Some(Selection::word(screen, at)),
+                _ => Some(Selection::new(
+                    (at.0, 0),
+                    (at.0, screen.size().1 - 1),
+                    false,
+                )),
+            };
+        }
+        cx.notify();
+    }
+
+    pub(super) fn release(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.pointer.anchor.take().is_none() && self.captures(event.modifiers) {
+            if self.parser.screen().mouse_protocol_mode() != Mode::Press {
+                let at = self
+                    .pointer
+                    .grid
+                    .get()
+                    .locate(event.position, self.parser.screen().size());
+                self.track(button(Some(event.button)), true, at, event.modifiers, cx);
+            }
+            cx.stop_propagation();
+        }
+    }
+
+    pub(super) fn motion(
+        &mut self,
+        event: &MouseMoveEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let screen = self.parser.screen();
+        let at = self
+            .pointer
+            .grid
+            .get()
+            .locate(event.position, screen.size());
+        if self.pointer.previous.replace(at) == Some(at) {
+            return;
+        }
+        if event.pressed_button == Some(MouseButton::Left)
+            && let Some((anchor, block)) = self.pointer.anchor
+        {
+            self.pointer.selected = Some(Selection::new(anchor, at, block));
+            cx.notify();
+            return;
+        }
+        let mode = screen.mouse_protocol_mode();
+        if self.captures(event.modifiers)
+            && (mode == Mode::AnyMotion
+                || mode == Mode::ButtonMotion && event.pressed_button.is_some())
+        {
+            self.track(
+                32 | button(event.pressed_button),
+                false,
+                at,
+                event.modifiers,
+                cx,
+            );
+        }
+    }
+
+    pub(super) fn scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let delta = event.delta.pixel_delta(px(20.)).y;
+        if delta == px(0.) {
+            return;
+        }
+        let up = delta > px(0.);
+        if self.captures(event.modifiers) {
+            let at = self
+                .pointer
+                .grid
+                .get()
+                .locate(event.position, self.parser.screen().size());
+            self.track(if up { 64 } else { 65 }, false, at, event.modifiers, cx);
+            return;
+        }
+        self.pointer.selected = None;
+        let screen = self.parser.screen_mut();
+        let offset = screen.scrollback();
+        screen.set_scrollback(if up {
+            offset + 3
+        } else {
+            offset.saturating_sub(3)
+        });
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Encoding, encode};
+
+    #[test]
+    fn encodes_release_large_coordinates_and_motion() {
+        assert_eq!(
+            encode(Encoding::Sgr, 2, true, (6, 40)).unwrap(),
+            b"\x1b[<2;41;7m"
+        );
+        assert_eq!(
+            encode(Encoding::Default, 0, true, (0, 1)).unwrap(),
+            b"\x1b[M#\"!"
+        );
+        assert_eq!(
+            encode(Encoding::Utf8, 32, false, (0, 222)).unwrap(),
+            b"\x1b[M@\xc3\xbf!"
+        );
+        assert!(encode(Encoding::Default, 1, false, (0, 223)).is_none());
+    }
+}

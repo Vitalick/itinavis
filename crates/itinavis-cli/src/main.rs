@@ -1,5 +1,6 @@
 mod address;
 mod analysis;
+mod api;
 mod job;
 mod operations;
 mod ssh;
@@ -46,6 +47,7 @@ fn cli() -> Command {
         .arg(Arg::new("workspace").long("workspace").value_name("DIRECTORY").global(true).conflicts_with("portable"))
         .arg(flag("portable","Use the workspace next to this executable").global(true))
         .subcommand_required(true)
+        .subcommand(api::command())
         .subcommand(analysis::command("analyze"))
         .subcommand(analysis::command("search"))
         .subcommand(Command::new("exec").about("Run one explicit SSH command on sftp://user@host with no PTY")
@@ -54,7 +56,7 @@ fn cli() -> Command {
             .arg(Arg::new("timeout").long("timeout").value_parser(value_parser!(u64).range(1..=86400)).default_value("30")))
         .subcommand(Command::new("key").about("Read the SHA-256 fingerprint of an SSH public key").arg(required("path")))
         .subcommand(Command::new("sftp").about("Open an interactive SFTP session").arg(required("path"))
-            .arg(flag("apply","Enable get and put without overwrites")))
+            .arg(flag("apply","Apply transfers, mkdir and rename. Deletion and chmod also require a reviewed token.")))
         .subcommand(Command::new("list").about("List a folder").arg(required("path")))
         .subcommand(Command::new("stat").about("Show item metadata").arg(required("path")))
         .subcommand(approval(Command::new("run").about("Review or run a saved job").arg(required("job"))
@@ -237,10 +239,14 @@ fn run_job(
     preview: bool,
     args: &ArgMatches,
     progress: &CopyProgress,
+    max_rows: usize,
 ) -> io::Result<Value> {
     let l = address::open(&job.left, false)?;
     let r = address::open(&job.right, false)?;
     let plan = compare(l, r, job.options.clone(), progress)?;
+    if plan.rows().len() > max_rows {
+        return Err(invalid("too many changes for a single response"));
+    }
     let danger = plan
         .rows()
         .iter()
@@ -257,20 +263,30 @@ fn summary(plan: &Plan, job: &Job) -> Value {
     json!({"left":job.left,"right":job.right,"mode":plan.options().mode,"bytes":plan.bytes(),"applied":false,"token":plan.token(),"conflicts":plan.has_conflicts(),"changes":plan.rows()})
 }
 
-fn run(cmd: &str, args: &ArgMatches) -> io::Result<Value> {
+fn configure(args: &ArgMatches) -> io::Result<()> {
     if let Some(path) = args.get_one::<String>("workspace") {
         itinavis_config::set_workspace(std::path::absolute(path)?)?;
     } else if args.get_flag("portable") {
         itinavis_config::set_workspace(itinavis_config::portable_dir()?)?;
     }
-    let p = CopyProgress::default();
+    Ok(())
+}
+
+fn dispatch(
+    cmd: &str,
+    args: &ArgMatches,
+    p: &CopyProgress,
+    scan: itinavis_analysis::Scan,
+    max_rows: usize,
+) -> io::Result<Value> {
+    p.checkpoint()?;
     match cmd {
         "key" | "exec" | "sftp" => ssh::run(cmd, args),
-        "analyze" | "search" => analysis::run(cmd, args),
+        "analyze" | "search" => analysis::run(cmd, args, scan),
         "compare" | "sync" => {
             let preview = cmd == "compare";
             let job = job_from_args(args, preview)?;
-            let result = run_job(&job, preview, args, &p)?;
+            let result = run_job(&job, preview, args, p, max_rows)?;
             if preview && args.contains_id("save") {
                 job.save(Path::new(value(args, "save")))?;
             }
@@ -290,7 +306,33 @@ fn run(cmd: &str, args: &ArgMatches) -> io::Result<Value> {
             }
             Ok(result)
         }
-        _ => operations::run(cmd, args, &p),
+        _ => operations::run(cmd, args, p, max_rows),
+    }
+}
+
+fn error_code(error: &io::Error) -> u8 {
+    use io::ErrorKind::*;
+    if error.to_string().starts_with("completed ") {
+        return 7;
+    }
+    match error.kind() {
+        InvalidInput => 2,
+        PermissionDenied => 3,
+        NotFound => 4,
+        AlreadyExists | InvalidData => 5,
+        ConnectionAborted | Interrupted => 6,
+        WouldBlock => 8,
+        _ => 1,
+    }
+}
+
+fn result_code(cmd: &str, value: &Value) -> u8 {
+    if matches!(cmd, "analyze" | "search") && value["complete"] == false {
+        7
+    } else if cmd == "exec" && value["status"].as_u64().is_some_and(|s| s != 0) {
+        9
+    } else {
+        0
     }
 }
 
@@ -312,32 +354,24 @@ fn main() -> ExitCode {
     let Some((cmd, args)) = parsed.subcommand() else {
         return ExitCode::from(2);
     };
-    match run(cmd, args) {
-        Ok(value) => {
-            println!("{value}");
-            if matches!(cmd, "analyze" | "search") && value["complete"] == false {
-                ExitCode::from(7)
-            } else if cmd == "exec" && value["status"].as_u64().is_some_and(|s| s != 0) {
-                ExitCode::from(9)
-            } else {
-                ExitCode::SUCCESS
-            }
+    let result = configure(args).and_then(|()| {
+        if cmd == "api" {
+            return api::run(args);
         }
+        let value = dispatch(
+            cmd,
+            args,
+            &CopyProgress::default(),
+            itinavis_analysis::Scan::default(),
+            usize::MAX,
+        )?;
+        println!("{value}");
+        Ok(result_code(cmd, &value))
+    });
+    match result {
+        Ok(code) => ExitCode::from(code),
         Err(error) => {
-            use io::ErrorKind::*;
-            let code = if error.to_string().starts_with("completed ") {
-                7
-            } else {
-                match error.kind() {
-                    InvalidInput => 2,
-                    PermissionDenied => 3,
-                    NotFound => 4,
-                    AlreadyExists | InvalidData => 5,
-                    ConnectionAborted | Interrupted => 6,
-                    WouldBlock => 8,
-                    _ => 1,
-                }
-            };
+            let code = error_code(&error);
             println!("{}", json!({"error":error.to_string(),"code":code}));
             ExitCode::from(code)
         }

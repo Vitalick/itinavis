@@ -12,6 +12,7 @@ use std::{collections::HashMap, fmt::Write as _};
 mod layout;
 mod open;
 mod scan;
+mod search;
 #[cfg(test)]
 mod tests;
 
@@ -74,8 +75,14 @@ impl PartialScan {
 
 impl FilePane {
     pub(super) fn path_label(&self, path: &Path) -> SharedString {
-        if self.folder.source.is_remote() {
-            path.to_string_lossy().replace('\\', "/").into()
+        if self.folder.source.virtual_directories() {
+            self.folder.source.display_path(path).into()
+        } else if self.folder.source.is_remote() {
+            self.folder
+                .source
+                .display_path(path)
+                .replace('\\', "/")
+                .into()
         } else {
             path.to_string_lossy().into()
         }
@@ -172,6 +179,7 @@ impl SizeMap {
                 kind: Kind::Folder,
                 hidden: false,
                 system: false,
+                modified: None,
                 bytes: report.progress.bytes,
                 children: Vec::new(),
                 complete: false,
@@ -499,6 +507,10 @@ impl SizeMap {
                 div()
                     .truncate()
                     .child(format_size(region.bytes, pane.options.exact_bytes)),
+            )
+            .child(
+                button("map-search", assets::IconName::Search, "snapshot_search")
+                    .on_click(cx.listener(|pane, _, win, cx| pane.snapshot_search(win, cx))),
             )
             .child(
                 button("map-reveal", assets::IconName::FolderSearch, "map_reveal")

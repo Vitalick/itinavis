@@ -4,6 +4,8 @@ mod checks;
 mod engine;
 pub(crate) mod local;
 mod progress;
+mod rate;
+pub use rate::TransferRate;
 mod resume;
 pub use resume::{LocalJournal, PartialCopy};
 #[cfg(windows)]
@@ -63,7 +65,8 @@ pub fn child_path(folder: &Path, name: &OsStr) -> io::Result<PathBuf> {
 
 #[derive(Default)]
 pub struct CopyProgress {
-    journal: std::sync::OnceLock<std::sync::Arc<dyn LocalJournal>>,
+    rate: Option<std::sync::Arc<TransferRate>>,
+    journal: Mutex<Option<std::sync::Arc<dyn LocalJournal>>>,
     bytes: AtomicU64,
     files: AtomicU64,
     folders: AtomicU64,
@@ -104,6 +107,10 @@ impl CopyProgress {
         )
     }
     pub fn cancel(&self) {
+        self.journal
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
         let mut state = self.control.lock().unwrap_or_else(|e| e.into_inner());
         state.cancelled = true;
         state.question = None;
@@ -172,7 +179,11 @@ struct CountingReader<'a> {
 impl Read for CountingReader<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         self.progress.checkpoint()?;
-        let n = self.input.read(buf)?;
+        let n = if let Some(rate) = &self.progress.rate {
+            rate.read(&mut self.input, buf, self.progress)?
+        } else {
+            self.input.read(buf)?
+        };
         self.progress.checkpoint()?;
         if let Some(remaining) = &mut self.remaining {
             if !buf.is_empty() && n == 0 && *remaining != 0 {

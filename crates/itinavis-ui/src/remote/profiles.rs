@@ -9,9 +9,14 @@ use itinavis_terminal::Scheme;
 use std::collections::BTreeSet;
 
 mod editor;
+mod legacy;
+mod rclone_picker;
+mod s3_picker;
+mod storage_form;
 #[cfg(test)]
 mod tests;
 mod tree;
+mod vault;
 
 pub(super) struct Store {
     path: Option<PathBuf>,
@@ -76,6 +81,9 @@ impl SelectItem for Choice {
         &self.0
     }
     fn title(&self) -> SharedString {
+        if Emulation::ALL.iter().any(|e| e.term() == self.0) {
+            return self.0.into();
+        }
         label(self.0).into()
     }
 }
@@ -84,6 +92,7 @@ type Picker = Entity<SelectState<Vec<Choice>>>;
 type Field = Entity<InputState>;
 
 pub(crate) struct Manager {
+    storage: storage_form::StorageForm,
     owner: WeakEntity<Workspace>,
     store: Entity<Store>,
     anchor: tabs::TabId,
@@ -104,10 +113,14 @@ pub(crate) struct Manager {
     local: Field,
     remote: Field,
     scheme: Picker,
+    emulation: Picker,
     view: Picker,
     mode: Picker,
     target: Picker,
     favorite: bool,
+    authentication: Picker,
+    unlocked: Option<String>,
+    jump: Option<std::sync::Weak<Live>>,
     changes: BTreeSet<&'static str>,
     error: Option<&'static str>,
 }
@@ -172,13 +185,46 @@ impl Manager {
                     true
                 })
         });
-        let field = if selected.is_some() {
+        let field = if form.read(cx).storage.settings(cx).is_some() {
+            form.read(cx).storage.bucket.clone()
+        } else if selected.is_some() {
             form.read(cx).password.clone()
         } else {
             form.read(cx).host.clone()
         };
         win.on_next_frame(move |win, cx| field.update(cx, |f, cx| f.focus(win, cx)));
         form
+    }
+
+    pub(super) fn load_saved_tab(
+        &mut self,
+        profile: Option<u64>,
+        mode: &'static str,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let apply = move |m: &mut Self, win: &mut Window, cx: &mut Context<Self>| {
+            m.choose(profile, win, cx);
+            m.target.update(cx, |field, cx| {
+                field.set_selected_value(&"server_active", win, cx)
+            });
+            m.mode
+                .update(cx, |field, cx| field.set_selected_value(&mode, win, cx));
+            cx.notify();
+        };
+        if self.store.read(cx).busy {
+            let mut once = Some(apply);
+            cx.observe_in(&self.store, win, move |m, store, win, cx| {
+                if !store.read(cx).busy
+                    && let Some(apply) = once.take()
+                {
+                    apply(m, win, cx);
+                }
+            })
+            .detach();
+        } else {
+            apply(self, win, cx);
+        }
     }
 
     pub(super) fn sidebar(
@@ -215,7 +261,10 @@ impl Manager {
         };
         let mut schemes = vec!["server_inherit"];
         schemes.extend(Scheme::ALL.map(|s| s.key()));
+        let mut emulations = vec!["server_inherit"];
+        emulations.extend(Emulation::ALL.map(Emulation::term));
         let manager = Self {
+            storage: storage_form::StorageForm::new(win, cx),
             owner,
             store,
             anchor,
@@ -236,6 +285,7 @@ impl Manager {
             local: field(cx, win),
             remote: field(cx, win),
             scheme: picker(schemes, cx, win),
+            emulation: picker(emulations, cx, win),
             mode: picker(
                 vec![
                     "server_inherit",
@@ -268,6 +318,18 @@ impl Manager {
                 win,
             ),
             favorite: false,
+            unlocked: None,
+            jump: None,
+            authentication: picker(
+                vec![
+                    "ssh_password_key",
+                    "ssh_agent",
+                    "ssh_pageant",
+                    "ssh_interactive",
+                ],
+                cx,
+                win,
+            ),
             changes: BTreeSet::new(),
             error: None,
         };
@@ -290,23 +352,57 @@ impl Manager {
             &manager.group,
             &manager.remote,
             &manager.local,
+            &manager.storage.endpoint,
+            &manager.storage.bucket,
+            &manager.storage.region,
+            &manager.storage.prefix,
+            &manager.storage.profile,
+            &manager.storage.access,
+            &manager.storage.secret,
+            &manager.storage.token,
+            &manager.storage.web_password,
+            &manager.storage.web_user,
         ] {
             cx.subscribe(f, |m, _, ev, cx| {
                 if matches!(ev, InputEvent::Change) {
                     m.error = None;
+                    m.storage.reset_test();
                     cx.notify();
                 }
             })
             .detach();
         }
+        cx.subscribe_in(
+            &manager.storage.kind,
+            win,
+            |m, _, _: &SelectEvent<_>, win, cx| {
+                for f in [
+                    &m.storage.web_password,
+                    &m.storage.access,
+                    &m.storage.secret,
+                    &m.storage.token,
+                    &m.password,
+                ] {
+                    f.update(cx, |field, cx| field.set_value("", win, cx));
+                }
+                m.error = None;
+                m.storage.reset_test();
+                cx.notify();
+            },
+        )
+        .detach();
         for f in [
+            &manager.storage.auth,
+            &manager.authentication,
             &manager.mode,
             &manager.scheme,
+            &manager.emulation,
             &manager.view,
             &manager.target,
         ] {
             cx.subscribe(f, |m, _, _: &SelectEvent<_>, cx| {
                 m.error = None;
+                m.storage.reset_test();
                 cx.notify();
             })
             .detach();
@@ -319,11 +415,23 @@ impl Manager {
             .and_then(|id| self.store.read(cx).data.profile(id))
             .cloned();
         self.selected = profile.as_ref().map(|p| p.id);
+        self.unlocked = None;
+        self.jump = None;
         self.favorite = profile.as_ref().is_some_and(|p| p.favorite);
+        let auth = match profile.as_ref().and_then(|p| p.agent.as_deref()) {
+            Some("ssh_pageant") => "ssh_pageant",
+            Some("ssh_interactive") => "ssh_interactive",
+            Some("ssh_agent") => "ssh_agent",
+            _ => "ssh_password_key",
+        };
+        self.authentication
+            .update(cx, |field, cx| field.set_selected_value(&auth, win, cx));
         self.page = Page::Account;
         self.changes.clear();
         self.error = None;
         let p = profile.as_ref();
+        self.storage
+            .select(p.and_then(|p| p.storage.as_ref()), win, cx);
         for (field, value) in [
             (&self.name, p.map(|p| p.name.clone())),
             (&self.host, p.map(|p| p.host.clone())),
@@ -336,7 +444,9 @@ impl Manager {
             field.update(cx, |f, cx| f.set_value(value.unwrap_or_default(), win, cx));
         }
         self.set_prefs(&profile.map(|p| p.prefs).unwrap_or_default(), win, cx);
-        let focus = if self.selected.is_some() {
+        let focus = if self.storage.settings(cx).is_some() {
+            &self.storage.bucket
+        } else if self.selected.is_some() {
             &self.password
         } else {
             &self.host
@@ -345,7 +455,25 @@ impl Manager {
         cx.notify();
     }
 
+    fn gateway(&self, cx: &App) -> Option<Arc<Live>> {
+        let owner = self.owner.upgrade()?;
+        let w = owner.read(cx);
+        let session = w.files.get(&self.anchor)?.session.as_ref()?;
+        (session.has_terminal() && !w.locked(self.anchor, cx)).then(|| session.clone())
+    }
+
+    fn unavailable(&self, cx: &App) -> bool {
+        self.selected
+            .and_then(|id| self.store.read(cx).data.profile(id))
+            .is_some_and(Profile::unavailable)
+    }
+
     fn connection(&mut self, cx: &mut Context<Self>) -> Option<Request> {
+        if self.unavailable(cx) {
+            self.error = Some("storage_unknown");
+            cx.notify();
+            return None;
+        }
         if self.store.read(cx).busy {
             return None;
         }
@@ -383,8 +511,45 @@ impl Manager {
             cx.notify();
             return None;
         }
+        if !self.valid_access(cx) {
+            self.error = Some("vault_changed");
+            cx.notify();
+            return None;
+        }
+        let credentials = match self.storage.credentials(cx) {
+            Ok(c) => c,
+            Err(error) => {
+                self.error = Some(error);
+                cx.notify();
+                return None;
+            }
+        };
+        let via = if profile.storage.is_none()
+            && let Some(chosen) = self.jump.as_ref()
+        {
+            let Some(gateway) = self
+                .gateway(cx)
+                .filter(|live| std::sync::Weak::ptr_eq(chosen, &Arc::downgrade(live)))
+                .and_then(|live| live.connection.as_ref()?.gateway())
+            else {
+                self.error = Some("jump_gone");
+                cx.notify();
+                return None;
+            };
+            Some(gateway)
+        } else {
+            None
+        };
         Some(Request {
-            options: profile.options(self.password.read(cx).value().to_string()),
+            via,
+            interactive: profile.agent.as_deref() == Some("ssh_interactive"),
+            storage: profile.storage.clone(),
+            credentials,
+            options: profile.options(if profile.storage.is_some() || profile.agent.is_some() {
+                String::new()
+            } else {
+                self.password.read(cx).value().to_string()
+            }),
             profile: id,
             prefs: profile.prefs.resolved(&data.defaults),
             target,
@@ -406,6 +571,17 @@ impl Manager {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.save_catalog(next, select, false, win, cx);
+    }
+
+    fn save_catalog(
+        &mut self,
+        next: Catalog,
+        select: Option<u64>,
+        importing: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let store = self.store.read(cx);
         let Some(path) = store.path.clone().filter(|_| !store.busy) else {
             return;
@@ -423,7 +599,13 @@ impl Manager {
             s.error = None;
             cx.notify();
         });
-        let job = cx.background_spawn(async move { catalog::save(&path, &before, next) });
+        let job = cx.background_spawn(async move {
+            if importing {
+                catalog::save_change(&path, &before, next, true)
+            } else {
+                catalog::save(&path, &before, next)
+            }
+        });
         cx.spawn_in(win, async move |m, cx| {
             let result = job.await;
             let success = result.is_ok();

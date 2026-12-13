@@ -65,6 +65,50 @@ fn finish(cx: &mut TestAppContext, workspace: &Entity<Workspace>) {
 }
 
 #[gpui_kit::test]
+async fn reviewed_sync_uses_the_transfer_queue_and_rejects_stale_jobs(cx: &mut TestAppContext) {
+    let from = tempfile::tempdir().unwrap();
+    let to = tempfile::tempdir().unwrap();
+    fs::create_dir(from.path().join("folder")).unwrap();
+    fs::write(from.path().join("folder/a"), b"one").unwrap();
+    let source = Location {
+        source: Arc::new(LocalFiles),
+        path: from.path().into(),
+    };
+    let target = source.at(to.path().into());
+    let (window, workspace) = workspace(cx, &source).await;
+    for stale in [true, false] {
+        let plan = itinavis_cli::compare(
+            source.clone(),
+            target.clone(),
+            Default::default(),
+            &CopyProgress::default(),
+        )
+        .unwrap();
+        if stale {
+            fs::write(from.path().join("folder/a"), b"new bytes").unwrap();
+        }
+        cx.update_window(window, |_, win, cx| {
+            workspace.update(cx, |w, cx| w.enqueue_sync(Arc::new(plan), win, cx));
+            win.render_frame(cx);
+        })
+        .unwrap();
+        finish(cx, &workspace);
+        cx.update(|cx| {
+            let transfers = &workspace.read(cx).transfers;
+            let job = transfers.jobs.last().unwrap();
+            if stale {
+                assert!(matches!(job.state, Status::Failed(_)));
+                assert!(!to.path().join("folder").exists());
+            } else {
+                assert!(matches!(job.state, Status::Done));
+                assert_eq!(job.progress.completed(), (1, 1));
+                assert_eq!(fs::read(to.path().join("folder/a")).unwrap(), b"new bytes");
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
 async fn partial_copy_replaces_its_start_and_details_reveals_the_job(cx: &mut TestAppContext) {
     let from = tempfile::tempdir().unwrap();
     let to = tempfile::tempdir().unwrap();
@@ -201,6 +245,11 @@ async fn queued_parallel_and_cancelled_operations_each_have_one_notification(
         let notes = win.notifications(cx);
         assert_eq!(notes.len(), 4);
         win.press("ctrl-j", cx);
+        win.click(("tx_earlier", 3usize), cx);
+        assert_eq!(workspace.read(cx).transfers.ordered()[0].id, 3);
+        win.click(("tx_later", 3usize), cx);
+        assert_eq!(workspace.read(cx).transfers.ordered()[0].id, 2);
+        assert_eq!(*notes, *win.notifications(cx));
         win.click(("pause", 1usize), cx);
         assert!(workspace.read(cx).transfers.jobs[1].progress.paused());
         win.click(("pause", 1usize), cx);
@@ -237,6 +286,43 @@ async fn queued_parallel_and_cancelled_operations_each_have_one_notification(
     })
     .unwrap();
     assert!(!to.path().join("b").exists() && !to.path().join("d").exists());
+}
+
+#[gpui_kit::test]
+async fn queue_rate_dialog_persists_exact_values_and_zero_disables_it(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, w) = workspace(cx, &folder).await;
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.press("ctrl-j", cx);
+    })
+    .unwrap();
+    for rate in [320u32, 0] {
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click("tx-rate-limit", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click("tx-kib-per-second", cx);
+            win.press("secondary-a", cx);
+            win.input(&rate.to_string(), cx);
+            win.click("ok", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| {
+            assert_eq!(w.read(cx).settings.transfer.rate_kib, rate);
+            assert_eq!(crate::Settings::read().transfer.rate_kib, rate);
+        });
+    }
 }
 
 #[gpui_kit::test]

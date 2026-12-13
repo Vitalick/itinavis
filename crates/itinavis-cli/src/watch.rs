@@ -88,7 +88,7 @@ fn once(job: &Job, args: &ArgMatches, cancel: Option<&Path>) -> io::Result<Value
     cancellable(
         cancel,
         || progress.cancel(),
-        || run_job(job, false, args, &progress),
+        || run_job(job, false, args, &progress, usize::MAX),
     )
 }
 

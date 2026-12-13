@@ -6,6 +6,7 @@ use std::{
     io::{self, Read, Seek, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::atomic::{AtomicUsize, Ordering},
     thread,
     time::{Duration, Instant},
 };
@@ -130,8 +131,20 @@ impl ViewerPlugin {
     /// # Errors
     /// Rejects external viewers, I/O errors, timeouts and invalid responses.
     pub fn preview(&self, input: impl Read) -> io::Result<Preview> {
+        self.preview_while(input, || true)
+    }
+
+    /// Cancel the helper when the originating pane no longer needs its result.
+    pub fn preview_while(
+        &self,
+        input: impl Read,
+        active: impl Fn() -> bool,
+    ) -> io::Result<Preview> {
         if !self.preview {
             return Err(io::ErrorKind::InvalidInput.into());
+        }
+        if !active() {
+            return Err(io::ErrorKind::Interrupted.into());
         }
         let (bytes, truncated) = read_prefix(input)?;
         let temp = self.stage(bytes.as_slice())?;
@@ -141,7 +154,7 @@ impl ViewerPlugin {
             .arg(sdk::VERSION)
             .arg(std::path::absolute(&temp)?)
             .arg(if truncated { "truncated" } else { "complete" });
-        let (name, body) = run_preview(command, Duration::from_secs(5))?;
+        let (name, body) = run_preview(command, Duration::from_secs(5), active)?;
         Ok(Preview {
             body,
             format: Format::Custom(name),
@@ -203,7 +216,37 @@ impl ViewerPlugin {
     }
 }
 
-fn run_preview(mut command: Command, timeout: Duration) -> io::Result<(String, String)> {
+const MAX_HELPERS: usize = 4;
+static HELPERS: AtomicUsize = AtomicUsize::new(0);
+
+struct Permit;
+
+impl Permit {
+    fn acquire() -> io::Result<Self> {
+        HELPERS
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                (n < MAX_HELPERS).then_some(n + 1)
+            })
+            .map(|_| Self)
+            .map_err(|_| io::ErrorKind::WouldBlock.into())
+    }
+}
+
+impl Drop for Permit {
+    fn drop(&mut self) {
+        HELPERS.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+fn run_preview(
+    mut command: Command,
+    timeout: Duration,
+    active: impl Fn() -> bool,
+) -> io::Result<(String, String)> {
+    if !active() {
+        return Err(io::ErrorKind::Interrupted.into());
+    }
+    let _permit = Permit::acquire()?;
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -221,6 +264,7 @@ fn run_preview(mut command: Command, timeout: Duration) -> io::Result<(String, S
         let error = match child.try_wait() {
             Ok(Some(status)) if status.success() => break,
             Ok(Some(status)) => return Err(io::Error::other(status.to_string())),
+            Ok(None) if !active() => io::ErrorKind::Interrupted.into(),
             Ok(None) if started.elapsed() >= timeout => io::ErrorKind::TimedOut.into(),
             Ok(None) => match output.metadata() {
                 Ok(meta) if meta.len() > sdk::OUTPUT_LIMIT as u64 => {
@@ -355,6 +399,7 @@ mod tests {
         }
         for (mode, millis, kind) in [
             ("hang", 100, io::ErrorKind::TimedOut),
+            ("cancel", 5000, io::ErrorKind::Interrupted),
             ("overflow", 5000, io::ErrorKind::InvalidData),
         ] {
             let mut command = Command::new(std::env::current_exe().unwrap());
@@ -364,13 +409,25 @@ mod tests {
                     "plugins::tests::preview_stops_helpers_that_hang_or_overflow_stdout",
                 ])
                 .env(MODE, mode);
+            let started = Instant::now();
             assert_eq!(
-                run_preview(command, Duration::from_millis(millis))
-                    .unwrap_err()
-                    .kind(),
+                run_preview(command, Duration::from_millis(millis), || {
+                    mode != "cancel" || started.elapsed() < Duration::from_millis(100)
+                })
+                .unwrap_err()
+                .kind(),
                 kind
             );
         }
+        let mut permits: Vec<_> = (0..MAX_HELPERS)
+            .map(|_| Permit::acquire().unwrap())
+            .collect();
+        assert_eq!(
+            Permit::acquire().err().unwrap().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        permits.pop();
+        assert!(Permit::acquire().is_ok());
     }
 
     #[test]

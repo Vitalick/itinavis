@@ -35,6 +35,7 @@ pub enum PaneEvent {
     Selection,
     OpenFile,
     OpenPath,
+    LocalTerminal(PathBuf),
     Bookmarks,
     Rename,
     ColumnsChanged,
@@ -103,6 +104,7 @@ struct Visit {
 struct Load {
     _task: Task<()>,
     history_ix: Option<usize>,
+    _lifetime: std::sync::Arc<()>,
 }
 
 impl Drop for SizeJob {
@@ -255,7 +257,12 @@ impl FilePane {
     }
     /// Creating in an empty listing still targets the current folder.
     pub fn can_create(&self) -> bool {
-        self.ready() && (!self.on_parent() || self.entries.is_empty() || !self.marked.is_empty())
+        self.writable()
+            && self.ready()
+            && (!self.on_parent() || self.entries.is_empty() || !self.marked.is_empty())
+    }
+    pub fn writable(&self) -> bool {
+        self.folder.source.publication() != itinavis_files::Publication::ReadOnly
     }
     pub fn has_selection(&self) -> bool {
         self.ready()
@@ -264,7 +271,7 @@ impl FilePane {
                     && self.current().is_some_and(|e| e.kind != Kind::Other)))
     }
     pub fn can_move(&self) -> bool {
-        self.has_selection()
+        self.writable() && self.has_selection()
     }
     pub fn has_single_selection(&self) -> bool {
         self.has_selection() && self.marked.len() <= 1
@@ -318,6 +325,30 @@ impl FilePane {
     }
     pub fn go_to(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.navigate(path, None, cx);
+    }
+
+    /// Apply a linked navigation only if the tab still shows its original location.
+    pub fn follow_folder(
+        &mut self,
+        previous: &Location,
+        path: PathBuf,
+        entries: Vec<Entry>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.ready()
+            || self.path_locked
+            || !Arc::ptr_eq(&previous.source, &self.folder.source)
+            || previous.path != self.folder.path
+            || entries
+                .iter()
+                .any(|e| e.path.parent() != Some(path.as_path()))
+        {
+            return false;
+        }
+        self.error = None;
+        self.retry = None;
+        self.accept_listing(Visit { path, cursor: None }, None, entries, cx);
+        true
     }
 
     pub fn find(&mut self, name: String, min_bytes: Option<u64>, cx: &mut Context<Self>) {
@@ -474,8 +505,15 @@ impl FilePane {
         }
         cx.emit(PaneEvent::Selection);
         let source = self.folder.source.clone();
+        let lifetime = std::sync::Arc::new(());
+        let alive = std::sync::Arc::downgrade(&lifetime);
         let job = cx.background_spawn(async move {
-            let result = source.list(&target.path);
+            let result = source.list_checked(&target.path, &|| {
+                alive
+                    .upgrade()
+                    .map(|_| ())
+                    .ok_or_else(|| std::io::ErrorKind::Interrupted.into())
+            });
             (target, result)
         });
         // Replacing this foreground task cancels delivery even if LIST is still running.
@@ -497,6 +535,7 @@ impl FilePane {
         self.load = Some(Load {
             _task: task,
             history_ix,
+            _lifetime: lifetime,
         });
         cx.notify();
     }
@@ -750,6 +789,21 @@ impl FilePane {
                     }),
             );
         }
+        if !self.folder.source.is_remote() && self.entries[i].kind == Kind::Folder {
+            let owner = cx.weak_entity();
+            menu = menu.item(PopupMenuItem::new(label("terminal_here")).on_click(
+                move |_, _, cx| {
+                    let _ = owner.update(cx, |p, cx| {
+                        if !p.folder.source.is_remote()
+                            && p.current()
+                                .is_some_and(|e| e.path == *path && e.kind == Kind::Folder)
+                        {
+                            cx.emit(PaneEvent::LocalTerminal(path.to_path_buf()));
+                        }
+                    });
+                },
+            ));
+        }
         let owner = cx.weak_entity();
         menu.separator().item(
             PopupMenuItem::new(format!("{}    Ctrl+R", label("refresh"))).on_click(
@@ -763,17 +817,15 @@ impl FilePane {
     fn command_enabled(&self, action: Option<PaneCommand>, path: &Path) -> bool {
         match action {
             None => {
-                self.has_single_selection()
+                self.writable()
+                    && self.has_single_selection()
                     && (self.marked.is_empty() || self.marked.contains(path))
             }
             Some(PaneCommand::View) => self.selected_file_path().is_some(),
-            Some(PaneCommand::Edit) => {
-                !self.folder.source.is_remote() && self.selected_file_path().is_some()
-            }
+            Some(PaneCommand::Edit) => self.selected_file_path().is_some(),
             Some(PaneCommand::Create) => self.can_create(),
-            Some(PaneCommand::Copy | PaneCommand::Move | PaneCommand::Delete) => {
-                self.has_selection()
-            }
+            Some(PaneCommand::Copy) => self.has_selection(),
+            Some(PaneCommand::Move | PaneCommand::Delete) => self.can_move(),
         }
     }
 

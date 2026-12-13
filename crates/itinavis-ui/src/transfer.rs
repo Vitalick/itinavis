@@ -2,6 +2,9 @@ use super::*;
 mod decisions;
 mod dialog;
 mod exit;
+mod recovery;
+mod scheduling;
+mod sync;
 use gpui_kit::component::{
     notification::{Notification, NotificationType},
     progress::{Progress, ProgressCircle},
@@ -11,6 +14,7 @@ use itinavis_files::{
     transfer::{Action as TaskAction, Collision, Manifest, Options, Outcome},
 };
 use itinavis_files_ui::format_size;
+use scheduling::Priority;
 use std::{
     io,
     sync::Weak,
@@ -19,6 +23,7 @@ use std::{
 
 #[derive(Default)]
 pub(super) struct Transfers {
+    recovery: recovery::Recovery,
     next_id: usize,
     jobs: Vec<Operation>,
     open: bool,
@@ -33,10 +38,13 @@ enum Action {
     Copy(String),
     Move(String),
     Delete,
+    Sync(String),
 }
 
 struct Operation {
     id: usize,
+    priority: Priority,
+    rank: usize,
     name: String,
     source: String,
     action: Action,
@@ -47,7 +55,7 @@ struct Operation {
     last_question: Option<u64>,
 }
 enum Status {
-    Queued(Transfer),
+    Queued(Work),
     Running,
     Done,
     Cancelled,
@@ -55,6 +63,7 @@ enum Status {
     Failed(String),
 }
 
+#[derive(Clone)]
 struct Transfer {
     manifest: Arc<Manifest>,
     target: Option<Location>,
@@ -63,10 +72,30 @@ struct Transfer {
     queued: bool,
 }
 
-impl Transfer {
+enum Work {
+    Files(Transfer),
+    Sync(Arc<itinavis_cli::Plan>),
+}
+
+impl Work {
+    fn refresh_targets(&self) -> (Option<Location>, Option<Location>) {
+        match self {
+            Self::Files(work) => (
+                work.target.clone(),
+                (work.action != TaskAction::Copy).then(|| work.manifest.source.clone()),
+            ),
+            Self::Sync(plan) => (Some(plan.roots()[0].clone()), Some(plan.roots()[1].clone())),
+        }
+    }
+
     fn run(self, progress: &CopyProgress) -> io::Result<()> {
-        self.manifest
-            .execute(self.action, self.target.as_ref(), &self.options, progress)
+        match self {
+            Self::Files(work) => {
+                work.manifest
+                    .execute(work.action, work.target.as_ref(), &work.options, progress)
+            }
+            Self::Sync(plan) => plan.apply(progress).map(|_| ()),
+        }
     }
 }
 
@@ -76,6 +105,7 @@ impl Operation {
             Action::Copy(_) => "copy",
             Action::Move(_) => "move",
             Action::Delete => "delete",
+            Action::Sync(_) => "sync_folders",
         };
         format!("{} · {}", label(action).trim_end_matches('…'), self.name)
     }
@@ -159,6 +189,7 @@ impl Operation {
                     Action::Copy(_) => "copy_started",
                     Action::Move(_) => "move_started",
                     Action::Delete => "delete_started",
+                    Action::Sync(_) => "sync_started",
                 });
             }
             Status::Done => {
@@ -166,6 +197,7 @@ impl Operation {
                     Action::Copy(_) => copied(),
                     Action::Move(_) => label("moved"),
                     Action::Delete => return label("deleted"),
+                    Action::Sync(_) => label("sync_done"),
                 };
                 return format!("{action} · {}", format_size(self.progress.bytes().0, false));
             }
@@ -191,6 +223,7 @@ impl Operation {
                 Action::Copy(_) => "copy_error",
                 Action::Move(_) => "move_error",
                 Action::Delete => "delete_error",
+                Action::Sync(_) => "sync_failed",
             }),
         };
         if matches!(self.action, Action::Delete) && files + folders > 0 {
@@ -327,6 +360,8 @@ impl Transfers {
         self.next_id += 1;
         self.jobs.push(Operation {
             id,
+            priority: Priority::Normal,
+            rank: id,
             name: name.into(),
             source: String::new(),
             action: Action::Copy(String::new()),
@@ -349,27 +384,42 @@ impl Transfers {
     }
 
     fn reveal(&mut self, id: usize) {
-        if let Some(index) = self.jobs.iter().rev().position(|job| job.id == id) {
+        if let Some(index) = self.ordered().iter().position(|job| job.id == id) {
             self.open = true;
             self.selected = Some(id);
-            self.scroll.scroll_to_top_of_item(index);
+            self.scroll
+                .scroll_to_top_of_item(index + self.recovery.row_count());
         }
     }
 
-    fn next(&mut self, serial: bool) -> Option<(usize, Transfer, Arc<CopyProgress>)> {
+    fn next(&mut self, serial: bool) -> Option<(usize, Work, Arc<CopyProgress>)> {
         let limit = if serial { 1 } else { 2 };
         let running = self
             .jobs
             .iter()
             .filter(|j| j.running() && !j.progress.waiting())
             .count();
-        if running >= limit {
+        if running >= limit
+            || self
+                .jobs
+                .iter()
+                .any(|j| j.running() && matches!(j.action, Action::Sync(_)))
+        {
             return None;
         }
-        let op = self.jobs.iter_mut().find(|j| {
-            matches!(&j.state, Status::Queued(work) if !work.queued || running == 0)
-                && !j.progress.paused()
-        })?;
+        let idle = !self.jobs.iter().any(Operation::running);
+        let op = self
+            .jobs
+            .iter_mut()
+            .filter(|j| {
+                !j.progress.paused()
+                    && match &j.state {
+                        Status::Queued(Work::Files(work)) => !work.queued || running == 0,
+                        Status::Queued(Work::Sync(_)) => idle,
+                        _ => false,
+                    }
+            })
+            .min_by_key(|j| (j.priority, j.rank))?;
         let Status::Queued(transfer) = std::mem::replace(&mut op.state, Status::Running) else {
             return None;
         };
@@ -415,6 +465,16 @@ impl Workspace {
     }
 
     fn enqueue(&mut self, work: Transfer, window: &mut Window, cx: &mut Context<Self>) {
+        self.enqueue_copy(work, None, window, cx);
+    }
+
+    fn enqueue_copy(
+        &mut self,
+        work: Transfer,
+        ticket: Option<Arc<recovery::Ticket>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.transfers.exit == exit::Exit::Stopping {
             return;
         }
@@ -443,15 +503,18 @@ impl Workspace {
         };
         let id = self.transfers.next_id;
         self.transfers.next_id += 1;
-        let progress = Arc::new(CopyProgress::default());
+        let progress = self.transfer_progress(cx);
         work.manifest.prepare(&progress);
+        self.prepare_recovery(id, &work, &progress, ticket, window, cx);
         self.transfers.jobs.push(Operation {
             id,
+            priority: Priority::Normal,
+            rank: id,
             name,
             source: self.describe(source, cx),
             action,
             progress,
-            state: Status::Queued(work),
+            state: Status::Queued(Work::Files(work)),
             endpoints,
             started: None,
             last_question: None,
@@ -473,6 +536,7 @@ impl Workspace {
     ) {
         if let Some(op) = self.transfers.jobs.iter_mut().find(|job| job.id == id) {
             op.finish(result);
+            self.transfers.recovery.retire(op, cx);
             if self.transfers.exit != exit::Exit::Stopping {
                 op.notify(&self.settings.transfer, window, cx);
             }
@@ -481,14 +545,19 @@ impl Workspace {
 
     pub(super) fn schedule_transfers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         while let Some((id, work, progress)) = self.transfers.next(self.settings.serial) {
-            let target = work.target.clone();
-            let moved_from =
-                (work.action != TaskAction::Copy).then(|| work.manifest.source.clone());
+            let (target, moved_from) = work.refresh_targets();
             // A paused or slow network stream must not occupy a GPUI executor thread.
             let (done, receiver) = async_channel::bounded(1);
+            let preparing = self.transfers.recovery.preparing.remove(&id);
             let worker = std::thread::Builder::new()
                 .name(format!("transfer-{id}"))
                 .spawn(move || {
+                    if let Some(ready) = preparing
+                        && ready.recv_blocking().is_err()
+                    {
+                        let _ = done.send_blocking(Err(io::ErrorKind::ConnectionAborted.into()));
+                        return;
+                    }
                     let _ = done.send_blocking(work.run(&progress));
                 });
             if worker.is_ok()
@@ -656,7 +725,8 @@ impl Workspace {
             return None;
         }
         let jobs = &self.transfers.jobs;
-        let entries = jobs.iter().rev().map(|job| {
+        let ordered = self.transfers.ordered();
+        let entries = ordered.iter().copied().enumerate().map(|(index, job)| {
             let (done, total) = job.progress.bytes();
             let percent = ratio(std::iter::once((done, total)));
             let id = job.id;
@@ -692,6 +762,7 @@ impl Workspace {
             };
             let target = match &job.action {
                 Action::Copy(target) | Action::Move(target) => Some(("to", target)),
+                Action::Sync(target) => Some(("sync_peer", target)),
                 Action::Delete => None,
             };
             div()
@@ -719,6 +790,9 @@ impl Workspace {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(job.title()),
                         )
+                        .when(matches!(job.state, Status::Queued(_)), |d| {
+                            d.child(self.queue_actions(job, index, &ordered, cx))
+                        })
                         .when(waiting, |d| {
                             d.child(
                                 Button::new(("decide", id))
@@ -761,6 +835,7 @@ impl Workspace {
                                         {
                                             j.cancel();
                                             if matches!(j.state, Status::Cancelled) {
+                                                w.transfers.recovery.retire(j, cx);
                                                 j.notify(&w.settings.transfer, window, cx);
                                             }
                                         }
@@ -842,6 +917,7 @@ impl Workspace {
                         .gap_2()
                         .p_3()
                         .child(div().flex_1().child(label("operations")))
+                        .child(self.rate_button(cx))
                         .child(
                             Button::new("clear")
                                 .ghost()
@@ -874,8 +950,9 @@ impl Workspace {
                         .min_h_0()
                         .overflow_y_scroll()
                         .track_scroll(&self.transfers.scroll)
+                        .children(self.recovery_rows(cx))
                         .children(entries)
-                        .when(jobs.is_empty(), |d| {
+                        .when(jobs.is_empty() && self.transfers.recovery.empty(), |d| {
                             d.child(div().p_3().child(label("no_jobs")))
                         }),
                 )
@@ -916,9 +993,11 @@ mod tests {
             )
             .unwrap(),
         );
-        for id in 0..5 {
+        for id in 0..7 {
             transfers.jobs.push(Operation {
                 id,
+                priority: Priority::Normal,
+                rank: id,
                 name: String::new(),
                 source: String::new(),
                 action: Action::Copy(String::new()),
@@ -926,13 +1005,13 @@ mod tests {
                 endpoints: Vec::new(),
                 started: None,
                 last_question: None,
-                state: Status::Queued(Transfer {
+                state: Status::Queued(Work::Files(Transfer {
                     manifest: manifest.clone(),
                     target: Some(folder.clone()),
                     action: TaskAction::Copy,
                     options: Options::default(),
                     queued: false,
-                }),
+                })),
             });
         }
         assert_eq!(transfers.next(true).unwrap().0, 0);
@@ -945,6 +1024,16 @@ mod tests {
         transfers.jobs[1].progress.set_paused(false);
         assert_eq!(transfers.next(false).unwrap().0, 1);
         assert!(matches!(transfers.jobs[2].state, Status::Cancelled));
+        transfers.jobs[1].state = Status::Done;
+        transfers.jobs[3].state = Status::Done;
+        transfers.set_priority(4, Priority::Low);
+        transfers.set_priority(2, Priority::High);
+        assert!(transfers.jobs[2].priority == Priority::Normal);
+        transfers.set_priority(6, Priority::High);
+        assert_eq!(transfers.next(false).unwrap().0, 6);
+        assert_eq!(transfers.next(false).unwrap().0, 5);
+        transfers.jobs[6].state = Status::Done;
+        assert_eq!(transfers.next(false).unwrap().0, 4);
     }
     #[::core::prelude::v1::test]
     fn aggregate_is_weighted_by_bytes() {
