@@ -2,7 +2,7 @@ English | [Русский](README.ru.md)
 
 # Itinavis
 
-Itinavis is a desktop file manager with local and SFTP panes, background transfers, file previews, folder size maps and an interactive SSH terminal.
+Itinavis is a desktop file manager with local and remote file panes, S3 storage, transfers, an editor, folder analysis and terminals.
 
 To copy between folders, press **Ctrl+Shift+T** to add a pane, open the destination there, then use **Tab** to return to the source and **F5** to copy.
 
@@ -15,6 +15,43 @@ cargo run --locked -p itinavis-ui
 ```
 
 Append `-- "path/to/folder"` to choose a starting directory. See the [GPUI Kit build requirements](https://gpui-kit.com/docs/installation/).
+
+## Profiles, portable use and installation
+
+Run `itinavis-ui --portable` or `Portable.cmd` to keep application data in the `data` folder beside the executable. Use `itinavis-ui --workspace "D:\Itinavis\Lab"` to select a separate directory. Both options also work in [Itinavis CLI](crates/itinavis-cli/README.md). Custom workspaces keep their own SSH host trust file, settings, connections, bookmarks and viewer associations. External AWS profiles, rclone connections and SSH agents belong to the operating system.
+
+On Windows, extract the ZIP to an empty folder. For per-user installation, run `.\Install-Itinavis.ps1` from the extracted folder in PowerShell. Close Itinavis before updating from a new archive. The installer checks the included SHA-256 manifest. Compare the archive hash against one you trust before installation. Run the installed script with `-Uninstall` to remove managed files and retain user data. On Unix, extract the native tar archive and run `./itinavis-ui`. **Help** includes the offline manuals and a diagnostic report limited to build and workspace information.
+
+## Connect a storage service
+
+1. Open **Ctrl+N** and choose **S3** as the connection type. Enter `s3://example-archive/reports/2026/` or a bucket and prefix separately. Enter the signing region, for example `eu-central-1`. Leave the endpoint empty for AWS. For another trusted service enter its HTTPS endpoint and use path-style addressing if required.
+2. Choose environment credentials, a named credentials file profile, temporary manual keys with an optional session token, or public read-only access. Check the endpoint before sending signed requests. Test the connection and open it in a tab. To browse without permission to list all buckets, enter the bucket directly.
+3. Use **F5** for transfers. On S3, prefixes act as directories. A move can copy, verify and then delete. This sequence can leave both objects after interruption. Provider support for conditional writes, history, tags and restore varies. Select a file and open the versions command to inspect available revisions.
+4. For WebDAV enter an HTTPS collection URL. For a single HTTP resource enter the direct HTTPS link. FTP and FTPS open for reading. Use `ftps://` for explicit TLS or `ftpsi://` for implicit TLS. Plain FTP exposes passwords and contents on the network. For other storage types choose a preconfigured rclone remote. Its panel is read only and requires a separate rclone installation.
+
+## Editing and comparison
+
+Use **Find regex** to jump to the next match. **Replace all by regex** inserts the replacement literally. An empty replacement removes matches. Undo with Ctrl+Z before saving. Toggle **Wrap lines** to change how both comparison panes display long lines.
+
+**F4** opens a document tab. The editor accepts UTF-8 and BOM-marked UTF-16 files up to 4 MiB and 50,000 lines. **Ctrl+S** saves. **Save as** creates a sibling without overwriting an existing file. **Original** and **On storage** show a second pane and the first differing line. If the stored file changed, compare it and save a separate copy. Use the Files menu to create a blank document or open a local file in an external editor.
+
+Use **Compare folders** with two open file panes. Review the proposed actions before applying them. The [CLI manual](crates/itinavis-cli/README.md) covers scheduled jobs, monitoring, synchronization plans and multi-root analysis. In **Commands**, open **SQLite query** to choose a local database, run a read-only query with Ctrl+Enter and cancel it if necessary.
+
+## Credentials and migration
+
+For a jump host, select an active SSH tab and open the server manager. In the account settings for the next connection, check **Use this SSH connection as a jump host for this login**. Itinavis verifies each server separately. The route applies to this login only.
+
+Select SSH password or key file, OpenSSH agent, Pageant on Windows, or keyboard-interactive prompts. Check the endpoint and fingerprint before answering a challenge. For a saved password or manual access keys, explicitly choose the master password vault or Windows Credential Manager. The vault is bound to the profile and endpoint. Unlock it when needed, clear fields to lock, and use **Forget** before deleting a profile. Back up encrypted files with their profile. A lost master password cannot be recovered.
+
+To migrate a previous profile tree, open **TOML** in the connection manager, select a copy of `sessions.toml`, review the addresses and choose profiles. Conflicting and unsupported entries are skipped. The importer leaves keys, commands and passwords behind. Imported S3 profiles require manual credentials and start read only. Undo is available until the imported catalog changes.
+
+## Terminals, windows and analysis
+
+Press **Ctrl+Alt+P** in a local folder, choose an installed shell, and run a command such as `Get-Location` in PowerShell. Windows options include PowerShell, CMD and WSL when installed. Unix supports local PTYs. Xterm, Xterm-256color, VT100, VT220, Linux and ANSI are terminal profiles. Compatibility depends on the remote application. Direct Telnet over TLS, Telnet, raw TCP, serial ports and local pipes or sockets are separate connection types. Choose encrypted transports for sensitive work.
+
+**Ctrl+Alt+N** opens a window. **Ctrl+Alt+W** moves a tab to a new window. **Alt+1** through **Alt+0** select a tab. **Ctrl+Alt+K** locks terminal input and display. **Ctrl+Shift+M** opens the command sender. Check each recipient before sending. **Ctrl+Shift+H** searches terminal history. Logging is optional and may capture private data. Named layouts restore connections as inactive tabs for manual review.
+
+Use the search button on the size map to filter the scan by name, path, extension, size or UTC date. Opening a result rechecks the live location. The optional `itinavis-table` plugin previews delimited files and JSON Lines. In `viewers.conf` add `csv,tsv,jsonl,ndjson=itinavis-viewer-v1|C:\Tools\itinavis-table.exe` with the actual absolute program path. Only register trusted programs.
 
 ## Set up the workspace
 
@@ -37,6 +74,8 @@ Open **Settings** with `Ctrl+,` or the gear button. Search for a setting, choose
 On the first save after an upgrade, Itinavis backs up the old `appearance` file as `appearance.bak` and writes versioned JSON to `appearance`. Unreadable files and unknown versions are left intact.
 
 ## File panes
+
+**Alt+Enter** opens properties. Copy the path or URI, check the owner and group when available, or change the Windows read-only attribute or Unix permissions where supported. To navigate matching subfolders in two panes, open the two roots and enable **Link folder navigation**. The second pane stays in place if its folder is missing.
 
 Click **+** above the drive buttons to open the current folder in another tab. Right-click a tab or open the arrow menu to choose a local folder, connect to SSH, duplicate, name, pin or lock a tab. Pinning prevents closing. Locking keeps the folder in place. Each tab keeps its own selection, filter, navigation history and command draft.
 
@@ -72,7 +111,7 @@ Click a drive button or use the selector for more drives. The active drive shows
 | Ctrl+R | Refresh the active folder and clear related size scans. |
 | F2 / Shift+F6 | Rename one file or folder locally or over SFTP. Enter a name without a path. If the name is taken, edit it and try again. |
 | F3 / Ctrl+Q | Open the configured viewer or toggle the built-in quick preview. |
-| F4 | Edit a local file with an external application. |
+| F4 | Open a document in the built-in editor. |
 | F5 | Review the selection and destination, then copy files or folders. |
 | F6 | Confirm and move selected files or folders. |
 | F7 | Create a folder. |
@@ -89,13 +128,15 @@ Click a drive button or use the selector for more drives. The active drive shows
 
 ## Transfers
 
+In **Ctrl+J**, set a job’s priority and move waiting jobs within the same priority. The speed limit in KiB/s applies across windows to transfers that pass through the client. Enter zero for unlimited speed. Server-side copies and renames are exempt. After restarting, review interrupted local copies before resuming them.
+
 Press **F5** or **F6** and review the selection, total size and final path. The default destination is the nearest visible file pane. You can also choose **Tabs and bookmarks** or type an absolute directory path, even with one pane. A preview cannot receive files. For a single item you can specify a new name. After confirmation, switching tabs leaves the destination unchanged. **More options** includes masks to include or exclude (`*`, `?`, separated by `;`), preservation of supported timestamps and attributes, content verification and queuing.
 
 **Ctrl+J** opens the queue and per-item logs. Up to two operations run at once. **Settings > Transfers and deletion** controls sequential execution, collision defaults, verification, notifications, duration and sound. A job that needs a decision frees its running slot. Return to the question from the queue. Choose skip, keep both, a different name or path, merge folders, or replace a file as appropriate. Replacing older files requires comparable timestamps. A decision for all similar cases applies only to that job. Saved defaults are limited to asking, skipping or keeping both.
 
-Files are staged before publication. A move can rename a file on the same filesystem or copy and verify it before removing the source. Skipped files remain in place. If source removal fails, retry that step or keep both copies. On SFTP, replacement uses a temporary backup name and is not atomic. A lost connection can leave a `.itinavis-*.bak` file on the server. Retrying a failed copy starts that file from the beginning.
+Local and SFTP files use temporary names. S3 uses conditional requests. A move can rename a file on the same filesystem or copy and verify it before removing the source. Skipped files remain in place. If source removal fails, retry that step or keep both copies. On SFTP, replacement uses a temporary backup name and is not atomic. A lost connection can leave a `.itinavis-*.bak` file on the server. Interrupted local copies can resume after checking the partial file. Other transfers restart the interrupted file.
 
-**F8 / Delete** lists the selected items and nested contents. Choose the local recycle bin where supported, or explicitly confirm permanent deletion. SFTP has no recycle bin. A recycle failure never switches to permanent deletion. Unsupported links stop the preflight check. Cancelling leaves completed changes in place. The queue lives in memory. Confirming exit with unfinished operations cancels them and waits for file activity to stop.
+**F8 / Delete** lists the selected items and nested contents. Choose the local recycle bin where supported, or explicitly confirm permanent deletion. SFTP has no recycle bin. A recycle failure never switches to permanent deletion. Unsupported links stop the preflight check. Cancelling leaves completed changes in place. After an interruption Ctrl+J offers eligible local copies for review. Moves and deletes are never replayed automatically. Confirming exit with unfinished operations cancels them and waits for file activity to stop.
 
 ## SSH profiles and bookmarks
 
@@ -105,7 +146,7 @@ Choose **Files** for SFTP without a shell, **Terminal** for an interactive shell
 
 Use `/` to nest groups. Change a profile's group to move it. Names can repeat across groups. Choose manual or alphabetical order. Select multiple profiles to open them in tabs or preview changes to just the checked fields. Each connection requests its own credentials. Removing a saved profile leaves active connections open.
 
-`ssh-profiles.json` stores connection settings and key paths. Passwords, passphrases and private key contents are never saved. **Folder bookmarks** (Ctrl+D) are shared across local panes. Saved SFTP bookmarks in `bookmarks.json` follow the profile ID, host, port and user. Existing entries migrate on upgrade. Renaming or moving a profile preserves bookmarks. Changing the server or account keeps the old bookmarks separate. Quick connections keep bookmarks only for the session.
+`ssh-profiles.json` stores connection settings and key paths. Passwords, passphrases and private key contents stay out of this file. **Folder bookmarks** (Ctrl+D) are shared across local panes. Saved SFTP bookmarks in `bookmarks.json` follow the profile ID, host, port and user. Existing entries migrate on upgrade. Renaming or moving a profile preserves bookmarks. Changing the server or account keeps the old bookmarks separate. Quick connections keep bookmarks only for the session.
 
 ## Import settings
 
@@ -114,6 +155,8 @@ Open **Configuration > Import settings**. Check the proposed path or choose a `w
 **Apply** saves a backup and updates display settings, column sets and tab records. Use **Configuration > Undo last import** to restore the previous settings in those areas. Existing tabs stay open. To open available local folders, return to the wizard and select **Open saved local tabs**. Unavailable and network paths stay as records. On Windows, batch opening also skips removable drives and paths with reparse points, including directory links. Import never runs commands, loads plugins, connects to a server or changes F2. It leaves the source file untouched.
 
 ## SSH terminal
+
+**Ctrl+Shift+B** copies a rectangular block of terminal cells. The terminal menu can also preserve screen line breaks. For command-line work, see [interactive SFTP and the JSON Lines API](crates/itinavis-cli/README.md).
 
 **View > Terminal colors** (Ctrl+Shift+P) previews seven schemes. Follow the application theme or choose a separate palette. With a terminal active, **Apply** changes that session. Check **Also use for new sessions** to make it the default. From a local pane the choice applies to future sessions.
 
@@ -125,6 +168,8 @@ Use the tab menu to open an independent terminal on the same SSH connection. Eac
 - Ctrl+Shift+V pastes into the terminal. Ctrl+Shift+Up returns focus to files. While the terminal has focus it receives normal function keys.
 
 ## Viewers and analysis
+
+Up to four SDK preview helpers can run at once. Moving the cursor cancels the previous helper. If it fails or exceeds its limits, the pane shows the built-in preview using the bytes already read. To update a plugin, close its preview, install the new executable, update the path in `viewers.conf` and retry F3. To remove it, delete the association and then its executable.
 
 Ctrl+Q follows the cursor and reads the first 16 KiB as text or hex. Esc restores the adjacent folder and selection. With one pane, the preview opens temporarily beside it. This preview never launches external code.
 
@@ -167,6 +212,11 @@ Include each file and directory with its parent and the root. Rows may be out of
 | `itinavis-import` | Read-only INI parsing for supported settings, tabs and columns. |
 | `itinavis-files` / `itinavis-files-ui` | File sources, file operations, virtualized lists, filters and navigation. |
 | `itinavis-ssh` | SSH authentication, SFTP and interactive PTY channels. |
+| `itinavis-s3` / `itinavis-storage` | Signed S3 requests and object key projection into file panes. |
+| `itinavis-ftp` / `itinavis-webdav` / `itinavis-rclone` | FTP, FTPS, WebDAV, HTTP and external storage. |
+| `itinavis-local` | Local shells, pipes, network connections and serial devices. |
+| `itinavis-cli` | Command line, synchronization plans, monitoring and scheduled jobs. |
+| `itinavis-table` | CSV, TSV and JSON Lines previews. |
 | `itinavis-terminal` | Terminal color schemes and text styles for the visible screen. |
 | `itinavis-viewer-sdk` / `itinavis-outline` | Preview plugin protocol and optional Markdown outline. |
 | `itinavis-viewer` / `itinavis-viewer-ui` | Stream previews, external viewers, Windows plugin host and preview pane. |

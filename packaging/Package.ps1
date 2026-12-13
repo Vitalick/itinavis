@@ -1,0 +1,75 @@
+#Requires -Version 7.2
+[CmdletBinding()]
+param([ValidateSet("preview", "stable")][string]$Channel = "preview")
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+Push-Location $root
+try {
+    $platform = ((rustc -vV) -match '^host: ') -replace '^host: ', ''
+    if (!$platform) { throw 'Unable to identify Rust host' }
+    $metadata = cargo metadata --format-version 1 --locked --offline --filter-platform "$platform" | ConvertFrom-Json -AsHashtable
+    if ($LASTEXITCODE) { throw 'Build the release with cargo first.' }
+    $version = ($metadata.packages | Where-Object name -eq 'itinavis-ui').version
+    $base = "Itinavis-$version-$Channel-$platform"
+    $output = Join-Path $metadata.target_directory "packages"
+    [System.IO.Directory]::CreateDirectory($output) | Out-Null
+    $stage = Join-Path $metadata.target_directory "release/package-staging" ([guid]::NewGuid().ToString('N'))
+    [System.IO.Directory]::CreateDirectory($stage) | Out-Null
+    $names = [Collections.Generic.List[string]]::new()
+    function Add-ItinavisPackageFile([string]$Path, [string]$Name) {
+        $target = Join-Path $stage $Name
+        [System.IO.Directory]::CreateDirectory((Split-Path -Parent $target)) | Out-Null
+        Copy-Item -LiteralPath $Path -Destination $target
+        $names.Add($Name)
+    }
+    foreach ($binary in 'itinavis-ui','itinavis-cli','itinavis-outline','itinavis-table') {
+        if ($IsWindows) { $binary += '.exe' }
+        Add-ItinavisPackageFile (Join-Path $metadata.target_directory "release/$binary") $binary
+    }
+    foreach ($path in 'README.md', 'README.ru.md', 'crates/itinavis-cli/README.md', 'crates/itinavis-cli/README.ru.md') {
+        Add-ItinavisPackageFile $path $path
+    }
+    if ($IsWindows) {
+        foreach ($path in 'Portable.cmd','Install-Itinavis.ps1') {
+            Add-ItinavisPackageFile (Join-Path $PSScriptRoot $path) $path
+        }
+    }
+    $notices = [System.Text.StringBuilder]::new()
+    foreach ($dep in ($metadata.packages | Where-Object source | Sort-Object name, version)) {
+        $null = $notices.AppendLine("$($dep.name) $($dep.version)  $($dep.license)")
+        $null = $notices.AppendLine("https://crates.io/crates/$($dep.name)/$($dep.version)")
+        $directory = Split-Path -Parent $dep.manifest_path
+        $texts = Get-ChildItem -LiteralPath $directory -File | Where-Object { $_.Name -match '^(LICENSE|LICENCE|COPYING|NOTICE|COPYRIGHT)([-._].*)?$' }
+        foreach ($file in $texts) {
+            $null = $notices.AppendLine([System.IO.File]::ReadAllText($file.FullName))
+        }
+        $null = $notices.AppendLine()
+    }
+    [System.IO.File]::WriteAllText((Join-Path $stage 'ThirdPartyNotices.txt'),$notices.ToString())
+    $names.Add('ThirdPartyNotices.txt')
+    $sums = foreach ($name in $names) {
+        $hash = (Get-FileHash -LiteralPath (Join-Path $stage $name) -Algorithm SHA256).Hash
+        "$hash  $name"
+    }
+    Set-Content -LiteralPath (Join-Path $stage 'SHA256SUMS') -Value $sums -Encoding ascii
+    $names.Add('SHA256SUMS')
+    if ($IsWindows) {
+        $artifact = Join-Path $output "$base.zip"
+        $candidate = "$stage.zip"
+        [IO.Compression.ZipFile]::CreateFromDirectory($stage,$candidate)
+        [IO.File]::Move($candidate,$artifact,$true)
+        $zip = [IO.Compression.ZipFile]::OpenRead($artifact)
+        try { $entries = $zip.Entries.FullName } finally { $zip.Dispose() }
+    } else {
+        $artifact = Join-Path $output "$base.tar.gz"
+        tar -czf $artifact -C $stage @names
+        if ($LASTEXITCODE) {throw 'Packaging failed'}
+        $entries = tar -tzf $artifact
+    }
+    if (Compare-Object @($names) @($entries)) { throw 'Unexpected archive contents.' }
+    $sha = (Get-FileHash -LiteralPath $artifact -Algorithm SHA256).Hash
+    Set-Content -LiteralPath "$artifact.sha256" -Value "$sha  $(Split-Path -Leaf $artifact)" -Encoding ascii
+    Write-Output $artifact
+} finally {
+    Pop-Location
+}

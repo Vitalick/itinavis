@@ -1,0 +1,62 @@
+# Exercise the packaged scripts without touching the actual profile or Start menu.
+[CmdletBinding()]
+param([string]$Archive)
+$ErrorActionPreference = 'Stop'
+if (!$Archive) {
+    $packages = Join-Path (Split-Path -Parent $PSScriptRoot) 'target/packages'
+    $Archive = (Get-ChildItem -LiteralPath $packages -Filter '*.zip' | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
+}
+$base = Join-Path (Split-Path -Parent $PSScriptRoot) 'target/release/install-test' ([guid]::NewGuid().ToString('N'))
+$source = Join-Path $base 'extracted'
+$target = Join-Path $base 'installation'
+Expand-Archive -LiteralPath $Archive -DestinationPath $source
+$setup = Join-Path $source 'Install-Itinavis.ps1'
+& $setup -NoShortcut -Destination $target
+$testData = Join-Path $target 'data'
+[System.IO.Directory]::CreateDirectory($testData) | Out-Null
+$settings = Join-Path $testData 'appearance'
+Set-Content -LiteralPath $settings -Value 'preserve'
+$binary = Join-Path $target 'itinavis-ui.exe'
+$original = (Get-FileHash -LiteralPath $binary).Hash
+Set-Content -LiteralPath $binary -Value 'previous install'
+$previous = (Get-FileHash -LiteralPath $binary).Hash
+$lock = [IO.File]::Open((Join-Path $target 'itinavis-cli.exe'), 'Open', 'Read', 'None')
+try {
+    $failed = $false
+    try { & $setup -NoShortcut -Destination $target } catch { $failed = $true }
+    if (!$failed) { throw 'Update should fail with a locked executable' }
+    if ((Get-FileHash -LiteralPath $binary).Hash -ne $previous) { throw 'Update rollback failed' }
+} finally {
+    $lock.Dispose()
+}
+& $setup -NoShortcut -Destination $target
+if ((Get-FileHash -LiteralPath $binary).Hash -ne $original) { throw 'Update did not replace the previous binary' }
+if (Get-ChildItem -LiteralPath $target -Recurse -File | Where-Object Extension -In '.bak','.new') {
+    throw 'Update scratch files left behind'
+}
+& (Join-Path $target 'itinavis-cli.exe') --portable list $testData
+if ($LASTEXITCODE) {throw 'CLI smoke test failed'}
+$answer = '{"method":"capabilities","id":"hello"}' | & (Join-Path $target 'itinavis-cli.exe') --portable api | ConvertFrom-Json
+if ($LASTEXITCODE -or $answer.id -ne 'hello' -or $answer.code -ne 0) {throw 'Portable API smoke test failed'}
+foreach ($test in @(
+    @{ name = 'itinavis-outline.exe'; file = 'outline.md'; body = '# SectionTitle'; text = 'SectionTitle' }
+    @{ name = 'itinavis-table.exe'; file = 'sample.csv'; body = "heading,value`n1,ExampleData"; text = 'ExampleData' }
+)) {
+    $sample = Join-Path $testData $test.file
+    Set-Content -LiteralPath $sample -Value $test.body -Encoding utf8NoBOM
+    $reply = & (Join-Path $target $test.name) itinavis-viewer-v1 $sample complete
+    if ($LASTEXITCODE -or $reply[0] -ne 'itinavis-viewer-v1' -or !($reply -match $test.text)) {
+        throw "Preview failed for $($test.file)"
+    }
+}
+& $setup -NoShortcut -Destination $target -Uninstall
+if ((Get-Content -LiteralPath $settings -Raw).Trim() -ne 'preserve') {throw 'Settings lost'}
+if (Test-Path -LiteralPath (Join-Path $target 'itinavis-ui.exe')) {throw 'Binary left behind'}
+Add-Content -LiteralPath (Join-Path $source 'README.md') -Value 'checksum test'
+try {
+    & $setup -NoShortcut -Destination (Join-Path $base 'broken')
+    throw 'Modified package accepted'
+} catch {
+    if ($_.Exception.Message -notlike 'Checksum mismatch*') {throw}
+}
+Write-Output 'Installation, update, uninstall and integrity checks passed.'
