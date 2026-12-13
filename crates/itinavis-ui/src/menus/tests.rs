@@ -1,6 +1,20 @@
 use super::{Bar, Bars, Item};
 
 #[test]
+fn function_keys_keep_command_names_without_dialog_suffixes() {
+    for (title, compact) in [
+        ("Переименовать…", "Переименовать"),
+        ("Move...", "Move"),
+        ("Новая папка…", "Новая папка"),
+        ("Copy", "Copy"),
+    ] {
+        assert_eq!(Bar::Bottom.caption(title), compact);
+        assert_eq!(Bar::Top.caption(title), title);
+        assert_eq!(Bar::Side.caption(title), title);
+    }
+}
+
+#[test]
 fn customization_updates_one_bar_and_keeps_shortcuts() {
     let mut bars = Bars::default();
     let before = bars.entries(Bar::Bottom).to_owned();
@@ -83,6 +97,28 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
         }
     })
     .unwrap();
+    for width in [1400., 1060., 760.] {
+        cx.simulate_window_resize(window, size(px(width), px(480.)));
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let bar = win.find("function-keys").bounds();
+            let gap = win.rem_size() * 0.5;
+            let expected = (bar.size.width - gap * 8.) / 7.;
+            let mut last = bar.left();
+            for item in Bars::default().entries(Bar::Bottom) {
+                let button = win.find(item.label());
+                let bounds = button.bounds();
+                let name = button.label().unwrap();
+                assert!(!name.ends_with('…') && !name.ends_with("..."), "{name}");
+                assert!((bounds.left() - last - gap).abs() <= px(1.), "{name}");
+                assert!((bounds.size.width - expected).abs() <= px(1.), "{name}");
+                last = bounds.right();
+            }
+            assert!((bar.right() - last - gap).abs() <= px(1.));
+        })
+        .unwrap();
+    }
     for (key, expected) in [
         ("alt", Some(0)),
         ("right", Some(1)),

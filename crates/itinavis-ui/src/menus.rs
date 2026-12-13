@@ -1,6 +1,10 @@
 //! One set of commands drives the menu, keyboard and customizable bars.
 use super::*;
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::{
+    Theme,
+    button::ButtonCustomVariant,
+    menu::{PopupMenu, PopupMenuItem},
+};
 use itinavis_files_ui::PaneCommand;
 use serde::{Deserialize, Serialize};
 mod bars;
@@ -8,6 +12,19 @@ mod dialogs;
 pub(crate) use bars::{Bar, Bars};
 #[cfg(test)]
 mod tests;
+
+/// Menu triggers stay on dark chrome in both modes. Keep these colors local
+/// to the triggers so the popup still uses the normal popover foreground.
+pub(crate) fn menu_button_colors(theme: &Theme) -> (Hsla, Hsla, Hsla) {
+    let ink = if theme.is_dark() {
+        theme.foreground
+    } else {
+        theme.background
+    };
+    let hover = theme.title_bar.blend(ink.opacity(0.13));
+    let open = theme.title_bar.blend(ink.opacity(0.23));
+    (ink, hover, open)
+}
 
 macro_rules! items {
     ($($item:ident => ($label:literal,$key:literal)),+ $(,)?) => {
@@ -631,6 +648,11 @@ impl Workspace {
 
     pub(super) fn menu_bar(&self, win: &Window, cx: &Context<Self>) -> AnyElement {
         let narrow = win.viewport_size().width < win.rem_size() * 58.;
+        let (ink, hover, active) = menu_button_colors(cx.theme());
+        let trigger = ButtonCustomVariant::new(cx)
+            .foreground(ink)
+            .hover(hover)
+            .active(active);
         div()
             .id("main-menu")
             .role(Role::MenuBar)
@@ -639,7 +661,7 @@ impl Workspace {
             .h_7()
             .flex_shrink_0()
             .px_1()
-            .bg(cx.theme().sidebar)
+            .bg(cx.theme().title_bar)
             .children(MENUS.iter().enumerate().map(|(i, &(caption, id, _))| {
                 let open = self.menus.popup.as_ref().filter(|m| m.index == i);
                 div()
@@ -647,7 +669,7 @@ impl Workspace {
                     .relative()
                     .child(
                         Button::new(id)
-                            .ghost()
+                            .custom(trigger)
                             .compact()
                             .small()
                             .when(narrow, |b| b.xsmall())

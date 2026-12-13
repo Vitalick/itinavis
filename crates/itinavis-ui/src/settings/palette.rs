@@ -5,17 +5,17 @@ use gpui_kit::{Hsla, component::Theme, rgb};
 pub(super) fn apply(theme: &mut Theme) {
     let dark = theme.is_dark();
     let pair = |light, night| Hsla::from(rgb(if dark { night } else { light }));
-    let canvas = pair(0xf3f3f3, 0x202020);
-    let text = pair(0x1b1c22, 0xf1f2f6);
-    let muted = pair(0x585d6a, 0xa9adbb);
-    let accent = pair(0x0067c0, 0x4cc2ff);
-    let on_accent = pair(0xfafcff, 0x00213b);
-    let header = pair(0xececef, 0x292a2d);
-    let control = pair(0xf9f9fa, 0x303135);
-    let hover = canvas.blend(text.opacity(0.055));
-    let pressed = canvas.blend(text.opacity(0.10));
-    let selected = canvas.blend(accent.opacity(0.14));
-    let edge = canvas.blend(text.opacity(0.12));
+    let canvas = pair(0xffffff, 0x181d25);
+    let text = pair(0x1e2736, 0xf2effa);
+    let muted = pair(0x526177, 0xb7c1d0);
+    let accent = pair(0x414ccc, 0xaab8ff);
+    let on_accent = pair(0xffffff, 0x181d25);
+    let header = pair(0xedf1f8, 0x242c3a);
+    let control = pair(0xffffff, 0x30394a);
+    let hover = pair(0xdce4f2, 0x354156);
+    let pressed = pair(0xc9d2fa, 0x435794);
+    let selected = pair(0xdde4ff, 0x32457d);
+    let edge = pair(0xcbd2df, 0x404c60);
     let c = &mut theme.colors;
 
     c.background = canvas;
@@ -23,14 +23,15 @@ pub(super) fn apply(theme: &mut Theme) {
     c.muted = header;
     c.muted_foreground = muted;
     c.border = edge;
-    c.input = canvas.blend(text.opacity(0.23));
+    c.input = pair(0x778398, 0x8d9db4);
     c.caret = text;
-    c.popover = pair(0xf8f8fa, 0x282930);
+    c.popover = pair(0xf6f8fe, 0x30394a);
     c.popover_foreground = text;
     c.overlay = pair(0x10141d, 0x090b10).opacity(if dark { 0.48 } else { 0.25 });
     c.group_box = control;
     c.group_box_foreground = text;
-    c.sidebar = pair(0xe6e8ed, 0x2d2e32);
+    c.title_bar = pair(0x302e3c, 0x111116);
+    c.sidebar = pair(0xe6eaf2, 0x212731);
     c.sidebar_foreground = text;
     c.sidebar_border = edge;
     c.sidebar_accent = selected;
@@ -53,15 +54,15 @@ pub(super) fn apply(theme: &mut Theme) {
     c.accent_foreground = text;
     c.primary = accent;
     c.primary_foreground = on_accent;
-    c.primary_hover = pair(0x005fad, 0x72ceff);
-    c.primary_active = pair(0x005497, 0x37b3f1);
+    c.primary_hover = pair(0x3742b7, 0xc3cdff);
+    c.primary_active = pair(0x30389a, 0x95a6ff);
     c.secondary = control;
     c.secondary_foreground = text;
     c.secondary_hover = hover;
     c.secondary_active = pressed;
     c.button = control;
     c.button_foreground = text;
-    c.button_hover = hover;
+    c.button_hover = selected;
     c.button_active = pressed;
     c.button_primary = accent;
     c.button_primary_foreground = on_accent;
@@ -113,11 +114,18 @@ mod tests {
     #[test]
     fn both_modes_keep_file_details_and_controls_readable() {
         let mut theme = Theme::default();
-        for (mode, expected) in [(ThemeMode::Light, 0xf3f3f3), (ThemeMode::Dark, 0x202020)] {
+        for (mode, expected) in [(ThemeMode::Light, 0xffffff), (ThemeMode::Dark, 0x181d25)] {
             theme.mode = mode;
             apply(&mut theme);
             let c = &theme.colors;
             assert_eq!(c.background, Hsla::from(rgb(expected)));
+            let (ink, hover, open) = crate::menus::menu_button_colors(&theme);
+            for bg in [c.title_bar, hover, open] {
+                readable(ink, bg);
+            }
+            for bg in [c.button, c.button_hover, c.button_active] {
+                readable(c.button_foreground, bg);
+            }
             for bg in [
                 c.background,
                 c.list_active,

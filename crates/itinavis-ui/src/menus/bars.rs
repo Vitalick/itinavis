@@ -7,6 +7,20 @@ pub(crate) enum Bar {
     Bottom,
 }
 
+impl Bar {
+    pub(super) fn caption(self, title: &str) -> &str {
+        if self == Self::Bottom {
+            title
+                .strip_suffix('…')
+                .or_else(|| title.strip_suffix("..."))
+                .unwrap_or(title)
+                .trim_end()
+        } else {
+            title
+        }
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Launcher {
     pub name: String,
@@ -98,6 +112,7 @@ impl Workspace {
         }
         let key = item.shortcut(self.settings.legacy_pane_keys);
         let title = label(item.label());
+        let title = bar.caption(&title);
         let id = match (bar, item) {
             (Bar::Top, Settings) => "preferences",
             (Bar::Top, Servers) => "ssh",
@@ -106,7 +121,7 @@ impl Workspace {
             _ => item.label(),
         };
         let reason = self.reason(item, cx);
-        let mut tip = title.clone();
+        let mut tip = title.to_owned();
         if !key.is_empty() {
             tip.push_str(&format!("  {key}"));
         }
@@ -114,19 +129,33 @@ impl Workspace {
             tip.push_str(&format!(" · {}", label(reason)));
         }
         let mut button = Button::new(id)
-            .ghost()
+            .when(bar != Bar::Bottom, |b| b.ghost())
             .small()
             .compact()
-            .accessibility_label(title.clone())
+            .accessibility_label(title.to_owned())
             .tooltip(tip)
             .disabled(reason.is_some())
             .selected(self.checked(item, cx))
             .on_click(cx.listener(move |w, _, win, cx| w.perform(item, win, cx)));
         if bar == Bar::Bottom {
-            if narrow {
-                button = button.xsmall();
-            }
-            button = button.label(format!("{key} {title}").trim().to_owned());
+            button = button
+                .w_full()
+                .h_8()
+                .when(reason.is_some(), |b| {
+                    b.text_color(cx.theme().muted_foreground)
+                })
+                .when(!key.is_empty(), |b| {
+                    b.child(
+                        div()
+                            .flex_shrink_0()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(key),
+                    )
+                })
+                .when(!narrow || key.is_empty(), |b| {
+                    b.child(div().min_w_0().truncate().child(title.to_owned()))
+                });
         } else {
             button = match item {
                 Columns => button
@@ -160,7 +189,7 @@ impl Workspace {
                 Delete => button.icon(assets::IconName::Trash),
                 Drive => button.icon(assets::IconName::HardDrive),
                 _ if bar == Bar::Side => button.label(title.chars().take(2).collect::<String>()),
-                _ => button.label(title),
+                _ => button.label(title.to_owned()),
             };
         }
         if bar == Bar::Side
@@ -174,7 +203,14 @@ impl Workspace {
 
     pub(crate) fn toolbar(&self, bar: Bar, window: &Window, cx: &Context<Self>) -> AnyElement {
         let side = bar == Bar::Side;
-        let narrow = window.viewport_size().width < window.rem_size() * 55.;
+        let items = self.settings.bars.entries(bar);
+        // A customized bar can run out of space even in a wide window.
+        // Keep the command name in the tooltip and accessible label.
+        let narrow = if bar == Bar::Bottom {
+            window.viewport_size().width < window.rem_size() * (9. * items.len() as f32 + 0.5)
+        } else {
+            window.viewport_size().width < window.rem_size() * 55.
+        };
         let id = match bar {
             Bar::Top => "toolbar",
             Bar::Side => "side-tools",
@@ -197,13 +233,16 @@ impl Workspace {
                     .overflow_y_scroll()
             })
             .when(!side, |d| d.px_2().overflow_x_scroll())
-            .when(bar == Bar::Top, |d| d.h_9().gap_1().border_b_1())
-            .when(bar == Bar::Bottom, |d| {
-                d.py_1().justify_between().border_t_1()
+            .when(bar == Bar::Top, |d| {
+                d.h_9().gap_1().border_b_1().bg(cx.theme().list_head)
             })
-            .children(self.settings.bars.entries(bar).iter().map(|&item| {
+            .when(bar == Bar::Bottom, |d| {
+                d.py_2().gap_2().border_t_1().bg(cx.theme().sidebar)
+            })
+            .children(items.iter().map(|&item| {
                 div()
-                    .flex_shrink_0()
+                    .when(bar == Bar::Bottom, |d| d.flex_1().min_w(rems(2.5)))
+                    .when(bar != Bar::Bottom, |d| d.flex_shrink_0())
                     .when(item == Item::Language && bar == Bar::Top, |d| d.ml_auto())
                     .child(self.tool(bar, item, narrow, cx))
             }))
