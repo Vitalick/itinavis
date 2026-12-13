@@ -10,6 +10,8 @@ struct SavedLayout {
     active: PaneId,
     groups: BTreeMap<PaneId, SavedGroup>,
     ratios: BTreeMap<PaneId, f32>,
+    #[serde(default)]
+    servers_pinned: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -25,6 +27,10 @@ struct SavedTab {
     pinned: bool,
     locked: bool,
     navigation: itinavis_files_ui::Navigation,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    filter: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    columns: Option<itinavis_files_ui::ColumnSet>,
 }
 
 impl SavedLayout {
@@ -59,6 +65,7 @@ impl Workspace {
             .map(|(&id, group)| {
                 let mut selected = 0;
                 let mut tabs = Vec::new();
+                let defaults = self.settings.columns_for(id);
                 for &tab in &group.tabs {
                     let slot = &self.files[&tab];
                     let pane = slot.pane.read(cx);
@@ -76,6 +83,9 @@ impl Workspace {
                         pinned: slot.pinned,
                         locked: pane.path_locked(),
                         navigation: pane.navigation(),
+                        filter: pane.filter().to_owned(),
+                        columns: (pane.columns().local != defaults.local)
+                            .then(|| pane.columns().local.clone()),
                     });
                 }
                 if tabs.is_empty() {
@@ -85,6 +95,8 @@ impl Workspace {
                         pinned: false,
                         locked: false,
                         navigation: self.settings.startup.navigation,
+                        filter: String::new(),
+                        columns: None,
                     });
                 }
                 (id, SavedGroup { selected, tabs })
@@ -98,6 +110,7 @@ impl Workspace {
             active: self.group(self.active),
             groups,
             ratios: self.ratios.clone(),
+            servers_pinned: self.servers_visible(),
         }
     }
 
@@ -179,8 +192,19 @@ impl Workspace {
             slot.pinned = tab.pinned && restored;
             slot.pane.update(cx, |p, cx| {
                 p.set_navigation(tab.navigation, cx);
+                if restored {
+                    if let Some(local) = tab.columns {
+                        let mut columns = p.columns().clone();
+                        columns.local = local;
+                        p.set_columns(columns, cx);
+                    }
+                    p.set_filter(&tab.filter, cx);
+                }
                 p.set_path_locked(tab.locked && restored, cx);
             });
+        }
+        if saved.servers_pinned && !self.servers_visible() {
+            self.toggle_servers(win, cx);
         }
         true
     }

@@ -9,6 +9,26 @@ enum Drag {
 
 struct Badge(String);
 
+struct DockDrag(WeakEntity<Badge>);
+impl Global for DockDrag {}
+
+impl Badge {
+    fn start(name: &str, cx: &mut App) -> Entity<Self> {
+        let badge = cx.new(|_| Self(name.to_owned()));
+        cx.set_global(DockDrag(badge.downgrade()));
+        badge
+    }
+
+    fn active(cx: &App) -> bool {
+        // The drag preview is retained by GPUI exactly while its gesture is active.
+        // Other drags, such as a file column header, must reach their own drop targets.
+        cx.has_active_drag()
+            && cx
+                .try_global::<DockDrag>()
+                .is_some_and(|drag| drag.0.upgrade().is_some())
+    }
+}
+
 impl Render for Badge {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
@@ -113,12 +133,22 @@ impl Workspace {
             )
             .item(
                 action("tab_close", |w, id, win, cx| w.close_tab(id, win, cx))
-                    .disabled(slot.pinned || (self.files.len() == 1 && slot.shell.is_none())),
+                    .disabled(slot.pinned || (self.files.len() == 1 && slot.session.is_none())),
             )
             .item(
                 action("tab_reopen", |w, _, win, cx| w.reopen_tab(win, cx))
                     .disabled(self.closed.is_empty()),
             );
+        if slot.session.is_some() {
+            menu = menu.item(action("server_new_terminal", |w, id, win, cx| {
+                w.open_terminal(id, win, cx)
+            }));
+            if slot.terminal_tab {
+                menu = menu.item(action("server_files", |w, id, win, cx| {
+                    w.open_linked_files(id, win, cx)
+                }));
+            }
+        }
         if let Some(target) = peer {
             let owner = cx.weak_entity();
             menu = menu
@@ -156,12 +186,12 @@ impl Workspace {
             assets::IconName::Pin
         } else if slot.pane.read(cx).path_locked() {
             assets::IconName::Lock
-        } else if slot.shell.is_some() {
+        } else if slot.terminal_tab {
             assets::IconName::SquareTerminal
         } else {
             assets::IconName::Folder
         };
-        let close = selected && !slot.pinned && (self.files.len() > 1 || slot.shell.is_some());
+        let close = selected && !slot.pinned && (self.files.len() > 1 || slot.session.is_some());
         div()
             .id(("tab", id))
             .test_support()
@@ -220,7 +250,7 @@ impl Workspace {
             .on_drag(Drag::Tab(id), move |_, _, win, cx| {
                 cx.stop_propagation();
                 win.refresh();
-                cx.new(|_| Badge(name.clone()))
+                Badge::start(&name, cx)
             })
             .drag_over::<Drag>(|s, _, _, cx| {
                 s.bg(cx.theme().list_hover)
@@ -253,7 +283,7 @@ impl Workspace {
         let drag_group = move |_: &Drag, _: Point<Pixels>, win: &mut Window, cx: &mut App| {
             cx.stop_propagation();
             win.refresh();
-            cx.new(|_| Badge(name.clone()))
+            Badge::start(&name, cx)
         };
         let limit = (((f32::from(width) - 96.) / 105.).floor() as usize).max(1);
         let ix = data.tabs.iter().position(|&t| t == id).unwrap();
@@ -416,6 +446,7 @@ impl Workspace {
         &self,
         layout: &Layout,
         area: Size<Pixels>,
+        mut toolbar: Option<(AnyElement, Pixels)>,
         cx: &Context<Self>,
     ) -> AnyElement {
         match layout {
@@ -452,9 +483,27 @@ impl Workspace {
                         };
                         *span *= share;
                         let initial = *span;
+                        let tools = if ix == 1 { toolbar.take() } else { None };
+                        let child = if let Some((tools, width)) = tools {
+                            area.width = (area.width - width).max(px(0.));
+                            div()
+                                .size_full()
+                                .flex()
+                                .child(tools)
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .flex_1()
+                                        .h_full()
+                                        .child(self.layout_view(child, area, None, cx)),
+                                )
+                                .into_any_element()
+                        } else {
+                            self.layout_view(child, area, None, cx)
+                        };
                         resizable_panel()
                             .when(ix == 0 && ratio.is_some(), |panel| panel.size(initial))
-                            .child(self.layout_view(child, area, cx))
+                            .child(child)
                     }))
                     .into_any_element()
             }
@@ -516,19 +565,23 @@ impl Workspace {
                                 MouseButton::Left,
                                 cx.listener(move |w, _, win, cx| {
                                     w.activate(id, cx);
-                                    win.focus(&w.focus, cx);
+                                    if !w.files[&id].terminal_tab {
+                                        win.focus(&w.focus, cx);
+                                    }
                                 }),
                             )
-                            .child(slot.pane.clone())
-                            .when(cx.has_active_drag(), |d| {
-                                d.child(self.drop_areas(group, cx))
-                            }),
+                            .child(if slot.terminal_tab {
+                                self.terminal_tab_view(id, cx)
+                            } else {
+                                slot.pane.clone().into_any_element()
+                            })
+                            .when(Badge::active(cx), |d| d.child(self.drop_areas(group, cx))),
                     )
                     .when_some(
                         slot.command.as_ref().filter(|_| self.settings.command),
                         |d, cmd| d.child(self.command_bar(id, cmd, cx)),
                     )
-                    .when(slot.shell.is_some(), |d| {
+                    .when(slot.session.is_some() && !slot.terminal_tab, |d| {
                         d.child(
                             Button::new(("tab-terminal", id))
                                 .small()
@@ -537,8 +590,7 @@ impl Workspace {
                                 .label(label("tab_terminal"))
                                 .tooltip("Ctrl+↓")
                                 .on_click(cx.listener(move |w, _, win, cx| {
-                                    w.activate(id, cx);
-                                    w.focus_command(win, cx);
+                                    w.linked_terminal(id, win, cx);
                                 })),
                         )
                     })

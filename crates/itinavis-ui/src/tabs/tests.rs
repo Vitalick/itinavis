@@ -2,6 +2,105 @@ use super::{Arc, LocalFiles, Location, Placement, Workspace, bind_keys};
 use gpui_kit::{App, AppContext, TestAppContext, Window, test::TestWindowExt};
 
 #[gpui_kit::test]
+async fn close_and_switch_use_the_live_session_even_for_the_same_saved_profile(
+    cx: &mut TestAppContext,
+) {
+    use crate::remote::Live;
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, w) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            let folder = folder.clone();
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    let (first, duplicate, other) = cx
+        .update_window(window, |_, win, cx| {
+            w.update(cx, |w, cx| {
+                let second_source = Location {
+                    source: Arc::new(LocalFiles),
+                    path: folder.path.clone(),
+                };
+                w.create_tab(0, Some(folder.clone()), win, cx);
+                let first = w.active;
+                let slot = w.files.get_mut(&first).unwrap();
+                slot.session = Some(Live::for_test("same.test", folder.clone()));
+                slot.title = Some("primary".into());
+                w.create_tab(first, None, win, cx);
+                let duplicate = w.active;
+                w.files.get_mut(&duplicate).unwrap().title = Some("linked".into());
+                w.create_tab(duplicate, Some(second_source.clone()), win, cx);
+                let other = w.active;
+                let slot = w.files.get_mut(&other).unwrap();
+                slot.session = Some(Live::for_test("same.test", second_source.clone()));
+                slot.title = Some("unrelated".into());
+                w.transfers.add_test_operation(&folder.source, "upload.zip");
+                w.transfers
+                    .add_test_operation(&second_source.source, "another.zip");
+                let description = w.closing_details(&[first], cx);
+                assert!(
+                    description.contains("primary")
+                        && description.contains("linked")
+                        && description.contains("upload.zip"),
+                    "{description}"
+                );
+                assert!(
+                    !description.contains("unrelated") && !description.contains("another.zip"),
+                    "{description}"
+                );
+                w.connect_dialog(win, cx);
+                (first, duplicate, other)
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("server_live", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find(("server-live", other)).visible());
+        win.click(("server-live", first), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        w.update(cx, |w, cx| {
+            assert_eq!(w.active, first);
+            w.close_tab(duplicate, win, cx);
+            assert!(!w.files.contains_key(&duplicate));
+            w.close_tab(first, win, cx);
+            assert!(w.files.contains_key(&first));
+        })
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("ok", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert!(!w.read(cx).files.contains_key(&first));
+        assert!(w.read(cx).files.contains_key(&other));
+        assert_eq!(w.read(cx).transfers.active_for(&folder.source).len(), 1);
+    });
+}
+
+#[gpui_kit::test]
 async fn tab_buttons_and_keys_keep_the_cursor_and_drag_live_panes(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("child")).unwrap();
@@ -155,7 +254,14 @@ async fn restore_local_tabs_after_docking_and_protect_pinned_paths(cx: &mut Test
             let slot = w.files.get_mut(&active).unwrap();
             slot.pinned = true;
             slot.title = Some("keep".into());
-            slot.pane.update(cx, |p, cx| p.set_path_locked(true, cx));
+            slot.pane.update(cx, |p, cx| {
+                p.set_path_locked(true, cx);
+                p.set_filter("*.log", cx);
+                let mut columns = p.columns().clone();
+                columns.local.brief = true;
+                columns.local.brief_width = 240;
+                p.set_columns(columns, cx);
+            });
             w.close_tab(active, win, cx);
             assert_eq!(w.active, active);
             w.ratios.insert(0, 0.42);
@@ -177,6 +283,15 @@ async fn restore_local_tabs_after_docking_and_protect_pinned_paths(cx: &mut Test
         assert_eq!(state.groups[&state.layout.first()].tabs.len(), 2);
         assert_eq!(state.active_pane(cx).folder().path, child);
         assert!(state.active_pane(cx).path_locked());
+        assert_eq!(state.active_pane(cx).filter(), "*.log");
+        assert!(state.active_pane(cx).columns().local.brief);
+        assert_eq!(state.active_pane(cx).columns().local.brief_width, 240);
+        assert!(
+            state
+                .files
+                .iter()
+                .any(|(id, slot)| *id != state.active && slot.pane.read(cx).filter().is_empty())
+        );
         assert!(state.files[&state.active].pinned);
         assert_eq!(state.display_name(state.active, cx), "keep");
     });

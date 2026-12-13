@@ -1,0 +1,303 @@
+//! Listing format is independent of navigation. Finder columns still represent folders.
+use super::*;
+use serde::{Deserialize, Serialize};
+use std::{cell::Cell, collections::BTreeMap};
+
+mod editor;
+mod header;
+pub use editor::edit_column_settings;
+mod render;
+#[cfg(test)]
+mod tests;
+mod values;
+
+/// Stable string IDs leave room for provider fields (for example "wdx.plugin.field").
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Column {
+    pub id: String,
+    pub width: u16,
+    pub visible: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SortKey {
+    pub id: String,
+    pub descending: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ColumnSet {
+    pub fields: Vec<Column>,
+    pub brief: bool,
+    pub brief_width: u16,
+    pub pin_name: bool,
+    pub sort: Vec<SortKey>,
+}
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FileColors {
+    pub foreground: Option<u32>,
+    pub background: Option<u32>,
+    pub marked: Option<u32>,
+    pub cursor: Option<u32>,
+    pub cursor_text: Option<u32>,
+    pub inverse_cursor: bool,
+    pub inverse_selection: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ColumnSettings {
+    pub local: ColumnSet,
+    pub remote: ColumnSet,
+    pub named: BTreeMap<String, ColumnSet>,
+    pub font_family: Option<String>,
+    pub font_size: Option<u16>,
+    pub font_weight: Option<u16>,
+    pub light: FileColors,
+    pub dark: FileColors,
+}
+
+impl Default for ColumnSettings {
+    fn default() -> Self {
+        Self {
+            local: ColumnSet::default(),
+            remote: ColumnSet::new(true),
+            named: BTreeMap::new(),
+            font_family: None,
+            font_size: None,
+            font_weight: None,
+            light: FileColors::default(),
+            dark: FileColors::default(),
+        }
+    }
+}
+
+impl Default for ColumnSet {
+    fn default() -> Self {
+        Self::new(false)
+    }
+}
+
+impl Column {
+    fn title(&self) -> String {
+        match self.id.as_str() {
+            "name" | "size" => label(&self.id),
+            "extension" | "modified" | "attributes" | "permissions" | "owner" | "group" => {
+                label(&format!("field_{}", self.id))
+            }
+            _ => self.id.clone(),
+        }
+    }
+    fn minimum(&self) -> u16 {
+        if self.id == "name" { 84 } else { 42 }
+    }
+}
+
+impl ColumnSet {
+    fn new(remote: bool) -> Self {
+        let fields = [
+            ("name", 174, true),
+            ("extension", 65, true),
+            ("size", 90, true),
+            ("modified", 134, true),
+            ("attributes", 78, !remote && cfg!(windows)),
+            ("permissions", 76, remote || cfg!(unix)),
+            ("owner", 84, remote),
+            ("group", 84, remote),
+        ]
+        .into_iter()
+        .map(|(id, width, visible)| Column {
+            id: id.into(),
+            width,
+            visible,
+        })
+        .collect();
+        Self {
+            fields,
+            brief: false,
+            brief_width: 175,
+            pin_name: true,
+            sort: vec![SortKey {
+                id: "name".into(),
+                descending: false,
+            }],
+        }
+    }
+
+    pub fn set_width(&mut self, id: &str, width: u16) {
+        if let Some(column) = self.fields.iter_mut().find(|f| f.id == id) {
+            column.width = width.clamp(column.minimum(), 1600);
+        }
+    }
+
+    fn normalize(&mut self) {
+        let mut ids = HashSet::new();
+        self.fields
+            .retain(|f| !f.id.is_empty() && ids.insert(f.id.clone()));
+        for mut field in Self::default().fields {
+            if ids.insert(field.id.clone()) {
+                field.visible = false;
+                self.fields.push(field);
+            }
+        }
+        for field in &mut self.fields {
+            field.visible |= field.id == "name";
+            field.width = field.width.clamp(field.minimum(), 1600);
+        }
+        if self.pin_name
+            && let Some(ix) = self.fields.iter().position(|f| f.id == "name")
+        {
+            self.fields[..=ix].rotate_right(1);
+        }
+        self.brief_width = self.brief_width.clamp(80, 1200);
+        self.sort.retain(|key| ids.remove(&key.id));
+        if self.sort.is_empty() {
+            self.sort = Self::default().sort;
+        }
+    }
+
+    fn change_sort(&mut self, id: &str, append: bool) {
+        let initial = matches!(id, "size" | "modified");
+        if append {
+            if let Some(ix) = self.sort.iter().position(|s| s.id == id) {
+                if self.sort[ix].descending != initial && self.sort.len() > 1 {
+                    self.sort.remove(ix);
+                } else {
+                    self.sort[ix].descending = !self.sort[ix].descending;
+                }
+            } else {
+                self.sort.push(SortKey {
+                    id: id.into(),
+                    descending: initial,
+                });
+            }
+        } else {
+            let descending = self
+                .sort
+                .first()
+                .filter(|s| s.id == id)
+                .map_or(initial, |s| !s.descending);
+            self.sort = vec![SortKey {
+                id: id.into(),
+                descending,
+            }];
+        }
+    }
+
+    fn move_field(&mut self, ix: usize, target: usize) {
+        if ix < self.fields.len()
+            && target < self.fields.len()
+            && (!self.pin_name || (ix != 0 && target != 0))
+        {
+            let field = self.fields.remove(ix);
+            self.fields.insert(target, field);
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Table {
+    detail_scroll: ScrollHandle,
+    brief_scroll: ScrollHandle,
+    brief_rows: Cell<usize>,
+    pub(super) reveal: Cell<bool>,
+    pinned_width: Cell<Pixels>,
+    offset: Cell<Pixels>,
+    resize: Option<(usize, Pixels, Pixels)>,
+}
+
+impl FilePane {
+    pub fn columns(&self) -> &ColumnSettings {
+        &self.columns
+    }
+
+    fn set(&self) -> &ColumnSet {
+        if self.folder.source.is_remote() {
+            &self.columns.remote
+        } else {
+            &self.columns.local
+        }
+    }
+
+    fn set_mut(&mut self) -> &mut ColumnSet {
+        if self.folder.source.is_remote() {
+            &mut self.columns.remote
+        } else {
+            &mut self.columns.local
+        }
+    }
+
+    pub fn set_columns(&mut self, mut settings: ColumnSettings, cx: &mut Context<Self>) {
+        settings.local.normalize();
+        settings.remote.normalize();
+        if self.columns == settings {
+            return;
+        }
+        let old = self.set().sort.clone();
+        self.columns = settings;
+        if old != self.set().sort {
+            self.reorder(cx);
+        }
+        self.table.detail_scroll.set_offset(Point::default());
+        self.scroll_to_cursor();
+        cx.notify();
+    }
+
+    fn commit_columns(&mut self, cx: &mut Context<Self>) {
+        self.scroll_to_cursor();
+        cx.emit(PaneEvent::ColumnsChanged);
+        cx.notify();
+    }
+
+    pub fn brief(&self) -> bool {
+        self.set().brief && self.navigation() != Navigation::Columns
+    }
+
+    pub fn set_brief(&mut self, brief: bool, cx: &mut Context<Self>) {
+        if brief && self.navigation() == Navigation::Columns {
+            self.set_navigation(Navigation::Panels, cx);
+        }
+        self.set_mut().brief = brief;
+        self.commit_columns(cx);
+    }
+
+    pub fn toggle_brief(&mut self, cx: &mut Context<Self>) {
+        self.set_brief(!self.brief(), cx);
+    }
+
+    pub fn sort(&mut self, by_size: bool, cx: &mut Context<Self>) {
+        self.sort_column(if by_size { "size" } else { "name" }, false, cx)
+    }
+
+    fn sort_column(&mut self, id: &str, append: bool, cx: &mut Context<Self>) {
+        self.set_mut().change_sort(id, append);
+        self.reorder(cx);
+        self.commit_columns(cx);
+    }
+
+    pub(crate) fn size_sort(&self) -> bool {
+        self.set().sort.iter().any(|key| key.id == "size")
+    }
+
+    pub(crate) fn order(&mut self) {
+        let set = if self.folder.source.is_remote() {
+            &self.columns.remote
+        } else {
+            &self.columns.local
+        };
+        values::sort(&mut self.entries, &set.sort);
+    }
+
+    pub(crate) fn reorder(&mut self, cx: &mut Context<Self>) {
+        let path = self.current().map(|e| e.path.clone());
+        self.order();
+        if let Some(path) = path
+            && let Some(ix) = self.entries.iter().position(|e| e.path == path)
+        {
+            self.set_cursor(Row::Entry(ix), cx);
+        }
+    }
+}

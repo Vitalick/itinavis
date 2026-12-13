@@ -60,8 +60,7 @@ impl FilePane {
         name
     }
 
-    pub(crate) fn drive_header(&self, cx: &Context<Self>) -> Div {
-        let options = self.options;
+    pub(crate) fn drive_header(&self, options: PaneOptions, cx: &Context<Self>) -> Div {
         let current = self.drives.current(&self.folder.path);
         let root = current.map_or_else(|| self.drives.root(&self.folder.path), |d| &d.root);
         let title = current.map_or_else(
@@ -342,6 +341,18 @@ impl FilePane {
     }
 
     fn breadcrumbs(&self, width: f32, cx: &Context<Self>) -> Div {
+        if !self.options.breadcrumbs {
+            return div().flex().size_full().items_center().child(
+                div()
+                    .id("raw-path")
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_ellipsis_middle()
+                    .child(self.path_label(&self.folder.path))
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(PaneEvent::OpenPath))),
+            );
+        }
         let mut path = self.folder.path.ancestors();
         let mut visible: Vec<_> = path.by_ref().take((width / 6.) as usize + 1).collect();
         visible.reverse();

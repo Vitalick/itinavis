@@ -673,6 +673,14 @@ async fn keyboard_navigation_updates_selection_and_toggles_preview(cx: &mut Test
     cx.update(|cx| assert!(workspace.read(cx).preview.is_none()));
     press("f5", cx);
     cx.update(|cx| assert!(workspace.read(cx).destination(cx).is_none()));
+    settle_dialog(cx);
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find("tx-path").visible());
+    })
+    .unwrap();
+    press("escape", cx);
+    settle_dialog(cx);
     press("ctrl-shift-t", cx);
     cx.update(|cx| assert_eq!(workspace.read(cx).files.len(), 2));
     press("tab", cx);
@@ -703,14 +711,21 @@ async fn copy_to_neighbor_and_inspect_operations(cx: &mut TestAppContext) {
         .await
         .unwrap();
     cx.run_until_parked();
-    let press = |key, cx: &mut TestAppContext| {
+    let press = |key: &'static str, cx: &mut TestAppContext| {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            win.press(key, cx);
+            if matches!(key, "ok" | "tx-advanced" | "tx_skip") {
+                win.click(key, cx);
+            } else {
+                win.press(key, cx);
+            }
         })
         .unwrap();
         cx.run_until_parked();
-        if key == "f5" {
+        if matches!(key, "escape" | "ok" | "f5") {
+            settle_dialog(cx);
+        }
+        if key == "ok" {
             // Transfers use dedicated threads outside the simulated GPUI executor.
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
             while cx.update(|cx| workspace.read(cx).transfers.busy()) {
@@ -760,7 +775,10 @@ async fn copy_to_neighbor_and_inspect_operations(cx: &mut TestAppContext) {
     press("f5", cx);
     assert!(!dest.join("sample.txt").exists());
     press("escape", cx);
+    press("escape", cx);
     press("f5", cx);
+    assert!(!dest.join("sample.txt").exists());
+    press("ok", cx);
     assert_eq!(
         std::fs::read(dest.join("sample.txt")).unwrap(),
         b"file contents"
@@ -771,6 +789,9 @@ async fn copy_to_neighbor_and_inspect_operations(cx: &mut TestAppContext) {
     cx.update(|cx| workspace.update(cx, |w, cx| assert!(w.operations_panel(cx).is_none())));
     std::fs::write(dest.join("sample.txt"), b"keep").unwrap();
     press("f5", cx);
+    press("tx-advanced", cx);
+    press("tx_skip", cx);
+    press("ok", cx);
     assert_eq!(std::fs::read(dest.join("sample.txt")).unwrap(), b"keep");
     press("home", cx);
     press("down", cx);

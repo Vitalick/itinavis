@@ -85,6 +85,14 @@ struct Document<T> {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
+    #[serde(default)]
+    pub bars: crate::menus::Bars,
+    #[serde(default)]
+    pub columns: itinavis_files_ui::ColumnSettings,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pane_columns: BTreeMap<PaneId, itinavis_files_ui::ColumnSettings>,
+    #[serde(default)]
+    pub imported: crate::migration::Saved,
     pub options: PaneOptions,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pane_overrides: BTreeMap<PaneId, PaneOptions>,
@@ -93,6 +101,8 @@ pub struct Settings {
     #[serde(serialize_with = "write_scheme", deserialize_with = "read_scheme")]
     pub scheme: Scheme,
     pub serial: bool,
+    #[serde(default)]
+    pub transfer: TransferSettings,
     pub buttons: bool,
     pub command: bool,
     #[serde(default)]
@@ -106,6 +116,43 @@ pub struct Settings {
     pub appearance: Appearance,
     #[serde(skip)]
     pub read_error: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Collision {
+    #[default]
+    Ask,
+    Skip,
+    Both,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TransferSettings {
+    pub collision: Collision,
+    pub preserve_time: bool,
+    pub preserve_attributes: bool,
+    pub verify: bool,
+    pub start_notice: bool,
+    pub finish_notice: bool,
+    pub sound: bool,
+    pub seconds: u8,
+}
+
+impl Default for TransferSettings {
+    fn default() -> Self {
+        Self {
+            collision: Collision::Ask,
+            preserve_time: false,
+            preserve_attributes: false,
+            verify: false,
+            start_notice: true,
+            finish_notice: true,
+            sound: false,
+            seconds: 5,
+        }
+    }
 }
 
 fn enabled() -> bool {
@@ -143,6 +190,18 @@ fn read_scheme<'de, D: Deserializer<'de>>(input: D) -> Result<Scheme, D::Error> 
 }
 
 impl Settings {
+    pub(super) fn restore_import_fields(&mut self, old: Self) {
+        self.options = old.options;
+        self.pane_overrides = old.pane_overrides;
+        self.columns = old.columns;
+        self.pane_columns = old.pane_columns;
+        self.bars.top = old.bars.top;
+        self.bars.vertical = old.bars.vertical;
+        self.buttons = old.buttons;
+        self.command = old.command;
+        self.show_tabs = old.show_tabs;
+        self.imported = old.imported;
+    }
     pub fn pane_options(&self, id: PaneId) -> PaneOptions {
         self.pane_overrides
             .get(&id)
@@ -150,10 +209,26 @@ impl Settings {
             .unwrap_or(self.options)
     }
 
-    pub fn pane_options_mut(&mut self, id: PaneId) -> &mut PaneOptions {
-        self.pane_overrides
-            .get_mut(&id)
-            .unwrap_or(&mut self.options)
+    pub fn columns_for(&self, id: PaneId) -> itinavis_files_ui::ColumnSettings {
+        self.pane_columns.get(&id).unwrap_or(&self.columns).clone()
+    }
+
+    pub fn edit_columns(
+        &mut self,
+        pane: Option<PaneId>,
+        edit: impl Fn(&mut itinavis_files_ui::ColumnSettings),
+    ) {
+        if let Some(id) = pane {
+            edit(
+                self.pane_columns
+                    .entry(id)
+                    .or_insert_with(|| self.columns.clone()),
+            );
+        } else {
+            edit(&mut self.columns);
+            self.pane_columns.values_mut().for_each(edit);
+        }
+        self.pane_columns.retain(|_, v| *v != self.columns);
     }
 
     // Apply just the edited field to all panes, retaining unrelated custom styles.
@@ -213,6 +288,10 @@ impl Settings {
         let dual = lines.next() == Some("dual");
         let mut settings = Self {
             pane_overrides: BTreeMap::new(),
+            bars: Default::default(),
+            columns: Default::default(),
+            pane_columns: Default::default(),
+            imported: Default::default(),
             legacy_pane_keys: false,
             show_tabs: true,
             restore_layout: true,
@@ -228,6 +307,7 @@ impl Settings {
                 ..PaneOptions::default()
             },
             serial: lines.next() == Some("serial"),
+            transfer: TransferSettings::default(),
             language,
             appearance,
             read_error: None,
@@ -297,6 +377,29 @@ mod tests {
         assert!(restored.read_error.is_none());
         assert!(restored.configured && restored.startup.dual);
         assert!(restored.restore_layout && restored.show_tabs && !restored.legacy_pane_keys);
+    }
+
+    #[test]
+    fn transfer_preferences_default_to_asking_and_never_remember_replacement() {
+        let mut old = serde_json::to_value(Settings::default()).unwrap();
+        old.as_object_mut().unwrap().remove("transfer");
+        let mut prefs: Settings = serde_json::from_value(old).unwrap();
+        assert!(prefs.transfer.collision == super::Collision::Ask);
+        assert!(prefs.transfer.start_notice && prefs.transfer.finish_notice);
+        assert_eq!(prefs.transfer.seconds, 5);
+        prefs.transfer.collision = super::Collision::Both;
+        prefs.transfer.verify = true;
+        prefs.transfer.start_notice = false;
+        prefs.transfer.sound = true;
+        prefs.transfer.seconds = 10;
+        let mut saved = serde_json::to_value(prefs).unwrap();
+        let restored: Settings = serde_json::from_value(saved.clone()).unwrap();
+        assert!(restored.transfer.collision == super::Collision::Both);
+        assert!(restored.transfer.verify && restored.transfer.sound);
+        assert!(!restored.transfer.start_notice && restored.transfer.finish_notice);
+        assert_eq!(restored.transfer.seconds, 10);
+        saved["transfer"]["collision"] = "replace".into();
+        assert!(serde_json::from_value::<Settings>(saved).is_err());
     }
 
     #[test]

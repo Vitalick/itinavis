@@ -148,16 +148,8 @@ impl FilePane {
 
     fn sizes_changed(&mut self, cx: &mut Context<Self>) {
         self.refresh_marked();
-        if self.sort_size {
-            let selected = self.current().map(|e| e.path.clone());
-            self.order();
-            if let Some(i) = self
-                .entries
-                .iter()
-                .position(|e| Some(&e.path) == selected.as_ref())
-            {
-                self.set_cursor(Row::Entry(i), cx);
-            }
+        if self.size_sort() {
+            self.reorder(cx);
         }
     }
 

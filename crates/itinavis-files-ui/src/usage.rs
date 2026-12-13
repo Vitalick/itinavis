@@ -22,7 +22,7 @@ pub(super) struct SizeMap {
     root: usize,
     visible: Vec<usize>,
     filtered: HashMap<usize, Vec<usize>>,
-    visibility: (bool, bool),
+    visibility: (bool, bool, bool),
     unknown: HashMap<usize, u64>,
     zoom: Vec<Region>,
     depth: u8,
@@ -194,7 +194,7 @@ impl SizeMap {
             root,
             visible: Vec::new(),
             filtered: HashMap::new(),
-            visibility: (true, true),
+            visibility: (true, true, true),
             unknown,
             zoom: Vec::new(),
             depth: 4,
@@ -221,12 +221,17 @@ impl SizeMap {
         let nodes = &self.report.nodes;
         // Cache only affected child lists. A name mask changes the root listing
         // alone, and excluded bytes stay in their own folder's grouped tail.
-        let visibility = (options.show_hidden, options.show_system);
+        let visibility = (options.show_hidden, options.show_system, options.show_dots);
         if self.visibility != visibility {
             self.visibility = visibility;
             self.filtered.clear();
-            let shown =
-                |n: &Node| (options.show_hidden || !n.hidden) && (options.show_system || !n.system);
+            let shown = |n: &Node| {
+                (options.show_hidden || !n.hidden)
+                    && (options.show_system || !n.system)
+                    && (options.show_dots
+                        || !cfg!(windows)
+                        || !n.name.as_encoded_bytes().starts_with(b"."))
+            };
             for node in nodes.iter().filter(|n| n.bytes > 0 && !shown(n)) {
                 if let Some(parent) = node.parent.filter(|&id| id != self.root) {
                     self.filtered.entry(parent).or_insert_with(|| {

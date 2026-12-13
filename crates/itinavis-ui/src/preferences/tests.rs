@@ -123,7 +123,7 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
             "pref_tabs",
             "pref_show_tabs",
             "pref_legacy",
-            "pref_files",
+            "pref_transfer",
             "serial",
             "pref_terminal",
             "terminal_amber",

@@ -1,7 +1,6 @@
 use super::*;
 use gpui_kit::component::{
     checkbox::Checkbox,
-    menu::{DropdownMenu, PopupMenuItem},
     radio::{Radio, RadioGroup},
 };
 use itinavis_files_ui::Navigation;
@@ -27,6 +26,7 @@ pub(super) struct Environment {
 pub(super) enum Purpose {
     FirstRun,
     Current,
+    Remember,
     Startup,
 }
 
@@ -149,105 +149,6 @@ impl Render for ColorsForm {
 }
 
 impl Workspace {
-    pub(super) fn files_menu(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let owner = cx.weak_entity();
-        let rename = self.active_pane(cx).has_single_selection();
-        Button::new("files-menu")
-            .small()
-            .ghost()
-            .label(label("files"))
-            .icon(IconName::ChevronDown)
-            .dropdown_menu(move |menu, _, _| {
-                let edit = owner.clone();
-                let reload = owner.clone();
-                menu.item(
-                    PopupMenuItem::new(format!("{}    F2", label("rename_entry")))
-                        .disabled(!rename)
-                        .on_click(move |_, win, cx| {
-                            let _ =
-                                edit.update(cx, |w, cx| w.path_dialog(PathAction::Rename, win, cx));
-                        }),
-                )
-                .item(
-                    PopupMenuItem::new(format!("{}    Ctrl+R", label("refresh"))).on_click(
-                        move |_, _, cx| {
-                            let _ = reload.update(cx, |w, cx| w.update_pane(cx, FilePane::reload));
-                        },
-                    ),
-                )
-            })
-    }
-
-    pub(super) fn view_menu(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let owner = cx.weak_entity();
-        let options = self.settings.pane_options(self.group(self.active));
-        let folder = self
-            .active_pane(cx)
-            .current()
-            .is_some_and(|e| e.kind == itinavis_files::Kind::Folder);
-        Button::new("view-menu")
-            .small()
-            .ghost()
-            .label(label("view"))
-            .icon(IconName::ChevronDown)
-            .dropdown_menu(move |menu, _, _| {
-                let change = owner.clone();
-                let startup = owner.clone();
-                let colors = owner.clone();
-                let measure = owner.clone();
-                let brackets = owner.clone();
-                let hidden = owner.clone();
-                menu.item(
-                    PopupMenuItem::new(label("view_current")).on_click(move |_, win, cx| {
-                        let _ = change
-                            .update(cx, |w, cx| w.environment_dialog(Purpose::Current, win, cx));
-                    }),
-                )
-                .item(
-                    PopupMenuItem::new(label("view_startup")).on_click(move |_, win, cx| {
-                        let _ = startup
-                            .update(cx, |w, cx| w.environment_dialog(Purpose::Startup, win, cx));
-                    }),
-                )
-                .item(
-                    PopupMenuItem::new(label("view_colors")).on_click(move |_, win, cx| {
-                        let _ = colors.update(cx, |w, cx| w.colors_dialog(win, cx));
-                    }),
-                )
-                .separator()
-                .item(
-                    PopupMenuItem::new(label("brackets"))
-                        .checked(options.brackets)
-                        .on_click(move |_, _, cx| {
-                            let _ = brackets.update(cx, |w, cx| {
-                                let options = w.settings.pane_options_mut(w.group(w.active));
-                                options.brackets = !options.brackets;
-                                w.apply_options(cx);
-                            });
-                        }),
-                )
-                .item(
-                    PopupMenuItem::new(label("show_hidden"))
-                        .checked(options.show_hidden)
-                        .on_click(move |_, _, cx| {
-                            let _ = hidden.update(cx, |w, cx| {
-                                let options = w.settings.pane_options_mut(w.group(w.active));
-                                options.show_hidden = !options.show_hidden;
-                                w.apply_options(cx);
-                            });
-                        }),
-                )
-                .item(
-                    PopupMenuItem::new(label("measure"))
-                        .disabled(!folder)
-                        .on_click(move |_, _, cx| {
-                            let _ =
-                                measure.update(cx, |w, cx| w.update_pane(cx, FilePane::measure));
-                        }),
-                )
-            })
-    }
-
     pub(super) fn startup(&self, win: &mut Window, cx: &mut Context<Self>) {
         if !self.settings.configured {
             self.environment_dialog(Purpose::FirstRun, win, cx);
@@ -262,7 +163,7 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let choices = if purpose == Purpose::Current {
+        let choices = if matches!(purpose, Purpose::Current | Purpose::Remember) {
             Environment {
                 mode: self.mode,
                 navigation: self.active_pane(cx).navigation(),
@@ -274,6 +175,7 @@ impl Workspace {
         let (title, ok) = match purpose {
             Purpose::FirstRun => ("first_run", "start"),
             Purpose::Current => ("workspace_view", "apply"),
+            Purpose::Remember => ("remember_view", "save_view"),
             Purpose::Startup => ("startup_view", "save_view"),
         };
         let form = cx.new(|_| LayoutForm {

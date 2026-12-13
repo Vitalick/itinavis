@@ -1,6 +1,9 @@
 //! Modal settings editor. Only a successful Apply or OK publishes the draft.
+mod extras;
 mod pages;
 mod samples;
+mod transfers;
+use pages::Field;
 #[cfg(test)]
 mod tests;
 use super::*;
@@ -13,6 +16,7 @@ use itinavis_files_ui::PaneOptions;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Section {
     General,
+    Bars,
     Startup,
     Tabs,
     Listing,
@@ -20,6 +24,10 @@ enum Section {
     Navigation,
     Drives,
     Files,
+    Columns,
+    Transfers,
+    Servers,
+    Import,
     Terminal,
 }
 
@@ -27,7 +35,7 @@ impl Section {
     const GROUPS: [(&'static str, &'static [Self]); 3] = [
         (
             "pref_workspace",
-            &[Self::General, Self::Startup, Self::Tabs],
+            &[Self::General, Self::Startup, Self::Tabs, Self::Bars],
         ),
         (
             "pref_panes",
@@ -36,14 +44,29 @@ impl Section {
                 Self::Selection,
                 Self::Navigation,
                 Self::Drives,
+                Self::Columns,
             ],
         ),
-        ("pref_tools", &[Self::Files, Self::Terminal]),
+        (
+            "pref_tools",
+            &[
+                Self::Files,
+                Self::Transfers,
+                Self::Servers,
+                Self::Terminal,
+                Self::Import,
+            ],
+        ),
     ];
 
     fn key(self) -> &'static str {
         match self {
             Self::General => "general",
+            Self::Bars => "custom_bars",
+            Self::Columns => "list_columns",
+            Self::Transfers => "pref_transfer",
+            Self::Servers => "ssh_manager",
+            Self::Import => "import_settings",
             Self::Startup => "startup_view",
             Self::Tabs => "pref_tabs",
             Self::Listing => "file_list",
@@ -58,7 +81,7 @@ impl Section {
     fn scoped(self) -> bool {
         matches!(
             self,
-            Self::Listing | Self::Selection | Self::Navigation | Self::Drives
+            Self::Listing | Self::Selection | Self::Navigation | Self::Drives | Self::Columns
         )
     }
 }
@@ -75,6 +98,7 @@ struct Preferences {
     draft: Settings,
     search: Entity<InputState>,
     section: Section,
+    selected_bar: crate::menus::Bar,
     pane: PaneId,
     current: bool,
     role: Role,
@@ -120,6 +144,9 @@ impl Preferences {
             Section::Listing => self.edit(|p| {
                 p.compact = options.compact;
                 p.brackets = options.brackets;
+                p.show_dots = options.show_dots;
+                p.trailing_separator = options.trailing_separator;
+                p.hidden_overlay = options.hidden_overlay;
                 p.show_hidden = options.show_hidden;
                 p.show_system = options.show_system;
                 p.selection.dim_hidden = options.selection.dim_hidden;
@@ -131,15 +158,36 @@ impl Preferences {
                 p.selection.both = options.selection.both;
             }),
             Section::Navigation => self.edit(|p| {
+                p.navigation = options.navigation;
                 p.parent_at_root = options.parent_at_root;
                 p.left_to_root = options.left_to_root;
+                p.show_path = options.show_path;
+                p.breadcrumbs = options.breadcrumbs;
+                p.status_bar = options.status_bar;
             }),
             Section::Drives => self.edit(|p| {
                 p.drive_bar = options.drive_bar;
                 p.drive_selector = options.drive_selector;
                 p.always_root = options.always_root;
             }),
-            Section::Files => self.draft.serial = defaults.serial,
+            Section::Files | Section::Import | Section::Servers => (),
+            Section::Bars => {
+                let commands = std::mem::take(&mut self.draft.bars.commands);
+                self.draft.bars = defaults.bars;
+                self.draft.bars.commands = commands;
+                self.draft.buttons = defaults.buttons;
+            }
+            Section::Transfers => {
+                self.draft.serial = defaults.serial;
+                self.draft.transfer = defaults.transfer;
+            }
+            Section::Columns => {
+                self.edit(|p| p.column_header = options.column_header);
+                self.draft
+                    .edit_columns(self.current.then_some(self.pane), |o| {
+                        *o = Default::default()
+                    });
+            }
             Section::Terminal => {
                 self.draft.scheme = defaults.scheme;
                 self.update_session = false;
@@ -174,9 +222,7 @@ impl Preferences {
             let save_layout = (self.reset_layout || !w.settings.restore_layout)
                 && self.draft.restore_layout
                 && w.settings.startup == self.draft.startup;
-            w.settings = self.draft.clone();
-            w.settings_error = None;
-            w.refresh_options(cx);
+            w.publish_settings(self.draft.clone(), cx);
             w.schedule_transfers(win, cx);
             if self.update_session
                 && let Some(shell) = &self.session
@@ -262,7 +308,9 @@ impl Render for Preferences {
             }
         }
         if !pages.iter().any(|(_, section, _)| *section == self.section)
-            && let Some((_, section, _)) = pages.first()
+            && let Some((_, section, _)) = pages
+                .iter()
+                .min_by_key(|(_, section, _)| *section == Section::Bars)
         {
             self.section = *section;
         }
@@ -298,7 +346,8 @@ impl Render for Preferences {
                 Button::new(section.key())
                     .w_full()
                     .justify_start()
-                    .when(compact || narrow, |b| b.small())
+                    .small()
+                    .when(compact, |b| b.xsmall())
                     .ghost()
                     .label(label(section.key()))
                     .selected(selected)
@@ -316,6 +365,7 @@ impl Render for Preferences {
             .flex_shrink_0()
             .h_full()
             .w(rems(if narrow { 11.5 } else { 15. }))
+            .max_h((win.viewport_size().height - win.rem_size() * 13.).max(px(150.)))
             .border_r_1()
             .border_color(cx.theme().border)
             .gap_2()
@@ -335,7 +385,13 @@ impl Render for Preferences {
                     Button::new("reset-section")
                         .w_full()
                         .small()
-                        .disabled(empty)
+                        .disabled(
+                            empty
+                                || matches!(
+                                    self.section,
+                                    Section::Files | Section::Servers | Section::Import
+                                ),
+                        )
                         .label(label("pref_reset"))
                         .on_click(cx.listener(|form, _, _, cx| {
                             form.reset();
@@ -426,20 +482,61 @@ impl Render for Preferences {
 }
 
 impl Workspace {
-    fn refresh_options(&mut self, cx: &mut Context<Self>) {
-        for (&id, slot) in &self.files {
-            let options = self.settings.pane_options(self.group(id));
-            slot.pane.update(cx, |p, cx| p.set_options(options, cx));
+    pub(super) fn publish_settings(&mut self, next: Settings, cx: &mut Context<Self>) {
+        let old = std::mem::replace(&mut self.settings, next);
+        self.settings_error = None;
+        for &id in self.files.keys() {
+            self.update_tab_settings(id, Some(&old), cx);
         }
     }
 
-    pub(super) fn apply_options(&mut self, cx: &mut Context<Self>) {
-        self.refresh_options(cx);
-        self.save_settings(cx);
-        cx.notify();
+    pub(super) fn refresh_tab_columns(&self, id: tabs::TabId, cx: &mut Context<Self>) {
+        self.update_tab_settings(id, None, cx);
+    }
+
+    fn update_tab_settings(&self, id: tabs::TabId, old: Option<&Settings>, cx: &mut Context<Self>) {
+        let group = self.group(id);
+        let mut columns = self.settings.columns_for(group);
+        let previous = old.unwrap_or(&self.settings).columns_for(group);
+        self.files[&id].pane.update(cx, |p, cx| {
+            // Keep each tab's sort and format across unrelated edits, including SSH profile overrides.
+            let live = p.columns();
+            for (dst, src, before) in [
+                (&mut columns.local, &live.local, &previous.local),
+                (&mut columns.remote, &live.remote, &previous.remote),
+            ] {
+                if dst.sort == before.sort {
+                    dst.sort.clone_from(&src.sort);
+                }
+                if dst.brief == before.brief {
+                    dst.brief = src.brief;
+                }
+            }
+            if live != &columns {
+                p.set_columns(columns, cx);
+            }
+            let options = self.tab_options(id);
+            if old.is_some_and(|prior| prior.pane_options(group).navigation != options.navigation) {
+                p.set_navigation(
+                    options
+                        .navigation
+                        .unwrap_or(self.settings.startup.navigation),
+                    cx,
+                );
+            }
+            p.set_options(options, cx);
+        });
     }
 
     pub(super) fn preferences(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings_page(Section::General, window, cx);
+    }
+
+    pub(super) fn customize(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings_page(Section::Bars, window, cx);
+    }
+
+    fn settings_page(&self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         let owner = cx.weak_entity();
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(label("pref_search")));
         let form = cx.new(|cx: &mut Context<Preferences>| {
@@ -453,7 +550,8 @@ impl Workspace {
                 owner,
                 search,
                 draft: self.settings.clone(),
-                section: Section::General,
+                section,
+                selected_bar: crate::menus::Bar::Top,
                 role: Role::Cursor,
                 pane: self.group(self.active),
                 current: false,

@@ -1,4 +1,6 @@
 mod appearance;
+mod columns;
+pub use columns::{Column, ColumnSet, ColumnSettings, FileColors, SortKey, edit_column_settings};
 mod drives;
 pub use appearance::{Fill, Ink, PaneOptions, RowStyle, SelectionStyle, Weight};
 mod filter;
@@ -35,6 +37,18 @@ pub enum PaneEvent {
     OpenPath,
     Bookmarks,
     Rename,
+    ColumnsChanged,
+    Command(PaneCommand),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PaneCommand {
+    View,
+    Edit,
+    Copy,
+    Move,
+    Create,
+    Delete,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -61,8 +75,8 @@ pub struct FilePane {
     marked: HashSet<PathBuf>,
     marked_size: drives::MarkedSize,
     options: PaneOptions,
-    sort_size: bool,
-    reverse: bool,
+    columns: ColumnSettings,
+    table: columns::Table,
     scan: Option<SizeJob>,
     snapshots: Snapshots,
     map: Option<usage::SizeMap>,
@@ -124,6 +138,7 @@ impl EventEmitter<PaneEvent> for FilePane {}
 
 impl FilePane {
     pub fn new(folder: Location, options: PaneOptions, cx: &mut Context<Self>) -> Self {
+        let options = options.for_source(folder.source.is_remote());
         let mut pane = Self {
             drives: drives::Drives::new(&folder, cx),
             folder,
@@ -140,10 +155,10 @@ impl FilePane {
             retry: None,
             load: None,
             options,
+            columns: ColumnSettings::default(),
+            table: columns::Table::default(),
             marked: Default::default(),
             marked_size: Default::default(),
-            sort_size: false,
-            reverse: false,
             scan: None,
             snapshots: Snapshots::default(),
             map: None,
@@ -190,7 +205,9 @@ impl FilePane {
     }
 
     pub fn set_options(&mut self, options: PaneOptions, cx: &mut Context<Self>) {
+        let options = options.for_source(self.folder.source.is_remote());
         let refilter = self.options.show_hidden != options.show_hidden
+            || self.options.show_dots != options.show_dots
             || self.options.show_system != options.show_system;
         self.options = options;
         if refilter {
@@ -247,17 +264,7 @@ impl FilePane {
                     && self.current().is_some_and(|e| e.kind != Kind::Other)))
     }
     pub fn can_move(&self) -> bool {
-        if self.marked.is_empty() {
-            return self.ready()
-                && !self.nested_map_selection()
-                && self.selected_file_path().is_some();
-        }
-        self.ready()
-            && self.marked.len() == 1
-            && self
-                .entries
-                .iter()
-                .any(|e| e.kind == Kind::File && self.marked.contains(&e.path))
+        self.has_selection()
     }
     pub fn has_single_selection(&self) -> bool {
         self.has_selection() && self.marked.len() <= 1
@@ -342,47 +349,6 @@ impl FilePane {
             self.report = Some(label("no_match"));
             cx.notify();
         }
-    }
-
-    fn order(&mut self) {
-        use std::cmp::Reverse;
-
-        if self.sort_size {
-            if self.reverse {
-                self.entries
-                    .sort_by_key(|e| (e.kind, e.size.is_none(), e.size));
-            } else {
-                self.entries.sort_by_key(|e| (e.kind, Reverse(e.size)));
-            }
-        } else {
-            let name = |e: &Entry| {
-                e.path
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .to_lowercase()
-            };
-            if self.reverse {
-                self.entries
-                    .sort_by_cached_key(|e| (e.kind, Reverse(name(e))));
-            } else {
-                self.entries.sort_by_cached_key(|e| (e.kind, name(e)));
-            }
-        }
-    }
-    pub fn sort(&mut self, by_size: bool, cx: &mut Context<Self>) {
-        let path = self.current().map(|e| e.path.clone());
-        self.reverse = self.sort_size == by_size && !self.reverse;
-        self.sort_size = by_size;
-        self.order();
-        if let Some(i) = self
-            .entries
-            .iter()
-            .position(|e| Some(&e.path) == path.as_ref())
-        {
-            self.set_cursor(Row::Entry(i), cx);
-        }
-        cx.notify();
     }
 
     pub fn selected_file(&self) -> Option<Location> {
@@ -578,6 +544,7 @@ impl FilePane {
     }
 
     fn scroll_to_cursor(&self) {
+        self.table.reveal.set(true);
         let ix = match self.selected {
             Some(Row::Entry(i)) => i + usize::from(self.has_parent_row()),
             _ => 0,
@@ -631,8 +598,8 @@ impl FilePane {
         let hover = cx.theme().list_hover;
         let style = self.options.selection;
         let folder = folder.to_owned();
-        style
-            .row(div(), selected, false, self.active, cx)
+        let row = style.row(div(), selected, false, self.active, cx);
+        self.file_style(row, selected, false, cx)
             .id("parent-row")
             .test_support()
             .role(Role::ListBoxOption)
@@ -643,6 +610,7 @@ impl FilePane {
             })
             .h_8()
             .when(self.options.compact, |d| d.h_6())
+            .when(listing, |d| d.min_h(self.min_row_height()))
             .w_full()
             .flex()
             .items_center()
@@ -651,7 +619,13 @@ impl FilePane {
             .when(!enabled, |d| d.text_color(cx.theme().muted_foreground))
             .when(enabled && !selected, |d| d.hover(move |s| s.bg(hover)))
             .child(Icon::new(IconName::ArrowUp).small())
-            .child(style.name("[..]".into(), selected, false, false, cx))
+            .child(
+                style
+                    .name("[..]".into(), selected, false, false, cx)
+                    .when_some(self.ink(selected, false, cx), |d, color| {
+                        d.text_color(color)
+                    }),
+            )
             .when(!enabled, |d| {
                 d.child(div().text_xs().truncate().child(label("already_root")))
             })
@@ -674,196 +648,165 @@ impl FilePane {
             .into_any_element()
     }
 
-    fn rows(
-        &mut self,
-        range: Range<usize>,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        range
-            .filter_map(|ix| {
-                let Some(i) = ix.checked_sub(usize::from(self.has_parent_row())) else {
-                    return Some(self.parent_row(&self.folder.path, true, cx));
+    fn item_row(&self, ix: usize, cx: &Context<Self>) -> AnyElement {
+        let Some(i) = ix.checked_sub(usize::from(self.has_parent_row())) else {
+            return self.parent_row(&self.folder.path, true, cx);
+        };
+        let entry = &self.entries[i];
+        let path = Arc::<Path>::from(entry.path.as_path());
+        let selected = self.selected == Some(Row::Entry(i));
+        let marked = self.marked.contains(&entry.path);
+        let style = self.options.selection;
+        let context_path = path.clone();
+        let owner = cx.weak_entity();
+        let hover = cx.theme().list_hover;
+        let name = self.entry_name(&path, entry.kind == Kind::Folder);
+        let row = style.row(div(), selected, marked, self.active, cx);
+        self.file_style(row, selected, marked, cx)
+            .id(path.clone())
+            .test_support()
+            .w_full()
+            .min_w_0()
+            .overflow_hidden()
+            .role(Role::ListBoxOption)
+            .aria_selected(marked || selected)
+            .aria_label(name.clone())
+            .when(
+                self.brief() || self.navigation() == Navigation::Columns,
+                |d| {
+                    let name = name.clone();
+                    d.tooltip(move |win, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(name.clone()).build(win, cx)
+                    })
+                },
+            )
+            .when(self.options.compact, |d| d.h_6())
+            .when(!self.options.compact, |d| d.h_8())
+            .min_h(self.min_row_height())
+            .flex()
+            .items_center()
+            .when(!selected && !marked, |d| d.hover(move |s| s.bg(hover)))
+            .child(self.row_cells(entry, name, selected, marked, cx))
+            .on_click(cx.listener(move |pane, event: &ClickEvent, _, cx| {
+                if pane.entries.get(i).is_none_or(|e| e.path != *path) {
+                    return;
+                }
+                cx.emit(PaneEvent::Activate);
+                pane.select(i, cx);
+                if event.modifiers().control {
+                    pane.mark(cx);
+                }
+                if event.click_count() == 2 {
+                    pane.open(cx);
+                }
+            }))
+            .context_menu(move |menu, _, cx| {
+                let Some(owner) = owner.upgrade() else {
+                    return menu;
                 };
-                let entry = self.entries.get(i)?;
-                let path = Arc::<Path>::from(entry.path.as_path());
-                let selected = self.selected == Some(Row::Entry(i));
-                let marked = self.marked.contains(&entry.path);
-                let measuring = self.scan.as_ref().filter(|job| job.path == entry.path);
-                let folder = entry.kind == Kind::Folder;
-                let name = self.options.name(&path, folder);
-                let style = self.options.selection;
-                let context_path = path.clone();
-                let owner = cx.weak_entity();
-                let hover = cx.theme().list_hover;
-                Some(
-                    style
-                        .row(div(), selected, marked, self.active, cx)
-                        .id(path.clone())
-                        .test_support()
-                        .w_full()
-                        .role(Role::ListBoxOption)
-                        .aria_selected(marked || selected)
-                        .aria_label(name.clone())
-                        .when(self.options.compact, |d| d.h_6())
-                        .when(!self.options.compact, |d| d.h_8())
-                        .px_3()
-                        .flex()
-                        .gap_2()
-                        .items_center()
-                        .when(!selected, |d| d.hover(move |s| s.bg(hover)))
-                        .child(style.icon(folder, entry.hidden, marked, cx))
-                        .child(style.name(name, selected, marked, entry.hidden, cx))
-                        .when_some(measuring, |d, job| {
-                            d.child(format!(
-                                "… {}",
-                                format_size(job.scan.progress().bytes, self.options.exact_bytes)
-                            ))
-                        })
-                        .when_some(entry.size.filter(|_| measuring.is_none()), |d, size| {
-                            d.child(
-                                div()
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(format_size(size, self.options.exact_bytes)),
-                            )
-                        })
-                        .when(folder && self.navigation() == Navigation::Columns, |d| {
-                            d.child(Icon::new(assets::IconName::ChevronRight).small())
-                        })
-                        .on_click(cx.listener(move |pane, event: &ClickEvent, _, cx| {
-                            if pane.entries.get(i).is_none_or(|e| e.path != *path) {
-                                return;
-                            }
-                            cx.emit(PaneEvent::Activate);
-                            pane.select(i, cx);
-                            if event.modifiers().control {
-                                pane.mark(cx);
-                            }
-                            if event.click_count() == 2 {
-                                pane.open(cx);
-                            }
-                        }))
-                        .context_menu(move |menu, _, cx| {
-                            let path = context_path.clone();
-                            let rename = owner
-                                .update(cx, |p, cx| {
-                                    if p.entries.get(i).is_none_or(|e| e.path != *path) {
-                                        return false;
-                                    }
-                                    cx.emit(PaneEvent::Activate);
-                                    p.select(i, cx);
-                                    p.has_single_selection()
-                                        && (p.marked.is_empty() || p.marked.contains(path.as_ref()))
-                                })
-                                .unwrap_or(false);
-                            let pane = owner.clone();
-                            let refresh = owner.clone();
-                            menu.item(
-                                PopupMenuItem::new(format!("{}    F2", label("rename_entry")))
-                                    .disabled(!rename)
-                                    .on_click(move |_, _, cx| {
-                                        let _ = pane.update(cx, |p, cx| {
-                                            if p.has_single_selection()
-                                                && p.selected_items()
-                                                    .first()
-                                                    .is_some_and(|e| e.path == *path)
-                                            {
-                                                cx.emit(PaneEvent::Rename);
-                                            }
-                                        });
-                                    }),
-                            )
-                            .item(
-                                PopupMenuItem::new(format!("{}    Ctrl+R", label("refresh")))
-                                    .on_click(move |_, _, cx| {
-                                        let _ = refresh.update(cx, FilePane::reload);
-                                    }),
-                            )
-                        })
-                        .into_any_element(),
-                )
+                owner.update(cx, |pane, cx| pane.file_menu(menu, i, &context_path, cx))
             })
-            .collect()
+            .into_any_element()
+    }
+
+    fn file_menu(
+        &mut self,
+        mut menu: gpui_kit::component::menu::PopupMenu,
+        i: usize,
+        path: &Path,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::component::menu::PopupMenu {
+        if self.entries.get(i).is_none_or(|e| e.path != path) {
+            return menu;
+        }
+        cx.emit(PaneEvent::Activate);
+        self.select(i, cx);
+        let path = Arc::<Path>::from(path);
+        let marks = Arc::new(self.marked.clone());
+        for (key, shortcut, action) in [
+            ("rename_entry", "F2", None),
+            ("preview", "F3", Some(PaneCommand::View)),
+            ("edit", "F4", Some(PaneCommand::Edit)),
+            ("copy", "F5", Some(PaneCommand::Copy)),
+            ("move", "F6", Some(PaneCommand::Move)),
+            ("mkdir", "F7", Some(PaneCommand::Create)),
+            ("delete", "F8", Some(PaneCommand::Delete)),
+        ] {
+            let path = path.clone();
+            let marks = marks.clone();
+            let owner = cx.weak_entity();
+            menu = menu.item(
+                PopupMenuItem::new(format!("{}    {shortcut}", label(key)))
+                    .disabled(!self.command_enabled(action, &path))
+                    .on_click(move |_, _, cx| {
+                        let _ = owner.update(cx, |p, cx| {
+                            if p.current().is_some_and(|e| e.path == *path)
+                                && p.marked == *marks
+                                && p.command_enabled(action, &path)
+                            {
+                                cx.emit(action.map_or(PaneEvent::Rename, PaneEvent::Command));
+                            }
+                        });
+                    }),
+            );
+        }
+        let owner = cx.weak_entity();
+        menu.separator().item(
+            PopupMenuItem::new(format!("{}    Ctrl+R", label("refresh"))).on_click(
+                move |_, _, cx| {
+                    let _ = owner.update(cx, FilePane::reload);
+                },
+            ),
+        )
+    }
+
+    fn command_enabled(&self, action: Option<PaneCommand>, path: &Path) -> bool {
+        match action {
+            None => {
+                self.has_single_selection()
+                    && (self.marked.is_empty() || self.marked.contains(path))
+            }
+            Some(PaneCommand::View) => self.selected_file_path().is_some(),
+            Some(PaneCommand::Edit) => {
+                !self.folder.source.is_remote() && self.selected_file_path().is_some()
+            }
+            Some(PaneCommand::Create) => self.can_create(),
+            Some(PaneCommand::Copy | PaneCommand::Move | PaneCommand::Delete) => {
+                self.has_selection()
+            }
+        }
+    }
+
+    fn listing(&self, cx: &Context<Self>) -> Div {
+        div()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .overflow_hidden()
+            .child(container_query(cx.processor(
+                |pane, size: Size<Pixels>, window, cx| pane.render_listing(size, window, cx),
+            )))
     }
 }
 
 impl FilePane {
-    fn listing(&self, cx: &Context<Self>) -> Div {
-        let path = self.path_label(&self.folder.path);
-        let message = if self.history.is_empty() && self.load.is_some() {
-            Some(label("loading"))
-        } else if self.entries.is_empty() && !self.hidden.is_empty() {
-            Some(label("no_match"))
-        } else if self.entries.is_empty() && self.error.is_none() {
-            Some(label("empty"))
-        } else {
-            None
-        };
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .min_w_0()
-            .child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .px_3()
-                    .py_1()
-                    .bg(cx.theme().list_head)
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .children([("name", false), ("size", true)].map(|(key, size)| {
-                        let arrow = if self.sort_size != size {
-                            ""
-                        } else if size != self.reverse {
-                            " ↓"
-                        } else {
-                            " ↑"
-                        };
-                        Button::new(key)
-                            .ghost()
-                            .small()
-                            .label(format!("{}{arrow}", label(key)))
-                            .on_click(cx.listener(move |pane, _, _, cx| pane.sort(size, cx)))
-                    })),
-            )
-            .when(message.is_some() && self.has_parent_row(), |d| {
-                d.child(self.parent_row(&self.folder.path, true, cx))
-            })
-            .child(if let Some(message) = message {
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .p_3()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(message)
-                    .into_any_element()
-            } else {
-                div()
-                    .id("entries")
-                    .role(Role::ListBox)
-                    .aria_label(path)
-                    .flex_1()
-                    .min_h_0()
-                    .child(
-                        uniform_list(
-                            "files",
-                            self.entries.len() + usize::from(self.has_parent_row()),
-                            cx.processor(Self::rows),
-                        )
-                        .track_scroll(&self.scroll)
-                        .size_full(),
-                    )
-                    .into_any_element()
-            })
-    }
-}
-
-impl Render for FilePane {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn body(&self, size: Size<Pixels>, window: &Window, cx: &Context<Self>) -> Div {
+        // A horizontal split may leave little more than two file rows. Keep
+        // access to mounted volumes and the address on one line when possible.
+        let progress = self.scan.is_some() || self.partial.is_some() || self.report.is_some();
+        let alerts = usize::from(self.error.is_some())
+            + usize::from(!self.mask.is_empty())
+            + usize::from(progress);
+        let height = size.height / window.rem_size() - 2. * alerts as f32;
+        let compact = height < 12.;
+        let mut options = self.options;
+        if height < 4.5 {
+            options.drive_selector = false;
+            options.drive_bar = false;
+            options.show_path = false;
+        }
+        let share = compact && options.show_path;
+        let status = options.status_bar && !compact;
         div()
             .flex()
             .flex_col()
@@ -875,8 +818,20 @@ impl Render for FilePane {
                 MouseButton::Left,
                 cx.listener(|_, _, _, cx| cx.emit(PaneEvent::Activate)),
             )
-            .child(self.drive_header(cx))
-            .child(self.navigation_header(cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .min_w_0()
+                    .when(!share, |d| d.flex_col())
+                    .child(
+                        self.drive_header(options, cx)
+                            .when(share, |d| d.max_w(relative(0.38))),
+                    )
+                    .when(options.show_path, |d| {
+                        d.child(self.navigation_header(cx).when(share, |d| d.h_8().flex_1()))
+                    }),
+            )
             .when_some(self.error.as_ref(), |d, error| {
                 let message = format!("{} · {error}", label("failed"));
                 d.child(
@@ -933,38 +888,48 @@ impl Render for FilePane {
             })
             .child(self.navigation_view(cx))
             .when_some(self.map.as_ref(), |d, map| d.child(map.render(self, cx)))
-            .child(
-                div()
-                    .px_3()
-                    .py_1()
-                    .border_t_1()
-                    .border_color(cx.theme().border)
-                    .text_color(cx.theme().muted_foreground)
-                    .text_xs()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .child(self.item_status())
-                    .when_some(self.scan.as_ref(), |d, job| {
-                        d.child(format!(
-                            "{} · {}",
-                            label("scanning"),
-                            job.scan.progress().files
-                        ))
-                        .child(
-                            Button::new("stop-scan")
-                                .small()
-                                .ghost()
-                                .label(label("cancel"))
-                                .on_click(cx.listener(|pane, _, _, cx| pane.measure_or_cancel(cx))),
-                        )
-                    })
-                    .when_some(self.partial.as_ref(), |d, partial| {
-                        d.child(partial.button(cx))
-                    })
-                    .when_some(self.report.clone(), |d, r| {
-                        d.child(div().flex_1().min_w_0().truncate().child(r))
-                    }),
-            )
+            .when(status || progress, |d| {
+                d.child(
+                    div()
+                        .px_3()
+                        .py_1()
+                        .border_t_1()
+                        .border_color(cx.theme().border)
+                        .text_color(cx.theme().muted_foreground)
+                        .text_xs()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .when(status, |d| d.child(self.item_status()))
+                        .when_some(self.scan.as_ref(), |d, job| {
+                            d.child(format!(
+                                "{} · {}",
+                                label("scanning"),
+                                job.scan.progress().files
+                            ))
+                            .child(
+                                Button::new("stop-scan")
+                                    .small()
+                                    .ghost()
+                                    .label(label("cancel"))
+                                    .on_click(
+                                        cx.listener(|pane, _, _, cx| pane.measure_or_cancel(cx)),
+                                    ),
+                            )
+                        })
+                        .when_some(self.partial.as_ref(), |d, partial| {
+                            d.child(partial.button(cx))
+                        })
+                        .when_some(self.report.clone(), |d, r| {
+                            d.child(div().flex_1().min_w_0().truncate().child(r))
+                        }),
+                )
+            })
+    }
+}
+
+impl Render for FilePane {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        container_query(cx.processor(|pane, size, window, cx| pane.body(size, window, cx)))
     }
 }

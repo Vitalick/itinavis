@@ -66,6 +66,12 @@ fn mount_selection_uses_component_boundaries_and_last_success_per_pane(cx: &mut 
     let left = create("/work");
     let right = create("/other");
     cx.run_until_parked();
+    right.update(cx, |p, cx| {
+        let mut settings = p.columns().clone();
+        settings.remote.set_width("name", 250);
+        settings.remote.brief = true;
+        p.set_columns(settings, cx);
+    });
     for pane in [&left, &right] {
         pane.update(cx, |p, cx| {
             mounts(p);
@@ -88,8 +94,14 @@ fn mount_selection_uses_component_boundaries_and_last_success_per_pane(cx: &mut 
         });
     }
     cx.run_until_parked();
-    right.update(cx, |p, _| assert_eq!(p.folder.path, Path::new("/usb")));
+    right.update(cx, |p, _| {
+        assert_eq!(p.folder.path, Path::new("/usb"));
+        assert!(p.brief());
+        assert_eq!(p.columns().remote.fields[0].width, 250);
+    });
     left.update(cx, |p, cx| {
+        assert!(!p.brief());
+        assert_eq!(p.columns(), &crate::ColumnSettings::default());
         assert_eq!(p.folder.path, Path::new("/usb/sub"));
         let before = p.drives.items.clone();
         p.drives.update(&before[..1], Some(&p.folder.path));

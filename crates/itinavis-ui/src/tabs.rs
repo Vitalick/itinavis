@@ -11,7 +11,7 @@ pub(super) type TabId = usize;
 
 pub(super) struct Group {
     pub active: TabId,
-    tabs: Vec<TabId>,
+    pub(super) tabs: Vec<TabId>,
 }
 
 impl Group {
@@ -70,6 +70,11 @@ impl Workspace {
         if let Some(title) = &slot.title {
             return title.clone();
         }
+        if slot.terminal_tab
+            && let Some(live) = &slot.session
+        {
+            return live.title.clone();
+        }
         let path = &slot.pane.read(cx).folder().path;
         path.file_name()
             .unwrap_or(path.as_os_str())
@@ -80,26 +85,32 @@ impl Workspace {
     pub(super) fn copy_session(&mut self, from: TabId, to: TabId, cx: &mut Context<Self>) {
         let original = self.files[&from].pane.clone();
         let shell = self.files[&from].shell.clone();
+        let session = self.files[&from].session.clone();
         let bookmarks = self.files[&from].bookmarks.clone();
         let slot = self.files.get_mut(&to).unwrap();
         slot.pane
             .update(cx, |p, cx| p.inherit_sizes(original.read(cx)));
-        if let Some(shell) = &shell {
-            let title = shell.read(cx).title.clone();
+        if let Some(session) = &session {
+            let title = session.title.clone();
             slot.pane.update(cx, |p, cx| p.set_server_name(title, cx));
         }
         slot.shell = shell;
+        slot.session = session;
         slot.bookmarks = bookmarks;
     }
 
-    fn select_tab(&mut self, id: TabId, win: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn select_tab(&mut self, id: TabId, win: &mut Window, cx: &mut Context<Self>) {
         if !self.files.contains_key(&id) {
             return;
         }
         self.dismiss_preview();
         self.expanded = false;
         self.activate(id, cx);
-        win.focus(&self.focus, cx);
+        if self.files[&id].terminal_tab {
+            self.focus_command(win, cx);
+        } else {
+            win.focus(&self.focus, cx);
+        }
         cx.notify();
     }
 
@@ -110,6 +121,10 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if folder.is_none() && self.files[&from].terminal_tab {
+            self.open_terminal(from, win, cx);
+            return;
+        }
         self.dismiss_preview();
         let group = self.group(from);
         let id = self.next_id;
@@ -122,20 +137,19 @@ impl Workspace {
         self.add_files(id, location, win, cx);
         if duplicate {
             self.copy_session(from, id, cx);
-            let mode = self.files[&from].pane.read(cx).navigation();
-            self.files[&id]
-                .pane
-                .update(cx, |p, cx| p.set_navigation(mode, cx));
+            let source = self.files[&from].pane.read(cx);
+            let mode = source.navigation();
+            let columns = source.columns().clone();
+            let filter = source.filter().to_owned();
+            self.files[&id].pane.update(cx, |p, cx| {
+                p.set_navigation(mode, cx);
+                p.set_columns(columns, cx);
+                if !filter.is_empty() {
+                    p.set_filter(&filter, cx);
+                }
+            });
         }
         self.select_tab(id, win, cx);
-    }
-
-    pub(super) fn add_shortcut(&mut self, shifted: bool, win: &mut Window, cx: &mut Context<Self>) {
-        if shifted != self.settings.legacy_pane_keys {
-            self.split(SplitAxis::Columns, win, cx);
-        } else {
-            self.create_tab(self.active, None, win, cx);
-        }
     }
 
     pub(super) fn cycle_tab(&mut self, delta: isize, win: &mut Window, cx: &mut Context<Self>) {
@@ -185,19 +199,6 @@ impl Workspace {
         }
     }
 
-    pub(super) fn close_shortcut(
-        &mut self,
-        shifted: bool,
-        win: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if shifted != self.settings.legacy_pane_keys {
-            self.close_active(win, cx);
-        } else {
-            self.close_tab(self.active, win, cx);
-        }
-    }
-
     fn forget_tab(&mut self, id: TabId, cx: &App) {
         if let Some(slot) = self.files.remove(&id) {
             let folder = slot.pane.read(cx).folder();
@@ -208,7 +209,54 @@ impl Workspace {
         }
     }
 
-    fn close_tab(&mut self, id: TabId, win: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn closing_details(&self, ids: &[TabId], cx: &App) -> String {
+        let mut lines = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for &id in ids {
+            let slot = &self.files[&id];
+            let folder = slot.pane.read(cx).folder();
+            let Some(live) = &slot.session else {
+                lines.push(self.describe(folder, cx));
+                continue;
+            };
+            if !seen.insert(Arc::as_ptr(live)) {
+                continue;
+            }
+            lines.push(live.title.clone());
+            for (&tab, other) in self.files.iter().filter(|(_, slot)| slot.belongs_to(live)) {
+                let state = label(if ids.contains(&tab) {
+                    "tab_close"
+                } else {
+                    "server_stays_open"
+                });
+                let kind = if other.terminal_tab {
+                    label("server_terminal")
+                } else {
+                    other
+                        .pane
+                        .read(cx)
+                        .folder()
+                        .path
+                        .to_string_lossy()
+                        .replace('\\', "/")
+                };
+                lines.push(format!(
+                    "  {state} · {} · {kind}",
+                    self.display_name(tab, cx)
+                ));
+            }
+            if let Some(location) = live.files.get() {
+                let transfers = self.transfers.active_for(&location.source);
+                if !transfers.is_empty() {
+                    lines.push(label("transfer_continues"));
+                    lines.extend(transfers);
+                }
+            }
+        }
+        lines.join("\n")
+    }
+
+    pub(super) fn close_tab(&mut self, id: TabId, win: &mut Window, cx: &mut Context<Self>) {
         if self.files.get(&id).is_none_or(|s| s.pinned) {
             return;
         }
@@ -218,19 +266,19 @@ impl Workspace {
             self.close_active(win, cx);
             return;
         }
-        if let Some(shell) = self.files[&id].shell.as_ref()
-            && self
-                .files
-                .values()
-                .filter(|s| s.shell.as_ref() == Some(shell))
-                .count()
-                == 1
+        if let Some(live) = self.files[&id].session.as_ref()
+            && (self.files[&id].terminal_tab
+                || self.files.values().filter(|s| s.belongs_to(live)).count() == 1
+                || self.files[&id].shell.as_ref().is_some_and(|shell| {
+                    self.files
+                        .values()
+                        .filter(|s| s.shell.as_ref() == Some(shell))
+                        .count()
+                        == 1
+                }))
         {
             let owner = cx.weak_entity();
-            let mut text = self.describe(self.files[&id].pane.read(cx).folder(), cx);
-            if self.transfers.busy() {
-                text.push_str(&format!("\n{}", label("transfer_continues")));
-            }
+            let text = self.closing_details(&[id], cx);
             win.open_alert_dialog(cx, move |dialog, _, _| {
                 let owner = owner.clone();
                 dialog
@@ -275,30 +323,20 @@ impl Workspace {
             cx.notify();
             return;
         }
-        if self.groups.len() == 1 && tabs.len() == 1 && self.shell().is_none() {
+        if self.groups.len() == 1 && tabs.len() == 1 && self.files[&self.active].session.is_none() {
             return;
         }
-        if tabs.len() > 1 || tabs.iter().any(|id| self.files[id].shell.is_some()) {
+        if tabs.len() > 1 || tabs.iter().any(|id| self.files[id].session.is_some()) {
             let owner = cx.weak_entity();
             let ids = tabs.clone();
-            let names = ids
-                .iter()
-                .map(|&id| self.describe(self.files[&id].pane.read(cx).folder(), cx))
-                .collect::<Vec<_>>()
-                .join("\n");
-            let busy = self.transfers.busy();
+            let names = self.closing_details(&ids, cx);
             win.open_alert_dialog(cx, move |dialog, _, _| {
                 let owner = owner.clone();
                 let ids = ids.clone();
-                let detail = if busy {
-                    format!("{}\n{}", label("transfer_continues"), names)
-                } else {
-                    names.clone()
-                };
                 dialog
                     .confirm()
                     .title(label("close"))
-                    .description(detail)
+                    .description(names.clone())
                     .button_props(commands::buttons("close"))
                     .on_ok(move |_, win, cx| {
                         let _ = owner.update(cx, |w, cx| {
@@ -420,10 +458,7 @@ impl Workspace {
             tabs.insert(index.unwrap_or(tabs.len()), id);
         }
         if dest != source {
-            let opts = self.settings.pane_options(dest);
-            self.files[&id]
-                .pane
-                .update(cx, |p, cx| p.set_options(opts, cx));
+            self.refresh_tab_columns(id, cx);
         }
         self.select_tab(id, win, cx);
         if edge.is_some() || single {

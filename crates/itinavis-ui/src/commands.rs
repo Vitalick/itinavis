@@ -1,8 +1,7 @@
 use super::*;
 #[cfg(test)]
 mod tests;
-use gpui_kit::component::button::ButtonVariant;
-use itinavis_files::{Kind, child_path};
+use itinavis_files::child_path;
 use std::{
     collections::VecDeque,
     io::{self, Read},
@@ -263,7 +262,7 @@ pub(super) fn edit(path: &Path) -> io::Result<()> {
     command.arg(path).spawn().map(|_| ())
 }
 
-fn directory(folder: &Location, text: &str) -> Option<PathBuf> {
+pub(super) fn directory(folder: &Location, text: &str) -> Option<PathBuf> {
     let text = text.trim().trim_matches('"');
     if text.is_empty() {
         return None;
@@ -349,6 +348,8 @@ impl Workspace {
                 cx.notify();
             }
             window.focus(&shell.read(cx).focus.clone(), cx);
+        } else if self.files[&self.active].session.is_some() {
+            self.open_terminal(self.active, window, cx);
         } else if self.settings.command
             && let Some(line) = &self.files[&self.active].command
         {
@@ -434,7 +435,7 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn run_command(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+    pub(super) fn run_command(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
         let text = text.trim();
         if text.is_empty() || self.shell().is_some() {
             return false;
@@ -638,54 +639,5 @@ impl Workspace {
         });
         form.update(cx, |form, _| form.dialog = Some(id));
         window.on_next_frame(move |win, cx| focus.update(cx, |field, cx| field.focus(win, cx)));
-    }
-
-    pub(super) fn confirm_file(&self, delete: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let pane = self.active_pane(cx);
-        let items = pane.selected_items();
-        if items.len() != 1 || items[0].kind == Kind::Other {
-            return;
-        }
-        let item = items[0].clone();
-        let source = pane.folder().clone();
-        let action = if delete { "delete" } else { "move" };
-        let props = buttons(action);
-        let (detail, props, destination) = if delete {
-            (
-                label("permanent"),
-                props.ok_variant(ButtonVariant::Danger),
-                None,
-            )
-        } else {
-            let Some(target) = self.destination(cx).filter(|_| pane.can_move()) else {
-                return;
-            };
-            (self.describe(target, cx), props, Some(target.clone()))
-        };
-        let owner = cx.weak_entity();
-        let name = self.describe(&source.at(item.path.clone()), cx);
-        window.open_alert_dialog(cx, move |dialog, _, _| {
-            let (owner, item, source) = (owner.clone(), item.clone(), source.clone());
-            let destination = destination.clone();
-            dialog
-                .confirm()
-                .title(format!("{} · {name}", label(action)))
-                .description(detail.clone())
-                .button_props(props.clone())
-                .on_ok(move |_, win, cx| {
-                    let _ = owner.update(cx, |w, cx| {
-                        // Keep both locations from the confirmation, even if a background
-                        // refresh or a new connection changes the active panel.
-                        w.confirmed_transfer(
-                            source.clone(),
-                            item.clone(),
-                            destination.clone(),
-                            win,
-                            cx,
-                        );
-                    });
-                    true
-                })
-        });
     }
 }

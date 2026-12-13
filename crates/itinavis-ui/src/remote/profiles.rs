@@ -1,383 +1,503 @@
 use super::*;
+use catalog::{Catalog, Profile};
 use gpui_kit::component::{
     IndexPath,
-    select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState},
+    checkbox::Checkbox,
+    select::{Select, SelectEvent, SelectItem, SelectState},
 };
 use itinavis_terminal::Scheme;
-use serde::{Deserialize, Serialize};
-use std::{io, path::Path};
+use std::collections::BTreeSet;
 
+mod editor;
 #[cfg(test)]
 mod tests;
+mod tree;
 
-// Credentials and host trust belong to a connection attempt, never to this file.
-#[derive(Clone, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-struct Profile {
-    host: String,
-    port: u16,
-    user: String,
-    private_key: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    terminal_scheme: Option<String>,
-}
-
-type Profiles = BTreeMap<String, Profile>;
-
-impl Profile {
-    fn scheme(&self) -> Option<Scheme> {
-        let key = self.terminal_scheme.as_deref()?;
-        Scheme::ALL.into_iter().find(|s| s.key() == key)
-    }
-
-    fn same_connection(&self, other: &Self) -> bool {
-        self.host == other.host
-            && self.port == other.port
-            && self.user == other.user
-            && self.private_key == other.private_key
-    }
-
-    fn validate(&self) -> Result<(), &'static str> {
-        if !itinavis_ssh::valid_host(&self.host) {
-            return Err("ssh_invalid_host");
-        }
-        if self.port == 0 {
-            return Err("ssh_invalid_port");
-        }
-        if self.user.trim().is_empty() || self.user.contains(char::is_control) {
-            return Err("ssh_invalid_user");
-        }
-        Ok(())
-    }
-}
-
-fn load(path: &Path) -> io::Result<Profiles> {
-    let profiles = settings::read_json::<Profiles>(path)?;
-    for (name, profile) in &profiles {
-        if name.is_empty()
-            || name != name.trim()
-            || name.contains(char::is_control)
-            || profile.validate().is_err()
-        {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-    }
-    Ok(profiles)
-}
-
-fn write_profile(
-    path: &Path,
-    name: String,
-    previous: Option<&Profile>,
-    replacement: Option<Profile>,
-) -> Result<Profiles, &'static str> {
-    let mut profiles = load(path).map_err(|_| "ssh_read_error")?;
-    if profiles.get(&name) != previous {
-        return Err("ssh_conflict");
-    }
-    if let Some(profile) = replacement {
-        profiles.insert(name, profile);
-    } else {
-        profiles.remove(&name);
-    }
-    settings::write_json(path, &profiles).map_err(|_| "ssh_write_error")?;
-    Ok(profiles)
-}
-
-#[derive(Clone)]
-struct SchemeChoice(Option<Scheme>);
-
-impl SelectItem for SchemeChoice {
-    type Value = Option<Scheme>;
-
-    fn value(&self) -> &Self::Value {
-        &self.0
-    }
-
-    fn title(&self) -> SharedString {
-        label(self.0.map_or("ssh_scheme_default", Scheme::key)).into()
-    }
-}
-
-pub(super) struct ConnectionForm {
+pub(super) struct Store {
     path: Option<PathBuf>,
-    profiles: Profiles,
-    picker: Entity<SelectState<SearchableVec<String>>>,
-    scheme: Entity<SelectState<Vec<SchemeChoice>>>,
-    name: Entity<InputState>,
-    host: Entity<InputState>,
-    port: Entity<InputState>,
-    user: Entity<InputState>,
-    key: Entity<InputState>,
-    password: Entity<InputState>,
-    saving: bool,
-    changed: bool,
+    data: Catalog,
+    busy: bool,
     error: Option<&'static str>,
 }
 
-impl ConnectionForm {
+impl Store {
+    fn open(path: std::io::Result<PathBuf>, cx: &mut App) -> Entity<Self> {
+        cx.new(|cx| {
+            let job = cx.background_spawn(async move {
+                path.and_then(|path| catalog::load(&path).map(|data| (path, data)))
+            });
+            cx.spawn(async move |store: WeakEntity<Self>, cx| {
+                let result = job.await;
+                let _ = store.update(cx, |store, cx| {
+                    store.busy = false;
+                    match result {
+                        Ok((path, data)) => {
+                            store.path = Some(path);
+                            store.data = data;
+                        }
+                        Err(_) => store.error = Some("ssh_read_error"),
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+            Self {
+                path: None,
+                data: Catalog::default(),
+                busy: true,
+                error: None,
+            }
+        })
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Filter {
+    All,
+    Favorites,
+    Recent,
+    Live,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Account,
+    Options,
+    Defaults,
+    Batch,
+}
+
+#[derive(Clone)]
+struct Choice(&'static str);
+
+impl SelectItem for Choice {
+    type Value = &'static str;
+    fn value(&self) -> &Self::Value {
+        &self.0
+    }
+    fn title(&self) -> SharedString {
+        label(self.0).into()
+    }
+}
+
+type Picker = Entity<SelectState<Vec<Choice>>>;
+type Field = Entity<InputState>;
+
+pub(crate) struct Manager {
+    owner: WeakEntity<Workspace>,
+    store: Entity<Store>,
+    anchor: tabs::TabId,
+    sidebar: bool,
+    filter: Filter,
+    page: Page,
+    search: Field,
+    collapsed: BTreeSet<String>,
+    checked: BTreeSet<u64>,
+    selected: Option<u64>,
+    name: Field,
+    host: Field,
+    user: Field,
+    port: Field,
+    key: Field,
+    password: Field,
+    group: Field,
+    local: Field,
+    remote: Field,
+    scheme: Picker,
+    view: Picker,
+    mode: Picker,
+    target: Picker,
+    favorite: bool,
+    changes: BTreeSet<&'static str>,
+    error: Option<&'static str>,
+}
+
+impl Manager {
     pub(super) fn open(
-        path: io::Result<PathBuf>,
-        owner: WeakEntity<Workspace>,
+        w: &Workspace,
         tab: Option<tabs::TabId>,
-        window: &mut Window,
-        cx: &mut App,
+        selected: Option<u64>,
+        win: &mut Window,
+        cx: &mut Context<Workspace>,
     ) -> Entity<Self> {
-        let form = cx.new(|cx| Self::new(path, window, cx));
-        let view = form.clone();
-        window.open_alert_dialog(cx, move |dialog, win, _| {
-            let form = view.clone();
+        let store = w
+            .servers
+            .as_ref()
+            .map(|m| m.read(cx).store.clone())
+            .unwrap_or_else(|| Store::open(settings::config_file("ssh-profiles.json"), cx));
+        Self::dialog(store, tab, selected, w.active, win, cx)
+    }
+
+    fn dialog(
+        store: Entity<Store>,
+        tab: Option<tabs::TabId>,
+        selected: Option<u64>,
+        active: tabs::TabId,
+        win: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Entity<Self> {
+        let owner = cx.weak_entity();
+        let anchor = tab.unwrap_or(active);
+        let form = cx.new(|cx| Self::new(owner.clone(), store, anchor, false, win, cx));
+        form.update(cx, |f, cx| {
+            if tab.is_some() {
+                f.target.update(cx, |field, cx| {
+                    field.set_selected_value(&"server_tab", win, cx)
+                });
+            }
+            if selected.is_some() {
+                f.choose(selected, win, cx);
+            }
+        });
+        let dialog_form = form.clone();
+        win.open_alert_dialog(cx, move |dialog, win, _| {
             let owner = owner.clone();
+            let form = dialog_form.clone();
+            let width = (win.viewport_size().width - px(32.)).min(win.rem_size() * 54.);
             dialog
                 .confirm()
-                .title(label("ssh_dialog"))
-                .width(win.rem_size() * 33.)
+                .width(width)
+                .title(label("ssh_manager"))
                 .button_props(buttons("login"))
                 .child(form.clone())
-                .on_cancel({
-                    let form = form.clone();
-                    move |_, _, cx| !form.read(cx).saving
-                })
                 .on_ok(move |_, win, cx| {
-                    let Some((options, profile)) = form.update(cx, |f, cx| f.connection(cx)) else {
+                    let Some(request) = form.update(cx, |f, cx| f.connection(cx)) else {
                         return false;
                     };
-                    let scheme = form.read(cx).selected_scheme(cx);
-                    let _ = owner.update(cx, |w, cx| {
-                        w.start_connection(options, profile, scheme, tab, win, cx)
+                    let owner = owner.clone();
+                    win.defer(cx, move |win, cx| {
+                        let _ =
+                            owner.update(cx, |w, cx| w.queue_connections(vec![request], win, cx));
                     });
                     true
                 })
         });
+        let field = if selected.is_some() {
+            form.read(cx).password.clone()
+        } else {
+            form.read(cx).host.clone()
+        };
+        win.on_next_frame(move |win, cx| field.update(cx, |f, cx| f.focus(win, cx)));
         form
     }
 
-    fn new(path: io::Result<PathBuf>, win: &mut Window, cx: &mut Context<Self>) -> Self {
-        let picker = cx.new(|cx| {
-            SelectState::new(SearchableVec::new(Vec::<String>::new()), None, win, cx)
-                .searchable(true)
-        });
-        cx.subscribe_in(
-            &picker,
-            win,
-            |form, _, SelectEvent::Confirm(name), win, cx| {
-                form.choose(name.as_ref(), win, cx);
-            },
-        )
-        .detach();
-        let scheme = cx.new(|cx| {
-            let mut choices = vec![SchemeChoice(None)];
-            choices.extend(Scheme::ALL.map(|s| SchemeChoice(Some(s))));
-            SelectState::new(choices, Some(IndexPath::new(0)), win, cx)
-        });
-        cx.subscribe(&scheme, |form, _, _: &SelectEvent<_>, cx| {
-            form.changed = true;
-            cx.notify();
-        })
-        .detach();
-        let host = cx.new(|cx| InputState::new(win, cx));
-        let focus = host.clone();
-        win.on_next_frame(move |win, cx| focus.update(cx, |input, cx| input.focus(win, cx)));
-        let job = cx.background_spawn(async move {
-            path.and_then(|path| load(&path).map(|profiles| (path, profiles)))
-        });
-        cx.spawn_in(win, async move |form, cx| {
-            let result = job.await;
-            let _ = form.update_in(cx, |form, win, cx| {
-                match result {
-                    Ok((path, profiles)) => {
-                        form.path = Some(path);
-                        form.set_profiles(profiles, None, win, cx);
-                    }
-                    Err(_) => form.error = Some("ssh_read_error"),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-        let form = Self {
-            path: None,
-            profiles: Profiles::new(),
-            picker,
-            scheme,
-            name: cx.new(|cx| InputState::new(win, cx)),
-            host,
+    pub(super) fn sidebar(
+        w: &Workspace,
+        store: Option<Entity<Store>>,
+        win: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Entity<Self> {
+        let store =
+            store.unwrap_or_else(|| Store::open(settings::config_file("ssh-profiles.json"), cx));
+        let owner = cx.weak_entity();
+        cx.new(|cx| Self::new(owner, store, w.active, true, win, cx))
+    }
+
+    fn new(
+        owner: WeakEntity<Workspace>,
+        store: Entity<Store>,
+        anchor: tabs::TabId,
+        sidebar: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let field =
+            |cx: &mut Context<Self>, win: &mut Window| cx.new(|cx| InputState::new(win, cx));
+        let picker = |keys: Vec<_>, cx: &mut Context<Self>, win: &mut Window| {
+            cx.new(|cx| {
+                SelectState::new(
+                    keys.into_iter().map(Choice).collect::<Vec<_>>(),
+                    Some(IndexPath::new(0)),
+                    win,
+                    cx,
+                )
+            })
+        };
+        let mut schemes = vec!["server_inherit"];
+        schemes.extend(Scheme::ALL.map(|s| s.key()));
+        let manager = Self {
+            owner,
+            store,
+            anchor,
+            sidebar,
+            filter: Filter::All,
+            page: Page::Account,
+            search: cx.new(|cx| InputState::new(win, cx).placeholder(label("server_search"))),
+            collapsed: BTreeSet::new(),
+            checked: BTreeSet::new(),
+            selected: None,
+            name: cx.new(|cx| InputState::new(win, cx).placeholder(label("ssh_quick"))),
+            host: field(cx, win),
+            user: field(cx, win),
+            key: field(cx, win),
             port: cx.new(|cx| InputState::new(win, cx).default_value("22")),
-            user: cx.new(|cx| InputState::new(win, cx)),
-            key: cx.new(|cx| InputState::new(win, cx)),
             password: cx.new(|cx| InputState::new(win, cx).masked(true)),
-            saving: false,
-            changed: false,
+            group: field(cx, win),
+            local: field(cx, win),
+            remote: field(cx, win),
+            scheme: picker(schemes, cx, win),
+            mode: picker(
+                vec![
+                    "server_inherit",
+                    "server_files",
+                    "server_terminal",
+                    "server_both",
+                ],
+                cx,
+                win,
+            ),
+            view: picker(
+                vec![
+                    "server_inherit",
+                    "server_detail",
+                    "server_brief",
+                    "nav_tree",
+                    "nav_columns",
+                ],
+                cx,
+                win,
+            ),
+            target: picker(
+                vec![
+                    "server_split",
+                    "server_tab",
+                    "server_neighbor",
+                    "server_active",
+                ],
+                cx,
+                win,
+            ),
+            favorite: false,
+            changes: BTreeSet::new(),
             error: None,
         };
-        for field in [&form.name, &form.host, &form.port, &form.user, &form.key] {
-            cx.subscribe(field, |form, _, event, cx| {
-                if matches!(event, InputEvent::Change) && (!form.changed || form.error.is_some()) {
-                    form.changed = true;
-                    form.error =
-                        (form.path.is_none() && form.error.is_some()).then_some("ssh_read_error");
+        cx.observe(&manager.store, |_, _, cx| cx.notify()).detach();
+        if let Some(workspace) = manager.owner.upgrade() {
+            cx.observe(&workspace, |m, _, cx| {
+                if m.filter == Filter::Live {
                     cx.notify();
                 }
             })
             .detach();
         }
-        form
+        for f in [
+            &manager.search,
+            &manager.name,
+            &manager.host,
+            &manager.user,
+            &manager.port,
+            &manager.key,
+            &manager.group,
+            &manager.remote,
+            &manager.local,
+        ] {
+            cx.subscribe(f, |m, _, ev, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    m.error = None;
+                    cx.notify();
+                }
+            })
+            .detach();
+        }
+        for f in [
+            &manager.mode,
+            &manager.scheme,
+            &manager.view,
+            &manager.target,
+        ] {
+            cx.subscribe(f, |m, _, _: &SelectEvent<_>, cx| {
+                m.error = None;
+                cx.notify();
+            })
+            .detach();
+        }
+        manager
     }
 
-    fn set_profiles(
-        &mut self,
-        profiles: Profiles,
-        selected: Option<&String>,
-        win: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let names = profiles.keys().cloned().collect::<Vec<_>>();
-        self.picker.update(cx, |picker, cx| {
-            picker.set_items(SearchableVec::new(names), win, cx);
-            if let Some(name) = selected {
-                picker.set_selected_value(name, win, cx);
-            }
-        });
-        self.profiles = profiles;
-    }
-
-    fn choose(&mut self, name: Option<&String>, win: &mut Window, cx: &mut Context<Self>) {
-        let profile = name.and_then(|name| self.profiles.get(name));
-        self.scheme.update(cx, |picker, cx| {
-            picker.set_selected_value(&profile.and_then(Profile::scheme), win, cx)
-        });
-        let port = profile.map_or(22, |p| p.port).to_string();
+    fn choose(&mut self, id: Option<u64>, win: &mut Window, cx: &mut Context<Self>) {
+        let profile = id
+            .and_then(|id| self.store.read(cx).data.profile(id))
+            .cloned();
+        self.selected = profile.as_ref().map(|p| p.id);
+        self.favorite = profile.as_ref().is_some_and(|p| p.favorite);
+        self.page = Page::Account;
+        self.changes.clear();
+        self.error = None;
+        let p = profile.as_ref();
         for (field, value) in [
-            (&self.host, profile.map(|p| &p.host)),
-            (&self.port, Some(&port)),
-            (&self.user, profile.map(|p| &p.user)),
-            (&self.key, profile.map(|p| &p.private_key)),
-            (&self.name, name),
+            (&self.name, p.map(|p| p.name.clone())),
+            (&self.host, p.map(|p| p.host.clone())),
+            (&self.port, Some(p.map_or(22, |p| p.port).to_string())),
+            (&self.user, p.map(|p| p.user.clone())),
+            (&self.key, p.map(|p| p.private_key.clone())),
+            (&self.group, p.map(|p| p.group.clone())),
             (&self.password, None),
         ] {
-            field.update(cx, |f, cx| {
-                f.set_value(value.cloned().unwrap_or_default(), win, cx)
-            });
+            field.update(cx, |f, cx| f.set_value(value.unwrap_or_default(), win, cx));
         }
-        let focus = if profile.is_some() {
+        self.set_prefs(&profile.map(|p| p.prefs).unwrap_or_default(), win, cx);
+        let focus = if self.selected.is_some() {
             &self.password
         } else {
             &self.host
         };
         focus.update(cx, |f, cx| f.focus(win, cx));
-        self.changed = false;
-        self.error = None;
         cx.notify();
     }
 
-    fn selected_scheme(&self, cx: &App) -> Option<Scheme> {
-        self.scheme.read(cx).selected_value().copied().flatten()
-    }
-
-    fn profile(&mut self, cx: &mut Context<Self>) -> Option<Profile> {
-        let profile = Profile {
-            host: self.host.read(cx).value().trim().into(),
-            port: self
-                .port
-                .read(cx)
-                .value()
-                .trim()
-                .parse()
-                .unwrap_or_default(),
-            user: self.user.read(cx).value().trim().into(),
-            private_key: self.key.read(cx).value().trim().into(),
-            terminal_scheme: self.selected_scheme(cx).map(|s| s.key().to_owned()),
-        };
-        if let Err(message) = profile.validate() {
-            self.error = Some(message);
+    fn connection(&mut self, cx: &mut Context<Self>) -> Option<Request> {
+        if self.store.read(cx).busy {
+            return None;
+        }
+        if matches!(self.page, Page::Batch | Page::Defaults) {
+            self.error = Some("server_apply_first");
             cx.notify();
             return None;
         }
-        Some(profile)
-    }
-
-    fn connection(&mut self, cx: &mut Context<Self>) -> Option<(Options, Option<String>)> {
-        if self.saving {
+        let profile = self.profile(cx);
+        if let Err(key) = profile.validate() {
+            self.error = Some(key);
+            cx.notify();
             return None;
         }
-        let profile = self.profile(cx)?;
-        let name = self
-            .picker
-            .read(cx)
-            .selected_value()
-            .filter(|name| {
-                self.profiles
-                    .get(*name)
-                    .is_some_and(|p| p.same_connection(&profile))
-            })
-            .cloned();
-        let options = Options {
-            host: profile.host,
-            port: profile.port,
-            user: profile.user,
-            password: self.password.read(cx).value().to_string(),
-            private_key: (!profile.private_key.is_empty()).then(|| profile.private_key.into()),
-            trusted_fingerprint: None,
+        let data = &self.store.read(cx).data;
+        let id = self.selected.filter(|id| {
+            data.profile(*id)
+                .is_some_and(|saved| saved.same_endpoint(&profile))
+        });
+        let target = match value(&self.target, cx) {
+            "server_tab" => Destination::Tab,
+            "server_neighbor" => Destination::Neighbor,
+            "server_active" => Destination::Active,
+            _ => Destination::Split,
         };
-        Some((options, name))
+        if target == Destination::Active
+            && self.owner.upgrade().is_some_and(|w| {
+                w.read(cx)
+                    .files
+                    .get(&self.anchor)
+                    .is_none_or(|slot| slot.pinned || slot.pane.read(cx).path_locked())
+            })
+        {
+            self.error = Some("server_replace_error");
+            cx.notify();
+            return None;
+        }
+        Some(Request {
+            options: profile.options(self.password.read(cx).value().to_string()),
+            profile: id,
+            prefs: profile.prefs.resolved(&data.defaults),
+            target,
+            anchor: self.anchor,
+            replace: self.owner.upgrade().and_then(|w| {
+                w.read(cx)
+                    .files
+                    .get(&self.anchor)
+                    .map(|s| s.pane.entity_id())
+            }),
+            prompt: false,
+        })
     }
 
-    fn save(&mut self, remove: bool, win: &mut Window, cx: &mut Context<Self>) {
-        let Some(path) = self.path.clone().filter(|_| !self.saving) else {
+    fn persist(
+        &mut self,
+        next: Catalog,
+        select: Option<u64>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let store = self.store.read(cx);
+        let Some(path) = store.path.clone().filter(|_| !store.busy) else {
             return;
         };
-        let selected = self.picker.read(cx).selected_value().cloned();
-        let replacement = if remove {
-            if selected.is_none() {
-                return;
-            }
-            None
-        } else {
-            let Some(profile) = self.profile(cx) else {
-                return;
-            };
-            Some(profile)
-        };
-        let name = if let Some(selected) = selected {
-            selected
-        } else {
-            let name = self.name.read(cx).value().trim().to_owned();
-            if name.is_empty()
-                || name.contains(char::is_control)
-                || self.profiles.contains_key(&name)
-            {
-                self.error = Some("ssh_invalid_name");
-                cx.notify();
-                return;
-            }
-            name
-        };
+        if let Err(error) = next.validate() {
+            self.error = Some(error);
+            cx.notify();
+            return;
+        }
+        let before = store.data.clone();
+        let store = self.store.clone();
         self.error = None;
-        self.saving = true;
-        cx.notify();
-        let previous = self.profiles.get(&name).cloned();
-        let job = cx.background_spawn(async move {
-            let result = write_profile(&path, name.clone(), previous.as_ref(), replacement);
-            (result, name)
+        store.update(cx, |s, cx| {
+            s.busy = true;
+            s.error = None;
+            cx.notify();
         });
-        cx.spawn_in(win, async move |form, cx| {
-            let (result, name) = job.await;
-            let _ = form.update_in(cx, |form, win, cx| {
-                form.saving = false;
+        let job = cx.background_spawn(async move { catalog::save(&path, &before, next) });
+        cx.spawn_in(win, async move |m, cx| {
+            let result = job.await;
+            let success = result.is_ok();
+            store.update(cx, |s, cx| {
+                s.busy = false;
                 match result {
-                    Err(message) => form.error = Some(message),
-                    Ok(profiles) => {
-                        form.set_profiles(profiles, (!remove).then_some(&name), win, cx);
-                        form.changed = false;
-                        if remove {
-                            // Leave the non-secret fields intact so Save can undo removal.
-                            form.password
-                                .update(cx, |field, cx| field.set_value("", win, cx));
-                            form.name.update(cx, |field, cx| field.focus(win, cx));
-                        } else {
-                            form.password.update(cx, |field, cx| field.focus(win, cx));
+                    Ok(data) => s.data = data,
+                    Err(error) => s.error = Some(error),
+                }
+                cx.notify();
+            });
+            if success {
+                let _ = m.update_in(cx, |m, win, cx| {
+                    m.checked
+                        .retain(|id| m.store.read(cx).data.profile(*id).is_some());
+                    if !m.sidebar {
+                        m.choose(select, win, cx);
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn pin(&self, win: &mut Window, cx: &mut Context<Self>) {
+        if !self.sidebar {
+            win.close_dialog(cx);
+        }
+        let store = self.store.clone();
+        let _ = self.owner.update(cx, |w, cx| {
+            if w.servers.take().is_none() {
+                w.servers = Some(Self::sidebar(w, Some(store), win, cx));
+            }
+            win.focus(&w.focus, cx);
+            cx.notify();
+        });
+    }
+}
+
+fn value(picker: &Picker, cx: &App) -> &'static str {
+    picker
+        .read(cx)
+        .selected_value()
+        .copied()
+        .unwrap_or("server_inherit")
+}
+
+fn text(field: &Field, cx: &App) -> String {
+    field.read(cx).value().trim().to_owned()
+}
+
+impl Workspace {
+    pub(super) fn remember_connection(&self, id: u64, cx: &mut Context<Self>) {
+        let Ok(path) = settings::config_file("ssh-profiles.json") else {
+            return;
+        };
+        let job = cx.background_spawn(async move { catalog::connected(&path, id) });
+        cx.spawn(async move |w, cx| {
+            let result = job.await;
+            let _ = w.update(cx, |w, cx| {
+                match result {
+                    Ok(data) => {
+                        if let Some(manager) = &w.servers {
+                            let store = manager.read(cx).store.clone();
+                            store.update(cx, |s, cx| {
+                                if !s.busy {
+                                    s.data = data;
+                                    cx.notify();
+                                }
+                            });
                         }
                     }
+                    Err(_) => w.notice = Some(label("ssh_write_error")),
                 }
                 cx.notify();
             });
@@ -386,117 +506,34 @@ impl ConnectionForm {
     }
 }
 
-impl Render for ConnectionForm {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let selected = self.picker.read(cx).selected_value().is_some();
-        let row = |key| {
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(div().w_40().flex_shrink_0().child(label(key)))
-        };
-        let control = || div().flex_1().min_w_0();
-        let input = |key: &'static str, field: &Entity<InputState>| {
-            control().child(
-                Input::new(field)
-                    .id(key)
-                    .small()
-                    .aria_label(label(key))
-                    .disabled(self.saving),
-            )
-        };
+impl Render for Manager {
+    fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let height = (win.viewport_size().height - px(154.)).clamp(px(240.), px(464.));
+        let error = self.error.or(self.store.read(cx).error);
         div()
             .flex()
             .flex_col()
-            .gap_2()
+            .gap_1()
             .text_sm()
-            .child(
-                row("ssh_profile")
-                    .child(
-                        control().child(
-                            Select::new(&self.picker)
-                                .id("ssh-profiles")
-                                .small()
-                                .accessibility_label(label("ssh_profile"))
-                                .placeholder(label("ssh_quick"))
-                                .disabled(self.profiles.is_empty() || self.saving),
-                        ),
-                    )
-                    .when(selected, |row| {
-                        row.child(
-                            Button::new("ssh-new")
-                                .small()
-                                .label(label("ssh_new"))
-                                .disabled(self.saving)
-                                .on_click(cx.listener(|form, _, win, cx| {
-                                    form.picker.update(cx, |picker, cx| {
-                                        picker.set_selected_index(None, win, cx)
-                                    });
-                                    form.choose(None, win, cx);
-                                })),
-                        )
-                    }),
-            )
-            .children(
-                [
-                    ("host", &self.host),
-                    ("port", &self.port),
-                    ("user", &self.user),
-                    ("password", &self.password),
-                    ("keyfile", &self.key),
-                ]
-                .map(|(key, field)| row(key).child(input(key, field))),
-            )
-            .child(
-                row("ssh_scheme").child(
-                    control().child(
-                        Select::new(&self.scheme)
-                            .id("ssh-scheme")
-                            .small()
-                            .accessibility_label(label("ssh_scheme"))
-                            .disabled(self.saving),
-                    ),
-                ),
-            )
+            .overflow_hidden()
+            .when(self.sidebar, |d| d.size_full().p_2())
+            .when(!self.sidebar, |d| d.h(height))
             .child(
                 div()
+                    .min_h_0()
+                    .flex_1()
                     .flex()
-                    .items_center()
-                    .gap_2()
-                    .when(!selected, |d| {
-                        d.child(
-                            control().child(row("ssh_name").child(input("ssh_name", &self.name))),
-                        )
-                    })
-                    .when(selected, |d| {
-                        d.justify_end().child(
-                            Button::new("ssh-remove")
-                                .small()
-                                .ghost()
-                                .label(label("ssh_remove"))
-                                .disabled(self.saving)
-                                .on_click(cx.listener(|form, _, win, cx| form.save(true, win, cx))),
-                        )
-                    })
-                    .child(
-                        Button::new("ssh-save")
-                            .small()
-                            .label(label(if selected { "ssh_update" } else { "ssh_save" }))
-                            .loading(self.saving)
-                            .disabled(
-                                self.path.is_none() || self.saving || (selected && !self.changed),
-                            )
-                            .on_click(cx.listener(|form, _, win, cx| form.save(false, win, cx))),
-                    ),
+                    .gap_3()
+                    .child(self.tree(cx))
+                    .when(!self.sidebar, |d| d.child(self.editor(cx))),
             )
-            .child(
-                div()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(label("ssh_no_secrets")),
-            )
-            .when_some(self.error, |d, key| {
-                d.child(div().text_color(cx.theme().danger).child(label(key)))
+            .when_some(error, |d, k| {
+                d.child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().danger)
+                        .child(label(k)),
+                )
             })
     }
 }

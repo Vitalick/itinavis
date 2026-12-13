@@ -6,6 +6,7 @@ rust-version.workspace = true
 authors.workspace = true
 
 [dependencies]
+chrono = "0.4"
 serde = { version = "1", features = ["derive"] }
 itinavis-analysis = { path = "../itinavis-analysis" }
 itinavis-files = { version = "0.1.0", path = "../itinavis-files" }

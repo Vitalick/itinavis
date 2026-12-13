@@ -1,4 +1,7 @@
-use super::{Entry, LocalFiles, Location, Status, Workspace, bind_keys, format_size, label};
+use super::{
+    Collision, CopyProgress, Entry, LocalFiles, Location, Manifest, Options, Status, TaskAction,
+    Transfer, Workspace, bind_keys, format_size, label,
+};
 use gpui_kit::{
     AnyWindowHandle, AppContext, Entity, TestAppContext, component::WindowExt, test::TestWindowExt,
 };
@@ -33,6 +36,24 @@ async fn workspace(
     (window, workspace)
 }
 
+fn work(
+    source: Location,
+    items: Vec<Entry>,
+    target: Option<Location>,
+    action: TaskAction,
+) -> Transfer {
+    Transfer {
+        manifest: Arc::new(Manifest::scan(source, items, &CopyProgress::default()).unwrap()),
+        target,
+        action,
+        options: Options {
+            collision: Collision::Fail,
+            ..Default::default()
+        },
+        queued: false,
+    }
+}
+
 fn finish(cx: &mut TestAppContext, workspace: &Entity<Workspace>) {
     let deadline = Instant::now() + Duration::from_secs(5);
     cx.run_until_parked();
@@ -61,7 +82,7 @@ async fn partial_copy_replaces_its_start_and_details_reveals_the_job(cx: &mut Te
         .update_window(window, |_, win, cx| {
             workspace.update(cx, |w, cx| {
                 w.notice = Some("command output".into());
-                w.start_transfer(source, items, target, false, win, cx);
+                w.enqueue(work(source, items, Some(target), TaskAction::Copy), win, cx);
                 assert_eq!(w.transfers.jobs[0].summary(), label("copy_started"));
             });
             win.render_frame(cx);
@@ -89,6 +110,16 @@ async fn partial_copy_replaces_its_start_and_details_reveals_the_job(cx: &mut Te
         let transfers = &workspace.read(cx).transfers;
         assert!(transfers.open);
         assert_eq!(transfers.selected, Some(0));
+        win.render_frame(cx);
+        assert!(win.find("tx-log-title").visible());
+        win.press("escape", cx);
+    })
+    .unwrap();
+    cx.background_executor
+        .advance_clock(Duration::from_millis(300));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
         win.click("clear", cx);
         assert!(workspace.read(cx).transfers.jobs.is_empty());
     })
@@ -100,6 +131,18 @@ async fn partial_copy_replaces_its_start_and_details_reveals_the_job(cx: &mut Te
 // Hold writes on the dedicated worker threads until the queue controls have been exercised.
 struct GatedDestination(Mutex<mpsc::Receiver<()>>);
 impl FileSource for GatedDestination {
+    fn is_link(&self, path: &Path) -> io::Result<bool> {
+        LocalFiles.is_link(path)
+    }
+    fn rename_new(&self, from: &Path, to: &Path) -> io::Result<()> {
+        LocalFiles.rename_new(from, to)
+    }
+    fn remove(&self, path: &Path, kind: itinavis_files::Kind) -> io::Result<()> {
+        LocalFiles.remove(path, kind)
+    }
+    fn transfer_info(&self, path: &Path) -> io::Result<Option<Entry>> {
+        LocalFiles.transfer_info(path)
+    }
     fn list(&self, folder: &Path) -> io::Result<Vec<Entry>> {
         LocalFiles.list(folder)
     }
@@ -138,7 +181,16 @@ async fn queued_parallel_and_cancelled_operations_each_have_one_notification(
     cx.update_window(window, |_, win, cx| {
         workspace.update(cx, |w, cx| {
             for item in source.source.list(&source.path).unwrap() {
-                w.start_transfer(source.clone(), vec![item], target.clone(), false, win, cx);
+                w.enqueue(
+                    work(
+                        source.clone(),
+                        vec![item],
+                        Some(target.clone()),
+                        TaskAction::Copy,
+                    ),
+                    win,
+                    cx,
+                );
             }
             let jobs = &w.transfers.jobs;
             assert!(jobs[0].running() && jobs[1].running());
@@ -176,6 +228,11 @@ async fn queued_parallel_and_cancelled_operations_each_have_one_notification(
         }
         for id in [1, 3] {
             assert!(matches!(jobs[id].state, Status::Cancelled));
+            assert!(
+                jobs[id]
+                    .summary()
+                    .contains(&format!("{} 1", label("tx_pending")))
+            );
         }
     })
     .unwrap();
@@ -193,11 +250,26 @@ async fn moves_and_deletions_share_the_log_without_erasing_command_output(cx: &m
     };
     let target = source.at(to.path().into());
     let moved = source.source.list(&source.path).unwrap().pop().unwrap();
+    let stale = work(
+        source.clone(),
+        vec![moved.clone()],
+        None,
+        TaskAction::Delete,
+    );
     let (window, workspace) = workspace(cx, &source).await;
     cx.update_window(window, |_, win, cx| {
         workspace.update(cx, |w, cx| {
             w.notice = Some("output".into());
-            w.confirmed_transfer(source.clone(), moved.clone(), Some(target.clone()), win, cx);
+            w.enqueue(
+                work(
+                    source.clone(),
+                    vec![moved.clone()],
+                    Some(target.clone()),
+                    TaskAction::Move,
+                ),
+                win,
+                cx,
+            );
         });
     })
     .unwrap();
@@ -206,8 +278,12 @@ async fn moves_and_deletions_share_the_log_without_erasing_command_output(cx: &m
     let deleted = target.source.list(&target.path).unwrap().pop().unwrap();
     cx.update_window(window, |_, win, cx| {
         workspace.update(cx, |w, cx| {
-            w.confirmed_transfer(target, deleted, None, win, cx);
-            w.confirmed_transfer(source, moved, None, win, cx);
+            w.enqueue(
+                work(target, vec![deleted], None, TaskAction::Delete),
+                win,
+                cx,
+            );
+            w.enqueue(stale, win, cx);
         });
     })
     .unwrap();
@@ -223,4 +299,355 @@ async fn moves_and_deletions_share_the_log_without_erasing_command_output(cx: &m
         assert_eq!(win.notifications(cx).len(), 3);
     })
     .unwrap();
+}
+fn wait_for(
+    cx: &mut TestAppContext,
+    workspace: &Entity<Workspace>,
+    ready: impl Fn(&Workspace) -> bool,
+) {
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        cx.run_until_parked();
+        if cx.update(|cx| ready(workspace.read(cx))) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "job did not reach expected state"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+        cx.background_executor
+            .advance_clock(Duration::from_millis(110));
+    }
+}
+
+#[gpui_kit::test]
+async fn conflict_survives_tab_change_frees_the_serial_queue_and_can_be_answered_or_cancelled(
+    cx: &mut TestAppContext,
+) {
+    let from = tempfile::tempdir().unwrap();
+    let to = tempfile::tempdir().unwrap();
+    fs::write(from.path().join("a"), b"new").unwrap();
+    fs::write(from.path().join("b"), b"second").unwrap();
+    fs::write(to.path().join("a"), b"old").unwrap();
+    let source = Location {
+        source: Arc::new(LocalFiles),
+        path: from.path().into(),
+    };
+    let target = source.at(to.path().into());
+    let (window, w) = workspace(cx, &source).await;
+    let items = source.source.list(&source.path).unwrap();
+    let enqueue = |cx: &mut TestAppContext, index: usize| {
+        let mut transfer = work(
+            source.clone(),
+            vec![items[index].clone()],
+            Some(target.clone()),
+            TaskAction::Copy,
+        );
+        transfer.options.collision = Collision::Ask;
+        cx.update_window(window, |_, win, cx| {
+            w.update(cx, |w, cx| {
+                w.settings.serial = true;
+                w.enqueue(transfer, win, cx);
+            });
+        })
+        .unwrap();
+    };
+    enqueue(cx, 0);
+    wait_for(cx, &w, |w| {
+        w.transfers.jobs[0].progress.waiting() && w.transfers.selected == Some(0)
+    });
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(w.read(cx).transfers.open);
+        win.press("ctrl-j", cx);
+        win.press("ctrl-t", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_ne!(w.read(cx).active, 0);
+        win.press("ctrl-shift-t", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let another = cx.update(|cx| w.read(cx).active);
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.drag_to(("tab", 0usize), ("tab", another), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert_eq!(w.read(cx).group(0), another);
+        assert!(w.read(cx).transfers.jobs[0].progress.waiting());
+    });
+    enqueue(cx, 1);
+    wait_for(cx, &w, |w| {
+        w.transfers.jobs[0].progress.waiting() && matches!(w.transfers.jobs[1].state, Status::Done)
+    });
+    assert_eq!(fs::read(to.path().join("b")).unwrap(), b"second");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(w.read(cx).transfers.active_for(&source.source).len(), 1);
+        win.press("ctrl-t", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_ne!(w.read(cx).active, 0);
+        if !w.read(cx).transfers.open {
+            win.press("ctrl-j", cx);
+        }
+        win.render_frame(cx);
+        win.click(("decide", 0usize), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find("tx_replace").visible());
+        win.click("tx_replace", cx);
+    })
+    .unwrap();
+    finish(cx, &w);
+    assert_eq!(fs::read(to.path().join("a")).unwrap(), b"new");
+    fs::write(to.path().join("a"), b"keep").unwrap();
+    enqueue(cx, 0);
+    wait_for(cx, &w, |w| {
+        w.transfers.jobs[2].progress.waiting() && w.transfers.selected == Some(2)
+    });
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click(("cancel", 2usize), cx);
+    })
+    .unwrap();
+    finish(cx, &w);
+    cx.update(|cx| {
+        let jobs = &w.read(cx).transfers;
+        assert!(matches!(jobs.jobs[2].state, Status::Cancelled));
+        assert!(jobs.active_for(&target.source).is_empty());
+    });
+    assert_eq!(fs::read(to.path().join("a")).unwrap(), b"keep");
+}
+
+#[gpui_kit::test]
+async fn one_pane_move_renames_and_permanent_group_delete_needs_explicit_confirmation(
+    cx: &mut TestAppContext,
+) {
+    let from = tempfile::tempdir().unwrap();
+    let to = tempfile::tempdir().unwrap();
+    fs::write(from.path().join("alpha"), b"contents").unwrap();
+    let source = Location {
+        source: Arc::new(LocalFiles),
+        path: from.path().into(),
+    };
+    let (window, w) = workspace(cx, &source).await;
+    let press = |cx: &mut TestAppContext, key: &'static str| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            if matches!(key, "ok" | "tx_confirm_permanent" | "tx_recycle") {
+                win.click(key, cx);
+            } else {
+                win.press(key, cx);
+            }
+        })
+        .unwrap();
+        cx.background_executor
+            .advance_clock(Duration::from_millis(300));
+        cx.run_until_parked();
+    };
+    press(cx, "down");
+    press(cx, "f6");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find("tx-path").visible());
+        for (id, text) in [
+            ("tx-path", to.path().to_str().unwrap()),
+            ("tx-name", "beta"),
+        ] {
+            win.click(id, cx);
+            win.press("secondary-a", cx);
+            win.input(text, cx);
+        }
+    })
+    .unwrap();
+    cx.run_until_parked();
+    press(cx, "ok");
+    finish(cx, &w);
+    assert_eq!(fs::read(to.path().join("beta")).unwrap(), b"contents");
+    assert!(!from.path().join("alpha").exists());
+    fs::create_dir(from.path().join("tree")).unwrap();
+    fs::write(from.path().join("tree/item"), b"folder").unwrap();
+    fs::write(from.path().join("other"), b"file").unwrap();
+    press(cx, "ctrl-r");
+    press(cx, "ctrl-a");
+    press(cx, "delete");
+    if source.source.can_recycle() {
+        press(cx, "tx_recycle");
+    }
+    press(cx, "ok");
+    assert!(from.path().join("other").exists());
+    assert!(from.path().join("tree/item").exists());
+    press(cx, "tx_confirm_permanent");
+    press(cx, "ok");
+    finish(cx, &w);
+    cx.update(|cx| {
+        let jobs = &w.read(cx).transfers.jobs;
+        assert_eq!(jobs.len(), 2);
+        assert!(
+            matches!(jobs[1].state, Status::Done),
+            "{}",
+            jobs[1].summary()
+        );
+    });
+    assert_eq!(fs::read_dir(from.path()).unwrap().count(), 0);
+    assert_eq!(fs::read(to.path().join("beta")).unwrap(), b"contents");
+}
+
+#[gpui_kit::test]
+async fn exit_confirms_ssh_even_without_transfers(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, w) = workspace(cx, &folder).await;
+    for confirmed in [false, true] {
+        cx.update_window(window, |_, win, cx| {
+            w.update(cx, |w, cx| {
+                if !confirmed {
+                    w.settings.restore_layout = false;
+                    assert!(w.request_exit(win, cx));
+                    w.files.get_mut(&w.active).unwrap().session =
+                        Some(crate::remote::Live::for_test("demo", folder.clone()));
+                }
+                assert!(!w.request_exit(win, cx));
+            });
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            if confirmed {
+                win.click("exit-confirm", cx);
+            } else {
+                win.press("escape", cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| assert_eq!(cx.windows().is_empty(), confirmed));
+    }
+}
+
+#[gpui_kit::test]
+async fn exit_keeps_question_on_cancel_and_waits_for_workers(cx: &mut TestAppContext) {
+    let from = tempfile::tempdir().unwrap();
+    let to = tempfile::tempdir().unwrap();
+    for name in ["a", "b", "c"] {
+        fs::write(from.path().join(name), b"new").unwrap();
+    }
+    fs::write(to.path().join("a"), b"keep").unwrap();
+    let source = Location {
+        source: Arc::new(LocalFiles),
+        path: from.path().into(),
+    };
+    let (release, gate) = mpsc::channel();
+    let blocked = Arc::new(GatedDestination(Mutex::new(gate)));
+    let target = Location {
+        source: blocked.clone(),
+        path: to.path().into(),
+    };
+    let (window, w) = workspace(cx, &source).await;
+    let mut items = source.source.list(&source.path).unwrap().into_iter();
+    let mut enqueue =
+        |w: &mut Workspace, win: &mut gpui_kit::Window, cx: &mut gpui_kit::Context<Workspace>| {
+            let mut job = work(
+                source.clone(),
+                vec![items.next().unwrap()],
+                Some(target.clone()),
+                TaskAction::Copy,
+            );
+            job.options.collision = Collision::Ask;
+            w.enqueue(job, win, cx);
+        };
+    cx.update_window(window, |_, win, cx| {
+        w.update(cx, |w, cx| {
+            w.settings.restore_layout = false;
+            w.settings.serial = false;
+            enqueue(w, win, cx);
+            enqueue(w, win, cx);
+        });
+    })
+    .unwrap();
+    wait_for(cx, &w, |w| {
+        w.transfers.jobs[0].progress.waiting() && blocked.0.try_lock().is_err()
+    });
+    cx.update_window(window, |_, win, cx| {
+        w.update(cx, |w, cx| {
+            w.settings.serial = true;
+            w.transfers.jobs[1].progress.set_paused(true);
+            enqueue(w, win, cx);
+            assert!(matches!(w.transfers.jobs[2].state, Status::Queued(_)));
+            w.resolve(0, win, cx);
+        });
+    })
+    .unwrap();
+    for choice in ["exit-cancel", "exit-review", "exit-confirm"] {
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            w.update(cx, |w, cx| {
+                assert!(!w.request_exit(win, cx));
+                assert!(!w.request_exit(win, cx));
+            });
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click(choice, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.background_executor
+            .advance_clock(Duration::from_millis(300));
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let transfers = &w.read(cx).transfers;
+            if choice == "exit-confirm" {
+                assert!(transfers.jobs.iter().all(|j| j.progress.cancelled()));
+                assert!(transfers.busy());
+                assert!(win.has_active_dialog(cx));
+                assert!(win.notifications(cx).is_empty());
+            } else {
+                assert!(transfers.jobs[0].progress.waiting());
+                assert!(transfers.jobs[1].progress.paused());
+                if choice == "exit-review" {
+                    assert!(transfers.open && transfers.selected == Some(0));
+                    assert!(!win.has_active_dialog(cx));
+                } else {
+                    assert!(win.find("tx_replace").visible());
+                }
+            }
+        })
+        .unwrap();
+    }
+    release.send(()).unwrap();
+    finish(cx, &w);
+    cx.update(|cx| {
+        assert!(cx.windows().is_empty());
+        assert!(
+            w.read(cx)
+                .transfers
+                .jobs
+                .iter()
+                .all(|j| matches!(j.state, Status::Cancelled))
+        );
+    });
+    assert_eq!(fs::read(to.path().join("a")).unwrap(), b"keep");
+    assert_eq!(fs::read_dir(to.path()).unwrap().count(), 1);
 }

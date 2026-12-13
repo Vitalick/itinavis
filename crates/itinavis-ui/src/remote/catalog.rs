@@ -1,0 +1,403 @@
+//! Only durable connection settings belong here. Credentials stay in the current request.
+use super::*;
+use itinavis_config::bookmarks::{self, Owner};
+use itinavis_terminal::Scheme;
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{HashSet, hash_map::RandomState},
+    hash::BuildHasher,
+    io,
+    path::Path,
+    sync::Mutex,
+};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Mode {
+    Files,
+    Terminal,
+    #[default]
+    Both,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum FileView {
+    Detail,
+    Brief,
+    Tree,
+    Columns,
+}
+
+#[derive(Clone, Default, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct Preferences {
+    pub mode: Option<Mode>,
+    pub view: Option<FileView>,
+    pub local_dir: Option<String>,
+    pub remote_dir: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terminal_scheme: Option<String>,
+}
+
+impl Preferences {
+    pub fn scheme(&self) -> Option<Scheme> {
+        let key = self.terminal_scheme.as_deref()?;
+        Scheme::ALL.into_iter().find(|s| s.key() == key)
+    }
+
+    pub fn resolved(&self, defaults: &Self) -> Self {
+        Self {
+            mode: self.mode.or(defaults.mode),
+            view: self.view.or(defaults.view),
+            local_dir: self
+                .local_dir
+                .clone()
+                .or_else(|| defaults.local_dir.clone()),
+            remote_dir: self
+                .remote_dir
+                .clone()
+                .or_else(|| defaults.remote_dir.clone()),
+            terminal_scheme: self
+                .terminal_scheme
+                .clone()
+                .or_else(|| defaults.terminal_scheme.clone()),
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if let Some(path) = self.remote_dir.as_deref()
+            && (!path.starts_with('/')
+                || path.starts_with("//")
+                || path.contains('\\')
+                || path.contains(char::is_control)
+                || path.split('/').any(|p| matches!(p, "." | "..")))
+        {
+            return Err("server_remote_error");
+        }
+        if let Some(path) = self.local_dir.as_deref()
+            && (!Path::new(path).is_absolute() || path.contains(char::is_control))
+        {
+            return Err("server_local_error");
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Profile {
+    pub id: u64,
+    pub name: String,
+    pub group: String,
+    pub favorite: bool,
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+    pub private_key: String,
+    pub prefs: Preferences,
+}
+
+fn valid_name(s: &str) -> bool {
+    !s.is_empty() && s.trim() == s && !s.contains(char::is_control)
+}
+
+pub(super) fn valid_group(group: &str) -> bool {
+    group.is_empty()
+        || (group.split('/').count() <= 32
+            && group
+                .split('/')
+                .all(|name| valid_name(name) && !matches!(name, "." | "..")))
+}
+
+impl Profile {
+    pub fn same_endpoint(&self, other: &Self) -> bool {
+        self.host == other.host && self.port == other.port && self.user == other.user
+    }
+
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if !itinavis_ssh::valid_host(&self.host) {
+            return Err("ssh_invalid_host");
+        }
+        if self.port == 0 {
+            return Err("ssh_invalid_port");
+        }
+        if !valid_name(&self.user) {
+            return Err("ssh_invalid_user");
+        }
+        if self.private_key.contains(char::is_control)
+            || self.private_key.contains("PRIVATE KEY-----")
+        {
+            return Err("server_key_error");
+        }
+        if !valid_group(&self.group) {
+            return Err("server_group_error");
+        }
+        self.prefs.validate()
+    }
+
+    pub fn options(&self, password: String) -> Options {
+        Options {
+            host: self.host.clone(),
+            port: self.port,
+            user: self.user.clone(),
+            password,
+            private_key: (!self.private_key.is_empty()).then(|| self.private_key.clone().into()),
+            trusted_fingerprint: None,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Legacy {
+    host: String,
+    port: u16,
+    user: String,
+    private_key: String,
+    terminal_scheme: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Catalog {
+    version: u8,
+    pub profiles: Vec<Profile>,
+    pub groups: Vec<String>,
+    pub defaults: Preferences,
+    pub recent: Vec<u64>,
+    pub alphabetic: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    migrating: bool,
+}
+
+impl Default for Catalog {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            profiles: Vec::new(),
+            groups: Vec::new(),
+            defaults: Default::default(),
+            recent: Vec::new(),
+            alphabetic: false,
+            migrating: false,
+        }
+    }
+}
+
+impl Catalog {
+    pub fn profile(&self, id: u64) -> Option<&Profile> {
+        self.profiles.iter().find(|p| p.id == id)
+    }
+
+    pub fn new_id(&self) -> u64 {
+        // An id is independent of the endpoint and does not get recycled after deletion.
+        loop {
+            let id = RandomState::new().hash_one(self.profiles.len());
+            if id != 0 && self.profile(id).is_none() {
+                return id;
+            }
+        }
+    }
+
+    pub fn ensure_group(&mut self, group: &str) -> Result<(), &'static str> {
+        if !valid_group(group) {
+            return Err("server_group_error");
+        }
+        let mut path = String::new();
+        for part in group.split('/').filter(|s| !s.is_empty()) {
+            if !path.is_empty() {
+                path.push('/');
+            }
+            path.push_str(part);
+            if !self.groups.contains(&path) {
+                self.groups.push(path.clone());
+            }
+        }
+        Ok(())
+    }
+
+    pub fn rename_group(&mut self, old: &str, new: &str) -> Result<(), &'static str> {
+        if old.is_empty()
+            || new.is_empty()
+            || !valid_group(new)
+            || self.groups.iter().any(|g| g == new)
+            || new.starts_with(&format!("{old}/"))
+        {
+            return Err("server_group_error");
+        }
+        let prefix = format!("{old}/");
+        if let Some((parent, _)) = new.rsplit_once('/') {
+            self.ensure_group(parent)?;
+        }
+        for group in self
+            .groups
+            .iter_mut()
+            .chain(self.profiles.iter_mut().map(|p| &mut p.group))
+        {
+            if group == old || group.starts_with(&prefix) {
+                group.replace_range(..old.len(), new);
+            }
+        }
+        self.validate()
+    }
+
+    pub fn save_profile(&mut self, profile: Profile) -> Result<(), &'static str> {
+        self.ensure_group(&profile.group)?;
+        if let Some(slot) = self.profiles.iter_mut().find(|p| p.id == profile.id) {
+            *slot = profile;
+        } else {
+            self.profiles.push(profile);
+        }
+        self.validate()
+    }
+
+    pub fn remove(&mut self, id: u64) {
+        self.profiles.retain(|p| p.id != id);
+        self.recent.retain(|i| *i != id);
+    }
+
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.version != 1 {
+            return Err("ssh_read_error");
+        }
+        self.defaults.validate()?;
+        let mut ids = HashSet::new();
+        let mut names = HashSet::new();
+        let groups: HashSet<_> = self.groups.iter().map(String::as_str).collect();
+        if groups.len() != self.groups.len()
+            || groups.iter().any(|s| {
+                s.is_empty()
+                    || !valid_group(s)
+                    || s.rsplit_once('/')
+                        .is_some_and(|(parent, _)| !groups.contains(parent))
+            })
+        {
+            return Err("server_group_error");
+        }
+        for p in &self.profiles {
+            p.validate()?;
+            if !valid_name(&p.name)
+                || !names.insert((&p.group, p.name.to_lowercase()))
+                || p.id == 0
+                || !ids.insert(p.id)
+                || !p.group.is_empty() && !groups.contains(p.group.as_str())
+            {
+                return Err("ssh_invalid_name");
+            }
+        }
+        let mut recent = HashSet::new();
+        if self
+            .recent
+            .iter()
+            .any(|id| !ids.contains(id) || !recent.insert(id))
+        {
+            return Err("ssh_read_error");
+        }
+        Ok(())
+    }
+}
+
+static EDIT: Mutex<()> = Mutex::new(());
+
+fn read(path: &Path) -> io::Result<Catalog> {
+    let Some(value) = settings::read_json::<Option<serde_json::Value>>(path)? else {
+        return if path.try_exists()? {
+            Err(io::ErrorKind::InvalidData.into())
+        } else {
+            Ok(Catalog::default())
+        };
+    };
+    let invalid = io::ErrorKind::InvalidData;
+    let mut catalog: Catalog = if value.get("version").is_some_and(|v| v.is_number()) {
+        serde_json::from_value(value)?
+    } else {
+        let old: BTreeMap<String, Legacy> = serde_json::from_value(value)?;
+        let mut catalog = Catalog {
+            migrating: true,
+            ..Default::default()
+        };
+        for (name, p) in old {
+            catalog.profiles.push(Profile {
+                id: catalog.new_id(),
+                name,
+                group: String::new(),
+                favorite: false,
+                host: p.host,
+                port: p.port,
+                user: p.user,
+                private_key: p.private_key,
+                prefs: Preferences {
+                    terminal_scheme: p.terminal_scheme,
+                    ..Default::default()
+                },
+            });
+        }
+        catalog.validate().map_err(|_| invalid)?;
+        // Persist the ids first. A failed bookmark write leaves this migration retryable.
+        settings::write_json(path, &catalog)?;
+        catalog
+    };
+    catalog.validate().map_err(|_| invalid)?;
+    if catalog.migrating {
+        let ids = catalog
+            .profiles
+            .iter()
+            .map(|p| {
+                (
+                    Owner::Sftp {
+                        profile: p.name.clone(),
+                        host: p.host.clone(),
+                        port: p.port,
+                        user: p.user.clone(),
+                    },
+                    p.id,
+                )
+            })
+            .collect();
+        bookmarks::migrate(&path.with_file_name("bookmarks.json"), &ids)?;
+        catalog.migrating = false;
+        settings::write_json(path, &catalog)?;
+    }
+    Ok(catalog)
+}
+
+pub(super) fn load(path: &Path) -> io::Result<Catalog> {
+    let _guard = EDIT.lock().unwrap_or_else(|e| e.into_inner());
+    read(path)
+}
+
+pub(super) fn save(
+    path: &Path,
+    previous: &Catalog,
+    mut next: Catalog,
+) -> Result<Catalog, &'static str> {
+    let _guard = EDIT.lock().unwrap_or_else(|e| e.into_inner());
+    let current = read(path).map_err(|_| "ssh_read_error")?;
+    // A login updates recent history without superseding an outstanding editor.
+    let mut expected = previous.clone();
+    expected.recent.clone_from(&current.recent);
+    if expected != current {
+        return Err("ssh_conflict");
+    }
+    next.recent = current
+        .recent
+        .into_iter()
+        .filter(|id| next.profile(*id).is_some())
+        .collect();
+    next.validate()?;
+    settings::write_json(path, &next).map_err(|_| "ssh_write_error")?;
+    Ok(next)
+}
+
+pub(super) fn connected(path: &Path, id: u64) -> io::Result<Catalog> {
+    let _guard = EDIT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut next = read(path)?;
+    if next.profile(id).is_some() {
+        next.recent.retain(|other| *other != id);
+        next.recent.insert(0, id);
+        next.recent.truncate(30);
+        settings::write_json(path, &next)?;
+    }
+    Ok(next)
+}

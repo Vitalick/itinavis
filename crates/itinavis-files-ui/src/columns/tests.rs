@@ -1,0 +1,411 @@
+use super::{ColumnSet, SortKey, values};
+use itinavis_files::{Entry, Kind};
+
+#[test]
+fn secondary_fields_keep_unknown_last_and_zero_known() {
+    let mut entries = [("a", None), ("b", Some(0)), ("c", Some(0)), ("d", Some(2))]
+        .map(|(name, size)| Entry::posix(name.into(), Kind::File, size));
+    values::sort(
+        &mut entries,
+        &[
+            SortKey {
+                id: "size".into(),
+                descending: false,
+            },
+            SortKey {
+                id: "name".into(),
+                descending: true,
+            },
+        ],
+    );
+    assert!(entries[0].path.ends_with("c"));
+    assert!(entries[1].path.ends_with("b"));
+    assert_eq!(entries[3].size, None);
+    let mut set = ColumnSet::default();
+    set.change_sort("size", false);
+    values::sort(&mut entries, &set.sort);
+    assert_eq!(entries[0].size, Some(2));
+    assert_eq!(entries[3].size, None);
+}
+
+use super::{Column, ColumnSettings, FilePane, Navigation, PaneOptions};
+use gpui_kit::{
+    AppContext, Modifiers, ScrollDelta, TestAppContext, point, px, size, test::TestWindowExt,
+};
+use itinavis_files::{FileSource, Location};
+use std::{
+    io::{self, Read},
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::{Duration, UNIX_EPOCH},
+};
+
+#[gpui_kit::test]
+fn cursor_and_marked_rows_keep_their_own_fill_colors(cx: &mut TestAppContext) {
+    use super::FileColors;
+    let c = FileColors {
+        foreground: Some(0x020304),
+        background: Some(0x050607),
+        marked: Some(0x111213),
+        cursor: Some(0x212223),
+        cursor_text: Some(0x313233),
+        inverse_cursor: true,
+        inverse_selection: true,
+    };
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        let color = |n| Some(gpui_kit::Hsla::from(gpui_kit::rgb(n)));
+        let cursor = (color(0x313233), color(0x212223));
+        assert_eq!(c.row_colors(true, false, cx), cursor);
+        assert_eq!(c.row_colors(true, true, cx), cursor);
+        assert_eq!(
+            c.row_colors(false, true, cx),
+            (color(0x050607), color(0x111213))
+        );
+        assert_eq!(c.row_colors(false, false, cx), (None, None));
+        let outline = FileColors {
+            inverse_cursor: false,
+            inverse_selection: false,
+            ..c
+        };
+        assert_eq!(
+            outline.row_colors(true, false, cx),
+            (color(0x020304), color(0x050607))
+        );
+        assert_eq!(outline.row_colors(false, true, cx), (color(0x111213), None));
+    });
+}
+
+#[derive(Default)]
+struct Source(AtomicUsize);
+
+impl FileSource for Source {
+    fn is_remote(&self) -> bool {
+        true
+    }
+    fn list(&self, folder: &Path) -> io::Result<Vec<Entry>> {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        Ok((0..200)
+            .map(|i| {
+                let mut item = Entry::posix(
+                    folder.join(format!("отчёт-{i:03}.txt")),
+                    Kind::File,
+                    Some(i),
+                );
+                item.metadata.modified = Some(UNIX_EPOCH + Duration::from_secs(i));
+                item.metadata.uid = Some(0);
+                item
+            })
+            .collect())
+    }
+
+    fn open(&self, _: &Path) -> io::Result<Box<dyn Read + Send>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+#[test]
+fn normalize_keeps_provider_ids_and_pinned_name_and_protects_bounds() {
+    let mut set = ColumnSet {
+        fields: vec![Column {
+            id: "wdx.hash.sha256".into(),
+            width: 0,
+            visible: true,
+        }],
+        brief_width: 1,
+        sort: Vec::new(),
+        ..Default::default()
+    };
+    set.normalize();
+    assert_eq!(set.fields[0].id, "name");
+    assert!(set.fields[0].visible);
+    assert_eq!(set.fields[1].id, "wdx.hash.sha256");
+    assert!(set.fields[1].width >= 42 && set.brief_width >= 80);
+    set.move_field(1, 0);
+    assert_eq!(set.fields[0].id, "name");
+    set.pin_name = false;
+    set.move_field(1, 0);
+    assert_eq!(set.fields[0].id, "wdx.hash.sha256");
+    assert_eq!(set.sort[0].id, "name");
+    let mut entry = Entry::posix("/long".into(), Kind::File, Some(0));
+    assert_eq!(values::value(&entry, "modified", false), None);
+    assert_eq!(values::value(&entry, "owner", false), None);
+    assert_eq!(values::value(&entry, &set.fields[0].id, false), None);
+    entry.metadata.permissions = Some(0o4750);
+    entry.metadata.attributes = Some(0x23);
+    entry.metadata.uid = Some(0);
+    assert_eq!(
+        values::value(&entry, "permissions", false).as_deref(),
+        Some("4750")
+    );
+    assert_eq!(
+        values::value(&entry, "attributes", false).as_deref(),
+        Some("RHA")
+    );
+    assert_eq!(values::value(&entry, "owner", false).as_deref(), Some("0"));
+}
+
+#[gpui_kit::test]
+async fn headers_resize_sort_and_move_without_reading_the_remote_again(cx: &mut TestAppContext) {
+    let source = Arc::new(Source::default());
+    let folder = Location {
+        source: source.clone(),
+        path: "/work".into(),
+    };
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(920.), px(480.)));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        p.step(1, cx);
+        p.mark(cx);
+    });
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("modified", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, _| {
+        assert_eq!(p.set().sort[0].id, "modified");
+        assert!(p.entries[0].path.ends_with("отчёт-199.txt"));
+        assert!(p.current().unwrap().path.ends_with("отчёт-000.txt"));
+        assert_eq!(p.selected_items()[0].path, p.current().unwrap().path);
+    });
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click_with_modifiers(
+            "extension",
+            Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        win.render_frame(cx);
+        let start = win.find(("resize-field", 2usize)).bounds().center();
+        win.drag(start, start + point(px(65.), px(0.)), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, _| {
+        assert_eq!(p.set().sort[0].id, "modified");
+        assert_eq!(p.set().sort[1].id, "extension");
+        assert!(
+            p.columns.remote.fields[2].width > 90,
+            "{:?}",
+            p.columns.remote.fields[2]
+        );
+        assert_eq!(p.columns.local.fields[2].width, 90);
+    });
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.drag_to("size", "extension", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, _| assert_eq!(p.set().fields[1].id, "size"));
+    cx.simulate_window_resize(window, size(px(380.), px(420.)));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let fixed = win.find("name").bounds();
+        let moving = win.find("size").bounds();
+        win.scroll(
+            "column-scroll",
+            ScrollDelta::Pixels(point(px(-140.), px(0.))),
+            cx,
+        );
+        win.render_frame(cx);
+        assert_eq!(fixed, win.find("name").bounds());
+        assert!(win.find("size").bounds().left() < moving.left());
+    })
+    .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, _| {
+        assert!(p.table.detail_scroll.offset().x < px(0.))
+    });
+    // Include a single long name between width samples.
+    pane.update(cx, |p, cx| {
+        p.entries.extend(
+            (0..400).map(|i| Entry::posix(format!("/work/{i}").into(), Kind::File, Some(0))),
+        );
+        p.entries[201].path = format!("/work/{}.txt", "Архив отчётов ".repeat(9)).into();
+        cx.notify();
+    });
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.double_click(("resize-field", 0usize), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, _| {
+        assert!(p.set().fields[0].width > 400);
+        assert!(p.current().unwrap().path.ends_with("отчёт-000.txt"));
+    });
+    assert_eq!(source.0.load(Ordering::Relaxed), 1);
+}
+
+#[gpui_kit::test]
+async fn brief_rows_fill_down_and_follow_the_cursor_through_resize_and_back(
+    cx: &mut TestAppContext,
+) {
+    let source = Arc::new(Source::default());
+    let folder = Location {
+        source: source.clone(),
+        path: "/work".into(),
+    };
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(570.), px(420.)));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        p.step(1, cx);
+        p.mark(cx);
+        let mut settings = ColumnSettings::default();
+        settings.remote.brief = true;
+        settings.remote.brief_width = 150;
+        p.set_columns(settings, cx);
+    });
+    cx.run_until_parked();
+    let path = |i| Arc::<Path>::from(Path::new(&format!("/work/отчёт-{i:03}.txt")));
+    let rows = cx
+        .update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let rows = pane.read(cx).table.brief_rows.get();
+            assert!(rows >= 3);
+            let first = win.find(path(0)).bounds();
+            let lower = win.find(path(1)).bounds();
+            let right = win.find(path(rows)).bounds();
+            assert_eq!(first.top(), right.top());
+            assert_eq!(first.left(), lower.left());
+            assert!(lower.top() > first.top() && right.left() >= first.right());
+            assert!(win.find_all(path(199)).is_empty());
+            rows
+        })
+        .unwrap();
+    pane.update(cx, |p, cx| {
+        p.navigate_side(true, cx);
+        assert_eq!(p.current().unwrap().path, path(rows).as_ref());
+        p.navigate_side(false, cx);
+        assert_eq!(p.current().unwrap().path, path(0).as_ref());
+        p.step(isize::MAX, cx);
+    });
+    cx.run_until_parked();
+    for height in [420., 535.] {
+        cx.simulate_window_resize(window, size(px(410.), px(height)));
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let last = win.find(path(199)).bounds();
+            assert!(
+                last.left() >= px(0.) && last.right() <= px(410.),
+                "{last:?}"
+            );
+        })
+        .unwrap();
+    }
+    pane.update(cx, |p, cx| {
+        p.set_navigation(Navigation::Columns, cx);
+        assert!(!p.brief());
+        p.set_navigation(Navigation::Panels, cx);
+        assert!(p.brief());
+        p.toggle_brief(cx);
+        assert!(!p.brief());
+        assert_eq!(p.current().unwrap().path, path(199).as_ref());
+        assert_eq!(p.selected_items()[0].path, path(0).as_ref());
+        p.mark_mask("отчёт-01?.txt", true, cx);
+        assert_eq!(p.marked.len(), 11);
+        p.invert_marks(cx);
+        assert_eq!(p.marked.len(), 189);
+        p.mark_mask("*", false, cx);
+        assert!(p.marked.is_empty());
+    });
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find(path(199)).bounds().bottom() <= px(535.));
+    })
+    .unwrap();
+    assert_eq!(source.0.load(Ordering::Relaxed), 1);
+}
+
+#[gpui_kit::test]
+async fn column_editor_commits_named_sets_only_after_confirmation(cx: &mut TestAppContext) {
+    let source = Arc::new(Source::default());
+    let folder = Location {
+        source: source.clone(),
+        path: "/work".into(),
+    };
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(760.), px(480.)));
+    cx.run_until_parked();
+    let action = |cx: &mut TestAppContext, id: &'static str| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            match id {
+                "open" => pane.update(cx, |p, cx| p.edit_columns(win, cx)),
+                "type" => win.input("Работа", cx),
+                "wider" => win.click(("field_wider", 1usize), cx),
+                "first" => {
+                    win.press("down", cx);
+                    win.press("enter", cx);
+                }
+                _ => win.click(id, cx),
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    for key in [
+        "columns-menu",
+        "first",
+        "wider",
+        "preset-name",
+        "type",
+        "preset-save",
+        "ok",
+    ] {
+        action(cx, key);
+    }
+    pane.update(cx, |p, _| {
+        assert_eq!(p.columns.remote.fields[1].width, 73);
+        assert_eq!(p.columns.local.fields[1].width, 65);
+        assert_eq!(p.columns.named.get("Работа"), Some(&p.columns.remote));
+    });
+    for key in ["open", "reset-columns", "cancel"] {
+        action(cx, key);
+    }
+    pane.update(cx, |p, _| assert_eq!(p.columns.remote.fields[1].width, 73));
+    for key in ["open", "field_local", "preset-load", "first", "ok"] {
+        action(cx, key);
+    }
+    pane.update(cx, |p, _| assert_eq!(p.columns.local, p.columns.remote));
+    assert_eq!(source.0.load(Ordering::Relaxed), 1);
+}

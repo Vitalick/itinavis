@@ -70,14 +70,19 @@ impl Layout {
 
     /// Return a leaf in the nearest sibling subtree.
     pub fn neighbor(&self, id: PaneId) -> Option<PaneId> {
-        let Self::Split { children, .. } = self else {
+        self.neighbor_position(id).map(|(pane, _, _)| pane)
+    }
+
+    /// Nearest destination, divider axis, and whether it follows the source.
+    pub fn neighbor_position(&self, id: PaneId) -> Option<(PaneId, Axis, bool)> {
+        let Self::Split { children, axis } = self else {
             return None;
         };
         for (i, child) in children.iter().enumerate() {
             if matches!(child, Self::Pane(p) if *p == id) {
-                return Some(children[1 - i].first());
+                return Some((children[1 - i].first(), *axis, i == 0));
             }
-            if let Some(neighbor) = child.neighbor(id) {
+            if let Some(neighbor) = child.neighbor_position(id) {
                 return Some(neighbor);
             }
         }

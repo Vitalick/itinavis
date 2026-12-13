@@ -71,6 +71,162 @@ fn cursor(pane: &FilePane) -> &Path {
 }
 
 #[gpui_kit::test]
+fn remote_names_and_commands_respect_source_and_current_selection(cx: &mut TestAppContext) {
+    use super::PaneCommand::{Copy, Create, Delete, Edit, Move, View};
+    let options = PaneOptions {
+        brackets: true,
+        trailing_separator: true,
+        show_dots: false,
+        ..Default::default()
+    };
+    let pane = cx.new(|cx| FilePane::new(root(Arc::default()), options, cx));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.entry_name(Path::new("/root/alpha"), true), "[alpha]/");
+        let hidden = Path::new("/root/.a");
+        assert!(!p.entries.iter().any(|e| e.path == hidden));
+        for action in [Create, Copy, Move, Delete, View, Edit] {
+            assert!(!p.command_enabled(Some(action), hidden));
+        }
+        p.set_options(
+            PaneOptions {
+                show_hidden: true,
+                ..options
+            },
+            cx,
+        );
+        p.set_filter(".?", cx);
+        assert_eq!(p.filter(), ".?");
+        p.step(1, cx);
+        assert_eq!(cursor(p), hidden);
+        assert!(p.command_enabled(None, hidden));
+        for action in [Create, Copy, Move, Delete, View] {
+            assert!(p.command_enabled(Some(action), hidden));
+        }
+        assert!(!p.command_enabled(Some(Edit), hidden));
+        p.clear_filter(cx);
+        p.mark_mask("*.log", true, cx);
+        assert!(!p.command_enabled(None, hidden));
+        p.set_options(options, cx);
+        assert!(!p.entries.iter().any(|e| e.path == hidden));
+    });
+}
+
+#[cfg(windows)]
+#[test]
+fn dot_name_and_native_hidden_attribute_are_independent_on_windows() {
+    let mut entry = Entry::posix(".config".into(), Kind::File, Some(0));
+    entry.hidden = false;
+    let mut options = PaneOptions::default();
+    assert!(super::filter::visible(&entry, "", options));
+    options.show_dots = false;
+    assert!(!super::filter::visible(&entry, "", options));
+    options.show_dots = true;
+    entry.hidden = true;
+    assert!(!super::filter::visible(&entry, "", options));
+    options.show_hidden = true;
+    assert!(super::filter::visible(&entry, "", options));
+}
+
+#[gpui_kit::test]
+async fn vertical_split_keeps_a_file_row_accessible_without_changing_options(
+    cx: &mut TestAppContext,
+) {
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(root(Arc::default()), PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    for height in [128., 96., 52., 420.] {
+        cx.simulate_window_resize(window, size(px(620.), px(height)));
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let row = win.find("parent-row");
+            assert!(
+                row.visible() && row.bounds().bottom() <= px(height),
+                "{height} {:?}",
+                row.bounds()
+            );
+            if height >= 96. {
+                assert!(win.find("drive-selector").visible());
+                assert!(win.find("parent").visible());
+            }
+            if height == 128. {
+                let first = win.find(Arc::<Path>::from(Path::new("/root/alpha")));
+                assert!(first.visible() && first.bounds().bottom() <= px(height));
+            }
+            if height == 420. {
+                assert!(win.find("columns-menu").visible());
+                assert!(win.find("item-status").visible());
+            }
+        })
+        .unwrap();
+    }
+    pane.update(cx, |p, _| assert_eq!(p.options, PaneOptions::default()));
+}
+
+#[gpui_kit::test]
+async fn context_command_checks_the_path_again_before_dispatch(cx: &mut TestAppContext) {
+    use super::{PaneCommand, PaneEvent};
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(root(Arc::default()), PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(620.), px(480.)));
+    let events = cx.new(|cx| {
+        cx.subscribe(&pane, |events: &mut Vec<_>, pane, event, cx| {
+            if let PaneEvent::Command(command) = event {
+                events.push((*command, cursor(pane.read(cx)).to_owned()));
+            }
+        })
+        .detach();
+        Vec::new()
+    });
+    cx.run_until_parked();
+    let path = Path::new("/root/a.log");
+    for changed in [true, false] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.right_click(Arc::<Path>::from(path), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        pane.update(cx, |p, cx| {
+            assert_eq!(cursor(p), path);
+            if changed {
+                p.step(1, cx);
+            }
+        });
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.press("down", cx);
+            win.press("down", cx);
+            win.press("enter", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        events.update(cx, |items, _| {
+            if changed {
+                assert!(items.is_empty());
+            } else {
+                assert_eq!(items, &[(PaneCommand::View, path.to_owned())]);
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
 fn opening_a_folder_selects_parent_and_returning_selects_the_folder_left_behind(
     cx: &mut TestAppContext,
 ) {
@@ -252,6 +408,7 @@ async fn hidden_attributes_brackets_and_styles_do_not_change_real_names_or_geome
             win.render_frame(cx);
             let row = win.find(Arc::<Path>::from(name));
             assert_eq!(row.label(), Some("[[alpha]]"));
+            assert!(win.find("attribute-overlay").visible());
             assert_eq!(row.bounds().top(), win.find("parent-row").bounds().bottom());
             row.bounds()
         })
@@ -278,6 +435,28 @@ async fn hidden_attributes_brackets_and_styles_do_not_change_real_names_or_geome
         assert!(p.entries.iter().all(|e| !e.hidden));
         assert!(p.entries.iter().any(|e| e.system));
     });
+    for (mode, badge, count) in [
+        (Navigation::Panels, true, 1),
+        (Navigation::Tree, true, 2),
+        (Navigation::Tree, false, 0),
+    ] {
+        pane.update(cx, |p, cx| {
+            p.set_navigation(mode, cx);
+            p.set_options(
+                PaneOptions {
+                    hidden_overlay: badge,
+                    ..p.options
+                },
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert_eq!(win.find_all("attribute-overlay").len(), count);
+        })
+        .unwrap();
+    }
     assert_eq!(source.0.load(Ordering::Relaxed), 1);
 }
 

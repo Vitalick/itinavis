@@ -1,11 +1,21 @@
 use super::*;
+mod decisions;
+mod dialog;
+mod exit;
 use gpui_kit::component::{
     notification::{Notification, NotificationType},
     progress::{Progress, ProgressCircle},
 };
-use itinavis_files::{CopyProgress, Entry, Kind, copy_items};
+use itinavis_files::{
+    CopyProgress, Entry, FileSource,
+    transfer::{Action as TaskAction, Collision, Manifest, Options, Outcome},
+};
 use itinavis_files_ui::format_size;
-use std::{io, time::Duration};
+use std::{
+    io,
+    sync::Weak,
+    time::{Duration, Instant},
+};
 
 #[derive(Default)]
 pub(super) struct Transfers {
@@ -15,6 +25,8 @@ pub(super) struct Transfers {
     selected: Option<usize>,
     scroll: ScrollHandle,
     ticker: Option<Task<()>>,
+    exit: exit::Exit,
+    decision: Option<gpui_kit::component::dialog::DialogId>,
 }
 
 enum Action {
@@ -30,6 +42,9 @@ struct Operation {
     action: Action,
     progress: Arc<CopyProgress>,
     state: Status,
+    endpoints: Vec<Weak<dyn FileSource>>,
+    started: Option<Instant>,
+    last_question: Option<u64>,
 }
 enum Status {
     Queued(Transfer),
@@ -41,21 +56,17 @@ enum Status {
 }
 
 struct Transfer {
-    source: Location,
-    items: Vec<Entry>,
-    target: Location,
-    move_file: bool,
+    manifest: Arc<Manifest>,
+    target: Option<Location>,
+    action: TaskAction,
+    options: Options,
+    queued: bool,
 }
 
 impl Transfer {
-    fn run(self, progress: &CopyProgress) -> std::io::Result<()> {
-        let remove = self.move_file.then(|| self.items[0].path.clone());
-        copy_items(&self.source, self.items, &self.target, progress)?;
-        if let Some(path) = remove {
-            progress.checkpoint()?;
-            self.source.source.remove(&path, Kind::File)?;
-        }
-        Ok(())
+    fn run(self, progress: &CopyProgress) -> io::Result<()> {
+        self.manifest
+            .execute(self.action, self.target.as_ref(), &self.options, progress)
     }
 }
 
@@ -72,6 +83,29 @@ impl Operation {
     fn running(&self) -> bool {
         matches!(self.state, Status::Running)
     }
+
+    fn meter(&self) -> Option<String> {
+        if !self.running() || self.progress.paused() || self.progress.waiting() {
+            return None;
+        }
+        let elapsed = self.started?.elapsed().as_secs_f64().max(0.1);
+        let (bytes, total) = self.progress.bytes();
+        let speed = bytes as f64 / elapsed;
+        if speed < 1. {
+            return None;
+        }
+        let eta = total.map(|total| (total.saturating_sub(bytes) as f64 / speed).ceil() as u64);
+        let mut line = format!("{}{}", format_size(speed as u64, false), label("tx_rate"));
+        if let Some(seconds) = eta {
+            line.push_str(&format!(
+                " · {} {}{}",
+                label("tx_remaining"),
+                seconds,
+                label("tx_seconds")
+            ));
+        }
+        Some(line)
+    }
     fn transferring(&self) -> bool {
         self.running() && !matches!(self.action, Action::Delete)
     }
@@ -86,7 +120,11 @@ impl Operation {
     }
 
     fn finish(&mut self, result: io::Result<()>) {
+        let stats = self.progress.stats();
+        self.endpoints.clear();
         self.state = match result {
+            Ok(()) if stats.failed > 0 || stats.kept > 0 => Status::Failed(label("tx_incomplete")),
+            Ok(()) if stats.skipped > 0 => Status::Skipped(label("tx_incomplete")),
             Ok(()) => Status::Done,
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists && self.transferring() => {
                 Status::Skipped(error.to_string())
@@ -114,6 +152,9 @@ impl Operation {
         let result = match &self.state {
             Status::Queued(_) => return label("queued"),
             Status::Running => {
+                if self.progress.waiting() {
+                    return label("tx_need_choice");
+                }
                 return label(match self.action {
                     Action::Copy(_) => "copy_started",
                     Action::Move(_) => "move_started",
@@ -128,7 +169,23 @@ impl Operation {
                 };
                 return format!("{action} · {}", format_size(self.progress.bytes().0, false));
             }
-            Status::Cancelled => label("cancelled"),
+            Status::Cancelled => {
+                let stats = self.progress.stats();
+                let processed = files + folders + stats.failed + stats.skipped + stats.kept;
+                let remaining = (stats.count as u64).saturating_sub(processed);
+                format!(
+                    "{} · {} {remaining}",
+                    label("cancelled"),
+                    label("tx_pending")
+                )
+            }
+            Status::Skipped(_) if self.progress.stats().skipped > 0 => {
+                if files + folders == 0 {
+                    format!("{} {}", label("tx_skipped"), self.progress.stats().skipped)
+                } else {
+                    label("tx_partial")
+                }
+            }
             Status::Skipped(_) => label("conflict_skipped"),
             Status::Failed(_) => label(match self.action {
                 Action::Copy(_) => "copy_error",
@@ -136,15 +193,30 @@ impl Operation {
                 Action::Delete => "delete_error",
             }),
         };
-        if files > 0 || folders > 0 {
+        if matches!(self.action, Action::Delete) && files + folders > 0 {
+            format!("{result} · {} {}", label("deleted"), files + folders)
+        } else if files > 0 || folders > 0 {
             format!("{result} · {}", copied())
         } else {
             result
         }
     }
 
-    fn notify(&self, window: &mut Window, cx: &mut Context<Workspace>) {
+    fn notify(
+        &self,
+        options: &settings::TransferSettings,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
         let id = self.id;
+        if options.sound && !self.pending() {
+            signal();
+        }
+        if (self.pending() && !options.start_notice) || (!self.pending() && !options.finish_notice)
+        {
+            window.remove_notification1::<Operation>(id, cx);
+            return;
+        }
         let owner = cx.weak_entity();
         let severity = match self.state {
             Status::Failed(_) => NotificationType::Error,
@@ -154,6 +226,7 @@ impl Operation {
         };
         let title = self.title();
         let details = format!("{} · {title}", label("transfer_details"));
+        let finished = !self.pending();
         window.push_notification(
             Notification::new()
                 .id1::<Operation>(id)
@@ -178,13 +251,48 @@ impl Operation {
                             window.remove_notification1::<Operation>(id, cx);
                             let _ = owner.update(cx, |w, cx| {
                                 w.transfers.reveal(id);
+                                if finished {
+                                    w.transfer_log(id, window, cx);
+                                }
                                 cx.notify();
                             });
                         })
                 })
-                .autohide(true),
+                .autohide(options.seconds == 5),
             cx,
         );
+        if !matches!(options.seconds, 0 | 5) {
+            let timeout = Duration::from_secs(u64::from(options.seconds));
+            let phase = std::mem::discriminant(&self.state);
+            cx.spawn_in(window, async move |owner, cx| {
+                cx.background_executor().timer(timeout).await;
+                let _ = owner.update_in(cx, |w, win, cx| {
+                    if w.transfers
+                        .jobs
+                        .iter()
+                        .any(|j| j.id == id && std::mem::discriminant(&j.state) == phase)
+                    {
+                        win.remove_notification1::<Operation>(id, cx);
+                    }
+                });
+            })
+            .detach();
+        }
+    }
+}
+
+fn signal() {
+    #[cfg(windows)]
+    // SAFETY: this asks Windows to play a standard system notification sound.
+    unsafe {
+        windows_sys::Win32::System::Diagnostics::Debug::MessageBeep(0);
+    }
+    #[cfg(not(windows))]
+    {
+        use std::io::IsTerminal;
+        if std::io::stderr().is_terminal() {
+            eprint!("\x07");
+        }
     }
 }
 
@@ -213,6 +321,33 @@ impl Drop for Transfers {
 }
 
 impl Transfers {
+    #[cfg(test)]
+    pub(crate) fn add_test_operation(&mut self, source: &Arc<dyn FileSource>, name: &str) -> usize {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.jobs.push(Operation {
+            id,
+            name: name.into(),
+            source: String::new(),
+            action: Action::Copy(String::new()),
+            progress: Arc::default(),
+            state: Status::Running,
+            endpoints: vec![Arc::downgrade(source)],
+            started: Some(Instant::now()),
+            last_question: None,
+        });
+        id
+    }
+
+    pub(super) fn active_for(&self, source: &Arc<dyn FileSource>) -> Vec<String> {
+        let endpoint = Arc::downgrade(source);
+        self.jobs
+            .iter()
+            .filter(|job| job.pending() && job.endpoints.iter().any(|e| e.ptr_eq(&endpoint)))
+            .map(Operation::title)
+            .collect()
+    }
+
     fn reveal(&mut self, id: usize) {
         if let Some(index) = self.jobs.iter().rev().position(|job| job.id == id) {
             self.open = true;
@@ -223,16 +358,22 @@ impl Transfers {
 
     fn next(&mut self, serial: bool) -> Option<(usize, Transfer, Arc<CopyProgress>)> {
         let limit = if serial { 1 } else { 2 };
-        if self.jobs.iter().filter(|j| j.transferring()).count() >= limit {
+        let running = self
+            .jobs
+            .iter()
+            .filter(|j| j.running() && !j.progress.waiting())
+            .count();
+        if running >= limit {
             return None;
         }
-        let op = self
-            .jobs
-            .iter_mut()
-            .find(|j| matches!(j.state, Status::Queued(_)) && !j.progress.paused())?;
+        let op = self.jobs.iter_mut().find(|j| {
+            matches!(&j.state, Status::Queued(work) if !work.queued || running == 0)
+                && !j.progress.paused()
+        })?;
         let Status::Queued(transfer) = std::mem::replace(&mut op.state, Status::Running) else {
             return None;
         };
+        op.started = Some(Instant::now());
         Some((op.id, transfer, op.progress.clone()))
     }
     pub(super) fn busy(&self) -> bool {
@@ -253,7 +394,7 @@ fn ratio(parts: impl Iterator<Item = (u64, Option<u64>)>) -> Option<f32> {
 impl Workspace {
     pub(super) fn destination<'a>(&self, cx: &'a App) -> Option<&'a Location> {
         let source = self.files[&self.active].pane.read(cx);
-        if self.solo || !source.has_selection() {
+        if self.solo || !source.has_selection() || self.files[&self.active].terminal_tab {
             return None;
         }
         let group = self.layout.neighbor(self.group(self.active))?;
@@ -261,7 +402,11 @@ impl Workspace {
             return None;
         }
         let id = self.groups.get(&group)?.active;
-        let dest = self.files.get(&id)?.pane.read(cx);
+        let slot = self.files.get(&id)?;
+        if slot.terminal_tab {
+            return None;
+        }
+        let dest = slot.pane.read(cx);
         let folder = dest.folder();
         if !dest.ready() || same_folder(folder, source.folder()) {
             return None;
@@ -269,109 +414,53 @@ impl Workspace {
         Some(folder)
     }
 
-    pub(super) fn copy_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(target) = self.destination(cx).cloned() else {
-            return;
-        };
-        let pane = self.files[&self.active].pane.read(cx);
-        let items = pane.selected_items();
-        self.start_transfer(pane.folder().clone(), items, target, false, window, cx);
-    }
-
-    pub(super) fn confirmed_transfer(
-        &mut self,
-        source: Location,
-        item: Entry,
-        destination: Option<Location>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(target) = destination {
-            self.start_transfer(source, vec![item], target, true, window, cx);
+    fn enqueue(&mut self, work: Transfer, window: &mut Window, cx: &mut Context<Self>) {
+        if self.transfers.exit == exit::Exit::Stopping {
             return;
         }
-
-        // A confirmed deletion runs immediately, independently of the copy queue.
-        let id = self.transfers.next_id;
-        self.transfers.next_id += 1;
-        let op = Operation {
-            id,
-            name: item
+        let items = work.manifest.entries();
+        let name = match items {
+            [item] => item
                 .path
                 .file_name()
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned(),
-            source: self.describe(&source, cx),
-            action: Action::Delete,
-            progress: Arc::default(),
-            state: Status::Running,
+            _ => format!("{} · {}", label("items"), items.len()),
         };
-        let job = cx
-            .background_spawn(async move { (source.source.remove(&item.path, item.kind), source) });
-        op.notify(window, cx);
-        self.transfers.jobs.push(op);
-        cx.notify();
-        cx.spawn_in(window, async move |owner, cx| {
-            let (result, source) = job.await;
-            let _ = owner.update_in(cx, |w, window, cx| {
-                w.finish_transfer(id, result, window, cx);
-                w.refresh_location(&source, cx);
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn start_transfer(
-        &mut self,
-        source: Location,
-        items: Vec<Entry>,
-        target: Location,
-        move_file: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if items.is_empty() || (move_file && (items.len() != 1 || items[0].kind != Kind::File)) {
-            return;
-        }
-        let name = if items.len() == 1 {
-            items[0]
-                .path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned()
+        let source = &work.manifest.source;
+        let mut endpoints = vec![Arc::downgrade(&source.source)];
+        let action = if let Some(target) = &work.target {
+            endpoints.push(Arc::downgrade(&target.source));
+            let path = self.describe(target, cx);
+            if work.action == TaskAction::Move {
+                Action::Move(path)
+            } else {
+                Action::Copy(path)
+            }
         } else {
-            format!("{} · {}", label("items"), items.len())
+            Action::Delete
         };
-        let source_name = self.describe(&source, cx);
-        let target_name = self.describe(&target, cx);
-        let progress = Arc::new(CopyProgress::default());
         let id = self.transfers.next_id;
         self.transfers.next_id += 1;
+        let progress = Arc::new(CopyProgress::default());
+        work.manifest.prepare(&progress);
         self.transfers.jobs.push(Operation {
             id,
             name,
-            source: source_name,
-            action: if move_file {
-                Action::Move(target_name)
-            } else {
-                Action::Copy(target_name)
-            },
+            source: self.describe(source, cx),
+            action,
             progress,
-            state: Status::Queued(Transfer {
-                source,
-                items,
-                target,
-                move_file,
-            }),
+            state: Status::Queued(work),
+            endpoints,
+            started: None,
+            last_question: None,
         });
         self.schedule_transfers(window, cx);
         if let Some(op) = self.transfers.jobs.last()
             && matches!(op.state, Status::Queued(_))
         {
-            op.notify(window, cx);
+            op.notify(&self.settings.transfer, window, cx);
         }
     }
 
@@ -384,14 +473,17 @@ impl Workspace {
     ) {
         if let Some(op) = self.transfers.jobs.iter_mut().find(|job| job.id == id) {
             op.finish(result);
-            op.notify(window, cx);
+            if self.transfers.exit != exit::Exit::Stopping {
+                op.notify(&self.settings.transfer, window, cx);
+            }
         }
     }
 
     pub(super) fn schedule_transfers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         while let Some((id, work, progress)) = self.transfers.next(self.settings.serial) {
             let target = work.target.clone();
-            let moved_from = work.move_file.then(|| work.source.clone());
+            let moved_from =
+                (work.action != TaskAction::Copy).then(|| work.manifest.source.clone());
             // A paused or slow network stream must not occupy a GPUI executor thread.
             let (done, receiver) = async_channel::bounded(1);
             let worker = std::thread::Builder::new()
@@ -402,19 +494,31 @@ impl Workspace {
             if worker.is_ok()
                 && let Some(op) = self.transfers.jobs.iter().find(|job| job.id == id)
             {
-                op.notify(window, cx);
+                op.notify(&self.settings.transfer, window, cx);
             }
             cx.spawn_in(window, async move |owner, cx| {
                 let result = match worker {
-                    Ok(_) => receiver
-                        .recv()
-                        .await
-                        .unwrap_or_else(|_| Err(std::io::ErrorKind::BrokenPipe.into())),
+                    Ok(worker) => {
+                        let result = receiver.recv().await;
+                        // The worker has left file I/O. Wait for thread cleanup off the UI thread.
+                        cx.background_executor()
+                            .spawn(async move {
+                                let _ = worker.join();
+                            })
+                            .await;
+                        result.unwrap_or_else(|_| Err(std::io::ErrorKind::BrokenPipe.into()))
+                    }
                     Err(error) => Err(error),
                 };
                 let _ = owner.update_in(cx, |w, window, cx| {
                     w.finish_transfer(id, result, window, cx);
-                    w.refresh_location(&target, cx);
+                    if w.transfers.exit == exit::Exit::Stopping {
+                        w.close_when_idle(window, cx);
+                        return;
+                    }
+                    if let Some(target) = target {
+                        w.refresh_location(&target, cx);
+                    }
                     if let Some(source) = moved_from {
                         w.refresh_location(&source, cx);
                     }
@@ -427,16 +531,33 @@ impl Workspace {
             .transfers
             .jobs
             .iter()
-            .any(|j| j.transferring() && !j.progress.paused())
+            .any(|j| j.running() && !j.progress.paused())
         {
             self.transfers.ticker = None;
         } else if self.transfers.ticker.is_none() {
-            self.transfers.ticker = Some(cx.spawn(async move |owner, cx| {
+            self.transfers.ticker = Some(cx.spawn_in(window, async move |owner, cx| {
                 loop {
                     cx.background_executor()
                         .timer(Duration::from_millis(100))
                         .await;
-                    if owner.update(cx, |_, cx| cx.notify()).is_err() {
+                    if owner
+                        .update_in(cx, |w, win, cx| {
+                            let pending = w.transfers.jobs.iter_mut().find_map(|job| {
+                                let question = job.progress.question()?;
+                                if job.last_question == Some(question.id) {
+                                    return None;
+                                }
+                                job.last_question = Some(question.id);
+                                Some(job.id)
+                            });
+                            if let Some(id) = pending {
+                                w.transfers.reveal(id);
+                                w.schedule_transfers(win, cx);
+                            }
+                            cx.notify();
+                        })
+                        .is_err()
+                    {
                         break;
                     }
                 }
@@ -482,7 +603,7 @@ impl Workspace {
         let running = self.transfers.jobs.iter().filter(|j| j.running());
         let count = self.transfers.jobs.iter().filter(|j| j.pending()).count();
         let paused = !running.clone().any(|j| !j.progress.paused());
-        let value = ratio(running.map(|j| j.progress.bytes()));
+        let value = ratio(running.clone().map(|j| j.progress.bytes()));
         let failed = self
             .transfers
             .jobs
@@ -496,6 +617,11 @@ impl Workspace {
             .accessibility_label(label("operations"))
             .tooltip(format!("{}  Ctrl+J", label("operations")))
             .on_click(cx.listener(|w, _, _, cx| w.toggle_transfers(cx)));
+        if running.clone().any(|j| j.progress.waiting()) {
+            return button
+                .label(format!("? {count}"))
+                .tooltip(format!("{}  Ctrl+J", label("tx_need_choice")));
+        }
         if self.transfers.busy() && paused {
             button
                 .icon(assets::IconName::Pause)
@@ -534,9 +660,23 @@ impl Workspace {
             let (done, total) = job.progress.bytes();
             let percent = ratio(std::iter::once((done, total)));
             let id = job.id;
-            let controllable = job.pending() && !matches!(job.action, Action::Delete);
+            let controllable = job.pending();
+            let waiting = job.progress.waiting();
+            let stats = job.progress.stats();
+            let (files, folders) = job.progress.completed();
+            let count = files + folders;
+            let summary = format!(
+                "{} {count}/{} · {} {} · {} {}",
+                label("complete"),
+                stats.count,
+                label("tx_skipped"),
+                stats.skipped,
+                label("error"),
+                stats.failed + stats.kept
+            );
             let status = match &job.state {
                 Status::Running if job.progress.cancelled() => label("cancelling"),
+                Status::Running if waiting => label("tx_need_choice"),
                 Status::Running | Status::Queued(_) if job.progress.paused() => {
                     format!("{} · {}", label("paused"), format_size(done, false))
                 }
@@ -579,7 +719,18 @@ impl Workspace {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(job.title()),
                         )
-                        .when(controllable, |d| {
+                        .when(waiting, |d| {
+                            d.child(
+                                Button::new(("decide", id))
+                                    .primary()
+                                    .small()
+                                    .label(label("tx_decide"))
+                                    .on_click(
+                                        cx.listener(move |w, _, win, cx| w.resolve(id, win, cx)),
+                                    ),
+                            )
+                        })
+                        .when(controllable && !waiting, |d| {
                             let paused = job.progress.paused();
                             d.child(
                                 Button::new(("pause", id))
@@ -610,7 +761,7 @@ impl Workspace {
                                         {
                                             j.cancel();
                                             if matches!(j.state, Status::Cancelled) {
-                                                j.notify(window, cx);
+                                                j.notify(&w.settings.transfer, window, cx);
                                             }
                                         }
                                         w.schedule_transfers(window, cx);
@@ -634,6 +785,26 @@ impl Workspace {
                             .value(percent.unwrap_or_default()),
                     )
                 })
+                .when(
+                    job.running() && !stats.current.as_os_str().is_empty(),
+                    |d| d.child(div().text_xs().child(stats.current.display().to_string())),
+                )
+                .when_some(job.meter(), |d, meter| {
+                    d.child(div().text_xs().child(meter))
+                })
+                .when(stats.count > 0, |d| d.child(div().text_xs().child(summary)))
+                .when(job.progress.log_count() > 0 || !controllable, |d| {
+                    d.child(
+                        Button::new(("tx-log", id))
+                            .small()
+                            .ghost()
+                            .justify_start()
+                            .label(label("tx_log"))
+                            .on_click(
+                                cx.listener(move |w, _, win, cx| w.transfer_log(id, win, cx)),
+                            ),
+                    )
+                })
                 .child(
                     div()
                         .text_xs()
@@ -651,7 +822,8 @@ impl Workspace {
                 .absolute()
                 .top_12()
                 .right_2()
-                .w_96()
+                .w(rems(32.))
+                .max_w(relative(0.95))
                 .max_h(relative(0.75))
                 .flex()
                 .flex_col()
@@ -730,10 +902,20 @@ mod tests {
     #[::core::prelude::v1::test]
     fn queue_honors_capacity_pause_cancel_and_order() {
         let mut transfers = Transfers::default();
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("file"), b"a").unwrap();
         let folder = Location {
             source: Arc::new(LocalFiles),
-            path: ".".into(),
+            path: temp.path().into(),
         };
+        let manifest = Arc::new(
+            Manifest::scan(
+                folder.clone(),
+                folder.source.list(&folder.path).unwrap(),
+                &CopyProgress::default(),
+            )
+            .unwrap(),
+        );
         for id in 0..5 {
             transfers.jobs.push(Operation {
                 id,
@@ -741,11 +923,15 @@ mod tests {
                 source: String::new(),
                 action: Action::Copy(String::new()),
                 progress: Arc::default(),
+                endpoints: Vec::new(),
+                started: None,
+                last_question: None,
                 state: Status::Queued(Transfer {
-                    source: folder.clone(),
-                    items: Vec::new(),
-                    target: folder.clone(),
-                    move_file: false,
+                    manifest: manifest.clone(),
+                    target: Some(folder.clone()),
+                    action: TaskAction::Copy,
+                    options: Options::default(),
+                    queued: false,
                 }),
             });
         }

@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PaneOptions {
+    pub navigation: Option<Navigation>,
     pub compact: bool,
     pub show_hidden: bool,
     pub show_system: bool,
@@ -15,12 +16,20 @@ pub struct PaneOptions {
     pub drive_bar: bool,
     pub drive_selector: bool,
     pub always_root: bool,
+    pub show_path: bool,
+    pub breadcrumbs: bool,
+    pub column_header: bool,
+    pub status_bar: bool,
+    pub hidden_overlay: bool,
+    pub trailing_separator: bool,
+    pub show_dots: bool,
     pub selection: SelectionStyle,
 }
 
 impl Default for PaneOptions {
     fn default() -> Self {
         Self {
+            navigation: None,
             compact: false,
             show_hidden: false,
             show_system: false,
@@ -31,6 +40,13 @@ impl Default for PaneOptions {
             drive_bar: true,
             drive_selector: true,
             always_root: false,
+            show_path: true,
+            breadcrumbs: true,
+            column_header: true,
+            status_bar: true,
+            hidden_overlay: true,
+            trailing_separator: false,
+            show_dots: true,
             selection: SelectionStyle::default(),
         }
     }
@@ -99,13 +115,35 @@ impl Default for SelectionStyle {
 }
 
 impl PaneOptions {
-    pub(super) fn name(&self, path: &Path, folder: bool) -> SharedString {
+    pub(super) fn for_source(mut self, remote: bool) -> Self {
+        // Unix and SFTP already classify dot names as hidden. Only local Windows
+        // listings have a separate switch for ordinary names beginning with a dot.
+        self.show_dots |= remote || !cfg!(windows);
+        self
+    }
+}
+
+impl FilePane {
+    pub(super) fn entry_name(&self, path: &Path, folder: bool) -> SharedString {
+        let options = self.options;
         let name = path
             .file_name()
             .unwrap_or(path.as_os_str())
             .to_string_lossy();
-        if self.brackets && folder && path.file_name().is_some() {
-            format!("[{name}]").into()
+        if folder && path.file_name().is_some() && (options.brackets || options.trailing_separator)
+        {
+            let sep = if !options.trailing_separator {
+                ""
+            } else if self.folder.source.is_remote() {
+                "/"
+            } else {
+                std::path::MAIN_SEPARATOR_STR
+            };
+            if options.brackets {
+                format!("[{name}]{sep}").into()
+            } else {
+                format!("{name}{sep}").into()
+            }
         } else {
             name.into()
         }
@@ -180,10 +218,19 @@ impl SelectionStyle {
         })
         .text_color(ink)
     }
+}
 
-    pub(super) fn icon(self, folder: bool, hidden: bool, marked: bool, cx: &App) -> Div {
+impl PaneOptions {
+    pub(super) fn icon(
+        self,
+        folder: bool,
+        hidden: bool,
+        system: bool,
+        marked: bool,
+        cx: &App,
+    ) -> Div {
         let theme = cx.theme();
-        let color = if hidden && self.dim_hidden {
+        let color = if hidden && self.selection.dim_hidden {
             theme.muted_foreground
         } else if folder || marked {
             theme.link
@@ -201,9 +248,11 @@ impl SelectionStyle {
             .relative()
             .flex_shrink_0()
             .child(Icon::new(icon).small().text_color(color))
-            .when(hidden, |d| {
+            .when(self.hidden_overlay && (hidden || system), |d| {
                 d.child(
                     div()
+                        .id("attribute-overlay")
+                        .test_support()
                         .absolute()
                         .bottom_0()
                         .right_0()

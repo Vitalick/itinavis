@@ -38,6 +38,46 @@ fn matches(mask: &str, name: &str) -> bool {
 }
 
 impl FilePane {
+    pub fn filter(&self) -> &str {
+        &self.mask
+    }
+
+    pub fn set_filter(&mut self, mask: &str, cx: &mut Context<Self>) {
+        self.set_mask(mask.trim().to_owned().into(), cx);
+    }
+
+    pub fn invert_marks(&mut self, cx: &mut Context<Self>) {
+        self.change_marks("*", None, cx);
+    }
+
+    pub fn mark_mask(&mut self, mask: &str, mark: bool, cx: &mut Context<Self>) {
+        self.change_marks(mask.trim(), Some(mark), cx);
+    }
+
+    fn change_marks(&mut self, mask: &str, mark: Option<bool>, cx: &mut Context<Self>) {
+        if !self.ready() || mask.is_empty() {
+            return;
+        }
+        for entry in &self.entries {
+            if entry.kind == Kind::Other
+                || !matches(
+                    mask,
+                    &entry.path.file_name().unwrap_or_default().to_string_lossy(),
+                )
+            {
+                continue;
+            }
+            if mark.unwrap_or_else(|| !self.marked.contains(&entry.path)) {
+                self.marked.insert(entry.path.clone());
+            } else {
+                self.marked.remove(&entry.path);
+            }
+        }
+        self.refresh_marked();
+        cx.emit(PaneEvent::Selection);
+        cx.notify();
+    }
+
     /// Remove the pane's mask without rereading the directory.
     pub fn clear_filter(&mut self, cx: &mut Context<Self>) {
         self.set_mask(SharedString::default(), cx);
@@ -59,7 +99,11 @@ impl FilePane {
 
     pub(super) fn refilter(&mut self, restore: Option<PathBuf>, cx: &mut Context<Self>) {
         self.entries.append(&mut self.hidden);
-        if !self.mask.is_empty() || !self.options.show_hidden || !self.options.show_system {
+        if !self.mask.is_empty()
+            || !self.options.show_hidden
+            || !self.options.show_system
+            || !self.options.show_dots
+        {
             self.hidden.extend(
                 self.entries
                     .extract_if(.., |e| !visible(e, &self.mask, self.options)),
@@ -171,6 +215,12 @@ impl FilePane {
 pub(super) fn visible(entry: &Entry, mask: &str, options: PaneOptions) -> bool {
     (options.show_hidden || !entry.hidden)
         && (options.show_system || !entry.system)
+        && (options.show_dots
+            || !cfg!(windows)
+            || !entry
+                .path
+                .file_name()
+                .is_some_and(|s| s.as_encoded_bytes().starts_with(b".")))
         && (mask.is_empty()
             || matches(
                 mask,

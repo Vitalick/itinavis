@@ -4398,6 +4398,7 @@ dependencies = [
 name = "itinavis-files-ui"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "gpui-kit",
  "itinavis",
  "itinavis-analysis",
@@ -4450,11 +4451,13 @@ name = "itinavis-ui"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "chrono",
  "gpui-kit",
  "itinavis",
  "itinavis-config",
  "itinavis-files",
  "itinavis-files-ui",
+ "itinavis-import",
  "itinavis-ssh",
  "itinavis-terminal",
  "itinavis-viewer",
@@ -4465,6 +4468,8 @@ dependencies = [
  "sys-locale",
  "tempfile",
  "vt100",
+ "windows-registry 0.6.1",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

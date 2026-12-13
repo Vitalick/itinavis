@@ -11,7 +11,7 @@ pub(super) struct Field {
 }
 
 impl Field {
-    fn new(key: &'static str, element: impl IntoElement) -> Self {
+    pub(super) fn new(key: &'static str, element: impl IntoElement) -> Self {
         Self {
             keys: vec![key],
             element: element.into_any_element(),
@@ -24,7 +24,7 @@ impl Field {
             .any(|key| label(key).to_lowercase().contains(query))
     }
 
-    fn hint(mut self, key: &'static str, cx: &App) -> Self {
+    pub(super) fn hint(mut self, key: &'static str, cx: &App) -> Self {
         self.keys.push(key);
         self.element = div()
             .flex()
@@ -53,7 +53,7 @@ impl Role {
 }
 
 impl Preferences {
-    fn check(
+    pub(super) fn check(
         &self,
         key: &'static str,
         checked: bool,
@@ -72,7 +72,7 @@ impl Preferences {
         )
     }
 
-    fn pane_check(
+    pub(super) fn pane_check(
         &self,
         key: &'static str,
         field: fn(&mut PaneOptions) -> &mut bool,
@@ -86,7 +86,7 @@ impl Preferences {
         )
     }
 
-    fn choice<T: Copy + PartialEq + 'static, const N: usize>(
+    pub(super) fn choice<T: Copy + PartialEq + 'static, const N: usize>(
         &self,
         key: &'static str,
         choices: [(&'static str, T); N],
@@ -94,7 +94,10 @@ impl Preferences {
         change: impl Fn(&mut Self, T) + 'static,
         cx: &Context<Self>,
     ) -> Field {
-        let vertical = matches!(key, "navigation_question" | "terminal_colors");
+        let vertical = matches!(
+            key,
+            "navigation_question" | "terminal_colors" | "pane_navigation"
+        );
         let inline = matches!(
             key,
             "row_role" | "family" | "weight" | "ink" | "fill" | "left_key"
@@ -237,10 +240,13 @@ impl Preferences {
                     self.pane_check("compact", |o| &mut o.compact, cx),
                     self.pane_check("exact", |o| &mut o.exact_bytes, cx),
                     self.pane_check("brackets", |o| &mut o.brackets, cx),
+                    self.pane_check("suffix_dir", |o| &mut o.trailing_separator, cx),
+                    self.pane_check("hidden_badge", |o| &mut o.hidden_overlay, cx),
                     self.pane_check("show_hidden", |o| &mut o.show_hidden, cx),
                     self.pane_check("dim_hidden", |o| &mut o.selection.dim_hidden, cx),
                 ];
                 if cfg!(windows) {
+                    fields.push(self.pane_check("dot_files", |o| &mut o.show_dots, cx));
                     fields.push(self.pane_check("show_system", |o| &mut o.show_system, cx));
                 }
                 fields
@@ -295,6 +301,9 @@ impl Preferences {
                 ),
             ],
             Section::Navigation => vec![
+                self.pane_check("show_path_bar", |o| &mut o.show_path, cx),
+                self.pane_check("crumb_bar", |o| &mut o.breadcrumbs, cx),
+                self.pane_check("show_status", |o| &mut o.status_bar, cx),
                 self.pane_check("parent_at_root", |o| &mut o.parent_at_root, cx),
                 self.choice(
                     "left_key",
@@ -304,6 +313,18 @@ impl Preferences {
                     cx,
                 )
                 .hint("left_hint", cx),
+                self.choice(
+                    "pane_navigation",
+                    [
+                        ("import_default", None),
+                        ("nav_panels", Some(Navigation::Panels)),
+                        ("nav_tree", Some(Navigation::Tree)),
+                        ("nav_columns", Some(Navigation::Columns)),
+                    ],
+                    self.options().navigation,
+                    |p, v| p.edit(|o| o.navigation = v),
+                    cx,
+                ),
             ],
             Section::Drives => vec![
                 self.pane_check("pref_drive_bar", |o| &mut o.drive_bar, cx),
@@ -311,9 +332,12 @@ impl Preferences {
                 self.pane_check("pref_always_root", |o| &mut o.always_root, cx)
                     .hint("pref_root_hint", cx),
             ],
+            Section::Transfers => self.transfer_page(cx),
+            Section::Bars => self.bar_page(cx),
+            Section::Columns => self.column_page(cx),
+            Section::Servers => self.server_page(cx),
+            Section::Import => self.import_page(cx),
             Section::Files => vec![
-                self.check("serial", draft.serial, |p, v| p.draft.serial = v, cx)
-                    .hint("pref_queue_hint", cx),
                 Field::new(
                     "plugins",
                     div()

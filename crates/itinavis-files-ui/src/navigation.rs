@@ -100,7 +100,7 @@ impl Column {
                         div()
                             .text_xs()
                             .truncate()
-                            .child(pane.options.name(&path, true)),
+                            .child(pane.entry_name(&path, true)),
                     ),
             )
             .when(
@@ -206,11 +206,16 @@ impl FilePane {
         };
         self.reveal_tree(true);
         self.preview_folder(cx);
+        self.scroll_to_cursor();
         cx.notify();
     }
 
     /// Left jumps to the first row or root in panels, and up a level in hierarchical views.
     pub fn navigate_side(&mut self, right: bool, cx: &mut Context<Self>) {
+        if self.brief() {
+            self.step_column(right, cx);
+            return;
+        }
         if self.navigation() == Navigation::Panels {
             if !right {
                 if self.options.left_to_root {
@@ -322,7 +327,7 @@ impl FilePane {
                 let path = Arc::<Path>::from(entry.path.as_path());
                 let folder = folder.clone();
                 let directory = entry.kind == Kind::Folder;
-                let item = self.options.name(&path, directory);
+                let item = self.entry_name(&path, directory);
                 let style = self.options.selection;
                 let selected = self.folder.path.starts_with(path.as_ref());
                 let hover = cx.theme().list_hover;
@@ -347,7 +352,10 @@ impl FilePane {
                         .px_2()
                         .gap_2()
                         .when(!selected, |d| d.hover(move |s| s.bg(hover)))
-                        .child(style.icon(directory, entry.hidden, false, cx))
+                        .child(
+                            self.options
+                                .icon(directory, entry.hidden, entry.system, false, cx),
+                        )
                         .child(style.name(item, selected, false, entry.hidden, cx))
                         .when(directory, |d| {
                             d.child(Icon::new(assets::IconName::ChevronRight).small())

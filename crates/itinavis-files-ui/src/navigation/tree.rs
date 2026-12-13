@@ -10,6 +10,7 @@ pub(crate) struct FolderTree {
 struct Node {
     path: Arc<Path>,
     hidden: bool,
+    system: bool,
     depth: usize,
     state: Branch,
 }
@@ -24,12 +25,12 @@ enum Branch {
 fn folders<'a>(
     entries: impl Iterator<Item = &'a Entry>,
     options: PaneOptions,
-) -> Vec<(Arc<Path>, bool)> {
+) -> Vec<(Arc<Path>, bool, bool)> {
     let mut paths: Vec<_> = entries
         .filter(|e| e.kind == Kind::Folder && filter::visible(e, "", options))
-        .map(|e| (Arc::<Path>::from(e.path.as_path()), e.hidden))
+        .map(|e| (Arc::<Path>::from(e.path.as_path()), e.hidden, e.system))
         .collect();
-    paths.sort_by_cached_key(|(p, _)| name(p).to_lowercase());
+    paths.sort_by_cached_key(|(p, ..)| name(p).to_lowercase());
     paths
 }
 
@@ -44,7 +45,7 @@ impl FolderTree {
         self.rows[ix].state = Branch::Closed;
     }
 
-    fn expand(&mut self, ix: usize, paths: Vec<(Arc<Path>, bool)>) {
+    fn expand(&mut self, ix: usize, paths: Vec<(Arc<Path>, bool, bool)>) {
         self.collapse(ix);
         self.rows[ix].state = if paths.is_empty() {
             Branch::Empty
@@ -54,9 +55,10 @@ impl FolderTree {
         let depth = self.rows[ix].depth + 1;
         self.rows.splice(
             ix + 1..ix + 1,
-            paths.into_iter().map(|(path, hidden)| Node {
+            paths.into_iter().map(|(path, hidden, system)| Node {
                 path,
                 hidden,
+                system,
                 depth,
                 state: Branch::Closed,
             }),
@@ -108,12 +110,11 @@ impl FilePane {
             tree.rows = paths
                 .into_iter()
                 .enumerate()
-                .map(|(depth, path)| Node {
-                    hidden: tree
-                        .rows
-                        .iter()
-                        .find(|r| r.path.as_ref() == path)
-                        .map_or_else(
+                .map(|(depth, path)| {
+                    let old = tree.rows.iter().find(|r| r.path.as_ref() == path);
+                    Node {
+                        system: old.is_some_and(|r| r.system),
+                        hidden: old.map_or_else(
                             || {
                                 (self.folder.source.is_remote() || !cfg!(windows))
                                     && path
@@ -122,9 +123,10 @@ impl FilePane {
                             },
                             |r| r.hidden,
                         ),
-                    path: Arc::from(path),
-                    depth,
-                    state: Branch::Open,
+                        path: Arc::from(path),
+                        depth,
+                        state: Branch::Open,
+                    }
                 })
                 .collect();
             tree.rows.len() - 1
@@ -205,7 +207,7 @@ impl FilePane {
                 } else {
                     "expand_folder"
                 });
-                let item = self.options.name(&path, true);
+                let item = self.entry_name(&path, true);
                 let style = self.options.selection;
                 let full_path = self.path_label(&path);
                 let disclosure = {
@@ -257,7 +259,7 @@ impl FilePane {
                                 .flex_shrink_0()
                                 .when(!matches!(row.state, Branch::Empty), |d| d.child(disclosure)),
                         )
-                        .child(style.icon(true, row.hidden, false, cx))
+                        .child(self.options.icon(true, row.hidden, row.system, false, cx))
                         .child(style.name(item, selected, false, row.hidden, cx))
                         .on_click(cx.listener(move |pane, _, _, cx| {
                             let Side::Tree(tree) = &pane.side else { return };

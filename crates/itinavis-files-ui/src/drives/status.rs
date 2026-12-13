@@ -67,7 +67,7 @@ impl FilePane {
             text.push_str(" · [..]");
         } else if let Some(entry) = self.current().filter(|_| !self.nested_map_selection()) {
             text.push_str(" · ");
-            text.push_str(&self.options.name(&entry.path, entry.kind == Kind::Folder));
+            text.push_str(&self.entry_name(&entry.path, entry.kind == Kind::Folder));
             if let Some(bytes) = entry.size {
                 text.push_str(" · ");
                 text.push_str(&format_size(bytes, self.options.exact_bytes));
@@ -75,6 +75,7 @@ impl FilePane {
         }
         div()
             .id("item-status")
+            .test_support()
             .role(Role::Status)
             .aria_label(text.clone())
             .min_w_0()

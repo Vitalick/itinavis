@@ -9,6 +9,16 @@ pub(super) enum Scope {
 }
 
 impl Scope {
+    pub(super) fn paths(&self, cx: &App) -> Vec<PathBuf> {
+        let paths = match self {
+            Self::Session(paths) => paths.read(cx).clone(),
+            Self::Saved(owner) => settings::config_file("bookmarks.json")
+                .and_then(|path| load(&path, owner))
+                .unwrap_or_default(),
+        };
+        paths.into_iter().map(PathBuf::from).collect()
+    }
+
     pub(super) fn new(remote: bool, cx: &mut App) -> Self {
         if remote {
             Self::Session(cx.new(|_| Vec::new()))
@@ -18,13 +28,13 @@ impl Scope {
     }
 
     pub(super) fn remote(
-        profile: Option<String>,
+        profile: Option<u64>,
         options: &itinavis_ssh::Options,
         cx: &mut App,
     ) -> Self {
         match profile {
-            Some(profile) => Self::Saved(Owner::Sftp {
-                profile,
+            Some(id) => Self::Saved(Owner::Server {
+                id,
                 host: options.host.clone(),
                 port: options.port,
                 user: options.user.clone(),
@@ -113,6 +123,9 @@ impl Render for BookmarkList {
         let scope = match &self.scope {
             Scope::Session(_) => label("bookmarks_session"),
             Scope::Saved(Owner::Local) => label("bookmarks_local"),
+            Scope::Saved(Owner::Server {
+                host, user, port, ..
+            }) => format!("{user}@{host}:{port}"),
             Scope::Saved(Owner::Sftp {
                 profile,
                 host,

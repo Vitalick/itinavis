@@ -1,0 +1,254 @@
+use super::{bars::Launcher, *};
+use gpui_kit::component::scroll::ScrollableElement;
+
+impl Workspace {
+    pub(super) fn mask_dialog(&self, cmd: Item, win: &mut Window, cx: &mut Context<Self>) {
+        let pane = self.files[&self.active].pane.clone();
+        let mask = cx.new(|cx| InputState::new(win, cx).default_value("*"));
+        let focus = mask.clone();
+        win.open_alert_dialog(cx, move |dialog, _, _| {
+            let pane = pane.clone();
+            let mask = mask.clone();
+            dialog
+                .confirm()
+                .title(label(cmd.label()))
+                .button_props(commands::buttons("apply"))
+                .child(
+                    Input::new(&mask)
+                        .id("selection-mask")
+                        .aria_label(label("filter")),
+                )
+                .on_ok(move |_, _, cx| {
+                    let value = mask.read(cx).value();
+                    if value.is_empty() {
+                        return false;
+                    }
+                    pane.update(cx, |p, cx| {
+                        p.mark_mask(value.as_str(), cmd == Item::MarkMask, cx)
+                    });
+                    true
+                })
+        });
+        win.on_next_frame(move |win, cx| {
+            focus.update(cx, |field, cx| {
+                field.focus(win, cx);
+                field.select_all(win, cx);
+            })
+        });
+    }
+
+    pub(super) fn help_dialog(&self, cmd: Item, win: &mut Window, cx: &mut Context<Self>) {
+        let legacy = self.settings.legacy_pane_keys;
+        win.open_dialog(cx, move |dialog, win, cx| {
+            let dialog = dialog
+                .title(label(cmd.label()))
+                .width((win.viewport_size().width - px(32.)).min(win.rem_size() * 38.));
+            if cmd == Item::About {
+                return dialog
+                    .child(format!("Itinavis {}", env!("CARGO_PKG_VERSION")))
+                    .child(label("about_text"));
+            }
+            let mut rows = div()
+                .max_h(win.viewport_size().height * 0.60)
+                .overflow_y_scrollbar()
+                .text_sm();
+            for (name, _, items) in MENUS {
+                rows = rows.child(
+                    div()
+                        .py_2()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(label(name)),
+                );
+                for &item in *items {
+                    let shortcut = item.shortcut(legacy);
+                    if !shortcut.is_empty() {
+                        rows = rows.child(shortcut_row(label(item.label()), shortcut, cx));
+                    }
+                }
+            }
+            for (key, binding) in [
+                ("rename_entry", "Shift+F6"),
+                ("delete", "Delete"),
+                ("drive_choose", "Alt+F1 / Alt+F2"),
+                ("pref_switch_tabs", "Ctrl+Tab / Ctrl+Shift+Tab"),
+                ("next", "Tab"),
+                ("menu_keys", "F1"),
+                ("menu_help", "Alt / F10"),
+            ] {
+                rows = rows.child(shortcut_row(label(key), binding, cx));
+            }
+            dialog.child(rows)
+        });
+    }
+
+    pub(super) fn launch_dialog(
+        &self,
+        edit: Option<usize>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let commands = self.settings.bars.commands.clone();
+        if edit.is_some() && !commands.is_empty() {
+            let owner = cx.weak_entity();
+            win.open_dialog(cx, move |dialog, win, _| {
+                let mut rows = div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .max_h(win.viewport_size().height * 0.55)
+                    .overflow_y_scrollbar();
+                for (i, action) in commands.iter().enumerate() {
+                    let edit = owner.clone();
+                    let remove = owner.clone();
+                    let name = action.name.clone();
+                    rows = rows.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(div().min_w_0().flex_1().truncate().child(name))
+                            .child(
+                                Button::new(("edit-run", i))
+                                    .small()
+                                    .label(label("edit"))
+                                    .on_click(move |_, win, cx| {
+                                        win.close_dialog(cx);
+                                        let _ = edit
+                                            .update(cx, |w, cx| w.edit_launcher(Some(i), win, cx));
+                                    }),
+                            )
+                            .child(
+                                Button::new(("remove-run", i))
+                                    .small()
+                                    .label(label("remove_action"))
+                                    .on_click(move |_, win, cx| {
+                                        let _ = remove.update(cx, |w, cx| {
+                                            let mut next = w.settings.clone();
+                                            if i < next.bars.commands.len() {
+                                                next.bars.commands.remove(i);
+                                                if w.store_launchers(next, cx) {
+                                                    win.close_dialog(cx);
+                                                }
+                                            }
+                                        });
+                                    }),
+                            ),
+                    );
+                }
+                dialog.title(label("menu_manage")).child(rows)
+            });
+        } else {
+            self.edit_launcher(None, win, cx);
+        }
+    }
+
+    fn store_launchers(&mut self, settings: Settings, cx: &mut Context<Self>) -> bool {
+        if let Err(e) = settings.save() {
+            self.settings_error = Some(e.to_string());
+            cx.notify();
+            return false;
+        }
+        self.settings = settings;
+        self.settings_error = None;
+        cx.notify();
+        true
+    }
+
+    fn edit_launcher(&self, index: Option<usize>, win: &mut Window, cx: &mut Context<Self>) {
+        let old = index.and_then(|i| self.settings.bars.commands.get(i));
+        let name = cx.new(|cx| {
+            InputState::new(win, cx).default_value(old.map(|a| a.name.clone()).unwrap_or_default())
+        });
+        let body = cx.new(|cx| {
+            InputState::new(win, cx)
+                .default_value(old.map(|a| a.command.clone()).unwrap_or_default())
+        });
+        let owner = cx.weak_entity();
+        win.open_alert_dialog(cx, move |dialog, _, _| {
+            let owner = owner.clone();
+            let name = name.clone();
+            let body = body.clone();
+            dialog
+                .confirm()
+                .title(label("menu_add_command"))
+                .description(label("launch_help"))
+                .button_props(commands::buttons("apply"))
+                .child(label("name"))
+                .child(
+                    Input::new(&name)
+                        .id("launcher-name")
+                        .aria_label(label("name")),
+                )
+                .child(label("command"))
+                .child(
+                    Input::new(&body)
+                        .id("launcher-command")
+                        .aria_label(label("command")),
+                )
+                .on_ok(move |_, _, cx| {
+                    let name = name.read(cx).value().trim().to_owned();
+                    let command = body.read(cx).value().trim().to_owned();
+                    if name.is_empty() || command.is_empty() {
+                        return false;
+                    }
+                    owner
+                        .update(cx, |w, cx| {
+                            let mut next = w.settings.clone();
+                            let action = Launcher { name, command };
+                            if let Some(i) = index {
+                                let Some(old) = next.bars.commands.get_mut(i) else {
+                                    return false;
+                                };
+                                *old = action;
+                            } else {
+                                next.bars.commands.push(action);
+                            }
+                            w.store_launchers(next, cx)
+                        })
+                        .unwrap_or(false)
+                })
+        });
+    }
+
+    pub(super) fn confirm_run(&self, action: Launcher, win: &mut Window, cx: &mut Context<Self>) {
+        let pane = self.active_pane(cx);
+        if pane.folder().source.is_remote() || !pane.ready() {
+            return;
+        }
+        let path = pane.folder().path.clone();
+        let id = self.active;
+        let owner = cx.weak_entity();
+        win.open_alert_dialog(cx, move |dialog, _, _| {
+            let owner = owner.clone();
+            let path = path.clone();
+            let text = action.command.clone();
+            dialog
+                .confirm()
+                .title(action.name.clone())
+                .button_props(commands::buttons("run_action"))
+                .description(format!("{}\n{}", path.display(), text))
+                .on_ok(move |_, _, cx| {
+                    owner
+                        .update(cx, |w, cx| {
+                            w.active == id
+                                && w.active_pane(cx).folder().path == path
+                                && w.run_command(&text, cx)
+                        })
+                        .unwrap_or(false)
+                })
+        });
+    }
+}
+fn shortcut_row(name: String, shortcut: &'static str, cx: &App) -> Div {
+    div()
+        .flex()
+        .justify_between()
+        .gap_2()
+        .py_1()
+        .child(name)
+        .child(
+            div()
+                .text_color(cx.theme().muted_foreground)
+                .child(shortcut),
+        )
+}

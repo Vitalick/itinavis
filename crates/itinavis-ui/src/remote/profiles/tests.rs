@@ -1,73 +1,177 @@
-use super::{ConnectionForm, Profile, load, write_profile};
+use super::{
+    Manager, Store,
+    catalog::{self, Catalog, FileView, Mode, Preferences, Profile},
+    editor,
+};
 use crate::{Workspace, bind_keys};
 use gpui_kit::{
     AppContext, Bounds, TestAppContext, WindowBounds, WindowOptions, px, size, test::TestWindowExt,
 };
+use itinavis_config::bookmarks::{self, Owner};
 use itinavis_files::{LocalFiles, Location};
 use itinavis_terminal::Scheme;
 use std::{fs, sync::Arc};
+
+const OLD: &str = r#"{"Server":{"host":"host.test","port":2222,"user":"me","private_key":"key","terminal_scheme":"terminal_dark"}}"#;
 
 #[test]
 fn malformed_profiles_are_not_treated_as_an_empty_list() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("profiles.json");
-    assert!(load(&path).unwrap().is_empty());
+    assert_eq!(catalog::load(&path).unwrap(), Catalog::default());
     for data in [
         r#"{"p":{"host":"host","port":0,"user":"me","private_key":""}}"#,
         r#"{"p":{"host":"host","port":22,"user":"me","private_key":"","password":"bad"}}"#,
         r#"{"p":{"host":"host,*","port":22,"user":"me","private_key":""}}"#,
+        r#"{"version":3,"profiles":[],"groups":[],"defaults":{},"recent":[],"alphabetic":false}"#,
+        "null",
         "{",
     ] {
         fs::write(&path, data).unwrap();
-        assert!(load(&path).is_err());
+        assert!(catalog::load(&path).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), data);
+    }
+}
+
+fn legacy() -> Owner {
+    Owner::Sftp {
+        profile: "Server".into(),
+        host: "host.test".into(),
+        port: 2222,
+        user: "me".into(),
+    }
+}
+
+fn owner(p: &Profile) -> Owner {
+    Owner::Server {
+        id: p.id,
+        host: p.host.clone(),
+        port: p.port,
+        user: p.user.clone(),
     }
 }
 
 #[test]
-fn older_and_unknown_schemes_follow_the_new_session_setting() {
+fn migration_preserves_scheme_and_paths_across_moves_but_not_across_accounts() {
     let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("profiles.json");
-    fs::write(&path, r#"{
-        "old":{"host":"server","port":22,"user":"me","private_key":""},
-        "future":{"host":"server","port":22,"user":"me","private_key":"","terminal_scheme":"future_scheme"}
-    }"#).unwrap();
-    let profiles = load(&path).unwrap();
-    assert_eq!(profiles["old"].scheme(), None);
-    assert_eq!(profiles["future"].scheme(), None);
+    let path = temp.path().join("ssh-profiles.json");
+    let bookmarks = temp.path().join("bookmarks.json");
+    fs::write(&path, OLD).unwrap();
+    bookmarks::save(
+        &bookmarks,
+        legacy(),
+        &[],
+        &["/данные".into(), "/home".into()],
+    )
+    .unwrap();
+    let old = catalog::load(&path).unwrap();
+    let id = old.profiles[0].id;
+    assert_ne!(id, 0);
+    assert_eq!(old.profiles[0].prefs.scheme(), Some(Scheme::Dark));
+    assert!(bookmarks::load(&bookmarks, &legacy()).unwrap().is_empty());
+    let mut next = old.clone();
+    let mut p = old.profiles[0].clone();
+    p.name = "Профиль".into();
+    p.group = "Team/A".into();
+    next.save_profile(p.clone()).unwrap();
+    next.rename_group("Team", "Prod").unwrap();
+    p.id = next.new_id();
+    p.group = "Prod/B".into();
+    next.save_profile(p).unwrap();
+    let saved = catalog::save(&path, &old, next.clone()).unwrap();
+    assert_eq!(catalog::load(&path).unwrap(), saved);
+    assert_eq!(saved.profiles[0].group, "Prod/A");
+    assert_eq!(saved.profiles[0].id, id);
+    assert_eq!(
+        bookmarks::load(&bookmarks, &owner(&saved.profiles[0])).unwrap(),
+        ["/данные", "/home"]
+    );
     assert!(
-        !serde_json::to_string(&profiles["old"])
+        bookmarks::load(&bookmarks, &owner(&saved.profiles[1]))
             .unwrap()
-            .contains("terminal_scheme")
+            .is_empty()
+    );
+    for change in ["user", "host", "port"] {
+        let mut p = saved.profiles[0].clone();
+        match change {
+            "user" => p.user = "another".into(),
+            "host" => p.host = "other.test".into(),
+            _ => p.port = 22,
+        }
+        assert!(bookmarks::load(&bookmarks, &owner(&p)).unwrap().is_empty());
+    }
+    assert_eq!(catalog::save(&path, &old, next), Err("ssh_conflict"));
+    catalog::connected(&path, id).unwrap();
+    catalog::connected(&path, id).unwrap();
+    assert_eq!(catalog::load(&path).unwrap().recent, [id]);
+    let mut removed = saved.clone();
+    removed.remove(id);
+    assert!(
+        catalog::save(&path, &saved, removed)
+            .unwrap()
+            .recent
+            .is_empty()
     );
 }
 
 #[test]
-fn edits_preserve_other_profiles_and_reject_stale_writes() {
+fn interrupted_bookmark_migration_resumes_with_the_same_ids() {
     let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("profiles.json");
-    let mut profile = Profile {
-        host: "server".into(),
-        port: 2222,
-        user: "me".into(),
-        private_key: String::new(),
-        terminal_scheme: None,
+    let path = temp.path().join("ssh-profiles.json");
+    let marks = temp.path().join("bookmarks.json");
+    fs::write(&path, OLD).unwrap();
+    fs::write(&marks, "[").unwrap();
+    assert!(catalog::load(&path).is_err());
+    let pending: Catalog = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(fs::read_to_string(&marks).unwrap(), "[");
+    fs::write(&marks, "[]").unwrap();
+    bookmarks::save(&marks, legacy(), &[], &["/home".into()]).unwrap();
+    let done = catalog::load(&path).unwrap();
+    assert_eq!(pending.profiles, done.profiles);
+    assert_eq!(
+        bookmarks::load(&marks, &owner(&done.profiles[0])).unwrap(),
+        ["/home"]
+    );
+    assert_eq!(catalog::load(&path).unwrap(), done);
+}
+
+#[test]
+fn defaults_are_inherited_and_batch_changes_are_explicit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ssh-profiles.json");
+    fs::write(&path, OLD).unwrap();
+    let mut current = catalog::load(&path).unwrap().profiles.remove(0);
+    let prefs = Preferences {
+        mode: Some(Mode::Files),
+        view: Some(FileView::Brief),
+        remote_dir: Some("/data".into()),
+        ..Default::default()
     };
-    write_profile(&path, "first".into(), None, Some(profile.clone())).unwrap();
-    write_profile(&path, "second".into(), None, Some(profile.clone())).unwrap();
-    let previous = profile.clone();
-    profile.port = 22;
-    write_profile(&path, "first".into(), Some(&previous), Some(profile)).unwrap();
-    assert!(matches!(
-        write_profile(&path, "first".into(), Some(&previous), None),
-        Err("ssh_conflict")
-    ));
-    let profiles = load(&path).unwrap();
-    assert_eq!(profiles["second"].port, 2222);
-    assert_eq!(profiles["first"].port, 22);
+    let inherited = current.prefs.resolved(&prefs);
+    assert_eq!(inherited.mode, Some(Mode::Files));
+    assert_eq!(inherited.scheme(), Some(Scheme::Dark));
+    assert_eq!(inherited.remote_dir.as_deref(), Some("/data"));
+    let mut patch = current.clone();
+    patch.name = "wrong".into();
+    patch.host = "wrong".into();
+    patch.private_key = "wrong".into();
+    patch.port = 22;
+    patch.prefs.mode = Some(Mode::Terminal);
+    let before = current.clone();
+    let changes = editor::apply_changes(&mut current, &patch, &["port", "server_mode"].into());
+    assert_eq!(changes.len(), 2);
+    assert_eq!(current.port, 22);
+    assert_eq!(current.prefs.mode, Some(Mode::Terminal));
+    assert_eq!(current.name, before.name);
+    assert_eq!(current.host, before.host);
+    assert_eq!(current.private_key, before.private_key);
+    assert_eq!(current.id, before.id);
+    current.prefs.remote_dir = Some("/a/../tmp".into());
+    assert!(current.validate().is_err());
 }
 
 #[gpui_kit::test]
-async fn save_update_select_and_remove_without_reusing_a_password(cx: &mut TestAppContext) {
+async fn save_update_select_and_confirm_removal_without_reusing_passwords(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("profiles.json");
     let (window, workspace) = cx
@@ -93,14 +197,18 @@ async fn save_update_select_and_remove_without_reusing_a_password(cx: &mut TestA
         .unwrap();
     let form = cx
         .update_window(window, |_, win, cx| {
-            ConnectionForm::open(Ok(path.clone()), workspace.downgrade(), None, win, cx)
+            let store = Store::open(Ok(path.clone()), cx);
+            workspace.update(cx, |w, cx| {
+                Manager::dialog(store, None, None, w.active, win, cx)
+            })
         })
         .unwrap();
     cx.run_until_parked();
-
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert_eq!(win.find("ssh-profiles").disabled(), Some(true));
+        assert!(win.find("ok").visible());
+        assert!(win.find("ok").bounds().bottom() <= px(480.));
+        assert!(win.find("ssh-save").visible());
         win.click("ok", cx);
     })
     .unwrap();
@@ -108,30 +216,24 @@ async fn save_update_select_and_remove_without_reusing_a_password(cx: &mut TestA
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert_eq!(form.read(cx).error, Some("ssh_invalid_host"));
-        let host = win.find("host").bounds();
-        for field in [
-            "port",
-            "user",
-            "password",
-            "keyfile",
-            "ssh-scheme",
-            "ssh_name",
-        ] {
-            assert_eq!(win.find(field).bounds().left(), host.left());
-        }
-        assert!(win.find("ssh-save").visible());
-        assert!(win.find("ok").visible());
-        assert!(win.find("ok").bounds().bottom() <= px(480.));
         for (field, value) in [
+            ("ssh_name", "Работа"),
             ("host", "host.test"),
             ("user", "me"),
             ("keyfile", "my key"),
-            ("password", "do-not-store"),
-            ("ssh_name", "Работа"),
+            ("password", "never-save"),
         ] {
             win.click(field, cx);
             win.input(value, cx);
         }
+        win.click("server_options", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("server_group", cx);
+        win.input("Team/A", cx);
         win.click("ssh-scheme", cx);
     })
     .unwrap();
@@ -145,96 +247,154 @@ async fn save_update_select_and_remove_without_reusing_a_password(cx: &mut TestA
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert_eq!(form.read(cx).selected_scheme(cx), Some(Scheme::Light));
         win.click("ssh-save", cx);
     })
     .unwrap();
     cx.run_until_parked();
-    let saved = fs::read_to_string(&path).unwrap();
-    assert!(!saved.contains("do-not-store"));
-    let profile = &load(&path).unwrap()["Работа"];
+    let contents = fs::read_to_string(&path).unwrap();
+    assert!(!contents.contains("never-save"));
+    let saved = catalog::load(&path).unwrap();
+    let profile = &saved.profiles[0];
     assert_eq!(profile.port, 22);
+    assert_eq!(profile.group, "Team/A");
     assert_eq!(profile.private_key, "my key");
-    assert_eq!(profile.terminal_scheme.as_deref(), Some("terminal_light"));
-    cx.update_window(window, |_, win, cx| {
-        win.render_frame(cx);
-        assert_eq!(win.find("ssh-save").disabled(), Some(true));
-        win.click("ssh-scheme", cx);
-        win.press("down", cx);
-        win.press("enter", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    assert_eq!(load(&path).unwrap()["Работа"].scheme(), Some(Scheme::Light));
-    cx.update_window(window, |_, win, cx| {
-        win.render_frame(cx);
-        assert!(form.read(cx).changed);
-        assert_ne!(win.find("ssh-save").disabled(), Some(true));
-        assert_eq!(form.read(cx).selected_scheme(cx), Some(Scheme::Dark));
-        // A one-off color override must keep the profile's bookmarks.
-        let (_, selected) = form.update(cx, |f, cx| f.connection(cx)).unwrap();
-        assert_eq!(selected.as_deref(), Some("Работа"));
-        win.click("user", cx);
-        win.press("end", cx);
-        win.input("2", cx);
-        let (_, selected) = form.update(cx, |f, cx| f.connection(cx)).unwrap();
-        assert!(selected.is_none());
-    })
-    .unwrap();
-    cx.run_until_parked();
-    cx.update_window(window, |_, win, cx| {
-        win.render_frame(cx);
-        assert!(form.read(cx).changed);
-        win.click("ssh-save", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    let updated = load(&path).unwrap();
-    assert_eq!(updated["Работа"].user, "me2");
-    assert_eq!(updated["Работа"].scheme(), Some(Scheme::Dark));
+    assert_eq!(profile.prefs.scheme(), Some(Scheme::Light));
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         win.click("ssh-new", cx);
-        assert_eq!(win.find("host").value(), Some(""));
-        assert_eq!(form.read(cx).selected_scheme(cx), None);
-        assert!(form.read(cx).password.read(cx).value().is_empty());
         win.click("password", cx);
         win.input("other-secret", cx);
-        win.click("ssh-profiles", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    cx.update_window(window, |_, win, cx| {
-        win.press("down", cx);
-        win.press("enter", cx);
+        win.click(("server", profile.id as usize), cx);
     })
     .unwrap();
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert_eq!(win.find("host").value(), Some("host.test"));
-        assert_eq!(win.find("password").focused(), Some(true));
-        assert_eq!(form.read(cx).selected_scheme(cx), Some(Scheme::Dark));
-        let (options, selected) = form.update(cx, |f, cx| f.connection(cx)).unwrap();
-        assert_eq!(selected.as_deref(), Some("Работа"));
-        assert!(options.trusted_fingerprint.is_none());
-        assert!(options.password.is_empty());
-        win.input("another", cx);
+        assert!(form.read(cx).password.read(cx).value().is_empty());
+        let req = form.update(cx, |m, cx| m.connection(cx)).unwrap();
+        assert_eq!(req.profile, Some(profile.id));
+        assert!(req.options.trusted_fingerprint.is_none() && req.options.password.is_empty());
+        win.click("user", cx);
+        win.press("end", cx);
+        win.input("2", cx);
+        assert_eq!(
+            form.update(cx, |m, cx| m.connection(cx)).unwrap().profile,
+            None
+        );
+        win.click("ssh-save", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(catalog::load(&path).unwrap().profiles[0].user, "me2");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
         win.click("ssh-remove", cx);
     })
     .unwrap();
     cx.run_until_parked();
-    assert!(load(&path).unwrap().is_empty());
+    assert_eq!(catalog::load(&path).unwrap().profiles.len(), 1);
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert_eq!(win.find("ssh_name").value(), Some("Работа"));
-        assert!(form.read(cx).password.read(cx).value().is_empty());
-        win.press("escape", cx);
+        win.within(("dialog-instance", 1usize)).click("ok", cx);
     })
     .unwrap();
     cx.run_until_parked();
+    assert!(catalog::load(&path).unwrap().profiles.is_empty());
     cx.update_window(window, |_, win, cx| {
-        assert!(workspace.read(cx).focus.is_focused(win));
+        win.render_frame(cx);
+        win.click("pin-servers", cx);
     })
     .unwrap();
+    cx.run_until_parked();
+    workspace.update(cx, |w, _| assert!(w.servers_visible()));
+}
+
+#[gpui_kit::test]
+async fn group_review_cancel_apply_and_separate_login_prompts(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    fs::write(&path, OLD).unwrap();
+    let before = catalog::load(&path).unwrap();
+    let mut group = before.clone();
+    group.ensure_group("Team").unwrap();
+    group.profiles[0].group = "Team".into();
+    let mut second = group.profiles[0].clone();
+    second.id = group.new_id();
+    second.name = "Second".into();
+    second.port = 3333;
+    second.host = "another.test".into();
+    group.save_profile(second).unwrap();
+    let group = catalog::save(&path, &before, group).unwrap();
+    let (window, w) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            let folder = Location {
+                source: Arc::new(LocalFiles),
+                path: temp.path().into(),
+            };
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.update_window(window, |_, win, cx| {
+        let store = Store::open(Ok(path.clone()), cx);
+        w.update(cx, |w, cx| {
+            Manager::dialog(store, None, None, w.active, win, cx)
+        })
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let click = |cx: &mut TestAppContext, key: &'static str| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            if matches!(key, "ok" | "cancel") {
+                let instance = if key == "cancel" { 1usize } else { 2usize };
+                win.within(("dialog-instance", instance)).click(key, cx);
+            } else {
+                win.click(key, cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    for key in [
+        "group-check-Team",
+        "server-batch",
+        "change-port",
+        "ssh-save",
+        "cancel",
+    ] {
+        click(cx, key);
+    }
+    assert_eq!(catalog::load(&path).unwrap(), group);
+    click(cx, "ssh-save");
+    click(cx, "ok");
+    let mut expected = group;
+    for p in &mut expected.profiles {
+        p.port = 22;
+    }
+    assert_eq!(catalog::load(&path).unwrap(), expected);
+    click(cx, "group-check-Team");
+    click(cx, "server-open-many");
+    cx.update(|cx| {
+        assert!(w.read(cx).connecting);
+        assert_eq!(w.read(cx).server_queue.len(), 1);
+        assert!(w.read(cx).server_queue[0].options.password.is_empty());
+    });
+    for _ in 0..2 {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click("cancel", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    cx.update(|cx| {
+        assert!(!w.read(cx).connecting);
+        assert!(w.read(cx).server_queue.is_empty());
+        assert!(w.read(cx).files.values().all(|slot| slot.session.is_none()));
+    });
 }
