@@ -1,12 +1,195 @@
 use super::*;
 use gpui_kit::component::{button::ButtonVariant, switch::Switch};
 use itinavis_files::{Kind, child_path};
-use itinavis_viewer::ViewerPlugin;
 use std::{
+    collections::VecDeque,
     io::{self, Read},
     path::Path,
     process::{Command, Stdio},
 };
+
+#[derive(Clone, Copy)]
+pub(super) enum PathAction {
+    Open,
+    Create,
+    Rename,
+}
+
+struct PathForm {
+    field: Entity<InputState>,
+    dialog: Option<gpui_kit::component::dialog::DialogId>,
+    folder: Location,
+    original: Option<PathBuf>,
+    pane: Entity<FilePane>,
+    owner: WeakEntity<Workspace>,
+    action: PathAction,
+    busy: bool,
+    error: Option<String>,
+}
+
+impl PathForm {
+    fn submit(&mut self, win: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.busy {
+            return false;
+        }
+        let name = self.field.read(cx).value();
+        if matches!(self.action, PathAction::Open) {
+            if let Some(path) = directory(&self.folder, &name) {
+                self.pane.update(cx, |p, cx| p.go_to(path, cx));
+                return true;
+            }
+            self.error = Some(label("invalid_path"));
+            cx.notify();
+            return false;
+        }
+        let Ok(path) = child_path(&self.folder.path, std::ffi::OsStr::new(name.as_str())) else {
+            self.error = Some(label("name_invalid"));
+            cx.notify();
+            return false;
+        };
+        if self.original.as_ref() == Some(&path) {
+            return true;
+        }
+        self.error = None;
+        self.busy = true;
+        cx.notify();
+        let folder = self.folder.clone();
+        let original = self.original.clone();
+        let job = cx.background_spawn(async move {
+            if let Some(original) = original {
+                folder
+                    .at(original)
+                    .rename(std::ffi::OsStr::new(name.as_str()))
+            } else {
+                folder.source.create_dir(&path)?;
+                Ok(path)
+            }
+        });
+        cx.spawn_in(win, async move |this, cx| {
+            let result = job.await;
+            let _ = this.update_in(cx, |form, win, cx| {
+                form.busy = false;
+                match result {
+                    Ok(path) => {
+                        let _ = form.owner.update(cx, |w, cx| {
+                            w.refresh_panes(&form.folder, Some((&form.pane, &path)), cx);
+                        });
+                        if let Some(id) = form.dialog {
+                            win.close_dialog_by_id(id, cx);
+                        }
+                    }
+                    Err(e) => {
+                        form.error = Some(if e.kind() == io::ErrorKind::AlreadyExists {
+                            label("name_exists")
+                        } else {
+                            format!("{} · {e}", label("path_error"))
+                        });
+                        form.field.update(cx, |field, cx| field.focus(win, cx));
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
+        false
+    }
+}
+
+impl Render for PathForm {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let key = match self.action {
+            PathAction::Open => "open_path",
+            PathAction::Create => "folder_name",
+            PathAction::Rename => "new_name",
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .text_sm()
+            .when(self.original.is_some(), |d| d.child(label(key)))
+            .child(
+                Input::new(&self.field)
+                    .id("path-entry")
+                    .aria_label(label(key))
+                    .disabled(self.busy),
+            )
+            .when(self.busy, |d| d.child(label("working")))
+            .when_some(self.error.clone(), |d, error| {
+                d.child(div().text_color(cx.theme().danger).child(error))
+            })
+    }
+}
+
+pub(super) struct CommandLine {
+    input: Entity<InputState>,
+    _events: Subscription,
+    history: VecDeque<SharedString>,
+    browsing: Option<(usize, SharedString)>,
+}
+
+impl CommandLine {
+    pub(super) fn new(id: PaneId, window: &mut Window, cx: &mut Context<Workspace>) -> Self {
+        let input = cx.new(|cx| InputState::new(window, cx));
+        let events = cx.subscribe_in(&input, window, move |w, input, event, window, cx| {
+            if w.active != id {
+                return;
+            }
+            match event {
+                InputEvent::PressEnter { .. } => {
+                    let text = input.read(cx).value();
+                    if w.run_command(&text, cx) {
+                        if let Some(line) = w.command_mut() {
+                            line.browsing = None;
+                            if line.history.front() != Some(&text) {
+                                line.history.push_front(text);
+                                line.history.truncate(100);
+                            }
+                        }
+                        input.update(cx, |field, cx| field.set_value("", window, cx));
+                        window.focus(&w.focus, cx);
+                    }
+                }
+                InputEvent::Change => {
+                    if let Some(line) = w.command_mut() {
+                        line.browsing = None;
+                    }
+                }
+                _ => {}
+            }
+        });
+        Self {
+            input,
+            _events: events,
+            history: VecDeque::new(),
+            browsing: None,
+        }
+    }
+
+    fn recall(&mut self, older: bool, window: &mut Window, cx: &mut App) {
+        let ix = match &self.browsing {
+            Some((ix, _)) if older => ix + 1,
+            Some((0, _)) => {
+                if let Some((_, draft)) = self.browsing.take() {
+                    self.input
+                        .update(cx, |field, cx| field.set_value(draft, window, cx));
+                }
+                return;
+            }
+            Some((ix, _)) => ix - 1,
+            None if older => 0,
+            None => return,
+        };
+        let Some(text) = self.history.get(ix) else {
+            return;
+        };
+        self.browsing
+            .get_or_insert_with(|| (ix, self.input.read(cx).value()))
+            .0 = ix;
+        self.input
+            .update(cx, |field, cx| field.set_value(text.clone(), window, cx));
+    }
+}
 
 pub(super) fn buttons(action: &str) -> DialogButtonProps {
     DialogButtonProps::default()
@@ -103,15 +286,25 @@ fn execute(text: &str, cwd: &Path) -> io::Result<String> {
 }
 
 impl Workspace {
-    pub(super) fn focus_command(&self, window: &mut Window, cx: &mut Context<Self>) {
+    fn command_mut(&mut self) -> Option<&mut CommandLine> {
+        self.files.get_mut(&self.active)?.command.as_mut()
+    }
+
+    pub(super) fn focus_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(shell) = self.shell() {
+            if self.mode == view::WorkMode::Files {
+                self.mode = view::WorkMode::Both;
+                cx.notify();
+            }
             window.focus(&shell.read(cx).focus.clone(), cx);
-        } else if self.settings.command {
-            self.command.update(cx, |field, cx| field.focus(window, cx));
+        } else if self.settings.command
+            && let Some(line) = &self.files[&self.active].command
+        {
+            line.input.update(cx, |field, cx| field.focus(window, cx));
         }
     }
 
-    pub(super) fn command_bar(&self, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn command_bar(&self, command: &CommandLine, cx: &Context<Self>) -> AnyElement {
         let path = self.active_pane(cx).folder().path.display().to_string();
         div()
             .flex()
@@ -140,13 +333,24 @@ impl Workspace {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .on_key_down(cx.listener(|w, e: &KeyDownEvent, win, cx| {
-                        if e.keystroke.key == "escape" {
-                            win.focus(&w.focus, cx);
+                    .capture_key_down(cx.listener(|w, e: &KeyDownEvent, win, cx| {
+                        if e.keystroke.modifiers != Modifiers::default() {
+                            return;
                         }
+                        match e.keystroke.key.as_str() {
+                            "escape" => win.focus(&w.focus, cx),
+                            "up" | "down" => {
+                                if let Some(line) = w.command_mut() {
+                                    line.recall(e.keystroke.key == "up", win, cx);
+                                }
+                            }
+                            _ => return,
+                        }
+                        cx.stop_propagation();
                     }))
                     .child(
-                        Input::new(&self.command)
+                        Input::new(&command.input)
+                            .id("local-command")
                             .small()
                             .aria_label(label("command")),
                     ),
@@ -201,6 +405,10 @@ impl Workspace {
             return;
         };
         let plugin = match ViewerPlugin::for_file(&file.path) {
+            Ok(Some(p)) if p.is_preview() => {
+                self.show_preview(Some(p), cx);
+                return;
+            }
             Ok(Some(p)) => p,
             Ok(None) => {
                 self.toggle_preview(cx);
@@ -271,50 +479,80 @@ impl Workspace {
         window.on_next_frame(move |win, cx| focus.update(cx, |field, cx| field.focus(win, cx)));
     }
 
-    pub(super) fn path_dialog(&self, create: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let pane = self.active_pane(cx);
-        if create && !pane.ready() {
-            return;
-        }
-        let folder = pane.folder().clone();
-        let initial = if create {
-            String::new()
-        } else if folder.source.is_remote() {
-            folder.path.to_string_lossy().replace('\\', "/")
-        } else {
-            folder.path.display().to_string()
+    pub(super) fn path_dialog(
+        &self,
+        action: PathAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let pane = self.files[&self.active].pane.clone();
+        let view = pane.read(cx);
+        let folder = view.folder().clone();
+        let (initial, title, button, original) = match action {
+            PathAction::Open => {
+                let path = if folder.source.is_remote() {
+                    folder.path.to_string_lossy().replace('\\', "/")
+                } else {
+                    folder.path.display().to_string()
+                };
+                (path, label("open_path"), "open", None)
+            }
+            PathAction::Create if view.ready() => {
+                (String::new(), label("folder_name"), "create", None)
+            }
+            PathAction::Rename if view.has_single_selection() => {
+                let Some(item) = view.selected_items().pop() else {
+                    return;
+                };
+                let Some(name) = item.path.file_name() else {
+                    return;
+                };
+                let name = name.to_string_lossy().into_owned();
+                let title = format!("{} · {name}", label("rename"));
+                (name, title, "rename", Some(item.path))
+            }
+            _ => return,
         };
-        let field = cx.new(|cx| InputState::new(window, cx).default_value(initial));
-        let owner = cx.weak_entity();
-        let key = if create { "mkdir" } else { "open_path" };
+        let field = cx.new(|cx| {
+            let mut field = InputState::new(window, cx).default_value(initial);
+            field.select_all(window, cx);
+            field
+        });
         let focus = field.clone();
-        window.open_alert_dialog(cx, move |dialog, _, _| {
-            let (field, owner, folder) = (field.clone(), owner.clone(), folder.clone());
+        let owner = cx.weak_entity();
+        let form = cx.new(|_| PathForm {
+            field,
+            dialog: None,
+            folder,
+            original,
+            pane,
+            owner,
+            action,
+            busy: false,
+            error: None,
+        });
+        let content = form.clone();
+        let trigger = self.focus.clone();
+        let id = window.open_alert_dialog(cx, move |dialog, _, _| {
+            let submit = content.clone();
+            let cancel = content.clone();
+            let trigger = trigger.clone();
             dialog
                 .confirm()
-                .title(label(key))
-                .button_props(buttons(if create { "create" } else { "open" }))
-                .child(Input::new(&field).aria_label(label(key)))
-                .on_ok(move |_, _, cx| {
-                    let name = field.read(cx).value().to_string();
-                    let path = if create {
-                        child_path(&folder.path, name.trim().as_ref()).ok()
-                    } else {
-                        directory(&folder, &name)
-                    };
-                    let Some(path) = path else {
-                        return false;
-                    };
-                    let _ = owner.update(cx, |w, cx| {
-                        if create {
-                            w.mutate(folder.clone(), move |f| f.source.create_dir(&path), cx);
-                        } else {
-                            w.update_pane(cx, |p, cx| p.go_to(path, cx));
-                        }
-                    });
-                    true
+                .title(title.clone())
+                .button_props(buttons(button))
+                .child(content.clone())
+                .on_cancel(move |_, _, cx| !cancel.read(cx).busy)
+                .on_ok(move |_, win, cx| {
+                    let close = submit.update(cx, |form, cx| form.submit(win, cx));
+                    if close {
+                        let trigger = trigger.clone();
+                        win.defer(cx, move |win, cx| win.focus(&trigger, cx));
+                    }
+                    close
                 })
         });
+        form.update(cx, |form, _| form.dialog = Some(id));
         window.on_next_frame(move |win, cx| focus.update(cx, |field, cx| field.focus(win, cx)));
     }
 
@@ -401,7 +639,6 @@ impl Workspace {
         window.open_dialog(cx, move |dialog, _, cx| {
             let settings = &owner.read(cx).settings;
             let switches = [
-                ("dual", settings.dual),
                 ("buttons", settings.buttons),
                 ("cmdline", settings.command),
                 ("compact", settings.options.compact),
@@ -417,7 +654,6 @@ impl Workspace {
                     .on_change(move |next, _, cx| {
                         owner.update(cx, |w, cx| {
                             match key {
-                                "dual" => w.settings.dual = *next,
                                 "buttons" => w.settings.buttons = *next,
                                 "cmdline" => w.settings.command = *next,
                                 "compact" => w.settings.options.compact = *next,

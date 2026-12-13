@@ -178,7 +178,7 @@ impl FilePane {
                 .iter()
                 .any(|e| e.kind == Kind::File && self.marked.contains(&e.path))
     }
-    pub fn can_delete(&self) -> bool {
+    pub fn has_single_selection(&self) -> bool {
         self.has_selection() && self.marked.len() <= 1
     }
     pub fn selected_items(&self) -> Vec<Entry> {

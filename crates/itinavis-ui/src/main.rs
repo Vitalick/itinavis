@@ -1,4 +1,5 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod bookmarks;
 mod commands;
 mod remote;
 mod settings;
@@ -6,6 +7,8 @@ mod terminal;
 #[cfg(test)]
 mod tests;
 mod transfer;
+mod view;
+use commands::PathAction;
 use gpui_kit::component::{
     WindowExt,
     dialog::DialogButtonProps,
@@ -26,7 +29,7 @@ use gpui_kit::{
 use itinavis::{Axis as SplitAxis, Layout, PaneId, label};
 use itinavis_files::{LocalFiles, Location};
 use itinavis_files_ui::{FilePane, PaneEvent};
-use itinavis_viewer::Viewer;
+use itinavis_viewer::{Viewer, ViewerPlugin};
 use itinavis_viewer_ui::PreviewPane;
 use settings::Settings;
 use std::{collections::BTreeMap, sync::Arc};
@@ -53,6 +56,7 @@ actions!(
         MarkAll,
         Measure,
         SizeMap,
+        ScanDetails,
         GoBack,
         GoForward,
         Preferences,
@@ -66,6 +70,15 @@ actions!(
         FirstItem,
         LastItem,
         OpenPath,
+        ChangeView,
+        StartupView,
+        TerminalColors,
+        NavigateLeft,
+        NavigateRight,
+        Bookmarks,
+        FilterEntries,
+        ClearFilter,
+        RenameEntry,
         EditFile
     ]
 );
@@ -76,6 +89,8 @@ struct FileSlot {
     pane: Entity<FilePane>,
     _events: Subscription,
     shell: Option<Entity<Shell>>,
+    command: Option<commands::CommandLine>,
+    bookmarks: bookmarks::Scope,
 }
 
 struct QuickView {
@@ -94,9 +109,10 @@ struct Workspace {
     viewer: Arc<Viewer>,
     focus: FocusHandle,
     settings: Settings,
+    mode: view::WorkMode,
+    solo: bool,
     settings_error: Option<String>,
     transfers: transfer::Transfers,
-    command: Entity<InputState>,
     notice: Option<String>,
     connecting: bool,
     expanded: bool,
@@ -114,17 +130,6 @@ impl Workspace {
         .detach();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        let command = cx.new(|cx| InputState::new(window, cx));
-        cx.subscribe_in(&command, window, |w, input, event, window, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
-                let text = input.read(cx).value().to_string();
-                if w.run_command(&text, cx) {
-                    input.update(cx, |field, cx| field.set_value("", window, cx));
-                    window.focus(&w.focus, cx);
-                }
-            }
-        })
-        .detach();
         let mut workspace = Self {
             layout: Layout::Pane(0),
             files: BTreeMap::new(),
@@ -133,25 +138,41 @@ impl Workspace {
             preview: None,
             viewer: Arc::new(Viewer::default()),
             focus,
+            mode: settings.startup.mode,
+            solo: settings.startup.mode != view::WorkMode::Files && !settings.startup.dual,
             settings,
             settings_error: None,
             transfers: Default::default(),
-            command,
             notice: None,
             connecting: false,
             expanded: false,
             local: folder.clone(),
         };
-        workspace.add_files(0, folder.clone(), cx);
-        if workspace.settings.dual {
+        workspace.add_files(0, folder.clone(), window, cx);
+        // In SSH views the incoming SFTP pane supplies the other side.
+        if workspace.settings.startup.dual && workspace.mode == view::WorkMode::Files {
             let second = workspace.split_leaf(0, SplitAxis::Columns);
-            workspace.add_files(second, folder, cx);
+            workspace.add_files(second, folder, window, cx);
         }
         workspace
     }
 
-    fn add_files(&mut self, id: PaneId, folder: Location, cx: &mut Context<Self>) {
+    fn add_files(
+        &mut self,
+        id: PaneId,
+        folder: Location,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let remote = folder.source.is_remote();
         let pane = cx.new(|cx| FilePane::new(folder, self.settings.options, cx));
+        let mode = self
+            .files
+            .get(&self.active)
+            .map_or(self.settings.startup.navigation, |slot| {
+                slot.pane.read(cx).navigation()
+            });
+        pane.update(cx, |p, cx| p.set_navigation(mode, cx));
         let events = cx.subscribe(&pane, move |workspace, pane, event, cx| match event {
             PaneEvent::Activate => {
                 workspace.active = id;
@@ -183,6 +204,8 @@ impl Workspace {
                 pane,
                 _events: events,
                 shell: None,
+                command: (!remote).then(|| commands::CommandLine::new(id, window, cx)),
+                bookmarks: bookmarks::Scope::new(remote, cx),
             },
         );
     }
@@ -203,7 +226,11 @@ impl Workspace {
     }
 
     fn toggle_preview(&mut self, cx: &mut Context<Self>) {
-        if self.dismiss_preview() == Some(self.active) {
+        self.show_preview(None, cx);
+    }
+
+    fn show_preview(&mut self, plugin: Option<ViewerPlugin>, cx: &mut Context<Self>) {
+        if self.dismiss_preview() == Some(self.active) && plugin.is_none() {
             cx.notify();
             return;
         }
@@ -213,7 +240,7 @@ impl Workspace {
         let selected = self.files[&source].pane.read(cx).selected_file();
         let pane = cx.new(|cx| {
             let mut pane = PreviewPane::new(self.viewer.clone());
-            pane.show(selected, cx);
+            pane.show_with(selected, plugin, cx);
             pane
         });
         self.preview = Some(QuickView {
@@ -225,14 +252,17 @@ impl Workspace {
         cx.notify();
     }
 
-    fn split(&mut self, axis: SplitAxis, cx: &mut Context<Self>) {
+    fn split(&mut self, axis: SplitAxis, window: &mut Window, cx: &mut Context<Self>) {
         self.dismiss_preview();
+        self.solo = false;
         let folder = self.files[&self.active].pane.read(cx).folder().clone();
         let id = self.split_leaf(self.active, axis);
-        self.add_files(id, folder, cx);
+        self.add_files(id, folder, window, cx);
         let shell = self.files[&self.active].shell.clone();
+        let bookmarks = self.files[&self.active].bookmarks.clone();
         if let Some(slot) = self.files.get_mut(&id) {
             slot.shell = shell;
+            slot.bookmarks = bookmarks;
         }
         self.active = id;
         cx.notify();
@@ -251,6 +281,9 @@ impl Workspace {
 
     fn next_pane(&mut self, cx: &mut Context<Self>) {
         self.expanded = false;
+        if self.solo {
+            self.dismiss_preview();
+        }
         let visible = |id: &&PaneId| self.preview.as_ref().is_none_or(|v| v.target != **id);
         if let Some(next) = self
             .files
@@ -316,8 +349,10 @@ impl Workspace {
                     .overflow_hidden()
                     .child(
                         div()
+                            .flex()
+                            .items_center()
+                            .h_8()
                             .px_3()
-                            .py_1()
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
                             .bg(cx.theme().sidebar)
@@ -327,20 +362,37 @@ impl Workspace {
                             } else {
                                 cx.theme().border
                             })
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |workspace, _, window, cx| {
-                                    if workspace.files.contains_key(&id)
-                                        && workspace.preview.as_ref().is_none_or(|v| v.target != id)
-                                    {
-                                        workspace.active = id;
-                                    }
-                                    window.focus(&workspace.focus, cx);
-                                    cx.notify();
-                                }),
-                            )
-                            .truncate()
-                            .child(title),
+                            .child(div().min_w_0().flex_1().truncate().child(title))
+                            .when(preview.is_none(), |d| {
+                                d.child(
+                                    Button::new("rename-entry")
+                                        .small()
+                                        .ghost()
+                                        .label(label("rename_entry"))
+                                        .tooltip("Shift+F6")
+                                        .disabled(
+                                            !self.files[&id].pane.read(cx).has_single_selection(),
+                                        )
+                                        .on_click(cx.listener(move |w, _, win, cx| {
+                                            w.active = id;
+                                            w.path_dialog(PathAction::Rename, win, cx);
+                                            cx.notify();
+                                        })),
+                                )
+                                .child(
+                                    Button::new("bookmarks")
+                                        .small()
+                                        .ghost()
+                                        .icon(assets::IconName::Star)
+                                        .accessibility_label(label("bookmarks"))
+                                        .tooltip(format!("{}  Ctrl+D", label("bookmarks")))
+                                        .on_click(cx.listener(move |w, _, win, cx| {
+                                            w.active = id;
+                                            w.bookmark_dialog(win, cx);
+                                            cx.notify();
+                                        })),
+                                )
+                            }),
                     )
                     .child(div().flex_1().min_h_0().min_w_0().child(view))
                     .into_any_element()
@@ -383,11 +435,11 @@ impl Workspace {
             folder.path.to_string_lossy().replace('\\', "/")
         )
     }
-    fn close_active(&mut self, cx: &mut Context<Self>) {
+    fn close_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.files.len() == 1 && self.shell().is_some() {
             self.dismiss_preview();
             self.expanded = false;
-            self.add_files(self.active, self.local.clone(), cx);
+            self.add_files(self.active, self.local.clone(), window, cx);
         } else {
             self.close(cx);
         }
@@ -433,16 +485,16 @@ impl Workspace {
             .child(
                 button("columns", IconName::PanelLeft, "columns")
                     .label(label("split"))
-                    .on_click(cx.listener(|w, _, _, cx| w.split(SplitAxis::Columns, cx))),
+                    .on_click(cx.listener(|w, _, win, cx| w.split(SplitAxis::Columns, win, cx))),
             )
             .child(
                 button("rows", IconName::PanelBottom, "rows")
-                    .on_click(cx.listener(|w, _, _, cx| w.split(SplitAxis::Rows, cx))),
+                    .on_click(cx.listener(|w, _, win, cx| w.split(SplitAxis::Rows, win, cx))),
             )
             .child(
                 button("close", IconName::Close, "close")
                     .disabled(self.files.len() == 1 && self.shell().is_none())
-                    .on_click(cx.listener(|w, _, _, cx| w.close_active(cx))),
+                    .on_click(cx.listener(|w, _, win, cx| w.close_active(win, cx))),
             )
             .child(div().h_5().mx_1().w_px().bg(cx.theme().border))
             .child(
@@ -468,20 +520,7 @@ impl Workspace {
                     .disabled(self.connecting)
                     .on_click(cx.listener(|w, _, window, cx| w.connect_dialog(window, cx))),
             )
-            .child(
-                Button::new("measure")
-                    .small()
-                    .ghost()
-                    .label(label("measure"))
-                    .tooltip(label("space"))
-                    .disabled(
-                        !self
-                            .active_pane(cx)
-                            .current()
-                            .is_some_and(|e| e.kind == itinavis_files::Kind::Folder),
-                    )
-                    .on_click(cx.listener(|w, _, _, cx| w.update_pane(cx, FilePane::measure))),
-            )
+            .child(self.view_menu(cx))
             .child(
                 button("search", IconName::Search, "search")
                     .tooltip(format!("{}  Ctrl+F", label("search")))
@@ -566,6 +605,9 @@ impl Workspace {
             .on_action(cx.listener(|w, _: &MarkAll, _, cx| w.update_pane(cx, FilePane::mark_all)))
             .on_action(cx.listener(|w, _: &Measure, _, cx| w.update_pane(cx, FilePane::measure)))
             .on_action(cx.listener(|w, _: &SizeMap, _, cx| w.update_pane(cx, FilePane::toggle_map)))
+            .on_action(cx.listener(|w, _: &ScanDetails, win, cx| {
+                w.update_pane(cx, |p, cx| p.scan_details(win, cx))
+            }))
             .on_action(
                 cx.listener(|w, _: &GoBack, _, cx| w.update_pane(cx, |p, cx| p.history(false, cx))),
             )
@@ -582,15 +624,46 @@ impl Workspace {
             )
             .on_action(cx.listener(|w, _: &NextPane, _, cx| w.next_pane(cx)))
             .on_action(cx.listener(|w, _: &TogglePreview, _, cx| w.toggle_preview(cx)))
-            .on_action(cx.listener(|w, _: &SplitFiles, _, cx| w.split(SplitAxis::Columns, cx)))
-            .on_action(cx.listener(|w, _: &CloseFiles, _, cx| w.close_active(cx)))
+            .on_action(
+                cx.listener(|w, _: &SplitFiles, win, cx| w.split(SplitAxis::Columns, win, cx)),
+            )
+            .on_action(cx.listener(|w, _: &CloseFiles, win, cx| w.close_active(win, cx)))
             .on_action(cx.listener(|w, _: &ViewFile, _, cx| w.view_file(cx)))
             .on_action(cx.listener(|w, _: &EditFile, _, cx| w.edit_file(cx)))
             .on_action(cx.listener(|w, _: &CopyFile, _, cx| w.copy_file(cx)))
             .on_action(cx.listener(|w, _: &MoveFile, win, cx| w.confirm_file(false, win, cx)))
             .on_action(cx.listener(|w, _: &DeleteFile, win, cx| w.confirm_file(true, win, cx)))
-            .on_action(cx.listener(|w, _: &NewFolder, win, cx| w.path_dialog(true, win, cx)))
-            .on_action(cx.listener(|w, _: &OpenPath, win, cx| w.path_dialog(false, win, cx)))
+            .on_action(
+                cx.listener(|w, _: &NewFolder, win, cx| w.path_dialog(PathAction::Create, win, cx)),
+            )
+            .on_action(
+                cx.listener(|w, _: &RenameEntry, win, cx| {
+                    w.path_dialog(PathAction::Rename, win, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|w, _: &OpenPath, win, cx| w.path_dialog(PathAction::Open, win, cx)),
+            )
+            .on_action(cx.listener(|w, _: &FilterEntries, win, cx| {
+                w.update_pane(cx, |p, cx| p.filter_dialog(win, cx))
+            }))
+            .on_action(
+                cx.listener(|w, _: &ClearFilter, _, cx| w.update_pane(cx, FilePane::clear_filter)),
+            )
+            .on_action(cx.listener(|w, _: &Bookmarks, win, cx| w.bookmark_dialog(win, cx)))
+            .on_action(cx.listener(|w, _: &ChangeView, win, cx| {
+                w.environment_dialog(view::Purpose::Current, win, cx)
+            }))
+            .on_action(cx.listener(|w, _: &StartupView, win, cx| {
+                w.environment_dialog(view::Purpose::Startup, win, cx)
+            }))
+            .on_action(cx.listener(|w, _: &TerminalColors, win, cx| w.colors_dialog(win, cx)))
+            .on_action(cx.listener(|w, _: &NavigateLeft, _, cx| {
+                w.update_pane(cx, |p, cx| p.navigate_side(false, cx))
+            }))
+            .on_action(cx.listener(|w, _: &NavigateRight, _, cx| {
+                w.update_pane(cx, |p, cx| p.navigate_side(true, cx))
+            }))
             .on_action(cx.listener(|w, _: &FindEntry, win, cx| w.search_dialog(win, cx)))
             .on_action(cx.listener(|w, _: &FindNext, _, cx| w.update_pane(cx, FilePane::find_next)))
             .on_action(cx.listener(|w, _: &FocusCommand, win, cx| w.focus_command(win, cx)))
@@ -598,7 +671,15 @@ impl Workspace {
             .on_action(cx.listener(|w, _: &Operations, _, cx| w.toggle_transfers(cx)))
             .on_action(cx.listener(|w, _: &Preferences, win, cx| w.preferences(win, cx)))
             .on_action(cx.listener(|w, _: &Dismiss, win, cx| w.dismiss(win, cx)))
-            .child(self.layout_view(&self.layout, cx))
+            .child(if self.solo {
+                let mut visible = Layout::Pane(self.active);
+                if let Some(preview) = &self.preview {
+                    visible.split(self.active, preview.target, SplitAxis::Columns);
+                }
+                self.layout_view(&visible, cx)
+            } else {
+                self.layout_view(&self.layout, cx)
+            })
             .into_any_element()
     }
 
@@ -647,13 +728,13 @@ impl Workspace {
                     .on_click(cx.listener(|w, _, win, cx| w.confirm_file(false, win, cx))),
             )
             .child(
-                key("mkdir", "F7")
-                    .disabled(!pane.ready())
-                    .on_click(cx.listener(|w, _, win, cx| w.path_dialog(true, win, cx))),
+                key("mkdir", "F7").disabled(!pane.ready()).on_click(
+                    cx.listener(|w, _, win, cx| w.path_dialog(PathAction::Create, win, cx)),
+                ),
             )
             .child(
                 key("delete", "F8")
-                    .disabled(!pane.can_delete())
+                    .disabled(!pane.has_single_selection())
                     .on_click(cx.listener(|w, _, win, cx| w.confirm_file(true, win, cx))),
             )
     }
@@ -661,7 +742,7 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let shell = self.shell();
+        let shell = self.shell().filter(|_| self.mode != view::WorkMode::Files);
         let body = if let Some(shell) = shell.as_ref() {
             let term = self.terminal_area(shell, cx);
             if self.expanded {
@@ -732,9 +813,13 @@ impl Render for Workspace {
                         ),
                 )
             })
-            .when(shell.is_none() && self.settings.command, |d| {
-                d.child(self.command_bar(cx))
-            })
+            .when_some(
+                self.files[&self.active]
+                    .command
+                    .as_ref()
+                    .filter(|_| self.settings.command),
+                |d, command| d.child(self.command_bar(command, cx)),
+            )
             .when(!self.expanded && self.settings.buttons, |d| {
                 d.child(self.footer(cx))
             })
@@ -746,6 +831,11 @@ fn bind_keys(cx: &mut App) {
     let context = Some(WORKSPACE_CONTEXT);
     cx.bind_keys([
         KeyBinding::new("up", PreviousEntry, context),
+        KeyBinding::new("left", NavigateLeft, context),
+        KeyBinding::new("right", NavigateRight, context),
+        KeyBinding::new("ctrl-shift-l", ChangeView, context),
+        KeyBinding::new("ctrl-alt-l", StartupView, context),
+        KeyBinding::new("ctrl-shift-p", TerminalColors, context),
         KeyBinding::new("down", NextEntry, context),
         KeyBinding::new("home", FirstItem, context),
         KeyBinding::new("end", LastItem, context),
@@ -757,6 +847,7 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("f4", EditFile, context),
         KeyBinding::new("f5", CopyFile, context),
         KeyBinding::new("f6", MoveFile, context),
+        KeyBinding::new("shift-f6", RenameEntry, context),
         KeyBinding::new("f7", NewFolder, context),
         KeyBinding::new("f8", DeleteFile, context),
         KeyBinding::new("delete", DeleteFile, context),
@@ -769,11 +860,15 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-a", MarkAll, context),
         KeyBinding::new("space", Measure, context),
         KeyBinding::new("ctrl-shift-s", SizeMap, context),
+        KeyBinding::new("ctrl-shift-e", ScanDetails, context),
         KeyBinding::new("alt-left", GoBack, context),
         KeyBinding::new("alt-right", GoForward, context),
         KeyBinding::new("ctrl-f6", SortSize, context),
         KeyBinding::new("ctrl-f3", SortName, context),
         KeyBinding::new("ctrl-l", OpenPath, context),
+        KeyBinding::new("ctrl-d", Bookmarks, context),
+        KeyBinding::new("ctrl-f12", FilterEntries, context),
+        KeyBinding::new("ctrl-f10", ClearFilter, context),
         KeyBinding::new("ctrl-f", FindEntry, context),
         KeyBinding::new("ctrl-g", FindNext, context),
         KeyBinding::new("ctrl-n", Connect, context),
@@ -817,7 +912,12 @@ fn main() {
                 path,
             };
             cx.activate(true);
-            cx.new(|cx| Workspace::new(folder, window, cx))
+            let workspace = cx.new(|cx| Workspace::new(folder, window, cx));
+            let owner = workspace.downgrade();
+            window.on_next_frame(move |win, cx| {
+                let _ = owner.update(cx, |w, cx| w.startup(win, cx));
+            });
+            workspace
         })
         .detach_and_log_err(cx);
     });

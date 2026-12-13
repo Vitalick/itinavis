@@ -161,9 +161,7 @@ impl FilePane {
                     true
                 })
         });
-        window.on_next_frame(move |win, cx| {
-            focus.update(cx, |f, cx| f.focus(win, cx))
-        });
+        window.on_next_frame(move |win, cx| focus.update(cx, |f, cx| f.focus(win, cx)));
     }
 }
 

@@ -1,3 +1,5 @@
+mod profiles;
+
 use super::*;
 use commands::buttons;
 use itinavis_ssh::{ConnectError, Options, connect};
@@ -7,68 +9,22 @@ impl Workspace {
         if self.connecting {
             return;
         }
-        let owner = cx.weak_entity();
-        let fields = ["host", "port", "user", "password", "keyfile"].map(|key| {
-            let input = cx.new(|cx| {
-                InputState::new(window, cx)
-                    .masked(key == "password")
-                    .default_value(if key == "port" { "22" } else { "" })
-            });
-            (key, input)
-        });
-        let focus = fields[0].1.clone();
-        window.open_alert_dialog(cx, move |dialog, _, _| {
-            let form =
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .children(fields.iter().map(|(key, input)| {
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(div().w(rems(9.)).text_sm().child(label(key)))
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .flex_1()
-                                    .child(Input::new(input).aria_label(label(key))),
-                            )
-                    }));
-            let fields = fields.clone();
-            let owner = owner.clone();
-            dialog
-                .confirm()
-                .title(label("connect"))
-                .button_props(buttons("login"))
-                .child(form)
-                .on_ok(move |_, win, cx| {
-                    let [host, port, user, password, key] = fields
-                        .each_ref()
-                        .map(|(_, f)| f.read(cx).value().to_string());
-                    let Ok(port) = port.trim().parse::<u16>() else {
-                        return false;
-                    };
-                    if host.trim().is_empty() || user.trim().is_empty() || port == 0 {
-                        return false;
-                    }
-                    let options = Options {
-                        host: host.trim().into(),
-                        port,
-                        user: user.trim().into(),
-                        password,
-                        private_key: (!key.trim().is_empty()).then(|| PathBuf::from(key.trim())),
-                        trusted_fingerprint: None,
-                    };
-                    let _ = owner.update(cx, |w, cx| w.start_connection(options, win, cx));
-                    true
-                })
-        });
-        window.on_next_frame(move |win, cx| focus.update(cx, |field, cx| field.focus(win, cx)));
+        profiles::ConnectionForm::open(
+            settings::config_file("ssh-profiles.json"),
+            cx.weak_entity(),
+            window,
+            cx,
+        );
     }
 
-    fn start_connection(&mut self, options: Options, window: &mut Window, cx: &mut Context<Self>) {
+    fn start_connection(
+        &mut self,
+        options: Options,
+        profile: Option<String>,
+        scheme: Option<itinavis_terminal::Scheme>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.connecting {
             return;
         }
@@ -87,22 +43,34 @@ impl Workspace {
                 match result {
                     Ok(session) => {
                         w.dismiss_preview();
-                        w.expanded = false;
+                        if w.mode == view::WorkMode::Files {
+                            w.mode = view::WorkMode::Both;
+                        }
+                        w.expanded = w.mode == view::WorkMode::Ssh;
                         let id = w.split_leaf(w.active, SplitAxis::Columns);
-                        w.add_files(id, session.folder, cx);
+                        w.add_files(id, session.folder, win, cx);
+                        let bookmarks = bookmarks::Scope::remote(profile, &options, cx);
                         let parent = cx.weak_entity();
                         let shell = cx.new(|cx| Shell::new(session.terminal, title, parent, cx));
+                        let scheme = scheme.unwrap_or(w.settings.scheme);
+                        shell.update(cx, |s, cx| s.set_scheme(scheme, cx));
                         if let Some(slot) = w.files.get_mut(&id) {
                             slot.shell = Some(shell);
+                            slot.bookmarks = bookmarks;
                         }
                         w.active = id;
-                        win.focus(&w.focus, cx);
+                        if w.expanded {
+                            w.focus_command(win, cx);
+                        } else {
+                            win.focus(&w.focus, cx);
+                        }
                     }
                     Err(ConnectError::UnknownKey(key)) => {
                         let owner = cx.weak_entity();
                         let detail = format!("{}\n{title}\n{key}", label("verify_key"));
                         win.open_alert_dialog(cx, move |dialog, _, _| {
                             let mut retry = options.clone();
+                            let profile = profile.clone();
                             retry.trusted_fingerprint = Some(key.clone());
                             let owner = owner.clone();
                             dialog
@@ -112,7 +80,13 @@ impl Workspace {
                                 .button_props(buttons("trust"))
                                 .on_ok(move |_, win, cx| {
                                     let _ = owner.update(cx, |w, cx| {
-                                        w.start_connection(retry.clone(), win, cx)
+                                        w.start_connection(
+                                            retry.clone(),
+                                            profile.clone(),
+                                            scheme,
+                                            win,
+                                            cx,
+                                        )
                                     });
                                     true
                                 })
@@ -161,8 +135,13 @@ impl Workspace {
         div()
             .capture_key_down(cx.listener(|w, e: &KeyDownEvent, win, cx| {
                 let key = &e.keystroke;
-                if key.modifiers.control && key.modifiers.shift {
+                if key.modifiers.control && key.modifiers.alt && key.key == "l" {
+                    w.environment_dialog(view::Purpose::Startup, win, cx);
+                    cx.stop_propagation();
+                } else if key.modifiers.control && key.modifiers.shift {
                     match key.key.as_str() {
+                        "p" => w.colors_dialog(win, cx),
+                        "l" => w.environment_dialog(view::Purpose::Current, win, cx),
                         "enter" => w.toggle_full(win, cx),
                         "f" => w.show_shell_files(win, cx),
                         "up" => {
@@ -190,6 +169,17 @@ impl Workspace {
                     .px_3()
                     .bg(cx.theme().sidebar)
                     .child(div().min_w_0().flex_1().truncate().text_sm().child(title))
+                    .when(expanded, |d| d.child(self.view_menu(cx)))
+                    .when(!expanded, |d| {
+                        d.child(
+                            Button::new("shell-colors")
+                                .small()
+                                .ghost()
+                                .label(label("view_colors"))
+                                .tooltip("Ctrl+Shift+P")
+                                .on_click(cx.listener(|w, _, win, cx| w.colors_dialog(win, cx))),
+                        )
+                    })
                     .child(
                         Button::new("shell-files")
                             .small()

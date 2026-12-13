@@ -113,6 +113,14 @@ impl client::Handler for HostKey {
     }
 }
 
+/// Check whether a server address can be used as a literal host in known_hosts.
+pub fn valid_host(host: &str) -> bool {
+    !host.is_empty()
+        && host
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b".-_:".contains(&c))
+}
+
 /// Connect on a blocking worker, outside of the GUI and any Tokio runtime.
 pub fn connect(options: Options) -> Result<Session, ConnectError> {
     let home = std::env::home_dir().ok_or(keys::Error::NoHomeDir)?;
@@ -137,13 +145,7 @@ where
     let password = Zeroizing::new(options.password);
     let host = options.host.to_ascii_lowercase();
     // Never interpolate arbitrary text or patterns into a known_hosts record.
-    if host.is_empty()
-        || !host
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b".-_:".contains(&c))
-        || options.port == 0
-        || options.user.is_empty()
-    {
+    if !valid_host(&host) || options.port == 0 || options.user.is_empty() {
         return Err(io::Error::from(io::ErrorKind::InvalidInput).into());
     }
     let handler = HostKey {

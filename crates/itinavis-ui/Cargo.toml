@@ -8,10 +8,12 @@ authors.workspace = true
 [dependencies]
 async-channel = "2"
 gpui-kit.workspace = true
-dirs = "6"
+itinavis-config = { version = "0.1.0", path = "../itinavis-config" }
+serde = { version = "1", features = ["derive"] }
 vt100 = "0.16"
 percent-encoding = "2"
 itinavis-ssh = { path = "../itinavis-ssh" }
+itinavis-terminal = { path = "../itinavis-terminal" }
 sys-locale = "0.3"
 itinavis = { version = "0.1.0", path = "../itinavis" }
 itinavis-files = { version = "0.1.0", path = "../itinavis-files" }
@@ -20,5 +22,6 @@ itinavis-viewer = { version = "0.1.0", path = "../itinavis-viewer" }
 itinavis-viewer-ui = { version = "0.1.0", path = "../itinavis-viewer-ui" }
 
 [dev-dependencies]
+serde_json = "1"
 tempfile = "3"
 gpui-kit = { workspace = true, features = ["test-support"] }

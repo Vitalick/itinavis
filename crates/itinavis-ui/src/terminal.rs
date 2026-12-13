@@ -1,7 +1,8 @@
 use super::*;
 use itinavis_ssh::Terminal;
+use itinavis_terminal::{Palette, Scheme};
 use percent_encoding::percent_decode_str;
-use std::path::Path;
+use std::{path::Path, sync::LazyLock};
 
 #[derive(Default)]
 struct Directory {
@@ -106,6 +107,7 @@ pub(super) struct Shell {
     pub focus: FocusHandle,
     terminal: Terminal,
     parser: vt100::Parser<Directory>,
+    scheme: Scheme,
     pending: Option<PaneId>,
     error: Option<String>,
     closed: bool,
@@ -155,10 +157,22 @@ impl Shell {
             title,
             focus: cx.focus_handle(),
             parser: vt100::Parser::new_with_callbacks(24, 80, 4000, Directory::default()),
+            scheme: Scheme::default(),
             pending: None,
             error: None,
             closed: false,
             _read: task,
+        }
+    }
+
+    pub(super) fn scheme(&self) -> Scheme {
+        self.scheme
+    }
+
+    pub(super) fn set_scheme(&mut self, scheme: Scheme, cx: &mut Context<Self>) {
+        if self.scheme != scheme {
+            self.scheme = scheme;
+            cx.notify();
         }
     }
 
@@ -209,13 +223,70 @@ impl Shell {
     }
 }
 
+fn palette(scheme: Scheme, cx: &App) -> Palette {
+    let theme = cx.theme();
+    let packed = |color: Hsla| {
+        let c = color.to_rgb();
+        let [r, g, b] = [c.r, c.g, c.b].map(|v| (v * 255.).round() as u8);
+        u32::from_be_bytes([0, r, g, b])
+    };
+    scheme.palette(
+        packed(theme.foreground),
+        packed(theme.background),
+        theme.is_dark(),
+    )
+}
+
+fn screen_text(screen: &vt100::Screen, connected: bool, palette: &Palette) -> Div {
+    let (text, runs) = palette.render(screen, connected);
+    let plain = palette.plain();
+    let highlights = runs.into_iter().map(|(range, style)| {
+        let highlight = HighlightStyle {
+            color: Some(rgb(style.foreground()).into()),
+            background_color: (style.background() != plain.background())
+                .then(|| rgb(style.background()).into()),
+            font_weight: style.is_bold().then_some(FontWeight::BOLD),
+            ..Default::default()
+        };
+        (range, highlight)
+    });
+    div()
+        .overflow_hidden()
+        .font_family(if cfg!(windows) {
+            "Consolas"
+        } else {
+            "monospace"
+        })
+        .text_sm()
+        .line_height(rems(1.25))
+        .whitespace_nowrap()
+        .child(StyledText::new(text).with_highlights(highlights))
+}
+
+pub(super) fn preview(scheme: Scheme, cx: &App) -> impl IntoElement + use<> {
+    static SAMPLE: LazyLock<vt100::Parser> = LazyLock::new(|| {
+        let mut parser = vt100::Parser::new(3, 32, 0);
+        parser.process(
+            b"\x1b[32muser@host\x1b[0m:\x1b[1;34m~/src\x1b[0m$ ls\r\n\
+            \x1b[34massets/\x1b[0m  main.rs  \x1b[31mlog.tar\x1b[0m\r\n$ ",
+        );
+        parser
+    });
+    let palette = palette(scheme, cx);
+    screen_text(SAMPLE.screen(), true, &palette)
+        .px_3()
+        .py_2()
+        .rounded(cx.theme().radius)
+        .bg(rgb(palette.plain().background()))
+        .text_color(rgb(palette.plain().foreground()))
+}
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let screen = self.parser.screen();
         let (rows, cols) = screen.size();
-        let (y, x) = screen.cursor_position();
         let focused = self.focus.is_focused(window);
-        let cursor = !screen.hide_cursor() && !self.closed && screen.scrollback() == 0;
+        let palette = palette(self.scheme, cx);
         let view = cx.weak_entity();
         let measure = canvas(
             move |bounds, window, _| {
@@ -238,60 +309,6 @@ impl Render for Shell {
         )
         .absolute()
         .size_full();
-        let mut text = String::new();
-        let mut highlights = Vec::new();
-        for row in 0..rows {
-            if row != 0 {
-                text.push('\n');
-            }
-            let mut end = text.len();
-            for col in 0..cols {
-                let Some(cell) = screen.cell(row, col) else {
-                    continue;
-                };
-                if cell.is_wide_continuation() {
-                    continue;
-                }
-                let start = text.len();
-                if cell.has_contents() {
-                    text.push_str(cell.contents());
-                } else {
-                    text.push(' ');
-                }
-                let here = cursor && row == y && col == x;
-                if here || cell.inverse() || cell.bold() || cell.fgcolor() != vt100::Color::Default
-                {
-                    let inverse = here || cell.inverse();
-                    let color = match cell.fgcolor() {
-                        vt100::Color::Idx(1 | 9) => cx.theme().danger,
-                        vt100::Color::Idx(2 | 10) => cx.theme().success,
-                        vt100::Color::Idx(3 | 11) => cx.theme().warning,
-                        vt100::Color::Default => cx.theme().foreground,
-                        _ => cx.theme().link,
-                    };
-                    highlights.push((
-                        start..text.len(),
-                        HighlightStyle {
-                            color: Some(if inverse {
-                                cx.theme().background
-                            } else {
-                                color
-                            }),
-                            background_color: inverse.then_some(cx.theme().foreground),
-                            font_weight: cell.bold().then_some(FontWeight::BOLD),
-                            ..Default::default()
-                        },
-                    ));
-                }
-                if cell.has_contents()
-                    || here
-                    || highlights.last().is_some_and(|(r, _)| r.end == text.len())
-                {
-                    end = text.len();
-                }
-            }
-            text.truncate(end);
-        }
         div()
             .flex()
             .flex_col()
@@ -300,7 +317,8 @@ impl Render for Shell {
             .px_3()
             .py_1()
             .track_focus(&self.focus)
-            .bg(cx.theme().background)
+            .bg(rgb(palette.plain().background()))
+            .text_color(rgb(palette.plain().foreground()))
             .border_l_2()
             .border_color(if focused {
                 cx.theme().link
@@ -326,21 +344,11 @@ impl Render for Shell {
                 cx.notify();
             }))
             .child(
-                div()
+                screen_text(screen, !self.closed, &palette)
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .overflow_hidden()
-                    .child(measure)
-                    .font_family(if cfg!(windows) {
-                        "Consolas"
-                    } else {
-                        "monospace"
-                    })
-                    .text_sm()
-                    .line_height(rems(1.25))
-                    .whitespace_nowrap()
-                    .child(StyledText::new(text).with_highlights(highlights)),
+                    .child(measure),
             )
             .when(self.closed, |d| d.child(label("disconnected")))
             .when_some(self.error.clone().filter(|_| !self.closed), |d, e| {
@@ -351,8 +359,26 @@ impl Render for Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    #[::core::prelude::v1::test]
+    use super::{Directory, Path, Scheme, change_dir, palette};
+    use gpui_kit::{TestAppContext, rgb};
+
+    #[gpui_kit::test]
+    fn terminal_theme_preserves_the_application_colors(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            for (fg, bg) in [(0x1b1c22, 0xf3f3f3), (0xf1f2f6, 0x202020)] {
+                gpui_kit::component::Theme::update(cx, |theme| {
+                    theme.colors.foreground = rgb(fg).into();
+                    theme.colors.background = rgb(bg).into();
+                });
+                let plain = palette(Scheme::Theme, cx).plain();
+                assert_eq!(plain.foreground(), fg);
+                assert_eq!(plain.background(), bg);
+            }
+        });
+    }
+
+    #[test]
     fn paths_survive_chunk_boundaries_spaces_and_semicolons() {
         let mut p = vt100::Parser::new_with_callbacks(24, 80, 0, Directory::default());
         p.process(b"\x1b]7;file://node/a%20");

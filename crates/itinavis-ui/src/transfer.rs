@@ -105,7 +105,7 @@ fn ratio(parts: impl Iterator<Item = (u64, Option<u64>)>) -> Option<f32> {
 impl Workspace {
     pub(super) fn destination<'a>(&self, cx: &'a App) -> Option<&'a Location> {
         let source = self.files[&self.active].pane.read(cx);
-        if !source.has_selection() {
+        if self.solo || !source.has_selection() {
             return None;
         }
         let id = self.layout.neighbor(self.active)?;
@@ -234,9 +234,26 @@ impl Workspace {
     }
 
     pub(super) fn refresh_location(&self, target: &Location, cx: &mut Context<Self>) {
+        self.refresh_panes(target, None, cx)
+    }
+
+    pub(super) fn refresh_panes(
+        &self,
+        target: &Location,
+        select: Option<(&Entity<FilePane>, &std::path::Path)>,
+        cx: &mut Context<Self>,
+    ) {
         for slot in self.files.values() {
             if same_folder(slot.pane.read(cx).folder(), target) {
-                slot.pane.update(cx, FilePane::reload);
+                slot.pane.update(cx, |p, cx| {
+                    if let Some((pane, path)) = select
+                        && pane == &slot.pane
+                    {
+                        p.reload_selecting(path.to_owned(), cx);
+                    } else {
+                        p.reload(cx);
+                    }
+                });
             }
         }
     }

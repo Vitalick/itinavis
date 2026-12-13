@@ -406,7 +406,7 @@ fn filtering_during_navigation_uses_the_new_listing_and_keeps_other_panes_intact
         p.mark(cx);
         p.set_mask("miss".into(), cx);
         assert!(p.current().is_none());
-        assert!(!p.has_selection() && !p.can_delete() && !p.can_move());
+        assert!(!p.has_selection() && !p.has_single_selection() && !p.can_move());
         p.set_mask("*.log".into(), cx);
         assert!(p.marked.is_empty());
         p.history(false, cx);
