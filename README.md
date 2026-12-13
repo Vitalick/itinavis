@@ -4,7 +4,7 @@ English | [Русский](README.ru.md)
 
 Itinavis is a desktop file manager with local and SFTP panes, background transfers, file previews, folder size maps and an interactive SSH terminal.
 
-To copy between folders, press **Ctrl+T** to add a pane, open the destination there, then use **Tab** to return to the source and **F5** to copy.
+To copy between folders, press **Ctrl+Shift+T** to add a pane, open the destination there, then use **Tab** to return to the source and **F5** to copy.
 
 ## Run
 
@@ -30,17 +30,26 @@ On first launch, choose what to open and how to browse folders. **Files** starts
 
 In an active SSH session, switching to **Files** hides the terminal and keeps SFTP open. Ctrl+Down brings the terminal back. If a session is already open, switching to an SSH view reuses it.
 
-Use the toolbar to switch languages and themes. **Settings** (Ctrl+,) has three sections. **General** controls the function key bar, local command line and transfer queue. **File list** controls row density, size units and navigation. **Selection** lets you preview and change the font, weight, text color and background for the cursor, marked items and a marked item under the cursor. **Apply** updates all panes. **Cancel** discards your edits.
+Open **Settings** with `Ctrl+,` or the gear button. Search the nine sections to change language, theme, startup, tabs and shortcuts, file lists, selection, navigation, drives, file operations and terminal colors. Choose **Current pane** or **All panes** for display and drive options. Preview cursor and mark styles, or reset the current section. **Apply** saves without closing, **OK** saves and closes, and **Cancel** discards changes made since the last save.
 
 On the first save after an upgrade, Itinavis backs up the old `appearance` file as `appearance.bak` and writes versioned JSON to `appearance`. Unreadable files and unknown versions are left intact.
 
 ## File panes
 
-Each pane owns its folder, selection and sorting. The toolbar splits the active pane horizontally or vertically. Drag the divider to resize. The highlighted header identifies the source.
+Click **+** above the drive buttons to open the current folder in another tab. Right-click a tab or open the arrow menu to choose a local folder, connect to SSH, duplicate, name, pin or lock a tab. Pinning prevents closing. Locking keeps the folder in place. Each tab keeps its own selection, filter, navigation history and command draft.
+
+Drag a tab along the bar to reorder it, onto another pane to move it, or to an edge to split the pane. Drag the dotted handle next to the tabs to move a whole pane. Drop it in the center to swap panes or at an edge to dock it. Esc cancels the drag. Drag the divider to resize. In the Files workspace, Itinavis can restore the layout and local tabs on startup. It does not reconnect SSH sessions or run saved commands.
+
+Click a drive button or use the selector for more drives. The active drive shows free and total space when available. Use **Settings > Drives** to show either control or always open the root. Otherwise, each tab remembers its last folder on each drive. Click a path segment to go up to that folder.
 
 | Control | Action |
 | --- | --- |
-| Ctrl+T / Tab / Ctrl+W | Add a pane alongside, switch panes or close the active pane. |
+| Ctrl+T / Ctrl+W | Add or close a tab. Middle-click a tab to close it. |
+| Ctrl+Tab / Ctrl+Shift+Tab | Switch to the next or previous tab in this pane. |
+| Ctrl+Alt+T | Reopen the last closed local folder. |
+| Ctrl+Shift+T / Ctrl+Shift+W | Split or close a pane. **Settings > Tabs and shortcuts** can swap these bindings with Ctrl+T and Ctrl+W. |
+| Tab / Ctrl+U | Focus the next pane or swap the active pane with its neighbor. |
+| Alt+F1 / Alt+F2 / Alt+D | Open the drive selector in the first, second or active pane. |
 | Up / Down / Home / End | Move the cursor in the list. |
 | Left / Right | In a list, Left goes to the first row like Home, or to the root if configured. In tree and column views, Left goes up one level and Right enters the selected folder. |
 | Enter or double-click | Open a folder or show a quick preview. |
@@ -54,7 +63,7 @@ Each pane owns its folder, selection and sorting. The toolbar splits the active 
 | Ctrl+Shift+E | Inspect skipped paths and errors after a partial scan. |
 | Ctrl+F / Ctrl+G | Find an item in the current folder by part of its name and minimum bytes, or find the next match. Size searches use known sizes. |
 | Ctrl+F3 / Ctrl+F6 | Sort by name or size. Repeat or click the column heading to reverse. Folders stay first. |
-| Ctrl+R | Refresh the active folder. |
+| Ctrl+R | Refresh the active folder and clear related size scans. |
 | F2 / Shift+F6 | Rename one file or folder locally or over SFTP. Enter a name without a path. If the name is taken, edit it and try again. |
 | F3 / Ctrl+Q | Open the configured viewer or toggle the built-in quick preview. |
 | F4 | Edit a local file with an external application. |
@@ -70,7 +79,7 @@ Each pane owns its folder, selection and sorting. The toolbar splits the active 
 
 **Name filters** match the full name of a file or folder, ignoring case. Use `*.log` for names ending in `.log` or `part-?.txt` for a single character after the dash. The filter follows the pane across folders. Hiding an item clears its mark. Each pane remembers up to 32 recent filters.
 
-**Local commands** run in the current folder. Each pane keeps up to 100 commands in memory. Up and Down recall them. Down past the newest command restores your draft. Esc returns focus to the files. Use `cd` followed by a path to change folders. Other commands run separately in `cmd.exe` on Windows or `/bin/sh` on Unix. The output area shows up to 16 KiB.
+**Local commands** run in the current folder. Each local tab keeps up to 100 commands in memory and separate drafts for the last 100 folders. Up and Down recall them. Down past the newest command restores your draft. Esc returns focus to the files. Use `cd` followed by a path to change folders. Other commands run separately in `cmd.exe` on Windows or `/bin/sh` on Unix. The output area shows up to 16 KiB.
 
 ## Transfers
 
@@ -124,13 +133,15 @@ md,markdown=itinavis-viewer-v1|C:\Viewers\itinavis-outline.exe
 
 The [viewer SDK](sdk/itinavis-viewer-sdk) accepts a temporary copy of the first 16 KiB, including for remote files. The host allows five seconds for the reply and accepts up to 64 KiB of UTF-8 output. It rejects unknown protocol versions before launching the program. The process runs with your permissions.
 
+**From a folder size to a map.** Select a folder and press Space. Enter the folder and press Ctrl+Shift+S to explore the same scan. The tab keeps recent snapshots in memory, including nested folders. Splitting a pane or duplicating a tab also reuses completed scans. You can reopen the map or go deeper without scanning those items again. Refresh with Ctrl+R after external changes, then reopen the map to recalculate.
+
 Click **Size map** by the path or press Ctrl+Shift+S. Each folder keeps its share of the total area, with its contents drawn inside in proportion to their logical sizes. Up to 24 items appear individually at the top level. Small and filtered items count toward **Other items** in their folder. **Unaccounted** represents bytes missing from a partial breakdown. The results also populate the size column for sorting and searching.
 
 Hover for the path, bytes and shares of the parent folder and the entire map. Click a folder frame or a nested item. Use **Zoom in**, go back or adjust **Visible levels** from 1 to 8 without rescanning. Double-click to open the item after checking its path and visibility. Use **Show in folder** to select a nested item in the file list before moving or deleting it.
 
 If a scan is incomplete, click **Skipped** or press Ctrl+Shift+E for the skipped count and up to 32 path errors from the built-in analyzer. An external analyzer may report only the count.
 
-The built-in size analyzer skips links, counts hard links by name and reports incomplete totals. An optional local analyzer can be selected with `ITINAVIS_SIZE_ANALYZER`. Set it to the absolute path of a trusted executable accepting `--no-gui --max-depth 0 --scan <folder>` and printing a line like `5 files, 3 folders, 1234 logical bytes, 0 scan errors`. It reports a final result only. For the map it must also accept `--export <file.csv>` with columns `path` (absolute canonical path), `kind` (`file` or `directory`) and `logical_bytes`, including a row for the root. The temporary report is removed after reading. Remote scans use SFTP metadata through the built-in analyzer.
+The built-in size analyzer skips links, counts hard links by name and reports incomplete totals. An optional local analyzer can be selected with `ITINAVIS_SIZE_ANALYZER`. Set it to the absolute path of a trusted executable accepting `--no-gui --max-depth 0 --scan <folder>` and printing a line like `5 files, 3 folders, 1234 logical bytes, 0 scan errors`. For a single pass covering both size and map, the program must also accept `--export <file.csv>` with columns `path` (absolute canonical path), `kind` (`file` or `directory`) and `logical_bytes`, including a row for the root. The temporary report is removed after reading. Programs that only return a total can still measure a folder. Opening its map then requires a separate built-in scan. Remote scans use SFTP metadata through the built-in analyzer.
 
 Include each file and directory with its parent and the root. Rows may be out of order. Duplicate paths, missing parents, paths outside the root and contradictory totals invalidate the report.
 
