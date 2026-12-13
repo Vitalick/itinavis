@@ -30,7 +30,9 @@ On first launch, choose what to open and how to browse folders. **Files** starts
 
 In an active SSH session, switching to **Files** hides the terminal and keeps SFTP open. Ctrl+Down brings the terminal back. If a session is already open, switching to an SSH view reuses it.
 
-The toolbar switches between English and Russian and between light, dark and system themes. **Settings** (Ctrl+,) controls the function key bar, local command line, compact rows, dotfiles, size units and transfer queue.
+Use the toolbar to switch languages and themes. **Settings** (Ctrl+,) has three sections. **General** controls the function key bar, local command line and transfer queue. **File list** controls row density, size units and navigation. **Selection** lets you preview and change the font, weight, text color and background for the cursor, marked items and a marked item under the cursor. **Apply** updates all panes. **Cancel** discards your edits.
+
+On the first save after an upgrade, Itinavis backs up the old `appearance` file as `appearance.bak` and writes versioned JSON to `appearance`. Unreadable files and unknown versions are left intact.
 
 ## File panes
 
@@ -40,7 +42,7 @@ Each pane owns its folder, selection and sorting. The toolbar splits the active 
 | --- | --- |
 | Ctrl+T / Tab / Ctrl+W | Add a pane alongside, switch panes or close the active pane. |
 | Up / Down / Home / End | Move the cursor in the list. |
-| Left / Right | In tree and column views, go up one level or enter the selected folder. |
+| Left / Right | In a list, Left goes to the first row like Home, or to the root if configured. In tree and column views, Left goes up one level and Right enters the selected folder. |
 | Enter or double-click | Open a folder or show a quick preview. |
 | Backspace / Ctrl+L | Go up or enter a folder path. |
 | Alt+Left / Alt+Right | Go back or forward through up to 128 visits in this pane, restoring the cursor where possible. Failed visits leave the folder, selection and history intact. |
@@ -52,15 +54,19 @@ Each pane owns its folder, selection and sorting. The toolbar splits the active 
 | Ctrl+Shift+E | Inspect skipped paths and errors after a partial scan. |
 | Ctrl+F / Ctrl+G | Find an item in the current folder by part of its name and minimum bytes, or find the next match. Size searches use known sizes. |
 | Ctrl+F3 / Ctrl+F6 | Sort by name or size. Repeat or click the column heading to reverse. Folders stay first. |
-| F2 / Ctrl+R | Refresh the active folder. |
+| Ctrl+R | Refresh the active folder. |
+| F2 / Shift+F6 | Rename one file or folder locally or over SFTP. Enter a name without a path. If the name is taken, edit it and try again. |
 | F3 / Ctrl+Q | Open the configured viewer or toggle the built-in quick preview. |
 | F4 | Edit a local file with an external application. |
 | F5 | Copy marked files and folders, or the current item, to the nearest visible sibling file pane. |
 | F6 | Move one file to the other folder after confirmation. |
-| Shift+F6 | Rename one file or folder in place. Enter a name without a path. Existing items are preserved. |
 | F7 | Create a folder. |
 | F8 / Delete | Permanently delete one file or empty folder after confirmation. |
 | Ctrl+Down | Focus the local command line or the active SSH terminal. |
+
+**Navigation.** Press Enter or double-click `[..]` to go up and return to the folder you left. The row stays first even in an empty or filtered list. It cannot be marked or used as a file operation target. Existing marks still apply. The `\` or `/` button jumps to the root, where you can optionally show a disabled `[..]` row. F7 creates folders in the current directory, including when the list is empty.
+
+**File names.** Toggle folder brackets in **View** or **Settings > File list**. They only affect display. Rename from **Files**, the row menu or F2. With the terminal focused, F2 goes to the shell. Windows uses the Hidden attribute and has a separate switch for System. Unix and SFTP use a leading dot. Showing and dimming hidden items are separate options.
 
 **Name filters** match the full name of a file or folder, ignoring case. Use `*.log` for names ending in `.log` or `part-?.txt` for a single character after the dash. The filter follows the pane across folders. Hiding an item clears its mark. Each pane remembers up to 32 recent filters.
 
@@ -68,11 +74,13 @@ Each pane owns its folder, selection and sorting. The toolbar splits the active 
 
 ## Transfers
 
-**Transfers** (Ctrl+J) at the top right shows the combined byte progress of active jobs. Open it for individual paths, progress, errors and controls to pause, resume or cancel each job. An indeterminate indicator appears while planning or when the total size is unknown. A destination must be open, distinct from the source directory and visible. A preview is never a destination.
+Open **Transfers** (Ctrl+J) to see progress, paths and errors. Notifications distinguish queued jobs, starts, completion, cancellation, skips and failures. Click **Details** to jump to the job. The result replaces the start message. Copy and move jobs can be paused, resumed or cancelled. Deletion starts immediately after confirmation and also appears in the log.
+
+For a transfer, open a different folder in a visible neighboring pane. A preview cannot receive files. The progress indicator shows activity while the total size is unknown.
 
 Up to two transfers run at once. Enable **Run one transfer at a time** in Settings to queue new jobs until the current ones finish. A paused running job keeps its slot and resumes from its current offset once any pending I/O completes. Paused jobs waiting to start can be skipped. The queue lasts for the current app session.
 
-Transfers preserve existing items. Each new file is staged before publication. Cancelling leaves completed files and created folders in place. A folder containing unsupported entries such as symbolic links can stop the job. A move deletes the source file only after the copy succeeds.
+If a name is taken, the transfer stops and reports the skipped item and completed work. Each new file is staged before publication. Cancelling leaves completed files and created folders in place. Unsupported entries such as symbolic links can stop the job. A move deletes the source file only after the copy succeeds.
 
 ## SSH profiles and bookmarks
 
@@ -116,11 +124,15 @@ md,markdown=itinavis-viewer-v1|C:\Viewers\itinavis-outline.exe
 
 The [viewer SDK](sdk/itinavis-viewer-sdk) accepts a temporary copy of the first 16 KiB, including for remote files. The host allows five seconds for the reply and accepts up to 64 KiB of UTF-8 output. It rejects unknown protocol versions before launching the program. The process runs with your permissions.
 
-The **Size map** button by the path or Ctrl+Shift+S scans the open directory. Each rectangle represents a file or subfolder in proportion to its logical bytes. The map shows up to 24 of the largest visible items separately. Filtering updates the map and groups hidden entries under **Other items**. Click to select an entry, double-click to open it or use the file list and Enter. Hover for the full name, size and percentage. Results also populate the size column for sorting and searching.
+Click **Size map** by the path or press Ctrl+Shift+S. Each folder keeps its share of the total area, with its contents drawn inside in proportion to their logical sizes. Up to 24 items appear individually at the top level. Small and filtered items count toward **Other items** in their folder. **Unaccounted** represents bytes missing from a partial breakdown. The results also populate the size column for sorting and searching.
+
+Hover for the path, bytes and shares of the parent folder and the entire map. Click a folder frame or a nested item. Use **Zoom in**, go back or adjust **Visible levels** from 1 to 8 without rescanning. Double-click to open the item after checking its path and visibility. Use **Show in folder** to select a nested item in the file list before moving or deleting it.
 
 If a scan is incomplete, click **Skipped** or press Ctrl+Shift+E for the skipped count and up to 32 path errors from the built-in analyzer. An external analyzer may report only the count.
 
 The built-in size analyzer skips links, counts hard links by name and reports incomplete totals. An optional local analyzer can be selected with `ITINAVIS_SIZE_ANALYZER`. Set it to the absolute path of a trusted executable accepting `--no-gui --max-depth 0 --scan <folder>` and printing a line like `5 files, 3 folders, 1234 logical bytes, 0 scan errors`. It reports a final result only. For the map it must also accept `--export <file.csv>` with columns `path` (absolute canonical path), `kind` (`file` or `directory`) and `logical_bytes`, including a row for the root. The temporary report is removed after reading. Remote scans use SFTP metadata through the built-in analyzer.
+
+Include each file and directory with its parent and the root. Rows may be out of order. Duplicate paths, missing parents, paths outside the root and contradictory totals invalidate the report.
 
 ## Components and tests
 
