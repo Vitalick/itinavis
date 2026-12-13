@@ -1,6 +1,6 @@
 //! File sources supply directory entries and readable content to independent features.
 pub mod drives;
-mod transfer;
+pub mod transfer;
 use std::{
     ffi::OsStr,
     fs,
@@ -11,6 +11,14 @@ use std::{
 pub use transfer::{CopyProgress, child_path, copy_items};
 
 pub trait FileSource: Send + Sync {
+    /// Two independent sessions to one server can expose the same files.
+    fn transfer_endpoint(&self) -> Option<(&str, u16)> {
+        None
+    }
+    /// Stable object identity when available, including across renames.
+    fn transfer_id(&self, _path: &Path) -> io::Result<Option<u128>> {
+        Ok(None)
+    }
     fn is_remote(&self) -> bool {
         false
     }
@@ -22,6 +30,30 @@ pub trait FileSource: Send + Sync {
     }
     /// Rename an entry without replacing any existing target.
     fn rename_new(&self, _from: &Path, _to: &Path) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    /// Do not follow links or mistake an inaccessible entry for a missing one.
+    fn transfer_info(&self, path: &Path) -> io::Result<Option<Entry>> {
+        let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+        Ok(self.list_tree(parent)?.into_iter().find(|e| e.path == path))
+    }
+    fn set_file_info(
+        &self,
+        _path: &Path,
+        _info: &EntryMetadata,
+        _time: bool,
+        _attrs: bool,
+    ) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    /// Replace a regular file with a complete, verified sibling. Never delete the old file first.
+    fn replace_file(&self, _staged: &Path, _target: &Path) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    fn can_recycle(&self) -> bool {
+        false
+    }
+    fn recycle(&self, _path: &Path) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
     }
     fn remove(&self, _path: &Path, _kind: Kind) -> io::Result<()> {
@@ -54,6 +86,15 @@ pub struct Location {
 }
 
 impl Location {
+    pub fn same_storage(&self, other: &Location) -> bool {
+        Arc::ptr_eq(&self.source, &other.source)
+            || (!self.source.is_remote() && !other.source.is_remote())
+            || self
+                .source
+                .transfer_endpoint()
+                .is_some_and(|endpoint| Some(endpoint) == other.source.transfer_endpoint())
+    }
+
     pub fn at(&self, path: PathBuf) -> Self {
         Self {
             source: self.source.clone(),
@@ -81,11 +122,24 @@ impl Location {
     }
 }
 
-#[derive(Clone)]
+/// Metadata delivered with the directory listing, with no additional owner lookups.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EntryMetadata {
+    pub modified: Option<std::time::SystemTime>,
+    /// Native Windows file attribute bits.
+    pub attributes: Option<u32>,
+    /// Unix permission and special mode bits.
+    pub permissions: Option<u32>,
+    pub uid: Option<u32>,
+    pub gid: Option<u32>,
+}
+
+#[derive(Clone, Debug)]
 pub struct Entry {
     pub path: PathBuf,
     pub kind: Kind,
     pub size: Option<u64>,
+    pub metadata: EntryMetadata,
     /// Hidden by the source's native convention, independently of readability.
     pub hidden: bool,
     /// The Windows system attribute, independent of the hidden bit.
@@ -102,6 +156,7 @@ impl Entry {
             path,
             kind,
             size,
+            metadata: EntryMetadata::default(),
             hidden,
             system: false,
         }
@@ -116,25 +171,58 @@ impl Entry {
         #[cfg(windows)]
         {
             let metadata = fs::symlink_metadata(&path).ok();
-            Self::windows(path, kind, Some(size), metadata)
+            Self::windows(path, kind, Some(size), metadata.as_ref())
         }
     }
 
-    fn local(item: &fs::DirEntry, meta: Option<&fs::Metadata>, kind: Kind) -> Self {
+    fn local(item: fs::DirEntry, follow: bool) -> Self {
+        let path = item.path();
+        let listing = item.metadata().ok();
+        let link = listing.as_ref().is_some_and(|meta| {
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                meta.file_attributes() & 0x400 != 0
+            }
+            #[cfg(not(windows))]
+            meta.is_symlink()
+        });
+        // Only navigation follows links. Keep the link's own listing attributes.
+        let target = (follow && link).then(|| fs::metadata(&path).ok()).flatten();
+        let meta = if link {
+            target.as_ref()
+        } else {
+            listing.as_ref()
+        };
+        let kind = match meta {
+            Some(m) if m.is_dir() => Kind::Folder,
+            Some(m) if m.is_file() => Kind::File,
+            _ => Kind::Other,
+        };
         let size = meta.filter(|_| kind == Kind::File).map(fs::Metadata::len);
         #[cfg(not(windows))]
-        {
-            Self::posix(item.path(), kind, size)
-        }
+        let mut entry = Self::posix(path, kind, size);
         #[cfg(windows)]
+        let mut entry = Self::windows(path, kind, size, listing.as_ref());
+        if let Some(meta) = meta.or(listing.as_ref()) {
+            entry.attach_metadata(meta);
+        }
+        entry
+    }
+
+    fn attach_metadata(&mut self, meta: &fs::Metadata) {
+        self.metadata.modified = meta.modified().ok();
+        #[cfg(unix)]
         {
-            // Read the listing's attributes even for a broken link or an inaccessible target.
-            Self::windows(item.path(), kind, size, item.metadata().ok())
+            use std::os::unix::fs::MetadataExt;
+            self.metadata.permissions = Some(meta.mode() & 0o7777);
+            self.metadata.uid = Some(meta.uid());
+            self.metadata.gid = Some(meta.gid());
         }
     }
 
     #[cfg(windows)]
-    fn windows(path: PathBuf, kind: Kind, size: Option<u64>, meta: Option<fs::Metadata>) -> Self {
+    fn windows(path: PathBuf, kind: Kind, size: Option<u64>, meta: Option<&fs::Metadata>) -> Self {
         use std::os::windows::fs::MetadataExt;
         use windows_sys::Win32::Storage::FileSystem::{
             FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM,
@@ -146,6 +234,10 @@ impl Entry {
             size,
             hidden: attrs & FILE_ATTRIBUTE_HIDDEN != 0,
             system: attrs & FILE_ATTRIBUTE_SYSTEM != 0,
+            metadata: EntryMetadata {
+                attributes: meta.map(|_| attrs),
+                ..EntryMetadata::default()
+            },
         }
     }
 }
@@ -160,31 +252,36 @@ pub enum Kind {
 pub struct LocalFiles;
 
 impl FileSource for LocalFiles {
+    #[cfg(any(windows, unix))]
+    fn transfer_id(&self, path: &Path) -> io::Result<Option<u128>> {
+        transfer::local::identity(path).map(Some)
+    }
+    fn transfer_info(&self, path: &Path) -> io::Result<Option<Entry>> {
+        transfer::local::info(path)
+    }
+    fn set_file_info(
+        &self,
+        path: &Path,
+        info: &EntryMetadata,
+        time: bool,
+        attrs: bool,
+    ) -> io::Result<()> {
+        transfer::local::set_info(path, info, time, attrs)
+    }
+    fn replace_file(&self, staged: &Path, target: &Path) -> io::Result<()> {
+        fs::rename(staged, target)
+    }
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    fn can_recycle(&self) -> bool {
+        true
+    }
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    fn recycle(&self, path: &Path) -> io::Result<()> {
+        transfer::local::recycle(path)
+    }
     fn list_tree(&self, folder: &Path) -> io::Result<Vec<Entry>> {
         fs::read_dir(folder)?
-            .map(|item| {
-                let item = item?;
-                let Ok(meta) = item.metadata() else {
-                    return Ok(Entry::local(&item, None, Kind::Other));
-                };
-                #[cfg(windows)]
-                let link = {
-                    use std::os::windows::fs::MetadataExt;
-                    meta.file_attributes() & 0x400 != 0
-                };
-                #[cfg(not(windows))]
-                let link = meta.is_symlink();
-                let kind = if link {
-                    Kind::Other
-                } else if meta.is_file() {
-                    Kind::File
-                } else if meta.is_dir() {
-                    Kind::Folder
-                } else {
-                    Kind::Other
-                };
-                Ok(Entry::local(&item, Some(&meta), kind))
-            })
+            .map(|item| item.map(|item| Entry::local(item, false)))
             .collect()
     }
     fn is_link(&self, path: &Path) -> io::Result<bool> {
@@ -211,13 +308,10 @@ impl FileSource for LocalFiles {
         use std::os::windows::ffi::OsStrExt;
         use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
 
-        let parent = from.parent().ok_or(io::ErrorKind::InvalidInput)?;
-        if to.parent() != Some(parent) {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
         // Get an extended-length path without following the entry or normalizing its name.
-        let folder = fs::canonicalize(parent.join("."))?;
         let wide = |path: &Path| -> io::Result<Vec<u16>> {
+            let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+            let folder = fs::canonicalize(parent.join("."))?;
             let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
             let path = child_path(&folder, name)?;
             Ok(path.as_os_str().encode_wide().chain([0]).collect())
@@ -241,15 +335,7 @@ impl FileSource for LocalFiles {
     fn list(&self, folder: &Path) -> io::Result<Vec<Entry>> {
         let mut entries = Vec::new();
         for item in fs::read_dir(folder)? {
-            let item = item?;
-            // Follow links for navigation, but keep broken or inaccessible entries visible.
-            let meta = fs::metadata(item.path()).ok();
-            let kind = match &meta {
-                Some(m) if m.is_dir() => Kind::Folder,
-                Some(m) if m.is_file() => Kind::File,
-                _ => Kind::Other,
-            };
-            entries.push(Entry::local(&item, meta.as_ref(), kind));
+            entries.push(Entry::local(item?, true));
         }
         entries.sort_by_cached_key(|e| {
             (
@@ -286,6 +372,35 @@ impl FileSource for LocalFiles {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn listings_preserve_zero_size_and_native_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("zero");
+        fs::write(&path, []).unwrap();
+        let native = fs::metadata(path).unwrap();
+        for entries in [
+            LocalFiles.list(dir.path()),
+            LocalFiles.list_tree(dir.path()),
+        ] {
+            let entry = entries.unwrap().pop().unwrap();
+            assert_eq!(entry.size, Some(0));
+            assert_eq!(entry.metadata.modified, native.modified().ok());
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                assert_eq!(entry.metadata.attributes, Some(native.file_attributes()));
+                assert_eq!(entry.metadata.uid, None);
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                assert_eq!(entry.metadata.permissions, Some(native.mode() & 0o7777));
+                assert_eq!(entry.metadata.uid, Some(native.uid()));
+                assert_eq!(entry.metadata.gid, Some(native.gid()));
+            }
+        }
+    }
 
     #[cfg(windows)]
     #[test]

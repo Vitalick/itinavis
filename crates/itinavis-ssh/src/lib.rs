@@ -40,6 +40,14 @@ pub struct Session {
     pub terminal: Terminal,
 }
 
+/// An authenticated transport. A session can open either kind of channel on demand.
+#[derive(Clone)]
+pub struct Connection {
+    endpoint: (String, u16),
+    ssh: Arc<client::Handle<HostKey>>,
+    runtime: Arc<tokio::runtime::Runtime>,
+}
+
 /// Unknown keys can be confirmed. A changed key always aborts the connection.
 #[derive(Debug, Error)]
 pub enum ConnectError {
@@ -123,22 +131,80 @@ pub fn valid_host(host: &str) -> bool {
 
 /// Connect on a blocking worker, outside of the GUI and any Tokio runtime.
 pub fn connect(options: Options) -> Result<Session, ConnectError> {
-    let home = std::env::home_dir().ok_or(keys::Error::NoHomeDir)?;
-    connect_with(
-        options,
-        home.join(".ssh").join("known_hosts"),
-        |config, handler| {
-            let addr = (handler.host.clone(), handler.port);
-            client::connect(config, addr, handler)
-        },
-    )
+    Connection::open(options)?.both()
+}
+
+impl Connection {
+    /// Authenticate and verify the host before requesting any service.
+    pub fn open(options: Options) -> Result<Self, ConnectError> {
+        let home = std::env::home_dir().ok_or(keys::Error::NoHomeDir)?;
+        connect_with(
+            options,
+            home.join(".ssh").join("known_hosts"),
+            |config, handler| {
+                let addr = (handler.host.clone(), handler.port);
+                client::connect(config, addr, handler)
+            },
+        )
+    }
+
+    fn wait<T>(
+        &self,
+        setup: impl Future<Output = Result<T, ConnectError>>,
+    ) -> Result<T, ConnectError> {
+        self.runtime.block_on(async {
+            tokio::time::timeout(Duration::from_secs(30), setup)
+                .await
+                .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))?
+        })
+    }
+
+    /// Open SFTP even on servers that disallow interactive shells.
+    pub fn files(&self) -> Result<Location, ConnectError> {
+        let (sftp, path) = self.wait(async {
+            let mut channel = self.ssh.channel_open_session().await?;
+            channel.request_subsystem(true, "sftp").await?;
+            accepted(&mut channel, "SFTP").await?;
+            let sftp = SftpSession::new(channel.into_stream()).await?;
+            let path = files::login_path(sftp.canonicalize(".").await?)?;
+            Ok((sftp, path))
+        })?;
+        let source = Arc::new(files::Remote {
+            endpoint: self.endpoint.clone(),
+            sftp,
+            runtime: self.runtime.clone(),
+        });
+        Ok(Location { source, path })
+    }
+
+    /// Each request has a separate PTY, input queue and output stream.
+    pub fn terminal(&self) -> Result<Terminal, ConnectError> {
+        let shell = self.wait(async {
+            let mut shell = self.ssh.channel_open_session().await?;
+            shell
+                .request_pty(true, "xterm-256color", 80, 24, 0, 0, &[])
+                .await?;
+            accepted(&mut shell, "PTY").await?;
+            shell.request_shell(true).await?;
+            accepted(&mut shell, "shell").await?;
+            Ok(shell)
+        })?;
+        Ok(Terminal::new(self.runtime.clone(), shell))
+    }
+
+    fn both(&self) -> Result<Session, ConnectError> {
+        Ok(Session {
+            folder: self.files()?,
+            terminal: self.terminal()?,
+        })
+    }
 }
 
 fn connect_with<F>(
     options: Options,
     path: PathBuf,
     dial: impl FnOnce(Arc<client::Config>, HostKey) -> F,
-) -> Result<Session, ConnectError>
+) -> Result<Connection, ConnectError>
 where
     F: Future<Output = Result<client::Handle<HostKey>, ConnectError>>,
 {
@@ -148,6 +214,7 @@ where
     if !valid_host(&host) || options.port == 0 || options.user.is_empty() {
         return Err(io::Error::from(io::ErrorKind::InvalidInput).into());
     }
+    let endpoint = (host.clone(), options.port);
     let handler = HostKey {
         host,
         port: options.port,
@@ -167,7 +234,7 @@ where
             ..Default::default()
         };
         let ssh = dial(Arc::new(config), handler).await?;
-        open_channels(
+        authenticate(
             ssh,
             &options.user,
             &password,
@@ -175,29 +242,26 @@ where
         )
         .await
     };
-    let (sftp, path, shell) = runtime.block_on(async {
+    let ssh = runtime.block_on(async {
         tokio::time::timeout(Duration::from_secs(30), setup)
             .await
             .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))?
     })?;
-    let source = Arc::new(files::Remote {
-        sftp,
-        runtime: runtime.clone(),
-    });
-    Ok(Session {
-        folder: Location { source, path },
-        terminal: Terminal::new(runtime, shell),
+    Ok(Connection {
+        endpoint,
+        ssh: Arc::new(ssh),
+        runtime,
     })
 }
 
 type ChannelHandle = Channel<client::Msg>;
 
-async fn open_channels(
+async fn authenticate(
     mut ssh: client::Handle<HostKey>,
     user: &str,
     password: &str,
     private_key: Option<&Path>,
-) -> Result<(SftpSession, PathBuf, ChannelHandle), ConnectError> {
+) -> Result<client::Handle<HostKey>, ConnectError> {
     let auth = if let Some(path) = private_key {
         let passphrase = (!password.is_empty()).then_some(password);
         let key = keys::load_secret_key(path, passphrase)?;
@@ -215,20 +279,7 @@ async fn open_channels(
         return Err(ConnectError::Authentication);
     }
 
-    let mut files = ssh.channel_open_session().await?;
-    files.request_subsystem(true, "sftp").await?;
-    accepted(&mut files, "SFTP").await?;
-    let sftp = SftpSession::new(files.into_stream()).await?;
-    let path = files::login_path(sftp.canonicalize(".").await?)?;
-
-    let mut shell = ssh.channel_open_session().await?;
-    shell
-        .request_pty(true, "xterm-256color", 80, 24, 0, 0, &[])
-        .await?;
-    accepted(&mut shell, "PTY").await?;
-    shell.request_shell(true).await?;
-    accepted(&mut shell, "shell").await?;
-    Ok((sftp, path, shell))
+    Ok(ssh)
 }
 
 async fn accepted(channel: &mut ChannelHandle, name: &'static str) -> Result<(), ConnectError> {

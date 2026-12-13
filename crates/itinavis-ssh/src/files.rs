@@ -4,7 +4,7 @@ use std::{
     sync::Arc,
 };
 
-use itinavis_files::{Entry, FileSource, Kind};
+use itinavis_files::{Entry, EntryMetadata, FileSource, Kind};
 use russh_sftp::{
     client::{SftpSession, error::Error, fs::File},
     protocol::{FileAttributes, FileType, OpenFlags, StatusCode},
@@ -15,6 +15,7 @@ use tokio::{
 };
 
 pub(super) struct Remote {
+    pub endpoint: (String, u16),
     pub sftp: SftpSession,
     pub runtime: Arc<Runtime>,
 }
@@ -62,7 +63,97 @@ impl Remote {
     }
 }
 
+fn listed_entry(path: PathBuf, metadata: &FileAttributes) -> Entry {
+    let (kind, size) = match metadata.file_type() {
+        FileType::Dir => (Kind::Folder, None),
+        FileType::File => (Kind::File, metadata.size),
+        FileType::Symlink | FileType::Other => (Kind::Other, None),
+    };
+    let mut entry = Entry::posix(path, kind, size);
+    entry.metadata = itinavis_files::EntryMetadata {
+        modified: metadata.mtime.and_then(|s| {
+            std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_secs(u64::from(s)))
+        }),
+        attributes: None,
+        permissions: metadata.permissions.map(|p| p & 0o7777),
+        uid: metadata.uid,
+        gid: metadata.gid,
+    };
+    entry
+}
+
 impl FileSource for Remote {
+    fn transfer_endpoint(&self) -> Option<(&str, u16)> {
+        Some((&self.endpoint.0, self.endpoint.1))
+    }
+
+    fn transfer_info(&self, path: &Path) -> io::Result<Option<Entry>> {
+        match self
+            .runtime
+            .block_on(self.sftp.symlink_metadata(wire(path)?))
+        {
+            Ok(meta) => Ok(Some(listed_entry(path.to_owned(), &meta))),
+            Err(Error::Status(s)) if s.status_code == StatusCode::NoSuchFile => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn set_file_info(
+        &self,
+        path: &Path,
+        info: &EntryMetadata,
+        time: bool,
+        attrs: bool,
+    ) -> io::Result<()> {
+        let mtime = info
+            .modified
+            .filter(|_| time)
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .and_then(|t| u32::try_from(t.as_secs()).ok());
+        let permissions = info.permissions.filter(|_| attrs).map(|p| p & 0o777);
+        if mtime.is_none() && permissions.is_none() {
+            return Ok(());
+        }
+        let path = wire(path)?;
+        let atime = if mtime.is_some() {
+            self.runtime
+                .block_on(self.sftp.symlink_metadata(&path))?
+                .atime
+                .or(mtime)
+        } else {
+            None
+        };
+        let attributes = FileAttributes {
+            mtime,
+            atime,
+            permissions,
+            ..Default::default()
+        };
+        Ok(self
+            .runtime
+            .block_on(self.sftp.set_metadata(path, attributes))?)
+    }
+
+    fn replace_file(&self, staged: &Path, target: &Path) -> io::Result<()> {
+        // SFTP v3 cannot atomically replace an existing name. Keep the previous
+        // data under an exclusive sibling until the verified new file is live.
+        let backup =
+            target.with_file_name(format!(".itinavis-{:032x}.bak", rand::random::<u128>()));
+        self.rename_new(target, &backup)
+            .map_err(|e| io::Error::new(e.kind(), format!("{} · {e}", backup.display())))?;
+        if let Err(error) = self.rename_new(staged, target) {
+            if let Err(restore) = self.rename_new(&backup, target) {
+                return Err(io::Error::other(format!(
+                    "{error} · {} · {restore}",
+                    backup.display()
+                )));
+            }
+            return Err(error);
+        }
+        self.remove(&backup, Kind::File)
+            .map_err(|e| io::Error::new(e.kind(), format!("{} · {e}", backup.display())))
+    }
+
     fn is_remote(&self) -> bool {
         true
     }
@@ -71,12 +162,7 @@ impl FileSource for Remote {
         let mut entries = Vec::new();
         for item in self.runtime.block_on(self.sftp.read_dir(wire(folder)?))? {
             let path = child(folder, &item.file_name())?;
-            let (kind, size) = match item.file_type() {
-                FileType::Dir => (Kind::Folder, None),
-                FileType::File => (Kind::File, item.metadata().size),
-                FileType::Symlink | FileType::Other => (Kind::Other, None),
-            };
-            entries.push(Entry::posix(path, kind, size));
+            entries.push(listed_entry(path, &item.metadata()));
         }
         entries.sort_by_cached_key(|e| {
             (
@@ -199,6 +285,30 @@ impl Write for Stream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn readdir_fields_keep_root_ids_epoch_and_absent_values_distinct() {
+        let mut attrs = FileAttributes {
+            permissions: Some(0o100640),
+            uid: Some(0),
+            gid: Some(100),
+            mtime: Some(0),
+            size: Some(0),
+            ..Default::default()
+        };
+        let entry = listed_entry("/файл".into(), &attrs);
+        assert_eq!(entry.kind, Kind::File);
+        assert_eq!(entry.size, Some(0));
+        assert_eq!(entry.metadata.modified, Some(std::time::UNIX_EPOCH));
+        assert_eq!(entry.metadata.permissions, Some(0o640));
+        assert_eq!(entry.metadata.uid, Some(0));
+        assert_eq!(entry.metadata.gid, Some(100));
+        attrs.size = None;
+        attrs.mtime = None;
+        let entry = listed_entry("/missing".into(), &attrs);
+        assert_eq!(entry.size, None);
+        assert_eq!(entry.metadata.modified, None);
+    }
 
     #[test]
     fn remote_paths_keep_login_root_and_reject_traversal() {

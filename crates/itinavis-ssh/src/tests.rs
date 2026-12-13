@@ -1,5 +1,9 @@
 use super::*;
-use std::{collections::HashMap, io::Read};
+use std::{
+    collections::{HashMap, HashSet},
+    io::Read,
+    sync::atomic::{AtomicBool, Ordering::SeqCst},
+};
 
 use itinavis_files::{Kind, LocalFiles};
 use russh::{
@@ -45,14 +49,23 @@ fn ssh_sftp_and_pty_share_one_connection() {
     });
     let home = tempfile::tempdir().unwrap();
     let path = home.path().join("known_hosts");
+    let fail_io = Arc::new(AtomicBool::new(false));
     let attempt = |options| {
         connect_with(options, path.clone(), |client_config, handler| {
             let (socket, peer) = tokio::io::duplex(128 * 1024);
             let config = config.clone();
+            let fail_io = fail_io.clone();
             tokio::spawn(async move {
-                let session = server::run_stream(config, socket, Echo::default())
-                    .await
-                    .unwrap();
+                let session = server::run_stream(
+                    config,
+                    socket,
+                    Echo {
+                        fail_io,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
                 let _ = session.await;
             });
             client::connect_stream(client_config, peer, handler)
@@ -68,8 +81,9 @@ fn ssh_sftp_and_pty_share_one_connection() {
         Err(ConnectError::ChangedKey(_))
     ));
     assert!(!path.exists());
-    options.trusted_fingerprint = Some(fingerprint);
-    let Session { folder, terminal } = attempt(options.clone()).unwrap();
+    options.trusted_fingerprint = Some(fingerprint.clone());
+    let connection = attempt(options.clone()).unwrap();
+    let Session { folder, terminal } = connection.both().unwrap();
     assert!(path.exists());
     options.trusted_fingerprint = None;
     options.password.clear();
@@ -83,7 +97,10 @@ fn ssh_sftp_and_pty_share_one_connection() {
         .write_openssh_file(&key_path, keys::ssh_key::LineEnding::LF)
         .unwrap();
     options.private_key = Some(key_path);
-    let second = attempt(options.clone()).unwrap();
+    let mut second_options = options.clone();
+    second_options.port = 2223;
+    second_options.trusted_fingerprint = Some(fingerprint);
+    let second = attempt(second_options).unwrap().both().unwrap();
     let records = std::fs::read_to_string(&path).unwrap();
     std::fs::write(&path, format!("{records}@revoked * {host_public}\n")).unwrap();
     assert!(matches!(
@@ -114,6 +131,19 @@ fn ssh_sftp_and_pty_share_one_connection() {
     };
     assert_eq!(receive(), b"97x33");
     assert_eq!(receive(), b"pwd\r");
+    let another = connection.terminal().unwrap();
+    another.send(b"separate".to_vec()).unwrap();
+    terminal.send(b"original".to_vec()).unwrap();
+    assert_eq!(receive(), b"original");
+    assert_eq!(
+        runtime.block_on(async {
+            tokio::time::timeout(Duration::from_secs(5), another.recv())
+                .await
+                .unwrap()
+                .unwrap()
+        }),
+        b"separate"
+    );
 
     assert_eq!(folder.path, Path::new("/home/test"));
     check_size_map(&folder.at("/map".into()));
@@ -131,6 +161,14 @@ fn ssh_sftp_and_pty_share_one_connection() {
     let listed = folder.source.list(&folder.path).unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].kind, Kind::File);
+    let same_server = connection.files().unwrap();
+    assert!(!Arc::ptr_eq(&folder.source, &same_server.source));
+    assert!(folder.same_storage(&same_server));
+    assert!(!folder.same_storage(&second.folder));
+    let error =
+        itinavis_files::copy_items(&folder, listed.clone(), &same_server, &Default::default())
+            .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
     let file = folder.at(listed[0].path.clone());
     assert!(!file.source.is_link(&file.path).unwrap());
     let progress = itinavis_files::CopyProgress::default();
@@ -146,6 +184,12 @@ fn ssh_sftp_and_pty_share_one_connection() {
         std::fs::read(destination.path().join("тест.bin")).unwrap(),
         payload
     );
+    // Exercise the same conflict and validation path as the interactive worker,
+    // including two independent SFTP sessions with identical absolute paths.
+    let download = local.at(destination.path().into());
+    verified_replacement(&download, &folder, &payload, &fail_io);
+    verified_replacement(&folder, &second.folder, &payload, &fail_io);
+    verified_replacement(&second.folder, &download, &payload, &fail_io);
     let mut received = Vec::new();
     file.source
         .open(&file.path)
@@ -184,6 +228,209 @@ fn ssh_sftp_and_pty_share_one_connection() {
     assert!(folder.source.list(&folder.path).unwrap().is_empty());
     terminal.send(b"ls\r".to_vec()).unwrap();
     assert_eq!(receive(), b"ls\r");
+}
+
+fn verified_replacement(
+    source: &Location,
+    destination: &Location,
+    payload: &[u8],
+    fail_io: &AtomicBool,
+) {
+    use itinavis_files::{
+        CopyProgress,
+        transfer::{Action, Answer, Decision, Issue, Manifest, Options},
+    };
+    let main = "тест.bin";
+    let extra = "я.bin";
+    let bytes = |folder: &Location, file: &str| {
+        let mut bytes = Vec::new();
+        folder
+            .source
+            .open(&folder.path.join(file))
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
+        bytes
+    };
+    destination
+        .source
+        .remove(&destination.path.join(main), Kind::File)
+        .unwrap();
+    for file in [main, extra] {
+        destination
+            .source
+            .write_new(&destination.path.join(file), &mut &b"old"[..])
+            .unwrap();
+    }
+    if destination.source.is_remote() {
+        // A failed publish after the backup rename restores the old name.
+        let missing = destination.path.join("missing-stage");
+        let target = destination.path.join(main);
+        assert!(destination.source.replace_file(&missing, &target).is_err());
+        assert_eq!(bytes(destination, main), b"old");
+        assert_eq!(destination.source.list(&destination.path).unwrap().len(), 2);
+    }
+    source
+        .source
+        .write_new(&source.path.join(extra), &mut &b"second"[..])
+        .unwrap();
+    let items = source.source.list(&source.path).unwrap();
+    assert_eq!(items.len(), 2);
+    let manifest = Manifest::scan(source.clone(), items, &CopyProgress::default()).unwrap();
+    let options = Options {
+        verify: true,
+        ..Default::default()
+    };
+    for choice in [Decision::Skip, Decision::Cancel, Decision::Replace] {
+        fail_io.store(choice == Decision::Replace, SeqCst);
+        let progress = CopyProgress::default();
+        std::thread::scope(|scope| {
+            let job = scope
+                .spawn(|| manifest.execute(Action::Copy, Some(destination), &options, &progress));
+            struct Cancel<'a>(&'a CopyProgress);
+            impl Drop for Cancel<'_> {
+                fn drop(&mut self) {
+                    if std::thread::panicking() {
+                        self.0.cancel();
+                    }
+                }
+            }
+            let _guard = Cancel(&progress);
+            let deadline = std::time::Instant::now() + Duration::from_secs(12);
+            let mut asked = Vec::new();
+            while !job.is_finished() {
+                assert!(std::time::Instant::now() < deadline, "timed out: {asked:?}");
+                if let Some(q) = progress.question() {
+                    asked.push(q.issue);
+                    let decision = match q.issue {
+                        Issue::File if asked.len() == 1 => {
+                            assert!(!q.can_compare());
+                            choice.clone()
+                        }
+                        Issue::Failure(_) if choice == Decision::Replace && asked.len() == 2 => {
+                            // The connection failed partway through this file. No temporary
+                            // file remains and the old version can still be read.
+                            assert_eq!(bytes(destination, main), b"old");
+                            assert_eq!(
+                                destination.source.list(&destination.path).unwrap().len(),
+                                2
+                            );
+                            Decision::Retry
+                        }
+                        _ => panic!("unexpected transfer question {q:?}"),
+                    };
+                    assert!(progress.answer(
+                        q.id,
+                        Answer {
+                            decision,
+                            all: true
+                        }
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let result = job.join().unwrap();
+            assert_eq!(asked.len(), if choice == Decision::Replace { 2 } else { 1 });
+            if choice == Decision::Cancel {
+                assert!(result.is_err() && progress.cancelled());
+            } else {
+                result.unwrap();
+            }
+        });
+        if choice == Decision::Skip {
+            assert_eq!(progress.stats().skipped, 2);
+        }
+        let replaced = choice == Decision::Replace;
+        assert_eq!(
+            progress.bytes().0,
+            if replaced {
+                payload.len() as u64 + 6
+            } else {
+                0
+            }
+        );
+        assert_eq!(bytes(source, main), payload);
+        assert_eq!(bytes(source, extra), b"second");
+        assert_eq!(
+            bytes(destination, main),
+            if replaced { payload } else { b"old" }
+        );
+        assert_eq!(
+            bytes(destination, extra),
+            if replaced { &b"second"[..] } else { b"old" }
+        );
+        assert_eq!(destination.source.list(&destination.path).unwrap().len(), 2);
+    }
+    for folder in [source, destination] {
+        folder
+            .source
+            .remove(&folder.path.join(extra), Kind::File)
+            .unwrap();
+    }
+}
+
+#[test]
+fn each_service_can_be_used_when_the_other_is_disabled() {
+    let temp = tempfile::tempdir().unwrap();
+    let host = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+    let fingerprint = host.public_key().fingerprint(HashAlg::Sha256).to_string();
+    let server = Arc::new(server::Config {
+        keys: vec![host],
+        auth_rejection_time: Duration::ZERO,
+        ..Default::default()
+    });
+    for files_only in [true, false] {
+        let options = Options {
+            host: "127.0.0.1".into(),
+            port: 2222,
+            user: "user".into(),
+            password: "example".into(),
+            private_key: None,
+            trusted_fingerprint: Some(fingerprint.clone()),
+        };
+        let connection = connect_with(
+            options,
+            temp.path().join("known_hosts"),
+            |config, handler| {
+                let (socket, peer) = tokio::io::duplex(128 * 1024);
+                let server = server.clone();
+                tokio::spawn(async move {
+                    let echo = Echo {
+                        deny_pty: files_only,
+                        deny_sftp: !files_only,
+                        ..Default::default()
+                    };
+                    let session = server::run_stream(server, socket, echo).await.unwrap();
+                    let _ = session.await;
+                });
+                client::connect_stream(config, peer, handler)
+            },
+        )
+        .unwrap();
+        if files_only {
+            let files = connection.files().unwrap();
+            assert_eq!(files.path, Path::new("/home/test"));
+            assert!(matches!(
+                connection.terminal(),
+                Err(ConnectError::Rejected("PTY"))
+            ));
+            assert!(files.source.list(&files.path).unwrap().is_empty());
+        } else {
+            let terminal = connection.terminal().unwrap();
+            assert!(matches!(
+                connection.files(),
+                Err(ConnectError::Rejected("SFTP"))
+            ));
+            terminal.send(b"independent".to_vec()).unwrap();
+            let received = connection.runtime.block_on(async {
+                tokio::time::timeout(Duration::from_secs(5), terminal.recv())
+                    .await
+                    .unwrap()
+                    .unwrap()
+            });
+            assert_eq!(received, b"independent");
+        }
+    }
 }
 
 // A read-only tree served via READDIR and LSTAT. The files have no readable contents.
@@ -252,8 +499,11 @@ impl Read for Broken {
 
 #[derive(Default)]
 struct Echo {
+    fail_io: Arc<AtomicBool>,
+    deny_pty: bool,
+    deny_sftp: bool,
     channels: HashMap<ChannelId, Channel<server::Msg>>,
-    shell: Option<ChannelId>,
+    shells: HashSet<ChannelId>,
 }
 
 impl server::Handler for Echo {
@@ -289,9 +539,19 @@ impl server::Handler for Echo {
         session: &mut ServerSession,
     ) -> Result<(), Self::Error> {
         assert_eq!(name, "sftp");
+        if self.deny_sftp {
+            return session.channel_failure(channel);
+        }
         session.channel_success(channel)?;
         let files = self.channels.remove(&channel).unwrap().into_stream();
-        russh_sftp::server::run(files, Memory::default()).await;
+        russh_sftp::server::run(
+            files,
+            Memory {
+                fail_io: self.fail_io.clone(),
+                ..Default::default()
+            },
+        )
+        .await;
         Ok(())
     }
     async fn pty_request(
@@ -305,6 +565,9 @@ impl server::Handler for Echo {
         _: &[(Pty, u32)],
         session: &mut ServerSession,
     ) -> Result<(), Self::Error> {
+        if self.deny_pty {
+            return session.channel_failure(id);
+        }
         session.channel_success(id)
     }
     async fn shell_request(
@@ -312,7 +575,7 @@ impl server::Handler for Echo {
         id: ChannelId,
         session: &mut ServerSession,
     ) -> Result<(), Self::Error> {
-        self.shell = Some(id);
+        self.shells.insert(id);
         session.channel_success(id)
     }
     async fn window_change_request(
@@ -332,7 +595,7 @@ impl server::Handler for Echo {
         bytes: &[u8],
         session: &mut ServerSession,
     ) -> Result<(), Self::Error> {
-        if self.shell == Some(id) {
+        if self.shells.contains(&id) {
             session.data(id, bytes.to_vec())?;
         }
         Ok(())
@@ -341,6 +604,7 @@ impl server::Handler for Echo {
 
 #[derive(Default)]
 struct Memory {
+    fail_io: Arc<AtomicBool>,
     files: HashMap<String, Vec<u8>>,
     listed: bool,
 }
@@ -444,18 +708,21 @@ impl russh_sftp::server::Handler for Memory {
         Ok(ok(id))
     }
     async fn lstat(&mut self, id: u32, path: String) -> Result<Attrs, StatusCode> {
-        if path == "/map" || MAP.contains(&(path.as_str(), None)) {
+        if matches!(path.as_str(), "/map" | "/home/test" | "/home")
+            || MAP.contains(&(path.as_str(), None))
+        {
             return Ok(Attrs {
                 id,
                 attrs: directory(),
             });
         }
-        if !self.files.contains_key(&path) {
-            return Err(StatusCode::NoSuchFile);
-        }
+        let data = self.files.get(&path).ok_or(StatusCode::NoSuchFile)?;
         Ok(Attrs {
             id,
-            attrs: regular(),
+            attrs: FileAttributes {
+                size: Some(data.len() as u64),
+                ..regular()
+            },
         })
     }
     async fn write(
@@ -466,7 +733,9 @@ impl russh_sftp::server::Handler for Memory {
         data: Vec<u8>,
     ) -> Result<Status, StatusCode> {
         let file = self.files.get_mut(&handle).unwrap();
-        assert_eq!(file.len() as u64, offset);
+        if offset > 0 && self.fail_io.swap(false, SeqCst) || file.len() as u64 != offset {
+            return Err(StatusCode::Failure);
+        }
         file.extend(data);
         Ok(ok(id))
     }
@@ -477,6 +746,9 @@ impl russh_sftp::server::Handler for Memory {
         offset: u64,
         len: u32,
     ) -> Result<Data, StatusCode> {
+        if offset > 0 && self.fail_io.swap(false, SeqCst) {
+            return Err(StatusCode::Failure);
+        }
         let data = &self.files[&handle];
         let start = offset as usize;
         if start >= data.len() {

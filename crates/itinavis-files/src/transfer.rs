@@ -1,10 +1,22 @@
 use super::{Entry, Kind, Location};
+#[cfg(test)]
+mod checks;
+mod engine;
+pub(crate) mod local;
+mod progress;
+#[cfg(windows)]
+mod recycle_guard;
+pub use engine::{Action, Collision, Manifest, Options};
+use progress::Control;
+pub use progress::{Answer, Decision, Issue, LogItem, Outcome, Question, Stats};
+#[cfg(test)]
+use std::sync::Arc;
 use std::{
     ffi::OsStr,
     io::{self, Read},
     path::{Path, PathBuf},
     sync::{
-        Arc, Condvar, Mutex,
+        Condvar, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
     },
 };
@@ -54,20 +66,14 @@ pub struct CopyProgress {
     folders: AtomicU64,
     total: AtomicU64,
     ready: AtomicBool,
+    stats: Mutex<Stats>,
+    log: Mutex<Vec<LogItem>>,
     control: Mutex<Control>,
     wake: Condvar,
 }
 
-#[derive(Default, PartialEq, Eq)]
-enum Control {
-    #[default]
-    Running,
-    Paused,
-    Cancelled,
-}
-
 impl CopyProgress {
-    /// Files published and folders created, excluding any unfinished item.
+    /// Completed files and folders, excluding skipped or unfinished items.
     pub fn completed(&self) -> (u64, u64) {
         (self.files.load(Relaxed), self.folders.load(Relaxed))
     }
@@ -79,23 +85,30 @@ impl CopyProgress {
         )
     }
     pub fn cancel(&self) {
-        *self.control.lock().unwrap_or_else(|e| e.into_inner()) = Control::Cancelled;
+        let mut state = self.control.lock().unwrap_or_else(|e| e.into_inner());
+        state.cancelled = true;
+        state.question = None;
         self.wake.notify_all();
     }
     pub fn cancelled(&self) -> bool {
-        *self.control.lock().unwrap_or_else(|e| e.into_inner()) == Control::Cancelled
+        self.control
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .cancelled
     }
     pub fn paused(&self) -> bool {
-        *self.control.lock().unwrap_or_else(|e| e.into_inner()) == Control::Paused
+        self.control
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .paused
     }
     pub fn set_paused(&self, paused: bool) {
         let mut state = self.control.lock().unwrap_or_else(|e| e.into_inner());
-        if *state != Control::Cancelled {
-            *state = if paused {
-                Control::Paused
-            } else {
-                Control::Running
-            };
+        if !state.cancelled {
+            if paused && !state.paused {
+                state.pause_generation = state.pause_generation.wrapping_add(1);
+            }
+            state.paused = paused;
             if !paused {
                 self.wake.notify_all();
             }
@@ -103,17 +116,31 @@ impl CopyProgress {
     }
     /// Blocks only the transfer's own worker, with no locks held during file I/O.
     pub fn checkpoint(&self) -> io::Result<()> {
+        self.ready_generation().map(|_| ())
+    }
+
+    fn ready_generation(&self) -> io::Result<u64> {
         let state = self.control.lock().unwrap_or_else(|e| e.into_inner());
         let state = self
             .wake
-            .wait_while(state, |s| *s == Control::Paused)
+            .wait_while(state, |s| s.paused && !s.cancelled)
             .unwrap_or_else(|e| e.into_inner());
         // io::copy retries Interrupted, so cancellation must use a different kind.
-        if *state == Control::Cancelled {
+        if state.cancelled {
             Err(io::ErrorKind::ConnectionAborted.into())
         } else {
-            Ok(())
+            Ok(state.pause_generation)
         }
+    }
+
+    /// Never wait after checking the objects to be changed. A pause, even one
+    /// already resumed, invalidates the checks and requires a fresh pass.
+    fn still_ready(&self, generation: u64) -> io::Result<bool> {
+        let state = self.control.lock().unwrap_or_else(|e| e.into_inner());
+        if state.cancelled {
+            return Err(io::ErrorKind::ConnectionAborted.into());
+        }
+        Ok(!state.paused && state.pause_generation == generation)
     }
 }
 
@@ -149,67 +176,15 @@ pub fn copy_items(
     dest: &Location,
     progress: &CopyProgress,
 ) -> io::Result<()> {
-    let mut pending: Vec<_> = items
-        .into_iter()
-        .rev()
-        .map(|e| (e, source.path.clone(), dest.path.clone()))
-        .collect();
-    let mut plan = Vec::new();
-    let mut total = 0u64;
-    let mut known = true;
-    while let Some((item, parent, target)) = pending.pop() {
-        progress.checkpoint()?;
-        if item.path.parent() != Some(&parent) || item.kind == Kind::Other {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        let name = item.path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
-        let path = child_path(&target, name)?;
-        if item.kind == Kind::Folder {
-            if Arc::ptr_eq(&source.source, &dest.source) && dest.path.starts_with(&item.path)
-                || !source.source.is_remote()
-                    && !dest.source.is_remote()
-                    && dest
-                        .path
-                        .canonicalize()?
-                        .starts_with(item.path.canonicalize()?)
-            {
-                return Err(io::ErrorKind::InvalidInput.into());
-            }
-            if source.source.is_link(&item.path)? {
-                return Err(io::ErrorKind::Unsupported.into());
-            }
-            for child in source.source.list_tree(&item.path)? {
-                pending.push((child, item.path.clone(), path.clone()));
-            }
-        } else if let Some(size) = item.size {
-            total = total.saturating_add(size);
-        } else {
-            known = false;
-        }
-        plan.push((item, path));
-    }
-    progress.total.store(total, Relaxed);
-    progress.ready.store(known, Relaxed);
-    for (item, path) in plan {
-        progress.checkpoint()?;
-        let result = if item.kind == Kind::Folder {
-            dest.source.create_dir(&path)
-        } else {
-            let mut reader = CountingReader {
-                input: source.source.open(&item.path)?,
-                progress,
-                remaining: item.size,
-            };
-            dest.source.write_new(&path, &mut reader)
-        };
-        result.map_err(|e| io::Error::new(e.kind(), format!("{} · {e}", path.display())))?;
-        if item.kind == Kind::Folder {
-            progress.folders.fetch_add(1, Relaxed);
-        } else {
-            progress.files.fetch_add(1, Relaxed);
-        }
-    }
-    Ok(())
+    Manifest::scan(source.clone(), items, progress)?.execute(
+        Action::Copy,
+        Some(dest),
+        &Options {
+            collision: Collision::Fail,
+            ..Default::default()
+        },
+        progress,
+    )
 }
 
 #[cfg(test)]

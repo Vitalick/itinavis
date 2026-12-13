@@ -123,6 +123,7 @@ impl Parent {
                 path,
                 kind,
                 size: Some(bytes),
+                metadata: Default::default(),
                 hidden,
                 system,
             }
