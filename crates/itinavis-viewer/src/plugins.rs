@@ -1,12 +1,18 @@
 //! Explicit per-user associations. Directory browsing and quick preview never run a viewer.
+use crate::{Format, Preview, read_prefix};
+use itinavis_viewer_sdk as sdk;
 use std::{
     fs,
-    io::{self, Read, Write},
+    io::{self, Read, Seek, Write},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
 };
 
-const EXAMPLES: &str = r"# pdf,djvu=C:\Viewers\reader.wlx64
+const EXAMPLES: &str = r"# md=itinavis-viewer-v1|C:\Viewers\itinavis-outline.exe
+# md=itinavis-viewer-v1|/opt/viewers/itinavis-outline
+# pdf,djvu=C:\Viewers\reader.wlx64
 # log=C:\Viewers\text.exe
 # txt=/opt/viewers/text
 ";
@@ -33,6 +39,7 @@ pub fn ensure_plugin_config() -> io::Result<PathBuf> {
 pub struct ViewerPlugin {
     program: PathBuf,
     extension: String,
+    preview: bool,
 }
 
 fn extension(path: &Path) -> Option<&str> {
@@ -55,7 +62,12 @@ impl ViewerPlugin {
         }
     }
 
-    fn resolve(file: &Path, config: &str) -> io::Result<Option<Self>> {
+    /// Resolve a file name against trusted viewer configuration. An association
+    /// authorizes execution of the configured program on explicit user request.
+    ///
+    /// # Errors
+    /// Returns an error for malformed configuration or unsupported viewers.
+    pub fn resolve(file: &Path, config: &str) -> io::Result<Option<Self>> {
         let Some(ext) = extension(file) else {
             return Ok(None);
         };
@@ -78,34 +90,71 @@ impl ViewerPlugin {
             {
                 continue;
             }
-            let program = PathBuf::from(viewer.trim());
+            let viewer = viewer.trim();
+            let (preview, program) = match viewer.split_once('|') {
+                Some((sdk::VERSION, path)) => (true, PathBuf::from(path)),
+                Some(_) if !Path::new(viewer).is_absolute() => {
+                    return Err(io::ErrorKind::Unsupported.into());
+                }
+                _ => (false, PathBuf::from(viewer)),
+            };
             if !program.is_absolute() {
                 return Err(io::ErrorKind::InvalidInput.into());
             }
             // In particular, never route file names through a command interpreter.
-            #[cfg(windows)]
-            if !is_wlx(&program)
+            if is_wlx(&program) {
+                if preview || !cfg!(windows) {
+                    return Err(io::ErrorKind::Unsupported.into());
+                }
+            } else if cfg!(windows)
                 && !extension(&program).is_some_and(|s| s.eq_ignore_ascii_case("exe"))
             {
-                return Err(io::ErrorKind::Unsupported.into());
-            }
-            #[cfg(not(windows))]
-            if is_wlx(&program) {
                 return Err(io::ErrorKind::Unsupported.into());
             }
             return Ok(Some(Self {
                 program,
                 extension: ext.to_owned(),
+                preview,
             }));
         }
         Ok(None)
+    }
+
+    /// Whether this association returns an in-app preview using the SDK.
+    pub fn is_preview(&self) -> bool {
+        self.preview
+    }
+
+    /// Run a trusted preview plugin on a worker. Only a temporary file with
+    /// the first [crate::PREVIEW_LIMIT] bytes is passed to the executable.
+    ///
+    /// # Errors
+    /// Rejects external viewers, I/O errors, timeouts and invalid responses.
+    pub fn preview(&self, input: impl Read) -> io::Result<Preview> {
+        if !self.preview {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let (bytes, truncated) = read_prefix(input)?;
+        let temp = self.stage(bytes.as_slice())?;
+        let mut command = Command::new(&self.program);
+        command
+            .current_dir(self.program.parent().ok_or(io::ErrorKind::InvalidInput)?)
+            .arg(sdk::VERSION)
+            .arg(std::path::absolute(&temp)?)
+            .arg(if truncated { "truncated" } else { "complete" });
+        let (name, body) = run_preview(command, Duration::from_secs(5))?;
+        Ok(Preview {
+            body,
+            format: Format::Custom(name),
+            truncated,
+        })
     }
 
     /// Run a trusted viewer, blocking until it exits. Call on a worker thread.
     /// Pass a stream for remote files and None only for a local path. Changes
     /// to the temporary copy are discarded when the viewer process exits.
     pub fn open(&self, file: &Path, remote: Option<Box<dyn Read + Send>>) -> io::Result<()> {
-        if extension(file) != Some(&self.extension) {
+        if self.preview || extension(file) != Some(&self.extension) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         #[cfg(windows)]
@@ -155,6 +204,49 @@ impl ViewerPlugin {
     }
 }
 
+fn run_preview(mut command: Command, timeout: Duration) -> io::Result<(String, String)> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    // A pipe can stay open indefinitely if a descendant inherits stdout.
+    let mut output = tempfile::tempfile()?;
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(output.try_clone()?)
+        .stderr(Stdio::null())
+        .spawn()?;
+    let started = Instant::now();
+    loop {
+        let error = match child.try_wait() {
+            Ok(Some(status)) if status.success() => break,
+            Ok(Some(status)) => return Err(io::Error::other(status.to_string())),
+            Ok(None) if started.elapsed() >= timeout => io::ErrorKind::TimedOut.into(),
+            Ok(None) => match output.metadata() {
+                Ok(meta) if meta.len() > sdk::OUTPUT_LIMIT as u64 => {
+                    io::ErrorKind::InvalidData.into()
+                }
+                Ok(_) => {
+                    thread::sleep(Duration::from_millis(20));
+                    continue;
+                }
+                Err(error) => error,
+            },
+            Err(error) => error,
+        };
+        child.kill()?;
+        child.wait()?;
+        return Err(error);
+    }
+    output.rewind()?;
+    let mut bytes = Vec::new();
+    output
+        .take(sdk::OUTPUT_LIMIT as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    sdk::decode(&bytes)
+}
+
 #[cfg(windows)]
 const HOST_MODE: &str = "--itinavis-wlx";
 
@@ -200,6 +292,8 @@ mod tests {
         );
         let plugin = ViewerPlugin::resolve(path, &config).unwrap().unwrap();
         assert_eq!(plugin.program, demo());
+        assert!(!plugin.is_preview());
+        assert!(plugin.preview(io::empty()).is_err());
         assert!(
             ViewerPlugin::resolve(Path::new("no_ext"), &config)
                 .unwrap()
@@ -207,6 +301,77 @@ mod tests {
         );
         assert!(ViewerPlugin::resolve(path, "pdf=relative.exe").is_err());
         assert!(ViewerPlugin::resolve(path, "pdf").is_err());
+    }
+
+    #[test]
+    fn preview_requires_a_supported_version_and_an_absolute_executable() {
+        let file = Path::new("remote.MD");
+        let config = format!("txt,md={}|{}", sdk::VERSION, demo().display());
+        let plugin = ViewerPlugin::resolve(file, &config).unwrap().unwrap();
+        assert!(plugin.is_preview());
+        assert_eq!(plugin.program, demo());
+        assert_eq!(
+            plugin.open(file, None).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+
+        for version in ["itinavis-viewer-v2", "itinavis-viewer-v1 ", ""] {
+            let config = format!("md={version}|{}", demo().display());
+            assert_eq!(
+                ViewerPlugin::resolve(file, &config).unwrap_err().kind(),
+                io::ErrorKind::Unsupported
+            );
+        }
+        for program in [
+            PathBuf::from("relative.exe"),
+            demo().with_extension("wlx64"),
+        ] {
+            let config = format!("md={}|{}", sdk::VERSION, program.display());
+            assert!(ViewerPlugin::resolve(file, &config).is_err());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pipe_inside_a_legacy_absolute_path_is_preserved() {
+        let plugin = ViewerPlugin::resolve(Path::new("notes.md"), "md=/opt/a|b")
+            .unwrap()
+            .unwrap();
+        assert!(!plugin.is_preview());
+        assert_eq!(plugin.program, Path::new("/opt/a|b"));
+    }
+
+    #[test]
+    fn preview_stops_helpers_that_hang_or_overflow_stdout() {
+        const MODE: &str = "ITINAVIS_TEST_PREVIEW_HELPER";
+        if let Some(mode) = std::env::var_os(MODE) {
+            if mode == "overflow" {
+                io::stdout()
+                    .write_all(&vec![b'x'; sdk::OUTPUT_LIMIT + 1])
+                    .unwrap();
+                io::stdout().flush().unwrap();
+            }
+            thread::sleep(Duration::from_secs(10));
+            return;
+        }
+        for (mode, millis, kind) in [
+            ("hang", 100, io::ErrorKind::TimedOut),
+            ("overflow", 5000, io::ErrorKind::InvalidData),
+        ] {
+            let mut command = Command::new(std::env::current_exe().unwrap());
+            command
+                .args([
+                    "--exact",
+                    "plugins::tests::preview_stops_helpers_that_hang_or_overflow_stdout",
+                ])
+                .env(MODE, mode);
+            assert_eq!(
+                run_preview(command, Duration::from_millis(millis))
+                    .unwrap_err()
+                    .kind(),
+                kind
+            );
+        }
     }
 
     #[test]

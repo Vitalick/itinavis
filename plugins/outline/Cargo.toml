@@ -1,0 +1,13 @@
+[package]
+name = "itinavis-outline"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "Markdown outline preview for Itinavis"
+
+[dependencies]
+itinavis-viewer-sdk = { path = "../../sdk/itinavis-viewer-sdk" }
+
+[dev-dependencies]
+itinavis-viewer = { path = "../../crates/itinavis-viewer" }

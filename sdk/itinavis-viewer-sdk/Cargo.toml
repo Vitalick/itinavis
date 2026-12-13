@@ -1,0 +1,7 @@
+[package]
+name = "itinavis-viewer-sdk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "Process protocol for Itinavis preview plugins"

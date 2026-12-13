@@ -4,7 +4,7 @@ use gpui_kit::{
 };
 use itinavis::label;
 use itinavis_files::Location;
-use itinavis_viewer::{Format, Viewer};
+use itinavis_viewer::{Format, Viewer, ViewerPlugin};
 use std::sync::Arc;
 
 enum Content {
@@ -38,6 +38,16 @@ impl PreviewPane {
     }
 
     pub fn show(&mut self, file: Option<Location>, cx: &mut Context<Self>) {
+        self.show_with(file, None, cx);
+    }
+
+    /// The explicit plugin applies only to this request. Moving the cursor uses the built-in viewer.
+    pub fn show_with(
+        &mut self,
+        file: Option<Location>,
+        plugin: Option<ViewerPlugin>,
+        cx: &mut Context<Self>,
+    ) {
         self.load = None;
         self.scroll = ScrollHandle::new();
         self.name = SharedString::default();
@@ -52,7 +62,11 @@ impl PreviewPane {
             self.content = Content::Loading;
             let viewer = self.viewer.clone();
             let job = cx.background_spawn(async move {
-                viewer.read(&file.path, file.source.open(&file.path)?)
+                let input = file.source.open(&file.path)?;
+                match plugin {
+                    Some(plugin) => plugin.preview(input),
+                    None => viewer.read(&file.path, input),
+                }
             });
             self.load = Some(cx.spawn(async move |pane, cx| {
                 let result = job.await;

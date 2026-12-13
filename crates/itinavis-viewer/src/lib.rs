@@ -11,7 +11,17 @@ use std::{
     path::Path,
 };
 
-pub const PREVIEW_LIMIT: usize = 16 * 1024;
+pub use itinavis_viewer_sdk::LIMIT as PREVIEW_LIMIT;
+
+fn read_prefix(input: impl Read) -> io::Result<(Vec<u8>, bool)> {
+    let mut bytes = Vec::new();
+    input
+        .take(PREVIEW_LIMIT as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    let truncated = bytes.len() > PREVIEW_LIMIT;
+    bytes.truncate(PREVIEW_LIMIT);
+    Ok((bytes, truncated))
+}
 
 pub struct Preview {
     pub body: String,
@@ -42,12 +52,7 @@ impl Viewer {
     }
 
     pub fn read(&self, name: &Path, input: impl Read) -> io::Result<Preview> {
-        let mut bytes = Vec::new();
-        input
-            .take(PREVIEW_LIMIT as u64 + 1)
-            .read_to_end(&mut bytes)?;
-        let truncated = bytes.len() > PREVIEW_LIMIT;
-        bytes.truncate(PREVIEW_LIMIT);
+        let (bytes, truncated) = read_prefix(input)?;
         for handler in &self.handlers {
             if let Some((label, body)) = handler.preview(name, &bytes, truncated) {
                 return Ok(Preview {
@@ -108,6 +113,17 @@ fn fallback(bytes: &[u8], truncated: bool) -> (Format, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prefix_reads_at_most_one_extra_byte_to_detect_truncation() {
+        for size in [0, PREVIEW_LIMIT, PREVIEW_LIMIT + 100] {
+            let mut input = io::Cursor::new(vec![b'x'; size]);
+            let (prefix, truncated) = read_prefix(&mut input).unwrap();
+            assert_eq!(prefix.len(), size.min(PREVIEW_LIMIT));
+            assert_eq!(truncated, size > PREVIEW_LIMIT);
+            assert_eq!(input.position(), size.min(PREVIEW_LIMIT + 1) as u64);
+        }
+    }
 
     #[test]
     fn text_and_binary_fallback() {

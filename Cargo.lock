@@ -4400,6 +4400,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "itinavis-outline"
+version = "0.1.0"
+dependencies = [
+ "itinavis-viewer",
+ "itinavis-viewer-sdk",
+]
+
+[[package]]
 name = "itinavis-ssh"
 version = "0.1.0"
 dependencies = [
@@ -4445,10 +4453,15 @@ name = "itinavis-viewer"
 version = "0.1.0"
 dependencies = [
  "dirs 6.0.0",
+ "itinavis-viewer-sdk",
  "libloading",
  "tempfile",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "itinavis-viewer-sdk"
+version = "0.1.0"
 
 [[package]]
 name = "itinavis-viewer-ui"
