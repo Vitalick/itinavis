@@ -6,12 +6,22 @@ use itinavis_ssh::{ConnectError, Options, connect};
 
 impl Workspace {
     pub(super) fn connect_dialog(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.connect_at(None, window, cx);
+    }
+
+    pub(super) fn connect_at(
+        &self,
+        tab: Option<tabs::TabId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.connecting {
             return;
         }
         profiles::ConnectionForm::open(
             settings::config_file("ssh-profiles.json"),
             cx.weak_entity(),
+            tab,
             window,
             cx,
         );
@@ -22,6 +32,7 @@ impl Workspace {
         options: Options,
         profile: Option<String>,
         scheme: Option<itinavis_terminal::Scheme>,
+        tab: Option<tabs::TabId>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -46,9 +57,23 @@ impl Workspace {
                         if w.mode == view::WorkMode::Files {
                             w.mode = view::WorkMode::Both;
                         }
+                        let id = if let Some(from) = tab {
+                            let anchor = if w.files.contains_key(&from) {
+                                from
+                            } else {
+                                w.active
+                            };
+                            w.create_tab(anchor, Some(session.folder), win, cx);
+                            w.active
+                        } else {
+                            let id = w.split_leaf(w.active, SplitAxis::Columns);
+                            w.add_files(id, session.folder, win, cx);
+                            id
+                        };
                         w.expanded = w.mode == view::WorkMode::Ssh;
-                        let id = w.split_leaf(w.active, SplitAxis::Columns);
-                        w.add_files(id, session.folder, win, cx);
+                        w.files[&id]
+                            .pane
+                            .update(cx, |p, cx| p.set_server_name(title.clone(), cx));
                         let bookmarks = bookmarks::Scope::remote(profile, &options, cx);
                         let parent = cx.weak_entity();
                         let shell = cx.new(|cx| Shell::new(session.terminal, title, parent, cx));
@@ -84,6 +109,7 @@ impl Workspace {
                                             retry.clone(),
                                             profile.clone(),
                                             scheme,
+                                            tab,
                                             win,
                                             cx,
                                         )

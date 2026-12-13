@@ -2,7 +2,7 @@
 use super::*;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PaneOptions {
     pub compact: bool,
@@ -12,7 +12,28 @@ pub struct PaneOptions {
     pub brackets: bool,
     pub parent_at_root: bool,
     pub left_to_root: bool,
+    pub drive_bar: bool,
+    pub drive_selector: bool,
+    pub always_root: bool,
     pub selection: SelectionStyle,
+}
+
+impl Default for PaneOptions {
+    fn default() -> Self {
+        Self {
+            compact: false,
+            show_hidden: false,
+            show_system: false,
+            exact_bytes: false,
+            brackets: false,
+            parent_at_root: false,
+            left_to_root: false,
+            drive_bar: true,
+            drive_selector: true,
+            always_root: false,
+            selection: SelectionStyle::default(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

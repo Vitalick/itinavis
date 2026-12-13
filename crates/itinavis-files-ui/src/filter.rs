@@ -74,6 +74,7 @@ impl FilePane {
                     .filter_map(|e| previous.take(&e.path)),
             );
         }
+        self.refresh_marked();
         if let Some(map) = self.map.as_mut() {
             map.update(&self.entries, self.options);
         }

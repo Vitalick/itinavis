@@ -1,0 +1,206 @@
+//! Device availability is shared, but every pane remembers its own directories.
+use super::*;
+use gpui_kit::component::menu::PopupMenu;
+use itinavis_files::drives::{Drive, DriveKind};
+use std::collections::HashMap;
+
+mod catalog;
+mod header;
+mod status;
+#[cfg(test)]
+mod tests;
+
+use catalog::Catalog;
+pub(super) use status::MarkedSize;
+
+#[cfg(windows)]
+fn is_share(root: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    matches!(root.components().next(), Some(Component::Prefix(prefix))
+        if matches!(prefix.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..)))
+}
+
+pub(super) struct Drives {
+    monitor: Option<(Entity<Catalog>, Subscription)>,
+    items: Vec<Drive>,
+    server: Option<String>,
+    last: HashMap<PathBuf, PathBuf>,
+    popup: Option<DriveMenu>,
+}
+
+struct DriveMenu {
+    menu: Entity<PopupMenu>,
+    _dismiss: Subscription,
+    _refresh: Option<Subscription>,
+}
+
+impl Drives {
+    pub fn new(location: &Location, cx: &mut Context<FilePane>) -> Self {
+        let remote = location.source.is_remote();
+        let mut state = Self {
+            monitor: None,
+            items: Vec::new(),
+            server: remote.then(|| String::from("SFTP")),
+            last: HashMap::new(),
+            popup: None,
+        };
+        if remote {
+            state.items.push(Drive::new("/", DriveKind::Network));
+            if location.path.parent().is_some() {
+                state
+                    .items
+                    .push(Drive::new(&location.path, DriveKind::Network));
+            }
+        } else {
+            let catalog = Catalog::shared(cx);
+            state.items.clone_from(&catalog.read(cx).drives);
+            let sub = cx.observe(&catalog, |pane, catalog, cx| {
+                let path = (!pane.history.is_empty()).then_some(pane.folder.path.as_path());
+                pane.drives.update(&catalog.read(cx).drives, path);
+                cx.notify();
+            });
+            state.monitor = Some((catalog, sub));
+        }
+        state
+    }
+
+    fn update(&mut self, items: &[Drive], path: Option<&Path>) {
+        // A vanished mount must not overwrite the enclosing drive's saved folder.
+        let previous = path
+            .and_then(|path| self.current(path))
+            .map(|d| d.root.clone());
+        items.clone_into(&mut self.items);
+        if let Some(path) = path
+            && let Some(drive) = self.current(path)
+            && previous.is_none_or(|old| drive.root != old && drive.root.starts_with(old))
+        {
+            self.remember(path);
+        }
+    }
+
+    fn current(&self, path: &Path) -> Option<&Drive> {
+        self.items
+            .iter()
+            .filter(|drive| path.starts_with(&drive.root))
+            .max_by_key(|drive| drive.root.components().count())
+    }
+
+    pub fn root<'a>(&'a self, path: &'a Path) -> &'a Path {
+        if self.server.is_none()
+            && let Some(drive) = self.current(path)
+        {
+            return &drive.root;
+        }
+        path.ancestors().last().unwrap_or(path)
+    }
+
+    pub fn remember(&mut self, path: &Path) {
+        if self.server.is_none() && !self.items.is_empty() {
+            let root = self.root(path).to_owned();
+            self.last.insert(root, path.to_owned());
+        }
+    }
+
+    fn destination(&self, root: &Path, always_root: bool) -> PathBuf {
+        if !always_root && let Some(last) = self.last.get(root) {
+            return last.clone();
+        }
+        root.to_owned()
+    }
+}
+
+impl FilePane {
+    pub(crate) fn remember_drive(&mut self, cx: &mut Context<Self>) {
+        let path = &self.folder.path;
+        #[cfg(windows)]
+        if let Some((catalog, _)) = &self.drives.monitor
+            && let Some(root) = path.ancestors().last()
+            && is_share(root)
+        {
+            catalog.update(cx, |catalog, cx| catalog.add_share(root, cx));
+        }
+        #[cfg(not(windows))]
+        let _ = cx;
+        self.drives.remember(path);
+    }
+
+    /// Set the public display name of this SFTP connection. No local probes run for SFTP.
+    pub fn set_server_name(&mut self, name: String, cx: &mut Context<Self>) {
+        if self.drives.server.is_some() && !name.is_empty() {
+            self.drives.server = Some(name);
+            cx.notify();
+        }
+    }
+
+    fn switch_drive(&mut self, root: &Path, cx: &mut Context<Self>) {
+        cx.emit(PaneEvent::Activate);
+        let target = self.drives.destination(root, self.options.always_root);
+        self.go_to(target, cx);
+    }
+
+    /// The same menu is used by the selector and by the pane shortcuts.
+    pub fn drive_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.emit(PaneEvent::Activate);
+        let owner = cx.weak_entity();
+        let previous = window.focused(cx);
+        let menu = PopupMenu::build(window, cx, |mut menu, _, _| {
+            menu = menu
+                .accessibility_label(label("drive_choose"))
+                .scrollable(true);
+            if let Some(focus) = previous {
+                menu = menu.action_context(focus);
+            }
+            self.drive_items(menu, owner)
+        });
+        let dismiss = cx.subscribe(&menu, |pane, _, _: &DismissEvent, cx| {
+            pane.drives.popup = None;
+            cx.notify();
+        });
+        let refresh = self.drives.monitor.as_ref().map(|(catalog, _)| {
+            cx.observe_in(catalog, window, |pane, _, window, cx| {
+                if let Some(popup) = &pane.drives.popup {
+                    let owner = cx.weak_entity();
+                    popup.menu.update(cx, |menu, cx| {
+                        menu.rebuild(window, cx, |menu, _, _| pane.drive_items(menu, owner));
+                    });
+                }
+            })
+        });
+        menu.focus_handle(cx).focus(window, cx);
+        self.drives.popup = Some(DriveMenu {
+            menu,
+            _dismiss: dismiss,
+            _refresh: refresh,
+        });
+        cx.notify();
+    }
+
+    fn drive_items(&self, mut menu: PopupMenu, owner: WeakEntity<FilePane>) -> PopupMenu {
+        let current = self.drives.current(&self.folder.path);
+        if let Some(server) = &self.drives.server {
+            menu = menu.label(server.clone());
+        }
+        for drive in &self.drives.items {
+            let owner = owner.clone();
+            let root = drive.root.clone();
+            menu = menu.item(
+                PopupMenuItem::new(self.drive_title(drive))
+                    .checked(current == Some(drive))
+                    .on_click(move |_, _, cx| {
+                        let _ = owner.update(cx, |pane, cx| pane.switch_drive(&root, cx));
+                    }),
+            );
+        }
+        if let Some((catalog, _)) = &self.drives.monitor {
+            let catalog = catalog.clone();
+            menu = menu.separator().item(
+                PopupMenuItem::new(label("drive_refresh"))
+                    .icon(IconName::RefreshCw)
+                    .on_click(move |_, _, cx| {
+                        catalog.update(cx, |catalog, cx| catalog.refresh(true, cx));
+                    }),
+            );
+        }
+        menu
+    }
+}

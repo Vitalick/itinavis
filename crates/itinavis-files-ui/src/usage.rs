@@ -6,18 +6,20 @@ use gpui_kit::component::{
     menu::{DropdownMenu, PopupMenuItem},
     tooltip::Tooltip,
 };
-use itinavis_analysis::{Issue, Node, Report};
+use itinavis_analysis::{Node, Report};
 use std::{collections::HashMap, fmt::Write as _};
 
 mod layout;
 mod open;
+mod scan;
 #[cfg(test)]
 mod tests;
 
 use layout::{MAX_DEPTH, Region, Target, Tile};
 
 pub(super) struct SizeMap {
-    report: Report,
+    report: Arc<Report>,
+    root: usize,
     visible: Vec<usize>,
     filtered: HashMap<usize, Vec<usize>>,
     visibility: (bool, bool),
@@ -38,17 +40,21 @@ enum Selection {
 
 pub(super) struct PartialScan {
     root: PathBuf,
-    skipped: u64,
-    issues: Vec<Issue>,
+    report: Arc<Report>,
 }
 
 impl PartialScan {
-    pub(super) fn new(root: &Path, report: &mut Report) -> Self {
-        Self {
-            root: root.to_owned(),
-            skipped: report.progress.skipped,
-            issues: std::mem::take(&mut report.issues),
+    fn new(path: &Path, report: &Arc<Report>, id: usize) -> Option<Self> {
+        if report.progress.skipped == 0 || report.nodes.get(id).is_some_and(|node| node.complete) {
+            return None;
         }
+        // The issue sample describes the whole original scan, even in a subtree.
+        let depth = report.relative_path(id).components().count();
+        let root = path.ancestors().nth(depth)?.to_owned();
+        Some(Self {
+            root,
+            report: report.clone(),
+        })
     }
 
     pub(super) fn button(&self, cx: &Context<FilePane>) -> Button {
@@ -56,7 +62,11 @@ impl PartialScan {
             .ghost()
             .small()
             .icon(assets::IconName::TriangleAlert)
-            .label(format!("{} · {}…", label("scan_skipped"), self.skipped))
+            .label(format!(
+                "{} · {}…",
+                label("scan_skipped"),
+                self.report.progress.skipped
+            ))
             .tooltip(format!("{}  Ctrl+Shift+E", label("scan_details")))
             .on_click(cx.listener(|pane, _, win, cx| pane.scan_details(win, cx)))
     }
@@ -75,19 +85,16 @@ impl FilePane {
     pub fn scan_details(&self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(partial) = &self.partial else { return };
         let mut text = self.path_label(&partial.root).to_string();
-        if partial.issues.is_empty() {
+        let issues = &partial.report.issues;
+        let skipped = partial.report.progress.skipped;
+        if issues.is_empty() {
             text.push_str("\n\n");
             text.push_str(&label("scan_no_paths"));
         } else {
-            if partial.skipped > partial.issues.len() as u64 {
-                let _ = write!(
-                    text,
-                    "\n{} · {}",
-                    label("scan_sample"),
-                    partial.issues.len()
-                );
+            if skipped > issues.len() as u64 {
+                let _ = write!(text, "\n{} · {}", label("scan_sample"), issues.len());
             }
-            for issue in &partial.issues {
+            for issue in issues {
                 let _ = write!(
                     text,
                     "\n\n{}\n{}",
@@ -96,7 +103,7 @@ impl FilePane {
                 );
             }
         }
-        let title = format!("{} · {}", label("partial"), partial.skipped);
+        let title = format!("{} · {}", label("partial"), skipped);
         let details = cx.new(|cx| TextareaState::new(window, cx).rows(9).default_value(text));
         window.open_dialog(cx, move |dialog, _, _| {
             dialog.title(title.clone()).child(
@@ -110,7 +117,7 @@ impl FilePane {
     pub(super) fn nested_map_selection(&self) -> bool {
         self.map.as_ref().is_some_and(|m| match m.selected {
             Selection::List => false,
-            Selection::Tile(Target::Entry(id)) => m.report.nodes[id].parent != Some(0),
+            Selection::Tile(Target::Entry(id)) => m.report.nodes[id].parent != Some(m.root),
             Selection::Tile(_) | Selection::Filtered => true,
         })
     }
@@ -121,7 +128,7 @@ impl FilePane {
         }
         let Some(map) = self.map.as_mut() else { return };
         let row = map.list_row(target, &self.entries);
-        if row.is_none() && target.id() != 0 {
+        if row.is_none() && target.id() != map.root {
             return;
         }
         cx.emit(PaneEvent::Activate);
@@ -154,10 +161,12 @@ impl FilePane {
 }
 
 impl SizeMap {
-    pub(super) fn new(entries: &[Entry], mut report: Report, options: PaneOptions) -> Self {
+    fn new(entries: &[Entry], mut report: Arc<Report>, root: usize, options: PaneOptions) -> Self {
         // A summary-only report can still show its total as undetailed bytes.
         if report.nodes.is_empty() {
-            report.nodes.push(Node {
+            let mut summary = Report::default();
+            summary.progress = report.progress;
+            summary.nodes.push(Node {
                 name: Default::default(),
                 parent: None,
                 kind: Kind::Folder,
@@ -167,9 +176,10 @@ impl SizeMap {
                 children: Vec::new(),
                 complete: false,
             });
+            report = Arc::new(summary);
         }
         let mut unknown = HashMap::new();
-        if !report.nodes[0].complete {
+        if !report.nodes[root].complete {
             for (id, node) in report.nodes.iter().enumerate() {
                 if !node.complete && node.kind == Kind::Folder {
                     let known: u64 = node.children.iter().map(|&id| report.nodes[id].bytes).sum();
@@ -181,6 +191,7 @@ impl SizeMap {
         }
         let mut map = Self {
             report,
+            root,
             visible: Vec::new(),
             filtered: HashMap::new(),
             visibility: (true, true),
@@ -217,7 +228,7 @@ impl SizeMap {
             let shown =
                 |n: &Node| (options.show_hidden || !n.hidden) && (options.show_system || !n.system);
             for node in nodes.iter().filter(|n| n.bytes > 0 && !shown(n)) {
-                if let Some(parent) = node.parent.filter(|&id| id != 0) {
+                if let Some(parent) = node.parent.filter(|&id| id != self.root) {
                     self.filtered.entry(parent).or_insert_with(|| {
                         nodes[parent]
                             .children
@@ -231,7 +242,7 @@ impl SizeMap {
         }
         self.visible.clear();
         self.visible
-            .extend(nodes[0].children.iter().copied().filter(|&id| {
+            .extend(nodes[self.root].children.iter().copied().filter(|&id| {
                 let item = &nodes[id];
                 item.bytes > 0
                     && item.kind != Kind::Other
@@ -248,7 +259,7 @@ impl SizeMap {
         let mut id = target.id();
         let mut node = self.report.nodes.get(id)?;
         while let Some(parent) = node.parent {
-            if parent == 0 {
+            if parent == self.root {
                 return entries
                     .iter()
                     .position(|e| e.kind == node.kind && e.path.file_name() == Some(&node.name));
@@ -290,7 +301,7 @@ impl SizeMap {
 
     fn tooltip(&self, pane: &FilePane, tile: Tile) -> String {
         let id = tile.target.id();
-        let mut path = self.report.relative_path(id);
+        let mut path = self.report.path_below(self.root, id);
         match tile.target {
             Target::Others(_) => path.push(label("map_other")),
             Target::Unknown(_) => path.push(label("map_unknown")),
@@ -303,13 +314,13 @@ impl SizeMap {
             label("map_parent"),
             self.share(tile),
             label("map_total"),
-            decimal(tile.bytes as f64 * 100. / self.report.nodes[0].bytes as f64),
+            decimal(tile.bytes as f64 * 100. / self.report.nodes[self.root].bytes as f64),
         )
     }
 
     fn share(&self, tile: Tile) -> String {
         let parent = match tile.target {
-            Target::Entry(id) => self.report.nodes[id].parent.unwrap_or(0),
+            Target::Entry(id) => self.report.nodes[id].parent.unwrap_or(self.root),
             group => group.id(),
         };
         decimal(tile.bytes as f64 * 100. / self.report.nodes[parent].bytes as f64)
@@ -433,7 +444,7 @@ impl SizeMap {
         let region = self.viewport();
         let title = if region.start > 0 {
             label("map_other")
-        } else if region.folder == 0 {
+        } else if region.folder == self.root {
             label("size_map")
         } else {
             self.report.nodes[region.folder]

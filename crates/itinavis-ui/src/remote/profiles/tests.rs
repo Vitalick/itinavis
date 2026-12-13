@@ -93,7 +93,7 @@ async fn save_update_select_and_remove_without_reusing_a_password(cx: &mut TestA
         .unwrap();
     let form = cx
         .update_window(window, |_, win, cx| {
-            ConnectionForm::open(Ok(path.clone()), workspace.downgrade(), win, cx)
+            ConnectionForm::open(Ok(path.clone()), workspace.downgrade(), None, win, cx)
         })
         .unwrap();
     cx.run_until_parked();

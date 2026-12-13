@@ -256,10 +256,11 @@ impl Workspace {
         if self.solo || !source.has_selection() {
             return None;
         }
-        let id = self.layout.neighbor(self.active)?;
-        if self.preview.as_ref().is_some_and(|p| p.target == id) {
+        let group = self.layout.neighbor(self.group(self.active))?;
+        if self.preview.as_ref().is_some_and(|p| p.target == group) {
             return None;
         }
+        let id = self.groups.get(&group)?.active;
         let dest = self.files.get(&id)?.pane.read(cx);
         let folder = dest.folder();
         if !dest.ready() || same_folder(folder, source.folder()) {
@@ -465,6 +466,8 @@ impl Workspace {
                         p.reload(cx);
                     }
                 });
+            } else {
+                slot.pane.update(cx, |p, cx| p.invalidate_sizes(target, cx));
             }
         }
     }

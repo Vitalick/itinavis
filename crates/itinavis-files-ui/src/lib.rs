@@ -1,4 +1,5 @@
 mod appearance;
+mod drives;
 pub use appearance::{Fill, Ink, PaneOptions, RowStyle, SelectionStyle, Weight};
 mod filter;
 mod navigation;
@@ -17,7 +18,7 @@ use gpui_kit::{
     *,
 };
 use itinavis::label;
-use itinavis_analysis::{Scan, size_analyzer};
+use itinavis_analysis::{Scan, Snapshots};
 use itinavis_files::{Entry, Kind, Location};
 use std::{
     collections::{HashSet, VecDeque},
@@ -31,6 +32,8 @@ pub enum PaneEvent {
     Activate,
     Selection,
     OpenFile,
+    OpenPath,
+    Bookmarks,
     Rename,
 }
 
@@ -42,6 +45,7 @@ enum Row {
 
 pub struct FilePane {
     folder: Location,
+    drives: drives::Drives,
     side: navigation::Side,
     entries: Vec<Entry>,
     hidden: Vec<Entry>,
@@ -49,14 +53,18 @@ pub struct FilePane {
     masks: VecDeque<SharedString>,
     selected: Option<Row>,
     active: bool,
+    path_locked: bool,
     scroll: UniformListScrollHandle,
     error: Option<String>,
+    retry: Option<(Visit, Option<usize>)>,
     load: Option<Load>,
     marked: HashSet<PathBuf>,
+    marked_size: drives::MarkedSize,
     options: PaneOptions,
     sort_size: bool,
     reverse: bool,
     scan: Option<SizeJob>,
+    snapshots: Snapshots,
     map: Option<usage::SizeMap>,
     partial: Option<usage::PartialScan>,
     history: VecDeque<Visit>,
@@ -67,7 +75,7 @@ pub struct FilePane {
 
 struct SizeJob {
     path: PathBuf,
-    breakdown: bool,
+    show_map: bool,
     scan: Scan,
     _ticker: Task<()>,
 }
@@ -117,6 +125,7 @@ impl EventEmitter<PaneEvent> for FilePane {}
 impl FilePane {
     pub fn new(folder: Location, options: PaneOptions, cx: &mut Context<Self>) -> Self {
         let mut pane = Self {
+            drives: drives::Drives::new(&folder, cx),
             folder,
             side: navigation::Side::default(),
             entries: Vec::new(),
@@ -125,14 +134,18 @@ impl FilePane {
             masks: VecDeque::new(),
             selected: None,
             active: true,
+            path_locked: false,
             scroll: Default::default(),
             error: None,
+            retry: None,
             load: None,
             options,
             marked: Default::default(),
+            marked_size: Default::default(),
             sort_size: false,
             reverse: false,
             scan: None,
+            snapshots: Snapshots::default(),
             map: None,
             partial: None,
             history: VecDeque::new(),
@@ -148,13 +161,53 @@ impl FilePane {
         &self.folder
     }
 
+    pub fn path_locked(&self) -> bool {
+        self.path_locked
+    }
+
+    pub fn set_path_locked(&mut self, locked: bool, cx: &mut Context<Self>) {
+        self.path_locked = locked;
+        if locked
+            && self
+                .load
+                .as_ref()
+                .is_some_and(|job| job.history_ix != Some(self.history_ix))
+            && !self.history.is_empty()
+        {
+            self.load = None;
+            cx.emit(PaneEvent::Selection);
+        }
+        cx.notify();
+    }
+
+    fn blocked_by_lock(&mut self, target: &Path, cx: &mut Context<Self>) -> bool {
+        if self.path_locked && target != self.folder.path {
+            self.error = Some(label("tab_path_locked"));
+            cx.notify();
+            return true;
+        }
+        false
+    }
+
     pub fn set_options(&mut self, options: PaneOptions, cx: &mut Context<Self>) {
         let refilter = self.options.show_hidden != options.show_hidden
             || self.options.show_system != options.show_system;
         self.options = options;
         if refilter {
+            let cursor = self.current().map(|e| e.path.clone());
+            let marked = !self.marked.is_empty();
             self.side.filter_columns(&self.mask, self.options);
-            self.refilter(self.current().map(|e| e.path.clone()), cx);
+            self.refilter(cursor.clone(), cx);
+            // Moving a tab to a pane with stricter visibility must not silently
+            // retarget the next file operation to the first visible file.
+            if self.marked.is_empty()
+                && (marked || cursor.as_ref() != self.current().map(|e| &e.path))
+            {
+                self.selected = self.folder.path.parent().map(|_| Row::Parent);
+                self.scroll_to_cursor();
+                self.preview_folder(cx);
+                cx.emit(PaneEvent::Selection);
+            }
             self.reveal_tree(true);
         } else {
             cx.notify();
@@ -231,8 +284,11 @@ impl FilePane {
                 return;
             }
             let path = &self.entries[i].path;
-            if !self.marked.remove(path) {
+            if self.marked.remove(path) {
+                self.marked_size.remove(self.entries[i].size);
+            } else {
                 self.marked.insert(path.clone());
+                self.marked_size.add(self.entries[i].size);
             }
             cx.emit(PaneEvent::Selection);
             cx.notify();
@@ -249,6 +305,7 @@ impl FilePane {
         } else {
             self.marked.clear();
         }
+        self.refresh_marked();
         cx.emit(PaneEvent::Selection);
         cx.notify();
     }
@@ -328,131 +385,6 @@ impl FilePane {
         cx.notify();
     }
 
-    pub fn measure(&mut self, cx: &mut Context<Self>) {
-        if self.on_parent() || self.nested_map_selection() {
-            return;
-        }
-        self.measure_or_cancel(cx);
-    }
-
-    fn measure_or_cancel(&mut self, cx: &mut Context<Self>) {
-        if self.scan.take().is_some() {
-            cx.notify();
-            return;
-        }
-        let Some(entry) = self.current() else {
-            return;
-        };
-        if entry.kind != Kind::Folder {
-            self.mark(cx);
-            return;
-        }
-        let location = self.folder.at(entry.path.clone());
-        self.start_scan(location, false, cx);
-    }
-
-    pub fn map_open(&self) -> bool {
-        self.map.is_some() || self.scan.as_ref().is_some_and(|job| job.breakdown)
-    }
-
-    pub fn toggle_map(&mut self, cx: &mut Context<Self>) {
-        if self.map_open() {
-            let nested = self.nested_map_selection();
-            self.scan = None;
-            self.map = None;
-            if nested {
-                cx.emit(PaneEvent::Selection);
-            }
-            cx.notify();
-        } else if self.ready() {
-            self.start_scan(self.folder.clone(), true, cx);
-        }
-    }
-
-    fn start_scan(&mut self, location: Location, breakdown: bool, cx: &mut Context<Self>) {
-        self.map = None;
-        self.partial = None;
-        let path = location.path.clone();
-        let scan = Scan::default();
-        let worker = scan.clone();
-        let job = cx.background_spawn(async move {
-            let analyzer = size_analyzer();
-            if breakdown {
-                analyzer.breakdown(&location, &worker)
-            } else {
-                analyzer.analyze(&location, &worker)
-            }
-        });
-        let ticker = cx.spawn(async move |pane, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(150))
-                    .await;
-                if pane.update(cx, |_, cx| cx.notify()).is_err() {
-                    break;
-                }
-            }
-        });
-        self.report = None;
-        self.scan = Some(SizeJob {
-            path,
-            breakdown,
-            scan: scan.clone(),
-            _ticker: ticker,
-        });
-        cx.spawn(async move |pane, cx| {
-            let result = job.await;
-            let _ = pane.update(cx, |p, cx| {
-                if scan.is_cancelled() {
-                    return;
-                }
-                let Some(job) = p.scan.take() else {
-                    return;
-                };
-                match result {
-                    Ok(mut r) => {
-                        if r.progress.skipped > 0 {
-                            p.partial = Some(usage::PartialScan::new(&job.path, &mut r));
-                        }
-                        let selected = p.current().map(|e| e.path.clone());
-                        if job.breakdown {
-                            for item in p.entries.iter_mut().chain(&mut p.hidden) {
-                                if item.kind == Kind::Folder {
-                                    item.size = item
-                                        .path
-                                        .file_name()
-                                        .and_then(|name| r.sizes.get(name).copied());
-                                }
-                            }
-                            p.map = Some(usage::SizeMap::new(&p.entries, r, p.options));
-                        } else if let Some(item) = p
-                            .entries
-                            .iter_mut()
-                            .chain(&mut p.hidden)
-                            .find(|e| e.path == job.path)
-                        {
-                            item.size = Some(r.progress.bytes);
-                        }
-                        if p.sort_size {
-                            p.order();
-                            if let Some(i) = p
-                                .entries
-                                .iter()
-                                .position(|e| Some(&e.path) == selected.as_ref())
-                            {
-                                p.set_cursor(Row::Entry(i), cx);
-                            }
-                        }
-                    }
-                    Err(e) => p.report = Some(format!("{} · {e}", label("failed"))),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
     pub fn selected_file(&self) -> Option<Location> {
         Some(self.folder.at(self.selected_file_path()?.to_owned()))
     }
@@ -475,6 +407,7 @@ impl FilePane {
     }
 
     fn refresh(&mut self, cursor: Option<PathBuf>, cx: &mut Context<Self>) {
+        self.invalidate_sizes(&self.folder.clone(), cx);
         // A transfer finishing in this folder must not supersede a pending navigation.
         if self
             .load
@@ -545,17 +478,28 @@ impl FilePane {
                 self.history.len() - 1
             };
         }
-        self.scan = None;
+        if let Some(job) = &mut self.scan {
+            if self.folder.path.starts_with(&job.path) || job.path.starts_with(&self.folder.path) {
+                job.show_map = false;
+            } else {
+                self.scan = None;
+            }
+        }
         self.map = None;
-        self.partial = None;
         self.report = None;
         self.entries = entries;
+        self.restore_sizes();
         self.hidden.clear();
+        self.remember_drive(cx);
         self.refilter(target.cursor, cx);
         self.reveal_tree(false);
     }
 
     fn load_directory(&mut self, target: Visit, history_ix: Option<usize>, cx: &mut Context<Self>) {
+        self.retry = None;
+        if self.blocked_by_lock(&target.path, cx) {
+            return;
+        }
         self.error = None;
         if let Some(entries) = self.side.take_child(&target.path) {
             self.load = None;
@@ -577,6 +521,7 @@ impl FilePane {
                     Ok(entries) => pane.accept_listing(target, history_ix, entries, cx),
                     Err(error) => {
                         pane.error = Some(format!("{} · {error}", pane.path_label(&target.path)));
+                        pane.retry = Some((target, history_ix));
                         cx.emit(PaneEvent::Selection);
                         cx.notify();
                     }
@@ -597,9 +542,8 @@ impl FilePane {
     }
 
     fn root(&mut self, cx: &mut Context<Self>) {
-        if let Some(root) = self.folder.path.ancestors().last()
-            && root != self.folder.path
-        {
+        let root = self.drives.root(&self.folder.path);
+        if root != self.folder.path {
             self.navigate(root.to_owned(), None, cx);
         }
     }
@@ -920,7 +864,6 @@ impl FilePane {
 
 impl Render for FilePane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let path = self.path_label(&self.folder.path);
         div()
             .flex()
             .flex_col()
@@ -932,117 +875,8 @@ impl Render for FilePane {
                 MouseButton::Left,
                 cx.listener(|_, _, _, cx| cx.emit(PaneEvent::Activate)),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .px_2()
-                    .gap_1()
-                    .h_10()
-                    .flex_shrink_0()
-                    .children(
-                        [
-                            ("back", IconName::ArrowLeft, false),
-                            ("forward", IconName::ArrowRight, true),
-                        ]
-                        .map(|(key, icon, forward)| {
-                            Button::new(key)
-                                .ghost()
-                                .small()
-                                .icon(icon)
-                                .tooltip(label(key))
-                                .accessibility_label(label(key))
-                                .disabled(self.history_target(forward).is_none())
-                                .on_click(cx.listener(move |pane, _, _, cx| {
-                                    cx.emit(PaneEvent::Activate);
-                                    pane.history(forward, cx);
-                                }))
-                        }),
-                    )
-                    .child(
-                        Button::new("root")
-                            .ghost()
-                            .small()
-                            .label(if self.folder.source.is_remote() || !cfg!(windows) {
-                                "/"
-                            } else {
-                                "\\"
-                            })
-                            .accessibility_label(label("root"))
-                            .tooltip(label("root"))
-                            .disabled(self.folder.path.parent().is_none())
-                            .on_click(cx.listener(|p, _, _, cx| {
-                                cx.emit(PaneEvent::Activate);
-                                p.root(cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("parent")
-                            .ghost()
-                            .small()
-                            .label("..")
-                            .tooltip(format!("{}  Backspace", label("up")))
-                            .accessibility_label(label("up"))
-                            .disabled(self.folder.path.parent().is_none())
-                            .on_click(cx.listener(|p, _, _, cx| {
-                                cx.emit(PaneEvent::Activate);
-                                p.parent(cx);
-                            })),
-                    )
-                    .child(
-                        div()
-                            .id("current-path")
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_ellipsis_middle()
-                            .child(path.clone())
-                            .tooltip(move |win, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(path.clone())
-                                    .build(win, cx)
-                            }),
-                    )
-                    .child(
-                        Button::new("filter")
-                            .ghost()
-                            .small()
-                            .icon(assets::IconName::Funnel)
-                            .tooltip(format!("{}  Ctrl+F12", label("filter")))
-                            .accessibility_label(label("filter"))
-                            .toggled(!self.mask.is_empty())
-                            .on_click(cx.listener(|pane, _, win, cx| {
-                                cx.emit(PaneEvent::Activate);
-                                pane.filter_dialog(win, cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("size-map")
-                            .ghost()
-                            .small()
-                            .icon(assets::IconName::ChartPie)
-                            .tooltip(format!("{}  Ctrl+Shift+S", label("size_map")))
-                            .accessibility_label(label("size_map"))
-                            .disabled(!self.ready())
-                            .toggled(self.map_open())
-                            .on_click(cx.listener(|pane, _, _, cx| {
-                                cx.emit(PaneEvent::Activate);
-                                pane.toggle_map(cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("refresh")
-                            .ghost()
-                            .small()
-                            .icon(IconName::RefreshCw)
-                            .loading(self.load.is_some())
-                            .tooltip(format!("{}  Ctrl+R", label("refresh")))
-                            .accessibility_label(label("refresh"))
-                            .on_click(cx.listener(|p, _, _, cx| {
-                                cx.emit(PaneEvent::Activate);
-                                p.reload(cx);
-                            })),
-                    ),
-            )
+            .child(self.drive_header(cx))
+            .child(self.navigation_header(cx))
             .when_some(self.error.as_ref(), |d, error| {
                 let message = format!("{} · {error}", label("failed"));
                 d.child(
@@ -1053,8 +887,23 @@ impl Render for FilePane {
                         .px_3()
                         .py_1()
                         .text_color(cx.theme().danger)
-                        .truncate()
-                        .child(message.clone())
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(div().flex_1().min_w_0().truncate().child(message.clone()))
+                        .when(self.retry.is_some(), |d| {
+                            d.child(
+                                Button::new("retry-listing")
+                                    .small()
+                                    .ghost()
+                                    .label(label("drive_retry"))
+                                    .on_click(cx.listener(|pane, _, _, cx| {
+                                        if let Some((visit, ix)) = pane.retry.take() {
+                                            pane.load_directory(visit, ix, cx);
+                                        }
+                                    })),
+                            )
+                        })
                         .tooltip(move |win, cx| {
                             gpui_kit::component::tooltip::Tooltip::new(message.clone())
                                 .build(win, cx)
@@ -1095,10 +944,7 @@ impl Render for FilePane {
                     .flex()
                     .items_center()
                     .gap_3()
-                    .child(format!("{} · {}", label("items"), self.entries.len()))
-                    .when(!self.marked.is_empty(), |d| {
-                        d.child(format!("{} · {}", label("marked"), self.marked.len()))
-                    })
+                    .child(self.item_status())
                     .when_some(self.scan.as_ref(), |d, job| {
                         d.child(format!(
                             "{} · {}",

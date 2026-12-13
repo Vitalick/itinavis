@@ -1,16 +1,66 @@
-//! Edit pane preferences without changing a running workspace until Apply.
+//! Modal settings editor. Only a successful Apply or OK publishes the draft.
+mod pages;
+mod samples;
+#[cfg(test)]
+mod tests;
 use super::*;
 use gpui_kit::component::{
-    checkbox::Checkbox,
     radio::{Radio, RadioGroup},
+    scroll::ScrollableElement,
 };
-use itinavis_files_ui::{Fill, Ink, PaneOptions, RowStyle, SelectionStyle, Weight};
+use itinavis_files_ui::PaneOptions;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Section {
     General,
+    Startup,
+    Tabs,
     Listing,
     Selection,
+    Navigation,
+    Drives,
+    Files,
+    Terminal,
+}
+
+impl Section {
+    const GROUPS: [(&'static str, &'static [Self]); 3] = [
+        (
+            "pref_workspace",
+            &[Self::General, Self::Startup, Self::Tabs],
+        ),
+        (
+            "pref_panes",
+            &[
+                Self::Listing,
+                Self::Selection,
+                Self::Navigation,
+                Self::Drives,
+            ],
+        ),
+        ("pref_tools", &[Self::Files, Self::Terminal]),
+    ];
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::General => "general",
+            Self::Startup => "startup_view",
+            Self::Tabs => "pref_tabs",
+            Self::Listing => "file_list",
+            Self::Selection => "selection",
+            Self::Navigation => "pref_navigation",
+            Self::Drives => "pref_drives",
+            Self::Files => "pref_files",
+            Self::Terminal => "pref_terminal",
+        }
+    }
+
+    fn scoped(self) -> bool {
+        matches!(
+            self,
+            Self::Listing | Self::Selection | Self::Navigation | Self::Drives
+        )
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -21,296 +71,411 @@ enum Role {
 }
 
 struct Preferences {
+    owner: WeakEntity<Workspace>,
+    draft: Settings,
+    search: Entity<InputState>,
     section: Section,
+    pane: PaneId,
+    current: bool,
     role: Role,
-    options: PaneOptions,
-    buttons: bool,
-    command: bool,
-    serial: bool,
+    reset_layout: bool,
+    session: Option<Entity<Shell>>,
+    update_session: bool,
     error: Option<String>,
 }
 
 impl Preferences {
-    fn style(&mut self) -> &mut RowStyle {
-        let selection = &mut self.options.selection;
-        match self.role {
-            Role::Cursor => &mut selection.cursor,
-            Role::Marked => &mut selection.marked,
-            Role::Both => &mut selection.both,
+    fn options(&self) -> PaneOptions {
+        if self.current {
+            self.draft.pane_options(self.pane)
+        } else {
+            self.draft.options
         }
     }
 
-    fn check(
-        &mut self,
-        key: &'static str,
-        field: fn(&mut Self) -> &mut bool,
-        cx: &Context<Self>,
-    ) -> Checkbox {
-        Checkbox::new(key)
-            .label(label(key))
-            .checked(*field(self))
-            .on_change(cx.listener(move |form, value, _, cx| {
-                *field(form) = *value;
-                cx.notify();
-            }))
+    fn edit(&mut self, edit: impl Fn(&mut PaneOptions)) {
+        self.draft
+            .edit_panes(self.current.then_some(self.pane), edit);
     }
 
-    fn choice<T: Copy + PartialEq + 'static, const N: usize>(
-        &mut self,
-        key: &'static str,
-        choices: [(&'static str, T); N],
-        field: fn(&mut Self) -> &mut T,
-        cx: &Context<Self>,
-    ) -> Div {
-        let value = *field(self);
+    fn reset(&mut self) {
+        let defaults = Settings::default();
+        let options = defaults.options;
+        match self.section {
+            Section::General => {
+                self.draft.language = defaults.language;
+                self.draft.appearance = defaults.appearance;
+                self.draft.buttons = defaults.buttons;
+                self.draft.command = defaults.command;
+            }
+            Section::Startup => {
+                self.draft.startup = defaults.startup;
+                self.draft.restore_layout = defaults.restore_layout;
+                self.reset_layout = false;
+            }
+            Section::Tabs => {
+                self.draft.show_tabs = defaults.show_tabs;
+                self.draft.legacy_pane_keys = defaults.legacy_pane_keys;
+            }
+            Section::Listing => self.edit(|p| {
+                p.compact = options.compact;
+                p.brackets = options.brackets;
+                p.show_hidden = options.show_hidden;
+                p.show_system = options.show_system;
+                p.selection.dim_hidden = options.selection.dim_hidden;
+                p.exact_bytes = options.exact_bytes;
+            }),
+            Section::Selection => self.edit(|p| {
+                p.selection.cursor = options.selection.cursor;
+                p.selection.marked = options.selection.marked;
+                p.selection.both = options.selection.both;
+            }),
+            Section::Navigation => self.edit(|p| {
+                p.parent_at_root = options.parent_at_root;
+                p.left_to_root = options.left_to_root;
+            }),
+            Section::Drives => self.edit(|p| {
+                p.drive_bar = options.drive_bar;
+                p.drive_selector = options.drive_selector;
+                p.always_root = options.always_root;
+            }),
+            Section::Files => self.draft.serial = defaults.serial,
+            Section::Terminal => {
+                self.draft.scheme = defaults.scheme;
+                self.update_session = false;
+            }
+        }
+    }
+
+    fn apply(&mut self, win: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(owner) = self.owner.upgrade() else {
+            return false;
+        };
+        if owner.read(cx).settings.startup != self.draft.startup {
+            self.draft.configured = true;
+        }
+        if let Err(error) = self.draft.save() {
+            self.error = Some(format!("{} · {error}", label("settings_error")));
+            cx.notify();
+            return false;
+        }
+        owner.update(cx, |w, cx| {
+            if w.settings.language != self.draft.language {
+                gpui_kit::component::set_locale(self.draft.language);
+                self.search.update(cx, |input, cx| {
+                    input.set_placeholder(label("pref_search"), win, cx);
+                    input.set_value("", win, cx);
+                });
+                cx.refresh_windows();
+            }
+            if w.settings.appearance != self.draft.appearance {
+                self.draft.appearance.apply(win, cx);
+            }
+            let save_layout = (self.reset_layout || !w.settings.restore_layout)
+                && self.draft.restore_layout
+                && w.settings.startup == self.draft.startup;
+            w.settings = self.draft.clone();
+            w.settings_error = None;
+            w.refresh_options(cx);
+            w.schedule_transfers(win, cx);
+            if self.update_session
+                && let Some(shell) = &self.session
+            {
+                shell.update(cx, |s, cx| s.set_scheme(self.draft.scheme, cx));
+            }
+            if self.reset_layout {
+                w.reset_layout(cx);
+            }
+            if save_layout {
+                w.save_layout(cx);
+            }
+            cx.notify();
+        });
+        self.error = None;
+        self.reset_layout = false;
+        self.update_session = false;
+        cx.notify();
+        true
+    }
+
+    fn footer(&self, cx: &Context<Self>) -> Div {
         div()
             .flex()
-            .gap_2()
+            .flex_shrink_0()
             .items_center()
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .pt_3()
+            .gap_2()
+            .justify_end()
             .child(
-                div()
-                    .w(rems(7.))
-                    .flex_shrink_0()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(label(key)),
+                Button::new("cancel")
+                    .label(label("cancel"))
+                    .on_click(|_, win, cx| win.close_dialog(cx)),
             )
             .child(
-                RadioGroup::horizontal(key)
-                    .selected_index(choices.iter().position(|(_, v)| *v == value))
-                    .children(choices.map(|(key, _)| Radio::new(key).label(label(key))))
-                    .on_change(cx.listener(move |form, ix: &usize, _, cx| {
-                        *field(form) = choices[*ix].1;
-                        cx.notify();
+                Button::new("apply")
+                    .label(label("apply"))
+                    .on_click(cx.listener(|form, _, win, cx| {
+                        form.apply(win, cx);
                     })),
             )
-    }
-
-    fn selection(&mut self, cx: &Context<Self>) -> Div {
-        let selection = self.options.selection;
-        let selected = self.role != Role::Marked;
-        let marked = self.role != Role::Cursor;
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(self.choice(
-                "row_role",
-                [
-                    ("cursor_row", Role::Cursor),
-                    ("marked_row", Role::Marked),
-                    ("both_row", Role::Both),
-                ],
-                |p| &mut p.role,
-                cx,
-            ))
-            .child(self.choice(
-                "family",
-                [("ui_font", false), ("mono_font", true)],
-                |p| &mut p.style().mono,
-                cx,
-            ))
-            .child(self.choice(
-                "weight",
-                [
-                    ("normal", Weight::Normal),
-                    ("semibold", Weight::Semibold),
-                    ("bold", Weight::Bold),
-                ],
-                |p| &mut p.style().weight,
-                cx,
-            ))
-            .child(self.choice(
-                "ink",
-                [
-                    ("main_ink", Ink::Text),
-                    ("accent_ink", Ink::Link),
-                    ("muted_ink", Ink::Muted),
-                ],
-                |p| &mut p.style().ink,
-                cx,
-            ))
-            .child(self.choice(
-                "fill",
-                [
-                    ("plain", Fill::Plain),
-                    ("subtle", Fill::Subtle),
-                    ("highlight", Fill::Highlight),
-                ],
-                |p| &mut p.style().fill,
-                cx,
-            ))
-            .child(div().flex().gap_3().children(
-                [("active_sample", true), ("inactive_sample", false)].map(|(key, active)| {
-                    let name = selection.name("Itinavis.txt".into(), selected, marked, false, cx);
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(label(key)),
-                        )
-                        .child(
-                            selection
-                                .row(div(), selected, marked, active, cx)
-                                .id(key)
-                                .test_support()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .px_3()
-                                .h_8()
-                                .when(self.options.compact, |d| d.h_6())
-                                .when(marked, |d| {
-                                    d.child(gpui_kit::component::Icon::new(IconName::Check).small())
-                                })
-                                .child(name),
-                        )
-                }),
-            ))
             .child(
-                Button::new("reset-selection")
-                    .small()
-                    .ghost()
-                    .label(label("reset_selection"))
-                    .on_click(cx.listener(|p, _, _, cx| {
-                        p.options.selection = SelectionStyle {
-                            dim_hidden: p.options.selection.dim_hidden,
-                            ..Default::default()
-                        };
-                        cx.notify();
+                Button::new("ok")
+                    .primary()
+                    .label(label("pref_ok"))
+                    .on_click(cx.listener(|form, _, win, cx| {
+                        if form.apply(win, cx) {
+                            win.close_dialog(cx);
+                        }
                     })),
             )
     }
 }
 
 impl Render for Preferences {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let body = match self.section {
-            Section::General => div()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .child(self.check("buttons", |p| &mut p.buttons, cx))
-                .child(self.check("cmdline", |p| &mut p.command, cx))
-                .child(self.check("serial", |p| &mut p.serial, cx))
-                .child(
-                    Button::new("plugins")
-                        .label(label("plugins"))
-                        .on_click(cx.listener(|p, _, _, cx| {
-                            p.error = itinavis_viewer::ensure_plugin_config()
-                                .and_then(|path| commands::edit(&path))
-                                .err()
-                                .map(|e| format!("{} · {e}", label("plugin_error")));
-                            cx.notify();
-                        })),
-                )
-                .when_some(self.error.clone(), |d, error| {
-                    d.child(div().text_color(cx.theme().danger).child(error))
-                }),
-            Section::Listing => div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(self.check("compact", |p| &mut p.options.compact, cx))
-                .child(self.check("exact", |p| &mut p.options.exact_bytes, cx))
-                .child(self.check("brackets", |p| &mut p.options.brackets, cx))
-                .child(self.check("show_hidden", |p| &mut p.options.show_hidden, cx))
-                .child(self.check("dim_hidden", |p| &mut p.options.selection.dim_hidden, cx))
-                .when(cfg!(windows), |d| {
-                    d.child(self.check("show_system", |p| &mut p.options.show_system, cx))
-                })
-                .child(self.check("parent_at_root", |p| &mut p.options.parent_at_root, cx))
-                .child(self.choice(
-                    "left_key",
-                    [("first_row", false), ("root", true)],
-                    |p| &mut p.options.left_to_root,
-                    cx,
-                ))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(label("left_hint")),
-                ),
-            Section::Selection => self.selection(cx),
-        };
-        div()
+    fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let compact = win.viewport_size().height < win.rem_size() * 40.;
+        let narrow = win.viewport_size().width < win.rem_size() * 60.;
+        let query = self.search.read(cx).value().trim().to_lowercase();
+        let mut pages = Vec::new();
+        for (group, sections) in Section::GROUPS {
+            for &section in sections {
+                if query.is_empty() && section != self.section {
+                    pages.push((group, section, Vec::new()));
+                    continue;
+                }
+                let mut fields = self.fields(section, cx);
+                if !query.is_empty()
+                    && !label(group).to_lowercase().contains(&query)
+                    && !label(section.key()).to_lowercase().contains(&query)
+                {
+                    if !fields.iter().any(|field| field.matches(&query)) {
+                        continue;
+                    }
+                    // A style is ambiguous without its cursor/mark role.
+                    if section != Section::Selection {
+                        fields.retain(|field| field.matches(&query));
+                    }
+                }
+                pages.push((group, section, fields));
+            }
+        }
+        if !pages.iter().any(|(_, section, _)| *section == self.section)
+            && let Some((_, section, _)) = pages.first()
+        {
+            self.section = *section;
+        }
+        let empty = pages.is_empty();
+        let mut nav = div()
             .flex()
             .flex_col()
-            .gap_3()
-            .text_sm()
+            .gap_1()
+            .pr_2()
+            .when(compact, |d| d.gap_0());
+        let mut last_group = None;
+        let mut rows = Vec::new();
+        for (group, section, fields) in pages {
+            if last_group != Some(group) {
+                last_group = Some(group);
+                nav = nav.child(
+                    div()
+                        .px_2()
+                        .pt_2()
+                        .pb_1()
+                        .text_xs()
+                        .when(compact, |d| d.py_0())
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(cx.theme().muted_foreground)
+                        .child(label(group)),
+                );
+            }
+            let selected = section == self.section;
+            if selected {
+                rows = fields;
+            }
+            nav = nav.child(
+                Button::new(section.key())
+                    .w_full()
+                    .justify_start()
+                    .when(compact || narrow, |b| b.small())
+                    .ghost()
+                    .label(label(section.key()))
+                    .selected(selected)
+                    .toggled(selected)
+                    .on_click(cx.listener(move |form, _, _, cx| {
+                        form.section = section;
+                        cx.notify();
+                    })),
+            );
+        }
+
+        let sidebar = div()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .h_full()
+            .w(rems(if narrow { 11.5 } else { 15. }))
+            .border_r_1()
+            .border_color(cx.theme().border)
+            .gap_2()
             .child(
-                div().flex().gap_1().children(
-                    [
-                        ("general", Section::General),
-                        ("file_list", Section::Listing),
-                        ("selection", Section::Selection),
-                    ]
-                    .map(|(key, section)| {
-                        Button::new(key)
-                            .small()
-                            .ghost()
-                            .label(label(key))
-                            .selected(self.section == section)
-                            .toggled(self.section == section)
-                            .on_click(cx.listener(move |p, _, _, cx| {
-                                p.section = section;
-                                cx.notify();
-                            }))
-                    }),
+                div().pr_3().child(
+                    Input::new(&self.search)
+                        .id("settings-search")
+                        .prefix(IconName::Search)
+                        .aria_label(label("pref_search"))
+                        .cleanable(true)
+                        .when(compact, |i| i.small()),
                 ),
             )
-            .child(body)
+            .child(div().flex_1().min_h_0().overflow_y_scrollbar().child(nav))
+            .child(
+                div().pr_3().child(
+                    Button::new("reset-section")
+                        .w_full()
+                        .small()
+                        .disabled(empty)
+                        .label(label("pref_reset"))
+                        .on_click(cx.listener(|form, _, _, cx| {
+                            form.reset();
+                            cx.notify();
+                        })),
+                ),
+            );
+
+        let mut body = div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .pl_6()
+            .when(narrow, |d| d.pl_3())
+            .when(compact, |d| d.gap_2());
+        if empty {
+            body = body.child(
+                div()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(label("pref_empty")),
+            );
+        } else {
+            let heading = div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    div()
+                        .text_lg()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(label(self.section.key())),
+                )
+                .when(self.section.scoped(), |d| {
+                    d.child(
+                        RadioGroup::horizontal("pref-scope")
+                            .selected_index(Some(usize::from(self.current)))
+                            .children(
+                                ["pref_all", "pref_current"]
+                                    .map(|key| Radio::new(key).label(label(key))),
+                            )
+                            .on_change(cx.listener(|form, index, _, cx| {
+                                form.current = *index == 1;
+                                cx.notify();
+                            })),
+                    )
+                });
+            let fields = div()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .pr_3()
+                .py_1()
+                .when(compact, |d| d.gap_2())
+                .children(rows.into_iter().map(|field| field.element))
+                .children(self.sample(win, cx));
+            body = body.child(heading).child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scrollbar()
+                    .id(("pref-page", self.section as usize))
+                    .child(fields),
+            );
+        }
+        div()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .text_sm()
+            .gap_3()
+            .when_some(self.error.clone(), |d, error| {
+                d.child(
+                    div()
+                        .id("settings-error")
+                        .test_support()
+                        .text_color(cx.theme().danger)
+                        .child(error),
+                )
+            })
+            .child(div().flex().min_h_0().flex_1().child(sidebar).child(body))
     }
 }
 
 impl Workspace {
-    pub(super) fn apply_options(&mut self, cx: &mut Context<Self>) {
-        for slot in self.files.values() {
-            slot.pane
-                .update(cx, |p, cx| p.set_options(self.settings.options, cx));
+    fn refresh_options(&mut self, cx: &mut Context<Self>) {
+        for (&id, slot) in &self.files {
+            let options = self.settings.pane_options(self.group(id));
+            slot.pane.update(cx, |p, cx| p.set_options(options, cx));
         }
+    }
+
+    pub(super) fn apply_options(&mut self, cx: &mut Context<Self>) {
+        self.refresh_options(cx);
         self.save_settings(cx);
         cx.notify();
     }
 
     pub(super) fn preferences(&self, window: &mut Window, cx: &mut Context<Self>) {
         let owner = cx.weak_entity();
-        let draft = cx.new(|_| Preferences {
-            options: self.settings.options,
-            buttons: self.settings.buttons,
-            command: self.settings.command,
-            serial: self.settings.serial,
-            section: Section::General,
-            role: Role::Cursor,
-            error: None,
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(label("pref_search")));
+        let form = cx.new(|cx: &mut Context<Preferences>| {
+            cx.subscribe(&search, |_, _, event, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            })
+            .detach();
+            Preferences {
+                owner,
+                search,
+                draft: self.settings.clone(),
+                section: Section::General,
+                role: Role::Cursor,
+                pane: self.group(self.active),
+                current: false,
+                reset_layout: false,
+                session: self.shell(),
+                update_session: false,
+                error: None,
+            }
         });
-        window.open_alert_dialog(cx, move |dialog, win, _| {
-            let form = draft.clone();
-            let owner = owner.clone();
+        window.open_dialog(cx, move |dialog, win, cx| {
+            let form = form.clone();
+            let viewport = win.viewport_size();
+            let rem = win.rem_size();
             dialog
-                .confirm()
-                .width(win.rem_size() * 38.)
+                .centered()
+                .overlay_closable(false)
+                .width((viewport.width - rem * 2.).min(rem * 74.))
+                .h((viewport.height - rem * 2.).min(rem * 50.))
                 .title(label("settings"))
-                .button_props(commands::buttons("apply"))
                 .child(form.clone())
-                .on_ok(move |_, win, cx| {
-                    let _ = owner.update(cx, |w, cx| {
-                        let p = form.read(cx);
-                        w.settings.options = p.options;
-                        w.settings.buttons = p.buttons;
-                        w.settings.command = p.command;
-                        w.settings.serial = p.serial;
-                        w.schedule_transfers(win, cx);
-                        w.apply_options(cx);
-                    });
-                    true
-                })
+                .footer(form.update(cx, |p, cx| p.footer(cx)))
+                .on_ok(move |_, win, cx| form.update(cx, |p, cx| p.apply(win, cx)))
         });
     }
 }

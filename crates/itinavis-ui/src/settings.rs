@@ -1,5 +1,6 @@
 mod palette;
 use crate::view::{Environment, WorkMode};
+use itinavis::PaneId;
 use itinavis_files_ui::{Navigation, PaneOptions};
 use itinavis_terminal::Scheme;
 
@@ -11,7 +12,7 @@ use gpui_kit::{
 pub(super) use itinavis_config::config_file;
 pub(super) use itinavis_config::{read_json, write_json};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use std::{fs, io, path::Path};
+use std::{collections::BTreeMap, fs, io, path::Path};
 
 // Give each test an isolated profile, including when it reopens the desktop.
 #[cfg(test)]
@@ -22,7 +23,7 @@ pub(super) fn config_file(name: &str) -> io::Result<std::path::PathBuf> {
     Ok(ROOT.with(|dir| dir.path().join(name)))
 }
 
-#[derive(Clone, Copy, Default, Serialize, Deserialize)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Appearance {
     #[default]
@@ -55,6 +56,18 @@ impl Appearance {
         // A mode change reloads the toolkit defaults, including in system mode.
         Theme::update(cx, palette::apply);
     }
+
+    pub fn preview(self, window: &Window) -> Theme {
+        let mode = match self {
+            Self::System => window.appearance().into(),
+            Self::Light => ThemeMode::Light,
+            Self::Dark => ThemeMode::Dark,
+        };
+        let mut theme = Theme::default();
+        theme.mode = mode;
+        palette::apply(&mut theme);
+        theme
+    }
 }
 
 const VERSION: u32 = 1;
@@ -69,10 +82,12 @@ struct Document<T> {
     preferences: T,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     pub options: PaneOptions,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pane_overrides: BTreeMap<PaneId, PaneOptions>,
     pub startup: Environment,
     pub configured: bool,
     #[serde(serialize_with = "write_scheme", deserialize_with = "read_scheme")]
@@ -80,11 +95,27 @@ pub struct Settings {
     pub serial: bool,
     pub buttons: bool,
     pub command: bool,
+    #[serde(default)]
+    pub legacy_pane_keys: bool,
+    #[serde(default = "enabled")]
+    pub show_tabs: bool,
+    #[serde(default = "enabled")]
+    pub restore_layout: bool,
     #[serde(deserialize_with = "read_language")]
     pub language: Language,
     pub appearance: Appearance,
     #[serde(skip)]
     pub read_error: Option<String>,
+}
+
+fn enabled() -> bool {
+    true
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self::legacy("")
+    }
 }
 
 fn supported(locale: &str) -> Option<Language> {
@@ -112,6 +143,30 @@ fn read_scheme<'de, D: Deserializer<'de>>(input: D) -> Result<Scheme, D::Error> 
 }
 
 impl Settings {
+    pub fn pane_options(&self, id: PaneId) -> PaneOptions {
+        self.pane_overrides
+            .get(&id)
+            .copied()
+            .unwrap_or(self.options)
+    }
+
+    pub fn pane_options_mut(&mut self, id: PaneId) -> &mut PaneOptions {
+        self.pane_overrides
+            .get_mut(&id)
+            .unwrap_or(&mut self.options)
+    }
+
+    // Apply just the edited field to all panes, retaining unrelated custom styles.
+    pub fn edit_panes(&mut self, pane: Option<PaneId>, edit: impl Fn(&mut PaneOptions)) {
+        if let Some(id) = pane {
+            edit(self.pane_overrides.entry(id).or_insert(self.options));
+        } else {
+            edit(&mut self.options);
+            self.pane_overrides.values_mut().for_each(edit);
+        }
+        self.pane_overrides.retain(|_, v| *v != self.options);
+    }
+
     pub fn read() -> Self {
         match config_file("appearance").and_then(|path| Self::load(&path)) {
             Ok((settings, _)) => settings,
@@ -157,6 +212,10 @@ impl Settings {
         };
         let dual = lines.next() == Some("dual");
         let mut settings = Self {
+            pane_overrides: BTreeMap::new(),
+            legacy_pane_keys: false,
+            show_tabs: true,
+            restore_layout: true,
             startup: Environment::default(),
             configured: false,
             scheme: Scheme::default(),
@@ -214,6 +273,46 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn existing_profiles_keep_their_startup_and_gain_tab_defaults() {
+        let old = Settings {
+            configured: true,
+            startup: Environment {
+                dual: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut json = serde_json::to_value(Document {
+            version: 1,
+            preferences: old,
+        })
+        .unwrap();
+        for key in ["legacy_pane_keys", "show_tabs", "restore_layout"] {
+            json.as_object_mut().unwrap().remove(key);
+        }
+        write_json(&config_file("appearance").unwrap(), &json).unwrap();
+        let restored = Settings::read();
+        assert!(restored.read_error.is_none());
+        assert!(restored.configured && restored.startup.dual);
+        assert!(restored.restore_layout && restored.show_tabs && !restored.legacy_pane_keys);
+    }
+
+    #[test]
+    fn pane_preferences_survive_global_edits_and_reopening() {
+        let mut prefs = Settings::default();
+        prefs.edit_panes(Some(2), |p| p.selection.cursor.mono = true);
+        prefs.edit_panes(None, |p| p.compact = true);
+        prefs.save().unwrap();
+        let mut saved = Settings::read();
+        assert!(saved.read_error.is_none());
+        assert!(saved.pane_options(2).selection.cursor.mono);
+        assert!(!saved.pane_options(1).selection.cursor.mono);
+        assert!(saved.pane_options(2).compact && saved.pane_options(1).compact);
+        saved.edit_panes(None, |p| p.selection.cursor.mono = false);
+        assert!(saved.pane_overrides.is_empty());
+    }
 
     #[test]
     fn every_workflow_preserves_navigation_and_terminal_preferences() {

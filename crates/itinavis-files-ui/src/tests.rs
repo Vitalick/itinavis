@@ -282,6 +282,32 @@ async fn hidden_attributes_brackets_and_styles_do_not_change_real_names_or_geome
 }
 
 #[gpui_kit::test]
+fn changing_pane_visibility_does_not_retarget_a_hidden_selection(cx: &mut TestAppContext) {
+    let pane = cx.new(|cx| {
+        FilePane::new(
+            root(Arc::default()),
+            PaneOptions {
+                show_hidden: true,
+                ..Default::default()
+            },
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        let hidden = p.entries.iter().position(|e| e.hidden).unwrap();
+        p.select(hidden, cx);
+        p.mark(cx);
+        assert!(p.has_selection());
+        p.set_options(PaneOptions::default(), cx);
+        assert!(!p.entries.is_empty());
+        assert!(p.on_parent());
+        assert!(!p.has_selection());
+        assert!(p.selected_items().is_empty());
+    });
+}
+
+#[gpui_kit::test]
 fn history_remembers_the_selected_folder_before_moving_a_column(cx: &mut TestAppContext) {
     let pane = cx.new(|cx| FilePane::new(root(Arc::default()), PaneOptions::default(), cx));
     cx.run_until_parked();

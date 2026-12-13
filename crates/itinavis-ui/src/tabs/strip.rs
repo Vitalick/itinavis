@@ -1,0 +1,549 @@
+use super::*;
+use gpui_kit::component::{Icon, menu::ContextMenuExt};
+
+#[derive(Clone, Copy)]
+enum Drag {
+    Group(PaneId),
+    Tab(TabId),
+}
+
+struct Badge(String);
+
+impl Render for Badge {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .rounded_md()
+            .py_1()
+            .px_3()
+            .text_sm()
+            .shadow_md()
+            .bg(cx.theme().background)
+            .border_1()
+            .border_color(cx.theme().link)
+            .child(self.0.clone())
+    }
+}
+
+impl Workspace {
+    fn title_dialog(&self, id: TabId, win: &mut Window, cx: &mut Context<Self>) {
+        let value = self.display_name(id, cx);
+        let owner = cx.weak_entity();
+        let field = cx.new(|cx| {
+            let mut field = InputState::new(win, cx).default_value(value);
+            field.select_all(win, cx);
+            field.focus(win, cx);
+            field
+        });
+        win.open_alert_dialog(cx, move |dialog, _, _| {
+            let owner = owner.clone();
+            let field = field.clone();
+            dialog
+                .confirm()
+                .title(label("tab_title"))
+                .button_props(commands::buttons("apply"))
+                .child(
+                    Input::new(&field)
+                        .id("tab-name")
+                        .aria_label(label("tab_title")),
+                )
+                .on_ok(move |_, _, cx| {
+                    let name = field.read(cx).value().trim().to_owned();
+                    let _ = owner.update(cx, |w, cx| {
+                        if let Some(slot) = w.files.get_mut(&id) {
+                            slot.title = (!name.is_empty()).then_some(name);
+                        }
+                        cx.notify();
+                    });
+                    true
+                })
+        });
+    }
+
+    fn tab_actions(&self, id: TabId, menu: PopupMenu, cx: &Context<Self>) -> PopupMenu {
+        let Some(slot) = self.files.get(&id) else {
+            return menu;
+        };
+        let group = self.group(id);
+        let peer = self
+            .layout
+            .neighbor(group)
+            .filter(|id| self.groups.contains_key(id));
+        let action = |key, f: fn(&mut Self, TabId, &mut Window, &mut Context<Self>)| {
+            let owner = cx.weak_entity();
+            PopupMenuItem::new(label(key)).on_click(move |_, win, cx| {
+                let _ = owner.update(cx, |w, cx| {
+                    if w.files.contains_key(&id) {
+                        f(w, id, win, cx);
+                    }
+                });
+            })
+        };
+        let mut menu = menu
+            .item(action("tab_duplicate", |w, id, win, cx| {
+                w.create_tab(id, None, win, cx)
+            }))
+            .item(action("tab_local", |w, id, win, cx| {
+                w.create_tab(id, Some(w.local.clone()), win, cx);
+                w.path_dialog(PathAction::Open, win, cx);
+            }))
+            .item(
+                action("tab_connect", |w, id, win, cx| {
+                    w.connect_at(Some(id), win, cx)
+                })
+                .disabled(self.connecting),
+            )
+            .item(action("tab_title", |w, id, win, cx| {
+                w.title_dialog(id, win, cx)
+            }))
+            .item(
+                action("tab_pin", |w, id, _, cx| {
+                    let tab = w.files.get_mut(&id).unwrap();
+                    tab.pinned = !tab.pinned;
+                    cx.notify();
+                })
+                .checked(slot.pinned),
+            )
+            .item(
+                action("tab_lock", |w, id, _, cx| {
+                    w.files[&id]
+                        .pane
+                        .update(cx, |p, cx| p.set_path_locked(!p.path_locked(), cx));
+                })
+                .checked(slot.pane.read(cx).path_locked()),
+            )
+            .item(
+                action("tab_close", |w, id, win, cx| w.close_tab(id, win, cx))
+                    .disabled(slot.pinned || (self.files.len() == 1 && slot.shell.is_none())),
+            )
+            .item(
+                action("tab_reopen", |w, _, win, cx| w.reopen_tab(win, cx))
+                    .disabled(self.closed.is_empty()),
+            );
+        if let Some(target) = peer {
+            let owner = cx.weak_entity();
+            menu = menu
+                .separator()
+                .item(
+                    PopupMenuItem::new(label("tab_transfer")).on_click(move |_, win, cx| {
+                        let _ = owner.update(cx, |w, cx| {
+                            w.move_tab(id, target, None, Placement::Center, win, cx)
+                        });
+                    }),
+                );
+            for (key, place) in [
+                ("pane_swap", Placement::Center),
+                ("pane_left", Placement::Left),
+                ("pane_right", Placement::Right),
+                ("pane_above", Placement::Above),
+                ("pane_below", Placement::Below),
+            ] {
+                let owner = cx.weak_entity();
+                menu = menu.item(PopupMenuItem::new(label(key)).on_click(move |_, _, cx| {
+                    let _ = owner.update(cx, |w, cx| w.dock_group(group, target, place, cx));
+                }));
+            }
+        }
+        menu
+    }
+
+    fn tab_button(&self, group: PaneId, id: TabId, cx: &Context<Self>) -> AnyElement {
+        let slot = &self.files[&id];
+        let selected = self.groups[&group].active == id;
+        let name = self.display_name(id, cx);
+        let full = self.describe(slot.pane.read(cx).folder(), cx);
+        let owner = cx.weak_entity();
+        let icon = if slot.pinned {
+            assets::IconName::Pin
+        } else if slot.pane.read(cx).path_locked() {
+            assets::IconName::Lock
+        } else if slot.shell.is_some() {
+            assets::IconName::SquareTerminal
+        } else {
+            assets::IconName::Folder
+        };
+        let close = selected && !slot.pinned && (self.files.len() > 1 || slot.shell.is_some());
+        div()
+            .id(("tab", id))
+            .test_support()
+            .role(Role::Tab)
+            .aria_label(name.clone())
+            .aria_selected(selected)
+            .flex()
+            .items_center()
+            .min_w_0()
+            .flex_1()
+            .max_w(rems(14.))
+            .h_full()
+            .gap_1()
+            .px_2()
+            .cursor_pointer()
+            .text_xs()
+            .when(selected, |d| {
+                d.bg(cx.theme().background)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .border_b_2()
+                    .border_color(if self.active == id {
+                        cx.theme().link
+                    } else {
+                        cx.theme().muted_foreground
+                    })
+            })
+            .when(!selected, |d| d.hover(|s| s.bg(cx.theme().list_hover)))
+            .tooltip(move |win, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(full.clone()).build(win, cx)
+            })
+            .child(Icon::new(icon).small().text_color(if self.active == id {
+                cx.theme().link
+            } else {
+                cx.theme().muted_foreground
+            }))
+            .child(div().min_w_0().flex_1().truncate().child(name.clone()))
+            .when(close, |d| {
+                d.child(
+                    Button::new(("tab-close", id))
+                        .xsmall()
+                        .ghost()
+                        .icon(IconName::Close)
+                        .tooltip(label("tab_close"))
+                        .accessibility_label(label("tab_close"))
+                        .on_click(cx.listener(move |w, _, win, cx| {
+                            cx.stop_propagation();
+                            w.close_tab(id, win, cx)
+                        })),
+                )
+            })
+            .on_click(cx.listener(move |w, _, win, cx| w.select_tab(id, win, cx)))
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |w, _, win, cx| w.close_tab(id, win, cx)),
+            )
+            .on_drag(Drag::Tab(id), move |_, _, win, cx| {
+                cx.stop_propagation();
+                win.refresh();
+                cx.new(|_| Badge(name.clone()))
+            })
+            .drag_over::<Drag>(|s, _, _, cx| {
+                s.bg(cx.theme().list_hover)
+                    .border_l_2()
+                    .border_color(cx.theme().link)
+            })
+            .on_drop(cx.listener(move |w, drag: &Drag, win, cx| {
+                cx.stop_propagation();
+                match *drag {
+                    Drag::Tab(from) => {
+                        w.move_tab(from, group, Some(id), Placement::Center, win, cx)
+                    }
+                    Drag::Group(from) => w.dock_group(from, group, Placement::Center, cx),
+                }
+            }))
+            .context_menu(move |menu, _, cx| {
+                let Some(owner) = owner.upgrade() else {
+                    return menu;
+                };
+                owner.update(cx, |w, cx| w.tab_actions(id, menu, cx))
+            })
+            .into_any_element()
+    }
+
+    fn strip(&self, group: PaneId, width: Pixels, cx: &Context<Self>) -> AnyElement {
+        let data = &self.groups[&group];
+        let id = data.active;
+        let name = self.display_name(id, cx);
+        let owner = cx.weak_entity();
+        let drag_group = move |_: &Drag, _: Point<Pixels>, win: &mut Window, cx: &mut App| {
+            cx.stop_propagation();
+            win.refresh();
+            cx.new(|_| Badge(name.clone()))
+        };
+        let limit = (((f32::from(width) - 96.) / 105.).floor() as usize).max(1);
+        let ix = data.tabs.iter().position(|&t| t == id).unwrap();
+        let from = (ix / limit) * limit;
+        let visible = &data.tabs[from..(from + limit).min(data.tabs.len())];
+        let plus_key = if self.settings.legacy_pane_keys {
+            "Ctrl+Shift+T"
+        } else {
+            "Ctrl+T"
+        };
+        div()
+            .id(("strip", group))
+            .test_support()
+            .h_8()
+            .w_full()
+            .flex_shrink_0()
+            .flex()
+            .gap_1()
+            .px_1()
+            .items_center()
+            .bg(cx.theme().sidebar)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |w, _, win, cx| {
+                    // Esc can cancel a drag without changing the operation source.
+                    win.focus(&w.focus, cx);
+                }),
+            )
+            .child(
+                div()
+                    .id(("grip", group))
+                    .test_support()
+                    .h_full()
+                    .w_5()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_move()
+                    .aria_label(label("pane_drag"))
+                    .tooltip(|win, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(label("pane_drag"))
+                            .build(win, cx)
+                    })
+                    .child(
+                        Icon::new(assets::IconName::GripVertical)
+                            .small()
+                            .text_color(cx.theme().muted_foreground),
+                    )
+                    .on_drag(Drag::Group(group), drag_group.clone()),
+            )
+            .when(self.settings.show_tabs, |d| {
+                d.children(visible.iter().map(|&id| self.tab_button(group, id, cx)))
+            })
+            .when(!self.settings.show_tabs, |d| {
+                d.child(
+                    div()
+                        .flex_1()
+                        .truncate()
+                        .text_xs()
+                        .child(self.display_name(id, cx)),
+                )
+            })
+            .child(
+                Button::new(("tab-add", group))
+                    .small()
+                    .ghost()
+                    .icon(assets::IconName::Plus)
+                    .when(width >= px(440.) && data.tabs.len() == 1, |b| {
+                        b.label(label("tab_new"))
+                    })
+                    .accessibility_label(label("tab_new"))
+                    .tooltip(format!("{}  {plus_key}", label("tab_new")))
+                    .on_click(cx.listener(move |w, _, win, cx| w.create_tab(id, None, win, cx))),
+            )
+            .child(
+                div()
+                    .id(("pane-handle", group))
+                    .h_full()
+                    .flex_grow(1.)
+                    .cursor_move()
+                    .on_drag(Drag::Group(group), drag_group),
+            )
+            .child(
+                Button::new(("tab-list", group))
+                    .small()
+                    .ghost()
+                    .icon(IconName::ChevronDown)
+                    .when(
+                        visible.len() < data.tabs.len() || !self.settings.show_tabs,
+                        |b| b.label(data.tabs.len().to_string()),
+                    )
+                    .tooltip(label("tab_menu"))
+                    .accessibility_label(label("tab_menu"))
+                    .dropdown_menu(move |menu, _, cx| {
+                        let Some(owner) = owner.upgrade() else {
+                            return menu;
+                        };
+                        owner.update(cx, |w, cx| {
+                            let Some(current) = w.groups.get(&group) else {
+                                return menu;
+                            };
+                            let mut menu = menu.scrollable(true);
+                            for &t in &current.tabs {
+                                let owner = cx.weak_entity();
+                                let caption = w.display_name(t, cx);
+                                menu = menu.item(
+                                    PopupMenuItem::new(caption)
+                                        .checked(current.active == t)
+                                        .on_click(move |_, win, cx| {
+                                            let _ =
+                                                owner.update(cx, |w, cx| w.select_tab(t, win, cx));
+                                        }),
+                                );
+                            }
+                            w.tab_actions(id, menu.separator(), cx)
+                        })
+                    }),
+            )
+            .on_drop(cx.listener(move |w, drag: &Drag, win, cx| match *drag {
+                Drag::Tab(from) => w.move_tab(from, group, None, Placement::Center, win, cx),
+                Drag::Group(from) => w.dock_group(from, group, Placement::Center, cx),
+            }))
+            .into_any_element()
+    }
+
+    fn drop_areas(&self, group: PaneId, cx: &Context<Self>) -> impl IntoElement + use<> {
+        div().absolute().inset_0().children(
+            [
+                (Placement::Left, 0., 0., 0.24, 1.),
+                (Placement::Right, 0.76, 0., 0.24, 1.),
+                (Placement::Above, 0.24, 0., 0.52, 0.24),
+                (Placement::Below, 0.24, 0.76, 0.52, 0.24),
+                (Placement::Center, 0.24, 0.24, 0.52, 0.52),
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(index, (place, x, y, width, height))| {
+                div()
+                    .id(("dock", index))
+                    .absolute()
+                    .left(relative(x))
+                    .top(relative(y))
+                    .w(relative(width))
+                    .h(relative(height))
+                    .drag_over::<Drag>(|s, _, _, cx| {
+                        s.bg(cx.theme().link.opacity(0.17))
+                            .border_2()
+                            .border_color(cx.theme().link)
+                    })
+                    .on_drop(cx.listener(move |w, drag: &Drag, win, cx| match *drag {
+                        Drag::Group(from) => w.dock_group(from, group, place, cx),
+                        Drag::Tab(tab) => w.move_tab(tab, group, None, place, win, cx),
+                    }))
+            }),
+        )
+    }
+
+    pub(crate) fn layout_view(
+        &self,
+        layout: &Layout,
+        area: Size<Pixels>,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        match layout {
+            Layout::Split { axis, children } => {
+                let key = children[1].first();
+                let id = SharedString::from(format!("split-{}-{key}", self.layout_epoch));
+                let horizontal = *axis == SplitAxis::Columns;
+                let group = if horizontal {
+                    h_resizable(id)
+                } else {
+                    v_resizable(id)
+                };
+                let ratio = self.ratios.get(&key).copied();
+                let owner = cx.weak_entity();
+                group
+                    .on_resize(move |state, _, cx| {
+                        if let [a, b] = state.read(cx).sizes().as_slice()
+                            && *a + *b > px(0.)
+                        {
+                            let frac = f32::from(*a) / f32::from(*a + *b);
+                            let _ = owner.update(cx, |w, _| {
+                                w.ratios.insert(key, frac.clamp(0.05, 0.95));
+                            });
+                        }
+                    })
+                    .children(children.iter().enumerate().map(|(ix, child)| {
+                        let mut area = area;
+                        let fraction = ratio.unwrap_or(0.5);
+                        let share = if ix == 0 { fraction } else { 1. - fraction };
+                        let span = if horizontal {
+                            &mut area.width
+                        } else {
+                            &mut area.height
+                        };
+                        *span *= share;
+                        let initial = *span;
+                        resizable_panel()
+                            .when(ix == 0 && ratio.is_some(), |panel| panel.size(initial))
+                            .child(self.layout_view(child, area, cx))
+                    }))
+                    .into_any_element()
+            }
+            Layout::Pane(group) => {
+                let group = *group;
+                if let Some(link) = self.preview.as_ref().filter(|v| v.target == group) {
+                    return div()
+                        .size_full()
+                        .flex()
+                        .flex_col()
+                        .overflow_hidden()
+                        .child(
+                            div()
+                                .px_3()
+                                .h_8()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .bg(cx.theme().sidebar)
+                                .text_xs()
+                                .child(label("preview"))
+                                .child(
+                                    Button::new("preview-close")
+                                        .ghost()
+                                        .small()
+                                        .icon(IconName::Close)
+                                        .tooltip(label("dismiss"))
+                                        .on_click(cx.listener(|w, _, _, cx| {
+                                            w.dismiss_preview();
+                                            cx.notify();
+                                        })),
+                                ),
+                        )
+                        .child(div().min_h_0().flex_1().child(link.pane.clone()))
+                        .into_any_element();
+                }
+                let id = self.groups[&group].active;
+                let slot = &self.files[&id];
+                div()
+                    .id(("pane", group))
+                    .test_support()
+                    .size_full()
+                    .min_w_0()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .overflow_hidden()
+                    .child(self.strip(group, area.width, cx))
+                    .child(
+                        div()
+                            .id(("body", group))
+                            .test_support()
+                            .relative()
+                            .flex_1()
+                            .min_h_0()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |w, _, win, cx| {
+                                    w.activate(id, cx);
+                                    win.focus(&w.focus, cx);
+                                }),
+                            )
+                            .child(slot.pane.clone())
+                            .when(cx.has_active_drag(), |d| {
+                                d.child(self.drop_areas(group, cx))
+                            }),
+                    )
+                    .when_some(
+                        slot.command.as_ref().filter(|_| self.settings.command),
+                        |d, cmd| d.child(self.command_bar(id, cmd, cx)),
+                    )
+                    .when(slot.shell.is_some(), |d| {
+                        d.child(
+                            Button::new(("tab-terminal", id))
+                                .small()
+                                .ghost()
+                                .icon(assets::IconName::SquareTerminal)
+                                .label(label("tab_terminal"))
+                                .tooltip("Ctrl+↓")
+                                .on_click(cx.listener(move |w, _, win, cx| {
+                                    w.activate(id, cx);
+                                    w.focus_command(win, cx);
+                                })),
+                        )
+                    })
+                    .into_any_element()
+            }
+        }
+    }
+}

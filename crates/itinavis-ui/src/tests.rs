@@ -52,7 +52,11 @@ async fn rename_checks_collisions_and_keeps_each_panes_command_draft(cx: &mut Te
     let command = |cx: &mut TestAppContext, text: &str| {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            assert_eq!(win.find("local-command").value(), Some(text));
+            assert_eq!(
+                win.find(("local-command", workspace.read(cx).active))
+                    .value(),
+                Some(text)
+            );
         })
         .unwrap();
     };
@@ -138,7 +142,7 @@ async fn rename_checks_collisions_and_keeps_each_panes_command_draft(cx: &mut Te
     command(cx, "draft");
     keys(cx, &["escape", "ctrl-t", "ctrl-down", "up"]);
     command(cx, "");
-    keys(cx, &["=second", "escape", "tab"]);
+    keys(cx, &["=second", "escape", "ctrl-tab"]);
     command(cx, "draft");
 }
 
@@ -213,7 +217,11 @@ async fn file_actions_respect_the_parent_row_command_focus_and_raw_folder_name(
     press(cx, "f2");
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert_eq!(win.find("local-command").focused(), Some(true));
+        assert_eq!(
+            win.find(("local-command", workspace.read(cx).active))
+                .focused(),
+            Some(true)
+        );
         assert!(win.try_find("path-entry").is_none());
     })
     .unwrap();
@@ -665,11 +673,11 @@ async fn keyboard_navigation_updates_selection_and_toggles_preview(cx: &mut Test
     cx.update(|cx| assert!(workspace.read(cx).preview.is_none()));
     press("f5", cx);
     cx.update(|cx| assert!(workspace.read(cx).destination(cx).is_none()));
-    press("ctrl-t", cx);
+    press("ctrl-shift-t", cx);
     cx.update(|cx| assert_eq!(workspace.read(cx).files.len(), 2));
     press("tab", cx);
     cx.update(|cx| assert_eq!(workspace.read(cx).active, 0));
-    press("ctrl-w", cx);
+    press("ctrl-shift-w", cx);
     cx.update(|cx| assert_eq!(workspace.read(cx).files.len(), 1));
 }
 
@@ -736,7 +744,7 @@ async fn copy_to_neighbor_and_inspect_operations(cx: &mut TestAppContext) {
     });
     press("home", cx);
     press("down", cx);
-    press("ctrl-t", cx);
+    press("ctrl-shift-t", cx);
     cx.update(|cx| assert!(workspace.read(cx).active_pane(cx).on_parent()));
     press("down", cx);
     press("enter", cx);

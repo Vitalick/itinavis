@@ -4,6 +4,7 @@ mod commands;
 mod preferences;
 mod remote;
 mod settings;
+mod tabs;
 mod terminal;
 #[cfg(test)]
 mod tests;
@@ -47,6 +48,15 @@ actions!(
         NextPane,
         TogglePreview,
         Dismiss,
+        NewTab,
+        CloseTab,
+        NextTab,
+        PreviousTab,
+        ReopenTab,
+        LeftDrive,
+        RightDrive,
+        ActiveDrive,
+        SwapPanes,
         SplitFiles,
         CloseFiles,
         ViewFile,
@@ -92,6 +102,8 @@ struct FileSlot {
     shell: Option<Entity<Shell>>,
     command: Option<commands::CommandLine>,
     bookmarks: bookmarks::Scope,
+    title: Option<String>,
+    pinned: bool,
 }
 
 struct QuickView {
@@ -103,13 +115,18 @@ struct QuickView {
 
 struct Workspace {
     layout: Layout,
-    files: BTreeMap<PaneId, FileSlot>,
+    files: BTreeMap<tabs::TabId, FileSlot>,
+    groups: BTreeMap<PaneId, tabs::Group>,
+    ratios: BTreeMap<PaneId, f32>,
+    closed: std::collections::VecDeque<PathBuf>,
+    layout_epoch: usize,
     active: PaneId,
     next_id: PaneId,
     preview: Option<QuickView>,
     viewer: Arc<Viewer>,
     focus: FocusHandle,
     settings: Settings,
+    layout_startup: view::Environment,
     mode: view::WorkMode,
     solo: bool,
     settings_error: Option<String>,
@@ -135,12 +152,17 @@ impl Workspace {
         let mut workspace = Self {
             layout: Layout::Pane(0),
             files: BTreeMap::new(),
+            groups: BTreeMap::from([(0, tabs::Group::new(0))]),
+            ratios: BTreeMap::new(),
+            closed: Default::default(),
+            layout_epoch: 0,
             active: 0,
             next_id: 1,
             preview: None,
             viewer: Arc::new(Viewer::default()),
             focus,
             mode: settings.startup.mode,
+            layout_startup: settings.startup,
             solo: settings.startup.mode != view::WorkMode::Files && !settings.startup.dual,
             settings,
             settings_error,
@@ -150,6 +172,9 @@ impl Workspace {
             expanded: false,
             local: folder.clone(),
         };
+        if workspace.restore_layout(window, cx) {
+            return workspace;
+        }
         workspace.add_files(0, folder.clone(), window, cx);
         // In SSH views the incoming SFTP pane supplies the other side.
         if workspace.settings.startup.dual && workspace.mode == view::WorkMode::Files {
@@ -167,7 +192,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let remote = folder.source.is_remote();
-        let pane = cx.new(|cx| FilePane::new(folder, self.settings.options, cx));
+        let options = self.settings.pane_options(self.group(id));
+        let pane = cx.new(|cx| FilePane::new(folder, options, cx));
         let mode = self
             .files
             .get(&self.active)
@@ -186,6 +212,14 @@ impl Workspace {
                     PaneEvent::Activate => {
                         workspace.activate(id, cx);
                         cx.notify();
+                    }
+                    PaneEvent::OpenPath => {
+                        workspace.activate(id, cx);
+                        workspace.path_dialog(PathAction::Open, win, cx);
+                    }
+                    PaneEvent::Bookmarks => {
+                        workspace.activate(id, cx);
+                        workspace.bookmark_dialog(win, cx);
                     }
                     PaneEvent::Rename => {
                         workspace.activate(id, cx);
@@ -212,19 +246,27 @@ impl Workspace {
                     }
                 },
             );
+        let command = (!remote).then(|| commands::CommandLine::new(id, &pane, window, cx));
         self.files.insert(
             id,
             FileSlot {
                 pane,
                 _events: events,
+                title: None,
+                pinned: false,
                 shell: None,
-                command: (!remote).then(|| commands::CommandLine::new(id, window, cx)),
+                command,
                 bookmarks: bookmarks::Scope::new(remote, cx),
             },
         );
     }
 
     fn activate(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        let group = self.group(id);
+        if self.groups[&group].active != id {
+            self.dismiss_preview();
+            self.groups.get_mut(&group).unwrap().active = id;
+        }
         if self.active != id {
             if let Some(old) = self.files.get(&self.active) {
                 old.pane.update(cx, |p, cx| p.set_active(false, cx));
@@ -238,7 +280,8 @@ impl Workspace {
     fn split_leaf(&mut self, id: PaneId, axis: SplitAxis) -> PaneId {
         let new_id = self.next_id;
         self.next_id += 1;
-        self.layout.split(id, new_id, axis);
+        self.layout.split(self.group(id), new_id, axis);
+        self.groups.insert(new_id, tabs::Group::new(new_id));
         new_id
     }
 
@@ -263,8 +306,14 @@ impl Workspace {
             return;
         }
         let source = self.active;
-        let neighbor = self.layout.neighbor(source);
-        let target = neighbor.unwrap_or_else(|| self.split_leaf(source, SplitAxis::Columns));
+        let group = self.group(source);
+        let neighbor = self.layout.neighbor(group);
+        let target = neighbor.unwrap_or_else(|| {
+            let id = self.next_id;
+            self.next_id += 1;
+            self.layout.split(group, id, SplitAxis::Columns);
+            id
+        });
         let selected = self.files[&source].pane.read(cx).selected_file();
         let pane = cx.new(|cx| {
             let mut pane = PreviewPane::new(self.viewer.clone());
@@ -286,146 +335,10 @@ impl Workspace {
         let folder = self.files[&self.active].pane.read(cx).folder().clone();
         let id = self.split_leaf(self.active, axis);
         self.add_files(id, folder, window, cx);
-        let shell = self.files[&self.active].shell.clone();
-        let bookmarks = self.files[&self.active].bookmarks.clone();
-        if let Some(slot) = self.files.get_mut(&id) {
-            slot.shell = shell;
-            slot.bookmarks = bookmarks;
-        }
+        self.copy_session(self.active, id, cx);
         self.activate(id, cx);
+        window.focus(&self.focus, cx);
         cx.notify();
-    }
-
-    fn close(&mut self, cx: &mut Context<Self>) {
-        self.dismiss_preview();
-        self.expanded = false;
-        if let Some(next) = self.layout.neighbor(self.active) {
-            self.layout.close(self.active);
-            self.files.remove(&self.active);
-            self.activate(next, cx);
-        }
-        cx.notify();
-    }
-
-    fn next_pane(&mut self, cx: &mut Context<Self>) {
-        self.expanded = false;
-        if self.solo {
-            self.dismiss_preview();
-        }
-        let visible = |id: &&PaneId| self.preview.as_ref().is_none_or(|v| v.target != **id);
-        if let Some(next) = self
-            .files
-            .keys()
-            .filter(visible)
-            .find(|id| **id > self.active)
-            .or_else(|| self.files.keys().find(visible))
-        {
-            self.activate(*next, cx);
-            cx.notify();
-        }
-    }
-
-    fn layout_view(&self, layout: &Layout, cx: &Context<Self>) -> AnyElement {
-        match layout {
-            Layout::Split { axis, children } => {
-                let id = ("split", children[1].first());
-                let group = match axis {
-                    SplitAxis::Columns => h_resizable(id),
-                    SplitAxis::Rows => v_resizable(id),
-                };
-                group
-                    .children(
-                        children
-                            .iter()
-                            .map(|child| resizable_panel().child(self.layout_view(child, cx))),
-                    )
-                    .into_any_element()
-            }
-            Layout::Pane(id) => {
-                let preview = self.preview.as_ref().filter(|v| v.target == *id);
-                let (title, view) = if let Some(link) = preview {
-                    (label("preview"), link.pane.clone().into_any_element())
-                } else {
-                    (
-                        self.files[id]
-                            .shell
-                            .as_ref()
-                            .map(|s| s.read(cx).title.clone())
-                            .unwrap_or_else(|| label("files")),
-                        self.files[id].pane.clone().into_any_element(),
-                    )
-                };
-                let id = *id;
-                div()
-                    .id(("pane", id))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |w, _, window, cx| {
-                            if w.files.contains_key(&id)
-                                && w.preview.as_ref().is_none_or(|v| v.target != id)
-                            {
-                                w.activate(id, cx);
-                                window.focus(&w.focus, cx);
-                                cx.notify();
-                            }
-                        }),
-                    )
-                    .size_full()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .h_8()
-                            .px_3()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .bg(cx.theme().sidebar)
-                            .border_b_2()
-                            .border_color(if id == self.active {
-                                cx.theme().link
-                            } else {
-                                cx.theme().border
-                            })
-                            .child(div().min_w_0().flex_1().truncate().child(title))
-                            .when(preview.is_none(), |d| {
-                                d.child(
-                                    Button::new("rename-entry")
-                                        .small()
-                                        .ghost()
-                                        .label(label("rename_entry"))
-                                        .tooltip("F2 · Shift+F6")
-                                        .disabled(
-                                            !self.files[&id].pane.read(cx).has_single_selection(),
-                                        )
-                                        .on_click(cx.listener(move |w, _, win, cx| {
-                                            w.activate(id, cx);
-                                            w.path_dialog(PathAction::Rename, win, cx);
-                                            cx.notify();
-                                        })),
-                                )
-                                .child(
-                                    Button::new("bookmarks")
-                                        .small()
-                                        .ghost()
-                                        .icon(assets::IconName::Star)
-                                        .accessibility_label(label("bookmarks"))
-                                        .tooltip(format!("{}  Ctrl+D", label("bookmarks")))
-                                        .on_click(cx.listener(move |w, _, win, cx| {
-                                            w.activate(id, cx);
-                                            w.bookmark_dialog(win, cx);
-                                            cx.notify();
-                                        })),
-                                )
-                            }),
-                    )
-                    .child(div().flex_1().min_h_0().min_w_0().child(view))
-                    .into_any_element()
-            }
-        }
     }
 
     fn save_settings(&mut self, cx: &mut Context<Self>) {
@@ -463,17 +376,11 @@ impl Workspace {
             folder.path.to_string_lossy().replace('\\', "/")
         )
     }
-    fn close_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.files.len() == 1 && self.shell().is_some() {
-            self.dismiss_preview();
-            self.expanded = false;
-            self.add_files(self.active, self.local.clone(), window, cx);
-        } else {
-            self.close(cx);
-        }
-        cx.notify();
-    }
     fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if cx.stop_active_drag(window) {
+            cx.notify();
+            return;
+        }
         if !self.dismiss_operations() {
             if self.expanded {
                 self.expanded = false;
@@ -597,13 +504,20 @@ impl Workspace {
             .child(self.operations_button(cx))
     }
 
-    fn file_area(&self, cx: &Context<Self>) -> AnyElement {
+    fn file_area(&self, window: &Window, cx: &Context<Self>) -> AnyElement {
+        let mut area = window.viewport_size();
+        area.height -= window.rem_size() * 5.;
         div()
             .size_full()
             .min_h_0()
             .min_w_0()
-            .track_focus(&self.focus)
-            .key_context(WORKSPACE_CONTEXT)
+            .relative()
+            .child(
+                div()
+                    .absolute()
+                    .track_focus(&self.focus)
+                    .key_context(WORKSPACE_CONTEXT),
+            )
             .on_action(
                 cx.listener(|w, _: &PreviousEntry, _, cx| {
                     w.update_pane(cx, |p, cx| p.step(-1, cx))
@@ -653,10 +567,17 @@ impl Workspace {
             )
             .on_action(cx.listener(|w, _: &NextPane, _, cx| w.next_pane(cx)))
             .on_action(cx.listener(|w, _: &TogglePreview, _, cx| w.toggle_preview(cx)))
-            .on_action(
-                cx.listener(|w, _: &SplitFiles, win, cx| w.split(SplitAxis::Columns, win, cx)),
-            )
-            .on_action(cx.listener(|w, _: &CloseFiles, win, cx| w.close_active(win, cx)))
+            .on_action(cx.listener(|w, _: &NewTab, win, cx| w.add_shortcut(false, win, cx)))
+            .on_action(cx.listener(|w, _: &SplitFiles, win, cx| w.add_shortcut(true, win, cx)))
+            .on_action(cx.listener(|w, _: &CloseTab, win, cx| w.close_shortcut(false, win, cx)))
+            .on_action(cx.listener(|w, _: &CloseFiles, win, cx| w.close_shortcut(true, win, cx)))
+            .on_action(cx.listener(|w, _: &NextTab, win, cx| w.cycle_tab(1, win, cx)))
+            .on_action(cx.listener(|w, _: &PreviousTab, win, cx| w.cycle_tab(-1, win, cx)))
+            .on_action(cx.listener(|w, _: &ReopenTab, win, cx| w.reopen_tab(win, cx)))
+            .on_action(cx.listener(|w, _: &SwapPanes, _, cx| w.swap_panes(cx)))
+            .on_action(cx.listener(|w, _: &LeftDrive, win, cx| w.open_drives(Some(0), win, cx)))
+            .on_action(cx.listener(|w, _: &RightDrive, win, cx| w.open_drives(Some(1), win, cx)))
+            .on_action(cx.listener(|w, _: &ActiveDrive, win, cx| w.open_drives(None, win, cx)))
             .on_action(cx.listener(|w, _: &ViewFile, _, cx| w.view_file(cx)))
             .on_action(cx.listener(|w, _: &EditFile, _, cx| w.edit_file(cx)))
             .on_action(cx.listener(|w, _: &CopyFile, win, cx| w.copy_file(win, cx)))
@@ -701,13 +622,13 @@ impl Workspace {
             .on_action(cx.listener(|w, _: &Preferences, win, cx| w.preferences(win, cx)))
             .on_action(cx.listener(|w, _: &Dismiss, win, cx| w.dismiss(win, cx)))
             .child(if self.solo {
-                let mut visible = Layout::Pane(self.active);
+                let mut visible = Layout::Pane(self.group(self.active));
                 if let Some(preview) = &self.preview {
-                    visible.split(self.active, preview.target, SplitAxis::Columns);
+                    visible.split(self.group(self.active), preview.target, SplitAxis::Columns);
                 }
-                self.layout_view(&visible, cx)
+                self.layout_view(&visible, area, cx)
             } else {
-                self.layout_view(&self.layout, cx)
+                self.layout_view(&self.layout, area, cx)
             })
             .into_any_element()
     }
@@ -784,12 +705,12 @@ impl Render for Workspace {
                 term
             } else {
                 v_resizable(("terminal-split", self.active))
-                    .child(resizable_panel().child(self.file_area(cx)))
+                    .child(resizable_panel().child(self.file_area(window, cx)))
                     .child(resizable_panel().child(term))
                     .into_any_element()
             }
         } else {
-            self.file_area(cx)
+            self.file_area(window, cx)
         };
         div()
             .relative()
@@ -848,13 +769,6 @@ impl Render for Workspace {
                         ),
                 )
             })
-            .when_some(
-                self.files[&self.active]
-                    .command
-                    .as_ref()
-                    .filter(|_| self.settings.command),
-                |d, command| d.child(self.command_bar(command, cx)),
-            )
             .when(!self.expanded && self.settings.buttons, |d| {
                 d.child(self.footer(window, cx))
             })
@@ -888,8 +802,17 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("delete", DeleteFile, context),
         KeyBinding::new("ctrl-q", TogglePreview, context),
         KeyBinding::new("escape", Dismiss, context),
-        KeyBinding::new("ctrl-t", SplitFiles, context),
-        KeyBinding::new("ctrl-w", CloseFiles, context),
+        KeyBinding::new("ctrl-t", NewTab, context),
+        KeyBinding::new("ctrl-w", CloseTab, context),
+        KeyBinding::new("ctrl-shift-t", SplitFiles, context),
+        KeyBinding::new("ctrl-shift-w", CloseFiles, context),
+        KeyBinding::new("ctrl-tab", NextTab, context),
+        KeyBinding::new("ctrl-shift-tab", PreviousTab, context),
+        KeyBinding::new("ctrl-alt-t", ReopenTab, context),
+        KeyBinding::new("ctrl-u", SwapPanes, context),
+        KeyBinding::new("alt-f1", LeftDrive, context),
+        KeyBinding::new("alt-f2", RightDrive, context),
+        KeyBinding::new("alt-d", ActiveDrive, context),
         KeyBinding::new("tab", NextPane, context),
         KeyBinding::new("insert", Mark, context),
         KeyBinding::new("ctrl-a", MarkAll, context),
@@ -948,6 +871,11 @@ fn main() {
             };
             cx.activate(true);
             let workspace = cx.new(|cx| Workspace::new(folder, window, cx));
+            let closing = workspace.downgrade();
+            window.on_window_should_close(cx, move |_, cx| {
+                let _ = closing.update(cx, |w, cx| w.save_layout(cx));
+                true
+            });
             let owner = workspace.downgrade();
             window.on_next_frame(move |win, cx| {
                 let _ = owner.update(cx, |w, cx| w.startup(win, cx));

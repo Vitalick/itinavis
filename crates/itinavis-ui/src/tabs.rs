@@ -1,0 +1,449 @@
+//! Pane groups own the order of tabs. A tab keeps its live entities when moved.
+use super::*;
+use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
+
+mod persistence;
+mod strip;
+#[cfg(test)]
+mod tests;
+
+pub(super) type TabId = usize;
+
+pub(super) struct Group {
+    pub active: TabId,
+    tabs: Vec<TabId>,
+}
+
+impl Group {
+    pub fn new(id: TabId) -> Self {
+        Self {
+            active: id,
+            tabs: vec![id],
+        }
+    }
+
+    fn remove(&mut self, id: TabId) -> Option<TabId> {
+        let ix = self.tabs.iter().position(|&t| t == id)?;
+        self.tabs.remove(ix);
+        if self.tabs.is_empty() {
+            return None;
+        }
+        if self.active == id {
+            self.active = self.tabs[ix.min(self.tabs.len() - 1)];
+        }
+        Some(self.active)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Placement {
+    Center,
+    Left,
+    Right,
+    Above,
+    Below,
+}
+
+impl Placement {
+    fn edge(self) -> Option<(SplitAxis, bool)> {
+        match self {
+            Self::Center => None,
+            Self::Left => Some((SplitAxis::Columns, true)),
+            Self::Right => Some((SplitAxis::Columns, false)),
+            Self::Above => Some((SplitAxis::Rows, true)),
+            Self::Below => Some((SplitAxis::Rows, false)),
+        }
+    }
+}
+
+impl Workspace {
+    pub(super) fn group(&self, id: TabId) -> PaneId {
+        self.groups
+            .iter()
+            .find(|(_, group)| group.tabs.contains(&id))
+            .map(|(&id, _)| id)
+            .expect("a tab always has a pane group")
+    }
+
+    fn display_name(&self, id: TabId, cx: &App) -> String {
+        let slot = &self.files[&id];
+        if let Some(title) = &slot.title {
+            return title.clone();
+        }
+        let path = &slot.pane.read(cx).folder().path;
+        path.file_name()
+            .unwrap_or(path.as_os_str())
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    pub(super) fn copy_session(&mut self, from: TabId, to: TabId, cx: &mut Context<Self>) {
+        let original = self.files[&from].pane.clone();
+        let shell = self.files[&from].shell.clone();
+        let bookmarks = self.files[&from].bookmarks.clone();
+        let slot = self.files.get_mut(&to).unwrap();
+        slot.pane
+            .update(cx, |p, cx| p.inherit_sizes(original.read(cx)));
+        if let Some(shell) = &shell {
+            let title = shell.read(cx).title.clone();
+            slot.pane.update(cx, |p, cx| p.set_server_name(title, cx));
+        }
+        slot.shell = shell;
+        slot.bookmarks = bookmarks;
+    }
+
+    fn select_tab(&mut self, id: TabId, win: &mut Window, cx: &mut Context<Self>) {
+        if !self.files.contains_key(&id) {
+            return;
+        }
+        self.dismiss_preview();
+        self.expanded = false;
+        self.activate(id, cx);
+        win.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    pub(super) fn create_tab(
+        &mut self,
+        from: TabId,
+        folder: Option<Location>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dismiss_preview();
+        let group = self.group(from);
+        let id = self.next_id;
+        self.next_id += 1;
+        let tabs = &mut self.groups.get_mut(&group).unwrap().tabs;
+        let ix = tabs.iter().position(|t| *t == from).unwrap();
+        tabs.insert(ix + 1, id);
+        let duplicate = folder.is_none();
+        let location = folder.unwrap_or_else(|| self.files[&from].pane.read(cx).folder().clone());
+        self.add_files(id, location, win, cx);
+        if duplicate {
+            self.copy_session(from, id, cx);
+            let mode = self.files[&from].pane.read(cx).navigation();
+            self.files[&id]
+                .pane
+                .update(cx, |p, cx| p.set_navigation(mode, cx));
+        }
+        self.select_tab(id, win, cx);
+    }
+
+    pub(super) fn add_shortcut(&mut self, shifted: bool, win: &mut Window, cx: &mut Context<Self>) {
+        if shifted != self.settings.legacy_pane_keys {
+            self.split(SplitAxis::Columns, win, cx);
+        } else {
+            self.create_tab(self.active, None, win, cx);
+        }
+    }
+
+    pub(super) fn cycle_tab(&mut self, delta: isize, win: &mut Window, cx: &mut Context<Self>) {
+        let group = &self.groups[&self.group(self.active)];
+        let ix = group.tabs.iter().position(|&t| t == self.active).unwrap();
+        let next = (ix as isize + delta).rem_euclid(group.tabs.len() as isize) as usize;
+        self.select_tab(group.tabs[next], win, cx);
+    }
+
+    pub(super) fn next_pane(&mut self, cx: &mut Context<Self>) {
+        self.expanded = false;
+        if self.solo {
+            self.dismiss_preview();
+        }
+        let groups: Vec<_> = self
+            .layout
+            .panes()
+            .into_iter()
+            .filter(|id| self.preview.as_ref().is_none_or(|v| v.target != *id))
+            .collect();
+        if let Some(ix) = groups.iter().position(|&g| g == self.group(self.active)) {
+            let dest = groups[(ix + 1) % groups.len()];
+            self.activate(self.groups[&dest].active, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn open_drives(
+        &mut self,
+        side: Option<usize>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dismiss_preview();
+        if !self.solo
+            && let Some(group) = side.and_then(|n| self.layout.panes().get(n).copied())
+        {
+            self.activate(self.groups[&group].active, cx);
+        }
+        win.focus(&self.focus, cx);
+        self.update_pane(cx, |p, cx| p.drive_menu(win, cx));
+    }
+
+    pub(super) fn reopen_tab(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if let Some(path) = self.closed.pop_front() {
+            self.create_tab(self.active, Some(self.local.at(path)), win, cx);
+        }
+    }
+
+    pub(super) fn close_shortcut(
+        &mut self,
+        shifted: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if shifted != self.settings.legacy_pane_keys {
+            self.close_active(win, cx);
+        } else {
+            self.close_tab(self.active, win, cx);
+        }
+    }
+
+    fn forget_tab(&mut self, id: TabId, cx: &App) {
+        if let Some(slot) = self.files.remove(&id) {
+            let folder = slot.pane.read(cx).folder();
+            if !folder.source.is_remote() {
+                self.closed.push_front(folder.path.clone());
+                self.closed.truncate(20);
+            }
+        }
+    }
+
+    fn close_tab(&mut self, id: TabId, win: &mut Window, cx: &mut Context<Self>) {
+        if self.files.get(&id).is_none_or(|s| s.pinned) {
+            return;
+        }
+        let group = self.group(id);
+        if self.groups[&group].tabs.len() == 1 {
+            self.select_tab(id, win, cx);
+            self.close_active(win, cx);
+            return;
+        }
+        if let Some(shell) = self.files[&id].shell.as_ref()
+            && self
+                .files
+                .values()
+                .filter(|s| s.shell.as_ref() == Some(shell))
+                .count()
+                == 1
+        {
+            let owner = cx.weak_entity();
+            let mut text = self.describe(self.files[&id].pane.read(cx).folder(), cx);
+            if self.transfers.busy() {
+                text.push_str(&format!("\n{}", label("transfer_continues")));
+            }
+            win.open_alert_dialog(cx, move |dialog, _, _| {
+                let owner = owner.clone();
+                dialog
+                    .confirm()
+                    .title(label("tab_close"))
+                    .description(text.clone())
+                    .button_props(commands::buttons("tab_close"))
+                    .on_ok(move |_, win, cx| {
+                        let _ = owner.update(cx, |w, cx| {
+                            if w.groups
+                                .get(&group)
+                                .is_some_and(|g| g.tabs.len() > 1 && g.tabs.contains(&id))
+                            {
+                                w.remove_tab(group, id, win, cx);
+                            }
+                        });
+                        true
+                    })
+            });
+            return;
+        }
+        self.remove_tab(group, id, win, cx);
+    }
+
+    fn remove_tab(&mut self, group: PaneId, id: TabId, win: &mut Window, cx: &mut Context<Self>) {
+        self.dismiss_preview();
+        let next = self.groups.get_mut(&group).unwrap().remove(id).unwrap();
+        self.forget_tab(id, cx);
+        if id == self.active {
+            self.select_tab(next, win, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn close_active(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.dismiss_preview();
+        self.expanded = false;
+        let group = self.group(self.active);
+        let tabs = &self.groups[&group].tabs;
+        if tabs.iter().any(|id| self.files[id].pinned) {
+            self.notice = Some(label("unpin_first"));
+            cx.notify();
+            return;
+        }
+        if self.groups.len() == 1 && tabs.len() == 1 && self.shell().is_none() {
+            return;
+        }
+        if tabs.len() > 1 || tabs.iter().any(|id| self.files[id].shell.is_some()) {
+            let owner = cx.weak_entity();
+            let ids = tabs.clone();
+            let names = ids
+                .iter()
+                .map(|&id| self.describe(self.files[&id].pane.read(cx).folder(), cx))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let busy = self.transfers.busy();
+            win.open_alert_dialog(cx, move |dialog, _, _| {
+                let owner = owner.clone();
+                let ids = ids.clone();
+                let detail = if busy {
+                    format!("{}\n{}", label("transfer_continues"), names)
+                } else {
+                    names.clone()
+                };
+                dialog
+                    .confirm()
+                    .title(label("close"))
+                    .description(detail)
+                    .button_props(commands::buttons("close"))
+                    .on_ok(move |_, win, cx| {
+                        let _ = owner.update(cx, |w, cx| {
+                            if w.groups.get(&group).is_some_and(|g| g.tabs == ids) {
+                                w.close_group(group, win, cx);
+                            }
+                        });
+                        true
+                    })
+            });
+        } else {
+            self.close_group(group, win, cx);
+        }
+    }
+
+    fn close_group(&mut self, group: PaneId, win: &mut Window, cx: &mut Context<Self>) {
+        let old = self.groups.remove(&group).unwrap();
+        if let Some(next) = self.layout.neighbor(group) {
+            self.layout.close(group);
+            for tab in old.tabs {
+                self.forget_tab(tab, cx);
+            }
+            self.select_tab(self.groups[&next].active, win, cx);
+        } else {
+            let keep = old.active;
+            for tab in old.tabs {
+                if tab != keep {
+                    self.forget_tab(tab, cx);
+                }
+            }
+            self.groups.insert(group, Group::new(keep));
+            if self.files[&keep].pane.read(cx).folder().source.is_remote() {
+                self.add_files(keep, self.local.clone(), win, cx);
+            }
+            self.select_tab(keep, win, cx);
+        }
+        self.layout_epoch += 1;
+        cx.notify();
+    }
+
+    fn dock_group(
+        &mut self,
+        source: PaneId,
+        target: PaneId,
+        placement: Placement,
+        cx: &mut Context<Self>,
+    ) {
+        self.dismiss_preview();
+        if self.layout.dock(source, target, placement.edge()) {
+            if placement == Placement::Center {
+                // A splitter is keyed by its right or lower subtree's first group.
+                let a = self.ratios.remove(&source);
+                let b = self.ratios.remove(&target);
+                if let Some(r) = a {
+                    self.ratios.insert(target, r);
+                }
+                if let Some(r) = b {
+                    self.ratios.insert(source, r);
+                }
+            }
+            self.solo = false;
+            self.layout_epoch += 1;
+            self.activate(self.groups[&source].active, cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn swap_panes(&mut self, cx: &mut Context<Self>) {
+        self.dismiss_preview();
+        let source = self.group(self.active);
+        if let Some(target) = self.layout.neighbor(source) {
+            self.dock_group(source, target, Placement::Center, cx);
+        }
+    }
+
+    fn move_tab(
+        &mut self,
+        id: TabId,
+        target: PaneId,
+        before: Option<TabId>,
+        placement: Placement,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.files.contains_key(&id) || !self.groups.contains_key(&target) || before == Some(id)
+        {
+            return;
+        }
+        self.dismiss_preview();
+        let source = self.group(id);
+        let edge = placement.edge();
+        let single = self.groups[&source].tabs.len() == 1;
+        if single && (source == target || edge.is_some()) {
+            if source != target {
+                self.dock_group(source, target, placement, cx);
+            }
+            return;
+        }
+        let dest = if let Some((axis, before)) = edge {
+            let new = self.next_id;
+            self.next_id += 1;
+            self.layout.split(target, new, axis);
+            if before {
+                self.layout.dock(new, target, None);
+            }
+            self.groups.insert(new, Group::new(id));
+            self.solo = false;
+            new
+        } else {
+            target
+        };
+        if self.groups.get_mut(&source).unwrap().remove(id).is_none() {
+            self.groups.remove(&source);
+            self.layout.close(source);
+        }
+        if edge.is_none() {
+            let tabs = &mut self.groups.get_mut(&dest).unwrap().tabs;
+            let index = before.and_then(|t| tabs.iter().position(|&item| item == t));
+            tabs.insert(index.unwrap_or(tabs.len()), id);
+        }
+        if dest != source {
+            let opts = self.settings.pane_options(dest);
+            self.files[&id]
+                .pane
+                .update(cx, |p, cx| p.set_options(opts, cx));
+        }
+        self.select_tab(id, win, cx);
+        if edge.is_some() || single {
+            self.layout_epoch += 1;
+        }
+        cx.notify();
+    }
+
+    pub(super) fn reset_layout(&mut self, cx: &mut Context<Self>) {
+        self.dismiss_preview();
+        self.solo = false;
+        self.ratios.clear();
+        let mut groups = self.groups.keys().copied();
+        let mut last = groups.next().unwrap();
+        self.layout = Layout::Pane(last);
+        for id in groups {
+            self.layout.split(last, id, SplitAxis::Columns);
+            last = id;
+        }
+        self.layout_epoch += 1;
+        cx.notify();
+    }
+}

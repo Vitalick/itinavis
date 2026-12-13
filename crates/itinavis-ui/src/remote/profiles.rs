@@ -119,6 +119,7 @@ impl ConnectionForm {
     pub(super) fn open(
         path: io::Result<PathBuf>,
         owner: WeakEntity<Workspace>,
+        tab: Option<tabs::TabId>,
         window: &mut Window,
         cx: &mut App,
     ) -> Entity<Self> {
@@ -143,7 +144,7 @@ impl ConnectionForm {
                     };
                     let scheme = form.read(cx).selected_scheme(cx);
                     let _ = owner.update(cx, |w, cx| {
-                        w.start_connection(options, profile, scheme, win, cx)
+                        w.start_connection(options, profile, scheme, tab, win, cx)
                     });
                     true
                 })

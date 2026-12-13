@@ -1,0 +1,277 @@
+use super::{Drive, DriveKind, FilePane, PaneOptions};
+use gpui_kit::{AppContext, TestAppContext, px, size, test::TestWindowExt};
+use itinavis_files::{Entry, FileSource, Kind, Location, drives::Space};
+use std::{
+    io::{self, Read},
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+#[derive(Default)]
+struct Source {
+    connected: AtomicBool,
+}
+
+impl FileSource for Source {
+    fn is_remote(&self) -> bool {
+        true
+    }
+
+    fn list(&self, path: &Path) -> io::Result<Vec<Entry>> {
+        if path.starts_with("/usb") && !self.connected.load(Ordering::Relaxed) {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        Ok(vec![
+            Entry::posix(path.join("sub"), Kind::Folder, None),
+            Entry::posix(path.join("a"), Kind::File, Some(112)),
+            Entry::posix(path.join("b"), Kind::File, Some(134)),
+        ])
+    }
+
+    fn open(&self, _: &Path) -> io::Result<Box<dyn Read + Send>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+fn location(source: Arc<Source>, path: &str) -> Location {
+    Location {
+        source,
+        path: path.into(),
+    }
+}
+
+// Substitute a deterministic mount table, without ever touching the host's network.
+fn mounts(pane: &mut FilePane) {
+    pane.drives.server = None;
+    let mut usb = Drive::new("/usb", DriveKind::Removable);
+    usb.label = "Работа".to_owned();
+    usb.space = Some(Space {
+        available: 0,
+        total: 1024,
+    });
+    pane.drives.items = vec![Drive::new("/", DriveKind::Local), usb];
+    pane.drives.remember(&pane.folder.path);
+}
+
+#[gpui_kit::test]
+fn mount_selection_uses_component_boundaries_and_last_success_per_pane(cx: &mut TestAppContext) {
+    let source = Arc::new(Source::default());
+    source.connected.store(true, Ordering::Relaxed);
+    let mut create = |path| {
+        cx.new(|cx| FilePane::new(location(source.clone(), path), PaneOptions::default(), cx))
+    };
+    let left = create("/work");
+    let right = create("/other");
+    cx.run_until_parked();
+    for pane in [&left, &right] {
+        pane.update(cx, |p, cx| {
+            mounts(p);
+            assert_eq!(p.drives.root(Path::new("/usb2")), Path::new("/"));
+            assert_eq!(p.drives.root(Path::new("/usb/sub")), Path::new("/usb"));
+            p.switch_drive(Path::new("/usb"), cx);
+        });
+    }
+    cx.run_until_parked();
+    left.update(cx, |p, cx| p.go_to("/usb/sub".into(), cx));
+    cx.run_until_parked();
+    for pane in [&left, &right] {
+        pane.update(cx, |p, cx| p.switch_drive(Path::new("/"), cx));
+    }
+    cx.run_until_parked();
+    for (pane, expected) in [(&left, "/work"), (&right, "/other")] {
+        pane.update(cx, |p, cx| {
+            assert_eq!(p.folder.path, Path::new(expected));
+            p.switch_drive(Path::new("/usb"), cx);
+        });
+    }
+    cx.run_until_parked();
+    right.update(cx, |p, _| assert_eq!(p.folder.path, Path::new("/usb")));
+    left.update(cx, |p, cx| {
+        assert_eq!(p.folder.path, Path::new("/usb/sub"));
+        let before = p.drives.items.clone();
+        p.drives.update(&before[..1], Some(&p.folder.path));
+        assert_eq!(p.drives.items.len(), 1);
+        assert_eq!(
+            p.drives.destination(Path::new("/"), false),
+            Path::new("/work")
+        );
+        p.drives.update(&before, Some(&p.folder.path));
+        assert_eq!(p.drives.items.len(), 2);
+        assert_eq!(
+            p.drives.destination(Path::new("/usb"), false),
+            Path::new("/usb/sub")
+        );
+        p.options.always_root = true;
+        p.switch_drive(Path::new("/"), cx);
+    });
+    cx.run_until_parked();
+    left.update(cx, |p, _| assert_eq!(p.folder.path, Path::new("/")));
+}
+
+#[gpui_kit::test]
+async fn unplugged_drive_keeps_cursor_and_can_be_retried(cx: &mut TestAppContext) {
+    let source = Arc::new(Source::default());
+    let folder = location(source.clone(), "/work");
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(380.), px(420.)));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        mounts(p);
+        let title = p.drive_title(&p.drives.items[1]);
+        assert!(title.contains("Работа") && title.contains('0') && title.contains("KiB"));
+        p.step(1, cx);
+        p.mark(cx);
+    });
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click(("drive", 1usize), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, _| {
+        assert_eq!(p.folder.path, Path::new("/work"));
+        assert_eq!(p.current().unwrap().path, Path::new("/work/sub"));
+        assert_eq!(p.marked.len(), 1);
+        assert!(p.error.is_some() && p.ready());
+        assert!(!p.drives.last.contains_key(Path::new("/usb")));
+    });
+    source.connected.store(true, Ordering::Relaxed);
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("retry-listing", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, _| {
+        assert_eq!(p.folder.path, Path::new("/usb"));
+        assert!(p.error.is_none() && p.retry.is_none() && p.marked.is_empty());
+    });
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let selector = win.find("drive-selector").bounds();
+        let tile = win.find(("drive", 1usize)).bounds();
+        let space = win.find("drive-space").bounds();
+        assert!(selector.right() <= tile.left() && tile.right() <= space.left());
+        assert!(
+            space.right() <= px(380.) && space.size.width > px(110.),
+            "{space:?}"
+        );
+        assert!(win.find("parent").bounds().right() <= win.find("pane-history").bounds().left());
+        win.click("pane-history", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.press("down", cx);
+        win.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, _| assert_eq!(p.folder.path, Path::new("/work")));
+}
+
+#[gpui_kit::test]
+async fn remote_selector_uses_only_server_roots_and_works_without_the_bar(cx: &mut TestAppContext) {
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            let folder = location(Arc::default(), "/home/user");
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(360.), px(420.)));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        p.set_server_name("server".into(), cx);
+        assert!(p.drives.monitor.is_none());
+        assert_eq!(p.drives.items.len(), 2);
+        assert_eq!(p.drive_title(&p.drives.items[1]), "server · /home/user");
+        p.set_options(
+            PaneOptions {
+                drive_bar: false,
+                ..p.options
+            },
+            cx,
+        );
+    });
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find_all("drive-bar").is_empty());
+        win.click("drive-selector", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, _| assert!(p.drives.popup.is_some()));
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.press("down", cx);
+        win.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert!(p.drives.popup.is_none());
+        assert_eq!(p.folder.path, Path::new("/"));
+        p.set_options(
+            PaneOptions {
+                drive_bar: true,
+                drive_selector: false,
+                ..p.options
+            },
+            cx,
+        );
+    });
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find_all("drive-selector").is_empty());
+        assert!(!win.find_all("drive-bar").is_empty());
+        pane.update(cx, |p, cx| p.drive_menu(win, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.press("escape", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, _| assert!(p.drives.popup.is_none()));
+}
+
+#[gpui_kit::test]
+fn marked_size_tracks_partial_results_and_refiltering(cx: &mut TestAppContext) {
+    let pane = cx.new(|cx| {
+        FilePane::new(
+            location(Arc::default(), "/work"),
+            PaneOptions::default(),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        p.mark_all(cx);
+        assert_eq!(p.marked.len(), 3);
+        assert_eq!((p.marked_size.known, p.marked_size.bytes), (2, 246));
+        p.set_mask("a".into(), cx);
+        assert_eq!(p.marked.len(), 1);
+        assert_eq!((p.marked_size.known, p.marked_size.bytes), (1, 112));
+        p.step(1, cx);
+        p.mark(cx);
+        assert_eq!((p.marked_size.known, p.marked_size.bytes), (0, 0));
+    });
+}

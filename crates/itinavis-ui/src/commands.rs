@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(test)]
+mod tests;
 use gpui_kit::component::button::ButtonVariant;
 use itinavis_files::{Kind, child_path};
 use std::{
@@ -124,19 +126,44 @@ impl Render for PathForm {
 pub(super) struct CommandLine {
     input: Entity<InputState>,
     _events: Subscription,
+    _folder_events: Subscription,
+    folder: PathBuf,
+    drafts: VecDeque<(PathBuf, SharedString)>,
     history: VecDeque<SharedString>,
     browsing: Option<(usize, SharedString)>,
 }
 
 impl CommandLine {
-    pub(super) fn new(id: PaneId, window: &mut Window, cx: &mut Context<Workspace>) -> Self {
+    pub(super) fn new(
+        id: PaneId,
+        pane: &Entity<FilePane>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Self {
         let input = cx.new(|cx| InputState::new(window, cx));
+        let folder_events = cx.subscribe_in(pane, window, move |w, pane, event, window, cx| {
+            if matches!(event, PaneEvent::Selection)
+                && let Some(line) = w.files.get_mut(&id).and_then(|slot| slot.command.as_mut())
+            {
+                let folder = &pane.read(cx).folder().path;
+                if *folder != line.folder {
+                    line.change_folder(folder.clone(), window, cx);
+                }
+            }
+        });
         let events = cx.subscribe_in(&input, window, move |w, input, event, window, cx| {
-            if w.active != id {
+            if !w.settings.command
+                || w.expanded
+                || !w.files.contains_key(&id)
+                || w.groups[&w.group(id)].active != id
+            {
                 return;
             }
             match event {
-                InputEvent::PressEnter { .. } => {
+                InputEvent::Focus => w.activate(id, cx),
+                InputEvent::PressEnter { .. }
+                    if w.active == id && input.focus_handle(cx).is_focused(window) =>
+                {
                     let text = input.read(cx).value();
                     if w.run_command(&text, cx) {
                         if let Some(line) = w.command_mut() {
@@ -150,7 +177,7 @@ impl CommandLine {
                         window.focus(&w.focus, cx);
                     }
                 }
-                InputEvent::Change => {
+                InputEvent::Change if w.active == id => {
                     if let Some(line) = w.command_mut() {
                         line.browsing = None;
                     }
@@ -161,9 +188,34 @@ impl CommandLine {
         Self {
             input,
             _events: events,
+            _folder_events: folder_events,
+            folder: pane.read(cx).folder().path.clone(),
+            drafts: VecDeque::new(),
             history: VecDeque::new(),
             browsing: None,
         }
+    }
+
+    fn change_folder(&mut self, folder: PathBuf, window: &mut Window, cx: &mut App) {
+        // Browsing history must not replace the unfinished command for the old folder.
+        let draft = self
+            .browsing
+            .take()
+            .map_or_else(|| self.input.read(cx).value(), |(_, draft)| draft);
+        let previous = std::mem::replace(&mut self.folder, folder);
+        let restored = self
+            .drafts
+            .iter()
+            .position(|(path, _)| path == &self.folder)
+            .and_then(|i| self.drafts.remove(i))
+            .map(|(_, text)| text)
+            .unwrap_or_default();
+        if !draft.is_empty() {
+            self.drafts.push_front((previous, draft));
+            self.drafts.truncate(100);
+        }
+        self.input
+            .update(cx, |field, cx| field.set_value(restored, window, cx));
     }
 
     fn recall(&mut self, older: bool, window: &mut Window, cx: &mut App) {
@@ -304,9 +356,25 @@ impl Workspace {
         }
     }
 
-    pub(super) fn command_bar(&self, command: &CommandLine, cx: &Context<Self>) -> AnyElement {
-        let path = self.active_pane(cx).folder().path.display().to_string();
+    pub(super) fn command_bar(
+        &self,
+        id: PaneId,
+        command: &CommandLine,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let path = self.files[&id]
+            .pane
+            .read(cx)
+            .folder()
+            .path
+            .display()
+            .to_string();
         div()
+            .id(("command-bar", id))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |w, _, _, cx| w.activate(id, cx)),
+            )
             .flex()
             .flex_shrink_0()
             .items_center()
@@ -314,17 +382,22 @@ impl Workspace {
             .px_3()
             .py_1()
             .child(
-                Button::new("cwd")
+                Button::new(("cwd", id))
                     .small()
                     .ghost()
                     .label(label("command"))
                     .tooltip("Ctrl+↓")
-                    .on_click(cx.listener(|w, _, win, cx| w.focus_command(win, cx))),
+                    .on_click(cx.listener(move |w, _, win, cx| {
+                        w.activate(id, cx);
+                        w.focus_command(win, cx);
+                    })),
             )
             .child(
                 div()
                     .max_w(relative(0.35))
-                    .truncate()
+                    .text_ellipsis_middle()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
                     .child(format!("{path} >")),
@@ -333,7 +406,10 @@ impl Workspace {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .capture_key_down(cx.listener(|w, e: &KeyDownEvent, win, cx| {
+                    .capture_key_down(cx.listener(move |w, e: &KeyDownEvent, win, cx| {
+                        if w.active != id {
+                            return;
+                        }
                         if e.keystroke.modifiers != Modifiers::default() {
                             return;
                         }
@@ -350,7 +426,7 @@ impl Workspace {
                     }))
                     .child(
                         Input::new(&command.input)
-                            .id("local-command")
+                            .id(("local-command", id))
                             .small()
                             .aria_label(label("command")),
                     ),
@@ -358,12 +434,21 @@ impl Workspace {
             .into_any_element()
     }
 
-    pub(super) fn run_command(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+    fn run_command(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
         let text = text.trim();
         if text.is_empty() || self.shell().is_some() {
             return false;
         }
         let folder = self.active_pane(cx).folder().clone();
+        // A navigation may have completed before its selection event reached the input.
+        if folder.source.is_remote()
+            || self.files[&self.active]
+                .command
+                .as_ref()
+                .is_none_or(|line| line.folder != folder.path)
+        {
+            return false;
+        }
         if let Some((verb, rest)) = text.split_once(' ')
             && verb.eq_ignore_ascii_case("cd")
         {

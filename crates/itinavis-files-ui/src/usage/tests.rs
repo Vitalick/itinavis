@@ -14,7 +14,9 @@ use std::{
 #[derive(Default)]
 struct Source {
     calls: AtomicUsize,
+    scans: AtomicUsize,
     linked: AtomicBool,
+    denied: AtomicBool,
     hidden: AtomicBool,
     system: AtomicBool,
 }
@@ -26,6 +28,14 @@ impl FileSource for Source {
 
     fn is_link(&self, path: &Path) -> io::Result<bool> {
         Ok(path.ends_with("A") && self.linked.load(Relaxed))
+    }
+
+    fn list_tree(&self, path: &Path) -> io::Result<Vec<Entry>> {
+        self.scans.fetch_add(1, Relaxed);
+        if path.ends_with("C") && self.denied.load(Relaxed) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        self.list(path)
     }
 
     fn list(&self, path: &Path) -> io::Result<Vec<Entry>> {
@@ -60,8 +70,194 @@ fn root(source: Arc<Source>) -> Location {
 
 fn id(map: &SizeMap, path: &str) -> usize {
     (1..map.report.nodes.len())
-        .find(|&id| map.report.relative_path(id) == Path::new(path))
+        .find(|&id| map.report.path_below(map.root, id) == Path::new(path))
         .unwrap()
+}
+
+#[gpui_kit::test]
+fn measurement_map_navigation_and_return_reuse_one_tree(cx: &mut TestAppContext) {
+    let source = Arc::new(Source::default());
+    let pane = cx.new(|cx| FilePane::new(root(source.clone()), PaneOptions::default(), cx));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        p.step(1, cx);
+        p.measure(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(source.scans.load(Relaxed), 2);
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.current().unwrap().size, Some(600));
+        p.open(cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.entries[0].size, Some(150));
+        p.toggle_map(cx);
+        assert!(p.scan.is_none());
+        let report = p.map.as_ref().unwrap().report.clone();
+        p.toggle_map(cx);
+        p.toggle_map(cx);
+        assert!(Arc::ptr_eq(&report, &p.map.as_ref().unwrap().report));
+        p.parent(cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.current().unwrap().size, Some(600));
+        p.toggle_map(cx);
+    });
+    cx.run_until_parked();
+    // The parent itself needed one listing. Neither A nor C was scanned again.
+    assert_eq!(source.scans.load(Relaxed), 3);
+    let duplicate = cx.new(|cx| {
+        let mut tab = FilePane::new(root(source.clone()), PaneOptions::default(), cx);
+        tab.inherit_sizes(pane.read(cx));
+        tab
+    });
+    cx.run_until_parked();
+    duplicate.update(cx, |tab, cx| {
+        assert!(tab.on_parent());
+        tab.toggle_map(cx);
+        assert!(tab.scan.is_none());
+        assert!(Arc::ptr_eq(
+            &tab.map.as_ref().unwrap().report,
+            &pane.read(cx).map.as_ref().unwrap().report
+        ));
+    });
+    let report = pane.update(cx, |p, cx| {
+        let map = p.map.as_ref().unwrap();
+        assert_eq!(map.viewport().bytes, 1000);
+        let report = map.report.clone();
+        p.toggle_map(cx);
+        p.measure(cx);
+        assert!(p.scan.is_none());
+        p.history(false, cx);
+        report
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.folder.path, Path::new("/root/A"));
+        p.toggle_map(cx);
+        let map = p.map.as_ref().unwrap();
+        assert!(Arc::ptr_eq(&report, &map.report));
+        assert_eq!(map.viewport().bytes, 600);
+        let c = id(map, "C");
+        p.pick_tile(Target::Entry(c), true, cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.folder.path, Path::new("/root/A/C"));
+        p.toggle_map(cx);
+        let map = p.map.as_ref().unwrap();
+        assert_eq!(map.viewport().bytes, 150);
+        let file = id(map, "little");
+        p.pick_tile(Target::Entry(file), true, cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, _| {
+        assert_eq!(p.selected_file_path(), Some(Path::new("/root/A/C/little")));
+    });
+    assert_eq!(source.scans.load(Relaxed), 3);
+}
+
+#[gpui_kit::test]
+fn incomplete_measurements_keep_their_warning_and_retry_after_refresh(cx: &mut TestAppContext) {
+    let source = Arc::new(Source::default());
+    source.denied.store(true, Relaxed);
+    let pane = cx.new(|cx| FilePane::new(root(source.clone()), PaneOptions::default(), cx));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        p.step(1, cx);
+        p.measure(cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.current().unwrap().size, Some(450));
+        assert!(p.partial.is_some());
+        p.toggle_map(cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        p.toggle_map(cx);
+        p.toggle_map(cx);
+        assert_eq!(source.scans.load(Relaxed), 3);
+        assert_eq!(p.map.as_ref().unwrap().viewport().bytes, 850);
+        let report = &p.partial.as_ref().unwrap().report;
+        assert_eq!(report.progress.skipped, 1);
+        assert_eq!(report.issues[0].path, Path::new("/root/A/C"));
+        p.open(cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.folder.path, Path::new("/root/A"));
+        assert!(p.partial.is_some());
+        p.parent(cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.current().unwrap().size, Some(450));
+        assert!(p.partial.is_some());
+        assert_eq!(source.scans.load(Relaxed), 3);
+        source.denied.store(false, Relaxed);
+        p.reload(cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| p.toggle_map(cx));
+    cx.run_until_parked();
+    pane.update(cx, |p, _| {
+        assert!(p.partial.is_none());
+        assert_eq!(p.map.as_ref().unwrap().viewport().bytes, 1000);
+    });
+}
+
+#[gpui_kit::test]
+fn pending_measurement_can_feed_a_map_but_cancelled_and_stale_results_cannot(
+    cx: &mut TestAppContext,
+) {
+    let source = Arc::new(Source::default());
+    let pane = cx.new(|cx| FilePane::new(root(source.clone()), PaneOptions::default(), cx));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        p.step(1, cx);
+        p.measure(cx);
+        let cancelled = p.scan.as_ref().unwrap().scan.clone();
+        p.measure(cx);
+        assert!(cancelled.is_cancelled());
+        p.measure(cx);
+        let running = p.scan.as_ref().unwrap().scan.clone();
+        p.toggle_map(cx);
+        assert!(!running.is_cancelled());
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert!(p.map.is_some());
+        assert_eq!(source.scans.load(Relaxed), 3);
+        p.invalidate_sizes(&root(Arc::default()), cx);
+        assert!(p.map.is_some());
+        p.invalidate_sizes(&p.folder.at("/root/A/C".into()), cx);
+        assert!(!p.map_open());
+        assert_eq!(p.current().unwrap().size, None);
+        p.toggle_map(cx);
+        assert!(p.scan.is_some());
+        p.reload(cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert!(!p.map_open());
+        assert_eq!(p.current().unwrap().size, None);
+        p.toggle_map(cx);
+        assert!(p.scan.is_some());
+    });
+    cx.run_until_parked();
+    assert_eq!(source.scans.load(Relaxed), 6);
+    pane.update(cx, |p, cx| p.reload(cx));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.current().unwrap().size, None);
+        p.measure(cx);
+        assert!(p.scan.is_some());
+    });
+    cx.run_until_parked();
+    assert_eq!(source.scans.load(Relaxed), 8);
 }
 
 #[test]
@@ -70,7 +266,8 @@ fn nested_areas_preserve_the_flat_bounds_and_divide_only_the_available_interior(
     let report = FolderSize.breakdown(&root, &Scan::default()).unwrap();
     let mut map = SizeMap::new(
         &root.source.list(&root.path).unwrap(),
-        report,
+        Arc::new(report),
+        0,
         PaneOptions::default(),
     );
     assert_eq!(map.viewport().bytes, 1000);
@@ -109,7 +306,7 @@ fn nested_areas_preserve_the_flat_bounds_and_divide_only_the_available_interior(
     let before = map.layout(52., 16.);
     for (path, bytes) in [("A/big", 400), ("A/C", 200), ("A/C/big", 150)] {
         let id = id(&map, path);
-        map.report.nodes[id].bytes = bytes;
+        Arc::get_mut(&mut map.report).unwrap().nodes[id].bytes = bytes;
     }
     let after = map.layout(52., 16.);
     assert_eq!(before[0].rect, after[0].rect);
@@ -161,7 +358,7 @@ fn filtered_grouped_and_unaccounted_bytes_stay_in_their_own_folder() {
         complete: true,
     }));
     report.progress.bytes = 5150;
-    let mut map = SizeMap::new(&entries, report, PaneOptions::default());
+    let mut map = SizeMap::new(&entries, Arc::new(report), 0, PaneOptions::default());
     let tiles = map.layout(50., 14.);
     assert!(tiles.len() <= 256);
     let root = &tiles[..layout::ROOT_ITEMS + 2];
@@ -201,12 +398,12 @@ fn filtered_grouped_and_unaccounted_bytes_stay_in_their_own_folder() {
 fn empty_and_summary_only_reports_do_not_invent_entries() {
     let mut report = Report::default();
     assert!(
-        SizeMap::new(&[], Report::default(), PaneOptions::default())
+        SizeMap::new(&[], Arc::default(), 0, PaneOptions::default())
             .layout(40., 15.)
             .is_empty()
     );
     report.progress.bytes = 80;
-    let tiles = SizeMap::new(&[], report, PaneOptions::default()).layout(40., 15.);
+    let tiles = SizeMap::new(&[], Arc::new(report), 0, PaneOptions::default()).layout(40., 15.);
     assert_eq!(tiles.len(), 1);
     assert_eq!(tiles[0].target, Target::Unknown(0));
     assert_eq!(tiles[0].bytes, 80);
@@ -243,7 +440,7 @@ fn nested_hidden_bytes_stay_inside_their_folder_and_live_attributes_gate_navigat
         source.system.store(system, Relaxed);
         let report = FolderSize.breakdown(&root, &Scan::default()).unwrap();
         let options = PaneOptions::default();
-        let mut map = SizeMap::new(&entries, report, options);
+        let mut map = SizeMap::new(&entries, Arc::new(report), 0, options);
         let a = id(&map, "A");
         let c = id(&map, "A/C");
         let hidden = map.layout(52., 16.);

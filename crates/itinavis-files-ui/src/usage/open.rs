@@ -60,7 +60,7 @@ impl FilePane {
             return;
         }
         let Some(map) = self.map.as_mut() else { return };
-        let relative = map.report.relative_path(id);
+        let relative = map.report.path_below(map.root, id);
         let kind = map.report.nodes[id].kind;
         let root = self.folder.clone();
         let options = self.options;
@@ -93,6 +93,9 @@ impl FilePane {
                     }
                 };
                 let ix = (visit.path == pane.folder.path).then_some(pane.history_ix);
+                if pane.blocked_by_lock(&visit.path, cx) {
+                    return;
+                }
                 pane.accept_listing(visit, ix, entries, cx);
                 if open && kind == Kind::File {
                     pane.open(cx);

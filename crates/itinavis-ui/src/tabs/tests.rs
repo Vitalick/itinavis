@@ -1,0 +1,202 @@
+use super::{Arc, LocalFiles, Location, Placement, Workspace, bind_keys};
+use gpui_kit::{App, AppContext, TestAppContext, Window, test::TestWindowExt};
+
+#[gpui_kit::test]
+async fn tab_buttons_and_keys_keep_the_cursor_and_drag_live_panes(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("child")).unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: dir.path().to_owned(),
+    };
+    let (window, w) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    let act = |cx: &mut TestAppContext, action: fn(&mut Window, &mut App)| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            action(win, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    act(cx, |win, cx| win.press("down", cx));
+    act(cx, |win, cx| win.click(("tab-add", 0usize), cx));
+    let second = cx.update(|cx| {
+        let state = w.read(cx);
+        assert!(state.active_pane(cx).on_parent());
+        assert_eq!(state.groups[&0].tabs.len(), 2);
+        state.active
+    });
+    act(cx, |win, cx| win.press("ctrl-tab", cx));
+    cx.update(|cx| {
+        assert_eq!(w.read(cx).active, 0);
+        assert!(!w.read(cx).active_pane(cx).on_parent());
+    });
+    act(cx, |win, cx| win.press("ctrl-shift-tab", cx));
+    cx.update(|cx| assert_eq!(w.read(cx).active, second));
+    act(cx, |win, cx| win.press("ctrl-w", cx));
+    cx.update(|cx| assert!(!w.read(cx).files.contains_key(&second)));
+    act(cx, |win, cx| win.press("ctrl-alt-t", cx));
+    let reopened = cx.update(|cx| {
+        let s = w.read(cx);
+        assert_eq!(s.groups[&0].tabs.len(), 2);
+        assert_eq!(s.active_pane(cx).folder().path, dir.path());
+        s.active
+    });
+    act(cx, |win, cx| win.press("ctrl-shift-t", cx));
+    let other = cx.update(|cx| w.read(cx).active);
+    act(cx, |win, cx| {
+        assert_eq!(win.find_all("drive-selector").len(), 2);
+        win.press("alt-f1", cx);
+    });
+    cx.update(|cx| assert_eq!(w.read(cx).active, reopened));
+    act(cx, |win, cx| win.press("escape", cx));
+    act(cx, |win, cx| win.press("alt-f2", cx));
+    cx.update(|cx| assert_eq!(w.read(cx).active, other));
+    act(cx, |win, cx| win.press("escape", cx));
+    let drag = |cx: &mut TestAppContext, from: (&'static str, usize), to: (&'static str, usize)| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.drag_to(from, to, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    drag(cx, ("grip", 0), ("body", other));
+    cx.update(|cx| assert_eq!(w.read(cx).layout.panes()[..2], [other, 0]));
+    drag(cx, ("tab", reopened), ("tab", other));
+    cx.update(|cx| {
+        let state = w.read(cx);
+        assert_eq!(state.groups[&other].tabs, [reopened, other]);
+        assert_eq!(state.active, reopened);
+        assert_eq!(state.groups[&0].active, 0);
+    });
+    act(cx, |win, cx| win.press("ctrl-u", cx));
+    cx.update(|cx| assert_eq!(w.read(cx).layout.panes()[..2], [0, other]));
+    act(cx, |win, cx| win.press("alt-f2", cx));
+    cx.update(|cx| assert_eq!(w.read(cx).active, reopened));
+    act(cx, |win, cx| win.press("escape", cx));
+    act(cx, |win, cx| win.press("alt-f1", cx));
+    cx.update(|cx| assert_eq!(w.read(cx).active, 0));
+    act(cx, |win, cx| win.press("escape", cx));
+    cx.update_window(window, |_, win, cx| {
+        w.update(cx, |w, cx| {
+            w.create_tab(other, None, win, cx);
+            let last = w.active;
+            w.move_tab(reopened, other, Some(last), Placement::Center, win, cx);
+            assert_eq!(w.groups[&other].tabs, [other, reopened, last]);
+            w.move_tab(0, other, None, Placement::Center, win, cx);
+            assert_eq!(w.layout.panes(), [other]);
+            assert_eq!(w.active, 0);
+            assert_eq!(w.group(0), other);
+            w.settings.legacy_pane_keys = true;
+        })
+    })
+    .unwrap();
+    act(cx, |win, cx| win.press("ctrl-t", cx));
+    cx.update(|cx| assert_eq!(w.read(cx).groups.len(), 2));
+    act(cx, |win, cx| win.press("ctrl-w", cx));
+    cx.update(|cx| assert_eq!(w.read(cx).groups.len(), 1));
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(760.), gpui_kit::px(480.)),
+    );
+    act(cx, |win, cx| win.click("rows", cx));
+    act(cx, |win, _| {
+        let rows = win.find_all("parent-row");
+        assert_eq!(rows.len(), 2);
+        for row in rows {
+            assert!(row.visible());
+        }
+    });
+}
+
+#[gpui_kit::test]
+async fn restore_local_tabs_after_docking_and_protect_pinned_paths(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let child = dir.path().join("child");
+    std::fs::create_dir(&child).unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: dir.path().to_owned(),
+    };
+    let (window, w) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            let source = folder.clone();
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(source, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        w.update(cx, |w, cx| {
+            w.settings.configured = true;
+            w.settings.save().unwrap();
+            w.create_tab(0, Some(folder.at(child.clone())), win, cx);
+            let id = w.active;
+            w.move_tab(id, 0, None, Placement::Above, win, cx);
+            let group = w.group(id);
+            assert_eq!(w.layout.first(), group);
+            w.create_tab(id, None, win, cx);
+            let active = w.active;
+            let slot = w.files.get_mut(&active).unwrap();
+            slot.pinned = true;
+            slot.title = Some("keep".into());
+            slot.pane.update(cx, |p, cx| p.set_path_locked(true, cx));
+            w.close_tab(active, win, cx);
+            assert_eq!(w.active, active);
+            w.ratios.insert(0, 0.42);
+            w.save_layout(cx);
+            assert!(w.settings_error.is_none());
+        })
+    })
+    .unwrap();
+    let reopened = cx
+        .update_window(window, |_, win, cx| {
+            cx.new(|cx| Workspace::new(folder, win, cx))
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let state = reopened.read(cx);
+        assert_eq!(state.layout, w.read(cx).layout);
+        assert_eq!(state.ratios[&0], 0.42);
+        assert_eq!(state.groups[&state.layout.first()].tabs.len(), 2);
+        assert_eq!(state.active_pane(cx).folder().path, child);
+        assert!(state.active_pane(cx).path_locked());
+        assert!(state.files[&state.active].pinned);
+        assert_eq!(state.display_name(state.active, cx), "keep");
+    });
+    cx.update(|cx| {
+        reopened.update(cx, |w, cx| {
+            w.settings.startup.dual = true;
+            w.settings.save().unwrap();
+            w.save_layout(cx);
+        })
+    });
+    let reset = cx
+        .update_window(window, |_, win, cx| {
+            let location = reopened.read(cx).local.clone();
+            cx.new(|cx| Workspace::new(location, win, cx))
+        })
+        .unwrap();
+    cx.update(|cx| {
+        let state = reset.read(cx);
+        assert_eq!(state.files.len(), 2);
+        assert_eq!(state.groups.len(), 2);
+        assert!(state.files.values().all(|slot| !slot.pinned));
+    });
+}

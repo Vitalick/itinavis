@@ -87,11 +87,14 @@ impl SizeMap {
     }
 
     pub(super) fn viewport(&self) -> Region {
-        self.zoom.last().copied().unwrap_or_else(|| self.region(0))
+        self.zoom
+            .last()
+            .copied()
+            .unwrap_or_else(|| self.region(self.root))
     }
 
     fn children(&self, folder: usize) -> &[usize] {
-        if folder == 0 {
+        if folder == self.root {
             &self.visible
         } else {
             self.filtered

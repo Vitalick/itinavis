@@ -180,7 +180,7 @@ impl Workspace {
 
     pub(super) fn view_menu(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let owner = cx.weak_entity();
-        let options = self.settings.options;
+        let options = self.settings.pane_options(self.group(self.active));
         let folder = self
             .active_pane(cx)
             .current()
@@ -220,7 +220,8 @@ impl Workspace {
                         .checked(options.brackets)
                         .on_click(move |_, _, cx| {
                             let _ = brackets.update(cx, |w, cx| {
-                                w.settings.options.brackets = !w.settings.options.brackets;
+                                let options = w.settings.pane_options_mut(w.group(w.active));
+                                options.brackets = !options.brackets;
                                 w.apply_options(cx);
                             });
                         }),
@@ -230,7 +231,8 @@ impl Workspace {
                         .checked(options.show_hidden)
                         .on_click(move |_, _, cx| {
                             let _ = hidden.update(cx, |w, cx| {
-                                w.settings.options.show_hidden = !w.settings.options.show_hidden;
+                                let options = w.settings.pane_options_mut(w.group(w.active));
+                                options.show_hidden = !options.show_hidden;
                                 w.apply_options(cx);
                             });
                         }),
@@ -264,7 +266,7 @@ impl Workspace {
             Environment {
                 mode: self.mode,
                 navigation: self.active_pane(cx).navigation(),
-                dual: !self.solo && self.files.len() > 1,
+                dual: !self.solo && self.groups.len() > 1,
             }
         } else {
             self.settings.startup
@@ -294,6 +296,9 @@ impl Workspace {
                     if form.read(cx).remember {
                         let _ = owner.update(cx, |w, cx| {
                             w.settings.startup = choices;
+                            if purpose != Purpose::Startup {
+                                w.layout_startup = choices;
+                            }
                             w.settings.configured = true;
                             w.save_settings(cx);
                         });
@@ -327,13 +332,13 @@ impl Workspace {
         }
         self.update_pane(cx, |p, cx| p.set_navigation(choices.navigation, cx));
         let needs_connection = self.mode != WorkMode::Files && self.shell().is_none();
-        if choices.dual && self.files.len() == 1 && !needs_connection {
+        if choices.dual && self.groups.len() == 1 && !needs_connection {
             let active = self.active;
             self.split(SplitAxis::Columns, win, cx);
             self.activate(active, cx);
         }
         // A temporary single-pane view must not close other sessions or discard their selection.
-        self.solo = !choices.dual && (self.files.len() > 1 || needs_connection);
+        self.solo = !choices.dual && (self.groups.len() > 1 || needs_connection);
         self.expanded = self.mode == WorkMode::Ssh && self.shell().is_some();
         if self.expanded {
             self.focus_command(win, cx);
