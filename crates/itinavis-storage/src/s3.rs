@@ -405,6 +405,6 @@ impl FileSource for Mount {
         if kind == Kind::Folder && object.size != 0 {
             return Err(ErrorKind::InvalidData.into());
         }
-        self.client.delete(&key, &object.etag)
+        self.client.delete_revision(&object)
     }
 }

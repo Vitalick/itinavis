@@ -102,7 +102,7 @@ impl Client {
                 .request(Method::PUT, key, &[], &[condition], first)?
                 .published(key, size, None);
         }
-        self.multipart(key, condition, |id, parts| {
+        self.multipart(key, condition, &[], |id, parts| {
             let (mut bytes, mut rest) = (first, tail);
             let mut size = 0u64;
             loop {
@@ -151,18 +151,23 @@ impl Client {
         }
         let copy = ("x-amz-copy-source", path.as_str());
         let checked = ("x-amz-copy-source-if-match", source.etag.as_str());
-        if source.size <= COPY_LIMIT {
+        let metadata = self.copy_headers(source)?;
+        let mut headers: Vec<_> = metadata
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        // Some S3 implementations silently ignore destination conditions on
+        // CopyObject. Publish copied parts through a conditional completion,
+        // including a single part for small files. A separate HEAD cannot
+        // protect against another writer between the check and the commit.
+        if source.size == 0 {
+            // copy_headers has verified both the ETag and the zero length.
+            headers.push(condition);
             return self
-                .request(
-                    Method::PUT,
-                    target,
-                    &[],
-                    &[copy, checked, condition],
-                    vec![],
-                )?
-                .published(target, source.size, Some(b"CopyObjectResult"));
+                .request(Method::PUT, target, &[], &headers, vec![])?
+                .published(target, 0, None);
         }
-        self.multipart(target, condition, |id, parts| {
+        self.multipart(target, condition, &headers, |id, parts| {
             let part_size = source.size.div_ceil(MAX_PARTS as u64).max(64 * 1024 * 1024);
             if part_size > COPY_LIMIT {
                 return Err(invalid("S3 object exceeds copy limit"));
@@ -175,13 +180,11 @@ impl Client {
                     ("uploadId", id),
                     ("partNumber", &(parts.len() + 1).to_string()),
                 ];
-                let reply = self.request(
-                    Method::PUT,
-                    target,
-                    &query,
-                    &[copy, checked, ("x-amz-copy-source-range", &bytes)],
-                    vec![],
-                )?;
+                let mut headers = vec![copy, checked];
+                if start != 0 || end != source.size {
+                    headers.push(("x-amz-copy-source-range", &bytes));
+                }
+                let reply = self.request(Method::PUT, target, &query, &headers, vec![])?;
                 let tag = reply.xml::<Acknowledged>(b"CopyPartResult")?.etag;
                 validate_etag(&tag)?;
                 parts.push(tag);
@@ -195,10 +198,11 @@ impl Client {
         &self,
         key: &str,
         condition: (&str, &str),
+        metadata: &[(&str, &str)],
         transfer: impl FnOnce(&str, &mut Vec<String>) -> io::Result<u64>,
     ) -> io::Result<Object> {
         let id = self
-            .request(Method::POST, key, &[("uploads", "")], &[], vec![])?
+            .request(Method::POST, key, &[("uploads", "")], metadata, vec![])?
             .xml::<Initiated>(b"InitiateMultipartUploadResult")?
             .id;
         if id.is_empty() || id.len() > 8192 {
@@ -250,9 +254,31 @@ impl Client {
     /// Conditional deletion of the current object only. A versioned bucket
     /// may create a delete marker. No historical versions are purged.
     pub fn delete(&self, key: &str, etag: &str) -> io::Result<()> {
+        self.delete_checked(key, etag, None)
+    }
+
+    /// Also compare the version ID even if two successive revisions have equal bytes.
+    pub fn delete_revision(&self, expected: &Object) -> io::Result<()> {
+        self.delete_checked(&expected.key, &expected.etag, Some(expected))
+    }
+
+    fn delete_checked(&self, key: &str, etag: &str, expected: Option<&Object>) -> io::Result<()> {
         self.require_write()?;
         validate_key(key)?;
         validate_etag(etag)?;
+        // Some compatible servers ignore If-Match for DELETE. Recheck the
+        // current revision immediately before sending it. This narrows the
+        // race but cannot provide atomicity on a server ignoring the header.
+        let current = self.head(key)?.ok_or(ErrorKind::NotFound)?;
+        if current.etag != etag
+            || expected
+                .is_some_and(|o| o.version_id != current.version_id || o.size != current.size)
+        {
+            return Err(io::Error::new(
+                ErrorKind::AlreadyExists,
+                "S3 object changed before deletion",
+            ));
+        }
         self.request(Method::DELETE, key, &[], &[("if-match", etag)], vec![])?
             .empty()
     }

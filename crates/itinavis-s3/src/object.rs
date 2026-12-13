@@ -7,6 +7,14 @@ use std::io::{self, ErrorKind, Read};
 use std::time::SystemTime;
 
 impl Reply {
+    // MinIO uses application/x-www-form-urlencoded in XML name fields.
+    // Tokens and version IDs must never be decoded this way.
+    pub(crate) fn form_encoded_names(&self) -> bool {
+        self.headers
+            .get("server")
+            .is_some_and(|s| s.as_bytes().eq_ignore_ascii_case(b"MinIO"))
+    }
+
     pub(crate) fn xml<T: serde::de::DeserializeOwned>(self, root: &[u8]) -> io::Result<T> {
         parse_xml(&self.text()?, root)
     }
@@ -93,10 +101,15 @@ struct Prefix {
     prefix: String,
 }
 
-pub(crate) fn decode_key(raw: String, encoded: bool) -> io::Result<String> {
+pub(crate) fn decode_key(raw: String, encoded: bool, form: bool) -> io::Result<String> {
     if !encoded {
         return Ok(raw);
     }
+    let raw = if form && raw.contains('+') {
+        raw.replace('+', " ")
+    } else {
+        raw
+    };
     for (i, _) in raw.match_indices('%') {
         if raw
             .as_bytes()
@@ -119,6 +132,7 @@ impl ListResult {
         prefix: &str,
         recursive: bool,
         token: Option<&str>,
+        form: bool,
     ) -> io::Result<Page> {
         let count = self.contents.len() + self.common_prefixes.len();
         if count > 1000 || self.key_count.is_some_and(|n| n != count) {
@@ -149,12 +163,12 @@ impl ListResult {
             return Err(malformed("Unexpected S3 listing scope"));
         }
         if let Some(reflected) = self.prefix
-            && decode_key(reflected, encoded)? != prefix
+            && decode_key(reflected, encoded, form)? != prefix
         {
             return Err(malformed("Unexpected S3 listing prefix"));
         }
         if let Some(delimiter) = self.delimiter
-            && decode_key(delimiter, encoded)? != if recursive { "" } else { "/" }
+            && decode_key(delimiter, encoded, form)? != if recursive { "" } else { "/" }
         {
             return Err(malformed("Unexpected S3 listing delimiter"));
         }
@@ -163,7 +177,7 @@ impl ListResult {
             ..Page::default()
         };
         for item in self.contents {
-            let key = decode_key(item.key, encoded)?;
+            let key = decode_key(item.key, encoded, form)?;
             if key.is_empty()
                 || key.len() > 1024
                 || !key.starts_with(prefix)
@@ -185,7 +199,7 @@ impl ListResult {
             });
         }
         for item in self.common_prefixes {
-            let path = decode_key(item.prefix, encoded)?;
+            let path = decode_key(item.prefix, encoded, form)?;
             if recursive
                 || path.len() > 1024
                 || !path.starts_with(prefix)
@@ -239,10 +253,10 @@ impl Client {
         if let Some(token) = token {
             query.push(("continuation-token", token));
         }
-        let list: ListResult = self
-            .request(Method::GET, "", &query, &[], vec![])?
-            .xml(b"ListBucketResult")?;
-        list.page(self.bucket(), prefix, recursive, token)
+        let reply = self.request(Method::GET, "", &query, &[], vec![])?;
+        let form = reply.form_encoded_names();
+        let list: ListResult = reply.xml(b"ListBucketResult")?;
+        list.page(self.bucket(), prefix, recursive, token, form)
     }
 
     pub fn head(&self, key: &str) -> io::Result<Option<Object>> {

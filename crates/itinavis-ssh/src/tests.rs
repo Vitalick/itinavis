@@ -185,6 +185,14 @@ fn ssh_sftp_and_pty_share_one_connection() {
         }),
         b"separate"
     );
+    another.send(b"exit 23\r".to_vec()).unwrap();
+    let end = runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(5), another.recv())
+            .await
+            .unwrap()
+    });
+    assert!(end.is_none());
+    assert_eq!(itinavis_terminal::Session::exit_code(&another), Some(23));
 
     assert_eq!(folder.path, Path::new("/home/test"));
     check_size_map(&folder.at("/map".into()));
@@ -711,6 +719,11 @@ impl server::Handler for Echo {
         session: &mut ServerSession,
     ) -> Result<(), Self::Error> {
         if self.shells.contains(&id) {
+            if bytes == b"exit 23\r" {
+                session.eof(id)?;
+                session.exit_status_request(id, 23)?;
+                return session.close(id);
+            }
             session.data(id, bytes.to_vec())?;
         }
         Ok(())

@@ -112,9 +112,9 @@ impl Client {
             }
             query.extend([("key-marker", key), ("version-id-marker", cursor)]);
         }
-        let list: List = self
-            .request(Method::GET, "", &query, &[], vec![])?
-            .xml(b"ListVersionsResult")?;
+        let reply = self.request(Method::GET, "", &query, &[], vec![])?;
+        let form = reply.form_encoded_names();
+        let list: List = reply.xml(b"ListVersionsResult")?;
         let encoded = match list.encoding_type.as_deref() {
             Some("url") => true,
             None => false,
@@ -127,7 +127,7 @@ impl Client {
                 HistoryItem::DeleteMarker(obj) => (obj, true),
                 HistoryItem::Ignore => continue,
             };
-            let name = decode_key(record.key, encoded)?;
+            let name = decode_key(record.key, encoded, form)?;
             if !name.starts_with(key) {
                 return Err(malformed("Version outside S3 prefix"));
             }
@@ -173,7 +173,7 @@ impl Client {
             let marker = list
                 .next_key_marker
                 .ok_or_else(|| malformed("Missing S3 history key marker"))?;
-            if decode_key(marker, encoded)? == key {
+            if decode_key(marker, encoded, form)? == key {
                 let next = list
                     .next_version_id_marker
                     .filter(|value| !value.is_empty() && Some(value.as_str()) != cursor)
@@ -262,7 +262,12 @@ impl Client {
     }
 
     fn version_head(&self, object: &Object, checksum: bool) -> io::Result<HeaderMap> {
-        let id = object_id(object)?;
+        object_id(object)?;
+        self.checked_head(object, checksum)
+    }
+
+    fn checked_head(&self, object: &Object, checksum: bool) -> io::Result<HeaderMap> {
+        let query = object.version_id.as_deref().map(|id| ("versionId", id));
         let mut headers = vec![("if-match", object.etag.as_str())];
         if checksum {
             headers.push(("x-amz-checksum-mode", "ENABLED"));
@@ -270,7 +275,7 @@ impl Client {
         let reply = self.request(
             Method::HEAD,
             &object.key,
-            &[("versionId", id)],
+            query.as_slice(),
             &headers,
             vec![],
         )?;
@@ -282,14 +287,16 @@ impl Client {
     }
 
     pub fn version_tags(&self, object: &Object) -> io::Result<Vec<(String, String)>> {
-        let id = object_id(object)?;
-        let reply = self.request(
-            Method::GET,
-            &object.key,
-            &[("tagging", ""), ("versionId", id)],
-            &[],
-            vec![],
-        )?;
+        object_id(object)?;
+        self.object_tags(object)
+    }
+
+    fn object_tags(&self, object: &Object) -> io::Result<Vec<(String, String)>> {
+        let mut query = vec![("tagging", "")];
+        if let Some(id) = object.version_id.as_deref() {
+            query.push(("versionId", id));
+        }
+        let reply = self.request(Method::GET, &object.key, &query, &[], vec![])?;
         if version(&reply.headers)? != object.version_id {
             return Err(malformed("S3 tags returned for a different version"));
         }
@@ -300,6 +307,39 @@ impl Client {
             .into_iter()
             .map(|t| (t.key, t.value))
             .collect())
+    }
+
+    /// UploadPartCopy copies bytes only. Bind metadata and tags to the same
+    /// revision and set them on the new upload before any part is committed.
+    pub(crate) fn copy_headers(&self, object: &Object) -> io::Result<Vec<(String, String)>> {
+        use crate::transport::encode;
+        let headers = self.checked_head(object, false)?;
+        let mut result = Vec::new();
+        for name in headers.keys().map(|n| n.as_str()) {
+            if matches!(
+                name,
+                "content-type"
+                    | "content-encoding"
+                    | "content-disposition"
+                    | "content-language"
+                    | "cache-control"
+                    | "expires"
+            ) || name.starts_with("x-amz-meta-")
+            {
+                let value = header(&headers, name)?.ok_or(ErrorKind::InvalidData)?;
+                result.push((name.to_owned(), value.to_owned()));
+            }
+        }
+        let tags = self.object_tags(object)?;
+        if !tags.is_empty() {
+            let encoded = tags
+                .into_iter()
+                .map(|(key, value)| format!("{}={}", encode(&key, false), encode(&value, false)))
+                .collect::<Vec<_>>()
+                .join("&");
+            result.push(("x-amz-tagging".to_owned(), encoded));
+        }
+        Ok(result)
     }
 
     /// Restore by copying an immutable revision onto the same key. Reject
@@ -330,7 +370,6 @@ impl Client {
                 "The current S3 version changed. Refresh before restoring.",
             ));
         }
-        self.version_head(old, false)?;
         let restored = self.conditional_copy(old, &current.key, ("if-match", &current.etag))?;
         if restored
             .version_id

@@ -50,7 +50,9 @@ impl Terminal {
                         ChannelMsg::ExitStatus { exit_status } => {
                             let _ = result.set(exit_status);
                         }
-                        ChannelMsg::Close | ChannelMsg::Eof => break,
+                        // SSH EOF ends the data stream only. OpenSSH can deliver
+                        // exit-status between EOF and channel close.
+                        ChannelMsg::Close => break,
                         _ => {}
                     }
                 }

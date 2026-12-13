@@ -1,0 +1,154 @@
+#Requires -Version 7.3
+<#
+.SYNOPSIS
+    Check Itinavis against a disposable loopback OpenSSH container.
+.DESCRIPTION
+    Requires Docker and the Rust workspace dependencies. The optional
+    callback runs while the fixture is alive, with a temporary known_hosts file.
+    Never print the fixture object, since it includes a one-time password.
+.EXAMPLE
+    ./testing/docker/Test-OpenSSH.ps1
+.EXAMPLE
+    ./testing/docker/Test-OpenSSH.ps1 -CallbackOnly -Callback {
+        param($Ssh)
+        Write-Host "Testing SFTP on loopback port $($Ssh.Port)"
+        # Use $Ssh.User, $Ssh.Password and $Ssh.Workspace for your client.
+    }
+#>
+[CmdletBinding()]
+param(
+    [scriptblock] $Callback,
+    [switch] $CallbackOnly,
+    [ValidateRange(5, 180)] [int] $StartupSeconds = 60
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if ($CallbackOnly -and -not $Callback) {
+    throw 'CallbackOnly requires a callback.'
+}
+$Image = 'lscr.io/linuxserver/openssh-server@sha256:46f115de7c251558297e7e87566fc3fc08544b63e55502b5cf294454db5d29d1'
+$Manifest = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../Cargo.toml')).Path
+$DockerCommand = (Get-Command docker -CommandType Application | Select-Object -First 1).Source
+$ContainerName = 'itinavis-ssh-' + [guid]::NewGuid().ToString('N')
+$ContainerId = $null
+$LocalAddress = '127.0.0.1'
+$Login = 'itinavis'
+$Secret = [Convert]::ToHexString([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(24))
+$TestEnv = @{}
+$ProfileRoot = [System.IO.Directory]::CreateTempSubdirectory('itinavis-ssh-').FullName
+$TrustPath = Join-Path $ProfileRoot 'known_hosts'
+
+function Test-LocalSshReady {
+    param([int] $Port)
+    $client = [System.Net.Sockets.TcpClient]::new()
+    try {
+        if (-not $client.ConnectAsync($LocalAddress, $Port).Wait(1200)) { return $false }
+        $stream = $client.GetStream()
+        $stream.ReadTimeout = 1500
+        $reader = [System.IO.StreamReader]::new($stream)
+        try {
+            return $reader.ReadLine() -like 'SSH-2.0-OpenSSH*'
+        } finally {
+            $reader.Dispose()
+        }
+    } catch {
+        return $false
+    } finally {
+        $client.Dispose()
+    }
+}
+
+try {
+    # Use Docker's env-name form to avoid exposing the password in arguments.
+    $PreviousPassword = [Environment]::GetEnvironmentVariable('USER_PASSWORD')
+    try {
+        [Environment]::SetEnvironmentVariable('USER_PASSWORD', $Secret)
+        $ArgsForDocker = @(
+            'run', '--detach', '--rm', '--name', $ContainerName,
+            '--publish', '127.0.0.1::2222/tcp', '--tmpfs', '/config:rw,nosuid,nodev',
+            '--env', "USER_NAME=$Login", '--env', 'PASSWORD_ACCESS=true',
+            '--env', 'USER_PASSWORD', '--env', 'SUDO_ACCESS=false', $Image
+        )
+        $ContainerId = & $DockerCommand @ArgsForDocker
+        if ($LASTEXITCODE -ne 0 -or $ContainerId -notmatch '^[a-f0-9]{64}$') {
+            throw 'Could not start the disposable OpenSSH image.'
+        }
+    } finally {
+        [Environment]::SetEnvironmentVariable('USER_PASSWORD', ($PreviousPassword ?? [NullString]::Value))
+    }
+    $Binding = & $DockerCommand port $ContainerId '2222/tcp'
+    if ($LASTEXITCODE -ne 0 -or $Binding -notmatch '^127\.0\.0\.1:(\d+)$') {
+        throw 'Docker did not publish a single loopback port.'
+    }
+    $SshPort = [int]$Matches[1]
+    $Timer = [System.Diagnostics.Stopwatch]::StartNew()
+    while (-not (Test-LocalSshReady -Port $SshPort)) {
+        if ($Timer.Elapsed.TotalSeconds -ge $StartupSeconds) {
+            throw 'OpenSSH did not become ready in time.'
+        }
+        Start-Sleep -Milliseconds 350
+    }
+
+    # Pin the host keys directly from the container we just created. Avoid the
+    # user's SSH configuration and do not trust keys observed on the network.
+    $PublicPaths = @(& $DockerCommand exec $ContainerId find /config -type f -name 'ssh_host_*_key.pub')
+    if ($LASTEXITCODE -ne 0 -or $PublicPaths.Count -eq 0) {
+        throw 'The container did not provide SSH public host keys.'
+    }
+    $Records = foreach ($PublicPath in $PublicPaths) {
+        if ($PublicPath -notmatch '^/config/(?:[a-zA-Z0-9_-]+/)*ssh_host_[a-z0-9]+_key\.pub$') {
+            throw 'Unexpected public host key path.'
+        }
+        $PublicKey = & $DockerCommand exec $ContainerId cat $PublicPath
+        if ($LASTEXITCODE -ne 0 -or $PublicKey -notmatch '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-\S+)\s+([A-Za-z0-9+/=]+)') {
+            throw 'Invalid OpenSSH public host key.'
+        }
+        "[$LocalAddress]:$SshPort $($Matches[1]) $($Matches[2])"
+    }
+    [System.IO.File]::WriteAllLines($TrustPath, [string[]]$Records, [System.Text.Encoding]::ASCII)
+    $Fixture = [pscustomobject]@{
+        Host = $LocalAddress
+        Port = $SshPort
+        User = $Login
+        Password = $Secret
+        Workspace = $ProfileRoot
+        KnownHosts = $TrustPath
+        Container = $ContainerId
+    }
+    $Values = @{
+        ITINAVIS_WORKSPACE = $ProfileRoot
+        ITINAVIS_TEST_SSH_HOST = $LocalAddress
+        ITINAVIS_TEST_SSH_PORT = "$SshPort"
+        ITINAVIS_TEST_SSH_USER = $Login
+        ITINAVIS_TEST_SSH_PASSWORD = $Secret
+    }
+    foreach ($Key in $Values.Keys) {
+        $TestEnv[$Key] = [Environment]::GetEnvironmentVariable($Key)
+        [Environment]::SetEnvironmentVariable($Key, $Values[$Key])
+    }
+    Write-Host "OpenSSH ready at $Binding with $(@($Records).Count) pinned host keys"
+    if (-not $CallbackOnly) {
+        & cargo test --manifest-path $Manifest --locked --offline -p itinavis-ssh --lib openssh::live_openssh -- --ignored --exact --nocapture
+        if ($LASTEXITCODE -ne 0) { throw 'The Itinavis OpenSSH test failed.' }
+    }
+    if ($Callback) { & $Callback $Fixture }
+} finally {
+    foreach ($Key in $TestEnv.Keys) {
+        [Environment]::SetEnvironmentVariable($Key, ($TestEnv[$Key] ?? [NullString]::Value))
+    }
+    try {
+        if ($ContainerId -and $ContainerId -match '^[a-f0-9]{64}$') {
+            & $DockerCommand rm --force --volumes $ContainerId | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Check cleanup for test container $ContainerName." }
+        }
+    } finally {
+        $TempParent = [System.IO.Path]::TrimEndingDirectorySeparator([System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath()))
+        $Resolved = (Resolve-Path -LiteralPath $ProfileRoot).Path
+        if ($Resolved -ne $ProfileRoot -or [System.IO.Path]::GetDirectoryName($Resolved) -ne $TempParent -or
+            [System.IO.Path]::GetFileName($Resolved) -notlike 'itinavis-ssh-*' -or
+            (Get-Item -LiteralPath $Resolved).Attributes.HasFlag([System.IO.FileAttributes]::ReparsePoint)) {
+            throw 'Refusing to remove an unexpected temporary path.'
+        }
+        Remove-Item -LiteralPath $Resolved -Force -Recurse
+    }
+}

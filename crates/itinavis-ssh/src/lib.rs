@@ -2,6 +2,8 @@
 mod exec;
 pub use exec::{CommandOutput, public_key_fingerprint};
 mod files;
+#[cfg(test)]
+mod openssh;
 mod terminal;
 #[cfg(test)]
 mod tests;

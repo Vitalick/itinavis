@@ -290,10 +290,10 @@ fn a_new_source_version_with_the_same_etag_after_copy_cannot_be_deleted() {
     let (folder, server) = mount(vec![
         source_head("original"),
         source_head("original"),
-        response(
-            200,
-            "<CopyObjectResult><ETag>\"copy\"</ETag></CopyObjectResult>",
-        ),
+        response(200, "").replace("ETag:", "x-amz-version-id: original\r\nETag:"),
+        response(200, "<Tagging><TagSet/></Tagging>")
+            .replace("ETag:", "x-amz-version-id: original\r\nETag:"),
+        response(200, ""),
         source_head("replaced"),
     ]);
     let source = &folder.source;
@@ -312,7 +312,8 @@ fn a_new_source_version_with_the_same_etag_after_copy_cannot_be_deleted() {
         std::io::ErrorKind::InvalidData
     );
     let requests = server.join().unwrap();
-    assert!(requests[2].starts_with("PUT /demo/data/y "));
-    assert!(requests[2].contains("x-amz-copy-source: demo/data/x?versionId=original"));
-    assert!(requests[3].starts_with("HEAD /demo/data/x "));
+    assert!(requests[2].starts_with("HEAD /demo/data/x?versionId=original "));
+    assert!(requests[4].starts_with("PUT /demo/data/y "));
+    assert!(requests[4].contains("if-none-match: *"));
+    assert!(requests[5].starts_with("HEAD /demo/data/x "));
 }

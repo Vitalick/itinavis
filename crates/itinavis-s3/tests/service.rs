@@ -132,7 +132,10 @@ fn versions_are_exact_paginated_and_bound_to_both_tag_and_id() {
         xml("<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>"),
         "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 1\r\nETag: \"one\"\r\nx-amz-version-id: now\r\n\r\n".into(),
         "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 3\r\nETag: \"old\"\r\nx-amz-version-id: v+/\r\n\r\n".into(),
-        reply(200,"x-amz-version-id: restored\r\n",r#"<CopyObjectResult><ETag>"old"</ETag></CopyObjectResult>"#),
+        reply(200,"x-amz-version-id: v+/\r\n","<Tagging><TagSet><Tag><Key>a b</Key><Value>c+d</Value></Tag></TagSet></Tagging>"),
+        xml("<InitiateMultipartUploadResult><UploadId>upload</UploadId></InitiateMultipartUploadResult>"),
+        xml(r#"<CopyPartResult><ETag>"part"</ETag></CopyPartResult>"#),
+        reply(200,"x-amz-version-id: restored\r\n",r#"<CompleteMultipartUploadResult><ETag>"new"</ETag></CompleteMultipartUploadResult>"#),
         "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 3\r\nETag: \"old\"\r\nx-amz-version-id: v+/\r\nx-amz-meta-note: approved\r\nx-amz-checksum-sha256: checksum\r\nx-amz-request-id: private\r\n\r\n".into(),
         reply(200,"x-amz-version-id: v+/\r\n","<Tagging><TagSet><Tag><Key>a</Key><Value>b</Value></Tag></TagSet></Tagging>"),
         reply(200,"x-amz-version-id: now\r\n","<Tagging><TagSet/></Tagging>"),
@@ -175,11 +178,16 @@ fn versions_are_exact_paginated_and_bound_to_both_tag_and_id() {
             .contains("key-marker=a%25&version-id-marker=deleted%2B")
     );
     assert!(requests[2].line.contains("versionId=v%2B%2F"));
-    assert!(requests[7].headers.contains("if-match: \"one\""));
-    assert!(requests[8].headers.contains("x-amz-checksum-mode: ENABLED"));
-    assert!(requests[9].line.contains("tagging=&versionId=v%2B%2F"));
+    assert!(requests[8].headers.contains("x-amz-tagging: a%20b=c%2Bd"));
+    assert!(requests[10].headers.contains("if-match: \"one\""));
     assert!(
-        requests[7]
+        requests[11]
+            .headers
+            .contains("x-amz-checksum-mode: ENABLED")
+    );
+    assert!(requests[12].line.contains("tagging=&versionId=v%2B%2F"));
+    assert!(
+        requests[9]
             .headers
             .contains("x-amz-copy-source: bucket/a%25?versionId=v%2B%2F")
     );
@@ -320,13 +328,37 @@ fn no_silent_fallback_for_ignored_or_invalid_ranges() {
 
 #[test]
 fn conditional_operations_only_publish_confirmed_results() {
+    let head = || {
+        "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 3\r\nETag: \"one\"\r\nx-amz-version-id: v1\r\nx-amz-meta-kind: sample\r\n\r\n".to_string()
+    };
+    let tags = || {
+        reply(
+            200,
+            "x-amz-version-id: v1\r\n",
+            "<Tagging><TagSet/></Tagging>",
+        )
+    };
     let (client, handle) = service(vec![
         reply(200, "ETag: \"one\"\r\nx-amz-version-id: v1\r\n", ""),
         reply(412, "", ""),
         reply(200, "ETag: \"two\"\r\n", ""),
-        xml("<CopyObjectResult><ETag>\"copy\"</ETag></CopyObjectResult>"),
+        head(),
+        tags(),
+        xml(
+            "<InitiateMultipartUploadResult><UploadId>upload</UploadId></InitiateMultipartUploadResult>",
+        ),
+        xml("<CopyPartResult><ETag>\"part\"</ETag></CopyPartResult>"),
+        xml("<CompleteMultipartUploadResult><ETag>\"copy\"</ETag></CompleteMultipartUploadResult>"),
+        head(),
+        tags(),
+        xml(
+            "<InitiateMultipartUploadResult><UploadId>failed</UploadId></InitiateMultipartUploadResult>",
+        ),
         xml("<Error><Code>InternalError</Code></Error>"),
         reply(204, "", ""),
+        reply(200, "ETag: \"two\"\r\n", ""),
+        reply(204, "", ""),
+        reply(200, "ETag: \"two\"\r\n", ""),
         reply(202, "", ""),
     ]);
     let obj = client.write_new("a +", &mut &b"123"[..]).unwrap();
@@ -350,12 +382,15 @@ fn conditional_operations_only_publish_confirmed_results() {
     assert!(r[0].headers.contains("if-none-match: *"));
     assert!(r[2].headers.contains("if-match: \"one\""));
     assert!(
-        r[3].headers
+        r[6].headers
             .contains("x-amz-copy-source: bucket/a%20%2B?versionId=v1")
     );
-    assert!(r[3].headers.contains("x-amz-copy-source-if-match: \"one\""));
-    assert!(r[5].line.starts_with("DELETE /bucket/a%20%2B "));
-    assert!(r[5].headers.contains("if-match: \"two\""));
+    assert!(r[5].headers.contains("x-amz-meta-kind: sample"));
+    assert!(r[6].headers.contains("x-amz-copy-source-if-match: \"one\""));
+    assert!(r[7].headers.contains("if-none-match: *"));
+    assert!(r[12].line.starts_with("DELETE /bucket/c?uploadId=failed "));
+    assert!(r[14].line.starts_with("DELETE /bucket/a%20%2B "));
+    assert!(r[14].headers.contains("if-match: \"two\""));
 }
 
 #[test]
