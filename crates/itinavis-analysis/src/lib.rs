@@ -4,7 +4,7 @@ use std::{
     collections::HashMap,
     ffi::OsString,
     io,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -12,6 +12,8 @@ use std::{
 };
 
 mod command;
+mod snapshots;
+pub use snapshots::Snapshots;
 
 #[cfg(test)]
 mod tests;
@@ -34,8 +36,8 @@ pub trait Analyzer: Send + Sync {
 /// one line such as `5 files, 3 folders, 1234 logical bytes, 0 scan errors`.
 /// A breakdown also requests a temporary CSV export. Remote scans always use [FolderSize].
 pub fn size_analyzer() -> Box<dyn Analyzer> {
-    match std::env::var_os("ITINAVIS_SIZE_ANALYZER").filter(|p| !p.is_empty()) {
-        Some(path) => Box::new(command::SizeCommand(path.into())),
+    match command::SizeCommand::configured() {
+        Some(command) => Box::new(command),
         None => Box::new(FolderSize),
     }
 }
@@ -59,7 +61,7 @@ pub struct Issue {
 }
 
 /// One snapshot entry. Indices are local to the containing [Report].
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Node {
     /// Only the root has no parent.
     pub parent: Option<usize>,
@@ -85,6 +87,8 @@ pub struct Report {
     pub sizes: HashMap<OsString, u64>,
     /// Empty for a summary. For a breakdown the root is at index zero.
     pub nodes: Vec<Node>,
+    /// Intentional exclusions still appear in a live listing and do not imply a change.
+    omitted: HashMap<usize, usize>,
     /// A bounded sample. Check progress.skipped for the full count.
     pub issues: Vec<Issue>,
 }
@@ -94,9 +98,16 @@ impl Report {
     ///
     /// # Panics
     /// Panics if `id` is not an index in this report.
-    pub fn relative_path(&self, mut id: usize) -> PathBuf {
+    pub fn relative_path(&self, id: usize) -> PathBuf {
+        self.path_below(0, id)
+    }
+
+    /// Path within a cached subtree. Both indices must belong to this report.
+    pub fn path_below(&self, root: usize, mut id: usize) -> PathBuf {
         let mut names = Vec::new();
-        while let Some(parent) = self.nodes[id].parent {
+        while id != root
+            && let Some(parent) = self.nodes[id].parent
+        {
             names.push(&self.nodes[id].name);
             id = parent;
         }
@@ -154,7 +165,8 @@ impl Report {
                 b.bytes.cmp(&a.bytes).then_with(|| b.name.cmp(&a.name))
             });
             let folder = &mut self.nodes[id];
-            if imported {
+            // A previously scanned branch can contain an imported byte remainder.
+            if imported || folder.bytes > 0 {
                 if known > folder.bytes {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
@@ -217,14 +229,19 @@ pub struct FolderSize;
 
 impl Analyzer for FolderSize {
     fn analyze(&self, root: &Location, scan: &Scan) -> io::Result<Report> {
-        walk(root, scan, false)
+        walk(root, scan, false, &HashMap::new())
     }
     fn breakdown(&self, root: &Location, scan: &Scan) -> io::Result<Report> {
-        walk(root, scan, true)
+        walk(root, scan, true, &HashMap::new())
     }
 }
 
-fn walk(root: &Location, scan: &Scan, details: bool) -> io::Result<Report> {
+fn walk(
+    root: &Location,
+    scan: &Scan,
+    details: bool,
+    cached: &HashMap<&Path, &Report>,
+) -> io::Result<Report> {
     let start = Entry::posix(root.path.clone(), Kind::Folder, None);
     let mut pending = vec![(start, None::<usize>)];
     let mut report = Report::default();
@@ -233,12 +250,19 @@ fn walk(root: &Location, scan: &Scan, details: bool) -> io::Result<Report> {
         scan.check()?;
         // Recheck the directory immediately before descent. Queued folders
         // may have been replaced by links since their parent was listed.
-        let listing = root.source.is_link(folder).and_then(|link| {
-            if link {
-                return Err(io::ErrorKind::InvalidInput.into());
+        let listing = match root.source.is_link(folder) {
+            Ok(false) => {
+                if let Some(parent) = parent
+                    && let Some(branch) = cached.get(folder.as_path())
+                {
+                    report.attach(parent, &directory, branch, scan)?;
+                    continue;
+                }
+                root.source.list_tree(folder)
             }
-            root.source.list_tree(folder)
-        });
+            Ok(true) => Err(io::ErrorKind::InvalidInput.into()),
+            Err(error) => Err(error),
+        };
         scan.check()?;
         let entries = match listing {
             Ok(entries) => entries,
@@ -261,7 +285,13 @@ fn walk(root: &Location, scan: &Scan, details: bool) -> io::Result<Report> {
                 continue;
             }
             match (entry.kind, entry.size) {
-                (Kind::Folder, _) => pending.push((entry, id)),
+                (Kind::Folder, _) => pending.push((
+                    Entry {
+                        size: None,
+                        ..entry
+                    },
+                    id,
+                )),
                 (Kind::File, Some(bytes)) => {
                     if id.is_some() {
                         report.add_node(id, &entry);
@@ -278,7 +308,11 @@ fn walk(root: &Location, scan: &Scan, details: bool) -> io::Result<Report> {
                 }
                 (Kind::File, None) => report.skip(entry.path, io::ErrorKind::InvalidData.into()),
                 (Kind::Other, _) => match root.source.is_link(&entry.path) {
-                    Ok(true) => {}
+                    Ok(true) => {
+                        if let Some(id) = id {
+                            *report.omitted.entry(id).or_default() += 1;
+                        }
+                    }
                     Ok(false) => report.skip(entry.path, io::ErrorKind::Unsupported.into()),
                     Err(error) => report.skip(entry.path, error),
                 },

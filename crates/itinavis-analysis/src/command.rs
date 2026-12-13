@@ -1,5 +1,7 @@
 use crate::{Analyzer, FolderSize, Progress, Report, Scan};
 use itinavis_files::{Entry, Kind, Location};
+#[cfg(windows)]
+use itinavis_files::{FileSource, LocalFiles};
 use std::{
     collections::BTreeMap,
     io::{self, Read, Seek},
@@ -17,24 +19,42 @@ impl Analyzer for SizeCommand {
         if root.source.is_remote() {
             return FolderSize.analyze(root, scan);
         }
-        run(self.command(root, scan)?, scan)
+        run(self.command(root, scan)?, scan)?.ok_or(io::ErrorKind::Unsupported.into())
     }
 
     fn breakdown(&self, root: &Location, scan: &Scan) -> io::Result<Report> {
         if root.source.is_remote() {
             return FolderSize.breakdown(root, scan);
         }
-        let mut command = self.command(root, scan)?;
-        let dir = tempfile::tempdir()?;
-        let export = dir.path().join("sizes.csv");
-        command.arg("--export").arg(&export);
-        let mut result = run(command, scan)?;
-        read_sizes(&export, &root.path.canonicalize()?, &mut result, scan)?;
-        Ok(result)
+        self.export(root, scan)?
+            .filter(|report| !report.nodes.is_empty())
+            .ok_or(io::ErrorKind::Unsupported.into())
     }
 }
 
 impl SizeCommand {
+    pub(super) fn configured() -> Option<Self> {
+        std::env::var_os("ITINAVIS_SIZE_ANALYZER")
+            .filter(|p| !p.is_empty())
+            .map(|path| Self(path.into()))
+    }
+
+    // Older programs either reject the extra argument or ignore it and return a summary.
+    // An existing but malformed export must always surface as an error.
+    pub(super) fn export(&self, root: &Location, scan: &Scan) -> io::Result<Option<Report>> {
+        let mut command = self.command(root, scan)?;
+        let dir = tempfile::tempdir()?;
+        let export = dir.path().join("sizes.csv");
+        command.arg("--export").arg(&export);
+        let Some(mut result) = run(command, scan)? else {
+            return Ok(None);
+        };
+        if export.try_exists()? {
+            read_sizes(&export, &root.path.canonicalize()?, &mut result, scan)?;
+        }
+        Ok(Some(result))
+    }
+
     fn command(&self, root: &Location, scan: &Scan) -> io::Result<Command> {
         scan.check()?;
         if !self.0.is_absolute() || !root.path.is_absolute() || root.source.is_link(&root.path)? {
@@ -58,6 +78,55 @@ impl SizeCommand {
             .args(["--no-gui", "--max-depth", "0", "--scan"])
             .arg(&root.path);
         Ok(command)
+    }
+}
+
+struct Parent {
+    path: PathBuf,
+    id: usize,
+    #[cfg(windows)]
+    attributes: Option<std::collections::HashMap<PathBuf, (bool, bool)>>,
+}
+
+impl Parent {
+    fn new(path: PathBuf, id: usize) -> Self {
+        Self {
+            path,
+            id,
+            #[cfg(windows)]
+            attributes: None,
+        }
+    }
+
+    fn entry(&mut self, path: PathBuf, kind: Kind, bytes: u64) -> Entry {
+        #[cfg(not(windows))]
+        {
+            Entry::from_scan(path, kind, bytes)
+        }
+        #[cfg(windows)]
+        {
+            // Windows provides both visibility bits in a directory listing. Avoid
+            // opening a separate metadata handle for every row in the export.
+            let attributes = self.attributes.get_or_insert_with(|| {
+                if !matches!(LocalFiles.is_link(&self.path), Ok(false)) {
+                    return Default::default();
+                }
+                LocalFiles
+                    .list_tree(&self.path)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|entry| (entry.path, (entry.hidden, entry.system)))
+                    .collect()
+            });
+            let (hidden, system) = attributes.remove(&path).unwrap_or_default();
+            Entry {
+                path,
+                kind,
+                size: Some(bytes),
+                hidden,
+                system,
+            }
+        }
     }
 }
 
@@ -109,13 +178,13 @@ fn read_sizes(path: &Path, root: &Path, report: &mut Report, scan: &Scan) -> io:
             report.record_issue(entry.into(), error);
         }
         if rows
-            .insert(entry.to_owned(), (kind, size, complete))
+            .insert(relative.to_owned(), (kind, size, complete))
             .is_some()
         {
             return Err(invalid.into());
         }
     }
-    let Some((Kind::Folder, bytes, complete)) = rows.remove(root) else {
+    let Some((Kind::Folder, bytes, complete)) = rows.remove(Path::new("")) else {
         return Err(invalid.into());
     };
     let summary = report.progress;
@@ -125,23 +194,25 @@ fn read_sizes(path: &Path, root: &Path, report: &mut Report, scan: &Scan) -> io:
     let root_id = report.add_node(None, &Entry::from_scan(root.into(), Kind::Folder, bytes));
     report.nodes[root_id].complete =
         complete && files == summary.files && folders == summary.folders;
-    let mut parents = vec![(root.to_owned(), root_id)];
-    for (path, (kind, size, complete)) in rows {
+    let mut parents = vec![Parent::new(root.to_owned(), root_id)];
+    for (relative, (kind, size, complete)) in rows {
         scan.check()?;
+        let path = root.join(relative);
         let parent = path.parent().ok_or(invalid)?;
-        while parents.last().is_some_and(|(p, _)| p != parent) {
+        while parents.last().is_some_and(|p| p.path != parent) {
             parents.pop();
         }
-        let &(_, parent) = parents.last().ok_or(invalid)?;
+        let parent = parents.last_mut().ok_or(invalid)?;
         if kind == Kind::Other {
-            report.nodes[parent].complete &= complete;
+            *report.omitted.entry(parent.id).or_default() += 1;
+            report.nodes[parent.id].complete &= complete;
             continue;
         }
-        let entry = Entry::from_scan(path, kind, size);
-        let id = report.add_node(Some(parent), &entry);
+        let entry = parent.entry(path, kind, size);
+        let id = report.add_node(Some(parent.id), &entry);
         report.nodes[id].complete = complete;
         if kind == Kind::Folder {
-            parents.push((entry.path, id));
+            parents.push(Parent::new(entry.path, id));
         }
     }
     report.progress.skipped = summary.skipped.max(skipped);
@@ -150,15 +221,42 @@ fn read_sizes(path: &Path, root: &Path, report: &mut Report, scan: &Scan) -> io:
     Ok(())
 }
 
-fn run(mut command: Command, scan: &Scan) -> io::Result<Report> {
+// Only an explicit rejection of this particular option permits a legacy retry.
+fn rejects_export(diagnostic: &str) -> bool {
+    diagnostic.lines().any(|line| {
+        let line = line.to_ascii_lowercase();
+        let Some((before, after)) = line.split_once("--export") else {
+            return false;
+        };
+        let before = before.trim_end_matches([' ', '\'', '"', '`', ':']);
+        !after.starts_with(['-', '_'])
+            && !after.starts_with(char::is_alphanumeric)
+            && [
+                "unknown option",
+                "unknown argument",
+                "unknown flag",
+                "unrecognized option",
+                "unrecognized argument",
+                "unrecognized arguments",
+                "unsupported option",
+                "unexpected argument",
+                "no such option",
+            ]
+            .iter()
+            .any(|phrase| before.ends_with(phrase))
+    })
+}
+
+fn run(mut command: Command, scan: &Scan) -> io::Result<Option<Report>> {
     // A temporary handle avoids blocking on a full stdout pipe while
     // polling for cancellation. Never persist a directory inventory.
     let mut summary = tempfile::tempfile()?;
+    let mut diagnostics = tempfile::tempfile()?;
     scan.check()?;
     let mut child = command
         .stdin(Stdio::null())
         .stdout(summary.try_clone()?)
-        .stderr(Stdio::null())
+        .stderr(diagnostics.try_clone()?)
         .spawn()?;
     let status = loop {
         if scan.is_cancelled() {
@@ -169,9 +267,16 @@ fn run(mut command: Command, scan: &Scan) -> io::Result<Report> {
         if let Some(status) = child.try_wait()? {
             break status;
         }
-        thread::sleep(Duration::from_millis(50));
+        thread::sleep(Duration::from_millis(10));
     };
+    scan.check()?;
     if !status.success() {
+        diagnostics.rewind()?;
+        let mut diagnostic = Vec::new();
+        diagnostics.take(4096).read_to_end(&mut diagnostic)?;
+        if rejects_export(&String::from_utf8_lossy(&diagnostic)) {
+            return Ok(None);
+        }
         return Err(io::Error::other(status.to_string()));
     }
     summary.rewind()?;
@@ -180,10 +285,10 @@ fn run(mut command: Command, scan: &Scan) -> io::Result<Report> {
     let progress = parse_summary(&output).ok_or(io::ErrorKind::InvalidData)?;
     scan.check()?;
     scan.publish(progress);
-    Ok(Report {
+    Ok(Some(Report {
         progress,
         ..Report::default()
-    })
+    }))
 }
 
 fn parse_summary(output: &str) -> Option<Progress> {
@@ -327,9 +432,30 @@ mod tests {
         command
             .args("2 files, 1 folders, 1234 logical bytes, 0 scan errors".split_ascii_whitespace());
         let scan = Scan::default();
-        let report = run(command, &scan).unwrap();
+        let report = run(command, &scan).unwrap().unwrap();
         assert_eq!(report.progress.bytes, 1234);
         assert_eq!(report.progress, scan.progress());
+    }
+
+    #[test]
+    fn only_a_clear_unsupported_export_error_allows_retrying() {
+        for error in [
+            "error: unexpected argument '--export' found",
+            "error: unrecognized arguments: --export sizes.csv",
+            "Unknown option: --export",
+            "No such option: `--export`",
+        ] {
+            assert!(rejects_export(error), "{error}");
+        }
+        for error in [
+            "Cannot write --export",
+            "Unknown option --other\nUsage: --scan --export",
+            "unknown flag --export-json",
+            "Missing argument for --export",
+            "",
+        ] {
+            assert!(!rejects_export(error), "{error}");
+        }
     }
 
     #[test]

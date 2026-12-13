@@ -2,6 +2,78 @@ use super::*;
 use itinavis_files::{FileSource, LocalFiles};
 use std::{fs, io::Read, path::Path};
 
+#[test]
+#[ignore = "set ITINAVIS_SIZE_ANALYZER to the trusted CLI and run this timing test in release mode"]
+fn compare_scanners_on_the_same_tree() {
+    use std::time::Instant;
+
+    let external = command::SizeCommand(std::env::var_os("ITINAVIS_SIZE_ANALYZER").unwrap().into());
+    let temp = tempfile::tempdir().unwrap();
+    let root = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    for folder in 0..100 {
+        let path = root.path.join(format!("folder {folder}"));
+        fs::create_dir(&path).unwrap();
+        for file in 0..100 {
+            fs::write(path.join(format!("file {file}.txt")), [0; 128]).unwrap();
+        }
+    }
+    for (name, analyzer) in [
+        ("native", &FolderSize as &dyn Analyzer),
+        ("external", &external),
+    ] {
+        let mut scans = Snapshots::default();
+        let mut medians = Vec::new();
+        for detailed in [false, true] {
+            let mut timings = Vec::new();
+            for _ in 0..5 {
+                let scan = Scan::default();
+                let start = Instant::now();
+                let report = if detailed {
+                    analyzer.breakdown(&root, &scan)
+                } else {
+                    analyzer.analyze(&root, &scan)
+                }
+                .unwrap();
+                timings.push(start.elapsed());
+                assert_eq!(report.progress.bytes, 1_280_000);
+                assert_eq!(report.progress.files, 10_000);
+                assert_eq!(report.progress.folders, 101);
+                assert_eq!(report.progress.skipped, 0);
+                if detailed {
+                    assert_eq!(report.nodes.len(), 10_101);
+                    scans.insert(root.clone(), Arc::new(report));
+                }
+            }
+            timings.sort_unstable();
+            medians.push(timings[2].as_secs_f64());
+            eprintln!(
+                "{name} detailed={detailed}: median {:?}, samples {timings:?}",
+                timings[2]
+            );
+        }
+        eprintln!(
+            "{name} detail overhead vs summary: {:+.1}%",
+            100. * (medians[1] / medians[0] - 1.)
+        );
+        let child = root.at(root.path.join("folder 50"));
+        for (kind, location) in [("root", &root), ("subtree", &child)] {
+            let mut timings = Vec::new();
+            for _ in 0..5 {
+                let start = Instant::now();
+                for _ in 0..10_000 {
+                    std::hint::black_box(scans.get(location).unwrap());
+                }
+                timings.push(start.elapsed() / 10_000);
+            }
+            timings.sort_unstable();
+            eprintln!("{name} cached {kind}: median {:?} per lookup", timings[2]);
+        }
+    }
+}
+
 fn snapshot(report: &Report) -> Vec<(PathBuf, Kind, u64, bool)> {
     let mut entries = Vec::new();
     let mut pending = vec![0];
@@ -73,7 +145,7 @@ fn external_scanner_matches_local_breakdown() {
     let temp = tempfile::tempdir().unwrap();
     let root = Location {
         source: Arc::new(LocalFiles),
-        path: temp.path().into(),
+        path: temp.path().join("sample"),
     };
     fs::create_dir_all(root.path.join("Каталог, с пробелами/empty")).unwrap();
     fs::create_dir_all(root.path.join("Каталог, с пробелами/deeper")).unwrap();
@@ -95,6 +167,60 @@ fn external_scanner_matches_local_breakdown() {
         external.analyze(&root, &Scan::default()).unwrap().progress,
         native.progress
     );
+    let mut scans = Snapshots::default();
+    let report = Arc::new(report);
+    scans.insert(root.clone(), report.clone());
+    let child = root.at(root.path.join("Каталог, с пробелами/deeper"));
+    let (tree, id) = scans.get(&child).unwrap();
+    assert!(Arc::ptr_eq(&tree, &report));
+    assert_eq!(tree.nodes[id].bytes, 1024);
+    let outer = root.at(temp.path().into());
+    let parent = scans.scan(&outer, &Scan::default(), true).unwrap();
+    assert_eq!(parent.progress.bytes, report.progress.bytes);
+    assert_eq!(parent.progress.folders, report.progress.folders + 1);
+    assert_eq!(
+        snapshot(&parent),
+        snapshot(&FolderSize.breakdown(&outer, &Scan::default()).unwrap())
+    );
+}
+
+#[test]
+fn cached_sizes_are_invalidated_by_a_changed_listing_and_scoped_to_the_source() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let child = root.at(root.path.join("sample"));
+    fs::create_dir(&child.path).unwrap();
+    let path = child.path.join("data");
+    fs::write(&path, [0; 20]).unwrap();
+    let mut scans = Snapshots::default();
+    for add in [false, true] {
+        let report = FolderSize.breakdown(&root, &Scan::default()).unwrap();
+        scans.insert(root.clone(), Arc::new(report));
+        assert!(
+            scans
+                .get(&Location {
+                    source: Arc::new(LocalFiles),
+                    path: root.path.clone()
+                })
+                .is_none()
+        );
+        scans.restore(&child, &mut child.source.list(&child.path).unwrap());
+        assert!(scans.get(&root).is_some());
+        fs::write(
+            if add {
+                child.path.join("other")
+            } else {
+                path.clone()
+            },
+            [0; 25],
+        )
+        .unwrap();
+        scans.restore(&child, &mut child.source.list(&child.path).unwrap());
+        assert!(scans.get(&root).is_none());
+    }
 }
 
 #[test]
