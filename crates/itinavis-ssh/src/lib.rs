@@ -2,6 +2,8 @@
 mod exec;
 pub use exec::{CommandOutput, public_key_fingerprint};
 mod files;
+mod login;
+pub use login::{Answer, AuthMethod, Candidate, Guide, LoginEvent, Prompt, Stage};
 #[cfg(test)]
 mod openssh;
 mod terminal;
@@ -92,6 +94,14 @@ pub enum ConnectError {
     RevokedKey(String),
     #[error("SSH authentication rejected")]
     Authentication,
+    #[error("SSH login cancelled")]
+    Cancelled,
+    #[error("No usable identity from the SSH agent")]
+    NoIdentity,
+    #[error("Could not unlock private key")]
+    UnlockKey,
+    #[error("Private key unavailable")]
+    KeyUnavailable,
     #[error("SSH request rejected: {0}")]
     Rejected(&'static str),
     #[error(transparent)]
@@ -109,12 +119,11 @@ struct HostKey {
     port: u16,
     path: PathBuf,
     confirmation: Option<String>,
+    events: Option<async_channel::Sender<LoginEvent>>,
 }
 
-impl client::Handler for HostKey {
-    type Error = ConnectError;
-
-    async fn check_server_key(&mut self, key: &PublicKey) -> Result<bool, Self::Error> {
+impl HostKey {
+    fn known(&self, key: &PublicKey) -> Result<bool, ConnectError> {
         // The helper treats all open failures as an empty file. Only a genuinely
         // missing file should let us prompt for trust.
         let records = match std::fs::read_to_string(&self.path) {
@@ -148,10 +157,41 @@ impl client::Handler for HostKey {
         if !known.is_empty() {
             return Err(ConnectError::ChangedKey(fingerprint));
         }
-        if self.confirmation.is_none() {
-            return Err(ConnectError::UnknownKey(fingerprint));
+        Ok(false)
+    }
+}
+
+impl client::Handler for HostKey {
+    type Error = ConnectError;
+
+    async fn check_server_key(&mut self, key: &PublicKey) -> Result<bool, Self::Error> {
+        let progress = self.events.take();
+        if let Some(tx) = &progress {
+            login::stage(tx, Stage::HostKey).await?;
         }
-        known_hosts::learn_known_hosts_path(&self.host, self.port, key, &self.path)?;
+        if self.known(key)? {
+            return Ok(true);
+        }
+        if self.confirmation.is_none() {
+            let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
+            let Some(tx) = progress else {
+                return Err(ConnectError::UnknownKey(fingerprint));
+            };
+            let question = Prompt::Host {
+                algorithm: key.algorithm().to_string(),
+                fingerprint,
+            };
+            if !matches!(login::ask(&tx, question).await?, Answer::Trust) {
+                return Err(ConnectError::Cancelled);
+            }
+        }
+        // A second tab can finish its trust decision during this prompt.
+        // Re-evaluate the exact key after the user responds and serialize writes.
+        static LEARN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = LEARN.lock().unwrap_or_else(|e| e.into_inner());
+        if !self.known(key)? {
+            known_hosts::learn_known_hosts_path(&self.host, self.port, key, &self.path)?;
+        }
         Ok(true)
     }
 }
@@ -170,6 +210,11 @@ pub fn connect(options: Options) -> Result<Session, ConnectError> {
 }
 
 impl Connection {
+    /// The transport can close even while a file tab keeps this handle alive.
+    pub fn is_closed(&self) -> bool {
+        self.ssh.is_closed()
+    }
+
     /// Authenticate and verify the host before requesting any service.
     pub fn open(options: Options) -> Result<Self, ConnectError> {
         Self::open_via(options, None)
@@ -178,6 +223,15 @@ impl Connection {
     /// Connect through an existing authenticated SSH session. Each destination
     /// still completes its own key verification and user authentication.
     pub fn open_via(options: Options, gateway: Option<&Self>) -> Result<Self, ConnectError> {
+        Self::open_guided(options, gateway, None)
+    }
+
+    /// Dropping the receiver aborts login, including any outstanding prompts.
+    pub fn open_guided(
+        options: Options,
+        gateway: Option<&Self>,
+        guide: Option<Guide>,
+    ) -> Result<Self, ConnectError> {
         let trust = match itinavis_config::workspace() {
             Some(root) => root.join("known_hosts"),
             None => std::env::home_dir()
@@ -186,22 +240,49 @@ impl Connection {
                 .join("known_hosts"),
         };
         if let Some(gateway) = gateway {
-            return gateway.jump(options, trust);
+            return gateway.jump_guided(options, trust, guide);
         }
-        connect_with(options, trust, |config, handler| {
-            let addr = (handler.host.clone(), handler.port);
-            client::connect(config, addr, handler)
+        connect_guided(options, trust, guide, |config, handler| async move {
+            let addr = (handler.host.as_str(), handler.port);
+            let addresses = tokio::net::lookup_host(addr).await?.collect::<Vec<_>>();
+            if let Some(tx) = &handler.events {
+                login::stage(tx, Stage::Network).await?;
+            }
+            let stream = tokio::time::timeout(
+                Duration::from_secs(30),
+                tokio::net::TcpStream::connect(&addresses[..]),
+            )
+            .await
+            .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+            stream.set_nodelay(config.nodelay)?;
+            if let Some(tx) = &handler.events {
+                login::stage(tx, Stage::Handshake).await?;
+            }
+            client::connect_stream(config, stream, handler).await
         })
     }
 
+    #[cfg(test)]
     fn jump(&self, options: Options, trust: PathBuf) -> Result<Self, ConnectError> {
+        self.jump_guided(options, trust, None)
+    }
+
+    fn jump_guided(
+        &self,
+        options: Options,
+        trust: PathBuf,
+        guide: Option<Guide>,
+    ) -> Result<Self, ConnectError> {
         let target = (options.host.to_ascii_lowercase(), options.port);
         for (depth, hop) in std::iter::successors(Some(self), |c| c.via.as_deref()).enumerate() {
             if depth >= 8 || hop.endpoint == target {
                 return Err(io::Error::from(io::ErrorKind::InvalidInput).into());
             }
         }
-        let mut connection = connect_with(options, trust, |config, handler| async move {
+        let mut connection = connect_guided(options, trust, guide, |config, handler| async move {
+            if let Some(tx) = &handler.events {
+                login::stage(tx, Stage::Gateway).await?;
+            }
             let channel = self
                 .ssh
                 .channel_open_direct_tcpip(
@@ -211,6 +292,9 @@ impl Connection {
                     0,
                 )
                 .await?;
+            if let Some(tx) = &handler.events {
+                login::stage(tx, Stage::Handshake).await?;
+            }
             client::connect_stream(config, channel.into_stream(), handler).await
         })?;
         connection.via = Some(Arc::new(self.clone()));
@@ -283,16 +367,29 @@ impl Connection {
     }
 }
 
+#[cfg(test)]
 fn connect_with<F>(
-    mut options: Options,
+    options: Options,
     path: PathBuf,
     dial: impl FnOnce(Arc<client::Config>, HostKey) -> F,
 ) -> Result<Connection, ConnectError>
 where
     F: Future<Output = Result<client::Handle<HostKey>, ConnectError>>,
 {
+    connect_guided(options, path, None, dial)
+}
+
+fn connect_guided<F>(
+    mut options: Options,
+    path: PathBuf,
+    guide: Option<Guide>,
+    dial: impl FnOnce(Arc<client::Config>, HostKey) -> F,
+) -> Result<Connection, ConnectError>
+where
+    F: Future<Output = Result<client::Handle<HostKey>, ConnectError>>,
+{
     let password = Zeroizing::new(std::mem::take(&mut options.password));
-    let timeout = if options.challenges.is_some() {
+    let timeout = if guide.is_some() || options.challenges.is_some() {
         180
     } else {
         30
@@ -308,6 +405,7 @@ where
         port: options.port,
         path,
         confirmation: options.trusted_fingerprint.take(),
+        events: guide.as_ref().map(|g| g.events.clone()),
     };
     let runtime = Arc::new(
         Builder::new_multi_thread()
@@ -321,7 +419,13 @@ where
             nodelay: true,
             ..Default::default()
         };
-        let ssh = dial(Arc::new(config), handler).await?;
+        let mut ssh = dial(Arc::new(config), handler).await?;
+        if let Some(guide) = &guide {
+            guide
+                .authenticate(&mut ssh, &options.user, &password)
+                .await?;
+            return Ok(ssh);
+        }
         authenticate(
             ssh,
             &options.user,
@@ -333,6 +437,17 @@ where
         .await
     };
     let ssh = runtime.block_on(async {
+        let setup = async {
+            if let Some(guide) = &guide {
+                tokio::select! {
+                    biased;
+                    _ = guide.events.closed() => Err(ConnectError::Cancelled),
+                    result = setup => result,
+                }
+            } else {
+                setup.await
+            }
+        };
         tokio::time::timeout(Duration::from_secs(timeout), setup)
             .await
             .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))?
@@ -409,6 +524,8 @@ async fn authenticate(
         };
         ssh.authenticate_publickey(user, PrivateKeyWithHashAlg::new(Arc::new(key), hash))
             .await?
+    } else if password.is_empty() {
+        ssh.authenticate_none(user).await?
     } else {
         ssh.authenticate_password(user, password).await?
     };
@@ -419,13 +536,14 @@ async fn authenticate(
     Ok(ssh)
 }
 
-async fn authenticate_agent(
-    mut ssh: client::Handle<HostKey>,
-    user: &str,
-    choice: Agent,
-) -> Result<client::Handle<HostKey>, ConnectError> {
-    use keys::agent::{AgentIdentity, client::AgentClient};
-    let mut agent = match choice {
+use keys::agent::{
+    AgentIdentity,
+    client::{AgentClient, AgentStream},
+};
+type LocalAgent = AgentClient<Box<dyn AgentStream + Send + Unpin>>;
+
+async fn local_agent(choice: Agent) -> Result<LocalAgent, ConnectError> {
+    Ok(match choice {
         #[cfg(windows)]
         Agent::OpenSsh => AgentClient::connect_named_pipe(r"\\.\pipe\openssh-ssh-agent")
             .await?
@@ -436,33 +554,52 @@ async fn authenticate_agent(
         Agent::OpenSsh => AgentClient::connect_env().await?.dynamic(),
         #[cfg(not(windows))]
         Agent::Pageant => return Err(io::Error::from(io::ErrorKind::Unsupported).into()),
-    };
+    })
+}
+
+async fn authenticate_agent(
+    mut ssh: client::Handle<HostKey>,
+    user: &str,
+    choice: Agent,
+) -> Result<client::Handle<HostKey>, ConnectError> {
+    let mut agent = local_agent(choice).await?;
     // Keep attempts bounded. Never fall back to a password or forward the agent.
     for identity in agent.request_identities().await?.into_iter().take(4) {
-        let hash = if matches!(
-            identity.public_key().algorithm(),
-            keys::Algorithm::Rsa { .. }
-        ) {
-            ssh.best_supported_rsa_hash().await?.flatten()
-        } else {
-            None
-        };
-        let result = match identity {
-            AgentIdentity::PublicKey { key, .. } => {
-                ssh.authenticate_publickey_with(user, key, hash, &mut agent)
-                    .await
-            }
-            AgentIdentity::Certificate { certificate, .. } => {
-                ssh.authenticate_certificate_with(user, certificate, hash, &mut agent)
-                    .await
-            }
-        }
-        .map_err(io::Error::other)?;
-        if result.success() {
+        if use_identity(&mut ssh, user, identity, &mut agent)
+            .await?
+            .success()
+        {
             return Ok(ssh);
         }
     }
     Err(ConnectError::Authentication)
+}
+
+async fn use_identity(
+    ssh: &mut client::Handle<HostKey>,
+    user: &str,
+    identity: AgentIdentity,
+    agent: &mut LocalAgent,
+) -> Result<client::AuthResult, ConnectError> {
+    let hash = if matches!(
+        identity.public_key().algorithm(),
+        keys::Algorithm::Rsa { .. }
+    ) {
+        ssh.best_supported_rsa_hash().await?.flatten()
+    } else {
+        None
+    };
+    match identity {
+        AgentIdentity::PublicKey { key, .. } => {
+            ssh.authenticate_publickey_with(user, key, hash, agent)
+                .await
+        }
+        AgentIdentity::Certificate { certificate, .. } => {
+            ssh.authenticate_certificate_with(user, certificate, hash, agent)
+                .await
+        }
+    }
+    .map_err(|e| io::Error::other(e).into())
 }
 
 async fn accepted(channel: &mut ChannelHandle, name: &'static str) -> Result<(), ConnectError> {

@@ -1,0 +1,279 @@
+use super::*;
+use keys::{Algorithm, PrivateKey};
+use russh::server::{self, Auth};
+
+struct Demo;
+
+#[test]
+fn stale_confirmation_cannot_supersede_another_tabs_host_key() {
+    use russh::client::Handler;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("known_hosts");
+    let first = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+    let other = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+    let (events, rx) = async_channel::bounded(2);
+    let mut handler = HostKey {
+        host: "test.invalid".into(),
+        port: 22,
+        path: path.clone(),
+        confirmation: None,
+        events: Some(events),
+    };
+    Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let reply = async {
+                assert!(matches!(
+                    rx.recv().await.unwrap(),
+                    LoginEvent::Stage(Stage::HostKey)
+                ));
+                let LoginEvent::Prompt(Prompt::Host { .. }, answer) = rx.recv().await.unwrap()
+                else {
+                    panic!("missing host key prompt")
+                };
+                known_hosts::learn_known_hosts_path("test.invalid", 22, other.public_key(), &path)
+                    .unwrap();
+                answer.try_send(Answer::Trust).unwrap();
+            };
+            let (decision, ()) = tokio::join!(handler.check_server_key(first.public_key()), reply);
+            assert!(matches!(decision, Err(ConnectError::ChangedKey(_))));
+        });
+    let saved = known_hosts::known_host_keys_path("test.invalid", 22, path).unwrap();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].1.key_data(), other.public_key().key_data());
+}
+
+impl server::Handler for Demo {
+    type Error = russh::Error;
+    async fn auth_none(&mut self, user: &str) -> Result<Auth, Self::Error> {
+        if user == "anonymous" {
+            return Ok(Auth::Accept);
+        }
+        Ok(Auth::Reject {
+            proceed_with_methods: Some(MethodSet::from(&[MethodKind::Password][..])),
+            partial_success: false,
+        })
+    }
+    async fn auth_password(&mut self, _: &str, password: &str) -> Result<Auth, Self::Error> {
+        Ok(if password == "demo" {
+            Auth::Accept
+        } else {
+            Auth::reject()
+        })
+    }
+    async fn auth_publickey(&mut self, _: &str, _: &PublicKey) -> Result<Auth, Self::Error> {
+        Ok(Auth::Accept)
+    }
+    async fn auth_keyboard_interactive<'a>(
+        &'a mut self,
+        _: &str,
+        _: &str,
+        response: Option<server::Response<'a>>,
+    ) -> Result<Auth, Self::Error> {
+        if let Some(mut response) = response {
+            return Ok(if response.next().as_deref() == Some(b"1234") {
+                Auth::Reject {
+                    proceed_with_methods: Some(MethodSet::from(&[MethodKind::Password][..])),
+                    partial_success: true,
+                }
+            } else {
+                Auth::reject()
+            });
+        }
+        Ok(Auth::Partial {
+            name: "Test".into(),
+            instructions: "Confirm".into(),
+            prompts: vec![("Code".into(), false)].into(),
+        })
+    }
+}
+
+fn attempt(
+    dir: &Path,
+    user: &str,
+    method: AuthMethod,
+    mut answer: impl FnMut(Prompt) -> Answer + Send + 'static,
+) -> Result<(), ConnectError> {
+    let host = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+    let config = Arc::new(server::Config {
+        keys: vec![host],
+        auth_rejection_time: Duration::ZERO,
+        auth_rejection_time_initial: Some(Duration::ZERO),
+        ..Default::default()
+    });
+    let options = Options {
+        host: "test.invalid".into(),
+        port: 22,
+        user: user.into(),
+        password: String::new(),
+        private_key: None,
+        agent: None,
+        challenges: None,
+        trusted_fingerprint: None,
+    };
+    let (events, rx) = async_channel::bounded(4);
+    let guide = Guide {
+        method,
+        keys: Vec::new(),
+        preferred: None,
+        host: options.host.clone(),
+        events,
+    };
+    let reader = std::thread::spawn(move || {
+        let mut trust = false;
+        while let Ok(event) = rx.recv_blocking() {
+            if let LoginEvent::Prompt(prompt, reply) = event {
+                if let Prompt::Host {
+                    algorithm,
+                    fingerprint,
+                } = prompt
+                {
+                    assert_eq!(algorithm, "ssh-ed25519");
+                    assert!(fingerprint.starts_with("SHA256:"));
+                    assert!(!trust);
+                    trust = true;
+                    reply.try_send(Answer::Trust).unwrap();
+                } else {
+                    assert!(trust);
+                    reply.try_send(answer(prompt)).unwrap();
+                }
+            }
+        }
+        assert!(trust);
+    });
+    let result = connect_guided(
+        options,
+        dir.join("known_hosts"),
+        Some(guide),
+        |client_config, handler| {
+            let (server, client) = tokio::io::duplex(128 * 1024);
+            tokio::spawn(async move {
+                if let Ok(session) = server::run_stream(config, server, Demo).await {
+                    let _ = session.await;
+                }
+            });
+            client::connect_stream(client_config, client, handler)
+        },
+    );
+    reader.join().unwrap();
+    result.map(|_| ())
+}
+
+#[test]
+fn automatic_login_asks_for_advertised_password_after_trust() {
+    let dir = tempfile::tempdir().unwrap();
+    attempt(dir.path(), "user", AuthMethod::Auto, |prompt| {
+        assert!(matches!(
+            prompt,
+            Prompt::Password {
+                second_factor: false,
+                ..
+            }
+        ));
+        Answer::Secret(Zeroizing::new("demo".into()))
+    })
+    .unwrap();
+}
+
+#[test]
+fn name_only_never_falls_back_to_password() {
+    let dir = tempfile::tempdir().unwrap();
+    let rejected = attempt(dir.path(), "user", AuthMethod::Name, |_| {
+        panic!("unexpected prompt")
+    });
+    assert!(matches!(rejected, Err(ConnectError::Authentication)));
+    let dir = tempfile::tempdir().unwrap();
+    attempt(dir.path(), "anonymous", AuthMethod::Name, |_| {
+        panic!("unexpected prompt")
+    })
+    .unwrap();
+}
+
+#[test]
+fn password_follows_challenge_without_a_second_transport() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = false;
+    attempt(dir.path(), "mfa", AuthMethod::Interactive, move |prompt| {
+        if !state {
+            assert!(matches!(prompt, Prompt::Challenge { .. }));
+            state = true;
+            Answer::Responses(Zeroizing::new(vec!["1234".into()]))
+        } else {
+            assert!(matches!(
+                prompt,
+                Prompt::Password {
+                    second_factor: true,
+                    ..
+                }
+            ));
+            Answer::Secret(Zeroizing::new("demo".into()))
+        }
+    })
+    .unwrap();
+}
+
+#[test]
+fn encrypted_identity_distinguishes_local_unlock_and_remote_authentication() {
+    let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+    let encrypted = key.encrypt(&mut rand::rng(), "unlock").unwrap();
+    let fp = key.public_key().fingerprint(HashAlg::Sha256).to_string();
+    for phrase in ["wrong", "unlock"] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("id_ed25519");
+        encrypted
+            .write_openssh_file(&path, keys::ssh_key::LineEnding::LF)
+            .unwrap();
+        let expected = fp.clone();
+        let result = attempt(dir.path(), "user", AuthMethod::Key(path), move |prompt| {
+            let Prompt::Passphrase { fingerprint, .. } = prompt else {
+                panic!("expected key passphrase")
+            };
+            assert_eq!(fingerprint.as_ref(), Some(&expected));
+            Answer::Secret(Zeroizing::new(phrase.into()))
+        });
+        if phrase == "unlock" {
+            result.unwrap();
+        } else {
+            assert!(matches!(result, Err(ConnectError::UnlockKey)));
+        }
+    }
+}
+
+#[test]
+fn closing_the_view_interrupts_pending_network_work() {
+    let (events, rx) = async_channel::bounded(1);
+    let guide = Guide {
+        method: AuthMethod::Auto,
+        keys: Vec::new(),
+        preferred: None,
+        host: "test.invalid".into(),
+        events,
+    };
+    drop(rx);
+    let options = Options {
+        host: "test.invalid".into(),
+        port: 22,
+        user: "demo".into(),
+        password: String::new(),
+        private_key: None,
+        agent: None,
+        challenges: None,
+        trusted_fingerprint: None,
+    };
+    let result = connect_guided(options, PathBuf::new(), Some(guide), |_, _| async {
+        panic!("cancelled before contact")
+    });
+    assert!(matches!(result, Err(ConnectError::Cancelled)));
+}
+
+#[test]
+fn identity_files_are_scoped_to_the_literal_host() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = "Host wrong\n IdentityFile ~/.ssh/other\nHost target\n IdentityFile ~/.ssh/mine\n IdentityFile ~/.ssh/mine\nMatch all\n IdentityFile ~/.ssh/ignored";
+    assert_eq!(
+        configured(dir.path(), "target", config),
+        [dir.path().join(".ssh/mine")]
+    );
+}

@@ -1,5 +1,7 @@
 //! Live checks for the disposable loopback fixture in testing/docker.
-use super::{Connection, Options, client, connect_with};
+use super::{
+    Answer, AuthMethod, Connection, Guide, LoginEvent, Options, Prompt, Stage, client, connect_with,
+};
 use itinavis_files::{Kind, Location};
 use itinavis_terminal::{Emulation, Session};
 use std::io::{self, Read};
@@ -28,7 +30,7 @@ fn live_openssh() {
     };
     assert_eq!(options.host, "127.0.0.1");
     assert!(!options.password.is_empty());
-    let connection = Connection::open(options.clone()).unwrap();
+    let connection = login_with_prompt(options.clone());
     let home = connection.files().unwrap();
     let folder = home.at(home
         .path
@@ -49,6 +51,54 @@ fn live_openssh() {
     eprintln!("OpenSSH exec preserved stdout, stderr and exit status");
     check_pty(&connection);
     assert!(home.source.transfer_info(&folder.path).unwrap().is_none());
+}
+
+fn login_with_prompt(mut options: Options) -> Connection {
+    // Test the same interactive path used by file tabs. Never consult the
+    // developer's own agent or home directory on this disposable server.
+    let (events, rx) = async_channel::bounded(8);
+    let password = zeroize::Zeroizing::new(std::mem::take(&mut options.password));
+    let guide = Guide {
+        method: AuthMethod::Password,
+        host: options.host.clone(),
+        keys: Vec::new(),
+        preferred: None,
+        events,
+    };
+    let receiver = std::thread::spawn(move || {
+        let mut stages = Vec::new();
+        let mut accepted = false;
+        while let Ok(event) = rx.recv_blocking() {
+            match event {
+                LoginEvent::Stage(stage) => stages.push(stage),
+                LoginEvent::Prompt(
+                    Prompt::Password {
+                        second_factor: false,
+                        ..
+                    },
+                    reply,
+                ) => {
+                    assert_eq!(
+                        stages,
+                        [
+                            Stage::Network,
+                            Stage::Handshake,
+                            Stage::HostKey,
+                            Stage::Password
+                        ]
+                    );
+                    reply.try_send(Answer::Secret(password.clone())).unwrap();
+                }
+                LoginEvent::Accepted(AuthMethod::Password, None) => accepted = true,
+                _ => panic!("unexpected OpenSSH login event"),
+            }
+        }
+        assert!(accepted);
+    });
+    let result = Connection::open_guided(options, None, Some(guide));
+    receiver.join().unwrap();
+    eprintln!("Verified host before interactive password prompt and authenticated");
+    result.unwrap()
 }
 
 fn check_sftp(folder: &Location) {
