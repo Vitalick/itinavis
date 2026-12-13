@@ -120,6 +120,9 @@ impl Workspace {
             }
             for (key, binding) in [
                 ("rename_entry", "Shift+F6"),
+                ("search_files", "Alt+F7"),
+                ("right_menu", "Shift+F10"),
+                ("mark_block", "Shift+Space"),
                 ("delete", "Delete"),
                 ("drive_choose", "Alt+F1 / Alt+F2"),
                 ("pref_switch_tabs", "Ctrl+Tab / Ctrl+Shift+Tab"),

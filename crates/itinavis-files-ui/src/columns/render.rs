@@ -425,6 +425,12 @@ impl FilePane {
             .horizontal_scrollbar(scroll)
     }
 
+    pub(crate) fn brief_page_size(&self) -> usize {
+        let width = self.table.brief_scroll.bounds().size.width;
+        let visible = (width / px(f32::from(self.set().brief_width))).floor() as usize;
+        self.table.brief_rows.get().max(1) * visible.max(1)
+    }
+
     pub(crate) fn step_column(&mut self, right: bool, cx: &mut Context<Self>) {
         let offset = usize::from(self.has_parent_row());
         let position = match self.selected {

@@ -68,13 +68,13 @@ Itinavis opens local files on first launch. Under **Settings > Startup** choose 
 
 **Alt** or **F10** opens the menu. Use Left and Right to switch menus, Up and Down to choose an action, Enter to run it and Esc to return. **Help > Keyboard shortcuts** (F1) shows the current bindings. **Configuration > Toolbars** lets you add, remove and reorder buttons on the top, side and bottom bars. Under **Main menu items**, pick a menu to change its order or hide individual actions. Keyboard shortcuts remain active. You can restore a single menu or reset the whole section. Under **Launch** you can save local commands. Review the command and working folder before each run. Omit secrets because these commands are stored in plain text.
 
-The sun or moon switches directly between light and dark. **Configuration > Appearance** opens theme settings, including the option to follow the system. The globe opens the language selector.
+The top-right monitor, sun or moon opens the theme selector. Choose **System**, **Light** or **Dark** here or in **Configuration > Appearance**. The globe opens the language selector.
 
 Under **Settings > Navigation**, choose status fields for all panes or the current pane. Counts and totals for marked items are separate from details of the item under the cursor.
 
 **View > Change now** (Ctrl+Shift+L) changes the workspace and the active tab's navigation. Switching to one pane hides the others and keeps their sessions open. **Tab** still reaches them. **Also use this layout at startup** saves the same choices for next time. **View > Startup** (Ctrl+Alt+L) changes the defaults for future launches without changing the open window.
 
-In a combined SSH session, switching to **Files** hides the terminal and keeps SFTP open. Ctrl+Down brings the terminal back. If a shell is already open, switching to an SSH view reuses it.
+SSH terminals and SFTP files have separate tabs. Use **+** to add a tab, place it on the right or place it below. From SFTP, Ctrl+Down focuses the linked shell or opens one if needed.
 
 Open **Settings** with `Ctrl+,` or the gear button. Search for a setting, choose **Current pane** or **All panes** where available and preview the result. **Apply** saves without closing, **OK** saves and closes, and **Cancel** discards changes made since the last save. The hidden file and folder bracket switches in **View** affect just the active tab. **Use pane settings** returns it to the saved settings.
 
@@ -84,7 +84,7 @@ On the first save after an upgrade, Itinavis backs up the old `appearance` file 
 
 **Alt+Enter** opens properties. Copy the path or URI, check the owner and group when available, or change the Windows read-only attribute or Unix permissions where supported. To navigate matching subfolders in two panes, open the two roots and enable **Link folder navigation**. The second pane stays in place if its folder is missing.
 
-Click **+** above the drive buttons to open the current folder in another tab. Right-click a tab or open the arrow menu to choose a local folder, connect to SSH, duplicate, name, pin or lock a tab. Pinning prevents closing. Locking keeps the folder in place. Each tab keeps its own selection, filter, navigation history and command draft.
+Click **+** to choose local files, all drives, a local shell or the server list. A live SSH session also offers SFTP and SSH on the same connection. Right-click a tab or open the arrow menu to choose a local folder, connect to SSH, duplicate, name, pin or lock a tab. Pinning prevents closing. Locking keeps the folder in place. Each tab keeps its own selection, filter, navigation history and command draft.
 
 Drag a tab along the bar to reorder it, onto another pane to move it, or to an edge to split the pane. Drag the dotted handle next to the tabs to move a whole pane. Drop it in the center to swap panes or at an edge to dock it. Esc cancels the drag. Drag the divider to resize. Automatic snapshots keep window positions, panes, tabs, active folders, cursor, scroll position, filters and list settings. Each restored local terminal starts a fresh shell in its last reported folder. Commands are never replayed. Saved remote tabs stay disconnected unless you select a startup profile.
 
@@ -98,7 +98,7 @@ Click a drive button or use the selector for more drives. The active drive shows
 
 | Control | Action |
 | --- | --- |
-| Ctrl+T / Ctrl+W | Add or close a tab. Middle-click a tab to close it. |
+| Ctrl+T / Ctrl+W | Duplicate a local folder or choose what to open from a terminal or remote tab. Ctrl+W or middle-click closes a tab. |
 | Ctrl+Tab / Ctrl+Shift+Tab | Switch to the next or previous tab in this pane. |
 | Ctrl+Alt+T | Reopen the last closed local folder. |
 | Ctrl+Shift+T / Ctrl+Shift+W | Split or close a pane. **Settings > Tabs and shortcuts** can swap these bindings with Ctrl+T and Ctrl+W. |
@@ -112,20 +112,24 @@ Click a drive button or use the selector for more drives. The active drive shows
 | Ctrl+D | Save the current folder. Search, rename, group or drag bookmarks. Removing a bookmark keeps the folder. |
 | Ctrl+F12 / Ctrl+F10 | Apply a name filter, reuse a recent filter or clear the current one. |
 | Insert / Ctrl+click / Ctrl+A | Mark items or toggle all marks. Insert advances the cursor. |
-| Space | Toggle the mark without moving the cursor. By default marking a local folder also measures it. Set the folder action and remote behavior in **Settings > File list**. |
+| Shift+click / Shift+arrows / Shift+Space | Select a range. Shift+Space marks from the anchor to the cursor. |
+| Space | Toggle a mark. By default marking a local folder also measures it. Under **Settings > File panes > Mouse and keys**, choose what Space does and whether right-click opens a menu or marks items. In selection mode, drag with the right button to mark multiple rows. Hold for a second or press Shift+F10 for the menu. |
 | Ctrl+Shift+S | Calculate sizes for the open folder and show the size map under its file list. Esc closes the map. |
 | Ctrl+Shift+E | Inspect skipped paths and errors after a partial scan. |
-| Ctrl+F / Ctrl+G | Find an item in the current folder by part of its name and minimum bytes, or find the next match. Size searches use known sizes. |
+| Ctrl+F / Alt+F7 | Search by name, masks such as `*.txt;*.md`, size in bytes and literal UTF-8 text. Set case sensitivity and recursion. Enter starts the search. Use Up, Down and Enter or click a result to reveal it. |
+| Ctrl+G | Repeat **Commands > Find in list** for the next visible match. |
 | Ctrl+F3 / Ctrl+F6 | Sort by name or size. Repeat or click the column heading to reverse. Folders stay first. |
 | Ctrl+R | Refresh the active folder and clear related size scans. |
 | F2 / Shift+F6 | Rename one file or folder locally or over SFTP. Enter a name without a path. If the name is taken, edit it and try again. |
 | F3 / Ctrl+Q | Open the configured viewer or toggle the built-in quick preview. |
 | F4 | Open a document in the built-in editor. |
-| F5 | Review the selection and destination, then copy files or folders. |
-| F6 | Confirm and move selected files or folders. |
+| F5 | Review and copy the selection to the neighboring file pane. |
+| F6 | Review and move the selection to the neighboring file pane. |
 | F7 | Create a folder. |
 | F8 / Delete | Review the list and choose recycling or confirm permanent deletion. |
-| Ctrl+Down | Focus the local command line or the active SSH terminal. |
+| Ctrl+Down | Focus the local command line or switch from SFTP to the linked SSH terminal. |
+
+**File search.** The search starts in the active folder and follows the pane’s visibility settings. It skips symbolic links and stops at 20,000 matches. A text query reads matching files over the network on remote storage. Stop keeps the current results. Opening a result clears the name filter so the file is visible.
 
 **Navigation.** When you enter a folder, the cursor starts on `[..]`. Press Enter or double-click that row to go up. The cursor returns to the folder you left if it is visible. At the root, the first available item is selected. The row stays first even in an empty or filtered list. It cannot be marked or used as a file operation target. Existing marks still apply. The `\` or `/` button jumps to the root, where you can optionally show a disabled `[..]` row. F7 creates folders in the current directory, including when the list is empty.
 
@@ -139,7 +143,7 @@ Click a drive button or use the selector for more drives. The active drive shows
 
 In **Ctrl+J**, set a job’s priority and move waiting jobs within the same priority. The speed limit in KiB/s applies across windows to transfers that pass through the client. Enter zero for unlimited speed. Server-side copies and renames are exempt. After restarting, review interrupted local copies before resuming them.
 
-Press **F5** or **F6** and review the selection, total size and final path. The default destination is the nearest visible file pane. You can also choose **Tabs and bookmarks** or type an absolute directory path, even with one pane. A preview cannot receive files. For a single item you can specify a new name. After confirmation, switching tabs leaves the destination unchanged. **More options** includes masks to include or exclude (`*`, `?`, separated by `;`), preservation of supported timestamps and attributes, content verification and queuing.
+**F5** and **F6** require a neighboring file pane showing a different writable folder. The arrow shows the direction and the tooltip shows the path. Review the selection, size and final path before confirming. With one pane use **Files > Copy to folder** or **Move to folder** and choose a tab, a bookmark or an explicit path. For a single item you can specify a new name. After confirmation, switching tabs leaves the destination unchanged. **More options** includes masks to include or exclude (`*`, `?`, separated by `;`), preservation of supported timestamps and attributes, content verification and queuing.
 
 **Ctrl+J** opens the queue and per-item logs. Up to two operations run at once. **Settings > Transfers and deletion** controls sequential execution, collision defaults, verification, notifications, duration and sound. Choose separate alerts for connection, loss of connection, file operations, synchronization and errors. A job that needs a decision frees its running slot. Return to the question from the queue. Choose skip, keep both, a different name or path, merge folders, or replace a file as appropriate. Replacing older files requires comparable timestamps. A decision for all similar cases applies only to that job. Saved defaults are limited to asking, skipping or keeping both.
 
@@ -151,7 +155,7 @@ Local and SFTP files use temporary names. S3 uses conditional requests. A move c
 
 **Ctrl+N**, the left edge button and **Network > Server list** open the same list. Pin it to keep it beside the files. Unpinning leaves it open until you close it. Use the same button to bring it back. Search by name, group, host or username, open a saved profile or choose **Quick connection**. Verify an unfamiliar fingerprint before saving the host key to `~/.ssh/known_hosts`. A changed host key blocks the connection.
 
-Choose **Files** for SFTP without a shell, **Terminal** for an interactive shell without SFTP, or **Files and terminal** for both. Choose the current tab, a new tab, a neighboring pane or a split. Profiles can inherit settings or override the starting folders, file view and terminal colors. The remote starting folder sets the SFTP path. Itinavis sends no shell command when switching tabs.
+Click a server to select it. Right-click to edit settings. Click **SFTP** for files or **SSH** for a terminal. Double-click the server name to open both tabs. Select multiple servers using checkboxes, Ctrl or Shift and choose a group action. Storage-only profiles support the file action. These buttons leave the saved profile settings intact.
 
 The connection tab shows the current step, prompts, cancellation and retry options. An explicit authentication method takes priority. Automatic sign-in can use the OpenSSH agent, configured or default keys, and an interactive password prompt when supported. Key passphrases and server passwords have separate prompts. Saving credentials is optional.
 
@@ -175,11 +179,11 @@ The terminal menu can save the selection or screen as text. The optional HEX/ASC
 
 **View > Terminal colors** (Ctrl+Shift+P) previews the preset schemes and custom colors. Follow the application theme or choose a separate palette. With a terminal active, **Apply** changes that session. Check **Also use for new sessions** to make it the default. From a local pane the choice applies to future sessions.
 
-Use the tab menu to open an independent terminal on the same SSH connection. Each terminal has its own shell. Ctrl+Down from a file-only session requests a terminal. In a separate terminal tab Ctrl+Shift+F switches to the linked file tab or opens SFTP. Closing a session lists the affected tabs and transfers. Confirmed jobs can continue while the app stays open.
+Use the tab menu to open an independent terminal on the same SSH connection. Each terminal has its own shell. Switching tabs does not send shell commands. Closing a session lists the affected tabs and transfers. Confirmed jobs can continue while the app stays open.
 
 - **Expand terminal** (Ctrl+Shift+Enter in the terminal) and **Show both** switch views without restarting the shell.
-- **Show files here** (Ctrl+Shift+F) opens the shell directory in the linked pane. For the built-in Windows PowerShell and PowerShell 7 choices, enable folder integration in the shell options (Ctrl+Alt+P). Other shells can report a path via OSC 7. When no current path is known, Itinavis shows a notice. Choose a right or bottom split in the terminal options.
-- **Go to pane folder** sends a quoted `cd` to the same shell. Use these commands at an idle POSIX shell prompt with matching SFTP paths.
+- **Show files here** (Ctrl+Shift+F) opens the shell’s folder in a linked file tab. Enable folder reporting in PowerShell options or use an OSC 7 prompt. Without a reported path, review the suggested command and send it only at an empty prompt in a compatible shell. **Show files next to the terminal** opens a file pane even when the path is unknown.
+- **Go to pane folder** asks you to review a directory change in the linked terminal. Check the target path and use an idle prompt.
 - Ctrl+Shift+V pastes into the terminal. Ctrl+Shift+Up returns focus to files. While the terminal has focus it receives normal function keys.
 
 ## Viewers and analysis
@@ -254,6 +258,7 @@ Run local protocol checks from the repository with PowerShell 7.3 or later, Dock
 ```powershell
 ./testing/docker/Test-Protocols.ps1
 ./testing/docker/Test-Protocols.ps1 -Service S3,OpenSSH
+./testing/docker/Test-OpenSSH.ps1 -WithUI
 ```
 
 The S3 check includes a disk to S3 to SFTP round trip with SHA-256 verification. Local emulators cover protocol behavior. Production IAM policies, external certificates and network routes need separate verification.

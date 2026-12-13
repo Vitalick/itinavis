@@ -9,6 +9,8 @@
 .EXAMPLE
     ./testing/docker/Test-OpenSSH.ps1
 .EXAMPLE
+    ./testing/docker/Test-OpenSSH.ps1 -WithUI
+.EXAMPLE
     ./testing/docker/Test-OpenSSH.ps1 -CallbackOnly -Callback {
         param($Ssh)
         Write-Host "Testing SFTP on loopback port $($Ssh.Port)"
@@ -19,6 +21,7 @@
 param(
     [scriptblock] $Callback,
     [switch] $CallbackOnly,
+    [switch] $WithUI,
     [ValidateRange(5, 180)] [int] $StartupSeconds = 60
 )
 Set-StrictMode -Version Latest
@@ -130,6 +133,10 @@ try {
     if (-not $CallbackOnly) {
         & cargo test --manifest-path $Manifest --locked --offline -p itinavis-ssh --lib openssh::live_openssh -- --ignored --exact --nocapture
         if ($LASTEXITCODE -ne 0) { throw 'The Itinavis OpenSSH test failed.' }
+        if ($WithUI) {
+            & cargo test --manifest-path $Manifest --locked --offline -p itinavis-ui --bin itinavis-ui remote::attempt::tests::live_ssh_channel_modes_and_folder -- --ignored --exact
+            if ($LASTEXITCODE -ne 0) { throw 'The SSH channel and working folder test failed.' }
+        }
     }
     if ($Callback) { & $Callback $Fixture }
 } finally {

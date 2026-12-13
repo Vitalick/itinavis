@@ -246,6 +246,110 @@ impl StorageForm {
 }
 
 impl Manager {
+    // Buttons on saved profiles bypass the editor. Resolve manual storage logins
+    // before submitting the batch, keeping each secret bound to its own endpoint.
+    pub(super) fn queue_profiles(
+        owner: WeakEntity<Workspace>,
+        store: Entity<Store>,
+        requests: Vec<Request>,
+        win: &mut Window,
+        cx: &mut App,
+    ) {
+        let Some(index) = requests.iter().position(|request| {
+            request.credentials.is_none()
+                && match &request.storage {
+                    Some(Storage::S3 { ask: true, .. }) => true,
+                    Some(Storage::Web { user, .. } | Storage::Ftp { user, .. }) => !user.is_empty(),
+                    _ => false,
+                }
+        }) else {
+            let _ = owner.update(cx, |w, cx| w.queue_connections(requests, win, cx));
+            return;
+        };
+        let request = &requests[index];
+        let title = request.original.name.clone();
+        let form =
+            cx.new(|cx| Self::new(owner.clone(), store.clone(), request.anchor, false, win, cx));
+        let focus = form.update(cx, |m, cx| {
+            m.fill_editor(request.profile, win, cx);
+            m.page = Page::Credentials;
+            if matches!(request.storage, Some(Storage::S3 { .. })) {
+                m.storage.access.clone()
+            } else {
+                m.storage.web_password.clone()
+            }
+        });
+        let pending = cx.new(|_| requests);
+        win.on_next_frame(move |win, cx| focus.update(cx, |f, cx| f.focus(win, cx)));
+        win.open_alert_dialog(cx, move |dialog, _, _| {
+            let form = form.clone();
+            let pending = pending.clone();
+            let owner = owner.clone();
+            let store = store.clone();
+            dialog
+                .confirm()
+                .title(title.clone())
+                .button_props(buttons("login"))
+                .child(form.clone())
+                .on_ok(move |_, win, cx| {
+                    let Some(credentials) = form.update(cx, |m, cx| {
+                        let original = &pending.read(cx)[index].original;
+                        if !m.valid_access(cx)
+                            || m.storage.settings(cx) != original.storage
+                            || store.read(cx).data.profile(original.id) != Some(original)
+                        {
+                            m.error = Some("vault_changed");
+                            cx.notify();
+                            return None;
+                        }
+                        match m.storage.credentials(cx) {
+                            Ok(credentials) => credentials,
+                            Err(key) => {
+                                m.error = Some(key);
+                                cx.notify();
+                                None
+                            }
+                        }
+                    }) else {
+                        return false;
+                    };
+                    let mut requests = pending.update(cx, |requests, _| std::mem::take(requests));
+                    requests[index].credentials = Some(credentials);
+                    let store = store.clone();
+                    let owner = owner.clone();
+                    win.defer(cx, move |win, cx| {
+                        Self::queue_profiles(owner, store, requests, win, cx)
+                    });
+                    true
+                })
+        });
+    }
+
+    pub(super) fn credentials_form(&self, cx: &Context<Self>) -> Div {
+        let form = &self.storage;
+        let mut rows = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .text_xs()
+            .child(self.profile(cx).caption());
+        let fields = if value(&form.kind, cx) == "storage_s3" {
+            vec![
+                ("s3_access", &form.access),
+                ("s3_secret", &form.secret),
+                ("s3_token", &form.token),
+            ]
+        } else {
+            vec![("password", &form.web_password)]
+        };
+        for (key, field) in fields {
+            rows = rows
+                .child(label(key))
+                .child(Input::new(field).id(key).small().aria_label(label(key)));
+        }
+        rows.child(self.vault_bar(self.store.read(cx).busy, cx))
+    }
+
     pub(super) fn check_storage(&mut self, cx: &mut Context<Self>) {
         if !self.valid_access(cx) {
             self.error = Some("vault_changed");

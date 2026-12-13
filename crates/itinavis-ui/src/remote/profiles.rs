@@ -12,6 +12,7 @@ mod editor;
 mod legacy;
 mod rclone_picker;
 mod s3_picker;
+mod selection;
 mod storage_form;
 #[cfg(test)]
 mod tests;
@@ -72,6 +73,8 @@ enum Filter {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
+    Summary,
+    Credentials,
     Account,
     Options,
     Defaults,
@@ -158,16 +161,9 @@ impl Manager {
         let owner = cx.weak_entity();
         let anchor = tab.unwrap_or(active);
         let form = cx.new(|cx| Self::new(owner.clone(), store, anchor, false, win, cx));
-        form.update(cx, |f, cx| {
-            if tab.is_some() {
-                f.target.update(cx, |field, cx| {
-                    field.set_selected_value(&"server_tab", win, cx)
-                });
-            }
-            if selected.is_some() {
-                f.choose(selected, win, cx);
-            }
-        });
+        if selected.is_some() {
+            form.update(cx, |f, cx| f.choose(selected, win, cx));
+        }
         let dialog_form = form.clone();
         win.open_alert_dialog(cx, move |dialog, win, _| {
             let owner = owner.clone();
@@ -184,9 +180,9 @@ impl Manager {
                         return false;
                     };
                     let owner = owner.clone();
+                    let store = form.read(cx).store.clone();
                     win.defer(cx, move |win, cx| {
-                        let _ =
-                            owner.update(cx, |w, cx| w.queue_connections(vec![request], win, cx));
+                        Self::queue_profiles(owner, store, vec![request], win, cx);
                     });
                     true
                 })
@@ -362,8 +358,9 @@ impl Manager {
             ),
             target: picker(
                 vec![
-                    "server_split",
                     "server_tab",
+                    "server_split",
+                    "server_below",
                     "server_neighbor",
                     "server_active",
                 ],
@@ -389,7 +386,15 @@ impl Manager {
             changes: BTreeSet::new(),
             error: None,
         };
-        cx.observe(&manager.store, |_, _, cx| cx.notify()).detach();
+        cx.observe(&manager.store, |m, store, cx| {
+            let data = &store.read(cx).data;
+            m.checked.retain(|id| data.profile(*id).is_some());
+            if m.sidebar || m.page == Page::Summary {
+                m.selected = m.selected.filter(|id| data.profile(*id).is_some());
+            }
+            cx.notify();
+        })
+        .detach();
         if let Some(workspace) = manager.owner.upgrade() {
             cx.observe(&workspace, |_, _, cx| cx.notify()).detach();
         }
@@ -485,7 +490,7 @@ impl Manager {
         manager
     }
 
-    fn choose(&mut self, id: Option<u64>, win: &mut Window, cx: &mut Context<Self>) {
+    fn fill_editor(&mut self, id: Option<u64>, win: &mut Window, cx: &mut Context<Self>) {
         let profile = id
             .and_then(|id| self.store.read(cx).data.profile(id))
             .cloned();
@@ -522,6 +527,10 @@ impl Manager {
             field.update(cx, |f, cx| f.set_value(value.unwrap_or_default(), win, cx));
         }
         self.set_prefs(&profile.map(|p| p.prefs).unwrap_or_default(), win, cx);
+    }
+
+    fn choose(&mut self, id: Option<u64>, win: &mut Window, cx: &mut Context<Self>) {
+        self.fill_editor(id, win, cx);
         let focus = if self.storage.settings(cx).is_some() {
             &self.storage.bucket
         } else if self.selected.is_some() {
@@ -546,6 +555,33 @@ impl Manager {
             .is_some_and(Profile::unavailable)
     }
 
+    pub(super) fn set_split(&mut self, axis: SplitAxis, win: &mut Window, cx: &mut Context<Self>) {
+        let key = if axis == SplitAxis::Rows {
+            "server_below"
+        } else {
+            "server_split"
+        };
+        self.target
+            .update(cx, |field, cx| field.set_selected_value(&key, win, cx));
+    }
+
+    fn destination(&self, cx: &App) -> Destination {
+        match value(&self.target, cx) {
+            "server_split" => Destination::Split(SplitAxis::Columns),
+            "server_below" => Destination::Split(SplitAxis::Rows),
+            "server_neighbor" => Destination::Neighbor,
+            "server_active" => Destination::Active,
+            _ => Destination::Tab,
+        }
+    }
+
+    fn profile_destination(&self, cx: &App) -> Destination {
+        match self.destination(cx) {
+            Destination::Split(axis) => Destination::Split(axis),
+            _ => Destination::Tab,
+        }
+    }
+
     fn connection(&mut self, cx: &mut Context<Self>) -> Option<Request> {
         if self.unavailable(cx) {
             self.error = Some("storage_unknown");
@@ -554,6 +590,13 @@ impl Manager {
         }
         if self.store.read(cx).busy {
             return None;
+        }
+        if self.page == Page::Summary {
+            let data = &self.store.read(cx).data;
+            let mut request =
+                Request::from_profile(data.profile(self.selected?)?, data, self.anchor);
+            request.target = self.profile_destination(cx);
+            return Some(request);
         }
         if matches!(self.page, Page::Batch | Page::Defaults) {
             self.error = Some("server_apply_first");
@@ -571,12 +614,7 @@ impl Manager {
             data.profile(*id)
                 .is_some_and(|saved| saved.same_endpoint(&profile))
         });
-        let target = match value(&self.target, cx) {
-            "server_tab" => Destination::Tab,
-            "server_neighbor" => Destination::Neighbor,
-            "server_active" => Destination::Active,
-            _ => Destination::Split,
-        };
+        let target = self.destination(cx);
         if target == Destination::Active
             && self.owner.upgrade().is_some_and(|w| {
                 w.read(cx).files.get(&self.anchor).is_none_or(|slot| {
@@ -638,7 +676,7 @@ impl Manager {
             credentials,
             options: profile.options(secret),
             profile: id,
-            prefs: profile.prefs.resolved(&data.defaults),
+            prefs: profile.connection_prefs(&data.defaults),
             target,
             anchor: self.anchor,
             replace: self.owner.upgrade().and_then(|w| {
@@ -705,9 +743,7 @@ impl Manager {
             });
             if success {
                 let _ = m.update_in(cx, |m, win, cx| {
-                    m.checked
-                        .retain(|id| m.store.read(cx).data.profile(*id).is_some());
-                    if !m.sidebar {
+                    if !m.sidebar && m.page != Page::Summary {
                         m.choose(select, win, cx);
                     }
                     cx.notify();
@@ -792,16 +828,20 @@ impl Render for Manager {
             .text_sm()
             .overflow_hidden()
             .when(self.sidebar, |d| d.size_full().p_2())
-            .when(!self.sidebar, |d| d.h(height))
-            .child(
-                div()
-                    .min_h_0()
-                    .flex_1()
-                    .flex()
-                    .gap_3()
-                    .child(self.tree(cx))
-                    .when(!self.sidebar, |d| d.child(self.editor(cx))),
-            )
+            .when(self.page == Page::Credentials, |d| {
+                d.child(self.credentials_form(cx))
+            })
+            .when(self.page != Page::Credentials, |d| {
+                d.when(!self.sidebar, |d| d.h(height)).child(
+                    div()
+                        .min_h_0()
+                        .flex_1()
+                        .flex()
+                        .gap_3()
+                        .child(self.tree(cx))
+                        .when(!self.sidebar, |d| d.child(self.editor(cx))),
+                )
+            })
             .when_some(error, |d, k| {
                 d.child(
                     div()

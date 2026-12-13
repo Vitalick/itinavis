@@ -117,6 +117,7 @@ impl Manager {
         }
         let mut next = self.store.read(cx).data.clone();
         let selection = match self.page {
+            Page::Summary | Page::Credentials => return,
             Page::Batch => {
                 self.preview(win, cx);
                 return;
@@ -248,6 +249,9 @@ impl Manager {
     }
 
     pub(super) fn editor(&self, cx: &Context<Self>) -> AnyElement {
+        if self.page == Page::Summary {
+            return self.summary(cx);
+        }
         if self.unavailable(cx) {
             return div()
                 .flex_1()

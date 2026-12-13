@@ -4657,6 +4657,7 @@ dependencies = [
 name = "itinavis-files-ui"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
  "chrono",
  "dirs 6.0.0",
  "gpui-kit",
@@ -4664,6 +4665,7 @@ dependencies = [
  "itinavis",
  "itinavis-analysis",
  "itinavis-files",
+ "regex",
  "serde",
  "windows 0.62.2",
  "windows-sys 0.61.2",

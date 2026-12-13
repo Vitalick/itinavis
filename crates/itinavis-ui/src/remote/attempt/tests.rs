@@ -4,6 +4,62 @@ use itinavis_files::{LocalFiles, Location};
 use itinavis_ssh::ConnectError;
 use std::sync::Arc;
 
+#[test]
+#[ignore = "Use testing/docker/Test-OpenSSH.ps1 to create an isolated loopback fixture"]
+fn live_ssh_channel_modes_and_folder() {
+    use super::{AuthMethod, Mode, Opened};
+    use std::{env, path::PathBuf};
+    let workspace = PathBuf::from(env::var_os("ITINAVIS_WORKSPACE").unwrap());
+    assert!(workspace.join("known_hosts").is_file());
+    itinavis_config::set_workspace(workspace).unwrap();
+    let profile = catalog::Profile {
+        storage: None,
+        id: 1,
+        name: "Docker".into(),
+        group: String::new(),
+        favorite: false,
+        host: env::var("ITINAVIS_TEST_SSH_HOST").unwrap(),
+        port: env::var("ITINAVIS_TEST_SSH_PORT").unwrap().parse().unwrap(),
+        user: env::var("ITINAVIS_TEST_SSH_USER").unwrap(),
+        private_key: String::new(),
+        agent: None,
+        prefs: catalog::Preferences::default(),
+    };
+    assert_eq!(profile.host, "127.0.0.1");
+    let password = env::var("ITINAVIS_TEST_SSH_PASSWORD").unwrap();
+    assert!(!password.is_empty());
+    for mode in [None, Some(Mode::Files), Some(Mode::Both)] {
+        let mut req = Request::from_profile(&profile, &catalog::Catalog::default(), 0);
+        req.prefs.mode = mode;
+        req.method = AuthMethod::Password;
+        req.options.password.clone_from(&password);
+        let (events, rx) = async_channel::unbounded();
+        let result = Opened::connect(&mut req, events).unwrap();
+        let terminal = mode != Some(Mode::Files);
+        let files = mode.is_some();
+        let stages: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok())
+            .filter_map(|event| {
+                if let LoginEvent::Stage(stage) = event {
+                    Some(stage)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(stages.contains(&Stage::Terminal), terminal);
+        assert_eq!(stages.contains(&Stage::Files), files);
+        assert_eq!(result.terminal.is_some(), terminal);
+        assert_eq!(result.files.is_some(), files);
+        if let Some(tty) = result.terminal {
+            crate::terminal::assert_posix_directories(tty);
+        }
+        let location = result
+            .files
+            .unwrap_or_else(|| result.connection.unwrap().files().unwrap());
+        assert!(location.source.list("/tmp".as_ref()).is_ok());
+    }
+}
+
 #[gpui_kit::test]
 async fn shared_sftp_transport_signals_loss_only_once(cx: &mut TestAppContext) {
     use crate::{

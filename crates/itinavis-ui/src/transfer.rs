@@ -460,7 +460,16 @@ fn ratio(parts: impl Iterator<Item = (u64, Option<u64>)>) -> Option<f32> {
 impl Workspace {
     pub(super) fn destination<'a>(&self, cx: &'a App) -> Option<&'a Location> {
         let source = self.files[&self.active].pane.read(cx);
-        if self.solo || !source.has_selection() || self.files[&self.active].terminal_tab {
+        let origin = &self.files[&self.active];
+        if self.solo
+            || self.expanded
+            || !source.ready()
+            || !source.has_selection()
+            || origin.terminal_tab
+            || origin.attempt.is_some()
+            || origin.resume.is_some()
+            || origin.session.as_ref().is_some_and(|s| s.disconnected())
+        {
             return None;
         }
         let group = self.layout.neighbor(self.group(self.active))?;
@@ -469,12 +478,16 @@ impl Workspace {
         }
         let id = self.groups.get(&group)?.active;
         let slot = self.files.get(&id)?;
-        if slot.terminal_tab {
+        if slot.terminal_tab
+            || slot.attempt.is_some()
+            || slot.resume.is_some()
+            || slot.session.as_ref().is_some_and(|s| s.disconnected())
+        {
             return None;
         }
         let dest = slot.pane.read(cx);
         let folder = dest.folder();
-        if !dest.ready() || same_folder(folder, source.folder()) {
+        if !dest.ready() || !dest.writable() || same_folder(folder, source.folder()) {
             return None;
         }
         Some(folder)
@@ -990,7 +1003,15 @@ impl Workspace {
 }
 
 fn same_folder(a: &Location, b: &Location) -> bool {
-    a.path == b.path && Arc::ptr_eq(&a.source, &b.source)
+    if !a.same_storage(b) {
+        return false;
+    }
+    let (a_path, b_path) = (a.storage_path(), b.storage_path());
+    a_path == b_path
+        || (cfg!(windows)
+            && !a.source.is_remote()
+            && !b.source.is_remote()
+            && a_path.as_os_str().eq_ignore_ascii_case(b_path.as_os_str()))
 }
 
 #[cfg(test)]

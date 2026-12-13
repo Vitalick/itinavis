@@ -86,27 +86,75 @@ pub(crate) fn terminal_location() -> Location {
 }
 
 impl Workspace {
-    pub(super) fn bind_session(
+    /// A successful combined login creates two real tabs. Reuse an existing
+    /// terminal group when opening several profiles together, keeping each
+    /// terminal bound to its own file pane rather than to the group index.
+    pub(crate) fn install_channels(
+        &mut self,
+        id: PaneId,
+        live: Arc<Live>,
+        bookmarks: bookmarks::Scope,
+        terminal: Option<impl itinavis_terminal::Session + 'static>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> PaneId {
+        let Some(terminal) = terminal else {
+            self.bind_session(id, live, bookmarks, None, cx);
+            return id;
+        };
+        let shell = self.session_shell(terminal, &live, cx);
+        if live.files.get().is_none() {
+            self.bind_session(id, live, bookmarks, Some(shell), cx);
+            return id;
+        }
+
+        let group = self.group(id);
+        let target = self.files.iter().find_map(|(&tab, slot)| {
+            if !slot.terminal_tab || slot.session.is_none() || self.group(tab) == group {
+                return None;
+            }
+            let peer = self.terminal_target(tab, cx)?;
+            (self.group(peer) == group).then(|| self.group(tab))
+        });
+        let tab = if let Some(target) = target {
+            let tab = self.next_id;
+            self.next_id += 1;
+            self.groups.get_mut(&target).unwrap().tabs.push(tab);
+            tab
+        } else {
+            self.split_leaf(id, shell.read(cx).file_axis)
+        };
+        self.add_files(tab, terminal_location(), win, cx);
+        shell.update(cx, |s, _| {
+            s.linked_files = Some(self.files[&id].pane.entity_id())
+        });
+        self.bind_session(id, live.clone(), bookmarks.clone(), None, cx);
+        self.bind_session(tab, live, bookmarks, Some(shell), cx);
+        tab
+    }
+
+    fn session_shell(
+        &self,
+        terminal: impl itinavis_terminal::Session + 'static,
+        session: &Live,
+        cx: &mut Context<Self>,
+    ) -> Entity<Shell> {
+        let parent = cx.weak_entity();
+        let shell = cx.new(|cx| Shell::new(terminal, session.title.clone(), parent, cx));
+        let scheme = session.prefs.scheme().unwrap_or(self.settings.scheme);
+        shell.update(cx, |s, cx| s.set_scheme(scheme, cx));
+        shell
+    }
+
+    fn bind_session(
         &mut self,
         id: tabs::TabId,
         session: Arc<Live>,
         bookmarks: bookmarks::Scope,
-        terminal: Option<itinavis_ssh::Terminal>,
-        terminal_tab: bool,
+        shell: Option<Entity<Shell>>,
         cx: &mut Context<Self>,
     ) {
-        let shell = terminal.map(|terminal| {
-            let parent = cx.weak_entity();
-            let shell = cx.new(|cx| Shell::new(terminal, session.title.clone(), parent, cx));
-            let scheme = session.prefs.scheme().unwrap_or(self.settings.scheme);
-            shell.update(cx, |s, cx| {
-                s.set_scheme(scheme, cx);
-                if !terminal_tab {
-                    s.linked_files = Some(self.files[&id].pane.entity_id());
-                }
-            });
-            shell
-        });
+        let terminal_tab = shell.is_some();
         let slot = self.files.get_mut(&id).unwrap();
         slot.pane.update(cx, |p, cx| {
             p.set_server_name(session.title.clone(), cx);
@@ -140,6 +188,28 @@ impl Workspace {
         self.open_channel(id, true, None, win, cx);
     }
 
+    pub(crate) fn linked_shell(&self, id: PaneId, cx: &App) -> Option<PaneId> {
+        let files = self.files.get(&id)?;
+        let pane = files.pane.entity_id();
+        self.recent
+            .iter()
+            .rev()
+            .copied()
+            .chain(self.files.keys().copied())
+            .find(|&tab| {
+                self.files
+                    .get(&tab)
+                    .and_then(|s| s.shell.as_ref())
+                    .is_some_and(|shell| {
+                        let s = shell.read(cx);
+                        s.running()
+                            && !s.locked()
+                            && s.linked_files == Some(pane)
+                            && self.terminal_target(tab, cx) == Some(id)
+                    })
+            })
+    }
+
     pub(crate) fn linked_terminal(
         &mut self,
         id: tabs::TabId,
@@ -149,30 +219,17 @@ impl Workspace {
         let Some(slot) = self.files.get(&id) else {
             return;
         };
-        let Some(session) = slot.session.as_ref() else {
-            return;
-        };
-        if !session.has_terminal() {
+        if slot.resume.is_some() || slot.attempt.is_some() {
             return;
         }
-        let target = if slot.shell.is_some() {
-            Some(id)
-        } else {
-            self.files
-                .iter()
-                .find(|(_, s)| {
-                    s.belongs_to(session)
-                        && s.shell.as_ref().is_some_and(|shell| {
-                            shell.read(cx).linked_files == Some(slot.pane.entity_id())
-                        })
-                })
-                .map(|(&id, _)| id)
-        };
-        if let Some(target) = target {
+        if let Some(target) = self.linked_shell(id, cx) {
             self.select_tab(target, win, cx);
-            self.focus_command(win, cx);
-        } else {
+        } else if slot.terminal_tab {
+            self.select_tab(id, win, cx);
+        } else if slot.session.as_ref().is_some_and(|s| s.has_terminal()) {
             self.open_terminal(id, win, cx);
+        } else if slot.session.is_none() && !slot.pane.read(cx).folder().source.is_remote() {
+            self.local_terminal_here(id, win, cx);
         }
     }
 
@@ -183,6 +240,27 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.shell_files(id, false, win, cx);
+    }
+
+    /// Switching focus doesn't ask the shell to report its current directory.
+    pub(crate) fn focus_files(&mut self, id: PaneId, win: &mut Window, cx: &mut Context<Self>) {
+        let Some(shell) = self.files.get(&id).and_then(|slot| slot.shell.as_ref()) else {
+            return;
+        };
+        let view = shell.read(cx);
+        if view.locked() || view.loading_files || !view.has_files() {
+            return;
+        }
+        if let Some(target) = self.terminal_target(id, cx) {
+            self.select_tab(target, win, cx);
+        } else if self.files[&id].session.is_some() {
+            self.open_channel(id, false, None, win, cx);
+        } else if matches!(view.reported_folder(), Ok(Some(_))) {
+            self.open_linked_files(id, win, cx);
+        } else if let Some(path) = view.local_start() {
+            self.show_terminal_folder(id, Some(path), false, win, cx);
+            self.notice = Some(label("terminal_initial_dir"));
+        }
     }
 
     pub(crate) fn show_files_and_terminal(
@@ -196,14 +274,18 @@ impl Workspace {
 
     // Bind by entity, not by position or folder path. Closing, replacing or
     // moving a tab cannot redirect a shell into an unrelated pane.
-    fn terminal_target(&self, id: PaneId, cx: &App) -> Option<PaneId> {
+    pub(crate) fn terminal_target(&self, id: PaneId, cx: &App) -> Option<PaneId> {
         let source = self.files.get(&id)?;
-        if !source.terminal_tab {
-            return Some(id);
+        if !source.terminal_tab || source.attempt.is_some() {
+            return None;
         }
         let linked = source.shell.as_ref()?.read(cx).linked_files?;
         self.files.iter().find_map(|(&target, slot)| {
-            if slot.pane.entity_id() != linked || slot.terminal_tab || slot.resume.is_some() {
+            if slot.pane.entity_id() != linked
+                || slot.terminal_tab
+                || slot.resume.is_some()
+                || slot.attempt.is_some()
+            {
                 return None;
             }
             let valid = match &source.session {
@@ -248,53 +330,57 @@ impl Workspace {
         let Some(shell) = slot.shell.clone() else {
             return;
         };
+        let remote = slot.session.is_some();
+        self.activate(id, cx);
         let view = shell.read(cx);
         if view.locked() || view.loading_files || !view.has_files() {
             return;
         }
         let path = match view.reported_folder() {
             Ok(Some(path)) => Some(path),
-            Ok(None) => {
-                self.notice = Some(label("terminal_initial_dir"));
-                view.local_folder()
-            }
-            Err(error) => {
-                self.notice = Some(label(error));
-                cx.notify();
-                if slot.session.is_none() {
-                    return;
+            _ if both => {
+                // A request for a panel must always work, even in a full-screen TUI.
+                // Keep its last location or use the session's default directory.
+                if self.terminal_target(id, cx).is_some() {
+                    None
+                } else {
+                    self.notice = Some(label("terminal_initial_dir"));
+                    view.local_start()
                 }
-                None
             }
-        };
-        if slot.session.is_none() {
-            let Some(path) = path.as_ref() else { return };
-            if terminal::network_path(path) {
-                let path = path.clone();
-                let owner = cx.weak_entity();
-                win.open_alert_dialog(cx, move |dialog, _, _| {
-                    let owner = owner.clone();
-                    let shell = shell.clone();
-                    let path = path.clone();
-                    dialog
-                        .confirm()
-                        .title(label("terminal_network_dir"))
-                        .description(path.display().to_string())
-                        .button_props(commands::buttons("open"))
-                        .on_ok(move |_, win, cx| {
-                            let _ = owner.update(cx, |w, cx| {
-                                if w.files.get(&id).and_then(|s| s.shell.as_ref()) == Some(&shell)
-                                    && !w.locked(id, cx)
-                                    && shell.read(cx).local_folder().as_ref() == Some(&path)
-                                {
-                                    w.show_terminal_folder(id, Some(path.clone()), both, win, cx);
-                                }
-                            });
-                            true
-                        })
-                });
+            _ => {
+                self.query_terminal_folder(id, win, cx);
                 return;
             }
+        };
+        if !remote
+            && let Some(path) = path.as_ref()
+            && terminal::network_path(path)
+        {
+            let path = path.clone();
+            let owner = cx.weak_entity();
+            win.open_alert_dialog(cx, move |dialog, _, _| {
+                let owner = owner.clone();
+                let shell = shell.clone();
+                let path = path.clone();
+                dialog
+                    .confirm()
+                    .title(label("terminal_network_dir"))
+                    .description(path.display().to_string())
+                    .button_props(commands::buttons("open"))
+                    .on_ok(move |_, win, cx| {
+                        let _ = owner.update(cx, |w, cx| {
+                            if w.files.get(&id).and_then(|s| s.shell.as_ref()) == Some(&shell)
+                                && !w.locked(id, cx)
+                                && shell.read(cx).local_folder().as_ref() == Some(&path)
+                            {
+                                w.show_terminal_folder(id, Some(path.clone()), both, win, cx);
+                            }
+                        });
+                        true
+                    })
+            });
+            return;
         }
         self.show_terminal_folder(id, path, both, win, cx);
     }
@@ -309,8 +395,14 @@ impl Workspace {
     ) {
         let shell = self.files[&id].shell.clone().unwrap();
         let axis = shell.read(cx).file_axis;
+        let opened = path
+            .as_ref()
+            .map(|p| format!("{} · {}", label("shell_files"), p.display()));
         self.expanded = false;
-        let target = if let Some(target) = self.terminal_target(id, cx) {
+        let target = if let Some(target) = self.terminal_target(id, cx).filter(|target| {
+            let pane = self.files[target].pane.read(cx);
+            !pane.path_locked() || path.as_ref().is_none_or(|p| *p == pane.folder().path)
+        }) {
             if self.locked(target, cx) {
                 self.notice = Some(label("terminal_locked"));
                 cx.notify();
@@ -343,6 +435,9 @@ impl Workspace {
             }
         }
         self.select_tab(target, win, cx);
+        if !both {
+            self.notice = opened;
+        }
     }
 
     pub(crate) fn open_channel(
@@ -417,16 +512,18 @@ impl Workspace {
                         {
                             folder.path = path;
                         }
-                        if terminal && let Some(axis) = split {
+                        if let Some(axis) = split {
                             w.dismiss_preview();
                             w.solo = false;
+                            w.expanded = false;
                             let tab = w.split_leaf(id, axis);
                             w.add_files(tab, folder, win, cx);
                             w.activate(tab, cx);
                         } else {
                             w.create_tab(id, Some(folder), win, cx);
                         }
-                        w.bind_session(w.active, live, bookmarks, shell, terminal, cx);
+                        let shell = shell.map(|t| w.session_shell(t, &live, cx));
+                        w.bind_session(w.active, live, bookmarks, shell, cx);
                         if terminal {
                             if !w.files[&id].terminal_tab
                                 && let Some(view) = w.shell()
@@ -438,11 +535,7 @@ impl Workspace {
                             let tab = w.active;
                             let files = w.files[&tab].pane.entity_id();
                             view.update(cx, |s, _| s.linked_files = Some(files));
-                            if let Some(axis) = split {
-                                w.solo = false;
-                                w.separate_terminal(id, tab, axis, win, cx);
-                                w.select_tab(tab, win, cx);
-                            }
+                            w.select_tab(tab, win, cx);
                         }
                     }
                     Err(error) => {
@@ -457,7 +550,7 @@ impl Workspace {
 
     pub(crate) fn terminal_tab_view(&self, id: tabs::TabId, cx: &Context<Self>) -> AnyElement {
         let shell = self.files[&id].shell.as_ref().unwrap();
-        let local = self.files[&id].session.is_none();
+        let linked = self.terminal_target(id, cx).is_some();
         let files =
             shell.read(cx).has_files() && !shell.read(cx).loading_files && !shell.read(cx).locked();
         let focus = shell.read(cx).focus.clone();
@@ -484,14 +577,21 @@ impl Workspace {
                     w.environment_dialog(view::Purpose::Startup, win, cx);
                 } else if key.key == "tab" {
                     w.cycle_tab(if key.modifiers.shift { -1 } else { 1 }, win, cx);
+                } else if key.key == "t" {
+                    w.choose_tab(
+                        id,
+                        key.modifiers.shift.then_some(SplitAxis::Columns),
+                        win,
+                        cx,
+                    );
                 } else if key.modifiers.shift {
                     match key.key.as_str() {
                         "p" => w.colors_dialog(win, cx),
                         "m" => w.send_dialog(win, cx),
                         "l" => w.environment_dialog(view::Purpose::Current, win, cx),
-                        "f" | "up" => w.open_linked_files(id, win, cx),
+                        "f" => w.open_linked_files(id, win, cx),
+                        "up" => w.focus_files(id, win, cx),
                         "enter" => w.toggle_full(win, cx),
-                        "t" => w.open_terminal(id, win, cx),
                         _ => return,
                     }
                 } else {
@@ -521,11 +621,29 @@ impl Workspace {
                             .small()
                             .ghost()
                             .tooltip(format!("{}  Ctrl+Shift+F", label("shell_files_hint")))
-                            .label(label(if local { "files" } else { "server_files" }))
+                            .label(label(if shell.read(cx).loading_files {
+                                "terminal_folder_loading"
+                            } else {
+                                "shell_files"
+                            }))
                             .on_click(
                                 cx.listener(move |w, _, win, cx| w.open_linked_files(id, win, cx)),
                             ),
                     )
+                    .when(linked, |bar| {
+                        bar.child(
+                            Button::new(("term-cd", id))
+                                .disabled(!files || !shell.read(cx).running())
+                                .small()
+                                .ghost()
+                                .icon(IconName::Folder)
+                                .accessibility_label(label("shell_cd"))
+                                .tooltip(label("shell_cd_hint"))
+                                .on_click(cx.listener(move |w, _, win, cx| {
+                                    w.terminal_to_pane(id, win, cx)
+                                })),
+                        )
+                    })
                     .child(
                         Button::new(("term-both", id))
                             .disabled(!files)
@@ -536,8 +654,8 @@ impl Workspace {
                             } else {
                                 IconName::PanelRight
                             })
-                            .accessibility_label(label("server_both"))
-                            .tooltip(label("server_both"))
+                            .accessibility_label(label("terminal_files_beside"))
+                            .tooltip(label("terminal_files_beside"))
                             .on_click(cx.listener(move |w, _, win, cx| {
                                 w.show_files_and_terminal(id, win, cx)
                             })),
@@ -547,25 +665,30 @@ impl Workspace {
                             .small()
                             .ghost()
                             .icon(assets::IconName::Plus)
-                            .accessibility_label(label(if local {
-                                "local_terminal_clone"
-                            } else {
-                                "server_new_terminal"
-                            }))
-                            .tooltip(label(if local {
-                                "local_terminal_clone"
-                            } else {
-                                "server_new_terminal"
-                            }))
+                            .accessibility_label(label("tab_new"))
+                            .tooltip(format!("{}  Ctrl+T", label("tab_new")))
                             .on_click(
-                                cx.listener(move |w, _, win, cx| w.open_terminal(id, win, cx)),
+                                cx.listener(move |w, _, win, cx| w.choose_tab(id, None, win, cx)),
                             ),
                     )
                     .child(
                         Button::new(("term-max", id))
                             .small()
                             .ghost()
-                            .label(label("maximize"))
+                            .icon(if self.expanded {
+                                IconName::WindowRestore
+                            } else {
+                                IconName::WindowMaximize
+                            })
+                            .accessibility_label(label(if self.expanded {
+                                "restore"
+                            } else {
+                                "maximize"
+                            }))
+                            .tooltip(format!(
+                                "{}  Ctrl+Shift+Enter",
+                                label(if self.expanded { "restore" } else { "maximize" })
+                            ))
                             .on_click(cx.listener(move |w, _, win, cx| {
                                 w.activate(id, cx);
                                 w.toggle_full(win, cx);

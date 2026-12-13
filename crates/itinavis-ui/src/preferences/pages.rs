@@ -396,22 +396,6 @@ impl Preferences {
                     fields.push(self.pane_check("dot_files", |o| &mut o.show_dots, cx));
                     fields.push(self.pane_check("show_system", |o| &mut o.show_system, cx));
                 }
-                fields.push(self.choice(
-                    "folder_space",
-                    [
-                        ("folder_space_mark_measure", FolderSpace::MarkAndMeasure),
-                        ("folder_space_mark", FolderSpace::Mark),
-                        ("folder_space_measure", FolderSpace::Measure),
-                    ],
-                    self.options().folder_space,
-                    |p, v| p.edit(|o| o.folder_space = v),
-                    cx,
-                ));
-                fields.push(self.pane_check(
-                    "auto_measure_remote",
-                    |o| &mut o.auto_measure_remote,
-                    cx,
-                ));
                 fields
             }
             Section::Selection => vec![
@@ -462,6 +446,29 @@ impl Preferences {
                     |s| &mut s.fill,
                     cx,
                 ),
+            ],
+            Section::Marking => vec![
+                self.choice(
+                    "right_button",
+                    [("right_menu", false), ("right_marks", true)],
+                    self.options().right_button_marks,
+                    |p, v| p.edit(|o| o.right_button_marks = v),
+                    cx,
+                )
+                .hint("right_marks_hint", cx),
+                self.choice(
+                    "folder_space",
+                    [
+                        ("folder_space_mark_measure", FolderSpace::MarkAndMeasure),
+                        ("folder_space_mark", FolderSpace::Mark),
+                        ("folder_space_measure", FolderSpace::Measure),
+                    ],
+                    self.options().folder_space,
+                    |p, v| p.edit(|o| o.folder_space = v),
+                    cx,
+                )
+                .hint("mark_range_hint", cx),
+                self.pane_check("auto_measure_remote", |o| &mut o.auto_measure_remote, cx),
             ],
             Section::Navigation => vec![
                 self.pane_check("show_path_bar", |o| &mut o.show_path, cx),

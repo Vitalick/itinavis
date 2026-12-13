@@ -34,6 +34,158 @@ impl Session for Loopback {
 }
 
 #[gpui_kit::test]
+async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut TestAppContext) {
+    use crate::remote::{Live, channels::terminal_location};
+    use gpui_kit::{App, Window, component::WindowExt};
+    let temp = tempfile::tempdir().unwrap();
+    let local = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::open_workspace(local, true, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    let (input, received) = async_channel::bounded(8);
+    let (tx, output) = async_channel::bounded(8);
+    let (files, shell, count) = cx
+        .update_window(window, |_, win, cx| {
+            win.activate_window();
+            workspace.update(cx, |w, cx| {
+                let folder = terminal_location().at("/initial".into());
+                let session = Live::for_test("user@server:22", folder.clone());
+                w.create_tab(w.active, Some(folder), win, cx);
+                let files = w.active;
+                let scope = w.files[&files].bookmarks.clone();
+                let shell = w.install_channels(
+                    files,
+                    session,
+                    scope,
+                    Some(Loopback { input, output }),
+                    win,
+                    cx,
+                );
+                w.select_tab(shell, win, cx);
+                assert_ne!(w.group(files), w.group(shell));
+                assert!(w.files[&files].shell.is_none());
+                assert!(w.files[&shell].terminal_tab);
+                assert_eq!(w.terminal_target(shell, cx), Some(files));
+                (files, shell, w.files.len())
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let act = |cx: &mut TestAppContext, action: &dyn Fn(&mut Window, &mut App)| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            action(win, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    let check = |cx: &mut TestAppContext, path: &str| {
+        cx.update(|cx| {
+            let w = workspace.read(cx);
+            assert_eq!(w.active, files);
+            assert_eq!(w.active_pane(cx).folder().path, std::path::Path::new(path));
+            assert_eq!(w.files.len(), count);
+        });
+        act(cx, &|win, cx| win.press("ctrl-down", cx));
+        cx.update(|cx| assert_eq!(workspace.read(cx).active, shell));
+    };
+    // The panel action is available without a working-directory handshake.
+    act(cx, &|win, cx| win.click(("term-both", shell), cx));
+    cx.update(|cx| assert_eq!(workspace.read(cx).active, files));
+    act(cx, &|win, cx| win.press("ctrl-alt-p", cx));
+    act(cx, &|win, cx| {
+        assert!(win.has_active_dialog(cx));
+        win.click("cancel", cx);
+    });
+    act(cx, &|win, cx| win.click(("tab-terminal", files), cx));
+    cx.update(|cx| assert_eq!(workspace.read(cx).active, shell));
+    act(cx, &|win, cx| win.press("ctrl-shift-up", cx));
+    check(cx, "/initial");
+    for (shortcut, placement) in [("ctrl-t", 0usize), ("ctrl-shift-t", 1usize)] {
+        act(cx, &|win, cx| win.press(shortcut, cx));
+        act(cx, &|win, cx| {
+            assert!(win.find(("new_files", placement)).visible());
+            assert!(win.find(("new_ssh", placement)).visible());
+            assert!(win.find(("new_sftp", placement)).visible());
+            win.press("escape", cx);
+        });
+    }
+    assert!(received.is_empty());
+    tx.try_send(b"\x1b]7;file://server/initial/child\x07".to_vec())
+        .unwrap();
+    cx.run_until_parked();
+    act(cx, &|win, cx| win.click(("term-files", shell), cx));
+    check(cx, "/initial/child");
+    assert!(received.is_empty());
+    act(cx, &|win, cx| win.click(("term-cd", shell), cx));
+    assert!(received.is_empty());
+    act(cx, &|win, cx| win.click("ok", cx));
+    assert_eq!(received.try_recv().unwrap(), b"cd '/initial/child'\r");
+
+    for path in ["/tmp/one", "/tmp/one/deeper;name"] {
+        act(cx, &|win, cx| win.press("enter", cx));
+        assert_eq!(received.try_recv().unwrap(), b"\r");
+        act(cx, &|win, cx| win.click(("term-files", shell), cx));
+        assert!(received.is_empty());
+        act(cx, &|win, cx| win.click("ok", cx));
+        let query = String::from_utf8(received.try_recv().unwrap()).unwrap();
+        let token = query
+            .split_once("777;")
+            .unwrap()
+            .1
+            .split_once("%s")
+            .unwrap()
+            .0;
+        assert!(query.ends_with("\"$PWD\"\r"));
+        tx.try_send(format!("\x1b]777;{token}{path}\x07").into_bytes())
+            .unwrap();
+        cx.run_until_parked();
+        check(cx, path);
+    }
+
+    // Cancel and timeout must retain the working directory and unlock the button.
+    act(cx, &|win, cx| win.press("enter", cx));
+    assert_eq!(received.try_recv().unwrap(), b"\r");
+    act(cx, &|win, cx| win.press("ctrl-shift-f", cx));
+    act(cx, &|win, cx| win.click("cancel", cx));
+    assert!(received.is_empty());
+    act(cx, &|win, cx| win.press("ctrl-shift-f", cx));
+    act(cx, &|win, cx| win.click("ok", cx));
+    assert!(received.try_recv().is_ok());
+    cx.background_executor
+        .advance_clock(std::time::Duration::from_secs(6));
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let w = workspace.read(cx);
+        assert_eq!(w.active, shell);
+        assert!(!w.shell().unwrap().read(cx).loading_files);
+    });
+    act(cx, &|win, cx| win.press("ctrl-shift-up", cx));
+    check(cx, "/tmp/one/deeper;name");
+    act(cx, &|win, cx| {
+        workspace.update(cx, |w, cx| w.close_tab(files, win, cx))
+    });
+    cx.update(|cx| {
+        let w = workspace.read(cx);
+        assert!(!w.files.contains_key(&files));
+        assert!(w.files[&shell].shell.as_ref().unwrap().read(cx).running());
+        assert_eq!(w.terminal_target(shell, cx), None);
+    });
+}
+
+#[gpui_kit::test]
 async fn folder_reports_reuse_the_original_files_tab_and_never_type_commands(
     cx: &mut TestAppContext,
 ) {

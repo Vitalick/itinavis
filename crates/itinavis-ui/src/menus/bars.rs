@@ -84,11 +84,26 @@ pub(crate) struct Bars {
     pub top: bool,
     pub vertical: bool,
     pub commands: Vec<Launcher>,
+    #[serde(deserialize_with = "read_top_items")]
     top_items: Vec<Item>,
     side_items: Vec<Item>,
     bottom_items: Vec<Item>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     menus: BTreeMap<String, Vec<MenuRow>>,
+}
+
+fn read_top_items<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<Item>, D::Error> {
+    use Item::*;
+    let saved = Vec::<Item>::deserialize(de)?;
+    if saved
+        == [
+            Columns, Rows, Close, Quick, Servers, Search, Language, Theme, Settings, Transfers,
+        ]
+    {
+        Ok(self::Bars::default().top_items)
+    } else {
+        Ok(saved)
+    }
 }
 
 impl Default for Bars {
@@ -98,9 +113,7 @@ impl Default for Bars {
             top: true,
             vertical: false,
             commands: Vec::new(),
-            top_items: vec![
-                Columns, Rows, Close, Quick, Servers, Search, Language, Theme, Settings, Transfers,
-            ],
+            top_items: vec![Quick, Servers, Search, Language, Theme, Settings, Transfers],
             side_items: vec![Swap, Copy, Move, Create, Delete],
             bottom_items: vec![Rename, View, Edit, Copy, Move, Create, Delete],
             menus: BTreeMap::new(),
@@ -219,7 +232,11 @@ impl Workspace {
             return self.operations_button(cx).into_any_element();
         }
         let key = item.shortcut(self.settings.legacy_pane_keys);
-        let title = label(item.label());
+        let title = if item == Focus && self.command_available(self.active, cx) {
+            label("menu_cmdline")
+        } else {
+            label(item.label())
+        };
         let title = bar.caption(&title);
         let id = match (bar, item) {
             (Bar::Top, Settings) => "preferences",
@@ -235,6 +252,53 @@ impl Workspace {
         }
         if let Some(reason) = reason {
             tip.push_str(&format!(" · {}", label(reason)));
+        }
+        let direction = matches!(item, Copy | Move)
+            .then(|| self.direction(cx))
+            .flatten();
+        if let Some(arrow) = direction
+            && let Some(target) = self.destination(cx)
+        {
+            tip.push_str(&format!("  {arrow}  {}", self.describe(target, cx)));
+        }
+        if item == Search {
+            tip.push_str(" · Alt+F7");
+        }
+        if item == Theme && bar != Bar::Bottom {
+            use settings::Appearance as Mode;
+            let current = self.settings.appearance;
+            let owner = cx.weak_entity();
+            let button = Button::new(id)
+                .ghost()
+                .small()
+                .compact()
+                .accessibility_label(label("pref_theme"))
+                .tooltip(label(current.key()));
+            let button = match current {
+                Mode::System => button.icon(assets::IconName::Monitor),
+                Mode::Light => button.icon(IconName::Sun),
+                Mode::Dark => button.icon(IconName::Moon),
+            };
+            return button
+                .dropdown_menu(move |mut menu, _, _| {
+                    for mode in [Mode::System, Mode::Light, Mode::Dark] {
+                        let owner = owner.clone();
+                        menu = menu.item(
+                            PopupMenuItem::new(label(mode.key()))
+                                .checked(mode == current)
+                                .on_click(move |_, win, cx| {
+                                    let _ = owner.update(cx, |w, cx| {
+                                        w.settings.appearance = mode;
+                                        mode.apply(win, cx);
+                                        w.save_settings(cx);
+                                        cx.notify();
+                                    });
+                                }),
+                        );
+                    }
+                    menu
+                })
+                .into_any_element();
         }
         if item == Language && bar != Bar::Bottom {
             let owner = cx.weak_entity();
@@ -285,7 +349,32 @@ impl Workspace {
                 .when(!key.is_empty(), |b| {
                     b.child(
                         div()
+                            .id(SharedString::from(format!("footer-shortcut-{key}")))
+                            .test_support()
                             .flex_shrink_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .min_w(rems(1.65))
+                            .h(rems(1.32))
+                            .px_1()
+                            .rounded_sm()
+                            .border_1()
+                            .border_color(if reason.is_some() {
+                                cx.theme().border
+                            } else {
+                                cx.theme().primary.opacity(0.45)
+                            })
+                            .bg(if reason.is_some() {
+                                cx.theme().muted
+                            } else {
+                                cx.theme().primary.opacity(0.12)
+                            })
+                            .text_color(if reason.is_some() {
+                                cx.theme().muted_foreground
+                            } else {
+                                cx.theme().foreground
+                            })
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(key),
@@ -293,6 +382,9 @@ impl Workspace {
                 })
                 .when(!narrow || key.is_empty(), |b| {
                     b.child(div().min_w_0().truncate().child(title.to_owned()))
+                })
+                .when_some(direction, |b, arrow| {
+                    b.child(div().flex_shrink_0().child(arrow))
                 });
         } else {
             button = match item {
@@ -315,7 +407,9 @@ impl Workspace {
                     .when(!narrow && bar == Bar::Top, |b| {
                         b.label(label("ssh_servers"))
                     }),
-                Search => button.icon(IconName::Search),
+                Search => button
+                    .icon(IconName::Search)
+                    .when(!narrow && bar == Bar::Top, |b| b.label(title.to_owned())),
                 Refresh => button.icon(IconName::RefreshCw),
                 Focus => button.icon(assets::IconName::SquareTerminal),
                 New => button.icon(assets::IconName::Plus),
@@ -331,7 +425,7 @@ impl Workspace {
         }
         if bar == Bar::Side
             && matches!(item, Copy | Move)
-            && let Some(direction) = self.direction(cx)
+            && let Some(direction) = direction
         {
             button = button.xsmall().label(direction);
         }

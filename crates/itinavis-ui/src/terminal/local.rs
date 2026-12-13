@@ -9,12 +9,12 @@ use itinavis_local::{Command, Terminal};
 use std::io;
 
 mod integration;
-pub(super) use integration::{powershell_path, wsl_path};
+pub(super) use integration::{is_powershell, powershell_path, wsl_path};
 
 #[derive(Clone)]
 pub(super) struct Launch {
     pub(super) cwd: PathBuf,
-    command: Command,
+    pub(super) command: Command,
     emulation: Emulation,
     title: String,
     integration: bool,
@@ -36,9 +36,18 @@ impl Launch {
             .to_str()?
             .to_ascii_lowercase();
         match program.as_str() {
-            "powershell" | "pwsh" => Some(
-                format!("Set-Location -LiteralPath '{}'\r", path.replace('\'', "''")).into_bytes(),
-            ),
+            "powershell" | "pwsh" => {
+                // PowerShell also treats typographical apostrophes as delimiters.
+                // Preserve the actual file name after escaping them.
+                let mut literal = String::new();
+                for ch in path.chars() {
+                    if matches!(ch, '\'' | '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}') {
+                        literal.push('\'');
+                    }
+                    literal.push(ch);
+                }
+                Some(format!("Set-Location -LiteralPath '{literal}'\r").into_bytes())
+            }
             "cmd"
                 if !path.contains(['%', '!', '"', '^', '&', '|', '<', '>', '(', ')'])
                     && !path.starts_with("\\\\") =>
@@ -428,6 +437,10 @@ impl Shell {
         self.stream_resume()
     }
 
+    pub(crate) fn local_start(&self) -> Option<PathBuf> {
+        self.local.as_ref().map(|launch| launch.cwd.clone())
+    }
+
     pub(crate) fn local_folder(&self) -> Option<PathBuf> {
         let launch = self.local.as_ref()?;
         Some(
@@ -440,12 +453,24 @@ impl Shell {
     }
 }
 
+#[derive(Clone, Copy)]
+enum OpenMode {
+    Choose,
+    Tab,
+    Remembered,
+    New(Option<SplitAxis>),
+}
+
 impl Workspace {
     fn local_directory(&self, id: PaneId, cx: &App) -> PathBuf {
         let slot = &self.files[&id];
         let folder = slot.pane.read(cx).folder();
         if !folder.source.is_remote() {
-            return folder.path.clone();
+            return if slot.pane.read(cx).is_computer() {
+                self.local.path.clone()
+            } else {
+                folder.path.clone()
+            };
         }
         slot.shell
             .as_ref()
@@ -565,6 +590,36 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let mode = match startup {
+            Some(true) => OpenMode::Remembered,
+            Some(false) => OpenMode::Tab,
+            None => OpenMode::Choose,
+        };
+        self.open_local(id, mode, directory, win, cx);
+    }
+
+    /// The new-tab/split menus explicitly choose the placement, independently
+    /// of the last choice in the shell launcher.
+    pub(crate) fn new_local_shell(
+        &self,
+        id: PaneId,
+        split: Option<SplitAxis>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.files.contains_key(&id) {
+            self.open_local(id, OpenMode::New(split), None, win, cx);
+        }
+    }
+
+    fn open_local(
+        &self,
+        id: PaneId,
+        mode: OpenMode,
+        directory: Option<PathBuf>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let cwd = directory.unwrap_or_else(|| self.local_directory(id, cx));
         let anchor = self.files[&id].pane.entity_id();
         let job = cx.background_spawn(async { (programs(), Defaults::load()) });
@@ -577,7 +632,7 @@ impl Workspace {
                 {
                     return;
                 }
-                if let Some(both) = startup
+                if !matches!(mode, OpenMode::Choose)
                     && let Some((title, path)) = items
                         .iter()
                         .find(|(name, _)| *name == defaults.program)
@@ -592,10 +647,13 @@ impl Workspace {
                         .or_else(|| items.first())
                 {
                     let launch = defaults.launch(title.clone(), path.clone(), cwd);
-                    let split = if both && w.mode == view::WorkMode::LocalBoth {
-                        Some(launch.axis)
-                    } else {
-                        defaults.position.split().filter(|_| both)
+                    let split = match mode {
+                        OpenMode::New(split) => split,
+                        OpenMode::Remembered if w.mode == view::WorkMode::LocalBoth => {
+                            Some(launch.axis)
+                        }
+                        OpenMode::Remembered => defaults.position.split(),
+                        _ => None,
                     };
                     w.launch_local(id, launch, None, split, win, cx);
                     return;

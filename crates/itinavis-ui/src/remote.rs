@@ -47,7 +47,7 @@ enum Destination {
     Active,
     Tab,
     Neighbor,
-    Split,
+    Split(SplitAxis),
 }
 
 #[derive(Clone)]
@@ -100,7 +100,7 @@ impl Live {
         self.connection.is_some()
     }
 
-    fn disconnected(&self) -> bool {
+    pub(crate) fn disconnected(&self) -> bool {
         self.connection.as_ref().is_some_and(|c| c.is_closed())
     }
 
@@ -174,6 +174,19 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         Manager::open(self, tab, None, window, cx);
+    }
+
+    pub(super) fn choose_server_at(
+        &self,
+        id: tabs::TabId,
+        split: Option<SplitAxis>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let manager = Manager::open(self, Some(id), None, win, cx);
+        if let Some(axis) = split {
+            manager.update(cx, |m, cx| m.set_split(axis, win, cx));
+        }
     }
 
     fn queue_connections(
@@ -255,11 +268,16 @@ impl Workspace {
             && req.replace == Some(self.files[&anchor].pane.entity_id());
         let id = if replace {
             anchor
-        } else if req.target == Destination::Split
+        } else if matches!(req.target, Destination::Split(_))
             || (req.target == Destination::Neighbor && neighbor.is_none())
         {
             self.solo = false;
-            let id = self.split_leaf(anchor, SplitAxis::Columns);
+            self.expanded = false;
+            let axis = match req.target {
+                Destination::Split(axis) => axis,
+                _ => SplitAxis::Columns,
+            };
+            let id = self.split_leaf(anchor, axis);
             self.add_files(id, channels::terminal_location(), win, cx);
             id
         } else {
@@ -378,17 +396,12 @@ impl Workspace {
             slot.title = title;
             slot.pinned = pinned;
         }
-        self.bind_session(
-            id,
-            session.clone(),
-            bookmarks,
-            opened.terminal,
-            terminal_only,
-            cx,
-        );
+        let pair = !terminal_only && opened.terminal.is_some();
+        let focus = self.install_channels(id, session.clone(), bookmarks, opened.terminal, win, cx);
         if active
             && let Some(path) = &session.prefs.local_dir
             && !terminal_only
+            && !pair
         {
             let local = self.local.at(path.into());
             if let Some(group) = self.layout.neighbor(self.group(id)) {
@@ -405,17 +418,10 @@ impl Workspace {
             self.solo = false;
         }
         if active {
-            self.activate(id, cx);
-            self.expanded =
-                !terminal_only && self.mode == view::WorkMode::Ssh && self.shell().is_some();
-            if self.shell().is_some() && self.mode == view::WorkMode::Files {
-                self.mode = view::WorkMode::Both;
+            if pair {
+                self.solo = false;
             }
-            if terminal_only || self.expanded {
-                self.focus_command(win, cx);
-            } else {
-                win.focus(&self.focus, cx);
-            }
+            self.select_tab(focus, win, cx);
         }
         if let Some(id) = session.profile {
             self.remember_connection(id, cx);
@@ -433,112 +439,12 @@ impl Workspace {
         cx.notify();
     }
 
-    fn show_shell_files(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        self.open_linked_files(self.active, win, cx);
-    }
     fn toggle_full(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         self.expanded = !self.expanded;
         if self.expanded {
             self.dismiss_operations();
-            self.focus_command(win, cx);
-        } else {
-            win.focus(&self.focus, cx);
         }
+        self.focus_command(win, cx);
         cx.notify();
-    }
-    pub(super) fn terminal_area(&self, shell: &Entity<Shell>, cx: &Context<Self>) -> AnyElement {
-        let title = shell.read(cx).title.clone();
-        let expanded = self.expanded;
-        div()
-            .capture_key_down(cx.listener(|w, e: &KeyDownEvent, win, cx| {
-                let key = &e.keystroke;
-                if key.modifiers.control && key.modifiers.alt && key.key == "p" {
-                    w.local_terminal_dialog(w.active, win, cx);
-                    cx.stop_propagation();
-                } else if key.modifiers.control && key.modifiers.alt && key.key == "l" {
-                    w.environment_dialog(view::Purpose::Startup, win, cx);
-                    cx.stop_propagation();
-                } else if key.modifiers.control && key.modifiers.shift {
-                    match key.key.as_str() {
-                        "p" => w.colors_dialog(win, cx),
-                        "m" => w.send_dialog(win, cx),
-                        "l" => w.environment_dialog(view::Purpose::Current, win, cx),
-                        "enter" => w.toggle_full(win, cx),
-                        "f" => w.show_shell_files(win, cx),
-                        "up" => {
-                            w.expanded = false;
-                            win.focus(&w.focus, cx);
-                            cx.notify();
-                        }
-                        _ => return,
-                    }
-                    cx.stop_propagation();
-                }
-            }))
-            .flex()
-            .flex_col()
-            .size_full()
-            .min_h_0()
-            .min_w_0()
-            .child(
-                div()
-                    .flex()
-                    .flex_shrink_0()
-                    .items_center()
-                    .gap_2()
-                    .h_9()
-                    .px_3()
-                    .bg(cx.theme().sidebar)
-                    .child(div().min_w_0().flex_1().truncate().text_sm().child(title))
-                    .when(!expanded, |d| {
-                        d.child(
-                            Button::new("shell-colors")
-                                .small()
-                                .ghost()
-                                .label(label("view_colors"))
-                                .tooltip("Ctrl+Shift+P")
-                                .on_click(cx.listener(|w, _, win, cx| w.colors_dialog(win, cx))),
-                        )
-                    })
-                    .child(
-                        Button::new("shell-files")
-                            .disabled(!shell.read(cx).has_files())
-                            .small()
-                            .ghost()
-                            .label(label("shell_files"))
-                            .tooltip(format!("{}  Ctrl+Shift+F", label("shell_files_hint")))
-                            .on_click(cx.listener(|w, _, win, cx| {
-                                w.show_shell_files(win, cx);
-                            })),
-                    )
-                    .when(!expanded, |d| {
-                        d.child(
-                            Button::new("shell-cd")
-                                .small()
-                                .ghost()
-                                .label(label("shell_cd"))
-                                .tooltip(label("shell_cd_hint"))
-                                .on_click(cx.listener(|w, _, win, cx| {
-                                    if let Some(shell) = w.shell() {
-                                        let path = w.active_pane(cx).folder().path.clone();
-                                        shell.update(cx, |s, cx| s.cd(&path, cx));
-                                        win.focus(&shell.read(cx).focus.clone(), cx);
-                                    }
-                                })),
-                        )
-                    })
-                    .child(
-                        Button::new("full")
-                            .small()
-                            .ghost()
-                            .label(label(if expanded { "restore" } else { "maximize" }))
-                            .tooltip("Ctrl+Shift+Enter")
-                            .on_click(cx.listener(|w, _, win, cx| {
-                                w.toggle_full(win, cx);
-                            })),
-                    ),
-            )
-            .child(div().flex_1().min_h_0().child(shell.clone()))
-            .into_any_element()
     }
 }

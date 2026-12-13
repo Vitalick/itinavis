@@ -1,0 +1,235 @@
+use super::*;
+use crate::{PaneCommand, PaneEvent};
+use gpui_kit::{
+    Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput,
+};
+use std::time::Duration;
+
+#[gpui_kit::test]
+fn keyboard_range_retracts_preserves_prior_marks_and_skips_parent(cx: &mut TestAppContext) {
+    let pane = cx.new(|cx| FilePane::new(root(Arc::default()), PaneOptions::default(), cx));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert!(p.on_parent());
+        p.extend_selection(1, cx);
+        assert_eq!(p.marked.len(), 1);
+        p.extend_selection(-1, cx);
+        assert!(p.marked.is_empty());
+        p.step(3, cx);
+        p.mark(cx);
+        p.step(isize::MIN, cx);
+        p.extend_selection(isize::MAX, cx);
+        assert_eq!(p.marked.len(), 4);
+        assert_eq!(p.marked_size.bytes, 7);
+        p.extend_selection(isize::MIN, cx);
+        assert_eq!(p.marked.len(), 1);
+        assert_eq!(p.marked_size.bytes, 1);
+        assert!(p.marked.contains(Path::new("/root/a.log")));
+        p.step(1, cx);
+        p.mark_range(cx);
+        assert_eq!(p.marked.len(), 3);
+        p.step(2, cx);
+        p.extend_selection(1, cx);
+        assert_eq!(p.marked.len(), 4);
+        p.mark_all(cx);
+        p.extend_selection(-1, cx);
+        assert_eq!(p.marked.len(), 2);
+        assert_eq!(p.marked_size.bytes, 5);
+        p.go_to("/root/alpha".into(), cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        p.step(1, cx);
+        p.mark_range(cx);
+        assert_eq!(p.marked.len(), 1);
+        assert!(p.marked.contains(Path::new("/root/alpha/alpha")));
+    });
+}
+
+#[gpui_kit::test]
+async fn shift_click_ctrl_click_and_right_drag(cx: &mut TestAppContext) {
+    let options = PaneOptions {
+        right_button_marks: true,
+        ..Default::default()
+    };
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(root(Arc::default()), options, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(620.), px(480.)));
+    cx.run_until_parked();
+    let click = |cx: &mut TestAppContext, path: &str, shift: bool, control: bool| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let position = win
+                .find(Arc::<Path>::from(Path::new(path)))
+                .bounds()
+                .center();
+            let modifiers = Modifiers {
+                shift,
+                control,
+                ..Default::default()
+            };
+            win.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    position,
+                    modifiers,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            win.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    position,
+                    modifiers,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    click(cx, "/root/alpha", false, false);
+    click(cx, "/root/a.log", true, false);
+    pane.update(cx, |p, _| assert_eq!(p.marked.len(), 3));
+    click(cx, "/root/beta", false, true);
+    pane.update(cx, |p, _| assert_eq!(p.marked.len(), 2));
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.right_click(Arc::<Path>::from(Path::new("/root/beta")), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, _| assert_eq!(p.marked.len(), 3));
+    for marked in [0, 3] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let start = win
+                .find(Arc::<Path>::from(Path::new("/root/alpha")))
+                .bounds()
+                .center();
+            let end = win
+                .find(Arc::<Path>::from(Path::new("/root/a.log")))
+                .bounds()
+                .center();
+            let button = MouseButton::Right;
+            win.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    position: start,
+                    button,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            win.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    position: end,
+                    pressed_button: Some(button),
+                    ..Default::default()
+                }),
+                cx,
+            );
+            win.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    position: end,
+                    button,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+        })
+        .unwrap();
+        cx.run_until_parked();
+        pane.update(cx, |p, _| assert_eq!(p.marked.len(), marked));
+    }
+}
+
+#[gpui_kit::test]
+async fn right_hold_and_keyboard_use_same_menu_without_changing_marks(cx: &mut TestAppContext) {
+    let options = PaneOptions {
+        right_button_marks: true,
+        ..Default::default()
+    };
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(root(Arc::default()), options, cx))
+            })
+        })
+        .await
+        .unwrap();
+    let events = cx.new(|cx| {
+        cx.subscribe(&pane, |events: &mut Vec<_>, _, event, _| {
+            if let PaneEvent::Command(command) = event {
+                events.push(*command);
+            }
+        })
+        .detach();
+        Vec::new()
+    });
+    cx.simulate_window_resize(window, size(px(620.), px(480.)));
+    cx.run_until_parked();
+    for hold in [true, false] {
+        let position = cx
+            .update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                let position = win
+                    .find(Arc::<Path>::from(Path::new("/root/a.log")))
+                    .bounds()
+                    .center();
+                if hold {
+                    win.dispatch_event(
+                        PlatformInput::MouseDown(MouseDownEvent {
+                            position,
+                            button: MouseButton::Right,
+                            click_count: 1,
+                            ..Default::default()
+                        }),
+                        cx,
+                    );
+                    win.render_frame(cx);
+                } else {
+                    pane.update(cx, |p, cx| p.open_context(win, cx));
+                }
+                position
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.background_executor.advance_clock(Duration::from_secs(2));
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            if hold {
+                win.dispatch_event(
+                    PlatformInput::MouseUp(MouseUpEvent {
+                        position,
+                        button: MouseButton::Right,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+            }
+            win.press("down", cx);
+            win.press("down", cx);
+            win.press("enter", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        pane.update(cx, |p, _| assert!(p.marked.is_empty()));
+        events.update(cx, |events, _| {
+            assert_eq!(events.pop(), Some(PaneCommand::View))
+        });
+    }
+}

@@ -190,7 +190,7 @@ impl Workspace {
             }));
             if slot.terminal_tab {
                 menu = menu.item(action("server_files", |w, id, win, cx| {
-                    w.open_linked_files(id, win, cx)
+                    w.focus_files(id, win, cx)
                 }));
             }
         }
@@ -441,7 +441,7 @@ impl Workspace {
                     .icon(assets::IconName::Plus)
                     .accessibility_label(label("tab_new"))
                     .tooltip(format!("{}  {plus_key}", label("tab_new")))
-                    .on_click(cx.listener(move |w, _, win, cx| w.create_tab(id, None, win, cx))),
+                    .on_click(cx.listener(move |w, _, win, cx| w.choose_tab(id, None, win, cx))),
             )
             .child(
                 div()
@@ -683,13 +683,24 @@ impl Workspace {
                             && slot.session.as_ref().is_some_and(|s| s.has_terminal())
                             && !slot.terminal_tab,
                         |d| {
+                            let linked = self.linked_shell(id, cx).is_some();
+                            let title = label(if linked {
+                                "menu_terminal"
+                            } else {
+                                "terminal_open_ssh"
+                            });
+                            let hint = label(if linked {
+                                "terminal_linked_ssh"
+                            } else {
+                                "server_new_terminal"
+                            });
                             d.child(
                                 Button::new(("tab-terminal", id))
                                     .small()
                                     .ghost()
                                     .icon(assets::IconName::SquareTerminal)
-                                    .label(label("tab_terminal"))
-                                    .tooltip("Ctrl+↓")
+                                    .label(title)
+                                    .tooltip(format!("{hint}  Ctrl+↓"))
                                     .on_click(cx.listener(move |w, _, win, cx| {
                                         w.linked_terminal(id, win, cx);
                                     })),

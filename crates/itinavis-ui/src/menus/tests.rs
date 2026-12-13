@@ -104,6 +104,14 @@ fn function_keys_keep_command_names_without_dialog_suffixes() {
 
 #[test]
 fn customization_updates_one_bar_and_keeps_shortcuts() {
+    let old:Bars=serde_json::from_str(r#"{"top_items":["columns","rows","close","quick","servers","search","language","theme","settings","transfers"]}"#).unwrap();
+    assert_eq!(old.entries(Bar::Top), Bars::default().entries(Bar::Top));
+    assert!(!old.entries(Bar::Top).contains(&Item::Close));
+    let custom: Bars = serde_json::from_str(r#"{"top_items":["columns","rows","close"]}"#).unwrap();
+    assert_eq!(
+        custom.entries(Bar::Top),
+        &[Item::Columns, Item::Rows, Item::Close]
+    );
     let mut bars = Bars::default();
     let before = bars.entries(Bar::Bottom).to_owned();
     bars.edit(Bar::Top, Item::Quick, None);
@@ -119,7 +127,7 @@ fn customization_updates_one_bar_and_keeps_shortcuts() {
 
 use crate::{Settings, Workspace, bind_keys};
 use gpui_kit::{
-    AppContext, Capslock, Modifiers, ModifiersChangedEvent, TestAppContext, px, size,
+    AppContext, Capslock, Modifiers, ModifiersChangedEvent, SharedString, TestAppContext, px, size,
     test::TestWindowExt,
 };
 use itinavis_files::{LocalFiles, Location};
@@ -185,6 +193,54 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
         }
     })
     .unwrap();
+    for key in ["ctrl-f", "alt-f7"] {
+        press(cx, key);
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.find("search_mask").visible());
+            assert!(win.find("search-go").visible());
+        })
+        .unwrap();
+        press(cx, "escape");
+        cx.background_executor
+            .advance_clock(std::time::Duration::from_millis(300));
+        cx.run_until_parked();
+    }
+    use crate::settings::Appearance;
+    for (down, mode) in [
+        (3, Appearance::Dark),
+        (2, Appearance::Light),
+        (1, Appearance::System),
+    ] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click("theme", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        for _ in 0..down {
+            press(cx, "down");
+        }
+        press(cx, "enter");
+        cx.update(|cx| assert!(w.read(cx).settings.appearance == mode, "{}", mode.key()));
+        assert!(Settings::read().appearance == mode);
+    }
+    cx.simulate_window_resize(window, size(px(1280.), px(800.)));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("command-menu", cx);
+        win.render_frame(cx);
+        let popup = win.find("popup-menu").bounds();
+        let bottom = win.find("shortcut-Ctrl+Q").bounds();
+        assert!(
+            bottom.bottom() <= popup.bottom() && popup.bottom() <= win.viewport_size().height,
+            "{bottom:?} {popup:?}"
+        );
+        assert!(popup.size.height > px(455.), "{popup:?}");
+    })
+    .unwrap();
+    press(cx, "escape");
     for width in [1400., 1060., 760.] {
         cx.simulate_window_resize(window, size(px(width), px(480.)));
         cx.run_until_parked();
@@ -198,6 +254,17 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
                 let button = win.find(item.label());
                 let bounds = button.bounds();
                 let name = button.label().unwrap();
+                let badge = win
+                    .find(SharedString::from(format!(
+                        "footer-shortcut-{}",
+                        item.shortcut(false)
+                    )))
+                    .bounds();
+                assert!(
+                    badge.left() >= bounds.left() && badge.right() <= bounds.right(),
+                    "{badge:?} {bounds:?}"
+                );
+                assert!(badge.size.width >= win.rem_size() * 1.5);
                 assert!(!name.ends_with('…') && !name.ends_with("..."), "{name}");
                 assert!((bounds.left() - last - gap).abs() <= px(1.), "{name}");
                 assert!((bounds.size.width - expected).abs() <= px(1.), "{name}");
@@ -260,7 +327,7 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
             let first = w.active;
             let stored = w.tab_options(first);
             w.perform(Item::Hidden, win, cx);
-            w.perform(Item::New, win, cx);
+            w.keyboard_tab(Item::New, win, cx);
             assert_ne!(w.active, first);
             assert!(w.tab_options(w.active) == stored);
             assert_ne!(w.tab_options(first).show_hidden, stored.show_hidden);
@@ -280,7 +347,7 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
     cx.update_window(window, |_, win, cx| {
         w.update(cx, |w, cx| {
             w.settings.bars.vertical = true;
-            w.perform(Item::Columns, win, cx);
+            w.keyboard_tab(Item::Columns, win, cx);
         });
     })
     .unwrap();

@@ -293,7 +293,7 @@ impl Workspace {
             if self.mode == WorkMode::Both {
                 self.show_files_and_terminal(self.active, win, cx);
             } else {
-                self.open_linked_files(self.active, win, cx);
+                self.focus_files(self.active, win, cx);
             }
             if !self.files[&self.active].terminal_tab {
                 self.update_pane(cx, |p, cx| p.set_navigation(choices.navigation, cx));

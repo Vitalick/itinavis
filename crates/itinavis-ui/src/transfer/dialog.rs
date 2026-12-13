@@ -79,6 +79,9 @@ impl Form {
     fn destination(&self, cx: &App) -> Option<(Location, Option<String>, PathBuf)> {
         let base = &self.destinations.get(self.index)?.folder;
         let text = self.path.read(cx).value();
+        if text.trim().is_empty() {
+            return None;
+        }
         let folder = if text.as_str() == display(base) {
             base.clone()
         } else {
@@ -275,7 +278,13 @@ impl Form {
         let preview = self
             .destination(cx)
             .map(|(folder, _, path)| display(&folder.at(path)))
-            .unwrap_or_else(|| label("invalid_path"));
+            .unwrap_or_else(|| {
+                label(if self.path.read(cx).value().trim().is_empty() {
+                    "explicit_path"
+                } else {
+                    "invalid_path"
+                })
+            });
         div()
             .flex()
             .flex_col()
@@ -517,6 +526,10 @@ impl Workspace {
             for (&id, slot) in &self.files {
                 let pane = slot.pane.read(cx);
                 if slot.terminal_tab
+                    || slot.attempt.is_some()
+                    || slot.resume.is_some()
+                    || slot.session.as_ref().is_some_and(|s| s.disconnected())
+                    || pane.is_computer()
                     || pane.folder().source.publication() == Publication::ReadOnly
                     || !pane.ready()
                     || self
@@ -555,7 +568,8 @@ impl Workspace {
                 }
             }
         }
-        let preferred = self.destination(cx).unwrap_or(&source);
+        let neighbor = self.destination(cx);
+        let preferred = neighbor.unwrap_or(&source);
         if action != TaskAction::Delete
             && preferred.source.publication() != Publication::ReadOnly
             && !destinations
@@ -574,14 +588,18 @@ impl Workspace {
         if destinations.is_empty() && action != TaskAction::Delete {
             return;
         }
-        let initial = display(destinations.get(index).map_or(preferred, |d| &d.folder));
+        let initial = neighbor.map(display).unwrap_or_default();
         let name = items
             .first()
             .and_then(|e| source.source.transfer_name(&e.path).ok())
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
-        let path = cx.new(|cx| InputState::new(win, cx).default_value(initial));
+        let path = cx.new(|cx| {
+            InputState::new(win, cx)
+                .placeholder(label("explicit_path"))
+                .default_value(initial)
+        });
         let name = cx.new(|cx| InputState::new(win, cx).default_value(name));
         let include = cx.new(|cx| InputState::new(win, cx).placeholder(label("tx_include")));
         let exclude = cx.new(|cx| InputState::new(win, cx).placeholder(label("tx_exclude")));

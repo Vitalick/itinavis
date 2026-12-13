@@ -49,6 +49,8 @@ items! {
     ExternalEditor => ("doc_external", ""),
     Copy => ("copy", "F5"),
     Move => ("move", "F6"),
+    CopyTo => ("copy_to", ""),
+    MoveTo => ("move_to", ""),
     Create => ("mkdir", "F7"),
     Delete => ("delete", "F8"),
     Open => ("open", "Enter"),
@@ -65,15 +67,16 @@ items! {
     UnmarkMask => ("unmark_mask", ""),
     Filter => ("filter", "Ctrl+F12"),
     ClearFilter => ("clear_filter", "Ctrl+F10"),
-    Search => ("search", "Ctrl+F"),
-    Next => ("find_next", "Ctrl+G"),
+    Search => ("search_files", "Ctrl+F"),
+    QuickFind => ("find_list", ""),
+    Next => ("find_list_next", "Ctrl+G"),
     Measure => ("measure_or_mark", "Space"),
     Map => ("size_map", "Ctrl+Shift+S"),
     Details => ("scan_details", "Ctrl+Shift+E"),
     Bookmarks => ("bookmarks", "Ctrl+D"),
     Drive => ("drive_choose", "Alt+D"),
-    Focus => ("command", "Ctrl+↓"),
-    LocalShell => ("local_terminal", "Ctrl+Alt+P"),
+    Focus => ("menu_terminal", "Ctrl+↓"),
+    LocalShell => ("new_shell", "Ctrl+Alt+P"),
     Stream => ("stream_session", ""),
     SendCommand => ("terminal_dispatch", "Ctrl+Shift+M"),
     TerminalLock => ("terminal_toggle_lock", "Ctrl+Alt+K"),
@@ -123,8 +126,8 @@ impl From<PaneCommand> for Item {
         match cmd {
             PaneCommand::View => Self::View,
             PaneCommand::Edit => Self::Edit,
-            PaneCommand::Copy => Self::Copy,
-            PaneCommand::Move => Self::Move,
+            PaneCommand::Copy => Self::CopyTo,
+            PaneCommand::Move => Self::MoveTo,
             PaneCommand::Create => Self::Create,
             PaneCommand::Delete => Self::Delete,
         }
@@ -161,6 +164,8 @@ pub(crate) const MENUS: &[Menu] = &[
             Item::ExternalEditor,
             Item::Copy,
             Item::Move,
+            Item::CopyTo,
+            Item::MoveTo,
             Item::Create,
             Item::Delete,
             Item::Open,
@@ -189,6 +194,7 @@ pub(crate) const MENUS: &[Menu] = &[
         "command-menu",
         &[
             Item::Search,
+            Item::QuickFind,
             Item::Next,
             Item::Measure,
             Item::Map,
@@ -269,6 +275,7 @@ pub(crate) const MENUS: &[Menu] = &[
 
 struct Popup {
     index: usize,
+    animate: bool,
     menu: Entity<PopupMenu>,
     focus: FocusHandle,
     previous: Option<FocusHandle>,
@@ -324,6 +331,8 @@ impl Workspace {
                 | ExternalEditor
                 | Copy
                 | Move
+                | CopyTo
+                | MoveTo
                 | Create
                 | Delete
                 | Synchronize
@@ -337,6 +346,7 @@ impl Workspace {
                 | Filter
                 | ClearFilter
                 | Search
+                | QuickFind
                 | Next
                 | Measure
                 | Map
@@ -367,7 +377,9 @@ impl Workspace {
                 Some("needs_dir")
             }
             View if p.on_folder() => None,
-            Rename | Move | Delete | Create | NewFile if !p.writable() => Some("storage_ro"),
+            Rename | Move | MoveTo | Delete | Create | NewFile if !p.writable() => {
+                Some("storage_ro")
+            }
             Rename if !p.has_single_selection() => Some("needs_single"),
             Properties if !properties::available(p) => Some("needs_single"),
             Synchronize if self.sync_pair(cx).is_none() => Some("sync_needs_pair"),
@@ -379,7 +391,11 @@ impl Workspace {
                 Some("needs_file")
             }
             ExternalEditor if p.folder().source.is_remote() => Some("needs_local"),
-            Copy | Move | Delete if !p.has_selection() || !p.ready() => Some("needs_selection"),
+            Copy | Move | CopyTo | MoveTo | Delete if !p.has_selection() || !p.ready() => {
+                Some("needs_selection")
+            }
+            Copy | Move if self.destination(cx).is_none() => Some("needs_destination"),
+            Search if !p.ready() => Some("needs_dir"),
             Create if !p.can_create() => Some("needs_dir"),
             Mark | Measure if p.current().is_none() || !p.ready() => Some("needs_selection"),
             Computer if p.folder().source.is_remote() => Some("needs_local"),
@@ -447,8 +463,8 @@ impl Workspace {
             Versions => self.version_dialog(win, cx),
             Edit | NewFile => self.edit_document(cmd == NewFile, cx),
             ExternalEditor => self.edit_file(cx),
-            Copy => self.copy_file(win, cx),
-            Move | Delete => self.confirm_file(cmd == Delete, win, cx),
+            Copy | CopyTo => self.copy_file(win, cx),
+            Move | MoveTo | Delete => self.confirm_file(cmd == Delete, win, cx),
             Create => self.path_dialog(PathAction::Create, win, cx),
             Open => self.update_pane(cx, FilePane::open),
             Path => self.update_pane(cx, |p, cx| p.edit_path(win, cx)),
@@ -466,7 +482,8 @@ impl Workspace {
             MarkMask | UnmarkMask => self.mask_dialog(cmd, win, cx),
             Filter => self.update_pane(cx, |p, cx| p.filter_dialog(win, cx)),
             ClearFilter => self.update_pane(cx, FilePane::clear_filter),
-            Search => self.search_dialog(win, cx),
+            Search => self.update_pane(cx, |p, cx| p.search_files(win, cx)),
+            QuickFind => self.search_dialog(win, cx),
             Next => self.update_pane(cx, FilePane::find_next),
             Measure => self.update_pane(cx, FilePane::measure),
             Map => self.update_pane(cx, FilePane::toggle_map),
@@ -510,10 +527,10 @@ impl Workspace {
                 });
                 cx.notify();
             }
-            New => self.create_tab(self.active, None, win, cx),
+            New => self.choose_tab(self.active, None, win, cx),
             CloseTab => self.close_tab(self.active, win, cx),
-            Columns => self.split(SplitAxis::Columns, win, cx),
-            Rows => self.split(SplitAxis::Rows, win, cx),
+            Columns => self.choose_tab(self.active, Some(SplitAxis::Columns), win, cx),
+            Rows => self.choose_tab(self.active, Some(SplitAxis::Rows), win, cx),
             Swap => self.swap_panes(cx),
             Close => self.close_active(win, cx),
             Settings => self.preferences(win, cx),
@@ -544,6 +561,7 @@ impl Workspace {
     }
 
     fn open_menu(&mut self, index: usize, win: &mut Window, cx: &mut Context<Self>) {
+        let animate = self.menus.popup.is_none();
         let previous = self
             .menus
             .popup
@@ -557,7 +575,9 @@ impl Workspace {
             menu = menu
                 .accessibility_label(label(key))
                 .scrollable(true)
-                .min_w((win.rem_size() * 25.).min(win.viewport_size().width - px(16.)));
+                .min_w((win.rem_size() * 28.).min(win.viewport_size().width - px(16.)))
+                .max_w((win.rem_size() * 33.).min(win.viewport_size().width - px(16.)))
+                .max_h((win.viewport_size().height - win.rem_size() * 2.75).max(px(64.)));
             if let Some(f) = &previous {
                 menu = menu.action_context(f.clone());
             }
@@ -569,8 +589,13 @@ impl Workspace {
                 if let Some(cmd) = row.item() {
                     let key = row.shortcut(self.settings.legacy_pane_keys);
                     let why = self.reason(cmd, cx);
+                    let title = if cmd == Item::Focus && self.command_available(self.active, cx) {
+                        label("menu_cmdline")
+                    } else {
+                        row.title()
+                    };
                     menu = menu.item(
-                        itinavis_files_ui::menu_item(row.title(), key, why.map(label))
+                        itinavis_files_ui::menu_item(title, key, why.map(label))
                             .checked(self.checked(cmd, cx))
                             .on_click(move |_, win, cx| {
                                 let _ = owner.update(cx, |w, cx| {
@@ -603,6 +628,7 @@ impl Workspace {
         focus.focus(win, cx);
         self.menus.popup = Some(Popup {
             index,
+            animate,
             menu: popup,
             focus,
             previous,
@@ -713,7 +739,23 @@ impl Workspace {
                             anchored()
                                 .anchor(Anchor::TopLeft)
                                 .snap_to_window_with_margin(px(6.))
-                                .child(div().size_full().occlude().child(m.menu.clone())),
+                                .child({
+                                    let panel = div().relative().occlude().child(m.menu.clone());
+                                    if m.animate {
+                                        panel
+                                            .with_animation(
+                                                "menu-enter",
+                                                Animation::new(std::time::Duration::from_millis(
+                                                    125,
+                                                ))
+                                                .with_easing(|t| 1. - (1. - t).powi(3)),
+                                                |d, t| d.top(px(-6. * (1. - t))).opacity(t),
+                                            )
+                                            .into_any_element()
+                                    } else {
+                                        panel.into_any_element()
+                                    }
+                                }),
                         ))
                     })
             }))

@@ -576,6 +576,14 @@ async fn one_pane_move_renames_and_permanent_group_delete_needs_explicit_confirm
     press(cx, "down");
     press(cx, "f6");
     cx.update_window(window, |_, win, cx| {
+        assert!(!win.has_active_dialog(cx));
+        w.update(cx, |w, cx| w.perform(crate::menus::Item::MoveTo, win, cx));
+    })
+    .unwrap();
+    cx.background_executor
+        .advance_clock(Duration::from_millis(300));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert!(win.find("tx-path").visible());
         for (id, text) in [

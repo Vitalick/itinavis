@@ -1,3 +1,5 @@
+mod selection;
+
 use super::{FilePane, Navigation, PaneOptions};
 use gpui_kit::{
     AppContext, ScrollDelta, TestAppContext, point, px, size,

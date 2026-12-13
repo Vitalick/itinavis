@@ -372,6 +372,8 @@ fn address_requires_an_unambiguous_profile_and_safe_server_path() {
     assert_eq!(req.profile, Some(7));
     assert_eq!(req.prefs.mode, Some(Mode::Files));
     assert_eq!(req.prefs.remote_dir.as_deref(), Some("/dir/file"));
+    let req = request("ssh://Example%20server", &data).unwrap();
+    assert_eq!(req.prefs.mode, Some(Mode::Terminal));
     for bad in [
         "sftp://Example server/%2e%2e",
         "sftp://another",
@@ -414,7 +416,7 @@ impl ProfileRef {
                 let mut req = Request::from_profile(profile, data, anchor);
                 req.prefs.mode = Some(match scheme.to_ascii_lowercase().as_str() {
                     "sftp" => Mode::Files,
-                    "ssh" => Mode::Both,
+                    "ssh" => Mode::Terminal,
                     _ => return Err(missing),
                 });
                 if let Some(path) = path {
@@ -445,7 +447,7 @@ impl Request {
             credentials: None,
             options: p.options(String::new()),
             profile: (p.id != 0).then_some(p.id),
-            prefs: p.prefs.resolved(&data.defaults),
+            prefs: p.connection_prefs(&data.defaults),
             anchor,
             replace: None,
             target: Destination::Tab,

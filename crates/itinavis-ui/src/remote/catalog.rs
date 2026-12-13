@@ -15,8 +15,8 @@ use std::{
 #[serde(rename_all = "snake_case")]
 pub(super) enum Mode {
     Files,
-    Terminal,
     #[default]
+    Terminal,
     Both,
 }
 
@@ -121,6 +121,14 @@ pub(super) fn valid_group(group: &str) -> bool {
 }
 
 impl Profile {
+    pub fn connection_prefs(&self, defaults: &Preferences) -> Preferences {
+        let mut prefs = self.prefs.resolved(defaults);
+        if self.storage.is_some() {
+            prefs.mode = Some(Mode::Files);
+        }
+        prefs
+    }
+
     pub fn unavailable(&self) -> bool {
         matches!(self.storage, Some(Storage::Unavailable(_)))
     }

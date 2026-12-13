@@ -1,5 +1,10 @@
 use super::*;
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenuItem};
+
+enum Row<'a> {
+    Group(&'a str, usize),
+    Server(&'a Profile, usize),
+}
 
 fn matches_query(profile: &Profile, query: &str) -> bool {
     [
@@ -131,23 +136,6 @@ impl Manager {
         }
     }
 
-    fn open_many(&self, win: &mut Window, cx: &mut Context<Self>) {
-        let data = &self.store.read(cx).data;
-        let requests = data
-            .profiles
-            .iter()
-            .filter(|p| self.checked.contains(&p.id) && !p.unavailable())
-            .map(|p| Request::from_profile(p, data, self.anchor))
-            .collect::<Vec<_>>();
-        if requests.is_empty() {
-            return;
-        }
-        win.close_dialog(cx);
-        let _ = self
-            .owner
-            .update(cx, |w, cx| w.queue_connections(requests, win, cx));
-    }
-
     fn profile_row(&self, profile: &Profile, depth: usize, cx: &Context<Self>) -> AnyElement {
         let id = profile.id;
         let caption = profile.caption();
@@ -170,6 +158,11 @@ impl Manager {
             profile.name.clone()
         };
         let selected = self.selected == Some(id);
+        let checked = self.checked.contains(&id);
+        let unavailable = profile.unavailable();
+        let storage = profile.storage.is_some();
+        let manager = cx.weak_entity();
+        let reorder = self.filter == Filter::All && !self.store.read(cx).data.alphabetic;
         div()
             .flex()
             .gap_1()
@@ -177,33 +170,37 @@ impl Manager {
             .min_w_0()
             .flex_shrink_0()
             .pl(rems(depth.min(6) as f32 * 0.55))
-            .when(!self.sidebar, |d| {
-                d.child(
-                    Checkbox::new(("check-server", id as usize))
-                        .checked(self.checked.contains(&id))
-                        .on_change(cx.listener(move |m, v, _, cx| {
-                            if *v {
-                                m.checked.insert(id);
-                            } else {
-                                m.checked.remove(&id);
-                            }
-                            cx.notify();
-                        })),
-                )
-            })
+            .child(
+                Checkbox::new(("check-server", id as usize))
+                    .accessibility_label(profile.name.clone())
+                    .disabled(unavailable)
+                    .checked(checked)
+                    .on_change(cx.listener(move |m, v, _, cx| {
+                        if *v {
+                            m.checked.insert(id);
+                        } else {
+                            m.checked.remove(&id);
+                        }
+                        cx.notify();
+                    })),
+            )
             .child(
                 div()
                     .id(("server", id as usize))
                     .test_support()
                     .role(Role::Button)
                     .aria_label(profile.name.clone())
+                    .focusable()
+                    .tab_stop(true)
                     .cursor_pointer()
                     .flex_1()
                     .min_w_0()
                     .rounded_sm()
                     .px_1()
                     .py_0p5()
+                    .when(checked, |d| d.bg(cx.theme().accent))
                     .when(selected, |d| d.bg(cx.theme().list_active))
+                    .focus(|s| s.bg(cx.theme().list_active))
                     .hover(|s| s.bg(cx.theme().list_hover))
                     .child(div().truncate().child(name))
                     .child(
@@ -222,32 +219,72 @@ impl Manager {
                                 .child(status),
                         )
                     })
-                    .on_click(cx.listener(move |m, _, win, cx| m.open_profile(Some(id), win, cx))),
-            )
-            .when(
-                selected
-                    && !self.sidebar
-                    && self.filter == Filter::All
-                    && !self.store.read(cx).data.alphabetic,
-                |d| {
-                    d.children([true, false].map(|up| {
-                        Button::new((if up { "up-server" } else { "down-server" }, id as usize))
-                            .xsmall()
-                            .ghost()
-                            .icon(if up {
-                                IconName::ArrowUp
-                            } else {
-                                IconName::ArrowDown
-                            })
-                            .tooltip(label(if up { "bookmark_up" } else { "bookmark_down" }))
-                            .on_click(cx.listener(move |m, _, win, cx| m.reorder(id, up, win, cx)))
+                    .on_click(
+                        cx.listener(move |m, event, win, cx| m.select_server(id, event, win, cx)),
+                    )
+                    .on_key_down(cx.listener(move |m, event: &KeyDownEvent, win, cx| {
+                        match event.keystroke.key.as_str() {
+                            "enter" => {
+                                let mode = if storage { Mode::Files } else { Mode::Both };
+                                m.open_servers(Some(id), mode, win, cx);
+                            }
+                            "f2" if !unavailable => m.open_profile(Some(id), win, cx),
+                            "space" if !unavailable => {
+                                if !m.checked.remove(&id) {
+                                    m.checked.insert(id);
+                                }
+                                cx.notify();
+                            }
+                            _ => return,
+                        }
+                        cx.stop_propagation();
                     }))
-                },
+                    .context_menu(move |menu, _, _| {
+                        let edit = manager.clone();
+                        let mut menu = menu.item(
+                            PopupMenuItem::new(label("ssh_edit"))
+                                .disabled(unavailable)
+                                .on_click(move |_, win, cx| {
+                                    let _ =
+                                        edit.update(cx, |m, cx| m.open_profile(Some(id), win, cx));
+                                }),
+                        );
+                        if reorder {
+                            for (up, key) in [(true, "bookmark_up"), (false, "bookmark_down")] {
+                                let owner = manager.clone();
+                                menu = menu.item(PopupMenuItem::new(label(key)).on_click(
+                                    move |_, win, cx| {
+                                        let _ =
+                                            owner.update(cx, |m, cx| m.reorder(id, up, win, cx));
+                                    },
+                                ));
+                            }
+                        }
+                        menu
+                    }),
             )
+            .when(!profile.unavailable(), |d| {
+                d.child(self.connect_button(
+                    ("server-files", id as usize),
+                    Some(id),
+                    Mode::Files,
+                    storage,
+                    cx,
+                ))
+                .when(!storage, |d| {
+                    d.child(self.connect_button(
+                        ("server-ssh", id as usize),
+                        Some(id),
+                        Mode::Terminal,
+                        false,
+                        cx,
+                    ))
+                })
+            })
             .into_any_element()
     }
 
-    fn group_row(&self, group: &str, depth: usize, cx: &Context<Self>) -> AnyElement {
+    fn group_row(&self, group: &str, depth: usize, query: &str, cx: &Context<Self>) -> AnyElement {
         let key = group.to_string();
         let edit = key.clone();
         let closed = self.collapsed.contains(group);
@@ -258,7 +295,9 @@ impl Manager {
             .data
             .profiles
             .iter()
-            .filter(|p| group_contains(group, &p.group))
+            .filter(|p| {
+                !p.unavailable() && group_contains(group, &p.group) && matches_query(p, query)
+            })
             .map(|p| p.id)
             .collect::<Vec<_>>();
         let name = group.rsplit('/').next().unwrap();
@@ -269,25 +308,24 @@ impl Manager {
             .min_w_0()
             .flex_shrink_0()
             .pl(rems(depth.min(6) as f32 * 0.55))
-            .when(!self.sidebar, |d| {
-                d.child(
-                    Checkbox::new(SharedString::from(format!("group-check-{group}")))
-                        .disabled(members.is_empty())
-                        .checked(
-                            !members.is_empty() && members.iter().all(|i| self.checked.contains(i)),
-                        )
-                        .on_change(cx.listener(move |m, v, _, cx| {
-                            for id in &members {
-                                if *v {
-                                    m.checked.insert(*id);
-                                } else {
-                                    m.checked.remove(id);
-                                }
+            .child(
+                Checkbox::new(SharedString::from(format!("group-check-{group}")))
+                    .accessibility_label(group.to_owned())
+                    .disabled(members.is_empty())
+                    .checked(
+                        !members.is_empty() && members.iter().all(|i| self.checked.contains(i)),
+                    )
+                    .on_change(cx.listener(move |m, v, _, cx| {
+                        for id in &members {
+                            if *v {
+                                m.checked.insert(*id);
+                            } else {
+                                m.checked.remove(id);
                             }
-                            cx.notify();
-                        })),
-                )
-            })
+                        }
+                        cx.notify();
+                    })),
+            )
             .child(
                 div()
                     .id(SharedString::from(format!("server-group-{group}")))
@@ -344,15 +382,14 @@ impl Manager {
             .into_any_element()
     }
 
-    fn branches(
+    fn branches<'a>(
         &self,
         group: &str,
         depth: usize,
         query: &str,
-        rows: &mut Vec<AnyElement>,
-        cx: &Context<Self>,
+        rows: &mut Vec<Row<'a>>,
+        data: &'a Catalog,
     ) {
-        let data = &self.store.read(cx).data;
         let mut groups = data
             .groups
             .iter()
@@ -370,9 +407,9 @@ impl Manager {
             {
                 continue;
             }
-            rows.push(self.group_row(path, depth, cx));
+            rows.push(Row::Group(path, depth));
             if !query.is_empty() || !self.collapsed.contains(path) {
-                self.branches(path, depth + 1, query, rows, cx);
+                self.branches(path, depth + 1, query, rows, data);
             }
         }
         let mut profiles = data
@@ -383,7 +420,45 @@ impl Manager {
         if data.alphabetic {
             profiles.sort_by_cached_key(|p| p.name.to_lowercase());
         }
-        rows.extend(profiles.into_iter().map(|p| self.profile_row(p, depth, cx)));
+        rows.extend(profiles.into_iter().map(|p| Row::Server(p, depth)));
+    }
+
+    fn catalog_rows<'a>(&self, query: &str, data: &'a Catalog) -> Vec<Row<'a>> {
+        let mut rows = Vec::new();
+        match self.filter {
+            Filter::All => self.branches("", 0, query, &mut rows, data),
+            Filter::Favorites => {
+                let mut favorites = data
+                    .profiles
+                    .iter()
+                    .filter(|p| p.favorite && matches_query(p, query))
+                    .collect::<Vec<_>>();
+                if data.alphabetic {
+                    favorites.sort_by_cached_key(|p| p.name.to_lowercase());
+                }
+                rows.extend(favorites.into_iter().map(|p| Row::Server(p, 0)));
+            }
+            Filter::Recent => rows.extend(
+                data.recent
+                    .iter()
+                    .filter_map(|&id| data.profile(id))
+                    .filter(|p| matches_query(p, query))
+                    .map(|p| Row::Server(p, 0)),
+            ),
+            Filter::Live => {}
+        }
+        rows
+    }
+
+    pub(super) fn visible_servers(&self, cx: &App) -> Vec<u64> {
+        let query = text(&self.search, cx).to_lowercase();
+        self.catalog_rows(&query, &self.store.read(cx).data)
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Server(p, _) if !p.unavailable() => Some(p.id),
+                _ => None,
+            })
+            .collect()
     }
 
     fn rows(&self, cx: &Context<Self>) -> Vec<AnyElement> {
@@ -391,25 +466,16 @@ impl Manager {
         let query = text(&self.search, cx).to_lowercase();
         let data = &self.store.read(cx).data;
         match self.filter {
-            Filter::All => self.branches("", 0, &query, &mut rows, cx),
-            Filter::Favorites => {
-                let mut favorites = data
-                    .profiles
-                    .iter()
-                    .filter(|p| p.favorite && matches_query(p, &query))
-                    .collect::<Vec<_>>();
-                if data.alphabetic {
-                    favorites.sort_by_cached_key(|p| p.name.to_lowercase());
-                }
-                rows.extend(favorites.into_iter().map(|p| self.profile_row(p, 0, cx)));
+            Filter::All | Filter::Favorites | Filter::Recent => {
+                rows.extend(
+                    self.catalog_rows(&query, data)
+                        .into_iter()
+                        .map(|row| match row {
+                            Row::Group(path, depth) => self.group_row(path, depth, &query, cx),
+                            Row::Server(profile, depth) => self.profile_row(profile, depth, cx),
+                        }),
+                );
             }
-            Filter::Recent => rows.extend(
-                data.recent
-                    .iter()
-                    .filter_map(|&id| data.profile(id))
-                    .filter(|p| matches_query(p, &query))
-                    .map(|p| self.profile_row(p, 0, cx)),
-            ),
             Filter::Live => {
                 let Some(owner) = self.owner.upgrade() else {
                     return rows;
@@ -585,11 +651,7 @@ impl Manager {
                         Button::new("ssh-new")
                             .small()
                             .ghost()
-                            .label(label(if self.sidebar {
-                                "ssh_manager"
-                            } else {
-                                "ssh_new"
-                            }))
+                            .label(label("ssh_new"))
                             .on_click(cx.listener(|m, _, win, cx| m.open_profile(None, win, cx))),
                     )
                     .child(div().flex_1())
@@ -726,32 +788,8 @@ impl Manager {
                     })
                     .children(rows),
             )
-            .when(!self.sidebar && !self.checked.is_empty(), |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .gap_1()
-                        .items_center()
-                        .child(self.checked.len().to_string())
-                        .child(
-                            Button::new("server-open-many")
-                                .xsmall()
-                                .label(label("server_open_many"))
-                                .disabled(store.busy)
-                                .on_click(cx.listener(|m, _, win, cx| m.open_many(win, cx))),
-                        )
-                        .child(
-                            Button::new("server-batch")
-                                .xsmall()
-                                .label(label("server_edit_many"))
-                                .disabled(store.busy)
-                                .on_click(cx.listener(|m, _, win, cx| {
-                                    m.choose(None, win, cx);
-                                    m.page = Page::Batch;
-                                    cx.notify();
-                                })),
-                        ),
-                )
+            .when(!self.checked.is_empty(), |d| {
+                d.child(self.selection_actions(cx))
             })
             .into_any_element()
     }

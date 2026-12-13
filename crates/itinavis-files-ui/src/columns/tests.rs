@@ -312,6 +312,18 @@ async fn brief_rows_fill_down_and_follow_the_cursor_through_resize_and_back(
         })
         .unwrap();
     pane.update(cx, |p, cx| {
+        p.extend_side(true, cx);
+        assert_eq!(p.current().unwrap().path, path(rows).as_ref());
+        assert_eq!(p.marked.len(), rows + 1);
+        p.extend_side(false, cx);
+        assert_eq!(p.marked.len(), 1);
+        p.page(true, true, cx);
+        let page = p.brief_page_size();
+        assert!(page > rows);
+        assert_eq!(p.current().unwrap().path, path(page).as_ref());
+        assert_eq!(p.marked.len(), page + 1);
+        p.page(false, true, cx);
+        assert_eq!(p.marked.len(), 1);
         p.navigate_side(true, cx);
         assert_eq!(p.current().unwrap().path, path(rows).as_ref());
         p.navigate_side(false, cx);

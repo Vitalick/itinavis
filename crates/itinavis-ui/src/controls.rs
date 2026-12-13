@@ -44,6 +44,7 @@ fn indicator(checked: bool, radio: bool, cx: &App) -> Div {
 pub(crate) struct Checkbox {
     id: ElementId,
     name: SharedString,
+    accessibility_label: Option<SharedString>,
     checked: bool,
     disabled: bool,
     change: Option<Change<bool>>,
@@ -54,6 +55,7 @@ impl Checkbox {
         Self {
             id: id.into(),
             name: SharedString::default(),
+            accessibility_label: None,
             checked: false,
             disabled: false,
             change: None,
@@ -61,6 +63,10 @@ impl Checkbox {
     }
     pub(crate) fn label(mut self, name: impl Into<SharedString>) -> Self {
         self.name = name.into();
+        self
+    }
+    pub(crate) fn accessibility_label(mut self, name: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(name.into());
         self
     }
     pub(crate) fn checked(mut self, value: bool) -> Self {
@@ -92,7 +98,10 @@ impl RenderOnce for Checkbox {
             } else {
                 base::CheckboxState::Unchecked
             })
-            .accessibility_label(self.name.clone())
+            .accessibility_label(
+                self.accessibility_label
+                    .unwrap_or_else(|| self.name.clone()),
+            )
             .track_focus(&focus)
             .tab_stop(true)
             .disabled(self.disabled)

@@ -366,13 +366,9 @@ impl Workspace {
         {
             line.input.update(cx, |field, cx| field.focus(window, cx));
         } else if let Some(shell) = self.shell() {
-            if self.mode == view::WorkMode::Files {
-                self.mode = view::WorkMode::Both;
-                cx.notify();
-            }
             window.focus(&shell.read(cx).focus.clone(), cx);
         } else {
-            self.open_terminal(self.active, window, cx);
+            self.linked_terminal(self.active, window, cx);
         }
     }
 
@@ -464,6 +460,11 @@ impl Workspace {
     ) -> AnyElement {
         let context = cx.weak_entity();
         let history = context.clone();
+        let terminal = label(if self.linked_shell(id, cx).is_some() {
+            "tab_terminal"
+        } else {
+            "terminal_here"
+        });
         let path = self.files[&id]
             .pane
             .read(cx)
@@ -488,9 +489,9 @@ impl Workspace {
                     .small()
                     .ghost()
                     .icon(assets::IconName::SquareTerminal)
-                    .accessibility_label(label("local_terminal"))
-                    .tooltip(label("local_terminal"))
-                    .on_click(cx.listener(move |w, _, win, cx| w.local_terminal_here(id, win, cx))),
+                    .accessibility_label(terminal.clone())
+                    .tooltip(terminal)
+                    .on_click(cx.listener(move |w, _, win, cx| w.linked_terminal(id, win, cx))),
             )
             .child(
                 Button::new(("terminal-options", id))

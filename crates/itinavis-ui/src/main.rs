@@ -49,6 +49,19 @@ actions!(
     itinavis,
     [
         PreviousEntry,
+        MarkRange,
+        ExtendUp,
+        ExtendDown,
+        ExtendLeft,
+        ExtendRight,
+        ExtendHome,
+        ExtendEnd,
+        PageBack,
+        PageForward,
+        ExtendPageBack,
+        ExtendPageForward,
+        EntryMenu,
+        FindFiles,
         NextEntry,
         MainMenu,
         ShortcutHelp,
@@ -594,6 +607,45 @@ impl Workspace {
             .on_action(
                 cx.listener(|w, _: &NextEntry, _, cx| w.update_pane(cx, |p, cx| p.step(1, cx))),
             )
+            .on_action(
+                cx.listener(|w, _: &MarkRange, _, cx| w.update_pane(cx, FilePane::mark_range)),
+            )
+            .on_action(cx.listener(|w, _: &ExtendUp, _, cx| {
+                w.update_pane(cx, |p, cx| p.extend_selection(-1, cx))
+            }))
+            .on_action(cx.listener(|w, _: &ExtendDown, _, cx| {
+                w.update_pane(cx, |p, cx| p.extend_selection(1, cx))
+            }))
+            .on_action(cx.listener(|w, _: &ExtendLeft, _, cx| {
+                w.update_pane(cx, |p, cx| p.extend_side(false, cx))
+            }))
+            .on_action(cx.listener(|w, _: &ExtendRight, _, cx| {
+                w.update_pane(cx, |p, cx| p.extend_side(true, cx))
+            }))
+            .on_action(cx.listener(|w, _: &ExtendHome, _, cx| {
+                w.update_pane(cx, |p, cx| p.extend_selection(isize::MIN, cx))
+            }))
+            .on_action(cx.listener(|w, _: &ExtendEnd, _, cx| {
+                w.update_pane(cx, |p, cx| p.extend_selection(isize::MAX, cx))
+            }))
+            .on_action(cx.listener(|w, _: &PageBack, _, cx| {
+                w.update_pane(cx, |p, cx| p.page(false, false, cx))
+            }))
+            .on_action(cx.listener(|w, _: &PageForward, _, cx| {
+                w.update_pane(cx, |p, cx| p.page(true, false, cx))
+            }))
+            .on_action(cx.listener(|w, _: &ExtendPageBack, _, cx| {
+                w.update_pane(cx, |p, cx| p.page(false, true, cx))
+            }))
+            .on_action(cx.listener(|w, _: &ExtendPageForward, _, cx| {
+                w.update_pane(cx, |p, cx| p.page(true, true, cx))
+            }))
+            .on_action(cx.listener(|w, _: &EntryMenu, win, cx| {
+                w.update_pane(cx, |p, cx| p.open_context(win, cx))
+            }))
+            .on_action(
+                cx.listener(|w, _: &FindFiles, win, cx| w.perform(menus::Item::Search, win, cx)),
+            )
             .on_action(cx.listener(|w, _: &FirstItem, _, cx| {
                 w.update_pane(cx, |p, cx| p.step(isize::MIN, cx))
             }))
@@ -652,14 +704,14 @@ impl Workspace {
                 }),
             )
             .on_action(cx.listener(|w, _: &NewTab, win, cx| {
-                w.perform(
+                w.keyboard_tab(
                     menus::Item::New.for_layout(w.settings.legacy_pane_keys),
                     win,
                     cx,
                 )
             }))
             .on_action(cx.listener(|w, _: &SplitFiles, win, cx| {
-                w.perform(
+                w.keyboard_tab(
                     menus::Item::Columns.for_layout(w.settings.legacy_pane_keys),
                     win,
                     cx,
@@ -805,20 +857,8 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let shell = self.shell().filter(|_| {
-            self.expanded
-                || (!self.files[&self.active].terminal_tab && self.mode != view::WorkMode::Files)
-        });
-        let body = if let Some(shell) = shell.as_ref() {
-            let term = self.terminal_area(shell, cx);
-            if self.expanded {
-                term
-            } else {
-                v_resizable(("terminal-split", self.active))
-                    .child(resizable_panel().child(self.file_area(window, cx)))
-                    .child(resizable_panel().child(term))
-                    .into_any_element()
-            }
+        let body = if self.expanded && self.shell().is_some() {
+            self.terminal_tab_view(self.active, cx)
         } else {
             self.file_area(window, cx)
         };
@@ -902,6 +942,19 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("f10", MainMenu, context),
         KeyBinding::new("f1", ShortcutHelp, context),
         KeyBinding::new("up", PreviousEntry, context),
+        KeyBinding::new("shift-space", MarkRange, context),
+        KeyBinding::new("shift-up", ExtendUp, context),
+        KeyBinding::new("shift-down", ExtendDown, context),
+        KeyBinding::new("shift-left", ExtendLeft, context),
+        KeyBinding::new("shift-right", ExtendRight, context),
+        KeyBinding::new("shift-home", ExtendHome, context),
+        KeyBinding::new("shift-end", ExtendEnd, context),
+        KeyBinding::new("pageup", PageBack, context),
+        KeyBinding::new("pagedown", PageForward, context),
+        KeyBinding::new("shift-pageup", ExtendPageBack, context),
+        KeyBinding::new("shift-pagedown", ExtendPageForward, context),
+        KeyBinding::new("shift-f10", EntryMenu, context),
+        KeyBinding::new("alt-f7", FindFiles, context),
         KeyBinding::new("left", NavigateLeft, context),
         KeyBinding::new("right", NavigateRight, context),
         KeyBinding::new("ctrl-shift-l", ChangeView, context),

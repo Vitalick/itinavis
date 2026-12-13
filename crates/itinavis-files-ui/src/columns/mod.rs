@@ -295,6 +295,7 @@ impl FilePane {
     }
 
     pub(crate) fn order(&mut self) {
+        self.gestures = Default::default();
         let set = if self.folder.source.is_remote() {
             &self.columns.remote
         } else {

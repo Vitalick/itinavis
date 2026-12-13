@@ -1,6 +1,7 @@
 mod address;
 mod appearance;
 pub use address::directory;
+mod search;
 mod shortcut;
 pub use shortcut::menu_item;
 mod columns;
@@ -15,6 +16,7 @@ pub use appearance::{
 pub use drives::DriveStyle;
 mod filter;
 mod navigation;
+mod selection;
 pub use navigation::Navigation;
 #[cfg(test)]
 mod tests;
@@ -87,6 +89,8 @@ pub struct FilePane {
     retry: Option<(Visit, Option<usize>)>,
     load: Option<Load>,
     marked: HashSet<PathBuf>,
+    gestures: selection::Gestures,
+    cursor_menu: FocusHandle,
     marked_size: drives::MarkedSize,
     options: PaneOptions,
     columns: ColumnSettings,
@@ -178,6 +182,8 @@ impl FilePane {
             columns: ColumnSettings::default(),
             table: columns::Table::default(),
             marked: Default::default(),
+            gestures: Default::default(),
+            cursor_menu: cx.focus_handle(),
             marked_size: Default::default(),
             scan: None,
             sizes: Default::default(),
@@ -226,6 +232,7 @@ impl FilePane {
     }
 
     pub fn set_options(&mut self, options: PaneOptions, cx: &mut Context<Self>) {
+        self.gestures = Default::default();
         let options = options.for_source(self.folder.source.is_remote());
         let refilter = self.options.show_hidden != options.show_hidden
             || self.options.show_dots != options.show_dots
@@ -261,6 +268,9 @@ impl FilePane {
     pub fn set_active(&mut self, active: bool, cx: &mut Context<Self>) {
         if self.active != active {
             self.active = active;
+            if !active {
+                self.gestures = Default::default();
+            }
             cx.notify();
         }
     }
@@ -331,13 +341,7 @@ impl FilePane {
             if self.entries[i].kind == Kind::Other {
                 return;
             }
-            let path = &self.entries[i].path;
-            if self.marked.remove(path) {
-                self.marked_size.remove(self.entries[i].size);
-            } else {
-                self.marked.insert(path.clone());
-                self.marked_size.add(self.entries[i].size);
-            }
+            self.toggle_mark(i);
             cx.emit(PaneEvent::Selection);
             cx.notify();
         }
@@ -346,6 +350,7 @@ impl FilePane {
         if !self.ready() {
             return;
         }
+        self.gestures = Default::default();
         if self.marked.is_empty() {
             self.marked.extend(
                 self.entries
@@ -663,6 +668,7 @@ impl FilePane {
     }
 
     fn set_cursor(&mut self, row: Row, cx: &mut Context<Self>) {
+        self.gestures.reset_range();
         if self.selected.replace(row) != Some(row) {
             self.preview_folder(cx);
             cx.emit(PaneEvent::Selection);
@@ -776,6 +782,11 @@ impl FilePane {
                 d.on_click(cx.listener(move |pane, event: &ClickEvent, _, cx| {
                     cx.emit(PaneEvent::Activate);
                     if listing && pane.folder.path == folder {
+                        if event.modifiers().shift {
+                            pane.extend_to(Row::Parent, cx);
+                            return;
+                        }
+                        pane.gestures = Default::default();
                         pane.choose(Row::Parent, cx);
                         if event.click_count() == 2 {
                             pane.parent(cx);
@@ -813,7 +824,9 @@ impl FilePane {
             .overflow_hidden()
             .role(Role::ListBoxOption)
             .aria_selected(marked || (selected && self.marked.is_empty()))
-            .when(selected, |d| d.aria_active_descendant())
+            .when(selected, |d| {
+                d.aria_active_descendant().track_focus(&self.cursor_menu)
+            })
             .when(marked, |d| d.aria_description(label("marked_row")))
             .aria_label(name.clone())
             .when(self.options.compact, |d| d.h_6())
@@ -823,16 +836,39 @@ impl FilePane {
             .items_center()
             .when(!selected && !marked, |d| d.hover(move |s| s.bg(hover)))
             .child(self.row_cells(entry, name, selected, marked, cx))
+            .when(self.options.right_button_marks, |d| {
+                d.on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |pane, _, win, cx| {
+                        cx.stop_propagation();
+                        pane.start_right(i, win, cx);
+                    }),
+                )
+                .on_mouse_move(cx.listener(
+                    move |pane, e: &MouseMoveEvent, _, cx| {
+                        if e.pressed_button == Some(MouseButton::Right) {
+                            pane.drag_right(i, cx);
+                        }
+                    },
+                ))
+            })
             .on_click(cx.listener(move |pane, event: &ClickEvent, _, cx| {
                 if pane.entries.get(i).is_none_or(|e| e.path != *path) {
                     return;
                 }
                 cx.emit(PaneEvent::Activate);
+                if event.modifiers().shift {
+                    if event.modifiers().control {
+                        pane.gestures.reset_range();
+                    }
+                    pane.extend_to(Row::Entry(i), cx);
+                    return;
+                }
+                pane.gestures = Default::default();
                 pane.select(i, cx);
                 if event.modifiers().control {
                     pane.mark(cx);
-                }
-                if event.click_count() == 2 {
+                } else if event.click_count() == 2 {
                     pane.open(cx);
                 }
             }))
@@ -863,8 +899,8 @@ impl FilePane {
             ("rename_entry", "F2", None),
             ("preview", "F3", Some(PaneCommand::View)),
             ("edit", "F4", Some(PaneCommand::Edit)),
-            ("copy", "F5", Some(PaneCommand::Copy)),
-            ("move", "F6", Some(PaneCommand::Move)),
+            ("copy_to", "", Some(PaneCommand::Copy)),
+            ("move_to", "", Some(PaneCommand::Move)),
             ("mkdir", "F7", Some(PaneCommand::Create)),
             ("delete", "F8", Some(PaneCommand::Delete)),
         ] {
@@ -967,6 +1003,16 @@ impl FilePane {
             .min_w_0()
             .bg(cx.theme().background)
             .text_sm()
+            .when(self.options.right_button_marks, |d| {
+                d.on_mouse_up(
+                    MouseButton::Right,
+                    cx.listener(|p, _, _, cx| p.finish_right(cx)),
+                )
+                .on_mouse_up_out(
+                    MouseButton::Right,
+                    cx.listener(|p, _, _, cx| p.finish_right(cx)),
+                )
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|_, _, _, cx| cx.emit(PaneEvent::Activate)),

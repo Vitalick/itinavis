@@ -22,6 +22,7 @@ enum Section {
     Tabs,
     Listing,
     Selection,
+    Marking,
     Navigation,
     Drives,
     Files,
@@ -49,6 +50,7 @@ impl Section {
             &[
                 Self::Listing,
                 Self::Selection,
+                Self::Marking,
                 Self::Navigation,
                 Self::Drives,
                 Self::Columns,
@@ -79,6 +81,7 @@ impl Section {
             Self::Tabs => "pref_tabs",
             Self::Listing => "file_list",
             Self::Selection => "selection",
+            Self::Marking => "pref_marking",
             Self::Navigation => "pref_navigation",
             Self::Drives => "pref_drives",
             Self::Files => "pref_files",
@@ -89,7 +92,12 @@ impl Section {
     fn scoped(self) -> bool {
         matches!(
             self,
-            Self::Listing | Self::Selection | Self::Navigation | Self::Drives | Self::Columns
+            Self::Listing
+                | Self::Selection
+                | Self::Marking
+                | Self::Navigation
+                | Self::Drives
+                | Self::Columns
         )
     }
 }
@@ -166,6 +174,9 @@ impl Preferences {
                 p.show_system = options.show_system;
                 p.selection.dim_hidden = options.selection.dim_hidden;
                 p.exact_bytes = options.exact_bytes;
+            }),
+            Section::Marking => self.edit(|p| {
+                p.right_button_marks = options.right_button_marks;
                 p.folder_space = options.folder_space;
                 p.auto_measure_remote = options.auto_measure_remote;
             }),

@@ -58,6 +58,7 @@ impl FilePane {
         if !self.ready() || mask.is_empty() {
             return;
         }
+        self.gestures = Default::default();
         for entry in &self.entries {
             if entry.kind == Kind::Other
                 || !matches(

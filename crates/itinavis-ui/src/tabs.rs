@@ -2,6 +2,7 @@
 use super::*;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
 
+mod create;
 mod persistence;
 pub(crate) use persistence::{LayoutWriter, Resume, SavedLayout, WindowPlacement, initial_bounds};
 mod strip;
@@ -113,7 +114,6 @@ impl Workspace {
     pub(super) fn copy_session(&mut self, from: TabId, to: TabId, cx: &mut Context<Self>) {
         let resume = self.files[&from].resume.clone();
         let original = self.files[&from].pane.clone();
-        let shell = self.files[&from].shell.clone();
         let session = self.files[&from].session.clone();
         let bookmarks = self.files[&from].bookmarks.clone();
         let slot = self.files.get_mut(&to).unwrap();
@@ -123,7 +123,6 @@ impl Workspace {
             let title = session.title.clone();
             slot.pane.update(cx, |p, cx| p.set_server_name(title, cx));
         }
-        slot.shell = shell;
         slot.resume = resume;
         slot.session = session;
         slot.bookmarks = bookmarks;

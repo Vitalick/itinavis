@@ -274,6 +274,9 @@ async fn save_update_select_and_confirm_removal_without_reusing_passwords(cx: &m
         let req = form.update(cx, |m, cx| m.connection(cx)).unwrap();
         assert_eq!(req.profile, Some(profile.id));
         assert!(req.options.trusted_fingerprint.is_none() && req.options.password.is_empty());
+        assert!(win.try_find("user").is_none());
+        win.click("server-edit-settings", cx);
+        win.render_frame(cx);
         win.click("user", cx);
         win.press("end", cx);
         win.input("2", cx);
@@ -335,6 +338,156 @@ async fn save_update_select_and_confirm_removal_without_reusing_passwords(cx: &m
     .unwrap();
     cx.run_until_parked();
     cx.update(|cx| assert!(!workspace.read(cx).servers_visible()));
+}
+
+#[gpui_kit::test]
+async fn server_list_selects_edits_and_opens_only_the_requested_channels(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    fs::write(&path, OLD).unwrap();
+    let old = catalog::load(&path).unwrap();
+    let mut data = old.clone();
+    assert_eq!(Mode::default(), Mode::Terminal);
+    data.profiles[0].prefs.mode = Some(Mode::Files);
+    let mut second = data.profiles[0].clone();
+    second.id = data.new_id();
+    second.name = "Second".into();
+    second.host = "second.invalid".into();
+    second.prefs.mode = Some(Mode::Terminal);
+    data.save_profile(second).unwrap();
+    let data = catalog::save(&path, &old, data).unwrap();
+    let first = data.profiles[0].id as usize;
+    let second = data.profiles[1].id as usize;
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            let folder = Location {
+                source: Arc::new(LocalFiles),
+                path: temp.path().into(),
+            };
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    let panel = cx
+        .update_window(window, |_, win, cx| {
+            let store = Store::open(Ok(path.clone()), cx);
+            workspace.update(cx, |w, cx| {
+                let panel = Manager::sidebar(w, Some(store), win, cx);
+                w.servers = Some(panel.clone());
+                w.server_view.visible = true;
+                w.server_view.pinned = true;
+                w.server_view.width = 16;
+                // Hold the queue so no network operation can start.
+                w.connecting = true;
+                cx.notify();
+                panel
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let list = win.find("server-list").bounds();
+        let name = win.find(("server", first)).bounds();
+        let files = win.find(("server-files", first)).bounds();
+        let ssh = win.find(("server-ssh", first)).bounds();
+        assert!(name.size.width > px(32.) && name.right() <= files.left());
+        assert!(files.right() <= ssh.left() && ssh.right() <= list.right());
+        win.click(("server", first), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(panel.read(cx).selected, Some(first as u64));
+        assert!(win.try_find("host").is_none());
+        assert!(workspace.read(cx).server_queue.is_empty());
+        win.click(("server-ssh", first), cx);
+        win.click(("server-files", second), cx);
+        win.double_click(("server", first), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    workspace.update(cx, |w, _| {
+        assert_eq!(w.server_queue.len(), 3);
+        for (index, mode) in [(0, Mode::Terminal), (1, Mode::Files), (0, Mode::Both)] {
+            let request = w.server_queue.pop_front().unwrap();
+            assert_eq!(request.original, data.profiles[index]);
+            assert_eq!(request.prefs.mode, Some(mode));
+            assert!(request.target == super::Destination::Tab);
+        }
+    });
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        for modifiers in [
+            gpui_kit::Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+            gpui_kit::Modifiers {
+                control: true,
+                ..Default::default()
+            },
+        ] {
+            win.click_with_modifiers(("server", second), modifiers, cx);
+            assert_eq!(panel.read(cx).checked.len(), 2);
+            win.click("server-clear-selection", cx);
+        }
+        win.click(("check-server", first), cx);
+        win.click(("check-server", second), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for (button, mode) in [
+        ("server-open-ssh", Mode::Terminal),
+        ("server-open-files", Mode::Files),
+        ("server-open-many", Mode::Both),
+    ] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.find(button).visible());
+            win.click(button, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        workspace.update(cx, |w, _| {
+            assert_eq!(w.server_queue.len(), 2);
+            for profile in &data.profiles {
+                let request = w.server_queue.pop_front().unwrap();
+                assert_eq!(&request.original, profile);
+                assert_eq!(request.prefs.mode, Some(mode));
+            }
+        });
+    }
+    cx.update_window(window, |_, win, cx| {
+        win.click("server-clear-selection", cx);
+        win.render_frame(cx);
+        assert!(panel.read(cx).checked.is_empty());
+        win.right_click(("server", second), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("host").is_none());
+        win.press("down", cx);
+        win.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find("host").visible());
+        assert!(win.find("ssh-remove").visible());
+        assert_eq!(panel.read(cx).selected, Some(second as u64));
+    })
+    .unwrap();
+    assert_eq!(catalog::load(&path).unwrap(), data);
 }
 
 #[gpui_kit::test]
@@ -456,6 +609,43 @@ async fn group_review_cancel_apply_and_independent_login_tabs(cx: &mut TestAppCo
         assert!(w.read(cx).server_queue.is_empty());
         assert!(w.read(cx).files.values().all(|slot| slot.session.is_none()));
     });
+    // Choosing SSH from the plus menu leaves the source tab intact.
+    let (anchor, previous, count) = cx
+        .update_window(window, |_, win, cx| {
+            let store = manager.read(cx).store.clone();
+            w.update(cx, |w, cx| {
+                w.servers = Some(Manager::sidebar(w, Some(store), win, cx));
+                let anchor = w.active;
+                w.choose_tab(anchor, None, win, cx);
+                (anchor, w.files[&anchor].pane.entity_id(), w.files.len())
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click(("ssh_servers", 2usize), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click(("server-ssh", expected.profiles[0].id as usize), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let w = w.read(cx);
+        assert_eq!(w.files.len(), count + 1);
+        assert_eq!(w.files[&anchor].pane.entity_id(), previous);
+        assert!(matches!(
+            w.layout.neighbor_position(w.group(anchor)),
+            Some((_, crate::SplitAxis::Rows, true))
+        ));
+        assert_ne!(w.active, anchor);
+        assert!(w.files[&w.active].attempt.is_some());
+    });
+    click(cx, "ssh-cancel");
 }
 
 #[gpui_kit::test]
@@ -518,6 +708,7 @@ async fn s3_profile_round_trip_without_credentials(cx: &mut TestAppContext) {
                 field.update(cx, |f, cx| f.set_value("never-persist-this-value", win, cx));
             }
             let request = m.connection(cx).unwrap();
+            assert_eq!(request.prefs.mode, Some(Mode::Files));
             assert!(request.credentials.is_some());
             assert_eq!(request.title(), "s3://demo/data/reports");
             assert!(request.options.password.is_empty());
@@ -537,6 +728,31 @@ async fn s3_profile_round_trip_without_credentials(cx: &mut TestAppContext) {
             assert!(m.connection(cx).is_none());
             assert_eq!(m.error, Some("s3_keys_needed"));
         });
+        workspace.update(cx, |w, _| w.connecting = true);
+        win.render_frame(cx);
+        let id = saved.profiles[0].id as usize;
+        assert!(win.try_find(("server-ssh", id)).is_none());
+        win.click(("server-files", id), cx);
     })
     .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("ssh-save").is_none());
+        assert!(workspace.read(cx).server_queue.is_empty());
+        for id in ["s3_access", "s3_secret"] {
+            win.click(id, cx);
+            win.input("never-persist-this-value", cx);
+        }
+        win.click("ok", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    workspace.update(cx, |w, _| {
+        let request = w.server_queue.pop_front().unwrap();
+        assert_eq!(request.original, saved.profiles[0]);
+        assert_eq!(request.prefs.mode, Some(Mode::Files));
+        assert!(request.credentials.is_some());
+    });
+    assert_eq!(catalog::load(&path).unwrap(), saved);
 }

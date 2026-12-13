@@ -130,6 +130,14 @@ async fn tab_buttons_and_keys_keep_the_cursor_and_drag_live_panes(cx: &mut TestA
     };
     act(cx, |win, cx| win.press("down", cx));
     act(cx, |win, cx| win.click(("tab-add", 0usize), cx));
+    cx.background_executor
+        .advance_clock(std::time::Duration::from_millis(300));
+    cx.run_until_parked();
+    cx.update(|cx| assert_eq!(w.read(cx).files.len(), 1));
+    act(cx, |win, cx| win.click(("new_files", 0usize), cx));
+    cx.background_executor
+        .advance_clock(std::time::Duration::from_millis(300));
+    cx.run_until_parked();
     let second = cx.update(|cx| {
         let state = w.read(cx);
         assert!(state.active_pane(cx).on_parent());
@@ -210,7 +218,28 @@ async fn tab_buttons_and_keys_keep_the_cursor_and_drag_live_panes(cx: &mut TestA
         window,
         gpui_kit::size(gpui_kit::px(760.), gpui_kit::px(480.)),
     );
-    act(cx, |win, cx| win.click("rows", cx));
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("rows").is_none());
+        win.click(("tab-add", other), cx);
+    })
+    .unwrap();
+    cx.background_executor
+        .advance_clock(std::time::Duration::from_millis(300));
+    cx.run_until_parked();
+    act(cx, |win, cx| win.click(("new_files", 2usize), cx));
+    cx.background_executor
+        .advance_clock(std::time::Duration::from_millis(300));
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert!(matches!(
+            w.read(cx).layout,
+            crate::Layout::Split {
+                axis: crate::SplitAxis::Rows,
+                ..
+            }
+        ))
+    });
     act(cx, |win, _| {
         let rows = win.find_all("parent-row");
         assert_eq!(rows.len(), 2);

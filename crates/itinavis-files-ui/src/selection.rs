@@ -1,0 +1,210 @@
+use super::*;
+use gpui_kit::component::menu::ShowContextMenu;
+
+#[derive(Default)]
+pub(super) struct Gestures {
+    range: Option<MarkRange>,
+    last_mark: Option<usize>,
+    drag: Option<RightDrag>,
+}
+
+impl Gestures {
+    pub(super) fn reset_range(&mut self) {
+        self.range = None;
+        self.drag = None;
+    }
+}
+
+struct RightDrag {
+    last: usize,
+    mark: bool,
+    hold: Option<Task<()>>,
+}
+
+#[derive(Default)]
+struct MarkRange {
+    anchor: usize,
+    span: Range<usize>,
+    // Retraction must leave earlier, independent marks intact.
+    added: HashSet<usize>,
+}
+
+fn outside(a: &Range<usize>, b: &Range<usize>) -> impl Iterator<Item = usize> + use<> {
+    (a.start..a.end.min(b.start)).chain(a.start.max(b.end)..a.end)
+}
+
+impl FilePane {
+    fn set_mark(&mut self, i: usize, mark: bool) -> bool {
+        let Some(entry) = self.entries.get(i) else {
+            return false;
+        };
+        if entry.kind == Kind::Other || self.marked.contains(&entry.path) == mark {
+            return false;
+        }
+        if mark {
+            self.marked.insert(entry.path.clone());
+            self.marked_size.add(entry.size);
+        } else {
+            self.marked.remove(&entry.path);
+            self.marked_size.remove(entry.size);
+        }
+        true
+    }
+
+    pub(super) fn toggle_mark(&mut self, i: usize) {
+        self.gestures.reset_range();
+        let mark = !self.marked.contains(&self.entries[i].path);
+        self.gestures.last_mark = mark.then_some(i);
+        self.set_mark(i, mark);
+    }
+
+    // Position zero denotes [..] whether or not that row is visible. The
+    // half-open span converted from two positions only contains real entries.
+    fn cursor_position(&self) -> usize {
+        match self.selected {
+            Some(Row::Entry(i)) => i + 1,
+            _ => 0,
+        }
+    }
+
+    fn extend(
+        &mut self,
+        cx: &mut Context<Self>,
+        move_cursor: impl FnOnce(&mut Self, &mut Context<Self>),
+    ) {
+        if !self.ready() || self.nested_map_selection() {
+            return;
+        }
+        let previous = self.cursor_position();
+        let mut range = self.gestures.range.take().unwrap_or_else(|| MarkRange {
+            anchor: previous,
+            ..Default::default()
+        });
+        move_cursor(self, cx);
+        let target = self.cursor_position();
+        let span = range.anchor.min(target).saturating_sub(1)..range.anchor.max(target);
+        for i in outside(&range.span, &span) {
+            if range.added.remove(&i) {
+                self.set_mark(i, false);
+            }
+        }
+        for i in outside(&span, &range.span) {
+            if self.set_mark(i, true) {
+                range.added.insert(i);
+            }
+        }
+        range.span = span;
+        self.gestures.range = Some(range);
+        // A cursor move already emits Selection and requests a redraw.
+        if target == previous {
+            cx.emit(PaneEvent::Selection);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn extend_to(&mut self, row: Row, cx: &mut Context<Self>) {
+        self.extend(cx, |p, cx| p.choose(row, cx));
+    }
+
+    pub fn extend_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+        self.extend(cx, |p, cx| p.step(delta, cx));
+    }
+
+    pub fn extend_side(&mut self, right: bool, cx: &mut Context<Self>) {
+        if self.brief() {
+            self.extend(cx, |p, cx| p.step_column(right, cx));
+        } else {
+            self.extend_selection(if right { 1 } else { -1 }, cx);
+        }
+    }
+
+    pub fn mark_range(&mut self, cx: &mut Context<Self>) {
+        if !self.ready() || self.nested_map_selection() {
+            return;
+        }
+        if self.gestures.range.is_none() {
+            if let Some(i) = self.gestures.last_mark {
+                self.gestures.range = Some(MarkRange {
+                    anchor: i + 1,
+                    ..Default::default()
+                });
+            } else if let Some(Row::Entry(i)) = self.selected {
+                self.gestures.last_mark = Some(i);
+            }
+        }
+        self.extend(cx, |_, _| {});
+    }
+
+    pub fn page(&mut self, down: bool, extend: bool, cx: &mut Context<Self>) {
+        let rows = if self.brief() {
+            self.brief_page_size()
+        } else {
+            let scroll = self.scroll.0.borrow();
+            scroll
+                .last_item_size
+                .map_or(1, |sz| {
+                    (scroll.base_handle.bounds().size.height / sz.item.height.max(px(1.))).floor()
+                        as usize
+                })
+                .max(1)
+        } as isize;
+        let delta = if down { rows } else { -rows };
+        if extend {
+            self.extend_selection(delta, cx);
+        } else {
+            self.step(delta, cx);
+        }
+    }
+
+    pub fn open_context(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if self.ready() && self.current().is_some() && !self.nested_map_selection() {
+            self.gestures.reset_range();
+            self.cursor_menu.dispatch_action(&ShowContextMenu, win, cx);
+        }
+    }
+
+    pub(super) fn start_right(&mut self, i: usize, win: &mut Window, cx: &mut Context<Self>) {
+        if !self.ready() || i >= self.entries.len() {
+            return;
+        }
+        cx.emit(PaneEvent::Activate);
+        self.select(i, cx);
+        // Delay the first toggle until a release or a drag. A long press
+        // opens the same menu as Shift+F10 without modifying any marks.
+        let timer = cx.background_executor().timer(Duration::from_secs(1));
+        let hold = cx.spawn_in(win, async move |pane, cx| {
+            timer.await;
+            let _ = pane.update_in(cx, |p, win, cx| p.open_context(win, cx));
+        });
+        self.gestures.drag = Some(RightDrag {
+            last: i,
+            mark: !self.marked.contains(&self.entries[i].path),
+            hold: Some(hold),
+        });
+    }
+
+    pub(super) fn drag_right(&mut self, i: usize, cx: &mut Context<Self>) {
+        if self.gestures.drag.as_ref().is_none_or(|d| d.last == i) || i >= self.entries.len() {
+            return;
+        }
+        let Some(mut drag) = self.gestures.drag.take() else {
+            return;
+        };
+        drag.hold = None;
+        for j in i.min(drag.last)..=i.max(drag.last) {
+            self.set_mark(j, drag.mark);
+        }
+        self.select(i, cx);
+        self.gestures.last_mark = drag.mark.then_some(i);
+        drag.last = i;
+        self.gestures.drag = Some(drag);
+    }
+
+    pub(super) fn finish_right(&mut self, cx: &mut Context<Self>) {
+        if let Some(drag) = self.gestures.drag.take()
+            && drag.hold.is_some()
+        {
+            self.mark(cx);
+        }
+    }
+}

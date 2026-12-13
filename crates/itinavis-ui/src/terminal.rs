@@ -14,6 +14,9 @@ mod history;
 mod interaction_tests;
 mod journal;
 mod local;
+mod location;
+#[cfg(test)]
+pub(crate) use location::assert_posix_directories;
 mod lock;
 mod pointer;
 mod stream;
@@ -32,6 +35,7 @@ struct Directory {
     local: bool,
     host: Option<String>,
     powershell: Option<String>,
+    query: Option<location::Query>,
     wsl: bool,
     changed: bool,
     stale: bool,
@@ -96,6 +100,17 @@ impl vt100::Callbacks for Directory {
             return;
         };
         let path = match *code {
+            b"777"
+                if self
+                    .query
+                    .as_ref()
+                    .is_some_and(|q| value.starts_with(&q.token)) =>
+            {
+                let query = self.query.take().unwrap();
+                let path = query.parse(value, self);
+                let _ = query.reply.try_send(path.is_some());
+                path
+            }
             b"777" if self.powershell.is_some() => {
                 let Some(encoded) = self
                     .powershell
@@ -140,7 +155,9 @@ impl vt100::Callbacks for Directory {
                         .unwrap_or(path),
                 )
             }
-            b"777" if !self.local => value.strip_prefix("itinavis;").and_then(absolute),
+            b"777" if !self.local && value.starts_with("itinavis;") => {
+                value.strip_prefix("itinavis;").and_then(absolute)
+            }
             _ => return,
         };
         self.changed |= self.path != path;
@@ -385,6 +402,7 @@ impl Shell {
         self.linked_files = None;
         self.auto_files = false;
         self.loading_files = false;
+        self.parser.callbacks_mut().query = None;
         self.focus_events = None;
         if let Some(draft) = self.draft.take() {
             let text = draft.read(cx).value();
@@ -431,22 +449,6 @@ impl Shell {
             return Err("terminal_unknown_dir");
         }
         Ok(dir.path.clone())
-    }
-
-    pub fn cd(&mut self, path: &Path, cx: &mut Context<Self>) {
-        if self.locked() || self.stream.is_some() {
-            return;
-        }
-        let bytes = match &self.local {
-            Some(local) => local.change_dir(path),
-            None => change_dir(path),
-        };
-        if let Some(bytes) = bytes {
-            self.send(bytes, cx);
-        } else {
-            self.error = Some(label("invalid_path"));
-            cx.notify();
-        }
     }
 
     fn copy(&self, mode: CopyMode, cx: &mut Context<Self>) {

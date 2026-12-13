@@ -1,7 +1,7 @@
 use super::*;
 use ring::rand::{SecureRandom, SystemRandom};
 
-pub(super) fn is_powershell(path: &Path) -> bool {
+pub(in crate::terminal) fn is_powershell(path: &Path) -> bool {
     path.file_stem()
         .and_then(|s| s.to_str())
         .is_some_and(|stem| {
@@ -127,7 +127,9 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let name = "Папка +#%;[1]";
         let child = temp.path().join(name);
+        let nested = child.join("a'b\u{2019}c");
         std::fs::create_dir(&child).unwrap();
+        std::fs::create_dir(&nested).unwrap();
         let mut tested = false;
         for (title, path) in programs()
             .into_iter()
@@ -137,6 +139,11 @@ mod tests {
             let setup = "if (Get-Module PSReadLine) { Set-PSReadLineOption -HistorySaveStyle SaveNothing }; \
                 function global:prompt { 'CUSTOM/' + $LASTEXITCODE + '> ' }; ";
             let script = format!("{setup}{}", prompt("itinavis;test;"));
+            let launch = super::super::Defaults::default().launch(
+                title.clone(),
+                path.clone(),
+                temp.path().to_owned(),
+            );
             let command =
                 Command::new(path).args(["-NoLogo", "-NoProfile", "-NoExit", "-Command", &script]);
             let terminal = Terminal::open(&command, temp.path(), Emulation::Xterm256).unwrap();
@@ -191,6 +198,8 @@ mod tests {
                 )
                 .unwrap();
             wait_for(Some(&child), "CUSTOM/17>");
+            terminal.send(launch.change_dir(&nested).unwrap()).unwrap();
+            wait_for(Some(&nested), "CUSTOM/17>");
             terminal.send(b"Pop-Location\r".to_vec()).unwrap();
             wait_for(Some(temp.path()), "CUSTOM/17>");
             terminal.send(b"Push-Location HKCU:\\\r".to_vec()).unwrap();

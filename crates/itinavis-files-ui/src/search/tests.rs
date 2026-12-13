@@ -1,0 +1,324 @@
+use super::{BLOCK, Batch, Query, contains, walk};
+use crate::{FilePane, PaneOptions};
+use gpui_kit::{
+    AnyWindowHandle, App, AppContext, Entity, TestAppContext, Window, px, size, test::TestWindowExt,
+};
+use itinavis_analysis::Scan;
+use itinavis_files::{Entry, FileSource, Kind, Location};
+use std::{
+    io::{self, Cursor, Read},
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+#[test]
+fn wildcards_alternatives_and_literal_names_respect_case() {
+    let matches = |mask, case, name: &str| {
+        Query::new([mask, "", "", ""], false, case)
+            .unwrap()
+            .accepts(&Entry::posix(name.into(), Kind::File, None))
+    };
+    assert!(matches(" *.log ; отчёт?.txt ", false, "ОТЧЁТя.TXT"));
+    assert!(!matches("*.log;отчёт?.txt", true, "ОТЧЁТя.TXT"));
+    assert!(!matches("*.log;отчёт?.txt", false, "отчёт11.txt"));
+    assert!(!matches("*.log;*.txt", false, "data.log.tmp"));
+    assert!(matches("[a]+", true, "copy[a]+.txt"));
+    assert!(!matches("[a]+", true, "aaa.txt"));
+    assert!(matches("*.*", false, "LICENSE"));
+    assert!(matches("", false, "README"));
+}
+
+#[test]
+fn byte_limits_are_inclusive_and_reject_invalid_bounds() {
+    let item = |n| Entry::posix("a".into(), Kind::File, n);
+    let q = Query::new(["", "", " 5", "7 "], false, false).unwrap();
+    assert!(q.accepts(&item(Some(5))));
+    assert!(q.accepts(&item(Some(7))));
+    assert!(!q.accepts(&item(Some(4))));
+    assert!(!q.accepts(&item(Some(8))));
+    assert!(!q.accepts(&item(None)));
+    for (min, max) in [
+        ("-1", ""),
+        ("", "10k"),
+        ("4", "3"),
+        ("18446744073709551616", ""),
+    ] {
+        assert_eq!(
+            Query::new(["", "", min, max], false, false).err(),
+            Some("search_numbers")
+        );
+    }
+    let huge = "x".repeat(4097);
+    for fields in [[huge.as_str(), "", "", ""], ["", huge.as_str(), "", ""]] {
+        assert_eq!(
+            Query::new(fields, false, false).err(),
+            Some("search_too_long")
+        );
+    }
+}
+
+#[test]
+fn utf8_content_can_cross_every_byte_of_a_block_boundary() {
+    let find = |case| {
+        Query::new(["", "ёж.[к]", "", ""], false, case)
+            .unwrap()
+            .text
+            .unwrap()
+    };
+    let insensitive = find(false);
+    let exact = find(true);
+    let needle = "ЁЖ.[К]".as_bytes();
+    let scan = Scan::default();
+    for split in 1..needle.len() {
+        let mut bytes = vec![0xff; BLOCK - split];
+        bytes.extend_from_slice(needle);
+        assert!(contains(&bytes[..], &insensitive, &scan).unwrap());
+        assert!(!contains(&bytes[..], &exact, &scan).unwrap());
+    }
+    assert!(!contains("ёжXк".as_bytes(), &insensitive, &scan).unwrap());
+    scan.cancel();
+    assert!(!contains(needle, &insensitive, &scan).unwrap());
+}
+
+struct Tree;
+
+impl FileSource for Tree {
+    fn is_remote(&self) -> bool {
+        true
+    }
+
+    fn is_link(&self, path: &Path) -> io::Result<bool> {
+        Ok(path.ends_with("cycle") || path.ends_with("linked.txt"))
+    }
+
+    fn list(&self, dir: &Path) -> io::Result<Vec<Entry>> {
+        let child = |name: &str, kind, size| Entry::posix(dir.join(name), kind, size);
+        if dir == Path::new("/root") {
+            Ok(vec![
+                child("sub", Kind::Folder, None),
+                child("cycle", Kind::Folder, None),
+                child("linked.txt", Kind::File, Some(4)),
+                child("root.txt", Kind::File, Some(4)),
+                child(".hidden.txt", Kind::File, Some(4)),
+                child("denied.log", Kind::File, Some(8)),
+            ])
+        } else if dir == Path::new("/root/sub") {
+            Ok(vec![
+                child("other.bin", Kind::File, Some(6)),
+                child("result.TXT", Kind::File, Some(7)),
+            ])
+        } else {
+            panic!("unexpected listing of {dir:?}");
+        }
+    }
+
+    fn open(&self, path: &Path) -> io::Result<Box<dyn Read + Send>> {
+        let text = if path.ends_with("root.txt") {
+            "root"
+        } else if path.ends_with("result.TXT") {
+            "CONTENT"
+        } else if path.ends_with("denied.log") {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        } else {
+            panic!("unexpected read of {path:?}");
+        };
+        Ok(Box::new(Cursor::new(text)))
+    }
+}
+
+fn root() -> Location {
+    Location {
+        path: "/root".into(),
+        source: Arc::new(Tree),
+    }
+}
+
+#[test]
+fn walk_obeys_depth_visibility_and_link_rules_before_opening_files() {
+    let search = |mask, text, recursive, show_hidden| {
+        let (tx, rx) = async_channel::unbounded();
+        let query = Query::new([mask, text, "", ""], recursive, false).unwrap();
+        let options = PaneOptions {
+            show_hidden,
+            ..Default::default()
+        };
+        walk(root(), options, query, Scan::default(), tx);
+        let mut found = Batch::default();
+        while let Ok(batch) = rx.try_recv() {
+            found.hits.extend(batch.hits);
+            found.skipped += batch.skipped;
+            found.visited += batch.visited;
+            found.problem = found.problem.or(batch.problem);
+        }
+        found
+    };
+    let direct = search("*.txt", "", false, false);
+    assert_eq!(direct.hits, [Path::new("/root/root.txt")]);
+    assert_eq!(direct.visited, 3);
+    let all = search("*.txt", "", true, true);
+    assert_eq!(all.hits.len(), 3);
+    assert!(all.hits.contains(&PathBuf::from("/root/.hidden.txt")));
+    assert_eq!(all.visited, 6);
+    let content = search("*.txt;*.log", "content", true, false);
+    assert_eq!(content.hits, [Path::new("/root/sub/result.TXT")]);
+    assert_eq!(content.skipped, 1);
+    assert!(content.problem.is_some());
+}
+
+#[test]
+fn cancelled_walk_does_not_publish_matches() {
+    let (tx, rx) = async_channel::unbounded();
+    let q = Query::new(["", "", "", ""], true, false).unwrap();
+    let scan = Scan::default();
+    scan.cancel();
+    walk(root(), PaneOptions::default(), q, scan, tx);
+    assert!(rx.is_empty());
+}
+
+fn frame(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    event: impl FnOnce(&mut Window, &mut App),
+) {
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        event(win, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+async fn open_search(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<FilePane>) {
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(root(), PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1024.), px(720.)));
+    cx.run_until_parked();
+    frame(cx, window, |win, cx| {
+        pane.update(cx, |p, cx| {
+            p.set_filter("*.log", cx);
+            p.search_files(win, cx);
+        });
+        win.render_frame(cx);
+    });
+    (window, pane)
+}
+
+#[gpui_kit::test]
+async fn dialog_finds_nested_result_and_reveals_it_in_the_originating_pane(
+    cx: &mut TestAppContext,
+) {
+    let (window, pane) = open_search(cx).await;
+    frame(cx, window, |win, cx| {
+        assert_eq!(win.find("search_mask").focused(), Some(true));
+        win.input("*.txt", cx);
+        win.press("enter", cx);
+    });
+    frame(cx, window, |win, cx| {
+        assert!(
+            win.try_find("search-go").is_some(),
+            "Enter closed the dialog"
+        );
+        assert!(
+            win.try_find(("search-result", 1usize)).is_some(),
+            "expected two matching names"
+        );
+        win.press("down", cx);
+        win.input("x", cx);
+        win.press("enter", cx);
+    });
+    frame(cx, window, |win, cx| {
+        assert_eq!(win.find("search_mask").value(), Some("*.txtx"));
+        assert!(win.try_find(("search-result", 0usize)).is_none());
+        win.press("backspace", cx);
+        win.click("search_content", cx);
+        win.input("content", cx);
+    });
+    frame(cx, window, |win, cx| {
+        assert_eq!(win.find("search_mask").value(), Some("*.txt"));
+        assert_eq!(win.find("search_content").value(), Some("content"));
+        win.click("search-go", cx);
+    });
+    frame(cx, window, |win, cx| {
+        assert!(win.try_find(("search-result", 1usize)).is_none());
+        win.click(("search-result", 0usize), cx);
+    });
+    pane.update(cx, |p, _| {
+        assert!(p.filter().is_empty());
+        assert_eq!(p.folder.path, Path::new("/root/sub"));
+        assert_eq!(p.current().unwrap().path, Path::new("/root/sub/result.TXT"));
+    });
+}
+
+#[gpui_kit::test]
+async fn dialog_down_and_enter_open_the_highlighted_result(cx: &mut TestAppContext) {
+    let (window, pane) = open_search(cx).await;
+    frame(cx, window, |win, cx| win.input("*.txt", cx));
+    frame(cx, window, |win, cx| win.press("enter", cx));
+    frame(cx, window, |win, cx| {
+        assert!(win.try_find(("search-result", 1usize)).is_some());
+        win.press("down", cx);
+        win.press("down", cx);
+        win.press("enter", cx);
+    });
+    frame(cx, window, |win, cx| {
+        assert!(win.try_find("search-go").is_none());
+        assert_eq!(
+            pane.read(cx).current().unwrap().path,
+            Path::new("/root/sub/result.TXT")
+        );
+    });
+}
+
+#[gpui_kit::test]
+async fn stale_results_cannot_change_a_locked_or_navigated_pane(cx: &mut TestAppContext) {
+    let (window, pane) = open_search(cx).await;
+    frame(cx, window, |win, cx| {
+        win.input("result", cx);
+        win.press("enter", cx);
+    });
+    pane.update(cx, |p, cx| p.set_path_locked(true, cx));
+    for folder in ["/root", "/root/sub"] {
+        frame(cx, window, |win, cx| {
+            win.click(("search-result", 0usize), cx)
+        });
+        frame(cx, window, |win, cx| {
+            assert!(win.find("search-go").visible());
+            assert_eq!(pane.read(cx).folder.path, Path::new(folder));
+            assert_eq!(pane.read(cx).filter(), "*.log");
+        });
+        if folder == "/root" {
+            pane.update(cx, |p, cx| {
+                p.set_path_locked(false, cx);
+                p.go_to("/root/sub".into(), cx);
+            });
+            cx.run_until_parked();
+        }
+    }
+}
+
+#[gpui_kit::test]
+async fn dialog_stop_then_escape_keeps_the_current_folder(cx: &mut TestAppContext) {
+    let (window, pane) = open_search(cx).await;
+    frame(cx, window, |win, cx| {
+        win.click("search-go", cx);
+        win.render_frame(cx);
+        win.click("search-go", cx);
+    });
+    frame(cx, window, |win, cx| {
+        assert!(win.try_find(("search-result", 0usize)).is_none());
+        assert!(win.find("search-go").visible());
+        win.press("escape", cx);
+    });
+    frame(cx, window, |win, cx| {
+        assert!(win.try_find("search-go").is_none());
+        assert_eq!(pane.read(cx).folder.path, Path::new("/root"));
+        assert_eq!(pane.read(cx).filter(), "*.log");
+    });
+}

@@ -1,5 +1,5 @@
 use super::{Workspace, bind_keys};
-use gpui_kit::{AppContext, TestAppContext, test::TestWindowExt};
+use gpui_kit::{AppContext, TestAppContext, component::WindowExt, test::TestWindowExt};
 use itinavis_files::{LocalFiles, Location};
 use itinavis_files_ui::PaneEvent;
 use std::{cell::Cell, path::PathBuf, rc::Rc, sync::Arc};
@@ -931,6 +931,11 @@ async fn keyboard_navigation_updates_selection_and_toggles_preview(cx: &mut Test
     cx.update(|cx| assert!(workspace.read(cx).preview.is_none()));
     press("f5", cx);
     cx.update(|cx| assert!(workspace.read(cx).destination(cx).is_none()));
+    cx.update_window(window, |_, win, cx| {
+        assert!(!win.has_active_dialog(cx));
+        workspace.update(cx, |w, cx| w.perform(super::menus::Item::CopyTo, win, cx));
+    })
+    .unwrap();
     settle_dialog(cx);
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
@@ -940,7 +945,17 @@ async fn keyboard_navigation_updates_selection_and_toggles_preview(cx: &mut Test
     press("escape", cx);
     settle_dialog(cx);
     press("ctrl-shift-t", cx);
+    cx.run_until_parked();
     cx.update(|cx| assert_eq!(workspace.read(cx).files.len(), 2));
+    press("down", cx);
+    cx.update(|cx| {
+        let w = workspace.read(cx);
+        assert!(w.active_pane(cx).has_selection());
+        assert!(w.destination(cx).is_none());
+    });
+    press("f6", cx);
+    cx.update_window(window, |_, win, cx| assert!(!win.has_active_dialog(cx)))
+        .unwrap();
     press("tab", cx);
     cx.update(|cx| assert_eq!(workspace.read(cx).active, 0));
     press("ctrl-shift-w", cx);

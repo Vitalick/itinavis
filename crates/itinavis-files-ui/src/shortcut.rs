@@ -20,23 +20,13 @@ pub fn menu_item(caption: String, key: &str, reason: Option<String>) -> PopupMen
             .items_center()
             .gap_3()
             .pr_1()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .child(div().truncate().child(caption.clone()))
-                    .when_some(reason.clone(), |d, text| {
-                        d.child(
-                            div()
-                                .truncate()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(text),
-                        )
-                    }),
-            )
+            .id(SharedString::from(format!("menu-item-{caption}")))
+            .when_some(reason.clone(), |d, text| {
+                d.tooltip(move |win, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(win, cx)
+                })
+            })
+            .child(div().flex_1().min_w_0().truncate().child(caption.clone()))
             .when(!key.is_empty(), |d| {
                 d.child(
                     div()
