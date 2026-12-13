@@ -64,7 +64,8 @@ async fn rename_checks_collisions_and_keeps_each_panes_command_draft(cx: &mut Te
         })
         .unwrap();
     };
-    keys(cx, &["f2", "=taken.txt"]);
+    cx.update(|cx| assert!(workspace.read(cx).active_pane(cx).on_parent()));
+    keys(cx, &["down", "f2", "=taken.txt"]);
     name(cx, "taken.txt");
     keys(cx, &["enter"]);
     name(cx, "taken.txt");
@@ -109,6 +110,13 @@ async fn rename_checks_collisions_and_keeps_each_panes_command_draft(cx: &mut Te
     filter(cx, false);
     cx.update(|cx| {
         assert_eq!(
+            workspace.read(cx).active_pane(cx).folder().path,
+            temp.path()
+        )
+    });
+    keys(cx, &["home", "down"]);
+    cx.update(|cx| {
+        assert_eq!(
             workspace.read(cx).active_pane(cx).selected_file_path(),
             Some(target.as_path())
         )
@@ -141,6 +149,7 @@ async fn file_actions_respect_the_parent_row_command_focus_and_raw_folder_name(
     let temp = tempfile::tempdir().unwrap();
     let entry = temp.path().join("[docs]");
     std::fs::create_dir(&entry).unwrap();
+    std::fs::write(entry.join("note.txt"), "contents").unwrap();
     let folder = Location {
         source: Arc::new(LocalFiles),
         path: temp.path().into(),
@@ -164,6 +173,7 @@ async fn file_actions_respect_the_parent_row_command_focus_and_raw_folder_name(
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert!(win.find("delete").bounds().right() <= win.viewport_size().width);
+        assert!(workspace.read(cx).active_pane(cx).on_parent());
     })
     .unwrap();
     let press = |cx: &mut TestAppContext, key| {
@@ -174,7 +184,15 @@ async fn file_actions_respect_the_parent_row_command_focus_and_raw_folder_name(
         .unwrap();
         cx.run_until_parked();
     };
+    press(cx, "down");
+    cx.update(|cx| {
+        assert_eq!(
+            workspace.read(cx).active_pane(cx).current().unwrap().path,
+            entry
+        )
+    });
     press(cx, "left");
+    cx.update(|cx| assert!(workspace.read(cx).active_pane(cx).on_parent()));
     for key in [
         "f2", "shift-f6", "space", "f3", "ctrl-q", "f5", "f6", "f7", "f8", "ctrl-r",
     ] {
@@ -271,7 +289,11 @@ async fn file_actions_respect_the_parent_row_command_focus_and_raw_folder_name(
         .unwrap();
     }
     press(cx, "enter");
-    cx.update(|cx| assert_eq!(workspace.read(cx).active_pane(cx).folder().path, entry));
+    cx.update(|cx| {
+        let pane = workspace.read(cx).active_pane(cx);
+        assert_eq!(pane.folder().path, entry);
+        assert!(pane.on_parent());
+    });
     press(cx, "enter");
     cx.update(|cx| {
         assert_eq!(
@@ -530,6 +552,7 @@ async fn session_bookmarks_open_the_filtered_path_in_the_same_pane(cx: &mut Test
         assert_eq!(items.read(cx).len(), 3);
         let w = workspace.read(cx);
         assert_eq!(w.active_pane(cx).folder().path, path);
+        assert!(w.active_pane(cx).on_parent());
         assert_eq!(w.files.len(), 1);
     });
 }
@@ -627,11 +650,15 @@ async fn keyboard_navigation_updates_selection_and_toggles_preview(cx: &mut Test
         })
         .unwrap()
     };
-    press("up", cx);
+    cx.update(|cx| assert!(pane.read(cx).on_parent()));
+    press("down", cx);
     assert_eq!(changes.get(), 1);
+    cx.update(|cx| assert!(pane.read(cx).current().is_some()));
+    press("up", cx);
+    assert_eq!(changes.get(), 2);
     cx.update(|cx| assert!(workspace.read(cx).active_pane(cx).on_parent()));
     press("down", cx);
-    assert_eq!(changes.get(), 2);
+    assert_eq!(changes.get(), 3);
     press("ctrl-q", cx);
     cx.update(|cx| assert!(workspace.read(cx).preview.is_some()));
     press("escape", cx);
@@ -685,7 +712,12 @@ async fn copy_to_neighbor_and_inspect_operations(cx: &mut TestAppContext) {
             }
         }
     };
-    cx.update(|cx| assert_eq!(workspace.read(cx).files.len(), 1));
+    cx.update(|cx| {
+        let w = workspace.read(cx);
+        assert_eq!(w.files.len(), 1);
+        assert!(w.active_pane(cx).on_parent());
+    });
+    press("down", cx);
     press("space", cx);
     cx.update(|cx| {
         assert_eq!(
@@ -705,7 +737,14 @@ async fn copy_to_neighbor_and_inspect_operations(cx: &mut TestAppContext) {
     press("home", cx);
     press("down", cx);
     press("ctrl-t", cx);
+    cx.update(|cx| assert!(workspace.read(cx).active_pane(cx).on_parent()));
+    press("down", cx);
     press("enter", cx);
+    cx.update(|cx| {
+        let pane = workspace.read(cx).active_pane(cx);
+        assert_eq!(pane.folder().path, dest);
+        assert!(pane.on_parent());
+    });
     press("tab", cx);
     press("down", cx);
     cx.update(|cx| assert_eq!(workspace.read(cx).destination(cx).unwrap().path, dest));
@@ -742,7 +781,11 @@ async fn copy_to_neighbor_and_inspect_operations(cx: &mut TestAppContext) {
     })
     .unwrap();
     press("enter", cx);
-    cx.update(|cx| assert_eq!(workspace.read(cx).active_pane(cx).folder().path, dest));
+    cx.update(|cx| {
+        let pane = workspace.read(cx).active_pane(cx);
+        assert_eq!(pane.folder().path, dest);
+        assert!(pane.on_parent());
+    });
     press("alt-left", cx);
     cx.update(|cx| {
         assert_eq!(
@@ -753,6 +796,12 @@ async fn copy_to_neighbor_and_inspect_operations(cx: &mut TestAppContext) {
     press("alt-right", cx);
     cx.update(|cx| assert_eq!(workspace.read(cx).active_pane(cx).folder().path, dest));
     press("backspace", cx);
+    cx.update(|cx| {
+        assert_eq!(
+            workspace.read(cx).active_pane(cx).current().unwrap().path,
+            dest
+        )
+    });
     press("f7", cx);
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
@@ -834,7 +883,18 @@ async fn quick_preview_uses_the_same_handler_for_remote_and_local(cx: &mut TestA
         .await
         .unwrap();
     cx.run_until_parked();
-    for key in ["ctrl-q", "escape", "tab", "ctrl-q", "escape"] {
+    cx.update(|cx| {
+        assert!(
+            workspace
+                .read(cx)
+                .files
+                .values()
+                .all(|slot| slot.pane.read(cx).on_parent())
+        )
+    });
+    for key in [
+        "down", "ctrl-q", "escape", "tab", "down", "ctrl-q", "escape",
+    ] {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             win.press(key, cx);

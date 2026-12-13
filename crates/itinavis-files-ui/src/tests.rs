@@ -26,6 +26,9 @@ impl FileSource for Source {
         if folder.ends_with("blocked") {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
+        if folder.ends_with("empty") {
+            return Ok(vec![]);
+        }
         Ok([
             ("alpha", Kind::Folder, None),
             ("beta", Kind::Folder, Some(2)),
@@ -68,6 +71,52 @@ fn cursor(pane: &FilePane) -> &Path {
 }
 
 #[gpui_kit::test]
+fn opening_a_folder_selects_parent_and_returning_selects_the_folder_left_behind(
+    cx: &mut TestAppContext,
+) {
+    let pane = cx.new(|cx| FilePane::new(root(Arc::default()), PaneOptions::default(), cx));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert!(p.on_parent() && p.current().is_none() && !p.can_create());
+        p.set_mask("b*".into(), cx);
+        assert!(p.on_parent());
+        p.step(1, cx);
+        assert_eq!(cursor(p), Path::new("/root/beta"));
+        p.open(cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.folder.path, Path::new("/root/beta"));
+        assert_eq!(p.entries.len(), 1);
+        assert!(p.on_parent() && p.selected_items().is_empty());
+        p.clear_filter(cx);
+        assert!(p.on_parent());
+        p.open(cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.folder.path, Path::new("/root"));
+        assert_eq!(cursor(p), Path::new("/root/beta"));
+        p.go_to("/".into(), cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert!(!p.has_parent_row() && !p.on_parent());
+        assert_eq!(cursor(p), Path::new("/alpha"));
+        p.set_options(
+            PaneOptions {
+                parent_at_root: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        p.step(isize::MIN, cx);
+        assert!(p.has_parent_row() && !p.on_parent());
+        assert_eq!(cursor(p), Path::new("/alpha"));
+    });
+}
+
+#[gpui_kit::test]
 async fn parent_row_is_navigation_only_even_when_filtered_or_empty(cx: &mut TestAppContext) {
     let source = Arc::new(Source::default());
     let (window, pane) = cx
@@ -82,6 +131,7 @@ async fn parent_row_is_navigation_only_even_when_filtered_or_empty(cx: &mut Test
         .unwrap();
     cx.run_until_parked();
     pane.update(cx, |p, cx| {
+        p.step(1, cx);
         p.mark(cx);
         p.step(isize::MAX, cx);
         p.navigate_side(false, cx);
@@ -151,7 +201,15 @@ async fn parent_row_is_navigation_only_even_when_filtered_or_empty(cx: &mut Test
         p.navigate_side(false, cx);
     });
     cx.run_until_parked();
-    pane.update(cx, |p, _| assert_eq!(p.folder.path, Path::new("/")));
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.folder.path, Path::new("/"));
+        p.go_to("/empty".into(), cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, _| {
+        assert!(p.entries.is_empty() && p.hidden.is_empty());
+        assert!(p.on_parent() && p.can_create() && !p.has_selection());
+    });
 }
 
 #[gpui_kit::test]
@@ -185,6 +243,7 @@ async fn hidden_attributes_brackets_and_styles_do_not_change_real_names_or_geome
         );
         assert!(p.entries.iter().all(|e| !e.system));
         p.set_mask("[alpha]".into(), cx);
+        p.step(1, cx);
         assert_eq!(cursor(p), name);
         assert_eq!(p.selected_items()[0].path, name);
     });
@@ -264,7 +323,10 @@ fn local_tree_and_columns_return_to_each_selected_folder(cx: &mut TestAppContext
                 p.navigate_side(true, cx);
             });
             cx.run_until_parked();
-            pane.update(cx, |p, _| assert_eq!(&p.folder.path, path));
+            pane.update(cx, |p, _| {
+                assert_eq!(&p.folder.path, path);
+                assert!(p.on_parent());
+            });
         }
         for path in levels.iter().rev() {
             pane.update(cx, |p, cx| p.navigate_side(false, cx));
@@ -290,11 +352,19 @@ async fn columns_fit_the_nearest_levels_after_navigation_and_resize(cx: &mut Tes
         .unwrap();
     cx.simulate_window_resize(window, size(px(1060.), px(420.)));
     cx.run_until_parked();
-    pane.update(cx, |p, cx| p.set_navigation(Navigation::Columns, cx));
+    pane.update(cx, |p, cx| {
+        p.set_navigation(Navigation::Columns, cx);
+        p.step(1, cx);
+    });
     cx.run_until_parked();
     let mut folder = PathBuf::from("/root");
     for _ in 0..3 {
         pane.update(cx, |p, cx| p.navigate_side(true, cx));
+        cx.run_until_parked();
+        pane.update(cx, |p, cx| {
+            assert!(p.on_parent());
+            p.step(1, cx);
+        });
         cx.run_until_parked();
         folder.push("alpha");
         for width in [1060., 900., 760., 510., 360., 900.] {
@@ -339,6 +409,7 @@ async fn tree_expansion_and_column_navigation_preserve_the_active_listing(cx: &m
     let path = |name: &str| Arc::<Path>::from(Path::new(name));
     pane.update(cx, |p, cx| {
         assert_eq!(p.navigation(), Navigation::Panels);
+        p.step(1, cx);
         p.mark(cx);
         p.set_navigation(Navigation::Tree, cx);
         assert_eq!(cursor(p), Path::new("/root/alpha"));
@@ -365,6 +436,8 @@ async fn tree_expansion_and_column_navigation_preserve_the_active_listing(cx: &m
     cx.run_until_parked();
     pane.update(cx, |p, cx| {
         assert_eq!(p.folder.path, Path::new("/root/alpha"));
+        assert!(p.on_parent());
+        p.step(1, cx);
         p.mark(cx);
         p.set_navigation(Navigation::Columns, cx);
         assert!(p.marked.contains(cursor(p)));
@@ -389,6 +462,11 @@ async fn tree_expansion_and_column_navigation_preserve_the_active_listing(cx: &m
         assert_eq!(p.folder.path, Path::new("/root/alpha/alpha"));
         assert_eq!(cursor(p), Path::new("/root/alpha/alpha/beta"));
         p.navigate_side(true, cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert!(p.on_parent());
+        p.step(1, cx);
     });
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
@@ -502,7 +580,8 @@ fn failed_and_superseded_visits_keep_the_last_successful_location(cx: &mut TestA
     cx.run_until_parked();
     pane.update(cx, |p, cx| {
         assert_eq!(p.folder().path, Path::new("/root"));
-        p.step(1, cx);
+        assert!(p.on_parent());
+        p.step(2, cx);
         p.mark(cx);
         p.go_to("/blocked".into(), cx);
         assert!(!p.ready());
@@ -533,7 +612,7 @@ fn sorting_keeps_folders_first_and_the_cursor_on_its_path(cx: &mut TestAppContex
     let pane = cx.new(|cx| FilePane::new(root(source.clone()), PaneOptions::default(), cx));
     cx.run_until_parked();
     pane.update(cx, |p, cx| {
-        p.step(1, cx);
+        p.step(2, cx);
         let target = PathBuf::from(cursor(p));
         p.mark(cx);
         for (size, folder, file) in [
@@ -565,6 +644,8 @@ fn filtering_during_navigation_uses_the_new_listing_and_keeps_other_panes_intact
     let other = make(cx);
     cx.run_until_parked();
     pane.update(cx, |p, cx| {
+        p.select(2, cx);
+        assert_eq!(cursor(p), Path::new("/root/a.log"));
         p.go_to("/new".into(), cx);
         p.set_mask("*.log".into(), cx);
         assert!(p.selected_items().is_empty());
@@ -572,6 +653,8 @@ fn filtering_during_navigation_uses_the_new_listing_and_keeps_other_panes_intact
     cx.run_until_parked();
     pane.update(cx, |p, cx| {
         assert_eq!(p.entries.len(), 1);
+        assert!(p.on_parent());
+        p.step(1, cx);
         assert_eq!(cursor(p), Path::new("/new/a.log"));
         p.mark(cx);
         p.set_mask("miss".into(), cx);
@@ -624,7 +707,10 @@ async fn mask_dialog_filters_in_memory_and_discards_hidden_marks(cx: &mut TestAp
         .await
         .unwrap();
     cx.run_until_parked();
-    pane.update(cx, |p, cx| p.mark_all(cx));
+    pane.update(cx, |p, cx| {
+        p.step(isize::MAX, cx);
+        p.mark_all(cx);
+    });
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         win.click("filter", cx);

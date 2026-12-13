@@ -64,7 +64,7 @@ Each pane owns its folder, selection and sorting. The toolbar splits the active 
 | F8 / Delete | Permanently delete one file or empty folder after confirmation. |
 | Ctrl+Down | Focus the local command line or the active SSH terminal. |
 
-**Navigation.** Press Enter or double-click `[..]` to go up and return to the folder you left. The row stays first even in an empty or filtered list. It cannot be marked or used as a file operation target. Existing marks still apply. The `\` or `/` button jumps to the root, where you can optionally show a disabled `[..]` row. F7 creates folders in the current directory, including when the list is empty.
+**Navigation.** When you enter a folder, the cursor starts on `[..]`. Press Enter or double-click that row to go up. The cursor returns to the folder you left if it is visible. At the root, the first available item is selected. The row stays first even in an empty or filtered list. It cannot be marked or used as a file operation target. Existing marks still apply. The `\` or `/` button jumps to the root, where you can optionally show a disabled `[..]` row. F7 creates folders in the current directory, including when the list is empty.
 
 **File names.** Toggle folder brackets in **View** or **Settings > File list**. They only affect display. Rename from **Files**, the row menu or F2. With the terminal focused, F2 goes to the shell. Windows uses the Hidden attribute and has a separate switch for System. Unix and SFTP use a leading dot. Showing and dimming hidden items are separate options.
 

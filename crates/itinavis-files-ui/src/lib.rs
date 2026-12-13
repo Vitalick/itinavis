@@ -528,7 +528,8 @@ impl FilePane {
                 current.cursor = cursor;
             }
             self.marked.clear();
-            self.selected = None;
+            // Start on [..] unless the visit restores a particular item below.
+            self.selected = target.path.parent().map(|_| Row::Parent);
             self.folder.path = target.path;
             self.history_ix = if let Some(ix) = ix {
                 ix

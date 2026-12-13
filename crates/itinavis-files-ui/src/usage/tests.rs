@@ -315,6 +315,7 @@ fn entering_a_filtered_tile_cannot_open_another_file_and_a_list_choice_leaves_zo
     let pane = cx.new(|cx| FilePane::new(root(Arc::default()), PaneOptions::default(), cx));
     cx.run_until_parked();
     pane.update(cx, |p, cx| {
+        assert!(p.on_parent());
         p.set_mask("?".into(), cx);
         p.toggle_map(cx);
     });
@@ -341,6 +342,7 @@ fn entering_a_filtered_tile_cannot_open_another_file_and_a_list_choice_leaves_zo
     cx.run_until_parked();
     pane.update(cx, |p, _| {
         assert_eq!(p.folder.path, Path::new("/root/A/C"));
+        assert!(p.on_parent() && p.selected_items().is_empty());
         assert!(!p.map_open());
     });
 }
@@ -366,6 +368,7 @@ async fn hover_zoom_and_resize_reuse_the_snapshot_and_reveal_rechecks_the_file(
     cx.run_until_parked();
     let (a, c, file) = pane.update(cx, |p, _| {
         let map = p.map.as_ref().unwrap();
+        assert!(p.on_parent() && map.selected_target(p).is_none());
         (id(map, "A"), id(map, "A/C"), id(map, "A/C/little"))
     });
     let calls = source.calls.load(Relaxed);
