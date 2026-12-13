@@ -58,7 +58,7 @@ impl Workspace {
                             slot.shell = Some(shell);
                             slot.bookmarks = bookmarks;
                         }
-                        w.active = id;
+                        w.activate(id, cx);
                         if w.expanded {
                             w.focus_command(win, cx);
                         } else {

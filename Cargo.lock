@@ -4397,6 +4397,7 @@ dependencies = [
  "itinavis",
  "itinavis-analysis",
  "itinavis-files",
+ "serde",
 ]
 
 [[package]]

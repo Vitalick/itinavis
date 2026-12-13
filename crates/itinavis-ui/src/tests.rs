@@ -64,7 +64,7 @@ async fn rename_checks_collisions_and_keeps_each_panes_command_draft(cx: &mut Te
         })
         .unwrap();
     };
-    keys(cx, &["shift-f6", "=taken.txt"]);
+    keys(cx, &["f2", "=taken.txt"]);
     name(cx, "taken.txt");
     keys(cx, &["enter"]);
     name(cx, "taken.txt");
@@ -83,7 +83,7 @@ async fn rename_checks_collisions_and_keeps_each_panes_command_draft(cx: &mut Te
             Some(target.as_path())
         )
     });
-    keys(cx, &["ctrl-f12", "=taken*", "enter", "home"]);
+    keys(cx, &["ctrl-f12", "=taken*", "enter", "home", "down"]);
     cx.update(|cx| {
         assert!(
             workspace
@@ -103,7 +103,7 @@ async fn rename_checks_collisions_and_keeps_each_panes_command_draft(cx: &mut Te
         .unwrap();
     };
     filter(cx, true);
-    keys(cx, &["ctrl-f10", "home"]);
+    keys(cx, &["ctrl-f10", "home", "down"]);
     filter(cx, false);
     keys(cx, &["ctrl-l", "=.", "enter"]);
     filter(cx, false);
@@ -132,6 +132,153 @@ async fn rename_checks_collisions_and_keeps_each_panes_command_draft(cx: &mut Te
     command(cx, "");
     keys(cx, &["=second", "escape", "tab"]);
     command(cx, "draft");
+}
+
+#[gpui_kit::test]
+async fn file_actions_respect_the_parent_row_command_focus_and_raw_folder_name(
+    cx: &mut TestAppContext,
+) {
+    let temp = tempfile::tempdir().unwrap();
+    let entry = temp.path().join("[docs]");
+    std::fs::create_dir(&entry).unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(760.), gpui_kit::px(480.)),
+    );
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find("delete").bounds().right() <= win.viewport_size().width);
+    })
+    .unwrap();
+    let press = |cx: &mut TestAppContext, key| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.press(key, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    press(cx, "left");
+    for key in [
+        "f2", "shift-f6", "space", "f3", "ctrl-q", "f5", "f6", "f7", "f8", "ctrl-r",
+    ] {
+        press(cx, key);
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(workspace.read(cx).active_pane(cx).on_parent(), "{key}");
+            assert!(
+                win.try_find("path-entry").is_none() && win.try_find("ok").is_none(),
+                "{key}"
+            );
+            assert!(workspace.read(cx).preview.is_none());
+        })
+        .unwrap();
+    }
+    press(cx, "down");
+    press(cx, "ctrl-down");
+    press(cx, "f2");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("local-command").focused(), Some(true));
+        assert!(win.try_find("path-entry").is_none());
+    })
+    .unwrap();
+    press(cx, "escape");
+    for apply in [false, true] {
+        press(cx, "ctrl-,");
+        for id in [
+            "file_list",
+            "brackets",
+            "selection",
+            "both_row",
+            "mono_font",
+            "normal",
+            "subtle",
+        ] {
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                assert!(win.find(id).visible(), "{id}");
+                win.click(id, cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let left = win.find("active_sample").bounds();
+            let right = win.find("inactive_sample").bounds();
+            assert_eq!(left.size.height, right.size.height);
+            assert_eq!(left.top(), right.top());
+            if apply {
+                win.click("ok", cx);
+            } else {
+                win.press("escape", cx);
+            }
+        })
+        .unwrap();
+        settle_dialog(cx);
+        let saved = super::Settings::read().options;
+        assert_eq!(saved.brackets, apply);
+        assert_eq!(saved.selection.both.mono, apply);
+    }
+    for key in ["f2", "shift-f6", "footer", "context", "menu"] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let path = Arc::<std::path::Path>::from(entry.as_path());
+            assert_eq!(win.find(path.clone()).label(), Some("[[docs]]"));
+            match key {
+                "footer" => win.click("rename_entry", cx),
+                "context" => win.right_click(path, cx),
+                "menu" => win.click("files-menu", cx),
+                _ => win.press(key, cx),
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        if matches!(key, "menu" | "context") {
+            press(cx, "down");
+            press(cx, "enter");
+        }
+        settle_dialog(cx);
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert_eq!(win.find("path-entry").value(), Some("[docs]"), "{key}");
+            assert_eq!(win.find("path-entry").focused(), Some(true), "{key}");
+        })
+        .unwrap();
+        press(cx, "escape");
+        settle_dialog(cx);
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(workspace.read(cx).focus.is_focused(win), "after {key}");
+        })
+        .unwrap();
+    }
+    press(cx, "enter");
+    cx.update(|cx| assert_eq!(workspace.read(cx).active_pane(cx).folder().path, entry));
+    press(cx, "enter");
+    cx.update(|cx| {
+        assert_eq!(
+            workspace.read(cx).active_pane(cx).current().unwrap().path,
+            entry
+        )
+    });
 }
 
 #[gpui_kit::test]
@@ -481,9 +628,10 @@ async fn keyboard_navigation_updates_selection_and_toggles_preview(cx: &mut Test
         .unwrap()
     };
     press("up", cx);
-    assert_eq!(changes.get(), 0);
-    press("down", cx);
     assert_eq!(changes.get(), 1);
+    cx.update(|cx| assert!(workspace.read(cx).active_pane(cx).on_parent()));
+    press("down", cx);
+    assert_eq!(changes.get(), 2);
     press("ctrl-q", cx);
     cx.update(|cx| assert!(workspace.read(cx).preview.is_some()));
     press("escape", cx);
@@ -500,6 +648,7 @@ async fn keyboard_navigation_updates_selection_and_toggles_preview(cx: &mut Test
 
 #[gpui_kit::test]
 async fn copy_to_neighbor_and_inspect_operations(cx: &mut TestAppContext) {
+    cx.background_executor.allow_parking();
     let temp = tempfile::tempdir().unwrap();
     let dest = temp.path().join("dest");
     std::fs::create_dir(&dest).unwrap();
@@ -554,6 +703,7 @@ async fn copy_to_neighbor_and_inspect_operations(cx: &mut TestAppContext) {
         })
     });
     press("home", cx);
+    press("down", cx);
     press("ctrl-t", cx);
     press("enter", cx);
     press("tab", cx);
@@ -576,6 +726,7 @@ async fn copy_to_neighbor_and_inspect_operations(cx: &mut TestAppContext) {
     press("f5", cx);
     assert_eq!(std::fs::read(dest.join("sample.txt")).unwrap(), b"keep");
     press("home", cx);
+    press("down", cx);
     press("ctrl-shift-s", cx);
     cx.update(|cx| {
         let pane = workspace.read(cx).active_pane(cx);

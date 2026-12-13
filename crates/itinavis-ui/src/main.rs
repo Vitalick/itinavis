@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod bookmarks;
 mod commands;
+mod preferences;
 mod remote;
 mod settings;
 mod terminal;
@@ -122,6 +123,7 @@ struct Workspace {
 impl Workspace {
     fn new(folder: Location, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = Settings::read();
+        let settings_error = settings.read_error.clone();
         gpui_kit::component::set_locale(settings.language);
         settings.appearance.apply(window, cx);
         cx.observe_window_appearance(window, |workspace, window, cx| {
@@ -141,7 +143,7 @@ impl Workspace {
             mode: settings.startup.mode,
             solo: settings.startup.mode != view::WorkMode::Files && !settings.startup.dual,
             settings,
-            settings_error: None,
+            settings_error,
             transfers: Default::default(),
             notice: None,
             connecting: false,
@@ -172,32 +174,44 @@ impl Workspace {
             .map_or(self.settings.startup.navigation, |slot| {
                 slot.pane.read(cx).navigation()
             });
-        pane.update(cx, |p, cx| p.set_navigation(mode, cx));
-        let events = cx.subscribe(&pane, move |workspace, pane, event, cx| match event {
-            PaneEvent::Activate => {
-                workspace.active = id;
-                cx.notify();
-            }
-            PaneEvent::Selection => {
-                cx.notify();
-                if let Some(link) = &workspace.preview
-                    && link.source == id
-                {
-                    let selected = pane.read(cx).selected_file();
-                    link.pane.update(cx, |p, cx| p.show(selected, cx));
-                }
-            }
-            PaneEvent::OpenFile => {
-                workspace.active = id;
-                if workspace
-                    .preview
-                    .as_ref()
-                    .is_none_or(|link| link.source != id)
-                {
-                    workspace.toggle_preview(cx);
-                }
-            }
+        pane.update(cx, |p, cx| {
+            p.set_active(self.active == id, cx);
+            p.set_navigation(mode, cx);
         });
+        let events =
+            cx.subscribe_in(
+                &pane,
+                window,
+                move |workspace, pane, event, win, cx| match event {
+                    PaneEvent::Activate => {
+                        workspace.activate(id, cx);
+                        cx.notify();
+                    }
+                    PaneEvent::Rename => {
+                        workspace.activate(id, cx);
+                        workspace.path_dialog(PathAction::Rename, win, cx);
+                    }
+                    PaneEvent::Selection => {
+                        cx.notify();
+                        if let Some(link) = &workspace.preview
+                            && link.source == id
+                        {
+                            let selected = pane.read(cx).selected_file();
+                            link.pane.update(cx, |p, cx| p.show(selected, cx));
+                        }
+                    }
+                    PaneEvent::OpenFile => {
+                        workspace.activate(id, cx);
+                        if workspace
+                            .preview
+                            .as_ref()
+                            .is_none_or(|link| link.source != id)
+                        {
+                            workspace.toggle_preview(cx);
+                        }
+                    }
+                },
+            );
         self.files.insert(
             id,
             FileSlot {
@@ -208,6 +222,17 @@ impl Workspace {
                 bookmarks: bookmarks::Scope::new(remote, cx),
             },
         );
+    }
+
+    fn activate(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        if self.active != id {
+            if let Some(old) = self.files.get(&self.active) {
+                old.pane.update(cx, |p, cx| p.set_active(false, cx));
+            }
+            self.active = id;
+            self.update_pane(cx, |p, cx| p.set_active(true, cx));
+            cx.notify();
+        }
     }
 
     fn split_leaf(&mut self, id: PaneId, axis: SplitAxis) -> PaneId {
@@ -226,6 +251,9 @@ impl Workspace {
     }
 
     fn toggle_preview(&mut self, cx: &mut Context<Self>) {
+        if self.preview.is_none() && self.active_pane(cx).on_parent() {
+            return;
+        }
         self.show_preview(None, cx);
     }
 
@@ -264,7 +292,7 @@ impl Workspace {
             slot.shell = shell;
             slot.bookmarks = bookmarks;
         }
-        self.active = id;
+        self.activate(id, cx);
         cx.notify();
     }
 
@@ -274,7 +302,7 @@ impl Workspace {
         if let Some(next) = self.layout.neighbor(self.active) {
             self.layout.close(self.active);
             self.files.remove(&self.active);
-            self.active = next;
+            self.activate(next, cx);
         }
         cx.notify();
     }
@@ -292,7 +320,7 @@ impl Workspace {
             .find(|id| **id > self.active)
             .or_else(|| self.files.keys().find(visible))
         {
-            self.active = *next;
+            self.activate(*next, cx);
             cx.notify();
         }
     }
@@ -336,7 +364,7 @@ impl Workspace {
                             if w.files.contains_key(&id)
                                 && w.preview.as_ref().is_none_or(|v| v.target != id)
                             {
-                                w.active = id;
+                                w.activate(id, cx);
                                 window.focus(&w.focus, cx);
                                 cx.notify();
                             }
@@ -369,12 +397,12 @@ impl Workspace {
                                         .small()
                                         .ghost()
                                         .label(label("rename_entry"))
-                                        .tooltip("Shift+F6")
+                                        .tooltip("F2 · Shift+F6")
                                         .disabled(
                                             !self.files[&id].pane.read(cx).has_single_selection(),
                                         )
                                         .on_click(cx.listener(move |w, _, win, cx| {
-                                            w.active = id;
+                                            w.activate(id, cx);
                                             w.path_dialog(PathAction::Rename, win, cx);
                                             cx.notify();
                                         })),
@@ -387,7 +415,7 @@ impl Workspace {
                                         .accessibility_label(label("bookmarks"))
                                         .tooltip(format!("{}  Ctrl+D", label("bookmarks")))
                                         .on_click(cx.listener(move |w, _, win, cx| {
-                                            w.active = id;
+                                            w.activate(id, cx);
                                             w.bookmark_dialog(win, cx);
                                             cx.notify();
                                         })),
@@ -482,6 +510,7 @@ impl Workspace {
             .flex_shrink_0()
             .border_b_1()
             .border_color(cx.theme().border)
+            .child(self.files_menu(cx))
             .child(
                 button("columns", IconName::PanelLeft, "columns")
                     .label(label("split"))
@@ -683,15 +712,17 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn footer(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+    fn footer(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement + use<> {
         let pane = self.active_pane(cx);
         let view = pane.selected_file_path().is_some();
         let transfer = self.destination(cx).is_some();
+        let narrow = window.viewport_size().width < window.rem_size() * 55.;
         let key = |id: &'static str, k: &str| {
             Button::new(id)
                 .small()
+                .when(narrow, |b| b.xsmall())
                 .ghost()
-                .label(format!("{k}  {}", label(id)))
+                .label(format!("{k} {}", label(id)))
         };
         div()
             .id("function-keys")
@@ -704,8 +735,12 @@ impl Workspace {
             .border_t_1()
             .border_color(cx.theme().border)
             .child(
-                key("refresh", "F2")
-                    .on_click(cx.listener(|w, _, _, cx| w.update_pane(cx, FilePane::reload))),
+                key("rename_entry", "F2")
+                    .tooltip("F2 · Shift+F6")
+                    .disabled(!pane.has_single_selection())
+                    .on_click(
+                        cx.listener(|w, _, win, cx| w.path_dialog(PathAction::Rename, win, cx)),
+                    ),
             )
             .child(
                 key("preview", "F3")
@@ -728,7 +763,7 @@ impl Workspace {
                     .on_click(cx.listener(|w, _, win, cx| w.confirm_file(false, win, cx))),
             )
             .child(
-                key("mkdir", "F7").disabled(!pane.ready()).on_click(
+                key("mkdir", "F7").disabled(!pane.can_create()).on_click(
                     cx.listener(|w, _, win, cx| w.path_dialog(PathAction::Create, win, cx)),
                 ),
             )
@@ -741,7 +776,7 @@ impl Workspace {
 }
 
 impl Render for Workspace {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let shell = self.shell().filter(|_| self.mode != view::WorkMode::Files);
         let body = if let Some(shell) = shell.as_ref() {
             let term = self.terminal_area(shell, cx);
@@ -821,7 +856,7 @@ impl Render for Workspace {
                 |d, command| d.child(self.command_bar(command, cx)),
             )
             .when(!self.expanded && self.settings.buttons, |d| {
-                d.child(self.footer(cx))
+                d.child(self.footer(window, cx))
             })
             .children(self.operations_panel(cx))
     }
@@ -842,7 +877,7 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("enter", OpenEntry, context),
         KeyBinding::new("backspace", ParentFolder, context),
         KeyBinding::new("ctrl-r", RefreshFolder, context),
-        KeyBinding::new("f2", RefreshFolder, context),
+        KeyBinding::new("f2", RenameEntry, context),
         KeyBinding::new("f3", ViewFile, context),
         KeyBinding::new("f4", EditFile, context),
         KeyBinding::new("f5", CopyFile, context),
@@ -884,7 +919,7 @@ fn main() {
         .and_then(|path| std::path::absolute(path).ok())
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_else(|| ".".into());
-    application().with_assets(assets::Assets).run(move |cx| {
+    application().with_assets(assets::AllAssets).run(move |cx| {
         gpui_kit::init(cx);
         bind_keys(cx);
         cx.on_window_closed(|cx, _| {

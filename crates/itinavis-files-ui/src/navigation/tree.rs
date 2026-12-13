@@ -9,6 +9,7 @@ pub(crate) struct FolderTree {
 
 struct Node {
     path: Arc<Path>,
+    hidden: bool,
     depth: usize,
     state: Branch,
 }
@@ -20,12 +21,15 @@ enum Branch {
     Empty,
 }
 
-fn folders<'a>(entries: impl Iterator<Item = &'a Entry>, dots: bool) -> Vec<Arc<Path>> {
+fn folders<'a>(
+    entries: impl Iterator<Item = &'a Entry>,
+    options: PaneOptions,
+) -> Vec<(Arc<Path>, bool)> {
     let mut paths: Vec<_> = entries
-        .filter(|e| e.kind == Kind::Folder && filter::visible(&e.path, "", dots))
-        .map(|e| Arc::<Path>::from(e.path.as_path()))
+        .filter(|e| e.kind == Kind::Folder && filter::visible(e, "", options))
+        .map(|e| (Arc::<Path>::from(e.path.as_path()), e.hidden))
         .collect();
-    paths.sort_by_cached_key(|p| name(p).to_lowercase());
+    paths.sort_by_cached_key(|(p, _)| name(p).to_lowercase());
     paths
 }
 
@@ -40,7 +44,7 @@ impl FolderTree {
         self.rows[ix].state = Branch::Closed;
     }
 
-    fn expand(&mut self, ix: usize, paths: Vec<Arc<Path>>) {
+    fn expand(&mut self, ix: usize, paths: Vec<(Arc<Path>, bool)>) {
         self.collapse(ix);
         self.rows[ix].state = if paths.is_empty() {
             Branch::Empty
@@ -50,8 +54,9 @@ impl FolderTree {
         let depth = self.rows[ix].depth + 1;
         self.rows.splice(
             ix + 1..ix + 1,
-            paths.into_iter().map(|path| Node {
+            paths.into_iter().map(|(path, hidden)| Node {
                 path,
+                hidden,
                 depth,
                 state: Branch::Closed,
             }),
@@ -104,6 +109,19 @@ impl FilePane {
                 .into_iter()
                 .enumerate()
                 .map(|(depth, path)| Node {
+                    hidden: tree
+                        .rows
+                        .iter()
+                        .find(|r| r.path.as_ref() == path)
+                        .map_or_else(
+                            || {
+                                (self.folder.source.is_remote() || !cfg!(windows))
+                                    && path
+                                        .file_name()
+                                        .is_some_and(|s| s.as_encoded_bytes().starts_with(b"."))
+                            },
+                            |r| r.hidden,
+                        ),
                     path: Arc::from(path),
                     depth,
                     state: Branch::Open,
@@ -113,10 +131,7 @@ impl FilePane {
         };
         tree.expand(
             ix,
-            folders(
-                self.entries.iter().chain(&self.hidden),
-                self.options.show_dotfiles,
-            ),
+            folders(self.entries.iter().chain(&self.hidden), self.options),
         );
         tree.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
     }
@@ -134,12 +149,12 @@ impl FilePane {
             Branch::Closed if *path == self.folder.path => self.reveal_tree(false),
             Branch::Closed => {
                 let source = self.folder.source.clone();
-                let dots = self.options.show_dotfiles;
+                let options = self.options;
                 let folder = path.clone();
                 let job = cx.background_spawn(async move {
                     source
                         .list(&folder)
-                        .map(|entries| folders(entries.iter(), dots))
+                        .map(|entries| folders(entries.iter(), options))
                 });
                 self.error = None;
                 let task = cx.spawn(async move |owner, cx| {
@@ -190,7 +205,8 @@ impl FilePane {
                 } else {
                     "expand_folder"
                 });
-                let item = name(&path);
+                let item = self.options.name(&path, true);
+                let style = self.options.selection;
                 let full_path = self.path_label(&path);
                 let disclosure = {
                     let path = path.clone();
@@ -211,7 +227,8 @@ impl FilePane {
                         }))
                 };
                 Some(
-                    div()
+                    style
+                        .row(div(), selected, false, self.active, cx)
                         .id(path.clone())
                         .test_support()
                         .role(Role::TreeItem)
@@ -233,7 +250,6 @@ impl FilePane {
                         .w_full()
                         .pr_2()
                         .pl(rems(0.25 + row.depth.min(6) as f32 * 0.75))
-                        .when(selected, |d| d.bg(cx.theme().list_active))
                         .when(!selected, |d| d.hover(move |s| s.bg(hover)))
                         .child(
                             div()
@@ -241,12 +257,8 @@ impl FilePane {
                                 .flex_shrink_0()
                                 .when(!matches!(row.state, Branch::Empty), |d| d.child(disclosure)),
                         )
-                        .child(
-                            Icon::new(IconName::Folder)
-                                .small()
-                                .text_color(cx.theme().link),
-                        )
-                        .child(div().min_w_0().truncate().child(item))
+                        .child(style.icon(true, row.hidden, false, cx))
+                        .child(style.name(item, selected, false, row.hidden, cx))
                         .on_click(cx.listener(move |pane, _, _, cx| {
                             let Side::Tree(tree) = &pane.side else { return };
                             if tree.rows.get(ix).is_none_or(|row| row.path != path) {

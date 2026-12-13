@@ -1,0 +1,416 @@
+use super::{FilePane, PaneOptions, SizeMap, Target, Tile, layout, open};
+use gpui_kit::{AppContext, TestAppContext, point, px, size, test::TestWindowExt};
+use itinavis_analysis::{Analyzer, FolderSize, Node, Report, Scan};
+use itinavis_files::{Entry, FileSource, Kind, Location};
+use std::{
+    io::{self, Read},
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
+    },
+};
+
+#[derive(Default)]
+struct Source {
+    calls: AtomicUsize,
+    linked: AtomicBool,
+    hidden: AtomicBool,
+    system: AtomicBool,
+}
+
+impl FileSource for Source {
+    fn is_remote(&self) -> bool {
+        true
+    }
+
+    fn is_link(&self, path: &Path) -> io::Result<bool> {
+        Ok(path.ends_with("A") && self.linked.load(Relaxed))
+    }
+
+    fn list(&self, path: &Path) -> io::Result<Vec<Entry>> {
+        self.calls.fetch_add(1, Relaxed);
+        let folder = |s| Entry::posix(path.join(s), Kind::Folder, None);
+        let file = |s, bytes| Entry::posix(path.join(s), Kind::File, Some(bytes));
+        if path.ends_with("root") {
+            Ok(vec![folder("A"), file("B", 400), file("zero", 0)])
+        } else if path.ends_with("A") {
+            let mut child = folder("C");
+            child.hidden = self.hidden.load(Relaxed);
+            child.system = self.system.load(Relaxed);
+            Ok(vec![file("big", 450), child])
+        } else if path.ends_with("C") {
+            Ok(vec![file("big", 100), file("little", 50)])
+        } else {
+            Err(io::ErrorKind::NotFound.into())
+        }
+    }
+
+    fn open(&self, _: &Path) -> io::Result<Box<dyn Read + Send>> {
+        panic!("map interactions must not read file contents")
+    }
+}
+
+fn root(source: Arc<Source>) -> Location {
+    Location {
+        source,
+        path: "/root".into(),
+    }
+}
+
+fn id(map: &SizeMap, path: &str) -> usize {
+    (1..map.report.nodes.len())
+        .find(|&id| map.report.relative_path(id) == Path::new(path))
+        .unwrap()
+}
+
+#[test]
+fn nested_areas_preserve_the_flat_bounds_and_divide_only_the_available_interior() {
+    let root = root(Arc::default());
+    let report = FolderSize.breakdown(&root, &Scan::default()).unwrap();
+    let mut map = SizeMap::new(
+        &root.source.list(&root.path).unwrap(),
+        report,
+        PaneOptions::default(),
+    );
+    assert_eq!(map.viewport().bytes, 1000);
+    for (width, height) in [(52., 16.), (18., 22.), (32., 12.)] {
+        map.depth = 1;
+        let flat = map.layout(width, height);
+        map.depth = 4;
+        let tiles = map.layout(width, height);
+        assert_eq!(flat.len(), 2);
+        assert_eq!(tiles.len(), 6);
+        assert_eq!(flat[0].rect, tiles[0].rect);
+        assert_eq!(flat[1].rect, tiles[1].rect);
+        assert!((tiles[0].rect.width / width - 0.6).abs() < 0.00001);
+        let bounds = |path| {
+            tiles
+                .iter()
+                .find(|t| t.target == Target::Entry(id(&map, path)))
+                .unwrap()
+                .rect
+        };
+        for (parent, child, fraction) in [
+            ("A", "A/big", 0.75),
+            ("A", "A/C", 0.25),
+            ("A/C", "A/C/big", 2. / 3.),
+            ("A/C", "A/C/little", 1. / 3.),
+        ] {
+            let area = bounds(parent).inset().unwrap();
+            let child = bounds(child);
+            assert!(child.x >= area.x && child.y >= area.y);
+            assert!(child.x + child.width <= area.x + area.width + 0.00001);
+            assert!(child.y + child.height <= area.y + area.height + 0.00001);
+            let share = child.width * child.height / (area.width * area.height);
+            assert!((share - fraction).abs() < 0.00001);
+        }
+    }
+    let before = map.layout(52., 16.);
+    for (path, bytes) in [("A/big", 400), ("A/C", 200), ("A/C/big", 150)] {
+        let id = id(&map, path);
+        map.report.nodes[id].bytes = bytes;
+    }
+    let after = map.layout(52., 16.);
+    assert_eq!(before[0].rect, after[0].rect);
+    assert_eq!(before[1].rect, after[1].rect);
+}
+
+#[test]
+fn filtered_grouped_and_unaccounted_bytes_stay_in_their_own_folder() {
+    let mut report = Report::default();
+    report.nodes.push(Node {
+        name: "root".into(),
+        parent: None,
+        kind: Kind::Folder,
+        hidden: false,
+        system: false,
+        bytes: 5150,
+        children: (1..=90).collect(),
+        complete: false,
+    });
+    let entries: Vec<_> = (1..=90)
+        .map(|id| {
+            let kind = if id == 1 { Kind::Folder } else { Kind::File };
+            let name = format!("entry-{id}");
+            report.nodes.push(Node {
+                name: name.clone().into(),
+                parent: Some(0),
+                kind,
+                hidden: false,
+                system: false,
+                bytes: if id == 1 { 5010 } else { 1 },
+                children: if id == 1 {
+                    (91..=5090).collect()
+                } else {
+                    vec![]
+                },
+                complete: id != 1,
+            });
+            Entry::posix(PathBuf::from(name), kind, None)
+        })
+        .collect();
+    report.nodes.extend((0..5000).map(|id| Node {
+        name: format!("small-{id}").into(),
+        parent: Some(1),
+        kind: Kind::File,
+        hidden: false,
+        system: false,
+        bytes: 1,
+        children: vec![],
+        complete: true,
+    }));
+    report.progress.bytes = 5150;
+    let mut map = SizeMap::new(&entries, report, PaneOptions::default());
+    let tiles = map.layout(50., 14.);
+    assert!(tiles.len() <= 256);
+    let root = &tiles[..layout::ROOT_ITEMS + 2];
+    assert_eq!(root.iter().map(|t| t.bytes).sum::<u64>(), 5150);
+    let unknown = |folder| {
+        tiles
+            .iter()
+            .find(|t| t.target == Target::Unknown(folder))
+            .unwrap()
+            .bytes
+    };
+    assert_eq!(unknown(0), 51);
+    assert_eq!(unknown(1), 10);
+    let group = |tiles: &[Tile]| {
+        tiles
+            .iter()
+            .find_map(|t| match t.target {
+                Target::Others(r) => Some(r),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let children = &tiles[root.len()..];
+    assert_eq!(children.iter().map(|t| t.bytes).sum::<u64>(), 5010);
+    assert_eq!(group(children).folder, 1);
+    let tail = group(root);
+    assert_eq!(tail.bytes, 66);
+    map.zoom_in(Target::Others(tail));
+    assert_eq!(map.layout(12., 8.).iter().map(|t| t.bytes).sum::<u64>(), 66);
+    map.update(&entries[..1], PaneOptions::default());
+    let filtered = map.layout(50., 14.);
+    assert_eq!(group(&filtered).bytes, 89);
+    assert_eq!(filtered[0].rect, tiles[0].rect);
+}
+
+#[test]
+fn empty_and_summary_only_reports_do_not_invent_entries() {
+    let mut report = Report::default();
+    assert!(
+        SizeMap::new(&[], Report::default(), PaneOptions::default())
+            .layout(40., 15.)
+            .is_empty()
+    );
+    report.progress.bytes = 80;
+    let tiles = SizeMap::new(&[], report, PaneOptions::default()).layout(40., 15.);
+    assert_eq!(tiles.len(), 1);
+    assert_eq!(tiles[0].target, Target::Unknown(0));
+    assert_eq!(tiles[0].bytes, 80);
+}
+
+#[test]
+fn rejects_links_and_parent_paths_before_opening_a_nested_file() {
+    let source = Arc::new(Source::default());
+    let root = root(source.clone());
+    source.linked.store(true, Relaxed);
+    for path in ["A/C/big", "../C/big"] {
+        assert!(
+            open::resolve(
+                &root,
+                Path::new(path),
+                Kind::File,
+                false,
+                PaneOptions::default(),
+                ""
+            )
+            .is_err()
+        );
+    }
+    assert_eq!(source.calls.load(Relaxed), 0);
+}
+
+#[test]
+fn nested_hidden_bytes_stay_inside_their_folder_and_live_attributes_gate_navigation() {
+    let source = Arc::new(Source::default());
+    let root = root(source.clone());
+    let entries = root.source.list(&root.path).unwrap();
+    for system in [false, true] {
+        source.hidden.store(!system, Relaxed);
+        source.system.store(system, Relaxed);
+        let report = FolderSize.breakdown(&root, &Scan::default()).unwrap();
+        let options = PaneOptions::default();
+        let mut map = SizeMap::new(&entries, report, options);
+        let a = id(&map, "A");
+        let c = id(&map, "A/C");
+        let hidden = map.layout(52., 16.);
+        assert!(!hidden.iter().any(|t| t.target == Target::Entry(c)));
+        let tail = hidden
+            .iter()
+            .find(|t| matches!(t.target, Target::Others(r) if r.folder == a))
+            .unwrap();
+        assert_eq!(tail.bytes, 150);
+        assert!(map.zoom_target(tail.target).is_none());
+        let shown = PaneOptions {
+            show_hidden: !system,
+            show_system: system,
+            ..options
+        };
+        map.update(&entries, shown);
+        let visible = map.layout(52., 16.);
+        assert_eq!(hidden[0].rect, visible[0].rect);
+        assert!(visible.iter().any(|t| t.target == Target::Entry(c)));
+        for (path, kind) in [("A/C", Kind::Folder), ("A/C/little", Kind::File)] {
+            let resolve = |options, mask: &str| {
+                open::resolve(&root, Path::new(path), kind, true, options, mask)
+            };
+            assert!(resolve(options, "").is_err());
+            assert!(resolve(shown, "*.zip").is_err());
+            assert!(resolve(shown, "").is_ok());
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn changing_the_filter_keeps_visible_targets_and_blocks_stale_selections(cx: &mut TestAppContext) {
+    let source = Arc::new(Source::default());
+    let pane = cx.new(|cx| FilePane::new(root(source.clone()), PaneOptions::default(), cx));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| p.toggle_map(cx));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        let file = id(p.map.as_ref().unwrap(), "B");
+        p.pick_tile(Target::Entry(file), false, cx);
+        p.set_mask("B*".into(), cx);
+        assert_eq!(p.selected_items()[0].path, Path::new("/root/B"));
+        assert!(p.can_move());
+        p.set_mask("A*".into(), cx);
+        assert!(p.selected_items().is_empty());
+        p.clear_filter(cx);
+        let nested = id(p.map.as_ref().unwrap(), "A/C/little");
+        p.pick_tile(Target::Entry(nested), false, cx);
+        p.set_mask("*".into(), cx);
+        assert_eq!(
+            p.map.as_ref().unwrap().selected_target(p),
+            Some(Target::Entry(nested))
+        );
+        source.hidden.store(true, Relaxed);
+        p.open(cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, _| {
+        assert_eq!(p.error, Some(itinavis::label("map_filtered")));
+        assert_eq!(p.folder.path, Path::new("/root"));
+        assert!(!p.has_selection() && p.map_open());
+    });
+}
+
+#[gpui_kit::test]
+fn entering_a_filtered_tile_cannot_open_another_file_and_a_list_choice_leaves_zoom(
+    cx: &mut TestAppContext,
+) {
+    let pane = cx.new(|cx| FilePane::new(root(Arc::default()), PaneOptions::default(), cx));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        p.set_mask("?".into(), cx);
+        p.toggle_map(cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        let map = p.map.as_mut().unwrap();
+        let folder = id(map, "A/C");
+        let file = id(map, "A/C/little");
+        map.zoom_in(Target::Entry(folder));
+        p.pick_tile(Target::Entry(file), false, cx);
+        p.open(cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.error, Some(itinavis::label("map_filtered")));
+        assert_eq!(p.folder.path, Path::new("/root"));
+        assert!(!p.has_selection() && p.selected_file().is_none());
+        p.step(1, cx);
+        assert_eq!(p.map.as_ref().unwrap().viewport().folder, 0);
+        assert_eq!(p.selected_file().unwrap().path, Path::new("/root/B"));
+        let nested = id(p.map.as_ref().unwrap(), "A/C");
+        p.pick_tile(Target::Entry(nested), true, cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, _| {
+        assert_eq!(p.folder.path, Path::new("/root/A/C"));
+        assert!(!p.map_open());
+    });
+}
+
+#[gpui_kit::test]
+async fn hover_zoom_and_resize_reuse_the_snapshot_and_reveal_rechecks_the_file(
+    cx: &mut TestAppContext,
+) {
+    let source = Arc::new(Source::default());
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            let folder = root(source.clone());
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1060.), px(700.)));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| p.toggle_map(cx));
+    cx.run_until_parked();
+    let (a, c, file) = pane.update(cx, |p, _| {
+        let map = p.map.as_ref().unwrap();
+        (id(map, "A"), id(map, "A/C"), id(map, "A/C/little"))
+    });
+    let calls = source.calls.load(Relaxed);
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.hover(("size-tile", file), cx);
+        win.click_at(("size-tile", c), point(px(7.), px(7.)), cx);
+        win.click("map-zoom", cx);
+    })
+    .unwrap();
+    pane.update(cx, |p, _| {
+        assert_eq!(p.map.as_ref().unwrap().viewport().folder, c);
+        assert!(p.current().unwrap().path.ends_with("A"));
+        assert!(!p.has_selection() && p.selected_items().is_empty());
+    });
+    cx.simulate_window_resize(window, size(px(760.), px(480.)));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("map-back", cx);
+        assert!(win.find(("size-tile", a)).visible());
+        win.click(("size-tile", file), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(source.calls.load(Relaxed), calls);
+    pane.update(cx, |p, cx| {
+        assert!(p.current().unwrap().path.ends_with("A"));
+        assert_eq!(
+            p.map.as_ref().unwrap().selected_target(p),
+            Some(Target::Entry(file))
+        );
+        assert!(!p.has_selection());
+        p.sort(true, cx);
+        assert!(p.selected_items().is_empty());
+    });
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("map-reveal", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, _| {
+        assert!(!p.map_open());
+        assert_eq!(p.current().unwrap().path, Path::new("/root/A/C/little"));
+        assert!(p.can_move());
+    });
+}

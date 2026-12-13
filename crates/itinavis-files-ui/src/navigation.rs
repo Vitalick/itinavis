@@ -6,7 +6,8 @@ mod tree;
 use tree::FolderTree;
 
 /// Folder navigation for a single file pane.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Navigation {
     /// The active directory listing only.
     #[default]
@@ -53,13 +54,13 @@ impl Column {
         }
     }
 
-    fn filter(&mut self, mask: &str, dots: bool) {
+    fn filter(&mut self, mask: &str, options: PaneOptions) {
         self.visible.clear();
         self.visible.extend(
             self.entries
                 .iter()
                 .enumerate()
-                .filter_map(|(ix, e)| filter::visible(&e.path, mask, dots).then_some(ix)),
+                .filter_map(|(ix, e)| filter::visible(e, mask, options).then_some(ix)),
         );
     }
 
@@ -95,7 +96,19 @@ impl Column {
                     .items_center()
                     .flex_shrink_0()
                     .bg(cx.theme().list_head)
-                    .child(div().text_xs().truncate().child(name(&path))),
+                    .child(
+                        div()
+                            .text_xs()
+                            .truncate()
+                            .child(pane.options.name(&path, true)),
+                    ),
+            )
+            .when(
+                self.visible.is_empty()
+                    && self.load.is_none()
+                    && self.error.is_none()
+                    && (path.parent().is_some() || pane.options.parent_at_root),
+                |d| d.child(pane.parent_row(&path, false, cx)),
             )
             .when_some(message, |d, text| {
                 d.child(
@@ -115,7 +128,10 @@ impl Column {
                         .child(
                             uniform_list(
                                 "level",
-                                self.visible.len(),
+                                self.visible.len()
+                                    + usize::from(
+                                        path.parent().is_some() || pane.options.parent_at_root,
+                                    ),
                                 cx.processor(move |p, range, _, cx| {
                                     p.column_rows(&path, range, cx)
                                 }),
@@ -159,10 +175,10 @@ impl Side {
         (child.load.is_none() && child.error.is_none()).then_some(child.entries)
     }
 
-    pub(super) fn filter_columns(&mut self, mask: &str, dots: bool) {
+    pub(super) fn filter_columns(&mut self, mask: &str, options: PaneOptions) {
         if let Self::Columns(columns) = self {
             for column in columns.parents.iter_mut().chain(&mut columns.child) {
-                column.filter(mask, dots);
+                column.filter(mask, options);
             }
         }
     }
@@ -193,9 +209,16 @@ impl FilePane {
         cx.notify();
     }
 
-    /// Move to the parent or descend into the selected folder in a hierarchical view.
+    /// Left jumps to the first row or root in panels, and up a level in hierarchical views.
     pub fn navigate_side(&mut self, right: bool, cx: &mut Context<Self>) {
         if self.navigation() == Navigation::Panels {
+            if !right {
+                if self.options.left_to_root {
+                    self.root(cx);
+                } else {
+                    self.step(isize::MIN, cx);
+                }
+            }
             return;
         }
         if !right {
@@ -232,10 +255,10 @@ impl FilePane {
         let Side::Columns(columns) = &mut self.side else {
             return;
         };
-        let selected = self
-            .selected
-            .and_then(|ix| self.entries.get(ix))
-            .filter(|e| e.kind == Kind::Folder);
+        let selected = match self.selected {
+            Some(Row::Entry(ix)) => self.entries.get(ix).filter(|e| e.kind == Kind::Folder),
+            _ => None,
+        };
         columns
             .scroll
             .scroll_to_item(columns.parents.len() + usize::from(selected.is_some()));
@@ -269,7 +292,7 @@ impl FilePane {
                 match result {
                     Ok(entries) => {
                         column.entries = entries;
-                        column.filter(&pane.mask, pane.options.show_dotfiles);
+                        column.filter(&pane.mask, pane.options);
                     }
                     Err(error) => column.error = Some(error.to_string()),
                 }
@@ -290,19 +313,27 @@ impl FilePane {
         };
         range
             .filter_map(|ix| {
+                let Some(ix) = ix.checked_sub(usize::from(
+                    folder.parent().is_some() || self.options.parent_at_root,
+                )) else {
+                    return Some(self.parent_row(folder, false, cx));
+                };
                 let entry = column.entries.get(*column.visible.get(ix)?)?;
                 let path = Arc::<Path>::from(entry.path.as_path());
                 let folder = folder.clone();
                 let directory = entry.kind == Kind::Folder;
+                let item = self.options.name(&path, directory);
+                let style = self.options.selection;
                 let selected = self.folder.path.starts_with(path.as_ref());
                 let hover = cx.theme().list_hover;
                 let full_path = self.path_label(&path);
                 Some(
-                    div()
+                    style
+                        .row(div(), selected, false, self.active, cx)
                         .id(path.clone())
                         .test_support()
                         .role(Role::ListBoxOption)
-                        .aria_label(name(&path))
+                        .aria_label(item.clone())
                         .aria_selected(selected)
                         .tooltip(move |win, cx| {
                             gpui_kit::component::tooltip::Tooltip::new(full_path.clone())
@@ -315,17 +346,9 @@ impl FilePane {
                         .items_center()
                         .px_2()
                         .gap_2()
-                        .when(selected, |d| d.bg(cx.theme().list_active))
                         .when(!selected, |d| d.hover(move |s| s.bg(hover)))
-                        .child(
-                            Icon::new(if directory {
-                                IconName::Folder
-                            } else {
-                                IconName::File
-                            })
-                            .small(),
-                        )
-                        .child(div().flex_1().min_w_0().truncate().child(name(&path)))
+                        .child(style.icon(directory, entry.hidden, false, cx))
+                        .child(style.name(item, selected, false, entry.hidden, cx))
                         .when(directory, |d| {
                             d.child(Icon::new(assets::IconName::ChevronRight).small())
                         })

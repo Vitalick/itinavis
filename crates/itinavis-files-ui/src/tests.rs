@@ -68,6 +68,180 @@ fn cursor(pane: &FilePane) -> &Path {
 }
 
 #[gpui_kit::test]
+async fn parent_row_is_navigation_only_even_when_filtered_or_empty(cx: &mut TestAppContext) {
+    let source = Arc::new(Source::default());
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            let folder = root(source.clone());
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        p.mark(cx);
+        p.step(isize::MAX, cx);
+        p.navigate_side(false, cx);
+        assert!(p.on_parent());
+        p.sort(false, cx);
+        assert!(p.on_parent() && p.current().is_none());
+        assert_eq!(p.selected_items().len(), 1);
+        assert_eq!(p.selected_items()[0].path, Path::new("/root/alpha"));
+        p.mark_all(cx);
+        p.mark(cx);
+        p.measure(cx);
+        assert!(p.scan.is_none() && p.selected_file().is_none());
+        assert!(!p.has_selection() && !p.can_move() && !p.can_create());
+        assert!(p.selected_items().is_empty());
+        p.mark_all(cx);
+        assert_eq!(p.marked.len(), 4);
+        p.set_mask("missing*".into(), cx);
+        assert!(p.entries.is_empty() && p.marked.is_empty() && p.on_parent());
+    });
+    assert_eq!(source.0.load(Ordering::Relaxed), 1);
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.double_click("parent-row", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.folder.path, Path::new("/"));
+        assert!(!p.has_parent_row());
+        p.set_options(
+            PaneOptions {
+                parent_at_root: true,
+                ..Default::default()
+            },
+            cx,
+        );
+    });
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.double_click("parent-row", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(source.0.load(Ordering::Relaxed), 2);
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.folder.path, Path::new("/"));
+        assert!(!p.on_parent());
+        p.clear_filter(cx);
+        p.go_to("/root/alpha/beta".into(), cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        p.step(isize::MIN, cx);
+        p.open(cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.folder.path, Path::new("/root/alpha"));
+        assert_eq!(cursor(p), Path::new("/root/alpha/beta"));
+        p.set_options(
+            PaneOptions {
+                left_to_root: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        p.navigate_side(false, cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, _| assert_eq!(p.folder.path, Path::new("/")));
+}
+
+#[gpui_kit::test]
+async fn hidden_attributes_brackets_and_styles_do_not_change_real_names_or_geometry(
+    cx: &mut TestAppContext,
+) {
+    let source = Arc::new(Source::default());
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            let folder = root(source.clone());
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    let name = Path::new("/root/[alpha]");
+    pane.update(cx, |p, cx| {
+        p.entries[0].path = name.into();
+        p.entries[0].hidden = true;
+        p.entries[1].system = true;
+        p.set_options(
+            PaneOptions {
+                brackets: true,
+                show_hidden: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        assert!(p.entries.iter().all(|e| !e.system));
+        p.set_mask("[alpha]".into(), cx);
+        assert_eq!(cursor(p), name);
+        assert_eq!(p.selected_items()[0].path, name);
+    });
+    let bounds = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let row = win.find(Arc::<Path>::from(name));
+            assert_eq!(row.label(), Some("[[alpha]]"));
+            assert_eq!(row.bounds().top(), win.find("parent-row").bounds().bottom());
+            row.bounds()
+        })
+        .unwrap()
+    };
+    let initial = bounds(cx);
+    pane.update(cx, |p, cx| {
+        p.mark(cx);
+        p.set_active(false, cx);
+    });
+    assert_eq!(bounds(cx), initial);
+    pane.update(cx, |p, cx| p.step(-1, cx));
+    assert_eq!(bounds(cx), initial);
+    pane.update(cx, |p, cx| {
+        p.set_options(
+            PaneOptions {
+                show_system: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        assert!(p.entries.is_empty() && p.marked.is_empty());
+        p.clear_filter(cx);
+        assert!(p.entries.iter().all(|e| !e.hidden));
+        assert!(p.entries.iter().any(|e| e.system));
+    });
+    assert_eq!(source.0.load(Ordering::Relaxed), 1);
+}
+
+#[gpui_kit::test]
+fn history_remembers_the_selected_folder_before_moving_a_column(cx: &mut TestAppContext) {
+    let pane = cx.new(|cx| FilePane::new(root(Arc::default()), PaneOptions::default(), cx));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        p.set_navigation(Navigation::Columns, cx);
+        p.select(1, cx);
+        assert_eq!(cursor(p), Path::new("/root/beta"));
+        p.open(cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.folder.path, Path::new("/root/beta"));
+        p.history(false, cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, _| assert_eq!(cursor(p), Path::new("/root/beta")));
+}
+
+#[gpui_kit::test]
 fn local_tree_and_columns_return_to_each_selected_folder(cx: &mut TestAppContext) {
     let package = Path::new(env!("CARGO_MANIFEST_DIR"));
     let folder = Location {
@@ -414,7 +588,7 @@ fn filtering_during_navigation_uses_the_new_listing_and_keeps_other_panes_intact
         p.set_mask("".into(), cx);
         p.set_options(
             PaneOptions {
-                show_dotfiles: true,
+                show_hidden: true,
                 ..Default::default()
             },
             cx,

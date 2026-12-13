@@ -362,6 +362,14 @@ mod tests {
     use super::{Directory, Path, Scheme, change_dir, palette};
     use gpui_kit::{TestAppContext, rgb};
 
+    #[test]
+    fn f2_reaches_the_shell_in_both_cursor_modes() {
+        let key = gpui_kit::Keystroke::parse("f2").unwrap();
+        for application in [true, false] {
+            assert_eq!(super::key_bytes(&key, application).unwrap(), b"\x1bOQ");
+        }
+    }
+
     #[gpui_kit::test]
     fn terminal_theme_preserves_the_application_colors(cx: &mut TestAppContext) {
         cx.update(|cx| {

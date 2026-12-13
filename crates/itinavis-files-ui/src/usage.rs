@@ -1,17 +1,39 @@
-//! A bounded area chart of the current listing. Only live entries can be opened.
+//! A bounded view of a scan. Navigation rechecks paths on the live source.
 use super::*;
 use gpui_kit::component::{
     WindowExt,
     input::{Textarea, TextareaState},
+    menu::{DropdownMenu, PopupMenuItem},
+    tooltip::Tooltip,
 };
-use itinavis_analysis::{Issue, Report};
-use std::fmt::Write as _;
+use itinavis_analysis::{Issue, Node, Report};
+use std::{collections::HashMap, fmt::Write as _};
 
-const MAX_TILES: usize = 24;
+mod layout;
+mod open;
+#[cfg(test)]
+mod tests;
+
+use layout::{MAX_DEPTH, Region, Target, Tile};
 
 pub(super) struct SizeMap {
     report: Report,
-    tiles: Vec<Tile>,
+    visible: Vec<usize>,
+    filtered: HashMap<usize, Vec<usize>>,
+    visibility: (bool, bool),
+    unknown: HashMap<usize, u64>,
+    zoom: Vec<Region>,
+    depth: u8,
+    selected: Selection,
+    opening: Option<Task<()>>,
+}
+
+#[derive(Clone, Copy)]
+enum Selection {
+    List,
+    Tile(Target),
+    // A changed filter must not silently retarget a file command.
+    Filtered,
 }
 
 pub(super) struct PartialScan {
@@ -84,128 +106,223 @@ impl FilePane {
             )
         });
     }
-}
 
-#[derive(Default, Debug, Clone, Copy)]
-struct Rect {
-    x: f32,
-    y: f32,
-    width: f32,
-    height: f32,
-}
-
-struct Tile {
-    path: Option<PathBuf>,
-    size: u64,
-    rect: Rect,
-}
-
-// Split the longer axis near half the bytes, keeping each tile's area proportional.
-fn partition(tiles: &mut [Tile], total: u64, rect: Rect) {
-    if tiles.len() == 1 {
-        tiles[0].rect = rect;
-        return;
+    pub(super) fn nested_map_selection(&self) -> bool {
+        self.map.as_ref().is_some_and(|m| match m.selected {
+            Selection::List => false,
+            Selection::Tile(Target::Entry(id)) => m.report.nodes[id].parent != Some(0),
+            Selection::Tile(_) | Selection::Filtered => true,
+        })
     }
-    if tiles.is_empty() || total == 0 {
-        return;
-    }
-    let mut split = 1;
-    let mut left = tiles[0].size;
-    while split < tiles.len() - 1 {
-        let next = left + tiles[split].size;
-        if next.abs_diff(total - next) >= left.abs_diff(total - left) {
-            break;
+
+    fn pick_tile(&mut self, target: Target, double: bool, cx: &mut Context<Self>) {
+        if !self.ready() {
+            return;
         }
-        left = next;
-        split += 1;
+        let Some(map) = self.map.as_mut() else { return };
+        let row = map.list_row(target, &self.entries);
+        if row.is_none() && target.id() != 0 {
+            return;
+        }
+        cx.emit(PaneEvent::Activate);
+        map.opening = None;
+        map.selected = Selection::Tile(target);
+        if let Some(ix) = row
+            && self.selected != Some(Row::Entry(ix))
+        {
+            self.set_cursor(Row::Entry(ix), cx);
+        } else {
+            cx.emit(PaneEvent::Selection);
+        }
+        if double {
+            self.open_selected_tile(cx);
+        }
+        cx.notify();
     }
-    let ratio = (left as f64 / total as f64) as f32;
-    let (a, b) = if rect.width * 2.5 >= rect.height {
-        let width = rect.width * ratio;
-        (
-            Rect { width, ..rect },
-            Rect {
-                x: rect.x + width,
-                width: rect.width - width,
-                ..rect
-            },
-        )
-    } else {
-        let height = rect.height * ratio;
-        (
-            Rect { height, ..rect },
-            Rect {
-                y: rect.y + height,
-                height: rect.height - height,
-                ..rect
-            },
-        )
-    };
-    let (first, rest) = tiles.split_at_mut(split);
-    partition(first, left, a);
-    partition(rest, total - left, b);
+
+    pub(super) fn open_selected_tile(&mut self, cx: &mut Context<Self>) {
+        let Some(map) = self.map.as_mut() else { return };
+        if let Selection::Tile(target) = map.selected {
+            if let Target::Entry(id) = target {
+                self.open_tile(id, true, cx);
+            } else {
+                map.zoom_in(target);
+                cx.notify();
+            }
+        }
+    }
 }
 
 impl SizeMap {
-    pub(super) fn new(entries: &[Entry], report: Report) -> Self {
+    pub(super) fn new(entries: &[Entry], mut report: Report, options: PaneOptions) -> Self {
+        // A summary-only report can still show its total as undetailed bytes.
+        if report.nodes.is_empty() {
+            report.nodes.push(Node {
+                name: Default::default(),
+                parent: None,
+                kind: Kind::Folder,
+                hidden: false,
+                system: false,
+                bytes: report.progress.bytes,
+                children: Vec::new(),
+                complete: false,
+            });
+        }
+        let mut unknown = HashMap::new();
+        if !report.nodes[0].complete {
+            for (id, node) in report.nodes.iter().enumerate() {
+                if !node.complete && node.kind == Kind::Folder {
+                    let known: u64 = node.children.iter().map(|&id| report.nodes[id].bytes).sum();
+                    if node.bytes > known {
+                        unknown.insert(id, node.bytes - known);
+                    }
+                }
+            }
+        }
         let mut map = Self {
             report,
-            tiles: Vec::new(),
+            visible: Vec::new(),
+            filtered: HashMap::new(),
+            visibility: (true, true),
+            unknown,
+            zoom: Vec::new(),
+            depth: 4,
+            selected: Selection::List,
+            opening: None,
         };
-        map.update(entries);
+        map.update(entries, options);
         map
     }
 
-    pub(super) fn update(&mut self, entries: &[Entry]) {
-        let report = &self.report;
-        let total = report.progress.bytes;
-        let mut largest: Vec<_> = entries
-            .iter()
-            .filter(|e| e.kind != Kind::Other)
-            .filter_map(|e| {
-                let size = *report.sizes.get(e.path.file_name()?)?;
-                (size > 0).then_some((size, &e.path))
-            })
-            .collect();
-        if largest.len() > MAX_TILES {
-            largest.select_nth_unstable_by(MAX_TILES, |a, b| b.cmp(a));
-            largest.truncate(MAX_TILES);
-        }
-        largest.sort_unstable_by(|a, b| b.cmp(a));
-        let mut remainder = total;
-        let mut tiles = Vec::new();
-        for (size, path) in largest {
-            let Some(rest) = remainder.checked_sub(size) else {
-                break;
-            };
-            remainder = rest;
-            tiles.push(Tile {
-                path: Some(path.clone()),
-                size,
-                rect: Rect::default(),
-            });
-        }
-        if remainder > 0 {
-            tiles.push(Tile {
-                path: None,
-                size: remainder,
-                rect: Rect::default(),
-            });
-            tiles.sort_by_key(|t| std::cmp::Reverse(t.size));
-        }
-        partition(
-            &mut tiles,
-            total,
-            Rect {
-                width: 1.,
-                height: 1.,
-                ..Rect::default()
-            },
-        );
-        self.tiles = tiles;
+    pub(super) fn clear_selection(&mut self) {
+        self.zoom.clear();
+        self.selected = Selection::List;
+        self.opening = None;
     }
 
-    pub fn render(&self, pane: &FilePane, cx: &Context<FilePane>) -> AnyElement {
+    pub(super) fn update(&mut self, entries: &[Entry], options: PaneOptions) {
+        self.zoom.clear();
+        self.opening = None;
+        let live: HashMap<_, _> = entries
+            .iter()
+            .filter_map(|e| Some((e.path.file_name()?, e.kind)))
+            .collect();
+        let nodes = &self.report.nodes;
+        // Cache only affected child lists. A name mask changes the root listing
+        // alone, and excluded bytes stay in their own folder's grouped tail.
+        let visibility = (options.show_hidden, options.show_system);
+        if self.visibility != visibility {
+            self.visibility = visibility;
+            self.filtered.clear();
+            let shown =
+                |n: &Node| (options.show_hidden || !n.hidden) && (options.show_system || !n.system);
+            for node in nodes.iter().filter(|n| n.bytes > 0 && !shown(n)) {
+                if let Some(parent) = node.parent.filter(|&id| id != 0) {
+                    self.filtered.entry(parent).or_insert_with(|| {
+                        nodes[parent]
+                            .children
+                            .iter()
+                            .copied()
+                            .filter(|&id| nodes[id].bytes > 0 && shown(&nodes[id]))
+                            .collect()
+                    });
+                }
+            }
+        }
+        self.visible.clear();
+        self.visible
+            .extend(nodes[0].children.iter().copied().filter(|&id| {
+                let item = &nodes[id];
+                item.bytes > 0
+                    && item.kind != Kind::Other
+                    && live.get(item.name.as_os_str()) == Some(&item.kind)
+            }));
+        if let Selection::Tile(target) = self.selected
+            && (!matches!(target, Target::Entry(_)) || self.list_row(target, entries).is_none())
+        {
+            self.selected = Selection::Filtered;
+        }
+    }
+
+    fn list_row(&self, target: Target, entries: &[Entry]) -> Option<usize> {
+        let mut id = target.id();
+        let mut node = self.report.nodes.get(id)?;
+        while let Some(parent) = node.parent {
+            if parent == 0 {
+                return entries
+                    .iter()
+                    .position(|e| e.kind == node.kind && e.path.file_name() == Some(&node.name));
+            }
+            if self
+                .filtered
+                .get(&parent)
+                .is_some_and(|children| !children.contains(&id))
+            {
+                return None;
+            }
+            id = parent;
+            node = &self.report.nodes[parent];
+        }
+        None
+    }
+
+    fn zoom_in(&mut self, target: Target) {
+        if let Some(region) = self.zoom_target(target) {
+            self.zoom.push(region);
+        }
+    }
+
+    fn selected_target(&self, pane: &FilePane) -> Option<Target> {
+        match self.selected {
+            Selection::Tile(target) => Some(target),
+            Selection::Filtered => None,
+            Selection::List => {
+                let name = pane.current()?.path.file_name()?;
+                self.visible
+                    .iter()
+                    .take(layout::ROOT_ITEMS)
+                    .copied()
+                    .find(|&id| self.report.nodes[id].name == name)
+                    .map(Target::Entry)
+            }
+        }
+    }
+
+    fn tooltip(&self, pane: &FilePane, tile: Tile) -> String {
+        let id = tile.target.id();
+        let mut path = self.report.relative_path(id);
+        match tile.target {
+            Target::Others(_) => path.push(label("map_other")),
+            Target::Unknown(_) => path.push(label("map_unknown")),
+            Target::Entry(_) => {}
+        }
+        format!(
+            "{}\n{} · {} {}% · {} {}%",
+            pane.path_label(&pane.folder.path.join(path)),
+            format_size(tile.bytes, true),
+            label("map_parent"),
+            self.share(tile),
+            label("map_total"),
+            decimal(tile.bytes as f64 * 100. / self.report.nodes[0].bytes as f64),
+        )
+    }
+
+    fn share(&self, tile: Tile) -> String {
+        let parent = match tile.target {
+            Target::Entry(id) => self.report.nodes[id].parent.unwrap_or(0),
+            group => group.id(),
+        };
+        decimal(tile.bytes as f64 * 100. / self.report.nodes[parent].bytes as f64)
+    }
+
+    fn render_tiles(
+        &self,
+        pane: &FilePane,
+        width: f32,
+        height: f32,
+        cx: &Context<FilePane>,
+    ) -> Div {
+        let selected = self.selected_target(pane);
         let theme = cx.theme();
         let colors = [
             theme.blue,
@@ -214,35 +331,47 @@ impl SizeMap {
             theme.yellow,
             theme.magenta,
         ];
-        let exact = pane.options.exact_bytes;
-        let total = self.report.progress.bytes;
-        let current = pane.current().map(|e| &e.path);
-        let tiles = self.tiles.iter().enumerate().map(|(i, tile)| {
-            let path = tile.path.clone();
-            let selected = path.is_some() && current == path.as_ref();
-            let color = if path.is_none() {
-                theme.muted_foreground
-            } else {
-                colors[i % colors.len()]
+        let tiles = self.layout(width, height);
+        let chart = div().relative().size_full().overflow_hidden();
+        if tiles.is_empty() {
+            return chart
+                .text_sm()
+                .text_color(theme.muted_foreground)
+                .child(label("map_empty"));
+        }
+        chart.children(tiles.into_iter().enumerate().map(|(i, tile)| {
+            let Tile {
+                target,
+                bytes,
+                rect,
+                expanded,
+            } = tile;
+            let selected = selected == Some(target);
+            let (name, color) = match target {
+                Target::Entry(id) => (
+                    self.report.nodes[id].name.to_string_lossy().into_owned(),
+                    colors[i % colors.len()],
+                ),
+                Target::Others(_) => (label("map_other"), theme.muted_foreground),
+                Target::Unknown(_) => (label("map_unknown"), theme.muted_foreground),
             };
-            let name = path
-                .as_deref()
-                .and_then(Path::file_name)
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_else(|| label("map_other"));
-            let share = format!("{}%", decimal(tile.size as f64 * 100. / total as f64));
-            let detail = format!("{} · {share}", format_size(tile.size, exact));
-            let tooltip = format!("{name} · {detail}");
-            let bounds = tile.rect;
+            let owner = cx.weak_entity();
+            // Paint parents first. A child's hitbox masks only the covered part
+            // of its parent, leaving the frame and heading independently clickable.
             div()
-                .id(("size-tile", i))
+                .id(target.key())
+                .test_support()
+                .role(Role::ListBoxOption)
+                .aria_selected(selected)
+                .aria_label(name.clone())
                 .absolute()
-                .left(relative(bounds.x))
-                .top(relative(bounds.y))
-                .w(relative(bounds.width))
-                .h(relative(bounds.height))
+                .left(rems(rect.x))
+                .top(rems(rect.y))
+                .w(rems(rect.width))
+                .h(rems(rect.height))
                 .overflow_hidden()
-                .border_1()
+                .block_mouse_except_scroll()
+                .when(rect.width > 0.2 && rect.height > 0.2, |d| d.border_1())
                 .border_color(if selected {
                     theme.link
                 } else {
@@ -251,27 +380,28 @@ impl SizeMap {
                 .bg(theme
                     .background
                     .blend(color.opacity(if selected { 0.41 } else { 0.23 })))
-                .aria_label(tooltip.clone())
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
+                .tooltip(move |win, cx| {
+                    // Resolve a full path only for the tile under the pointer.
+                    let text = owner
+                        .read_with(cx, |pane, _| {
+                            pane.map
+                                .as_ref()
+                                .filter(|map| target.id() < map.report.nodes.len())
+                                .map(|map| map.tooltip(pane, tile))
+                        })
+                        .ok()
+                        .flatten()
+                        .unwrap_or_default();
+                    Tooltip::new(text).build(win, cx)
                 })
-                .when_some(path, |d, path| {
-                    d.cursor_pointer()
-                        .hover(move |d| d.border_color(color))
-                        .on_click(cx.listener(move |pane, event: &ClickEvent, _, cx| {
-                            if let Some(index) = pane.entries.iter().position(|e| e.path == path) {
-                                cx.emit(PaneEvent::Activate);
-                                pane.select(index, cx);
-                                if event.click_count() == 2 {
-                                    pane.open(cx);
-                                }
-                            }
-                        }))
-                })
-                .when(bounds.width > 0.085 && bounds.height > 0.13, |d| {
+                .hover(move |d| d.border_color(color))
+                .on_click(cx.listener(move |pane, event: &ClickEvent, _, cx| {
+                    pane.pick_tile(target, event.click_count() == 2, cx);
+                }))
+                .when(rect.width > 2. && rect.height > 1.25, |d| {
                     d.child(
                         div()
-                            .p_1()
+                            .px_1()
                             .flex()
                             .flex_col()
                             .overflow_hidden()
@@ -282,16 +412,138 @@ impl SizeMap {
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(name),
                             )
-                            .when(bounds.height > 0.26, |d| {
-                                d.child(div().truncate().child(if bounds.width < 0.26 {
-                                    share
+                            .when(!expanded && rect.height >= 2.65, |d| {
+                                let share = self.share(tile);
+                                d.child(div().truncate().child(if rect.width < 7. {
+                                    format!("{share}%")
                                 } else {
-                                    detail
+                                    format!(
+                                        "{} · {share}%",
+                                        format_size(bytes, pane.options.exact_bytes)
+                                    )
                                 }))
                             }),
                     )
                 })
-        });
+        }))
+    }
+
+    fn toolbar(&self, pane: &FilePane, cx: &Context<FilePane>) -> Div {
+        let selected = self.selected_target(pane);
+        let region = self.viewport();
+        let title = if region.start > 0 {
+            label("map_other")
+        } else if region.folder == 0 {
+            label("size_map")
+        } else {
+            self.report.nodes[region.folder]
+                .name
+                .to_string_lossy()
+                .into_owned()
+        };
+        let depth = self.depth;
+        let owner = cx.weak_entity();
+        let button = |id, icon, key| {
+            Button::new(id)
+                .small()
+                .ghost()
+                .icon(icon)
+                .tooltip(label(key))
+                .accessibility_label(label(key))
+        };
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_1()
+            .px_2()
+            .py_1()
+            .text_xs()
+            .when(!self.zoom.is_empty(), |d| {
+                d.child(
+                    button("map-back", assets::IconName::ZoomOut, "map_back").on_click(
+                        cx.listener(|pane, _, _, cx| {
+                            if let Some(map) = pane.map.as_mut() {
+                                map.zoom.pop();
+                                cx.notify();
+                            }
+                        }),
+                    ),
+                )
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(title),
+            )
+            .child(
+                div()
+                    .truncate()
+                    .child(format_size(region.bytes, pane.options.exact_bytes)),
+            )
+            .child(
+                button("map-reveal", assets::IconName::FolderSearch, "map_reveal")
+                    .loading(self.opening.is_some())
+                    .disabled(!pane.ready() || !matches!(selected, Some(Target::Entry(_))))
+                    .on_click(cx.listener(|pane, _, _, cx| {
+                        if let Some(Target::Entry(id)) =
+                            pane.map.as_ref().and_then(|map| map.selected_target(pane))
+                        {
+                            pane.open_tile(id, false, cx);
+                        }
+                    })),
+            )
+            .child(
+                button("map-zoom", assets::IconName::ZoomIn, "map_zoom")
+                    .disabled(selected.and_then(|t| self.zoom_target(t)).is_none())
+                    .on_click(cx.listener(|pane, _, _, cx| {
+                        if let Some(target) =
+                            pane.map.as_ref().and_then(|map| map.selected_target(pane))
+                            && let Some(map) = pane.map.as_mut()
+                        {
+                            map.zoom_in(target);
+                            cx.notify();
+                        }
+                    })),
+            )
+            .child(
+                button("map-depth", assets::IconName::Layers, "map_depth")
+                    .label(depth.to_string())
+                    .dropdown_menu(move |mut menu, _, _| {
+                        menu = menu.label(label("map_depth"));
+                        for value in 1..=MAX_DEPTH {
+                            let owner = owner.clone();
+                            menu = menu.item(
+                                PopupMenuItem::new(value.to_string())
+                                    .checked(value == depth)
+                                    .on_click(move |_, _, cx| {
+                                        let _ = owner.update(cx, |pane, cx| {
+                                            if let Some(map) = pane.map.as_mut() {
+                                                map.depth = value;
+                                                cx.notify();
+                                            }
+                                        });
+                                    }),
+                            );
+                        }
+                        menu
+                    }),
+            )
+            .child(
+                Button::new("dismiss-map")
+                    .small()
+                    .ghost()
+                    .icon(IconName::Close)
+                    .tooltip("Esc")
+                    .accessibility_label(label("dismiss"))
+                    .on_click(cx.listener(|pane, _, _, cx| pane.toggle_map(cx))),
+            )
+    }
+
+    pub(super) fn render(&self, pane: &FilePane, cx: &Context<FilePane>) -> AnyElement {
         div()
             .flex()
             .flex_col()
@@ -299,84 +551,28 @@ impl SizeMap {
             .min_h_0()
             .overflow_hidden()
             .border_t_1()
-            .border_color(theme.border)
+            .border_color(cx.theme().border)
+            .child(self.toolbar(pane, cx))
             .child(
                 div()
-                    .flex()
-                    .flex_shrink_0()
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .py_1()
-                    .text_xs()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(label("size_map")),
-                    )
-                    .child(format_size(total, exact))
-                    .child(
-                        Button::new("dismiss-map")
-                            .small()
-                            .ghost()
-                            .icon(IconName::Close)
-                            .tooltip("Esc")
-                            .accessibility_label(label("dismiss"))
-                            .on_click(cx.listener(|pane, _, _, cx| pane.toggle_map(cx))),
-                    ),
-            )
-            .child(
-                div()
+                    .id("map-tiles")
+                    .role(Role::ListBox)
+                    .aria_label(label("size_map"))
                     .relative()
                     .flex_1()
                     .min_h_0()
                     .mx_2()
                     .mb_1()
                     .overflow_hidden()
-                    .children(tiles)
-                    .when(self.tiles.is_empty(), |d| {
-                        d.text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(label("map_empty"))
-                    }),
+                    .child(container_query(cx.processor(
+                        |pane, size: Size<Pixels>, window, cx| {
+                            let rem = window.rem_size();
+                            pane.map.as_ref().map_or_else(div, |map| {
+                                map.render_tiles(pane, size.width / rem, size.height / rem, cx)
+                            })
+                        },
+                    ))),
             )
             .into_any_element()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[::core::prelude::v1::test]
-    fn proportional_tiles_are_bounded_and_include_unlisted_bytes() {
-        let mut report = Report::default();
-        let entries = (1..=90)
-            .map(|size| {
-                let path = PathBuf::from(format!("entry-{size}"));
-                report.sizes.insert(path.as_os_str().to_owned(), size);
-                report.progress.bytes += size;
-                Entry::posix(path, Kind::File, Some(size))
-            })
-            .collect::<Vec<_>>();
-        report.progress.bytes += 123;
-        let total = report.progress.bytes;
-        let mut map = SizeMap::new(&entries, report);
-        assert_eq!(map.tiles.len(), MAX_TILES + 1);
-        assert_eq!(map.tiles.iter().map(|t| t.size).sum::<u64>(), total);
-        for tile in &map.tiles {
-            let r = tile.rect;
-            assert!((r.width * r.height - tile.size as f32 / total as f32).abs() < 0.00001);
-            assert!(
-                r.x >= 0. && r.y >= 0. && r.x + r.width <= 1.00001 && r.y + r.height <= 1.00001
-            );
-        }
-        map.update(&entries[..1]);
-        assert_eq!(map.tiles.len(), 2);
-        assert_eq!(map.tiles[0].size, total - 1);
-        assert_eq!(map.tiles[0].path, None);
-        assert_eq!(map.tiles[1].path.as_ref(), Some(&entries[0].path));
     }
 }

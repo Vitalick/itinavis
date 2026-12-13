@@ -6,6 +6,7 @@ rust-version.workspace = true
 authors.workspace = true
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
 itinavis-analysis = { path = "../itinavis-analysis" }
 itinavis-files = { version = "0.1.0", path = "../itinavis-files" }
 gpui-kit.workspace = true

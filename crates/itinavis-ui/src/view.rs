@@ -7,7 +7,8 @@ use gpui_kit::component::{
 use itinavis_files_ui::Navigation;
 use itinavis_terminal::Scheme;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(super) enum WorkMode {
     #[default]
     Files,
@@ -15,7 +16,7 @@ pub(super) enum WorkMode {
     Both,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Environment {
     pub(super) mode: WorkMode,
     pub(super) navigation: Navigation,
@@ -148,8 +149,38 @@ impl Render for ColorsForm {
 }
 
 impl Workspace {
+    pub(super) fn files_menu(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let owner = cx.weak_entity();
+        let rename = self.active_pane(cx).has_single_selection();
+        Button::new("files-menu")
+            .small()
+            .ghost()
+            .label(label("files"))
+            .icon(IconName::ChevronDown)
+            .dropdown_menu(move |menu, _, _| {
+                let edit = owner.clone();
+                let reload = owner.clone();
+                menu.item(
+                    PopupMenuItem::new(format!("{}    F2", label("rename_entry")))
+                        .disabled(!rename)
+                        .on_click(move |_, win, cx| {
+                            let _ =
+                                edit.update(cx, |w, cx| w.path_dialog(PathAction::Rename, win, cx));
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new(format!("{}    Ctrl+R", label("refresh"))).on_click(
+                        move |_, _, cx| {
+                            let _ = reload.update(cx, |w, cx| w.update_pane(cx, FilePane::reload));
+                        },
+                    ),
+                )
+            })
+    }
+
     pub(super) fn view_menu(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let owner = cx.weak_entity();
+        let options = self.settings.options;
         let folder = self
             .active_pane(cx)
             .current()
@@ -164,6 +195,8 @@ impl Workspace {
                 let startup = owner.clone();
                 let colors = owner.clone();
                 let measure = owner.clone();
+                let brackets = owner.clone();
+                let hidden = owner.clone();
                 menu.item(
                     PopupMenuItem::new(label("view_current")).on_click(move |_, win, cx| {
                         let _ = change
@@ -182,6 +215,26 @@ impl Workspace {
                     }),
                 )
                 .separator()
+                .item(
+                    PopupMenuItem::new(label("brackets"))
+                        .checked(options.brackets)
+                        .on_click(move |_, _, cx| {
+                            let _ = brackets.update(cx, |w, cx| {
+                                w.settings.options.brackets = !w.settings.options.brackets;
+                                w.apply_options(cx);
+                            });
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new(label("show_hidden"))
+                        .checked(options.show_hidden)
+                        .on_click(move |_, _, cx| {
+                            let _ = hidden.update(cx, |w, cx| {
+                                w.settings.options.show_hidden = !w.settings.options.show_hidden;
+                                w.apply_options(cx);
+                            });
+                        }),
+                )
                 .item(
                     PopupMenuItem::new(label("measure"))
                         .disabled(!folder)
@@ -270,14 +323,14 @@ impl Workspace {
             && self.shell().is_none()
             && let Some((&id, _)) = self.files.iter().find(|(_, slot)| slot.shell.is_some())
         {
-            self.active = id;
+            self.activate(id, cx);
         }
         self.update_pane(cx, |p, cx| p.set_navigation(choices.navigation, cx));
         let needs_connection = self.mode != WorkMode::Files && self.shell().is_none();
         if choices.dual && self.files.len() == 1 && !needs_connection {
             let active = self.active;
             self.split(SplitAxis::Columns, win, cx);
-            self.active = active;
+            self.activate(active, cx);
         }
         // A temporary single-pane view must not close other sessions or discard their selection.
         self.solo = !choices.dual && (self.files.len() > 1 || needs_connection);

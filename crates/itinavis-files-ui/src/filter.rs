@@ -53,17 +53,17 @@ impl FilePane {
             self.masks.truncate(32);
         }
         self.mask = mask;
-        self.side
-            .filter_columns(&self.mask, self.options.show_dotfiles);
+        self.side.filter_columns(&self.mask, self.options);
         self.refilter(self.current().map(|e| e.path.clone()), cx);
     }
 
     pub(super) fn refilter(&mut self, restore: Option<PathBuf>, cx: &mut Context<Self>) {
         self.entries.append(&mut self.hidden);
-        if !self.mask.is_empty() || !self.options.show_dotfiles {
-            self.hidden.extend(self.entries.extract_if(.., |e| {
-                !visible(&e.path, &self.mask, self.options.show_dotfiles)
-            }));
+        if !self.mask.is_empty() || !self.options.show_hidden || !self.options.show_system {
+            self.hidden.extend(
+                self.entries
+                    .extract_if(.., |e| !visible(e, &self.mask, self.options)),
+            );
         }
         if !self.marked.is_empty() {
             let mut previous = std::mem::take(&mut self.marked);
@@ -75,15 +75,17 @@ impl FilePane {
             );
         }
         if let Some(map) = self.map.as_mut() {
-            map.update(&self.entries);
+            map.update(&self.entries, self.options);
         }
         self.order();
-        self.selected = restore
-            .and_then(|path| self.entries.iter().position(|e| e.path == path))
-            .or_else(|| (!self.entries.is_empty()).then_some(0));
-        if let Some(ix) = self.selected {
-            self.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
+        if !self.on_parent() || restore.is_some() {
+            self.selected = restore
+                .and_then(|path| self.entries.iter().position(|e| e.path == path))
+                .or_else(|| (!self.entries.is_empty()).then_some(0))
+                .map(Row::Entry)
+                .or_else(|| self.folder.path.parent().map(|_| Row::Parent));
         }
+        self.scroll_to_cursor();
         // Filtering can replace the selected path without changing its row index.
         self.preview_folder(cx);
         cx.emit(PaneEvent::Selection);
@@ -165,10 +167,14 @@ impl FilePane {
     }
 }
 
-pub(super) fn visible(path: &Path, mask: &str, dots: bool) -> bool {
-    let name = path.file_name().unwrap_or_default();
-    (dots || !name.as_encoded_bytes().starts_with(b"."))
-        && (mask.is_empty() || matches(mask, &name.to_string_lossy()))
+pub(super) fn visible(entry: &Entry, mask: &str, options: PaneOptions) -> bool {
+    (options.show_hidden || !entry.hidden)
+        && (options.show_system || !entry.system)
+        && (mask.is_empty()
+            || matches(
+                mask,
+                &entry.path.file_name().unwrap_or_default().to_string_lossy(),
+            ))
 }
 
 #[cfg(test)]

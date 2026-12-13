@@ -1,5 +1,5 @@
 use super::*;
-use gpui_kit::component::{button::ButtonVariant, switch::Switch};
+use gpui_kit::component::button::ButtonVariant;
 use itinavis_files::{Kind, child_path};
 use std::{
     collections::VecDeque,
@@ -197,7 +197,7 @@ pub(super) fn buttons(action: &str) -> DialogButtonProps {
         .cancel_text(label("cancel"))
 }
 
-fn edit(path: &Path) -> io::Result<()> {
+pub(super) fn edit(path: &Path) -> io::Result<()> {
     #[cfg(windows)]
     let mut command = Command::new("notepad.exe");
     #[cfg(target_os = "macos")]
@@ -497,7 +497,7 @@ impl Workspace {
                 };
                 (path, label("open_path"), "open", None)
             }
-            PathAction::Create if view.ready() => {
+            PathAction::Create if view.can_create() => {
                 (String::new(), label("folder_name"), "create", None)
             }
             PathAction::Rename if view.has_single_selection() => {
@@ -533,6 +533,8 @@ impl Workspace {
         });
         let content = form.clone();
         let trigger = self.focus.clone();
+        // A popup menu's focus handle disappears before the dialog closes.
+        window.focus(&trigger, cx);
         let id = window.open_alert_dialog(cx, move |dialog, _, _| {
             let submit = content.clone();
             let cancel = content.clone();
@@ -543,13 +545,10 @@ impl Workspace {
                 .button_props(buttons(button))
                 .child(content.clone())
                 .on_cancel(move |_, _, cx| !cancel.read(cx).busy)
-                .on_ok(move |_, win, cx| {
-                    let close = submit.update(cx, |form, cx| form.submit(win, cx));
-                    if close {
-                        let trigger = trigger.clone();
-                        win.defer(cx, move |win, cx| win.focus(&trigger, cx));
-                    }
-                    close
+                .on_ok(move |_, win, cx| submit.update(cx, |form, cx| form.submit(win, cx)))
+                .on_close(move |_, win, cx| {
+                    let trigger = trigger.clone();
+                    win.defer(cx, move |win, cx| win.focus(&trigger, cx));
                 })
         });
         form.update(cx, |form, _| form.dialog = Some(id));
@@ -602,66 +601,6 @@ impl Workspace {
                     });
                     true
                 })
-        });
-    }
-    pub(super) fn preferences(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let owner = cx.entity();
-        window.open_dialog(cx, move |dialog, _, cx| {
-            let settings = &owner.read(cx).settings;
-            let switches = [
-                ("buttons", settings.buttons),
-                ("cmdline", settings.command),
-                ("compact", settings.options.compact),
-                ("dots", settings.options.show_dotfiles),
-                ("exact", settings.options.exact_bytes),
-                ("serial", settings.serial),
-            ]
-            .map(|(key, value)| {
-                let owner = owner.clone();
-                Switch::new(key)
-                    .checked(value)
-                    .label(label(key))
-                    .on_change(move |next, win, cx| {
-                        owner.update(cx, |w, cx| {
-                            match key {
-                                "buttons" => w.settings.buttons = *next,
-                                "cmdline" => w.settings.command = *next,
-                                "compact" => w.settings.options.compact = *next,
-                                "dots" => w.settings.options.show_dotfiles = *next,
-                                "exact" => w.settings.options.exact_bytes = *next,
-                                "serial" => {
-                                    w.settings.serial = *next;
-                                    w.schedule_transfers(win, cx);
-                                }
-                                _ => return,
-                            }
-                            for slot in w.files.values() {
-                                slot.pane
-                                    .update(cx, |p, cx| p.set_options(w.settings.options, cx));
-                            }
-                            w.save_settings(cx);
-                            cx.notify();
-                        })
-                    })
-            });
-            let owner = owner.clone();
-            dialog.title(label("settings")).child(
-                div().flex().flex_col().gap_3().children(switches).child(
-                    Button::new("plugins")
-                        .label(label("plugins"))
-                        .on_click(move |_, win, cx| {
-                            if let Err(e) =
-                                itinavis_viewer::ensure_plugin_config().and_then(|path| edit(&path))
-                            {
-                                owner.update(cx, |w, cx| {
-                                    w.notice = Some(format!("{} · {e}", label("plugin_error")));
-                                    cx.notify();
-                                });
-                            }
-                            win.close_dialog(cx);
-                        }),
-                ),
-            )
         });
     }
 }
