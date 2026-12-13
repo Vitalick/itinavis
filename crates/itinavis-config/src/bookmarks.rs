@@ -2,7 +2,11 @@
 
 use crate::{read_json, write_json};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, io, path::Path};
+use std::{
+    collections::{BTreeMap, HashSet},
+    io,
+    path::Path,
+};
 
 /// An owner includes the remote endpoint so a reused profile name cannot redirect bookmarks.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -41,6 +45,56 @@ pub enum Owner {
 struct Group {
     owner: Owner,
     paths: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    labels: BTreeMap<String, Labels>,
+}
+
+/// A shortcut and its optional presentation. Only the path is ever opened.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Bookmark {
+    pub path: String,
+    pub name: String,
+    pub group: String,
+}
+
+impl Bookmark {
+    pub fn new(path: String) -> Self {
+        Self {
+            path,
+            ..Self::default()
+        }
+    }
+
+    pub fn valid_labels(&self) -> bool {
+        valid_label(&self.name) && valid_label(&self.group)
+    }
+}
+
+fn valid_label(text: &str) -> bool {
+    text.len() <= 512 && text.trim() == text && !text.contains(char::is_control)
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Labels {
+    name: String,
+    group: String,
+}
+
+impl Group {
+    fn bookmarks(&self) -> Vec<Bookmark> {
+        self.paths
+            .iter()
+            .map(|path| {
+                let mut item = Bookmark::new(path.clone());
+                if let Some(labels) = self.labels.get(path) {
+                    item.name.clone_from(&labels.name);
+                    item.group.clone_from(&labels.group);
+                }
+                item
+            })
+            .collect()
+    }
 }
 
 impl Owner {
@@ -139,6 +193,14 @@ fn read_groups(path: &Path) -> io::Result<Vec<Group>> {
         if !owners.insert(&group.owner) || !group.owner.accepts(&group.paths) {
             return Err(io::ErrorKind::InvalidData.into());
         }
+        if !group.labels.is_empty() {
+            let paths: HashSet<_> = group.paths.iter().collect();
+            if group.labels.iter().any(|(path, labels)| {
+                !paths.contains(path) || !valid_label(&labels.name) || !valid_label(&labels.group)
+            }) {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+        }
     }
     Ok(groups)
 }
@@ -170,13 +232,70 @@ pub fn save(path: &Path, owner: Owner, previous: &[String], paths: &[String]) ->
     if ix.map_or(&[][..], |i| &groups[i].paths) != previous {
         return Err(io::ErrorKind::ResourceBusy.into());
     }
-    if let Some(ix) = ix {
-        groups.remove(ix);
-    }
+    let mut labels = ix.map(|ix| groups.remove(ix).labels).unwrap_or_default();
     if !paths.is_empty() {
+        let kept: HashSet<_> = paths.iter().collect();
+        labels.retain(|p, _| kept.contains(p));
         groups.push(Group {
             owner,
             paths: paths.to_vec(),
+            labels,
+        });
+    }
+    write_json(path, &groups)
+}
+
+/// Read old path-only lists and named favorites in their original order.
+pub fn load_bookmarks(path: &Path, owner: &Owner) -> io::Result<Vec<Bookmark>> {
+    Ok(read_groups(path)?
+        .iter()
+        .find(|g| &g.owner == owner)
+        .map(Group::bookmarks)
+        .unwrap_or_default())
+}
+
+/// Commit names, group membership and order together. Detect concurrent renames
+/// even if neither the paths nor their order have changed.
+pub fn save_bookmarks(
+    path: &Path,
+    owner: Owner,
+    previous: &[Bookmark],
+    items: &[Bookmark],
+) -> io::Result<()> {
+    let paths = items
+        .iter()
+        .map(|item| item.path.clone())
+        .collect::<Vec<_>>();
+    if !owner.accepts(&paths) || !items.iter().all(Bookmark::valid_labels) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let _guard = EDIT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut groups = read_groups(path)?;
+    let existing = groups
+        .iter()
+        .position(|g| g.owner == owner)
+        .map(|i| groups.remove(i));
+    if existing.as_ref().map(Group::bookmarks).unwrap_or_default() != previous {
+        return Err(io::ErrorKind::ResourceBusy.into());
+    }
+    if !paths.is_empty() {
+        let labels = items
+            .iter()
+            .filter(|item| !item.name.is_empty() || !item.group.is_empty())
+            .map(|item| {
+                (
+                    item.path.clone(),
+                    Labels {
+                        name: item.name.clone(),
+                        group: item.group.clone(),
+                    },
+                )
+            })
+            .collect();
+        groups.push(Group {
+            owner,
+            paths,
+            labels,
         });
     }
     write_json(path, &groups)

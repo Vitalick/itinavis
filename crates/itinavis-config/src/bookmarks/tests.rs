@@ -81,6 +81,7 @@ fn invalid_paths_are_never_loaded_or_written() {
             &[Group {
                 owner: owner.clone(),
                 paths,
+                labels: Default::default(),
             }],
         )
         .unwrap();
@@ -109,4 +110,32 @@ fn reject_duplicate_owners_and_paths() {
     );
     let owner = remote("test", "example.org");
     assert!(!owner.accepts(&["/a".into(), "/a".into()]));
+}
+
+#[test]
+fn legacy_paths_labels_and_concurrent_edits_keep_the_same_scope() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("bookmarks.json");
+    let owner = remote("test", "host");
+    let paths = ["/one".to_owned(), "/two".to_owned()];
+    save(&file, owner.clone(), &[], &paths).unwrap();
+    assert!(!fs::read_to_string(&file).unwrap().contains("labels"));
+    let old = load_bookmarks(&file, &owner).unwrap();
+    let mut labels = old.clone();
+    labels[0].name = "Документы".into();
+    labels[0].group = "Работа".into();
+    save_bookmarks(&file, owner.clone(), &old, &labels).unwrap();
+    assert_eq!(load(&file, &owner).unwrap(), paths);
+    assert_eq!(load_bookmarks(&file, &owner).unwrap(), labels);
+    assert_eq!(
+        save_bookmarks(&file, owner.clone(), &old, &[])
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::ResourceBusy
+    );
+    let mut bad = labels.clone();
+    bad[0].name.push('\n');
+    assert!(save_bookmarks(&file, owner.clone(), &labels, &bad).is_err());
+    save(&file, owner.clone(), &paths, &paths[..1]).unwrap();
+    assert_eq!(load_bookmarks(&file, &owner).unwrap(), labels[..1]);
 }
