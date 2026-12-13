@@ -1,5 +1,5 @@
 //! Background file analysis. Each request carries its own source and cancellation handle.
-use itinavis_files::{Kind, Location};
+use itinavis_files::{Entry, Kind, Location};
 use std::{
     collections::HashMap,
     ffi::OsString,
@@ -21,7 +21,7 @@ pub trait Analyzer: Send + Sync {
     /// Return a partial report for inaccessible children. Root failures are errors.
     fn analyze(&self, location: &Location, scan: &Scan) -> io::Result<Report>;
 
-    /// Include logical bytes for each immediate child in the size map.
+    /// Include a directory snapshot and logical bytes for each immediate child.
     fn breakdown(&self, location: &Location, scan: &Scan) -> io::Result<Report> {
         FolderSize.breakdown(location, scan)
     }
@@ -58,22 +58,119 @@ pub struct Issue {
     pub error: io::Error,
 }
 
+/// One snapshot entry. Indices are local to the containing [Report].
+#[derive(Debug, PartialEq, Eq)]
+pub struct Node {
+    /// Only the root has no parent.
+    pub parent: Option<usize>,
+    /// Original file name, without any UI decoration.
+    pub name: OsString,
+    pub kind: Kind,
+    /// Visibility on the source at scan time, independent of the file name on Windows.
+    pub hidden: bool,
+    pub system: bool,
+    /// Logical size, including a directory's descendants exactly once.
+    pub bytes: u64,
+    /// Ordered by decreasing size, then decreasing name.
+    pub children: Vec<usize>,
+    /// False if the subtree has omissions, including any unaccounted bytes.
+    pub complete: bool,
+}
+
 #[derive(Debug, Default)]
 #[non_exhaustive]
 pub struct Report {
     pub progress: Progress,
     /// Only immediate names, never paths to open. Match against the live listing.
     pub sizes: HashMap<OsString, u64>,
+    /// Empty for a summary. For a breakdown the root is at index zero.
+    pub nodes: Vec<Node>,
     /// A bounded sample. Check progress.skipped for the full count.
     pub issues: Vec<Issue>,
 }
 
 impl Report {
+    /// Return the snapshot path below the root. Revalidate it on the live source before use.
+    ///
+    /// # Panics
+    /// Panics if `id` is not an index in this report.
+    pub fn relative_path(&self, mut id: usize) -> PathBuf {
+        let mut names = Vec::new();
+        while let Some(parent) = self.nodes[id].parent {
+            names.push(&self.nodes[id].name);
+            id = parent;
+        }
+        names.into_iter().rev().collect()
+    }
+
     pub fn skip(&mut self, path: PathBuf, error: io::Error) {
         self.progress.skipped += 1;
+        self.record_issue(path, error);
+    }
+
+    fn record_issue(&mut self, path: PathBuf, error: io::Error) {
         if self.issues.len() < 32 {
             self.issues.push(Issue { path, error });
         }
+    }
+
+    fn add_node(&mut self, parent: Option<usize>, entry: &Entry) -> usize {
+        let id = self.nodes.len();
+        self.nodes.push(Node {
+            parent,
+            name: entry.path.file_name().unwrap_or_default().into(),
+            kind: entry.kind,
+            hidden: entry.hidden,
+            system: entry.system,
+            bytes: entry.size.unwrap_or_default(),
+            children: Vec::new(),
+            complete: true,
+        });
+        if let Some(parent) = parent {
+            self.nodes[parent].children.push(id);
+        }
+        id
+    }
+
+    // Both producers insert parents first. Fold bottom-up without recursion or further I/O.
+    fn finish_tree(&mut self, scan: &Scan, imported: bool) -> io::Result<()> {
+        for id in (0..self.nodes.len()).rev() {
+            scan.check()?;
+            if self.nodes[id].kind != Kind::Folder {
+                continue;
+            }
+            let mut children = std::mem::take(&mut self.nodes[id].children);
+            let mut known = 0u64;
+            let mut complete = self.nodes[id].complete;
+            for &child in &children {
+                let node = &self.nodes[child];
+                known = known
+                    .checked_add(node.bytes)
+                    .ok_or(io::ErrorKind::InvalidData)?;
+                complete &= node.complete;
+            }
+            children.sort_unstable_by(|&a, &b| {
+                let (a, b) = (&self.nodes[a], &self.nodes[b]);
+                b.bytes.cmp(&a.bytes).then_with(|| b.name.cmp(&a.name))
+            });
+            let folder = &mut self.nodes[id];
+            if imported {
+                if known > folder.bytes {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                complete &= known == folder.bytes;
+            } else {
+                folder.bytes = known;
+            }
+            folder.complete = complete;
+            folder.children = children;
+        }
+        self.nodes[0].complete &= self.progress.skipped == 0;
+        for &id in &self.nodes[0].children {
+            let child = &self.nodes[id];
+            self.sizes.insert(child.name.clone(), child.bytes);
+        }
+        scan.check()
     }
 }
 
@@ -128,47 +225,46 @@ impl Analyzer for FolderSize {
 }
 
 fn walk(root: &Location, scan: &Scan, details: bool) -> io::Result<Report> {
-    let mut pending = vec![root.path.clone()];
+    let start = Entry::posix(root.path.clone(), Kind::Folder, None);
+    let mut pending = vec![(start, None::<usize>)];
     let mut report = Report::default();
-    while let Some(folder) = pending.pop() {
+    while let Some((directory, parent)) = pending.pop() {
+        let folder = &directory.path;
         scan.check()?;
         // Recheck the directory immediately before descent. Queued folders
         // may have been replaced by links since their parent was listed.
-        let listing = root.source.is_link(&folder).and_then(|link| {
+        let listing = root.source.is_link(folder).and_then(|link| {
             if link {
                 return Err(io::ErrorKind::InvalidInput.into());
             }
-            root.source.list_tree(&folder)
+            root.source.list_tree(folder)
         });
         scan.check()?;
         let entries = match listing {
             Ok(entries) => entries,
-            Err(error) if folder == root.path => return Err(error),
+            Err(error) if *folder == root.path => return Err(error),
             Err(error) => {
-                report.skip(folder, error);
+                if let Some(id) = parent {
+                    report.nodes[id].complete = false;
+                }
+                report.skip(directory.path, error);
                 continue;
             }
         };
         report.progress.folders += 1;
-        let top = folder
-            .strip_prefix(&root.path)
-            .ok()
-            .and_then(|p| p.iter().next());
-        let before = report.progress.bytes;
+        let id = details.then(|| report.add_node(parent, &directory));
+        let skipped = report.progress.skipped;
         for entry in entries {
             scan.check()?;
-            let path = entry.path;
-            if path.parent() != Some(folder.as_path()) || path.file_name().is_none() {
-                report.skip(path, io::ErrorKind::InvalidData.into());
+            if entry.path.parent() != Some(folder.as_path()) || entry.path.file_name().is_none() {
+                report.skip(entry.path, io::ErrorKind::InvalidData.into());
                 continue;
             }
             match (entry.kind, entry.size) {
-                (Kind::Folder, _) => pending.push(path),
+                (Kind::Folder, _) => pending.push((entry, id)),
                 (Kind::File, Some(bytes)) => {
-                    if details && top.is_none() {
-                        report
-                            .sizes
-                            .insert(path.file_name().unwrap_or_default().into(), bytes);
+                    if id.is_some() {
+                        report.add_node(id, &entry);
                     }
                     let progress = &mut report.progress;
                     progress.bytes = progress
@@ -180,20 +276,23 @@ fn walk(root: &Location, scan: &Scan, details: bool) -> io::Result<Report> {
                         scan.publish(*progress);
                     }
                 }
-                (Kind::File, None) => report.skip(path, io::ErrorKind::InvalidData.into()),
-                (Kind::Other, _) => match root.source.is_link(&path) {
+                (Kind::File, None) => report.skip(entry.path, io::ErrorKind::InvalidData.into()),
+                (Kind::Other, _) => match root.source.is_link(&entry.path) {
                     Ok(true) => {}
-                    Ok(false) => report.skip(path, io::ErrorKind::Unsupported.into()),
-                    Err(error) => report.skip(path, error),
+                    Ok(false) => report.skip(entry.path, io::ErrorKind::Unsupported.into()),
+                    Err(error) => report.skip(entry.path, error),
                 },
             }
         }
-        if details && let Some(name) = top {
-            *report.sizes.entry(name.to_owned()).or_default() += report.progress.bytes - before;
+        if let Some(id) = id {
+            report.nodes[id].complete = report.progress.skipped == skipped;
         }
         scan.publish(report.progress);
     }
     scan.check()?;
+    if details {
+        report.finish_tree(scan, false)?;
+    }
     scan.publish(report.progress);
     Ok(report)
 }

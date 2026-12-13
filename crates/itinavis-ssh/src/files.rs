@@ -76,7 +76,7 @@ impl FileSource for Remote {
                 FileType::File => (Kind::File, item.metadata().size),
                 FileType::Symlink | FileType::Other => (Kind::Other, None),
             };
-            entries.push(Entry { path, kind, size });
+            entries.push(Entry::posix(path, kind, size));
         }
         entries.sort_by_cached_key(|e| {
             (

@@ -33,11 +33,7 @@ impl FileSource for Source {
             ("a.log", Kind::File, Some(1)),
             ("отчёт1.TXT", Kind::File, Some(4)),
         ]
-        .map(|(name, kind, size)| Entry {
-            path: folder.join(name),
-            kind,
-            size,
-        })
+        .map(|(name, kind, size)| Entry::posix(folder.join(name), kind, size))
         .into())
     }
 

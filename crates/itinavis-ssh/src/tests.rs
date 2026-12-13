@@ -116,6 +116,7 @@ fn ssh_sftp_and_pty_share_one_connection() {
     assert_eq!(receive(), b"pwd\r");
 
     assert_eq!(folder.path, Path::new("/home/test"));
+    check_size_map(&folder.at("/map".into()));
     let local = Location {
         source: Arc::new(LocalFiles),
         path: home.path().join("тест.bin"),
@@ -183,6 +184,63 @@ fn ssh_sftp_and_pty_share_one_connection() {
     assert!(folder.source.list(&folder.path).unwrap().is_empty());
     terminal.send(b"ls\r".to_vec()).unwrap();
     assert_eq!(receive(), b"ls\r");
+}
+
+// A read-only tree served via READDIR and LSTAT. The files have no readable contents.
+const MAP: [(&str, Option<u64>); 9] = [
+    ("/map/A", None),
+    ("/map/B", Some(400)),
+    ("/map/A/x", Some(450)),
+    ("/map/A/C", None),
+    ("/map/A/C/x", Some(100)),
+    ("/map/A/C/y", Some(50)),
+    ("/map/A/C/zero", Some(0)),
+    ("/map/.empty", None),
+    ("/map/.dotfile", Some(0)),
+];
+
+fn check_size_map(folder: &Location) {
+    use itinavis_analysis::{Analyzer, FolderSize, Report, Scan};
+    let listing = folder.source.list(&folder.path).unwrap();
+    assert_eq!(listing.len(), 4);
+    for entry in listing {
+        assert_eq!(
+            entry.hidden,
+            entry.path.ends_with(".empty") || entry.path.ends_with(".dotfile")
+        );
+        assert!(!entry.system);
+    }
+    let temp = tempfile::tempdir().unwrap();
+    for (name, bytes) in MAP {
+        let path = temp.path().join(name.strip_prefix("/map/").unwrap());
+        match bytes {
+            Some(size) => std::fs::File::create(path).unwrap().set_len(size).unwrap(),
+            None => std::fs::create_dir(path).unwrap(),
+        }
+    }
+    let local = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let tree = |report: &Report| {
+        report
+            .nodes
+            .iter()
+            .enumerate()
+            .map(|(id, node)| {
+                (
+                    report.relative_path(id),
+                    (node.kind, node.bytes, node.complete),
+                )
+            })
+            .collect::<HashMap<_, _>>()
+    };
+    let native = FolderSize.breakdown(&local, &Scan::default()).unwrap();
+    let remote = FolderSize.breakdown(folder, &Scan::default()).unwrap();
+    assert_eq!(remote.progress, native.progress);
+    assert_eq!(remote.progress.bytes, 1000);
+    assert_eq!(remote.sizes, native.sizes);
+    assert_eq!(tree(&remote), tree(&native));
 }
 
 struct Broken;
@@ -303,6 +361,13 @@ fn regular() -> FileAttributes {
     }
 }
 
+fn directory() -> FileAttributes {
+    FileAttributes {
+        permissions: Some(0o040700),
+        ..Default::default()
+    }
+}
+
 impl russh_sftp::server::Handler for Memory {
     type Error = StatusCode;
     fn unimplemented(&self) -> StatusCode {
@@ -319,11 +384,34 @@ impl russh_sftp::server::Handler for Memory {
         self.listed = false;
         Ok(Handle { id, handle })
     }
-    async fn readdir(&mut self, id: u32, _: String) -> Result<Name, StatusCode> {
-        if self.listed || self.files.is_empty() {
+    async fn readdir(&mut self, id: u32, handle: String) -> Result<Name, StatusCode> {
+        if self.listed {
             return Err(StatusCode::Eof);
         }
         self.listed = true;
+        if handle.starts_with("/map") {
+            let files: Vec<_> = MAP
+                .iter()
+                .filter_map(|(path, size)| {
+                    let (parent, name) = path.rsplit_once('/')?;
+                    let attrs = match size {
+                        Some(bytes) => FileAttributes {
+                            size: Some(*bytes),
+                            ..regular()
+                        },
+                        None => directory(),
+                    };
+                    (parent == handle).then(|| File::new(name, attrs))
+                })
+                .collect();
+            if files.is_empty() {
+                return Err(StatusCode::Eof);
+            }
+            return Ok(Name { id, files });
+        }
+        if self.files.is_empty() {
+            return Err(StatusCode::Eof);
+        }
         let files = self
             .files
             .iter()
@@ -356,6 +444,12 @@ impl russh_sftp::server::Handler for Memory {
         Ok(ok(id))
     }
     async fn lstat(&mut self, id: u32, path: String) -> Result<Attrs, StatusCode> {
+        if path == "/map" || MAP.contains(&(path.as_str(), None)) {
+            return Ok(Attrs {
+                id,
+                attrs: directory(),
+            });
+        }
         if !self.files.contains_key(&path) {
             return Err(StatusCode::NoSuchFile);
         }

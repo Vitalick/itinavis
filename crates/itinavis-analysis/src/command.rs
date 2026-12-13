@@ -1,8 +1,9 @@
 use crate::{Analyzer, FolderSize, Progress, Report, Scan};
-use itinavis_files::Location;
+use itinavis_files::{Entry, Kind, Location};
 use std::{
+    collections::BTreeMap,
     io::{self, Read, Seek},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     process::{Command, Stdio},
     thread,
     time::Duration,
@@ -60,36 +61,92 @@ impl SizeCommand {
     }
 }
 
-// Stream the snapshot. Only the names in the active directory are needed.
 fn read_sizes(path: &Path, root: &Path, report: &mut Report, scan: &Scan) -> io::Result<()> {
     let mut reader = csv::Reader::from_path(path)?;
     let headers = reader.headers()?;
-    let index = |name| {
-        headers
-            .iter()
-            .position(|v| v == name)
-            .ok_or(io::ErrorKind::InvalidData)
-    };
-    let (path, kind, bytes) = (index("path")?, index("kind")?, index("logical_bytes")?);
+    let column = |name| headers.iter().position(|v| v == name);
+    let invalid = io::ErrorKind::InvalidData;
+    let path = column("path").ok_or(invalid)?;
+    let kind = column("kind").ok_or(invalid)?;
+    let bytes = column("logical_bytes").ok_or(invalid)?;
+    let error = column("error");
+    let flags = ["scan_failed", "scan_warning", "depth_limited"].map(column);
     let mut row = csv::StringRecord::new();
-    let mut found = false;
+    // Path order puts each parent before its subtree, even for shuffled rows.
+    let mut rows = BTreeMap::new();
+    let mut files = 0;
+    let mut folders = 0;
+    let mut skipped = 0;
     while reader.read_record(&mut row)? {
         scan.check()?;
         let entry = Path::new(&row[path]);
-        if entry == root && &row[kind] == "directory" {
-            found = true;
+        let relative = entry.strip_prefix(root).map_err(|_| invalid)?;
+        if row[path].contains('\0')
+            || relative.components().any(|c| {
+                !matches!(c, Component::Normal(name) if Path::new(name).file_name() == Some(name))
+            })
+        {
+            return Err(invalid.into());
         }
-        if entry.parent() == Some(root) && matches!(&row[kind], "file" | "directory") {
-            let name = entry.file_name().ok_or(io::ErrorKind::InvalidData)?;
-            let size = row[bytes].parse().map_err(|_| io::ErrorKind::InvalidData)?;
-            if report.sizes.insert(name.into(), size).is_some() {
-                return Err(io::ErrorKind::InvalidData.into());
+        let size = row[bytes].parse().map_err(|_| invalid)?;
+        let kind = match &row[kind] {
+            "file" => {
+                files += 1;
+                Kind::File
             }
+            "directory" => {
+                folders += 1;
+                Kind::Folder
+            }
+            "symlink" | "other" if size == 0 => Kind::Other,
+            _ => return Err(invalid.into()),
+        };
+        let message = error.map(|i| &row[i]).filter(|s| !s.is_empty());
+        let complete = message.is_none() && !flags.iter().flatten().any(|&i| &row[i] == "true");
+        if !complete {
+            skipped += 1;
+            let error = message.map_or_else(|| invalid.into(), |s| io::Error::other(s.to_owned()));
+            report.record_issue(entry.into(), error);
+        }
+        if rows
+            .insert(entry.to_owned(), (kind, size, complete))
+            .is_some()
+        {
+            return Err(invalid.into());
         }
     }
-    if !found {
-        return Err(io::ErrorKind::InvalidData.into());
+    let Some((Kind::Folder, bytes, complete)) = rows.remove(root) else {
+        return Err(invalid.into());
+    };
+    let summary = report.progress;
+    if bytes != summary.bytes || files > summary.files || folders > summary.folders {
+        return Err(invalid.into());
     }
+    let root_id = report.add_node(None, &Entry::from_scan(root.into(), Kind::Folder, bytes));
+    report.nodes[root_id].complete =
+        complete && files == summary.files && folders == summary.folders;
+    let mut parents = vec![(root.to_owned(), root_id)];
+    for (path, (kind, size, complete)) in rows {
+        scan.check()?;
+        let parent = path.parent().ok_or(invalid)?;
+        while parents.last().is_some_and(|(p, _)| p != parent) {
+            parents.pop();
+        }
+        let &(_, parent) = parents.last().ok_or(invalid)?;
+        if kind == Kind::Other {
+            report.nodes[parent].complete &= complete;
+            continue;
+        }
+        let entry = Entry::from_scan(path, kind, size);
+        let id = report.add_node(Some(parent), &entry);
+        report.nodes[id].complete = complete;
+        if kind == Kind::Folder {
+            parents.push((entry.path, id));
+        }
+    }
+    report.progress.skipped = summary.skipped.max(skipped);
+    report.finish_tree(scan, true)?;
+    scan.publish(report.progress);
     Ok(())
 }
 
@@ -148,6 +205,110 @@ fn parse_summary(output: &str) -> Option<Progress> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn csv_snapshot(rows: &str, scan: &Scan) -> io::Result<Report> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("sizes.csv");
+        std::fs::write(&path, format!("path,kind,logical_bytes,error\n{rows}"))?;
+        let mut report = Report {
+            progress: Progress {
+                bytes: 1000,
+                files: 4,
+                folders: 3,
+                skipped: 0,
+            },
+            ..Report::default()
+        };
+        read_sizes(&path, Path::new("root"), &mut report, scan)?;
+        Ok(report)
+    }
+
+    #[test]
+    fn shuffled_rows_keep_nested_totals_and_order_children_by_size() {
+        let rows = "root/A/C/y,file,50,\n\
+                    root/B,file,400,\n\
+                    root/A/C/x,file,100,\n\
+                    root/A/C,directory,150,\n\
+                    root/A/x,file,450,\n\
+                    root/alias,symlink,0,\n\
+                    root/A,directory,600,\n\
+                    root,directory,1000,\n";
+        let report = csv_snapshot(rows, &Scan::default()).unwrap();
+        assert_eq!(report.nodes.len(), 7);
+        assert!(report.nodes.iter().all(|node| node.complete));
+        assert_eq!(report.sizes.len(), 2);
+        assert_eq!(report.sizes[std::ffi::OsStr::new("A")], 600);
+        let children = |id: usize| {
+            report.nodes[id]
+                .children
+                .iter()
+                .map(|&i| report.nodes[i].bytes)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(children(0), [600, 400]);
+        let a = report.nodes[0].children[0];
+        assert_eq!(children(a), [450, 150]);
+        let c = report.nodes[a].children[1];
+        assert_eq!(children(c), [100, 50]);
+        assert_eq!(
+            report.relative_path(report.nodes[c].children[0]),
+            Path::new("A/C/x")
+        );
+        let cancelled = Scan::default();
+        cancelled.cancel();
+        assert_eq!(
+            csv_snapshot(rows, &cancelled).unwrap_err().kind(),
+            io::ErrorKind::Interrupted
+        );
+    }
+
+    #[test]
+    fn partial_csv_keeps_reported_folder_size_and_marks_only_affected_branches() {
+        let rows = "root,directory,1000,\n\
+                    root/B,file,400,\n\
+                    root/A,directory,600,\n\
+                    root/A/x,file,450,\n\
+                    root/A/denied,directory,0,permission denied\n";
+        let scan = Scan::default();
+        let report = csv_snapshot(rows, &scan).unwrap();
+        assert_eq!(report.progress, scan.progress());
+        assert_eq!(report.progress.skipped, 1);
+        assert_eq!(report.issues[0].path, Path::new("root/A/denied"));
+        assert_eq!(report.nodes[0].bytes, 1000);
+        let a = &report.nodes[report.nodes[0].children[0]];
+        assert_eq!(a.bytes, 600);
+        assert_eq!(report.nodes[a.children[0]].bytes, 450);
+        for node in &report.nodes {
+            assert_eq!(node.complete, node.kind == Kind::File);
+        }
+    }
+
+    #[test]
+    fn csv_rejects_ambiguous_paths_and_impossible_totals() {
+        for invalid in [
+            "root,directory,1000,",
+            "root/a,file,1,\nroot/a,file,2,",
+            "outside/file,file,10,",
+            "root/../outside,file,10,",
+            "root/missing/file,file,10,",
+            "root/a,file,2,\nroot/a/b,file,1,",
+            "root/link,symlink,0,\nroot/link/child,file,3,",
+            "root/a,directory,9,\nroot/a/b,file,10,",
+            "root/a,file,1001,",
+            "root/a,file,18446744073709551615,\nroot/b,file,1,",
+            "root/a,file,-1,",
+            #[cfg(windows)]
+            "root/a,directory,1,\nroot/a/C:elsewhere,file,1,",
+            "root/a,unknown,0,",
+        ] {
+            let rows = format!("root,directory,1000,\n{invalid}\n");
+            let error = csv_snapshot(&rows, &Scan::default()).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{invalid}");
+        }
+        for rows in ["root,directory,999,", "root,file,1000,", "root/a,file,10,"] {
+            assert!(csv_snapshot(rows, &Scan::default()).is_err());
+        }
+    }
 
     #[test]
     #[cfg(any(unix, windows))]

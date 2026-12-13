@@ -358,11 +358,7 @@ mod tests {
                 let path = PathBuf::from(format!("entry-{size}"));
                 report.sizes.insert(path.as_os_str().to_owned(), size);
                 report.progress.bytes += size;
-                Entry {
-                    path,
-                    size: Some(size),
-                    kind: Kind::File,
-                }
+                Entry::posix(path, Kind::File, Some(size))
             })
             .collect::<Vec<_>>();
         report.progress.bytes += 123;

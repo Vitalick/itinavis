@@ -85,6 +85,68 @@ pub struct Entry {
     pub path: PathBuf,
     pub kind: Kind,
     pub size: Option<u64>,
+    /// Hidden by the source's native convention, independently of readability.
+    pub hidden: bool,
+    /// The Windows system attribute, independent of the hidden bit.
+    pub system: bool,
+}
+
+impl Entry {
+    /// Unix-style entries, including SFTP listings on Windows.
+    pub fn posix(path: PathBuf, kind: Kind, size: Option<u64>) -> Self {
+        let hidden = path
+            .file_name()
+            .is_some_and(|s| s.as_encoded_bytes().starts_with(b"."));
+        Self {
+            path,
+            kind,
+            size,
+            hidden,
+            system: false,
+        }
+    }
+
+    /// Attach local visibility attributes to a path supplied by a disk scanner.
+    pub fn from_scan(path: PathBuf, kind: Kind, size: u64) -> Self {
+        #[cfg(not(windows))]
+        {
+            Self::posix(path, kind, Some(size))
+        }
+        #[cfg(windows)]
+        {
+            let metadata = fs::symlink_metadata(&path).ok();
+            Self::windows(path, kind, Some(size), metadata)
+        }
+    }
+
+    fn local(item: &fs::DirEntry, meta: Option<&fs::Metadata>, kind: Kind) -> Self {
+        let size = meta.filter(|_| kind == Kind::File).map(fs::Metadata::len);
+        #[cfg(not(windows))]
+        {
+            Self::posix(item.path(), kind, size)
+        }
+        #[cfg(windows)]
+        {
+            // Read the listing's attributes even for a broken link or an inaccessible target.
+            Self::windows(item.path(), kind, size, item.metadata().ok())
+        }
+    }
+
+    #[cfg(windows)]
+    fn windows(path: PathBuf, kind: Kind, size: Option<u64>, meta: Option<fs::Metadata>) -> Self {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM,
+        };
+        let attrs = meta.map_or(0, |m| m.file_attributes());
+        Self {
+            path,
+            kind,
+            size,
+            hidden: attrs & FILE_ATTRIBUTE_HIDDEN != 0,
+            system: attrs & FILE_ATTRIBUTE_SYSTEM != 0,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -102,11 +164,7 @@ impl FileSource for LocalFiles {
             .map(|item| {
                 let item = item?;
                 let Ok(meta) = item.metadata() else {
-                    return Ok(Entry {
-                        path: item.path(),
-                        kind: Kind::Other,
-                        size: None,
-                    });
+                    return Ok(Entry::local(&item, None, Kind::Other));
                 };
                 #[cfg(windows)]
                 let link = {
@@ -124,11 +182,7 @@ impl FileSource for LocalFiles {
                 } else {
                     Kind::Other
                 };
-                Ok(Entry {
-                    path: item.path(),
-                    kind,
-                    size: (kind == Kind::File).then_some(meta.len()),
-                })
+                Ok(Entry::local(&item, Some(&meta), kind))
             })
             .collect()
     }
@@ -186,19 +240,15 @@ impl FileSource for LocalFiles {
     fn list(&self, folder: &Path) -> io::Result<Vec<Entry>> {
         let mut entries = Vec::new();
         for item in fs::read_dir(folder)? {
-            let path = item?.path();
+            let item = item?;
             // Follow links for navigation, but keep broken or inaccessible entries visible.
-            let meta = fs::metadata(&path).ok();
+            let meta = fs::metadata(item.path()).ok();
             let kind = match &meta {
                 Some(m) if m.is_dir() => Kind::Folder,
                 Some(m) if m.is_file() => Kind::File,
                 _ => Kind::Other,
             };
-            entries.push(Entry {
-                path,
-                kind,
-                size: meta.filter(|m| m.is_file()).map(|m| m.len()),
-            });
+            entries.push(Entry::local(&item, meta.as_ref(), kind));
         }
         entries.sort_by_cached_key(|e| {
             (
@@ -235,6 +285,56 @@ impl FileSource for LocalFiles {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_visibility_follows_hidden_and_system_independently_of_names() {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM, SetFileAttributesW,
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let cases = [
+            (".visible", false, false),
+            ("hidden", true, false),
+            ("system", false, true),
+            ("both", true, true),
+        ];
+        for (name, hidden, system) in cases {
+            let path = temp.path().join(name);
+            fs::create_dir(&path).unwrap();
+            if hidden || system {
+                let path: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+                let flags = (u32::from(hidden) * FILE_ATTRIBUTE_HIDDEN)
+                    | (u32::from(system) * FILE_ATTRIBUTE_SYSTEM);
+                // SAFETY: path is a live NUL-terminated UTF-16 buffer for this call.
+                assert_ne!(unsafe { SetFileAttributesW(path.as_ptr(), flags) }, 0);
+            }
+        }
+        for items in [
+            LocalFiles.list(temp.path()),
+            LocalFiles.list_tree(temp.path()),
+        ] {
+            let items = items.unwrap();
+            for (name, hidden, system) in cases {
+                let entry = items.iter().find(|e| e.path.ends_with(name)).unwrap();
+                assert_eq!(entry.kind, Kind::Folder);
+                assert_eq!((entry.hidden, entry.system), (hidden, system), "{name}");
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_visibility_uses_only_the_basename() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path().join(".private");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("plain.txt"), []).unwrap();
+        assert!(LocalFiles.list(temp.path()).unwrap()[0].hidden);
+        let item = &LocalFiles.list(&folder).unwrap()[0];
+        assert!(!item.hidden && !item.system);
+    }
 
     #[test]
     fn rename_stays_in_the_folder_and_preserves_existing_entries() {

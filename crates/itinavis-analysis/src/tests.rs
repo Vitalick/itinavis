@@ -1,6 +1,26 @@
 use super::*;
-use itinavis_files::{Entry, FileSource, LocalFiles};
+use itinavis_files::{FileSource, LocalFiles};
 use std::{fs, io::Read, path::Path};
+
+fn snapshot(report: &Report) -> Vec<(PathBuf, Kind, u64, bool)> {
+    let mut entries = Vec::new();
+    let mut pending = vec![0];
+    while let Some(id) = pending.pop() {
+        let node = &report.nodes[id];
+        entries.push((
+            report.relative_path(id),
+            node.kind,
+            node.bytes,
+            node.complete,
+        ));
+        for &child in &node.children {
+            assert_eq!(report.nodes[child].parent, Some(id));
+            pending.push(child);
+        }
+    }
+    assert_eq!(entries.len(), report.nodes.len());
+    entries
+}
 
 #[test]
 fn nested_folders_include_empty_ones_and_non_ascii_names() {
@@ -27,11 +47,23 @@ fn nested_folders_include_empty_ones_and_non_ascii_names() {
     assert_eq!(scan.progress(), result.progress);
     assert!(result.issues.is_empty());
     assert!(result.sizes.is_empty());
+    assert!(result.nodes.is_empty());
     let full = FolderSize.breakdown(&root, &Scan::default()).unwrap();
     assert_eq!(full.progress, result.progress);
     assert_eq!(full.sizes.len(), 3);
     assert_eq!(full.sizes[std::ffi::OsStr::new("вложенная")], 257);
     assert_eq!(full.sizes[std::ffi::OsStr::new("zero")], 0);
+    assert_eq!(
+        snapshot(&full),
+        vec![
+            ("".into(), Kind::Folder, 267, true),
+            ("zero".into(), Kind::File, 0, true),
+            ("b".into(), Kind::File, 10, true),
+            ("вложенная".into(), Kind::Folder, 257, true),
+            ("вложенная/empty".into(), Kind::Folder, 0, true),
+            ("вложенная/a".into(), Kind::File, 257, true),
+        ]
+    );
 }
 
 #[test]
@@ -44,7 +76,13 @@ fn external_scanner_matches_local_breakdown() {
         path: temp.path().into(),
     };
     fs::create_dir_all(root.path.join("Каталог, с пробелами/empty")).unwrap();
-    fs::write(root.path.join("Каталог, с пробелами/nested.dat"), [0; 2048]).unwrap();
+    fs::create_dir_all(root.path.join("Каталог, с пробелами/deeper")).unwrap();
+    fs::write(root.path.join("Каталог, с пробелами/nested.dat"), [0; 1024]).unwrap();
+    fs::write(
+        root.path.join("Каталог, с пробелами/deeper/nested.dat"),
+        [0; 1024],
+    )
+    .unwrap();
     fs::write(root.path.join("notes.txt"), [0; 1024]).unwrap();
     let external = command::SizeCommand(program.into());
     let report = external.breakdown(&root, &Scan::default()).unwrap();
@@ -52,6 +90,7 @@ fn external_scanner_matches_local_breakdown() {
     assert_eq!(native.progress, report.progress);
     assert_eq!(report.progress.bytes, 3072);
     assert_eq!(native.sizes, report.sizes);
+    assert_eq!(snapshot(&native), snapshot(&report));
     assert_eq!(
         external.analyze(&root, &Scan::default()).unwrap().progress,
         native.progress
@@ -101,11 +140,7 @@ impl FileSource for Remote {
         if let Some(scan) = &self.0 {
             scan.cancel();
         }
-        let entry = |name, kind, size| Entry {
-            path: path.join(name),
-            kind,
-            size,
-        };
+        let entry = |name, kind, size| Entry::posix(path.join(name), kind, size);
         Ok(vec![
             entry("readable", Kind::File, Some(41)),
             entry("link", Kind::Other, None),
@@ -134,6 +169,13 @@ fn remote_paths_stay_on_the_source_and_omissions_are_explicit() {
     assert_eq!(map.progress, report.progress);
     assert_eq!(map.sizes.len(), 1);
     assert_eq!(map.sizes[std::ffi::OsStr::new("readable")], 41);
+    assert_eq!(
+        snapshot(&map),
+        vec![
+            ("".into(), Kind::Folder, 41, false),
+            ("readable".into(), Kind::File, 41, true),
+        ]
+    );
     assert_eq!(
         report.progress,
         Progress {
@@ -173,6 +215,48 @@ fn cancellation_during_listing_discards_the_response() {
     assert_eq!(scan.progress(), Progress::default());
 }
 
+#[test]
+fn deep_snapshot_lists_each_folder_once_and_keeps_all_small_files() {
+    use std::sync::atomic::AtomicUsize;
+
+    struct DeepTree(AtomicUsize);
+    impl FileSource for DeepTree {
+        fn is_link(&self, _: &Path) -> io::Result<bool> {
+            Ok(false)
+        }
+
+        fn list(&self, _: &Path) -> io::Result<Vec<Entry>> {
+            panic!("must use tree metadata")
+        }
+
+        fn list_tree(&self, folder: &Path) -> io::Result<Vec<Entry>> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            if folder.components().count() < 512 {
+                return Ok(vec![Entry::posix(folder.join("d"), Kind::Folder, None)]);
+            }
+            Ok((0..4000)
+                .map(|i| Entry::posix(folder.join(i.to_string()), Kind::File, Some(1)))
+                .collect())
+        }
+
+        fn open(&self, _: &Path) -> io::Result<Box<dyn Read + Send>> {
+            panic!("must not read any file")
+        }
+    }
+
+    let source = Arc::new(DeepTree(AtomicUsize::new(0)));
+    let location = Location {
+        source: source.clone(),
+        path: "root".into(),
+    };
+    let report = FolderSize.breakdown(&location, &Scan::default()).unwrap();
+    assert_eq!(report.progress.bytes, 4000);
+    assert_eq!(report.nodes.len(), 4512);
+    assert_eq!(report.nodes[0].bytes, 4000);
+    assert_eq!(report.relative_path(512).components().count(), 512);
+    assert_eq!(source.0.load(Ordering::Relaxed), 512);
+}
+
 #[cfg(unix)]
 #[test]
 fn directory_cycles_and_file_links_are_excluded() {
@@ -195,4 +279,7 @@ fn directory_cycles_and_file_links_are_excluded() {
             skipped: 0
         }
     );
+    let map = FolderSize.breakdown(&root, &Scan::default()).unwrap();
+    assert_eq!(map.nodes.len(), 2);
+    assert!(map.nodes[0].complete);
 }

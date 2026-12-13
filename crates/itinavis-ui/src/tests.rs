@@ -630,11 +630,11 @@ async fn quick_preview_uses_the_same_handler_for_remote_and_local(cx: &mut TestA
             true
         }
         fn list(&self, folder: &Path) -> io::Result<Vec<Entry>> {
-            Ok(vec![Entry {
-                path: folder.join("отчёт.demo"),
-                kind: Kind::File,
-                size: Some(self.0.len() as u64),
-            }])
+            Ok(vec![Entry::posix(
+                folder.join("отчёт.demo"),
+                Kind::File,
+                Some(self.0.len() as u64),
+            )])
         }
         fn open(&self, path: &Path) -> io::Result<Box<dyn Read + Send>> {
             assert_eq!(path, Path::new("/remote/отчёт.demo"));

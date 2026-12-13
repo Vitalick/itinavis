@@ -4412,6 +4412,7 @@ name = "itinavis-ssh"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "itinavis-analysis",
  "itinavis-files",
  "rand 0.10.4",
  "russh",
