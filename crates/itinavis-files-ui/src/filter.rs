@@ -53,6 +53,8 @@ impl FilePane {
             self.masks.truncate(32);
         }
         self.mask = mask;
+        self.side
+            .filter_columns(&self.mask, self.options.show_dotfiles);
         self.refilter(self.current().map(|e| e.path.clone()), cx);
     }
 
@@ -60,9 +62,7 @@ impl FilePane {
         self.entries.append(&mut self.hidden);
         if !self.mask.is_empty() || !self.options.show_dotfiles {
             self.hidden.extend(self.entries.extract_if(.., |e| {
-                let name = e.path.file_name().unwrap_or_default();
-                (!self.options.show_dotfiles && name.as_encoded_bytes().starts_with(b"."))
-                    || (!self.mask.is_empty() && !matches(&self.mask, &name.to_string_lossy()))
+                !visible(&e.path, &self.mask, self.options.show_dotfiles)
             }));
         }
         if !self.marked.is_empty() {
@@ -85,19 +85,26 @@ impl FilePane {
             self.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
         }
         // Filtering can replace the selected path without changing its row index.
+        self.preview_folder(cx);
         cx.emit(PaneEvent::Selection);
         cx.notify();
     }
 
     /// Edit this pane's filename mask. Confirming an empty field shows all names again.
     pub fn filter_dialog(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let field = cx.new(|cx| InputState::new(window, cx).default_value(self.mask.clone()));
+        let trigger = window.focused(cx);
+        let field = cx.new(|cx| {
+            let mut field = InputState::new(window, cx).default_value(self.mask.clone());
+            field.select_all(window, cx);
+            field
+        });
         let focus = field.clone();
         let pane = cx.weak_entity();
         let masks = self.masks.clone();
         window.open_alert_dialog(cx, move |dialog, _, _| {
             let field = field.clone();
             let pane = pane.clone();
+            let trigger = trigger.clone();
             let input = div()
                 .flex()
                 .gap_2()
@@ -144,19 +151,26 @@ impl FilePane {
                 )
                 .child(input)
                 .child(div().text_sm().child(label("mask_hint")))
-                .on_ok(move |_, _, cx| {
+                .on_ok(move |_, win, cx| {
                     let mask = field.read(cx).value();
                     let _ = pane.update(cx, |p, cx| p.set_mask(mask, cx));
+                    // Enter can leave focus on the removed input when motion is reduced.
+                    if let Some(trigger) = trigger.clone() {
+                        win.defer(cx, move |win, cx| win.focus(&trigger, cx));
+                    }
                     true
                 })
         });
         window.on_next_frame(move |win, cx| {
-            focus.update(cx, |f, cx| {
-                f.focus(win, cx);
-                f.select_all(win, cx);
-            })
+            focus.update(cx, |f, cx| f.focus(win, cx))
         });
     }
+}
+
+pub(super) fn visible(path: &Path, mask: &str, dots: bool) -> bool {
+    let name = path.file_name().unwrap_or_default();
+    (dots || !name.as_encoded_bytes().starts_with(b"."))
+        && (mask.is_empty() || matches(mask, &name.to_string_lossy()))
 }
 
 #[cfg(test)]

@@ -1,9 +1,9 @@
-use super::{FilePane, PaneOptions};
+use super::{FilePane, Navigation, PaneOptions};
 use gpui_kit::{
-    AppContext, TestAppContext,
+    AppContext, ScrollDelta, TestAppContext, point, px, size,
     test::{TestQueryExt, TestWindowExt},
 };
-use itinavis_files::{Entry, FileSource, Kind, Location};
+use itinavis_files::{Entry, FileSource, Kind, LocalFiles, Location};
 use std::{
     io::{self, Read},
     path::{Path, PathBuf},
@@ -69,6 +69,200 @@ fn root(source: Arc<Source>) -> Location {
 
 fn cursor(pane: &FilePane) -> &Path {
     &pane.current().unwrap().path
+}
+
+#[gpui_kit::test]
+fn local_tree_and_columns_return_to_each_selected_folder(cx: &mut TestAppContext) {
+    let package = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: package.parent().unwrap().to_owned(),
+    };
+    let pane = cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx));
+    cx.run_until_parked();
+    let levels = [
+        package.to_owned(),
+        package.join("src"),
+        package.join("src/navigation"),
+    ];
+    for mode in [Navigation::Tree, Navigation::Columns] {
+        pane.update(cx, |p, cx| p.set_navigation(mode, cx));
+        for path in &levels {
+            pane.update(cx, |p, cx| {
+                let i = p.entries.iter().position(|e| e.path == *path).unwrap();
+                p.select(i, cx);
+                p.navigate_side(true, cx);
+            });
+            cx.run_until_parked();
+            pane.update(cx, |p, _| assert_eq!(&p.folder.path, path));
+        }
+        for path in levels.iter().rev() {
+            pane.update(cx, |p, cx| p.navigate_side(false, cx));
+            cx.run_until_parked();
+            pane.update(cx, |p, _| {
+                assert_eq!(p.folder.path, path.parent().unwrap());
+                assert_eq!(cursor(p), path);
+            });
+        }
+    }
+}
+
+#[gpui_kit::test]
+async fn columns_fit_the_nearest_levels_after_navigation_and_resize(cx: &mut TestAppContext) {
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, |_, cx| {
+                cx.new(|cx| FilePane::new(root(Arc::default()), PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1060.), px(420.)));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| p.set_navigation(Navigation::Columns, cx));
+    cx.run_until_parked();
+    let mut folder = PathBuf::from("/root");
+    for _ in 0..3 {
+        pane.update(cx, |p, cx| p.navigate_side(true, cx));
+        cx.run_until_parked();
+        folder.push("alpha");
+        for width in [1060., 900., 760., 510., 360., 900.] {
+            cx.simulate_window_resize(window, size(px(width), px(420.)));
+            cx.run_until_parked();
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                let viewport = win.find("levels").bounds();
+                let active = win.find(Arc::<Path>::from(folder.join("alpha"))).bounds();
+                let preview = win
+                    .find(Arc::<Path>::from(folder.join("alpha/alpha")))
+                    .bounds();
+                if width >= 760. {
+                    let parent = win.find(Arc::<Path>::from(folder.as_path())).bounds();
+                    assert!(parent.left() >= viewport.left(), "{width}: {parent:?}");
+                    assert!(parent.right() <= active.left());
+                }
+                assert!(active.left() >= viewport.left(), "{width}: {active:?}");
+                assert!(active.right() <= preview.left());
+                assert!(preview.right() <= viewport.right(), "{width}: {preview:?}");
+            })
+            .unwrap();
+        }
+    }
+}
+
+#[gpui_kit::test]
+async fn tree_expansion_and_column_navigation_preserve_the_active_listing(cx: &mut TestAppContext) {
+    let source = Arc::new(Source::default());
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            let folder = root(source.clone());
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(510.), px(420.)));
+    cx.run_until_parked();
+    let path = |name: &str| Arc::<Path>::from(Path::new(name));
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.navigation(), Navigation::Panels);
+        p.mark(cx);
+        p.set_navigation(Navigation::Tree, cx);
+        assert_eq!(cursor(p), Path::new("/root/alpha"));
+    });
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let mut tree = win.within("folders");
+        tree.within(path("/root/alpha")).click("expand", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(source.0.load(Ordering::Relaxed), 2);
+    pane.update(cx, |p, _| {
+        assert_eq!(p.folder.path, Path::new("/root"));
+        assert!(p.marked.contains(cursor(p)));
+    });
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let mut tree = win.within("folders");
+        assert!(tree.find(path("/root/alpha/beta")).visible());
+        tree.click(path("/root/alpha"), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.folder.path, Path::new("/root/alpha"));
+        p.mark(cx);
+        p.set_navigation(Navigation::Columns, cx);
+        assert!(p.marked.contains(cursor(p)));
+    });
+    cx.run_until_parked();
+    let calls = source.0.load(Ordering::Relaxed);
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let active = win.find(path("/root/alpha/alpha")).bounds();
+        let child = win.find(path("/root/alpha/alpha/beta")).bounds();
+        assert!(active.right() <= child.left());
+        assert_eq!(
+            active.top(),
+            win.find(path("/root/alpha/alpha/alpha")).bounds().top()
+        );
+        win.click(path("/root/alpha/alpha/beta"), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(source.0.load(Ordering::Relaxed), calls + 1);
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.folder.path, Path::new("/root/alpha/alpha"));
+        assert_eq!(cursor(p), Path::new("/root/alpha/alpha/beta"));
+        p.navigate_side(true, cx);
+    });
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(
+            win.find(path("/root/alpha/alpha/beta/alpha/alpha"))
+                .visible()
+        );
+        win.scroll("levels", ScrollDelta::Pixels(point(px(800.), px(0.))), cx);
+        assert!(win.find(path("/root/alpha/beta")).visible());
+    })
+    .unwrap();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.folder.path, Path::new("/root/alpha/alpha/beta"));
+        p.navigate_side(false, cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(cursor(p), Path::new("/root/alpha/alpha/beta"));
+        p.navigate_side(true, cx);
+    });
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.scroll("levels", ScrollDelta::Pixels(point(px(800.), px(0.))), cx);
+        win.click(path("/root/alpha/beta"), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.folder.path, Path::new("/root/alpha"));
+        assert_eq!(cursor(p), Path::new("/root/alpha/beta"));
+        p.step(-1, cx);
+        p.step(1, cx);
+        p.mark(cx);
+        p.set_navigation(Navigation::Panels, cx);
+        assert_eq!(cursor(p), Path::new("/root/alpha/beta"));
+        assert!(p.marked.contains(cursor(p)));
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, _| {
+        assert_eq!(p.navigation(), Navigation::Panels);
+        assert_eq!(cursor(p), Path::new("/root/alpha/beta"));
+    });
 }
 
 #[gpui_kit::test]

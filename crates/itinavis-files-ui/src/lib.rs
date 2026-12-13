@@ -1,4 +1,6 @@
 mod filter;
+mod navigation;
+pub use navigation::Navigation;
 #[cfg(test)]
 mod tests;
 mod usage;
@@ -30,6 +32,7 @@ pub enum PaneEvent {
 
 pub struct FilePane {
     folder: Location,
+    side: navigation::Side,
     entries: Vec<Entry>,
     hidden: Vec<Entry>,
     mask: SharedString,
@@ -111,6 +114,7 @@ impl FilePane {
     pub fn new(folder: Location, options: PaneOptions, cx: &mut Context<Self>) -> Self {
         let mut pane = Self {
             folder,
+            side: navigation::Side::default(),
             entries: Vec::new(),
             hidden: Vec::new(),
             mask: SharedString::default(),
@@ -143,7 +147,10 @@ impl FilePane {
         let refilter = self.options.show_dotfiles != options.show_dotfiles;
         self.options = options;
         if refilter {
+            self.side
+                .filter_columns(&self.mask, self.options.show_dotfiles);
             self.refilter(self.current().map(|e| e.path.clone()), cx);
+            self.reveal_tree(true);
         } else {
             cx.notify();
         }
@@ -464,6 +471,7 @@ impl FilePane {
         entries: Vec<Entry>,
         cx: &mut Context<Self>,
     ) {
+        self.prepare_columns(&target.path);
         if ix != Some(self.history_ix) {
             let cursor = self.current().map(|e| e.path.clone());
             if let Some(current) = self.history.get_mut(self.history_ix) {
@@ -492,10 +500,16 @@ impl FilePane {
         self.entries = entries;
         self.hidden.clear();
         self.refilter(target.cursor, cx);
+        self.reveal_tree(false);
     }
 
     fn load_directory(&mut self, target: Visit, history_ix: Option<usize>, cx: &mut Context<Self>) {
         self.error = None;
+        if let Some(entries) = self.side.take_child(&target.path) {
+            self.load = None;
+            self.accept_listing(target, history_ix, entries, cx);
+            return;
+        }
         cx.emit(PaneEvent::Selection);
         let source = self.folder.source.clone();
         let job = cx.background_spawn(async move {
@@ -532,6 +546,7 @@ impl FilePane {
 
     fn select(&mut self, i: usize, cx: &mut Context<Self>) {
         if self.selected.replace(i) != Some(i) {
+            self.preview_folder(cx);
             cx.emit(PaneEvent::Selection);
         }
         self.scroll.scroll_to_item(i, ScrollStrategy::Nearest);
@@ -587,6 +602,7 @@ impl FilePane {
                 Some(
                     div()
                         .id(path.clone())
+                        .test_support()
                         .w_full()
                         .role(Role::ListBoxOption)
                         .aria_selected(marked || selected)
@@ -625,6 +641,9 @@ impl FilePane {
                                     .child(format_size(size, self.options.exact_bytes)),
                             )
                         })
+                        .when(folder && self.navigation() == Navigation::Columns, |d| {
+                            d.child(Icon::new(assets::IconName::ChevronRight).small())
+                        })
                         .on_click(cx.listener(move |pane, event: &ClickEvent, _, cx| {
                             if pane.entries.get(i).is_none_or(|e| e.path != *path) {
                                 return;
@@ -645,8 +664,8 @@ impl FilePane {
     }
 }
 
-impl Render for FilePane {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl FilePane {
+    fn listing(&self, cx: &Context<Self>) -> Div {
         let path = self.path_label(&self.folder.path);
         let message = if self.history.is_empty() && self.load.is_some() {
             Some(label("loading"))
@@ -657,6 +676,64 @@ impl Render for FilePane {
         } else {
             None
         };
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .px_3()
+                    .py_1()
+                    .bg(cx.theme().list_head)
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .children([("name", false), ("size", true)].map(|(key, size)| {
+                        let arrow = if self.sort_size != size {
+                            ""
+                        } else if size != self.reverse {
+                            " ↓"
+                        } else {
+                            " ↑"
+                        };
+                        Button::new(key)
+                            .ghost()
+                            .small()
+                            .label(format!("{}{arrow}", label(key)))
+                            .on_click(cx.listener(move |pane, _, _, cx| pane.sort(size, cx)))
+                    })),
+            )
+            .child(if let Some(message) = message {
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .p_3()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(message)
+                    .into_any_element()
+            } else {
+                div()
+                    .id("entries")
+                    .role(Role::ListBox)
+                    .aria_label(path)
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        uniform_list("files", self.entries.len(), cx.processor(Self::rows))
+                            .track_scroll(&self.scroll)
+                            .size_full(),
+                    )
+                    .into_any_element()
+            })
+    }
+}
+
+impl Render for FilePane {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let path = self.path_label(&self.folder.path);
         div()
             .flex()
             .flex_col()
@@ -789,52 +866,7 @@ impl Render for FilePane {
                         ),
                 )
             })
-            .child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .px_3()
-                    .py_1()
-                    .bg(cx.theme().list_head)
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .children([("name", false), ("size", true)].map(|(key, size)| {
-                        let arrow = if self.sort_size != size {
-                            ""
-                        } else if size != self.reverse {
-                            " ↓"
-                        } else {
-                            " ↑"
-                        };
-                        Button::new(key)
-                            .ghost()
-                            .small()
-                            .label(format!("{}{arrow}", label(key)))
-                            .on_click(cx.listener(move |pane, _, _, cx| pane.sort(size, cx)))
-                    })),
-            )
-            .child(if let Some(message) = message {
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .p_3()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(message)
-                    .into_any_element()
-            } else {
-                div()
-                    .id("entries")
-                    .role(Role::ListBox)
-                    .aria_label(path)
-                    .flex_1()
-                    .min_h_0()
-                    .child(
-                        uniform_list("files", self.entries.len(), cx.processor(Self::rows))
-                            .track_scroll(&self.scroll)
-                            .size_full(),
-                    )
-                    .into_any_element()
-            })
+            .child(self.navigation_view(cx))
             .when_some(self.map.as_ref(), |d, map| d.child(map.render(self, cx)))
             .child(
                 div()
