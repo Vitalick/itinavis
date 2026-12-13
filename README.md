@@ -177,7 +177,11 @@ Use the tab menu to open an independent terminal on the same SSH connection. Eac
 
 Up to four SDK preview helpers can run at once. Moving the cursor cancels the previous helper. If it fails or exceeds its limits, the pane shows the built-in preview using the bytes already read. To update a plugin, close its preview, install the new executable, update the path in `viewers.conf` and retry F3. To remove it, delete the association and then its executable.
 
-Ctrl+Q follows the cursor and reads the first 16 KiB as text or hex. Esc restores the adjacent folder and selection. With one pane, the preview opens temporarily beside it. This preview never launches external code.
+Ctrl+Q opens a preview beside the file list and follows the cursor. F3 uses this same pane when there is no matching viewer in `viewers.conf`. Esc restores the adjacent folder and selection. With one pane, the preview opens temporarily beside it. Moving through the list never launches an external program.
+
+The built-in viewer shows the first 16 KiB of text or hex. It detects PNG, JPEG, GIF, WebP, BMP, ICO and TIFF by file signature and shows a still frame. Windows also supports PDF with previous and next page buttons. Use **100%** for the rendered pixels and **Fit** to see the whole image or page. For a password-protected PDF, open your PDF reader.
+
+Files over 64 MiB, images over 16,777,216 pixels or 16,384 pixels per side, and large decoded buffers can exceed the preview limits. If the remote prefix is incomplete, choose **Load preview** to request the full image or PDF. Changing PDF pages reuses the downloaded file.
 
 **Settings > Configure viewers** opens `viewers.conf` in the Itinavis configuration directory. Map comma-separated extensions to an absolute path, one association per line. F3 uses the first match or falls back to the built-in viewer.
 

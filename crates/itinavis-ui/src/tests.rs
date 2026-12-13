@@ -624,6 +624,109 @@ async fn local_bookmark_edits_persist_and_keep_the_selected_folder(cx: &mut Test
 }
 
 #[gpui_kit::test]
+async fn images_open_beside_the_list_with_f3_and_ctrl_q(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    // A one-pixel, top-down 24-bit BMP with one byte of row padding.
+    let mut bmp = vec![0u8; 58];
+    bmp[0..2].copy_from_slice(b"BM");
+    bmp[2] = 58;
+    bmp[10] = 54;
+    bmp[14] = 40;
+    bmp[18] = 1;
+    bmp[22..26].copy_from_slice(&(-1i32).to_le_bytes());
+    bmp[26] = 1;
+    bmp[28] = 24;
+    bmp[56] = 255;
+    std::fs::write(temp.path().join("a.image-test"), bmp).unwrap();
+    std::fs::write(temp.path().join("b.txt"), "second").unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    let press = |key: &str, cx: &mut TestAppContext| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.press(key, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    press("down", cx);
+    let initial = cx.update(|cx| workspace.read(cx).layout.panes());
+    for trigger in ["ctrl-q", "f3"] {
+        press(trigger, cx);
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let w = workspace.read(cx);
+            let preview = w.preview.as_ref().unwrap();
+            assert!(w.layout.panes().contains(&w.group(preview.source)));
+            assert_ne!(w.group(preview.source), preview.target);
+            assert!(win.find("preview-scale").visible());
+            win.click("preview-scale", cx);
+            win.render_frame(cx);
+            assert_eq!(
+                win.find("preview-scale").label().unwrap(),
+                itinavis::label("preview_fit")
+            );
+        })
+        .unwrap();
+        press("down", cx);
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.try_find("preview-scale").is_none());
+        })
+        .unwrap();
+        press("up", cx);
+        press("escape", cx);
+        cx.update(|cx| {
+            let w = workspace.read(cx);
+            assert!(w.preview.is_none());
+            assert_eq!(w.layout.panes(), initial);
+            assert!(
+                w.active_pane(cx)
+                    .selected_file_path()
+                    .unwrap()
+                    .ends_with("a.image-test")
+            );
+        });
+    }
+    // Exercise a row split independently of the user's keyboard layout.
+    cx.update_window(window, |_, win, cx| {
+        workspace.update(cx, |w, cx| {
+            let source = w.active;
+            w.split(super::SplitAxis::Rows, win, cx);
+            w.activate(source, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let rows = cx.update(|cx| workspace.read(cx).layout.panes());
+    press("ctrl-q", cx);
+    cx.update(|cx| {
+        let w = workspace.read(cx);
+        let preview = w.preview.as_ref().unwrap();
+        assert!(preview.temporary);
+        assert_eq!(
+            w.layout.neighbor_position(w.group(preview.source)),
+            Some((preview.target, super::SplitAxis::Columns, true))
+        );
+    });
+    press("escape", cx);
+    cx.update(|cx| assert_eq!(workspace.read(cx).layout.panes(), rows));
+}
+
+#[gpui_kit::test]
 async fn keyboard_navigation_updates_selection_and_toggles_preview(cx: &mut TestAppContext) {
     let folder = Location {
         source: Arc::new(LocalFiles),

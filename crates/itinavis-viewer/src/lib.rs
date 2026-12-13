@@ -1,5 +1,8 @@
 //! Bounded previews for local files and streams supplied by other sources.
+#[cfg(windows)]
+pub mod pdf;
 mod plugins;
+pub mod raster;
 #[cfg(windows)]
 mod wlx;
 

@@ -404,7 +404,12 @@ impl Workspace {
         }
         let source = self.active;
         let group = self.group(source);
-        let neighbor = self.layout.neighbor(group);
+        // A preview belongs beside its source. Preserve any panes above or
+        // below it and create a temporary column if the nearest split is rows.
+        let neighbor = self
+            .layout
+            .neighbor_position(group)
+            .and_then(|(id, axis, _)| (axis == SplitAxis::Columns).then_some(id));
         let target = neighbor.unwrap_or_else(|| {
             let id = self.next_id;
             self.next_id += 1;

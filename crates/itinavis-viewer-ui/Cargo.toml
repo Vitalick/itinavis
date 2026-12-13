@@ -6,6 +6,8 @@ rust-version.workspace = true
 authors.workspace = true
 
 [dependencies]
+async-lock = "3"
+image = { version = "0.25.10", default-features = false }
 gpui-kit.workspace = true
 itinavis = { version = "0.1.0", path = "../itinavis" }
 itinavis-files = { version = "0.1.0", path = "../itinavis-files" }

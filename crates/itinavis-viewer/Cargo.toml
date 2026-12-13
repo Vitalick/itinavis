@@ -5,11 +5,13 @@ edition.workspace = true
 authors.workspace = true
 
 [dependencies]
+image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "tiff", "webp"] }
 itinavis-viewer-sdk = { version = "0.1.0", path = "../../sdk/itinavis-viewer-sdk" }
 itinavis-config = { path = "../itinavis-config" }
 tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = ["Data_Pdf", "Storage_Streams", "Foundation", "Win32_System_WinRT"] }
 libloading = "0.8"
 windows-sys = { version = "0.61", features = [
     "Win32_Globalization",

@@ -4841,10 +4841,12 @@ dependencies = [
 name = "itinavis-viewer"
 version = "0.1.0"
 dependencies = [
+ "image",
  "itinavis-config",
  "itinavis-viewer-sdk",
  "libloading",
  "tempfile",
+ "windows 0.62.2",
  "windows-sys 0.61.2",
 ]
 
@@ -4856,7 +4858,9 @@ version = "0.1.0"
 name = "itinavis-viewer-ui"
 version = "0.1.0"
 dependencies = [
+ "async-lock",
  "gpui-kit",
+ "image",
  "itinavis",
  "itinavis-files",
  "itinavis-viewer",

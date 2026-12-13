@@ -1,17 +1,28 @@
+mod media;
+
 use gpui_kit::{
-    component::{ActiveTheme, Icon, IconName, Sizable},
+    component::{
+        ActiveTheme, Disableable, Icon, IconName, Sizable,
+        button::{Button, ButtonVariants},
+    },
     *,
 };
 use itinavis::label;
 use itinavis_files::Location;
 use itinavis_viewer::{Format, Viewer, ViewerPlugin};
+use media::Picture;
 use std::{
-    io::{self, Read},
-    sync::Arc,
+    io,
+    sync::{Arc, Weak},
 };
+
+// Keep peak decoding memory bounded during rapid selection changes across panes.
+static DECODERS: async_lock::Semaphore = async_lock::Semaphore::new(2);
 
 enum Content {
     Idle,
+    Request(Location),
+    Picture(Picture),
     Loading,
     Ready {
         format: Format,
@@ -22,7 +33,20 @@ enum Content {
     Error(SharedString),
 }
 
+impl Content {
+    fn text(preview: itinavis_viewer::Preview, fallback: bool) -> Self {
+        Self::Ready {
+            fallback,
+            format: preview.format,
+            body: preview.body.into(),
+            truncated: preview.truncated,
+        }
+    }
+}
+
 pub struct PreviewPane {
+    actual_size: bool,
+    release: Option<Subscription>,
     viewer: Arc<Viewer>,
     name: SharedString,
     content: Content,
@@ -34,6 +58,8 @@ impl PreviewPane {
     pub fn new(viewer: Arc<Viewer>) -> Self {
         Self {
             viewer,
+            actual_size: false,
+            release: None,
             name: SharedString::default(),
             content: Content::Idle,
             load: None,
@@ -52,10 +78,11 @@ impl PreviewPane {
         plugin: Option<ViewerPlugin>,
         cx: &mut Context<Self>,
     ) {
-        self.load = None;
-        self.scroll = ScrollHandle::new();
+        if self.release.is_none() {
+            self.release = Some(cx.on_release(|pane, cx| pane.discard(cx)));
+        }
+        self.actual_size = false;
         self.name = SharedString::default();
-        self.content = Content::Idle;
         if let Some(file) = file {
             self.name = file
                 .path
@@ -63,56 +90,192 @@ impl PreviewPane {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into();
-            self.content = Content::Loading;
-            let viewer = self.viewer.clone();
-            let lifetime = Arc::new(());
-            let request = Arc::downgrade(&lifetime);
-            let job = cx.background_spawn(async move {
-                let input = file
-                    .source
-                    .preview(&file.path, itinavis_viewer::PREVIEW_LIMIT as u64 + 1)?;
-                let Some(plugin) = plugin else {
-                    return viewer
-                        .read(&file.path, input)
-                        .map(|preview| (preview, false));
-                };
-                let mut bytes = Vec::new();
-                input
-                    .take(itinavis_viewer::PREVIEW_LIMIT as u64 + 1)
-                    .read_to_end(&mut bytes)?;
-                let active = || request.strong_count() > 0;
-                match plugin.preview_while(bytes.as_slice(), active) {
-                    Ok(preview) => Ok((preview, false)),
-                    Err(_) if active() => viewer
-                        .read(&file.path, bytes.as_slice())
-                        .map(|preview| (preview, true)),
-                    Err(_) => Err(io::ErrorKind::Interrupted.into()),
-                }
-            });
-            self.load = Some(cx.spawn(async move |pane, cx| {
-                let result = job.await;
-                drop(lifetime);
-                let _ = pane.update(cx, |pane, cx| {
-                    pane.content = match result {
-                        Ok((preview, fallback)) => Content::Ready {
-                            fallback,
-                            format: preview.format,
-                            body: preview.body.into(),
-                            truncated: preview.truncated,
-                        },
-                        Err(e) => Content::Error(e.to_string().into()),
-                    };
-                    cx.notify();
-                });
-            }));
+            self.read(file, plugin, false, cx);
+        } else {
+            self.discard(cx);
+            cx.notify();
         }
+    }
+
+    fn discard(&mut self, cx: &mut App) {
+        self.load = None;
+        self.scroll = ScrollHandle::new();
+        if let Content::Picture(picture) = std::mem::replace(&mut self.content, Content::Idle) {
+            cx.drop_image(picture.image, None);
+        }
+    }
+
+    fn read(
+        &mut self,
+        file: Location,
+        plugin: Option<ViewerPlugin>,
+        confirmed: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let viewer = self.viewer.clone();
+        self.start(
+            move |request| {
+                media::load(file, &viewer, plugin, confirmed, || {
+                    request.strong_count() > 0
+                })
+            },
+            cx,
+        );
+    }
+
+    fn start(
+        &mut self,
+        work: impl FnOnce(Weak<()>) -> io::Result<Content> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        self.discard(cx);
+        self.content = Content::Loading;
+        let lifetime = Arc::new(());
+        let request = Arc::downgrade(&lifetime);
+        let job = cx.background_spawn(async move {
+            let _slot = DECODERS.acquire().await;
+            if request.strong_count() == 0 {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            work(request)
+        });
+        self.load = Some(cx.spawn(async move |pane, cx| {
+            let result = job.await;
+            drop(lifetime);
+            let _ = pane.update(cx, |pane, cx| {
+                pane.content = result.unwrap_or_else(|e| Content::Error(e.to_string().into()));
+                cx.notify();
+            });
+        }));
         cx.notify();
+    }
+
+    fn turn(&mut self, offset: i32, cx: &mut Context<Self>) {
+        if let Content::Picture(picture) = &self.content
+            && let Some(doc) = &picture.document
+            && let Some(index) = doc.index.checked_add_signed(offset)
+            && index < doc.count
+        {
+            let data = doc.data.clone();
+            self.start(move |_| Ok(media::page(data, index)), cx);
+        }
+    }
+
+    fn media_view(&self, picture: &Picture, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let zoom_label = if self.actual_size {
+            label("preview_fit")
+        } else {
+            "100%".to_owned()
+        };
+        let mut controls = div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_1()
+            .px_2()
+            .py_1()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(div().flex_1().min_w_0().truncate().child(self.name.clone()));
+        if let Some(doc) = &picture.document {
+            controls = controls
+                .child(
+                    Button::new("preview-page-back")
+                        .small()
+                        .ghost()
+                        .label("‹")
+                        .accessibility_label(label("preview_page_back"))
+                        .tooltip(label("preview_page_back"))
+                        .disabled(doc.index == 0)
+                        .on_click(cx.listener(|p, _, _, cx| p.turn(-1, cx))),
+                )
+                .child(div().text_xs().whitespace_nowrap().child(format!(
+                    "{} / {}",
+                    doc.index + 1,
+                    doc.count
+                )))
+                .child(
+                    Button::new("preview-page-next")
+                        .small()
+                        .ghost()
+                        .label("›")
+                        .accessibility_label(label("preview_page_next"))
+                        .tooltip(label("preview_page_next"))
+                        .disabled(doc.index + 1 == doc.count)
+                        .on_click(cx.listener(|p, _, _, cx| p.turn(1, cx))),
+                );
+        } else {
+            controls = controls.child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(format!("{} × {}", picture.width, picture.height)),
+            );
+        }
+        controls = controls.child(
+            Button::new("preview-scale")
+                .small()
+                .label(zoom_label)
+                .on_click(cx.listener(|pane, _, _, cx| {
+                    pane.actual_size = !pane.actual_size;
+                    pane.scroll = ScrollHandle::new();
+                    cx.notify();
+                })),
+        );
+        let image = img(picture.image.clone()).object_fit(ObjectFit::Contain);
+        let canvas = div()
+            .id("preview-image")
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .bg(cx.theme().muted);
+        let canvas = if self.actual_size {
+            let scale = window.scale_factor();
+            canvas.track_scroll(&self.scroll).overflow_scroll().child(
+                image
+                    .flex_shrink_0()
+                    .w(px(picture.width as f32 / scale))
+                    .h(px(picture.height as f32 / scale)),
+            )
+        } else {
+            canvas.overflow_hidden().child(image.size_full())
+        };
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .text_sm()
+            .bg(cx.theme().background)
+            .child(controls)
+            .child(canvas)
+            .into_any_element()
     }
 }
 
 impl Render for PreviewPane {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (summary, body) = match &self.content {
+            Content::Picture(picture) => return self.media_view(picture, window, cx),
+            Content::Request(file) => {
+                let file = file.clone();
+                return div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .p_3()
+                    .gap_3()
+                    .text_sm()
+                    .child(div().truncate().child(self.name.clone()))
+                    .child(label("preview_media_remote"))
+                    .child(
+                        Button::new("preview-download")
+                            .label(label("preview_media_load"))
+                            .on_click(cx.listener(move |pane, _, _, cx| {
+                                pane.read(file.clone(), None, true, cx)
+                            })),
+                    )
+                    .into_any_element();
+            }
             Content::Idle => (String::new(), label("pick").into()),
             Content::Loading => (String::new(), label("loading").into()),
             Content::Error(e) => (label("failed"), e.clone()),
@@ -180,5 +343,6 @@ impl Render for PreviewPane {
                     .whitespace_nowrap()
                     .child(body),
             )
+            .into_any_element()
     }
 }
