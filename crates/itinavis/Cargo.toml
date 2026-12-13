@@ -6,3 +6,4 @@ authors.workspace = true
 
 [dependencies]
 rust-i18n = "4.2"
+serde = { version = "1", features = ["derive"] }

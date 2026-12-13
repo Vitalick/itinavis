@@ -1,13 +1,13 @@
 //! Recursive workspace layout. Leaf IDs remain stable as neighboring panes change.
 pub type PaneId = usize;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Axis {
     Columns,
     Rows,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Layout {
     Pane(PaneId),
     Split {
@@ -17,6 +17,50 @@ pub enum Layout {
 }
 
 impl Layout {
+    /// Visit the pane groups in display order, independent of creation order.
+    pub fn panes(&self) -> Vec<PaneId> {
+        let mut panes = Vec::new();
+        let mut pending = vec![self];
+        while let Some(node) = pending.pop() {
+            match node {
+                Self::Pane(id) => panes.push(*id),
+                Self::Split { children, .. } => pending.extend(children.iter().rev()),
+            }
+        }
+        panes
+    }
+
+    fn swap(&mut self, a: PaneId, b: PaneId) {
+        match self {
+            Self::Pane(p) if *p == a => *p = b,
+            Self::Pane(p) if *p == b => *p = a,
+            Self::Pane(_) => {}
+            Self::Split { children, .. } => {
+                for child in children.iter_mut() {
+                    child.swap(a, b);
+                }
+            }
+        }
+    }
+
+    /// Drop on the center to swap groups or on an edge to split the target.
+    pub fn dock(&mut self, source: PaneId, target: PaneId, edge: Option<(Axis, bool)>) -> bool {
+        let ids = self.panes();
+        if source == target || !ids.contains(&source) || !ids.contains(&target) {
+            return false;
+        }
+        if let Some((axis, before)) = edge {
+            self.close(source);
+            self.split(target, source, axis);
+            if before {
+                self.swap(source, target);
+            }
+        } else {
+            self.swap(source, target);
+        }
+        true
+    }
+
     pub fn first(&self) -> PaneId {
         match self {
             Self::Pane(id) => *id,
@@ -85,6 +129,20 @@ mod tests {
         );
         assert_eq!(rust_i18n::t!("copy", locale = "ru"), "Копировать");
         assert_eq!(rust_i18n::t!("operations", locale = "en"), "Transfers");
+    }
+    #[test]
+    fn moving_panes_keeps_existing_subtrees_and_display_order() {
+        let mut tree = Layout::Pane(3);
+        tree.split(3, 5, Axis::Rows);
+        tree.split(5, 1, Axis::Columns);
+        assert!(tree.dock(3, 1, None));
+        assert_eq!(tree.panes(), [1, 5, 3]);
+        assert!(tree.dock(3, 1, Some((Axis::Rows, true))));
+        assert_eq!(tree.panes(), [3, 1, 5]);
+        assert_eq!(tree.neighbor(1), Some(3));
+        assert!(!tree.dock(3, 3, None));
+        assert!(!tree.dock(5, 99, Some((Axis::Rows, false))));
+        assert_eq!(tree.panes(), [3, 1, 5]);
     }
     #[test]
     fn nested_splits_choose_the_closest_peer_and_collapse_locally() {

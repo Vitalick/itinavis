@@ -4359,6 +4359,7 @@ name = "itinavis"
 version = "0.1.0"
 dependencies = [
  "rust-i18n",
+ "serde",
 ]
 
 [[package]]
@@ -4384,6 +4385,7 @@ dependencies = [
 name = "itinavis-files"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "rustix",
  "tempfile",
  "windows-sys 0.61.2",

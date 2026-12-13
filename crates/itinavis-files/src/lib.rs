@@ -1,4 +1,5 @@
 //! File sources supply directory entries and readable content to independent features.
+pub mod drives;
 mod transfer;
 use std::{
     ffi::OsStr,
