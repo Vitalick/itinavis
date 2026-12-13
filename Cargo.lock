@@ -4415,6 +4415,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "itinavis-terminal"
+version = "0.1.0"
+dependencies = [
+ "vt100",
+]
+
+[[package]]
 name = "itinavis-ui"
 version = "0.1.0"
 dependencies = [

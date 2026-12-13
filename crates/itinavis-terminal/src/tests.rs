@@ -1,0 +1,93 @@
+use super::*;
+use vt100::Parser;
+
+#[test]
+fn schemes_round_trip_and_only_theme_tracks_the_application() {
+    assert_eq!(Scheme::from_key("unknown"), Scheme::Theme);
+    for scheme in Scheme::ALL {
+        assert_eq!(Scheme::from_key(scheme.key()), scheme);
+        let day = scheme.palette(0x16181d, 0xfffffa, false);
+        let night = scheme.palette(0xfafafa, 0x121212, true);
+        assert_ne!(day.plain.foreground(), day.plain.background());
+        if scheme == Scheme::Theme {
+            assert_eq!(day.plain.foreground(), 0x16181d);
+            assert_eq!(night.plain.background(), 0x121212);
+            assert_ne!(day.ansi, night.ansi);
+        } else {
+            assert_eq!(day.plain, night.plain);
+            assert_eq!(day.ansi, night.ansi);
+        }
+    }
+}
+
+#[test]
+fn indexed_colors_cover_ansi_cube_and_gray_ramp() {
+    let palette = Scheme::Dark.palette(0, 0, true);
+    let indexed = |i| palette.color(Color::Idx(i), 0);
+    for i in 0..16 {
+        assert_eq!(indexed(i), DARK[usize::from(i)]);
+    }
+    assert_eq!(indexed(16), 0x000000);
+    assert_eq!(indexed(67), 0x5f87af);
+    assert_eq!(indexed(231), 0xffffff);
+    assert_eq!(indexed(232), 0x080808);
+    assert_eq!(indexed(255), 0xeeeeee);
+}
+
+#[test]
+fn contiguous_utf8_runs_preserve_backgrounds_and_inverse_video() {
+    let mut parser = Parser::new(1, 24, 0);
+    parser.process("\x1b[1;31;48;5;67mЯ界 \x1b[7mA\x1b[0;38;2;3;4;5mB\x1b[0;44m  ".as_bytes());
+    let palette = Scheme::Dark.palette(0, 0, true);
+    let (text, runs) = palette.render(parser.screen(), false);
+    assert_eq!(text, "Я界 AB  ");
+    assert_eq!(runs.len(), 4);
+    assert_eq!(&text[runs[0].0.clone()], "Я界 ");
+    assert_eq!(runs[0].1.foreground(), DARK[1]);
+    assert_eq!(runs[0].1.background(), 0x5f87af);
+    assert!(runs[0].1.is_bold());
+    assert_eq!(runs[1].1.foreground(), 0x5f87af);
+    assert_eq!(runs[1].1.background(), DARK[1]);
+    assert_eq!(runs[2].1.foreground(), 0x030405);
+    assert!(!runs[2].1.is_bold());
+    assert_eq!(runs[3].1.background(), DARK[4]);
+    assert_eq!(&text[runs[3].0.clone()], "  ");
+}
+
+#[test]
+fn cursor_respects_visibility_scrollback_and_pending_wrap() {
+    let mut parser = Parser::new(1, 4, 8);
+    let palette = Scheme::Amber.palette(0, 0, false);
+    parser.process(b"test");
+    let (text, runs) = palette.render(parser.screen(), true);
+    assert_eq!(text, "test");
+    assert_eq!(runs[0].0, 3..4);
+    assert_eq!(runs[0].1.background(), palette.plain.foreground());
+    assert!(palette.render(parser.screen(), false).1.is_empty());
+    parser.process(b"\x1b[?25l");
+    assert!(palette.render(parser.screen(), true).1.is_empty());
+    parser.process(b"\x1b[?25h\r\n");
+    assert_eq!(palette.render(parser.screen(), true).0, " ");
+    parser.screen_mut().set_scrollback(1);
+    let (text, runs) = palette.render(parser.screen(), true);
+    assert_eq!(text, "test");
+    assert!(runs.is_empty());
+}
+
+#[test]
+fn repaint_keeps_truecolor_and_marks_the_whole_wide_cursor_cell() {
+    let mut parser = Parser::new(1, 8, 0);
+    parser.process("\x1b[38;2;200;90;0;48;2;0;30;120mX\x1b[0;32mY\x1b[0;7m界\x1b[D".as_bytes());
+    let day = Scheme::Light.palette(0, 0, false);
+    let night = Scheme::Dark.palette(0, 0, true);
+    let (text, runs) = day.render(parser.screen(), true);
+    let (repainted, night_runs) = night.render(parser.screen(), true);
+    assert_eq!(text, "XY界");
+    assert_eq!(repainted, text);
+    assert_eq!(runs[0].1.background(), 0x001e78);
+    assert_eq!(runs[0], night_runs[0]);
+    assert_ne!(runs[1].1, night_runs[1].1);
+    assert_eq!(&text[runs[2].0.clone()], "界");
+    assert_ne!(runs[2].1.background(), day.plain.background());
+    assert_ne!(runs[2].1.background(), day.plain.foreground());
+}
