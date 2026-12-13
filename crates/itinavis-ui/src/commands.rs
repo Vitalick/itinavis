@@ -588,52 +588,22 @@ impl Workspace {
                 .title(format!("{} · {name}", label(action)))
                 .description(detail.clone())
                 .button_props(props.clone())
-                .on_ok(move |_, _, cx| {
+                .on_ok(move |_, win, cx| {
                     let _ = owner.update(cx, |w, cx| {
                         // Keep both locations from the confirmation, even if a background
                         // refresh or a new connection changes the active panel.
-                        if let Some(target) = &destination {
-                            w.start_transfer(
-                                source.clone(),
-                                vec![item.clone()],
-                                target.clone(),
-                                true,
-                                cx,
-                            );
-                        } else {
-                            let item = item.clone();
-                            w.mutate(
-                                source.clone(),
-                                move |f| f.source.remove(&item.path, item.kind),
-                                cx,
-                            );
-                        }
+                        w.confirmed_transfer(
+                            source.clone(),
+                            item.clone(),
+                            destination.clone(),
+                            win,
+                            cx,
+                        );
                     });
                     true
                 })
         });
     }
-
-    fn mutate(
-        &self,
-        folder: Location,
-        op: impl FnOnce(&Location) -> io::Result<()> + Send + 'static,
-        cx: &mut Context<Self>,
-    ) {
-        let job = cx.background_spawn(async move { (op(&folder), folder) });
-        cx.spawn(async move |owner, cx| {
-            let (result, folder) = job.await;
-            let _ = owner.update(cx, |w, cx| {
-                if let Err(e) = result {
-                    w.notice = Some(format!("{} · {e}", label("failed")));
-                }
-                w.refresh_location(&folder, cx);
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
     pub(super) fn preferences(&self, window: &mut Window, cx: &mut Context<Self>) {
         let owner = cx.entity();
         window.open_dialog(cx, move |dialog, _, cx| {
@@ -651,7 +621,7 @@ impl Workspace {
                 Switch::new(key)
                     .checked(value)
                     .label(label(key))
-                    .on_change(move |next, _, cx| {
+                    .on_change(move |next, win, cx| {
                         owner.update(cx, |w, cx| {
                             match key {
                                 "buttons" => w.settings.buttons = *next,
@@ -661,7 +631,7 @@ impl Workspace {
                                 "exact" => w.settings.options.exact_bytes = *next,
                                 "serial" => {
                                     w.settings.serial = *next;
-                                    w.schedule_transfers(cx);
+                                    w.schedule_transfers(win, cx);
                                 }
                                 _ => return,
                             }

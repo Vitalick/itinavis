@@ -50,6 +50,8 @@ pub fn child_path(folder: &Path, name: &OsStr) -> io::Result<PathBuf> {
 #[derive(Default)]
 pub struct CopyProgress {
     bytes: AtomicU64,
+    files: AtomicU64,
+    folders: AtomicU64,
     total: AtomicU64,
     ready: AtomicBool,
     control: Mutex<Control>,
@@ -65,6 +67,11 @@ enum Control {
 }
 
 impl CopyProgress {
+    /// Files published and folders created, excluding any unfinished item.
+    pub fn completed(&self) -> (u64, u64) {
+        (self.files.load(Relaxed), self.folders.load(Relaxed))
+    }
+
     pub fn bytes(&self) -> (u64, Option<u64>) {
         (
             self.bytes.load(Relaxed),
@@ -196,6 +203,11 @@ pub fn copy_items(
             dest.source.write_new(&path, &mut reader)
         };
         result.map_err(|e| io::Error::new(e.kind(), format!("{} · {e}", path.display())))?;
+        if item.kind == Kind::Folder {
+            progress.folders.fetch_add(1, Relaxed);
+        } else {
+            progress.files.fetch_add(1, Relaxed);
+        }
     }
     Ok(())
 }
@@ -265,8 +277,10 @@ mod tests {
         let items = from.source.list(&from.path).unwrap();
         std::fs::write(&path, b"short").unwrap();
         let to = from.at(target.path().into());
-        let error = copy_items(&from, items, &to, &CopyProgress::default()).unwrap_err();
+        let progress = CopyProgress::default();
+        let error = copy_items(&from, items, &to, &progress).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+        assert_eq!(progress.completed(), (0, 0));
         assert_eq!(std::fs::read_dir(target.path()).unwrap().count(), 0);
     }
 
@@ -286,6 +300,7 @@ mod tests {
         let p = CopyProgress::default();
         copy_items(&from, items.clone(), &to, &p).unwrap();
         assert_eq!(p.bytes(), (5, Some(5)));
+        assert_eq!(p.completed(), (2, 1));
         assert_eq!(std::fs::read(target.path().join("d/a")).unwrap(), b"123");
         assert_eq!(
             copy_items(&from, items.clone(), &to, &p)

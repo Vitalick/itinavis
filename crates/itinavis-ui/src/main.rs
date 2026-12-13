@@ -630,7 +630,7 @@ impl Workspace {
             .on_action(cx.listener(|w, _: &CloseFiles, win, cx| w.close_active(win, cx)))
             .on_action(cx.listener(|w, _: &ViewFile, _, cx| w.view_file(cx)))
             .on_action(cx.listener(|w, _: &EditFile, _, cx| w.edit_file(cx)))
-            .on_action(cx.listener(|w, _: &CopyFile, _, cx| w.copy_file(cx)))
+            .on_action(cx.listener(|w, _: &CopyFile, win, cx| w.copy_file(win, cx)))
             .on_action(cx.listener(|w, _: &MoveFile, win, cx| w.confirm_file(false, win, cx)))
             .on_action(cx.listener(|w, _: &DeleteFile, win, cx| w.confirm_file(true, win, cx)))
             .on_action(
@@ -720,7 +720,7 @@ impl Workspace {
             .child(
                 key("copy", "F5")
                     .disabled(!transfer)
-                    .on_click(cx.listener(|w, _, _, cx| w.copy_file(cx))),
+                    .on_click(cx.listener(|w, _, win, cx| w.copy_file(win, cx))),
             )
             .child(
                 key("move", "F6")
