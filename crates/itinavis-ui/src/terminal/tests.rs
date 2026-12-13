@@ -34,6 +34,117 @@ impl Session for Loopback {
 }
 
 #[gpui_kit::test]
+async fn folder_reports_reuse_the_original_files_tab_and_never_type_commands(
+    cx: &mut TestAppContext,
+) {
+    let temp = tempfile::tempdir().unwrap();
+    let child = temp.path().join("Папка +#%");
+    std::fs::create_dir(&child).unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, w) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::open_workspace(folder, true, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    let (input, received) = async_channel::bounded(4);
+    let (tx, output) = async_channel::bounded(4);
+    let (id, original, shell) = cx
+        .update_window(window, |_, win, cx| {
+            win.activate_window();
+            w.update(cx, |w, cx| {
+                let original = w.active;
+                let files = w.files[&original].pane.entity_id();
+                let owner = cx.weak_entity();
+                let shell = cx.new(|cx| {
+                    let mut s = Shell::new(Loopback { input, output }, "test".into(), owner, cx);
+                    s.linked_files = Some(files);
+                    s.file_axis = crate::SplitAxis::Columns;
+                    s.parser.callbacks_mut().local = true;
+                    s
+                });
+                w.add_terminal_tab(original, shell.clone(), None, win, cx);
+                (w.active, original, shell)
+            })
+        })
+        .unwrap();
+    let count = cx.update(|cx| w.read(cx).files.len());
+    let report = |path: &std::path::Path, cx: &mut TestAppContext| {
+        tx.try_send(format!("\x1b]9;9;{}\x07", path.display()).into_bytes())
+            .unwrap();
+        cx.run_until_parked();
+    };
+    report(&child, cx);
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(
+            w.read(cx).files[&original].pane.read(cx).folder().path,
+            temp.path()
+        );
+        win.press("ctrl-shift-f", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for _ in 0..2 {
+        cx.update_window(window, |_, win, cx| {
+            w.update(cx, |w, cx| {
+                assert_eq!(w.active, original);
+                assert_eq!(w.active_pane(cx).folder().path, child);
+                assert_eq!(w.files.len(), count);
+                w.select_tab(id, win, cx);
+                w.show_files_and_terminal(id, win, cx);
+                assert_ne!(w.group(original), w.group(id));
+                assert_eq!(w.files.len(), count);
+            });
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    cx.update(|cx| shell.update(cx, |s, _| s.auto_files = true));
+    report(temp.path(), cx);
+    cx.update(|cx| {
+        let w = w.read(cx);
+        assert_eq!(w.active, original);
+        assert_eq!(w.active_pane(cx).folder().path, temp.path());
+        assert!(received.is_empty());
+    });
+    cx.update_window(window, |_, win, cx| {
+        w.update(cx, |w, cx| w.select_tab(id, win, cx));
+        win.render_frame(cx);
+        win.press("ctrl-shift-l", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for button in ["mode_files", "nav_tree", "ok"] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click(button, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    cx.update(|cx| {
+        let w = w.read(cx);
+        assert_eq!(w.active, original);
+        assert_eq!(w.files.len(), count);
+        assert_eq!(
+            w.active_pane(cx).navigation(),
+            itinavis_files_ui::Navigation::Tree
+        );
+        assert!(received.is_empty());
+    });
+}
+
+#[gpui_kit::test]
 async fn block_shortcut_and_hex_view_never_send_input(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let folder = Location {

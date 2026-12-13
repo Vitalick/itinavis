@@ -3,10 +3,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 mod named;
+mod windows;
 pub(crate) use named::Resume;
+pub(crate) use windows::{LayoutWriter, WindowPlacement, initial_bounds};
 
-#[derive(Serialize, Deserialize)]
-struct SavedLayout {
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct SavedLayout {
     version: u8,
     startup: view::Environment,
     layout: Layout,
@@ -15,15 +17,21 @@ struct SavedLayout {
     ratios: BTreeMap<PaneId, f32>,
     #[serde(default)]
     servers_pinned: bool,
+    #[serde(default)]
+    server_view: remote::ServerView,
+    #[serde(default)]
+    placement: Option<WindowPlacement>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    others: Vec<SavedLayout>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct SavedGroup {
     selected: usize,
     tabs: Vec<SavedTab>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct SavedTab {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     resume: Option<Resume>,
@@ -36,13 +44,19 @@ struct SavedTab {
     filter: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     columns: Option<itinavis_files_ui::ColumnSet>,
+    #[serde(default)]
+    position: itinavis_files_ui::PanePosition,
+    #[serde(default)]
+    linked_files: Option<(PaneId, usize)>,
 }
 
 impl SavedLayout {
     fn valid(&self) -> bool {
         let ids = self.layout.panes();
         let unique = ids.iter().copied().collect::<BTreeSet<_>>();
-        ids.len() == unique.len()
+        self.groups.len() <= 256
+            && self.groups.values().all(|g| g.tabs.len() <= 512)
+            && ids.len() == unique.len()
             && ids.len() == self.groups.len()
             && unique.contains(&self.active)
             && ids.iter().all(|id| {
@@ -67,7 +81,9 @@ impl Workspace {
         {
             layout.close(preview.target);
         }
-        let groups = self
+        let mut references = std::collections::HashMap::new();
+        let mut links = Vec::new();
+        let mut groups: BTreeMap<_, _> = self
             .groups
             .iter()
             .map(|(&id, group)| {
@@ -78,8 +94,20 @@ impl Workspace {
                     let slot = &self.files[&tab];
                     let pane = slot.pane.read(cx);
                     let folder = pane.folder();
-                    // Do not store connection information or reopen a network session on startup.
-                    let resume = named.then(|| Resume::capture(slot, cx)).flatten();
+                    let resume = Resume::capture(slot, cx);
+                    if !named
+                        && (slot.attempt.is_some()
+                            || matches!(
+                                resume,
+                                Some(
+                                    Resume::Server { profile: None, .. }
+                                        | Resume::Hidden
+                                        | Resume::Stream { .. }
+                                )
+                            ))
+                    {
+                        continue;
+                    }
                     if resume.is_none() && (folder.source.is_remote() || !restorable(&folder.path))
                     {
                         continue;
@@ -87,8 +115,23 @@ impl Workspace {
                     if tab == group.active {
                         selected = tabs.len();
                     }
+                    if resume.is_none() {
+                        references.insert(slot.pane.entity_id(), (id, tabs.len()));
+                    } else if let Some(target) = slot
+                        .shell
+                        .as_ref()
+                        .and_then(|shell| shell.read(cx).linked_files)
+                    {
+                        links.push((id, tabs.len(), target));
+                    }
                     tabs.push(SavedTab {
                         path: resume.is_none().then(|| folder.path.clone()),
+                        position: if resume.is_none() {
+                            pane.position()
+                        } else {
+                            Default::default()
+                        },
+                        linked_files: None,
                         title: slot
                             .title
                             .clone()
@@ -116,11 +159,17 @@ impl Workspace {
                         navigation: self.settings.startup.navigation,
                         filter: String::new(),
                         columns: None,
+                        position: Default::default(),
+                        linked_files: None,
                     });
                 }
                 (id, SavedGroup { selected, tabs })
             })
             .collect();
+        for (group, index, target) in links {
+            groups.get_mut(&group).unwrap().tabs[index].linked_files =
+                references.get(&target).copied();
+        }
         SavedLayout {
             version: 1,
             // A new startup preference must take precedence over this window on restart.
@@ -129,28 +178,124 @@ impl Workspace {
             active: self.group(self.active),
             groups,
             ratios: self.ratios.clone(),
-            servers_pinned: self.servers_visible(),
+            servers_pinned: self.server_view.visible && self.server_view.pinned,
+            server_view: {
+                let mut state = self.server_view;
+                state.visible &= state.pinned;
+                state
+            },
+            placement: self.placement.clone(),
+            others: Vec::new(),
         }
     }
 
-    pub(crate) fn save_layout(&mut self, cx: &mut Context<Self>) {
-        if self.secondary_window
-            || !self.settings.restore_layout
-            || !self.settings.configured
-            || self.settings.read_error.is_some()
+    fn desktop_snapshot(&self, cx: &Context<Self>) -> SavedLayout {
+        let mut all = self
+            .closed_windows
+            .iter()
+            .cloned()
+            .chain(std::iter::once(self.snapshot(cx)))
+            .chain(
+                Self::other_workspaces(cx)
+                    .iter()
+                    .filter(|w| w.read(cx).secondary_window && !w.read(cx).files.is_empty())
+                    .map(|w| w.read(cx).snapshot(cx)),
+            )
+            .take(64)
+            .collect::<Vec<_>>();
+        let mut saved = all.remove(0);
+        saved.others = all;
+        saved
+    }
+
+    /// Keep a single writer after the first window closes. Retain its panes
+    /// when the user then closes the rest of the desktop.
+    pub(crate) fn finish_layout(&mut self, cx: &mut Context<Self>) {
+        self.save_layout(cx);
+        if !self.secondary_window
+            && let Some(next) = Self::other_workspaces(cx)
+                .into_iter()
+                .find(|other| other.read(cx).secondary_window)
         {
+            let mut closed = std::mem::take(&mut self.closed_windows);
+            if self.should_save_layout() && closed.len() < 63 {
+                closed.push(self.snapshot(cx));
+            }
+            next.update(cx, |w, _| {
+                w.closed_windows = closed;
+                w.secondary_window = false;
+                w.layout_writer = self.layout_writer.clone();
+            });
+        }
+    }
+
+    fn should_save_layout(&self) -> bool {
+        !self.secondary_window
+            && self.settings.restore_layout
+            && self.settings.read_error.is_none()
+            && !self.files.is_empty()
+            && !self.groups.is_empty()
+    }
+
+    pub(crate) fn schedule_layout_save(&mut self, cx: &mut Context<Self>) {
+        if self.secondary_window {
+            // Defer until both workspace entities are available outside a tab transfer.
+            let source = cx.weak_entity();
+            cx.defer(move |cx| {
+                let _ = source.update(cx, |_, cx| {
+                    if let Some(main) = Self::other_workspaces(cx)
+                        .into_iter()
+                        .find(|w| !w.read(cx).secondary_window)
+                    {
+                        main.update(cx, |owner, cx| owner.schedule_layout_save(cx));
+                    }
+                });
+            });
             return;
         }
-        let result = settings::config_file("workspace.json").and_then(|path| {
-            if path.exists() {
-                let previous: SavedLayout = serde_json::from_slice(&std::fs::read(&path)?)?;
-                if previous.version != 1 {
-                    return Err(std::io::ErrorKind::Unsupported.into());
-                }
+        if !self.should_save_layout() {
+            return;
+        }
+        let wait = cx
+            .background_executor()
+            .timer(std::time::Duration::from_millis(850));
+        self.pending_save = Some(cx.spawn(async move |owner, cx| {
+            wait.await;
+            let Ok(Some((writer, path, layout))) = owner.update(cx, |w, cx| {
+                w.should_save_layout().then(|| {
+                    (
+                        w.layout_writer.advance(),
+                        settings::config_file("workspace.json"),
+                        w.desktop_snapshot(cx),
+                    )
+                })
+            }) else {
+                return;
+            };
+            let result = cx
+                .background_spawn(async move { writer.write(path?, layout) })
+                .await;
+            if let Err(e) = result {
+                let _ = owner.update(cx, |w, cx| {
+                    if w.settings_error.as_deref() != Some(&e.to_string()) {
+                        w.settings_error = Some(e.to_string());
+                        cx.notify();
+                    }
+                });
             }
-            settings::write_json(&path, &self.snapshot(cx))
-        });
-        if let Err(e) = result {
+        }));
+    }
+
+    pub(crate) fn save_layout(&mut self, cx: &mut Context<Self>) {
+        self.pending_save.take();
+        if !self.should_save_layout() {
+            return;
+        }
+        if let Err(e) = settings::config_file("workspace.json").and_then(|path| {
+            self.layout_writer
+                .advance()
+                .write(path, self.desktop_snapshot(cx))
+        }) {
             self.settings_error = Some(e.to_string());
             cx.notify();
         }
@@ -158,22 +303,39 @@ impl Workspace {
 
     pub(crate) fn restore_layout(&mut self, win: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.settings.restore_layout
-            || !self.settings.configured
-            || self.mode != view::WorkMode::Files
+            || self.settings.ask_at_start
+            || self.settings.read_error.is_some()
         {
             return false;
         }
-        let Ok(path) = settings::config_file("workspace.json") else {
+        let Some(mut saved) = windows::read_layout() else {
             return false;
         };
-        let Ok(bytes) = std::fs::read(path) else {
+        if saved.startup != self.settings.startup {
             return false;
-        };
-        let Ok(saved) = serde_json::from_slice::<SavedLayout>(&bytes) else {
-            return false;
-        };
-        if saved.version != 1 || !saved.valid() || saved.startup != self.settings.startup {
-            return false;
+        }
+        self.mode = view::WorkMode::Files;
+        self.solo = false;
+        for extra in std::mem::take(&mut saved.others) {
+            let bounds = extra
+                .placement
+                .as_ref()
+                .and_then(|placement| placement.bounds(cx));
+            let open = Self::positioned_window(self.local.clone(), bounds, cx);
+            cx.spawn(async move |owner, cx| match open.await {
+                Ok((handle, w)) => {
+                    let _ = handle.update(cx, |_, win, cx| {
+                        w.update(cx, |w, cx| w.install_layout(extra, false, win, cx))
+                    });
+                }
+                Err(e) => {
+                    let _ = owner.update(cx, |w, cx| {
+                        w.notice = Some(e.to_string());
+                        cx.notify();
+                    });
+                }
+            })
+            .detach();
         }
         self.install_layout(saved, false, win, cx);
         true
@@ -214,9 +376,25 @@ impl Workspace {
         }
         self.active = self.groups[&saved.active].active;
         self.recent = vec![self.active];
+        let mut terminals = Vec::new();
+        let names = settings::config_file("ssh-profiles.json")
+            .and_then(|path| remote::profile_names(&path))
+            .unwrap_or_default();
         for (id, tab) in sources {
-            let explicit = !named && id == self.active && crate::startup::explicit_folder();
-            if named && let Some(resume) = tab.resume {
+            let explicit = !named
+                && !self.secondary_window
+                && id == self.active
+                && crate::startup::explicit_folder();
+            if !explicit && let Some(mut resume) = tab.resume {
+                match &mut resume {
+                    Resume::Server {
+                        profile: Some(id),
+                        caption,
+                        ..
+                    } => *caption = names.get(id).cloned(),
+                    Resume::Local { .. } if !named => terminals.push((id, tab.linked_files)),
+                    _ => {}
+                }
                 self.add_files(id, remote::channels::terminal_location(), win, cx);
                 let slot = self.files.get_mut(&id).unwrap();
                 slot.resume = Some(resume);
@@ -240,13 +418,18 @@ impl Workspace {
                         p.set_columns(columns, cx);
                     }
                     p.set_filter(&tab.filter, cx);
+                    p.restore_position(tab.position, cx);
                 }
                 p.set_path_locked(tab.locked && restored, cx);
             });
         }
-        if saved.servers_pinned && !self.servers_visible() {
-            self.toggle_servers(win, cx);
+        for (id, linked) in terminals {
+            let files = linked
+                .and_then(|(group, i)| self.groups.get(&group)?.tabs.get(i))
+                .map(|tab| self.files[tab].pane.entity_id());
+            self.restore_local_terminal(id, files, win, cx);
         }
+        self.restore_servers(saved.server_view, saved.servers_pinned, win, cx);
         cx.notify();
     }
 }

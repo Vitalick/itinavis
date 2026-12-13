@@ -1,5 +1,5 @@
 use super::*;
-use gpui_kit::component::checkbox::Checkbox;
+use crate::controls::Checkbox;
 use itinavis_terminal::history::{History, Hit, Query};
 
 #[derive(Default)]

@@ -133,7 +133,7 @@ impl Form {
                 s.recording = None;
                 s.end_inspection(cx);
                 s.draft = None;
-                s.pending = None;
+                s.auto_files = false;
                 s.pointer.selected = None;
                 s.search = Default::default();
                 cx.notify();

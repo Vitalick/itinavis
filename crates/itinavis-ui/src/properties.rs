@@ -1,6 +1,7 @@
 use super::*;
+use crate::controls::Checkbox;
 use address::Address;
-use gpui_kit::component::{checkbox::Checkbox, dialog::DialogId, scroll::ScrollableElement};
+use gpui_kit::component::{dialog::DialogId, scroll::ScrollableElement};
 use itinavis_files::{Entry, Kind};
 use itinavis_files_ui::format_size;
 use metadata::{Access, Snapshot, parse_mode};

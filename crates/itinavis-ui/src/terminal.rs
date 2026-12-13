@@ -4,7 +4,9 @@ use itinavis_terminal::{Emulation, Palette, Scheme, Selection, Session};
 use percent_encoding::percent_decode_str;
 use std::{path::Path, sync::LazyLock};
 
+mod colors;
 mod dispatch;
+pub(super) use colors::custom_button;
 mod hex;
 mod history;
 #[cfg(test)]
@@ -16,6 +18,7 @@ mod lock;
 mod pointer;
 mod stream;
 use local::Launch;
+pub(crate) use local::network_path;
 
 const FONT: &str = if cfg!(windows) {
     "Consolas"
@@ -28,6 +31,10 @@ struct Directory {
     path: Option<PathBuf>,
     local: bool,
     host: Option<String>,
+    powershell: Option<String>,
+    wsl: bool,
+    changed: bool,
+    stale: bool,
     replies: Vec<u8>,
     emulation: Emulation,
     focus_events: bool,
@@ -89,6 +96,22 @@ impl vt100::Callbacks for Directory {
             return;
         };
         let path = match *code {
+            b"777" if self.powershell.is_some() => {
+                let Some(encoded) = self
+                    .powershell
+                    .as_deref()
+                    .and_then(|token| value.strip_prefix(token))
+                else {
+                    return;
+                };
+                percent_decode_str(encoded)
+                    .decode_utf8()
+                    .ok()
+                    .and_then(|path| local::powershell_path(&path))
+            }
+            // In an integrated shell only the prompt can report a path. A
+            // nested remote program's OSC 7 must not redirect local files.
+            _ if self.powershell.is_some() => return,
             b"7" => value.strip_prefix("file://").and_then(|v| {
                 let (host, path) = v.split_at(v.find('/')?);
                 if !host.is_empty()
@@ -101,19 +124,28 @@ impl vt100::Callbacks for Directory {
                     return None;
                 }
                 let path = percent_decode_str(path).decode_utf8().ok()?;
-                if self.local {
+                if self.wsl {
+                    local::wsl_path(&path)
+                } else if self.local {
                     local::reported_path(&path)
                 } else {
                     absolute(&path)
                 }
             }),
-            b"9" if self.local => value.strip_prefix("9;").and_then(local::reported_path),
+            b"9" if self.local && !self.wsl && value.starts_with("9;") => {
+                let path = &value[2..];
+                local::reported_path(
+                    path.strip_prefix('"')
+                        .and_then(|s| s.strip_suffix('"'))
+                        .unwrap_or(path),
+                )
+            }
             b"777" if !self.local => value.strip_prefix("itinavis;").and_then(absolute),
             _ => return,
         };
-        if path.is_some() {
-            self.path = path;
-        }
+        self.changed |= self.path != path;
+        self.stale = path.is_none();
+        self.path = path;
     }
 }
 
@@ -214,7 +246,10 @@ pub(super) struct Shell {
     stream: Option<itinavis_local::transport::Profile>,
     parser: vt100::Parser<Directory>,
     scheme: Scheme,
-    pending: Option<PaneId>,
+    pub(crate) linked_files: Option<EntityId>,
+    pub(crate) loading_files: bool,
+    pub(crate) file_axis: SplitAxis,
+    auto_files: bool,
     error: Option<String>,
     closed: bool,
     pointer: pointer::Pointer,
@@ -251,24 +286,21 @@ impl Shell {
                         s.error = Some(error.to_string());
                     }
                     cx.notify();
-                    s.pending
-                        .zip(s.parser.callbacks().path.clone())
-                        .inspect(|_| s.pending = None)
-                        .map(|(id, path)| (s.owner.clone(), id, path))
+                    let changed = std::mem::take(&mut s.parser.callbacks_mut().changed);
+                    if changed && !s.locked() {
+                        Some((s.owner.clone(), s.auto_files))
+                    } else {
+                        None
+                    }
                 }) else {
                     return;
                 };
-                if let Some((owner, id, path)) = request {
+                if let Some((owner, follow)) = request {
                     let _ = owner.update(cx, |w, cx| {
-                        if let Some(slot) = w.files.get(&id)
-                            && slot
-                                .shell
-                                .as_ref()
-                                .is_some_and(|s| s.entity_id() == shell.entity_id())
-                        {
-                            slot.pane.update(cx, |p, cx| p.go_to(path, cx));
-                            cx.notify();
+                        if follow && let Some(view) = shell.upgrade() {
+                            w.follow_terminal_directory(&view, cx);
                         }
+                        cx.notify();
                     });
                 }
             }
@@ -309,7 +341,10 @@ impl Shell {
                 },
             ),
             scheme: Scheme::default(),
-            pending: None,
+            linked_files: None,
+            loading_files: false,
+            file_axis: SplitAxis::Rows,
+            auto_files: false,
             error: None,
             closed: false,
             pointer: pointer::Pointer::default(),
@@ -336,7 +371,9 @@ impl Shell {
         self.owner = owner;
         self.end_inspection(cx);
         self.epoch += 1;
-        self.pending = None;
+        self.linked_files = None;
+        self.auto_files = false;
+        self.loading_files = false;
         self.focus_events = None;
         if let Some(draft) = self.draft.take() {
             let text = draft.read(cx).value();
@@ -364,33 +401,25 @@ impl Shell {
         if self.locked() {
             return;
         }
-        if self.local.is_none() {
-            self.parser.callbacks_mut().path = None;
-        }
         self.pointer.selected = None;
         self.parser.screen_mut().set_scrollback(0);
+        let submitted = data.iter().any(|b| matches!(b, b'\r' | b'\n'));
         self.error = self.terminal.send(data).err().map(|e| e.to_string());
+        if self.error.is_none() && submitted {
+            self.parser.callbacks_mut().stale = true;
+        }
         cx.notify();
     }
 
-    pub fn follow(&mut self, id: PaneId, cx: &mut Context<Self>) -> Option<PathBuf> {
-        if self.locked() || self.stream.is_some() {
-            return None;
+    pub(crate) fn reported_folder(&self) -> Result<Option<PathBuf>, &'static str> {
+        if self.locked() {
+            return Err("terminal_locked");
         }
-        if let Some(path) = self.parser.callbacks().path.clone() {
-            return Some(path);
+        let dir = self.parser.callbacks();
+        if dir.stale || self.stream.is_some() {
+            return Err("terminal_unknown_dir");
         }
-        if let Some(local) = &self.local {
-            return Some(local.cwd.clone());
-        }
-        self.send(
-            b"printf '\\033]777;itinavis;%s\\007' \"$PWD\"\r".to_vec(),
-            cx,
-        );
-        if self.error.is_none() {
-            self.pending = Some(id);
-        }
-        None
+        Ok(dir.path.clone())
     }
 
     pub fn cd(&mut self, path: &Path, cx: &mut Context<Self>) {
@@ -570,8 +599,8 @@ pub(super) fn preview(scheme: Scheme, cx: &App) -> impl IntoElement + use<> {
     static SAMPLE: LazyLock<vt100::Parser> = LazyLock::new(|| {
         let mut parser = vt100::Parser::new(3, 32, 0);
         parser.process(
-            b"\x1b[32muser@host\x1b[0m:\x1b[1;34m~/src\x1b[0m$ ls\r\n\
-            \x1b[34massets/\x1b[0m  main.rs  \x1b[31mlog.tar\x1b[0m\r\n$ ",
+            b"\x1b[32mPS\x1b[0m ~/src> \x1b[93mGet-Item \x1b[37m'file.txt'\x1b[0m\r\n\
+            \x1b[34massets/\x1b[0m  \x1b[97mfile.txt  \x1b[31mlog.tar\x1b[0m\r\nPS ~/src> ",
         );
         parser
     });
@@ -640,6 +669,8 @@ impl Render for Shell {
             .stream
             .as_ref()
             .is_some_and(|p| matches!(&p.endpoint, itinavis_local::transport::Endpoint::Serial(_)));
+        let can_follow = self.has_files();
+        let auto_files = self.auto_files;
         let grid = self.pointer.grid.clone();
         let measure = canvas(
             move |bounds, window, _| {
@@ -735,7 +766,22 @@ impl Render for Shell {
                 let rows = menu_owner.clone();
                 let paste = menu_owner.clone();
                 let send_break = menu_owner.clone();
+                let follow = menu_owner.clone();
                 let menu = menu
+                    .when(can_follow, |m| {
+                        m.item(
+                            PopupMenuItem::new(label("terminal_auto_files"))
+                                .checked(auto_files)
+                                .on_click(move |_, _, cx| {
+                                    let _ = follow.update(cx, |s, cx| {
+                                        if !s.locked() {
+                                            s.auto_files = !s.auto_files;
+                                            cx.notify();
+                                        }
+                                    });
+                                }),
+                        )
+                    })
                     .item(PopupMenuItem::new(label("copy")).on_click(move |_, _, cx| {
                         let _ = copy.update(cx, |s, cx| s.copy(CopyMode::Normal, cx));
                     }))

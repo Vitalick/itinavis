@@ -39,6 +39,25 @@ async fn moving_to_a_new_window_and_back_preserves_the_pane_and_draft(cx: &mut T
     let windows = cx.update(|cx| cx.global::<Windows>().0.clone());
     assert_eq!(windows.len(), 2);
     let target = windows[1].owner.upgrade().unwrap();
+    cx.update_window(window, |_, win, cx| {
+        use gpui_kit::component::ActiveTheme;
+        let dark = cx.theme().is_dark();
+        w.update(cx, |w, cx| w.perform(crate::menus::Item::Theme, win, cx));
+        assert_ne!(dark, cx.theme().is_dark());
+        assert!(target.read(cx).settings.appearance == w.read(cx).settings.appearance);
+        target.update(cx, |other, cx| {
+            let mut next = other.settings.clone();
+            next.viewers.remember = !other.settings.viewers.remember;
+            other.publish_settings(next, cx);
+            other.save_settings(cx);
+        });
+        assert_eq!(
+            target.read(cx).settings.viewers.remember,
+            w.read(cx).settings.viewers.remember
+        );
+        assert!(crate::settings::Settings::read().appearance == w.read(cx).settings.appearance);
+    })
+    .unwrap();
     cx.update_window(windows[1].handle, |_, win, cx| {
         win.render_frame(cx);
         target.update(cx, |w, cx| {

@@ -1,8 +1,8 @@
 use super::*;
+use crate::controls::Checkbox;
 use catalog::{Catalog, Profile};
 use gpui_kit::component::{
     IndexPath,
-    checkbox::Checkbox,
     select::{Select, SelectEvent, SelectItem, SelectState},
 };
 use itinavis_terminal::Scheme;
@@ -16,7 +16,13 @@ mod storage_form;
 #[cfg(test)]
 mod tests;
 mod tree;
-mod vault;
+pub(super) mod vault;
+
+pub(super) fn system_user() -> String {
+    std::env::var("USERNAME")
+        .or_else(|_| std::env::var("USER"))
+        .unwrap_or_default()
+}
 
 pub(super) struct Store {
     path: Option<PathBuf>,
@@ -196,15 +202,62 @@ impl Manager {
         form
     }
 
+    pub(super) fn edit_request(
+        &mut self,
+        req: &Request,
+        mode: Mode,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = match mode {
+            Mode::Files => "server_files",
+            Mode::Terminal => "server_terminal",
+            Mode::Both => "server_both",
+        };
+        if req.profile.is_some() {
+            self.load_saved_tab(
+                req.profile,
+                key,
+                req.prefs.remote_dir.as_ref().map(PathBuf::from),
+                win,
+                cx,
+            );
+        } else {
+            for (field, value) in [
+                (&self.host, req.options.host.clone()),
+                (&self.user, req.options.user.clone()),
+                (&self.port, req.options.port.to_string()),
+                (&self.name, req.original.name.clone()),
+                (&self.key, req.original.private_key.clone()),
+            ] {
+                field.update(cx, |field, cx| field.set_value(value, win, cx));
+            }
+            self.storage.select(req.storage.as_ref(), win, cx);
+            self.set_prefs(&req.prefs, win, cx);
+            self.target.update(cx, |field, cx| {
+                field.set_selected_value(&"server_active", win, cx)
+            });
+        }
+    }
+
     pub(super) fn load_saved_tab(
         &mut self,
         profile: Option<u64>,
         mode: &'static str,
+        folder: Option<PathBuf>,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let apply = move |m: &mut Self, win: &mut Window, cx: &mut Context<Self>| {
             m.choose(profile, win, cx);
+            if let Some(folder) = &folder
+                && m.selected.is_some()
+                && m.storage.settings(cx).is_none()
+            {
+                m.remote.update(cx, |field, cx| {
+                    field.set_value(folder.to_string_lossy().to_string(), win, cx)
+                });
+            }
             m.target.update(cx, |field, cx| {
                 field.set_selected_value(&"server_active", win, cx)
             });
@@ -277,7 +330,7 @@ impl Manager {
             selected: None,
             name: cx.new(|cx| InputState::new(win, cx).placeholder(label("ssh_quick"))),
             host: field(cx, win),
-            user: field(cx, win),
+            user: cx.new(|cx| InputState::new(win, cx).placeholder(system_user())),
             key: field(cx, win),
             port: cx.new(|cx| InputState::new(win, cx).default_value("22")),
             password: cx.new(|cx| InputState::new(win, cx).masked(true)),
@@ -323,6 +376,9 @@ impl Manager {
             authentication: picker(
                 vec![
                     "ssh_password_key",
+                    "ssh_only_name",
+                    "ssh_only_key",
+                    "ssh_only_password",
                     "ssh_agent",
                     "ssh_pageant",
                     "ssh_interactive",
@@ -335,12 +391,7 @@ impl Manager {
         };
         cx.observe(&manager.store, |_, _, cx| cx.notify()).detach();
         if let Some(workspace) = manager.owner.upgrade() {
-            cx.observe(&workspace, |m, _, cx| {
-                if m.filter == Filter::Live {
-                    cx.notify();
-                }
-            })
-            .detach();
+            cx.observe(&workspace, |_, _, cx| cx.notify()).detach();
         }
         for f in [
             &manager.search,
@@ -391,9 +442,33 @@ impl Manager {
             },
         )
         .detach();
+        // Never reinterpret an entered key passphrase as a server password.
+        // A changed target or method requires a fresh secret.
+        for field in [&manager.host, &manager.user, &manager.port, &manager.key] {
+            cx.subscribe_in(field, win, |m, _, event, win, cx| {
+                if matches!(event, InputEvent::Change) && !m.password.read(cx).value().is_empty() {
+                    m.password
+                        .update(cx, |field, cx| field.set_value("", win, cx));
+                    m.unlocked = None;
+                    cx.notify();
+                }
+            })
+            .detach();
+        }
+        cx.subscribe_in(
+            &manager.authentication,
+            win,
+            |m, _, _: &SelectEvent<_>, win, cx| {
+                m.password
+                    .update(cx, |field, cx| field.set_value("", win, cx));
+                m.unlocked = None;
+                m.error = None;
+                cx.notify();
+            },
+        )
+        .detach();
         for f in [
             &manager.storage.auth,
-            &manager.authentication,
             &manager.mode,
             &manager.scheme,
             &manager.emulation,
@@ -422,6 +497,9 @@ impl Manager {
             Some("ssh_pageant") => "ssh_pageant",
             Some("ssh_interactive") => "ssh_interactive",
             Some("ssh_agent") => "ssh_agent",
+            Some("ssh_only_name") => "ssh_only_name",
+            Some("ssh_only_key") => "ssh_only_key",
+            Some("ssh_only_password") => "ssh_only_password",
             _ => "ssh_password_key",
         };
         self.authentication
@@ -501,10 +579,9 @@ impl Manager {
         };
         if target == Destination::Active
             && self.owner.upgrade().is_some_and(|w| {
-                w.read(cx)
-                    .files
-                    .get(&self.anchor)
-                    .is_none_or(|slot| slot.pinned || slot.pane.read(cx).path_locked())
+                w.read(cx).files.get(&self.anchor).is_none_or(|slot| {
+                    (slot.pinned && slot.resume.is_none()) || slot.pane.read(cx).path_locked()
+                })
             })
         {
             self.error = Some("server_replace_error");
@@ -540,16 +617,26 @@ impl Manager {
         } else {
             None
         };
+        let secret = if profile.storage.is_none()
+            && matches!(
+                profile.agent.as_deref(),
+                None | Some("ssh_only_key" | "ssh_only_password")
+            ) {
+            self.password.read(cx).value().to_string()
+        } else {
+            String::new()
+        };
         Some(Request {
             via,
-            interactive: profile.agent.as_deref() == Some("ssh_interactive"),
+            method: profile.method(!secret.is_empty()),
+            original: id
+                .and_then(|id| data.profile(id))
+                .unwrap_or(&profile)
+                .clone(),
+            keys: data.keys_for(&profile),
             storage: profile.storage.clone(),
             credentials,
-            options: profile.options(if profile.storage.is_some() || profile.agent.is_some() {
-                String::new()
-            } else {
-                self.password.read(cx).value().to_string()
-            }),
+            options: profile.options(secret),
             profile: id,
             prefs: profile.prefs.resolved(&data.defaults),
             target,
@@ -560,7 +647,6 @@ impl Manager {
                     .get(&self.anchor)
                     .map(|s| s.pane.entity_id())
             }),
-            prompt: false,
         })
     }
 
@@ -631,15 +717,22 @@ impl Manager {
         .detach();
     }
 
+    pub(super) fn focus_search(&self, win: &mut Window, cx: &mut Context<Self>) {
+        self.search.update(cx, |field, cx| field.focus(win, cx));
+    }
+
     fn pin(&self, win: &mut Window, cx: &mut Context<Self>) {
         if !self.sidebar {
             win.close_dialog(cx);
         }
         let store = self.store.clone();
         let _ = self.owner.update(cx, |w, cx| {
-            if w.servers.take().is_none() {
+            if w.servers.is_none() {
                 w.servers = Some(Self::sidebar(w, Some(store), win, cx));
             }
+            w.server_view.visible = true;
+            w.server_view.pinned = !w.server_view.pinned;
+            w.expanded = false;
             win.focus(&w.focus, cx);
             cx.notify();
         });

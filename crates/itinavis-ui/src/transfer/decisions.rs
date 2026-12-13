@@ -1,5 +1,6 @@
 use super::*;
-use gpui_kit::component::{checkbox::Checkbox, tooltip::Tooltip};
+use crate::controls::Checkbox;
+use gpui_kit::component::tooltip::Tooltip;
 use itinavis_files::{
     child_path,
     transfer::{Answer, Decision, Issue, Question},

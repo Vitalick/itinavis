@@ -38,7 +38,22 @@ async fn mixed_snapshots_restore_disconnected_without_credentials_or_commands(
                 slot.terminal_tab = false;
                 let snapshot = w.capture_layout(true, cx);
                 assert_eq!(snapshot.groups[&0].selected, 1);
-                assert_eq!(w.snapshot(cx).groups[&0].tabs.len(), 1);
+                let automatic = w.snapshot(cx);
+                let group = &automatic.groups[&0];
+                assert_eq!(group.tabs.len(), 2);
+                assert!(matches!(
+                    group.tabs[1].resume,
+                    Some(Resume::Server {
+                        profile: Some(1),
+                        ..
+                    })
+                ));
+                assert!(group.tabs[1].path.is_none());
+                assert!(
+                    !serde_json::to_string(&automatic)
+                        .unwrap()
+                        .contains("sensitive-session-name")
+                );
                 snapshot
             })
         })

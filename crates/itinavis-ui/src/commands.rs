@@ -10,7 +10,6 @@ use std::{
 
 #[derive(Clone, Copy)]
 pub(super) enum PathAction {
-    Open,
     Create,
     Rename,
 }
@@ -33,15 +32,6 @@ impl PathForm {
             return false;
         }
         let name = self.field.read(cx).value();
-        if matches!(self.action, PathAction::Open) {
-            if let Some(path) = directory(&self.folder, &name) {
-                self.pane.update(cx, |p, cx| p.go_to(path, cx));
-                return true;
-            }
-            self.error = Some(label("invalid_path"));
-            cx.notify();
-            return false;
-        }
         let Ok(path) = self
             .folder
             .source
@@ -102,7 +92,6 @@ impl PathForm {
 impl Render for PathForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let key = match self.action {
-            PathAction::Open => "open_path",
             PathAction::Create => "folder_name",
             PathAction::Rename => "new_name",
         };
@@ -172,10 +161,12 @@ impl CommandLine {
             }
         });
         let events = cx.subscribe_in(&input, window, move |w, input, event, window, cx| {
-            if !w.settings.command
-                || w.expanded
-                || !w.files.contains_key(&id)
+            if !w.command_available(id, cx)
                 || w.groups[&w.group(id)].active != id
+                || w.files[&id]
+                    .command
+                    .as_ref()
+                    .is_none_or(|line| line.input.entity_id() != input.entity_id())
             {
                 return;
             }
@@ -283,40 +274,7 @@ pub(super) fn edit(path: &Path) -> io::Result<()> {
     command.arg(path).spawn().map(|_| ())
 }
 
-pub(super) fn directory(folder: &Location, text: &str) -> Option<PathBuf> {
-    if text.starts_with("s3://") {
-        return folder.source.resolve_uri(text);
-    }
-    let text = text.trim().trim_matches('"');
-    if text.is_empty() {
-        return None;
-    }
-    if !folder.source.is_remote() {
-        return match text {
-            "." => Some(folder.path.clone()),
-            ".." => folder.path.parent().map(Path::to_owned),
-            _ => Some(folder.path.join(text)),
-        };
-    }
-    let mut path = if text.starts_with('/') {
-        PathBuf::from("/")
-    } else {
-        folder.path.clone()
-    };
-    for part in text.split('/') {
-        match part {
-            "." | "" => {}
-            ".." => {
-                path.pop();
-            }
-            _ if part.contains('\\') || Path::new(part).file_name() != Some(part.as_ref()) => {
-                return None;
-            }
-            _ => path.push(part),
-        }
-    }
-    Some(path)
-}
+pub(super) use itinavis_files_ui::directory;
 
 fn execute(text: &str, cwd: &Path) -> io::Result<String> {
     #[cfg(windows)]
@@ -365,23 +323,51 @@ impl Workspace {
         self.files.get_mut(&self.active)?.command.as_mut()
     }
 
+    // Virtual locations and connection screens keep a backing pane whose
+    // last directory must never become an implicit command target.
+    fn local_command(&self, id: PaneId, cx: &App) -> Option<&CommandLine> {
+        let slot = self.files.get(&id)?;
+        let line = slot.command.as_ref()?;
+        let pane = slot.pane.read(cx);
+        (!self.expanded
+            && slot.attempt.is_none()
+            && slot.resume.is_none()
+            && !slot.terminal_tab
+            && slot.shell.is_none()
+            && !pane.is_computer()
+            && !pane.folder().source.is_remote())
+        .then_some(line)
+    }
+
+    pub(super) fn command_available(&self, id: PaneId, cx: &App) -> bool {
+        self.settings.command && self.local_command(id, cx).is_some()
+    }
+
+    pub(super) fn can_focus_command(&self, cx: &App) -> bool {
+        let slot = &self.files[&self.active];
+        self.command_available(self.active, cx)
+            || (slot.attempt.is_none()
+                && slot.resume.is_none()
+                && (slot.shell.is_some()
+                    || slot.session.as_ref().is_some_and(|s| s.has_terminal())))
+    }
+
     pub(super) fn focus_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(shell) = self.shell() {
+        if !self.can_focus_command(cx) {
+            return;
+        }
+        if self.settings.command
+            && let Some(line) = self.local_command(self.active, cx)
+        {
+            line.input.update(cx, |field, cx| field.focus(window, cx));
+        } else if let Some(shell) = self.shell() {
             if self.mode == view::WorkMode::Files {
                 self.mode = view::WorkMode::Both;
                 cx.notify();
             }
             window.focus(&shell.read(cx).focus.clone(), cx);
-        } else if self.files[&self.active]
-            .session
-            .as_ref()
-            .is_some_and(|s| s.has_terminal())
-        {
+        } else {
             self.open_terminal(self.active, window, cx);
-        } else if self.settings.command
-            && let Some(line) = &self.files[&self.active].command
-        {
-            line.input.update(cx, |field, cx| field.focus(window, cx));
         }
     }
 
@@ -411,29 +397,41 @@ impl Workspace {
             .px_3()
             .py_1()
             .child(
-                Button::new(("cwd", id))
-                    .small()
-                    .ghost()
-                    .label(label("command"))
-                    .tooltip("Ctrl+↓")
-                    .on_click(cx.listener(move |w, _, win, cx| {
-                        w.activate(id, cx);
-                        w.focus_command(win, cx);
-                    })),
-            )
-            .child(
                 Button::new(("local-terminal", id))
                     .small()
                     .ghost()
                     .icon(assets::IconName::SquareTerminal)
                     .accessibility_label(label("local_terminal"))
-                    .tooltip(format!("{}  Ctrl+Alt+P", label("local_terminal")))
+                    .tooltip(label("local_terminal"))
+                    .on_click(cx.listener(move |w, _, win, cx| w.local_terminal_here(id, win, cx))),
+            )
+            .child(
+                Button::new(("terminal-options", id))
+                    .small()
+                    .ghost()
+                    .icon(IconName::ChevronDown)
+                    .accessibility_label(label("local_options"))
+                    .tooltip(format!("{}  Ctrl+Alt+P", label("local_options")))
                     .on_click(
                         cx.listener(move |w, _, win, cx| w.local_terminal_dialog(id, win, cx)),
                     ),
             )
             .child(
                 div()
+                    .id(("cwd", id))
+                    .test_support()
+                    .cursor_text()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |w, _, win, cx| {
+                            win.prevent_default();
+                            if w.command_available(id, cx) {
+                                w.activate(id, cx);
+                                w.focus_command(win, cx);
+                            }
+                            cx.stop_propagation();
+                        }),
+                    )
                     .max_w(relative(0.35))
                     .text_ellipsis_middle()
                     .overflow_hidden()
@@ -447,7 +445,7 @@ impl Workspace {
                     .flex_1()
                     .min_w_0()
                     .capture_key_down(cx.listener(move |w, e: &KeyDownEvent, win, cx| {
-                        if w.active != id {
+                        if w.active != id || !w.command_available(id, cx) {
                             return;
                         }
                         if e.keystroke.modifiers != Modifiers::default() {
@@ -476,16 +474,14 @@ impl Workspace {
 
     pub(super) fn run_command(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
         let text = text.trim();
-        if text.is_empty() || self.shell().is_some() {
+        if text.is_empty() || !self.active_pane(cx).ready() {
             return false;
         }
         let folder = self.active_pane(cx).folder().clone();
         // A navigation may have completed before its selection event reached the input.
-        if folder.source.is_remote()
-            || self.files[&self.active]
-                .command
-                .as_ref()
-                .is_none_or(|line| line.folder != folder.path)
+        if self
+            .local_command(self.active, cx)
+            .is_none_or(|line| line.folder != folder.path)
         {
             return false;
         }
@@ -526,9 +522,17 @@ impl Workspace {
     }
 
     pub(super) fn view_file(&mut self, cx: &mut Context<Self>) {
+        if self.active_pane(cx).on_folder() {
+            self.toggle_preview(cx);
+            return;
+        }
         let Some(file) = self.active_pane(cx).selected_file() else {
             return;
         };
+        if !self.settings.viewers.external {
+            self.toggle_preview(cx);
+            return;
+        }
         let plugin = match ViewerPlugin::for_file(&file.path) {
             Ok(Some(p)) if p.is_preview() => {
                 self.show_preview(Some(p), cx);
@@ -614,14 +618,6 @@ impl Workspace {
         let view = pane.read(cx);
         let folder = view.folder().clone();
         let (initial, title, button, original) = match action {
-            PathAction::Open => {
-                let path = if folder.source.is_remote() {
-                    folder.path.to_string_lossy().replace('\\', "/")
-                } else {
-                    folder.path.display().to_string()
-                };
-                (path, label("open_path"), "open", None)
-            }
             PathAction::Create if view.can_create() => {
                 (String::new(), label("folder_name"), "create", None)
             }
@@ -678,5 +674,55 @@ impl Workspace {
         });
         form.update(cx, |form, _| form.dialog = Some(id));
         window.on_next_frame(move |win, cx| focus.update(cx, |field, cx| field.focus(win, cx)));
+    }
+}
+
+#[cfg(test)]
+mod command_target_tests {
+    use crate::Workspace;
+    use gpui_kit::{AppContext, TestAppContext, test::TestWindowExt};
+    use itinavis_files::{LocalFiles, Location};
+    use std::sync::Arc;
+
+    #[gpui_kit::test]
+    async fn computer_view_cannot_run_commands_in_previous_folder(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = Location {
+            source: Arc::new(LocalFiles),
+            path: dir.path().into(),
+        };
+        let (window, workspace) = cx
+            .update(|cx| {
+                gpui_kit::init(cx);
+                cx.set_reduce_motion(true);
+                gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                    cx.new(|cx| Workspace::open_workspace(folder, true, win, cx))
+                })
+            })
+            .await
+            .unwrap();
+        cx.update_window(window, |_, win, _| win.activate_window())
+            .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            workspace.update(cx, |w, cx| {
+                w.settings.command = true;
+                assert!(w.can_focus_command(cx));
+                w.update_pane(cx, |p, cx| p.show_computer(cx));
+                assert!(!w.can_focus_command(cx));
+                assert!(!w.run_command("cd ..", cx));
+                win.focus(&w.focus, cx);
+                w.focus_command(win, cx);
+                assert!(w.focus.is_focused(win));
+            });
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.try_find(("local-command", 0usize)).is_none());
+            assert!(workspace.read(cx).active_pane(cx).is_computer());
+        })
+        .unwrap();
     }
 }

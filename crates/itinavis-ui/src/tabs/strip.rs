@@ -108,7 +108,7 @@ impl Workspace {
             }))
             .item(action("tab_local", |w, id, win, cx| {
                 w.create_tab(id, Some(w.local.clone()), win, cx);
-                w.path_dialog(PathAction::Open, win, cx);
+                w.update_pane(cx, |p, cx| p.edit_path(win, cx));
             }))
             .item(action("local_terminal", |w, id, win, cx| {
                 w.local_terminal_dialog(id, win, cx)
@@ -439,9 +439,6 @@ impl Workspace {
                     .small()
                     .ghost()
                     .icon(assets::IconName::Plus)
-                    .when(width >= px(440.) && data.tabs.len() == 1, |b| {
-                        b.label(label("tab_new"))
-                    })
                     .accessibility_label(label("tab_new"))
                     .tooltip(format!("{}  {plus_key}", label("tab_new")))
                     .on_click(cx.listener(move |w, _, win, cx| w.create_tab(id, None, win, cx))),
@@ -623,7 +620,12 @@ impl Workspace {
                                         })),
                                 ),
                         )
-                        .child(div().min_h_0().flex_1().child(link.pane.clone()))
+                        .child(
+                            div().min_h_0().flex_1().child(
+                                FilePane::folder_preview(&self.files[&link.source].pane, cx)
+                                    .unwrap_or_else(|| link.pane.clone().into_any_element()),
+                            ),
+                        )
                         .into_any_element();
                 }
                 let id = self.groups[&group].active;
@@ -653,12 +655,15 @@ impl Workspace {
                                 MouseButton::Left,
                                 cx.listener(move |w, _, win, cx| {
                                     w.activate(id, cx);
-                                    if !w.files[&id].terminal_tab {
+                                    if !w.files[&id].terminal_tab && w.files[&id].attempt.is_none()
+                                    {
                                         win.focus(&w.focus, cx);
                                     }
                                 }),
                             )
-                            .child(if let Some(restore) = &slot.resume {
+                            .child(if let Some(attempt) = &slot.attempt {
+                                attempt.clone().into_any_element()
+                            } else if let Some(restore) = &slot.resume {
                                 restore.view(id, cx)
                             } else if slot.terminal_tab {
                                 self.terminal_tab_view(id, cx)
@@ -668,11 +673,14 @@ impl Workspace {
                             .when(Badge::active(cx), |d| d.child(self.drop_areas(group, cx))),
                     )
                     .when_some(
-                        slot.command.as_ref().filter(|_| self.settings.command),
+                        slot.command
+                            .as_ref()
+                            .filter(|_| self.command_available(id, cx)),
                         |d, cmd| d.child(self.command_bar(id, cmd, cx)),
                     )
                     .when(
-                        slot.session.as_ref().is_some_and(|s| s.has_terminal())
+                        slot.attempt.is_none()
+                            && slot.session.as_ref().is_some_and(|s| s.has_terminal())
                             && !slot.terminal_tab,
                         |d| {
                             d.child(

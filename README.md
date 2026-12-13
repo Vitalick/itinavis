@@ -24,7 +24,7 @@ On Windows, extract the ZIP to an empty folder. For per-user installation, run `
 
 ## Connect a storage service
 
-1. Open **Ctrl+N** and choose **S3** as the connection type. Enter `s3://example-archive/reports/2026/` or a bucket and prefix separately. Enter the signing region, for example `eu-central-1`. Leave the endpoint empty for AWS. For another trusted service enter its HTTPS endpoint and use path-style addressing if required.
+1. Open **Ctrl+N**, create a connection and choose **S3** as the connection type. Enter `s3://example-archive/reports/2026/` or a bucket and prefix separately. Enter the signing region, for example `eu-central-1`. Leave the endpoint empty for AWS. For another trusted service enter its HTTPS endpoint and use path-style addressing if required.
 2. Choose environment credentials, a named credentials file profile, temporary manual keys with an optional session token, or public read-only access. Check the endpoint before sending signed requests. Test the connection and open it in a tab. To browse without permission to list all buckets, enter the bucket directly.
 3. Use **F5** for transfers. On S3, prefixes act as directories. A move can copy, verify and then delete. This sequence can leave both objects after interruption. Provider support for conditional writes, history, tags and restore varies. Select a file and open the versions command to inspect available revisions.
 4. For WebDAV enter an HTTPS collection URL. For a single HTTP resource enter the direct HTTPS link. FTP and FTPS open for reading. Use `ftps://` for explicit TLS or `ftpsi://` for implicit TLS. Plain FTP exposes passwords and contents on the network. For other storage types choose a preconfigured rclone remote. Its panel is read only and requires a separate rclone installation.
@@ -57,15 +57,18 @@ Use the search button on the size map to filter the scan by name, path, extensio
 
 ## Set up the workspace
 
-On first launch, choose what to open and how to browse folders. **Files** starts locally. **SSH terminal** and **SSH and files** prompt for a connection and open the terminal full size or alongside the file panes. You can start with one or two file panes in any of these views.
+Itinavis opens local files on first launch. Under **Settings > Startup** choose whether to continue where you left off, ask for a view on launch, or open a saved server profile automatically. To start fresh in a folder or local terminal, turn off restoration and select the desired mode. Passing a folder on the command line takes priority. A previous SSH view alone never opens the connection dialog.
 
 | View | How to navigate |
 | --- | --- |
-| File list | Open a folder with Enter or a double-click. |
+| Detailed list | Open a folder with Enter or a double-click. |
+| Names in columns | Move down the list with Up and Down or between columns with Left and Right. |
 | Folder tree | Expand branches with the arrows and click a folder to open it in the list. |
 | Columns | Each level you enter stays on the left. The next column previews the selected folder. |
 
 **Alt** or **F10** opens the menu. Use Left and Right to switch menus, Up and Down to choose an action, Enter to run it and Esc to return. **Help > Keyboard shortcuts** (F1) shows the current bindings. **Configuration > Toolbars** lets you add, remove and reorder buttons on the top, side and bottom bars. Reset this section to restore the original layout. Under **Launch** you can save local commands. Review the command and working folder before each run. Omit secrets because these commands are stored in plain text.
+
+The sun or moon switches directly between light and dark. **Configuration > Appearance** opens theme settings, including the option to follow the system. The globe opens the language selector.
 
 **View > Change now** (Ctrl+Shift+L) changes the workspace and the active tab's navigation. Switching to one pane hides the others and keeps their sessions open. **Tab** still reaches them. **Also use this layout at startup** saves the same choices for next time. **View > Startup** (Ctrl+Alt+L) changes the defaults for future launches without changing the open window.
 
@@ -81,13 +84,15 @@ On the first save after an upgrade, Itinavis backs up the old `appearance` file 
 
 Click **+** above the drive buttons to open the current folder in another tab. Right-click a tab or open the arrow menu to choose a local folder, connect to SSH, duplicate, name, pin or lock a tab. Pinning prevents closing. Locking keeps the folder in place. Each tab keeps its own selection, filter, navigation history and command draft.
 
-Drag a tab along the bar to reorder it, onto another pane to move it, or to an edge to split the pane. Drag the dotted handle next to the tabs to move a whole pane. Drop it in the center to swap panes or at an edge to dock it. Esc cancels the drag. Drag the divider to resize. In the Files workspace, Itinavis can restore the layout and local tabs on startup. It does not reconnect SSH sessions or run saved commands.
+Drag a tab along the bar to reorder it, onto another pane to move it, or to an edge to split the pane. Drag the dotted handle next to the tabs to move a whole pane. Drop it in the center to swap panes or at an edge to dock it. Esc cancels the drag. Drag the divider to resize. Automatic snapshots keep window positions, panes, tabs, active folders, cursor, scroll position, filters and list settings. Each restored local terminal starts a fresh shell in its last reported folder. Commands are never replayed. Saved remote tabs stay disconnected unless you select a startup profile.
 
 Click a drive button or use the selector for more drives. The active drive shows free and total space when available. Use **Settings > Drives** to show either control or always open the root. Otherwise, each tab remembers its last folder on each drive. Click a path segment to go up to that folder.
 
+**This computer** opens all drives, user folders and available pinned locations in the current local pane. Select a label style under **Settings > Drives**. Personal names and icons in the drive overview leave the system volume label intact. To edit the address in place, click the last path segment or press Ctrl+L. Enter opens the path and Esc cancels.
+
 **File columns.** Click a heading to sort, then click again to reverse. Shift+click adds a secondary sort key, reverses it or removes it. Drag a heading to move it. Drag its right edge to resize it, or double-click the edge to fit a sample of the list. Right-click a heading or use the column button to choose fields, pin the name, switch formats and edit named sets. Local and SFTP lists have separate layouts. Permissions are octal, owner and group are numeric IDs where available. Missing values are distinct from zero.
 
-**View > Brief list** fills columns from top to bottom within one folder. Left and Right move between columns and the wheel scrolls horizontally. The separate folder-level navigation view still shows the successive folders in your path. In very short panes the drive and path controls share a row and the headings and status bar hide until more space is available.
+**View > Names in columns** (Ctrl+F1) fills each column from top to bottom. Left and Right scroll across the visible edges, including when the last column is incomplete. **Detailed list** (Ctrl+F2) brings back size, date and other columns. The folder-level navigation mode is separate.
 
 | Control | Action |
 | --- | --- |
@@ -98,14 +103,14 @@ Click a drive button or use the selector for more drives. The active drive shows
 | Tab / Ctrl+U | Focus the next pane or swap the active pane with its neighbor. |
 | Alt+F1 / Alt+F2 / Alt+D | Open the drive selector in the first, second or active pane. |
 | Up / Down / Home / End | Move the cursor in the list. |
-| Left / Right | In a list, Left goes to the first row like Home, or to the root if configured. In tree and column views, Left goes up one level and Right enters the selected folder. |
+| Left / Right | In the detailed list, Left goes to the first row like Home, or to the root if configured. In tree and column views, Left goes up one level and Right enters the selected folder. |
 | Enter or double-click | Open a folder or show a quick preview. |
 | Backspace / Ctrl+L | Go up or enter a folder path. |
 | Alt+Left / Alt+Right | Go back or forward through up to 128 visits in this pane, restoring the cursor where possible. Failed visits leave the folder, selection and history intact. |
-| Ctrl+D | Add the current folder to bookmarks, search, reorder or remove bookmarks. Press Enter to open a match. |
+| Ctrl+D | Save the current folder. Search, rename, group or drag bookmarks. Removing a bookmark keeps the folder. |
 | Ctrl+F12 / Ctrl+F10 | Apply a name filter, reuse a recent filter or clear the current one. |
 | Insert / Ctrl+click / Ctrl+A | Mark items or toggle all marks. Insert advances the cursor. |
-| Space | Calculate a folder's logical size in the background, as in **View > Folder size**. Press again to cancel. On a file, toggle its mark. |
+| Space | Toggle the mark without moving the cursor. By default marking a local folder also measures it. Set the folder action and remote behavior in **Settings > File list**. |
 | Ctrl+Shift+S | Calculate sizes for the open folder and show the size map under its file list. Esc closes the map. |
 | Ctrl+Shift+E | Inspect skipped paths and errors after a partial scan. |
 | Ctrl+F / Ctrl+G | Find an item in the current folder by part of its name and minimum bytes, or find the next match. Size searches use known sizes. |
@@ -126,7 +131,7 @@ Click a drive button or use the selector for more drives. The active drive shows
 
 **Name filters** match the full name of a file or folder, ignoring case. Use `*.log` for names ending in `.log` or `part-?.txt` for a single character after the dash. The filter follows the pane across folders. Hiding an item clears its mark. Each pane remembers up to 32 recent filters.
 
-**Local commands** run in the current folder. Each local tab keeps up to 100 commands in memory and separate drafts for the last 100 folders. Up and Down recall them. Down past the newest command restores your draft. Esc returns focus to the files. Use `cd` followed by a path to change folders. Other commands run separately in `cmd.exe` on Windows or `/bin/sh` on Unix. The output area shows up to 16 KiB.
+**Local commands** run in the current folder. Each local tab keeps up to 100 commands in memory and separate drafts for the last 100 folders. Up and Down recall them. Down past the newest command restores your draft. Esc returns focus to the files. Use `cd` followed by a path to change folders. Other commands run separately in `cmd.exe` on Windows or `/bin/sh` on Unix. The output area shows up to 16 KiB. Click the path beside the command field or press Ctrl+Down to focus it.
 
 ## Transfers
 
@@ -142,9 +147,11 @@ Local and SFTP files use temporary names. S3 uses conditional requests. A move c
 
 ## SSH profiles and bookmarks
 
-**Network > Server manager** (Ctrl+N) and the pinned server list share a catalog. Search by name, group, host or username, browse favorites and recent connections, or jump to an active session. Use **Quick connection** or save a named profile. Verify an unfamiliar fingerprint before saving the host key to `~/.ssh/known_hosts`. A changed host key blocks the connection.
+**Ctrl+N**, the left edge button and **Network > Server list** open the same list. Pin it to keep it beside the files. Unpinning leaves it open until you close it. Use the same button to bring it back. Search by name, group, host or username, open a saved profile or choose **Quick connection**. Verify an unfamiliar fingerprint before saving the host key to `~/.ssh/known_hosts`. A changed host key blocks the connection.
 
 Choose **Files** for SFTP without a shell, **Terminal** for an interactive shell without SFTP, or **Files and terminal** for both. Choose the current tab, a new tab, a neighboring pane or a split. Profiles can inherit settings or override the starting folders, file view and terminal colors. The remote starting folder sets the SFTP path. Itinavis sends no shell command when switching tabs.
+
+The connection tab shows the current step, prompts, cancellation and retry options. An explicit authentication method takes priority. Automatic sign-in can use the OpenSSH agent, configured or default keys, and an interactive password prompt when supported. Key passphrases and server passwords have separate prompts. Saving credentials is optional.
 
 Use `/` to nest groups. Change a profile's group to move it. Names can repeat across groups. Choose manual or alphabetical order. Select multiple profiles to open them in tabs or preview changes to just the checked fields. Each connection requests its own credentials. Removing a saved profile leaves active connections open.
 
@@ -164,12 +171,12 @@ The terminal menu can save the selection or screen as text. The optional HEX/ASC
 
 **Ctrl+Shift+B** copies a rectangular block of terminal cells. The terminal menu can also preserve screen line breaks. For command-line work, see [interactive SFTP and the JSON Lines API](crates/itinavis-cli/README.md).
 
-**View > Terminal colors** (Ctrl+Shift+P) previews seven schemes. Follow the application theme or choose a separate palette. With a terminal active, **Apply** changes that session. Check **Also use for new sessions** to make it the default. From a local pane the choice applies to future sessions.
+**View > Terminal colors** (Ctrl+Shift+P) previews the preset schemes and custom colors. Follow the application theme or choose a separate palette. With a terminal active, **Apply** changes that session. Check **Also use for new sessions** to make it the default. From a local pane the choice applies to future sessions.
 
 Use the tab menu to open an independent terminal on the same SSH connection. Each terminal has its own shell. Ctrl+Down from a file-only session requests a terminal. In a separate terminal tab Ctrl+Shift+F switches to the linked file tab or opens SFTP. Closing a session lists the affected tabs and transfers. Confirmed jobs can continue while the app stays open.
 
 - **Expand terminal** (Ctrl+Shift+Enter in the terminal) and **Show both** switch views without restarting the shell.
-- In the embedded terminal **Show files here** (Ctrl+Shift+F) opens the shell directory in the associated pane. It uses OSC 7 when available. Otherwise it sends a `printf` command to query `$PWD`.
+- **Show files here** (Ctrl+Shift+F) opens the shell directory in the linked pane. For the built-in Windows PowerShell and PowerShell 7 choices, enable folder integration in the shell options (Ctrl+Alt+P). Other shells can report a path via OSC 7. When no current path is known, Itinavis shows a notice. Choose a right or bottom split in the terminal options.
 - **Go to pane folder** sends a quoted `cd` to the same shell. Use these commands at an idle POSIX shell prompt with matching SFTP paths.
 - Ctrl+Shift+V pastes into the terminal. Ctrl+Shift+Up returns focus to files. While the terminal has focus it receives normal function keys.
 
@@ -179,11 +186,15 @@ Up to four SDK preview helpers can run at once. Moving the cursor cancels the pr
 
 Ctrl+Q opens a preview beside the file list and follows the cursor. F3 uses this same pane when there is no matching viewer in `viewers.conf`. Esc restores the adjacent folder and selection. With one pane, the preview opens temporarily beside it. Moving through the list never launches an external program.
 
+On a folder, Ctrl+Q shows the scan status. Choose **Calculate size** to start without marking it. The list, preview and size map reuse the same scan. Moving the cursor alone never starts a recursive scan.
+
 The built-in viewer shows the first 16 KiB of text or hex. It detects PNG, JPEG, GIF, WebP, BMP, ICO and TIFF by file signature and shows a still frame. Windows also supports PDF with previous and next page buttons. Use **100%** for the rendered pixels and **Fit** to see the whole image or page. For a password-protected PDF, open your PDF reader.
+
+Markdown, JSON, TOML and YAML have **Source**, **Formatted** and **Side by side** modes. Use the outline or filter, collapse a subtree, copy a path or click a row to locate its source. For larger text files, **Load source** requests up to 256 KiB. Incomplete or invalid documents keep the source view. Under **Settings > File operations**, select the extensions, names, order, local or remote scope and default view. `*` is the fallback for any text. F4 edits the original.
 
 Files over 64 MiB, images over 16,777,216 pixels or 16,384 pixels per side, and large decoded buffers can exceed the preview limits. If the remote prefix is incomplete, choose **Load preview** to request the full image or PDF. Changing PDF pages reuses the downloaded file.
 
-**Settings > Configure viewers** opens `viewers.conf` in the Itinavis configuration directory. Map comma-separated extensions to an absolute path, one association per line. F3 uses the first match or falls back to the built-in viewer.
+Open **Settings > File operations > Viewer associations**. Add comma-separated extensions, select an external program or a v1 or v2 plugin, and enter the absolute path to the executable. Reorder or disable rules as needed. Save the list separately to `viewers.conf`. F3 uses the first enabled match when external associations are on. Otherwise it opens the built-in viewer.
 
 ```ini
 pdf,djvu=C:\Viewers\reader.wlx64
@@ -199,6 +210,8 @@ md,markdown=itinavis-viewer-v1|C:\Viewers\itinavis-outline.exe
 ```
 
 The [viewer SDK](sdk/itinavis-viewer-sdk) accepts a temporary copy of the first 16 KiB, including for remote files. The host allows five seconds for the reply and accepts up to 64 KiB of UTF-8 output. It rejects unknown protocol versions before launching the program. The process runs with your permissions.
+
+For structured previews use `itinavis-viewer-v2` in the same association and implement `run_blocks` in the SDK. It accepts up to 1,024 single-line headings, paragraphs, code blocks or quotes with one-based source line ranges. The size and time limits also apply to this protocol. Existing `itinavis-viewer-v1` plugins continue to return plain text.
 
 **From a folder size to a map.** Select a folder and press Space. Enter the folder and press Ctrl+Shift+S to explore the same scan. The tab keeps recent snapshots in memory, including nested folders. Splitting a pane or duplicating a tab also reuses completed scans. You can reopen the map or go deeper without scanning those items again. Refresh with Ctrl+R after external changes, then reopen the map to recalculate.
 

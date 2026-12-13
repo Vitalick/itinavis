@@ -2,6 +2,59 @@ use super::*;
 use vt100::Parser;
 
 #[test]
+fn psreadline_ansi_ink_and_default_text_on_ansi_fills_are_legible() {
+    assert_eq!(Scheme::default(), Scheme::Dark);
+    for scheme in Scheme::ALL.into_iter().chain([
+        Scheme::custom("#271047", "FBF5FC").unwrap(),
+        Scheme::custom("EDECF3", "19193C").unwrap(),
+    ]) {
+        for (text, canvas, dark) in [(0x1e2736, 0xffffff, false), (0xf2effa, 0x181d25, true)] {
+            let palette = scheme.palette(text, canvas, dark);
+            let mut parser = Parser::new(1, 80, 0);
+            for i in 0..16 {
+                parser.process(format!("\x1b[0;38;5;{i}mX\x1b[7mI\x1b[0;48;5;{i}mY").as_bytes());
+            }
+            for i in 0..48 {
+                let cell = parser.screen().cell(0, i).unwrap();
+                for cursor in [false, true] {
+                    let style = palette.style(cell, cursor);
+                    assert!(
+                        contrast(luminance(style.foreground), luminance(style.background)) >= 4.5,
+                        "{scheme:?}, cell {i}, cursor {cursor} rendered as {style:?}"
+                    );
+                }
+            }
+            let (_, runs) = palette.render_selected(
+                parser.screen(),
+                true,
+                Some(Selection::new((0, 0), (0, 48), false)),
+            );
+            assert!(runs.iter().all(|(_, style)| contrast(
+                luminance(style.foreground),
+                luminance(style.background)
+            ) >= 4.5));
+        }
+    }
+}
+
+#[test]
+fn custom_scheme_validates_colors_and_leaves_explicit_ink_alone() {
+    for bad in ["#zzz", "FFF", "abcdef0", "#FFFFFF", "fffff0", "+00000"] {
+        assert!(Scheme::custom(bad, "#ffffff").is_none());
+    }
+    let scheme = Scheme::custom("#080706", "FFFFFF").unwrap();
+    assert_eq!(scheme.custom_rgb(), Some((0x080706, 0xffffff)));
+    let mut parser = Parser::new(1, 12, 0);
+    parser.process(b"\x1b[97mA\x1b[44mB\x1b[0;38;2;254;254;254mC");
+    let palette = scheme.palette(0, 0, true);
+    let rendered = |column| palette.style(parser.screen().cell(0, column).unwrap(), false);
+    assert_eq!(rendered(0).foreground, 0x080706);
+    assert_eq!(rendered(1).foreground, 0xffffff);
+    assert_eq!(rendered(1).background, LIGHT[4]);
+    assert_eq!(rendered(2).foreground, 0xfefefe);
+}
+
+#[test]
 fn schemes_round_trip_and_only_theme_tracks_the_application() {
     assert_eq!(Scheme::from_key("unknown"), Scheme::Theme);
     for scheme in Scheme::ALL {

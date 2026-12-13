@@ -23,7 +23,7 @@ impl Workspace {
                 slot.session.is_none() && slot.shell.as_ref().is_none_or(|s| !s.read(cx).running())
             })
         {
-            self.save_layout(cx);
+            self.finish_layout(cx);
             return true;
         }
         self.transfers.exit = Exit::Confirm;
@@ -166,7 +166,7 @@ impl Workspace {
         if self.transfers.busy() {
             win.refresh();
         } else {
-            self.save_layout(cx);
+            self.finish_layout(cx);
             win.remove_window();
         }
     }

@@ -1,0 +1,617 @@
+//! A login owns its worker, prompts and result. Replacing a tab, retrying or
+//! cancelling drops its receiver, which interrupts the SSH transport.
+use super::*;
+use crate::controls::Checkbox;
+use itinavis_ssh::{Agent, Answer, Guide, LoginEvent, Prompt};
+use profiles::vault::{Lifetime, LoginKey};
+use std::time::{Duration, Instant};
+use zeroize::Zeroizing;
+
+mod render;
+pub(super) use render::stage_name;
+#[cfg(test)]
+mod tests;
+
+struct Question {
+    prompt: Prompt,
+    reply: async_channel::Sender<Answer>,
+    inputs: Vec<Entity<InputState>>,
+    key: Option<LoginKey>,
+}
+
+struct Remember {
+    scope: Lifetime,
+    secret: Zeroizing<String>,
+}
+
+#[derive(Default)]
+struct Choices {
+    password: bool,
+    key: bool,
+    interactive: bool,
+    known: bool,
+}
+
+pub(crate) struct Attempt {
+    owner: WeakEntity<Workspace>,
+    id: PaneId,
+    replacing: bool,
+    request: Request,
+    stage: Stage,
+    started: Instant,
+    progress: Vec<Stage>,
+    problem: Option<&'static str>,
+    pending: Option<Question>,
+    choices: Choices,
+    user: Entity<InputState>,
+    key: Entity<InputState>,
+    scope: Lifetime,
+    save: bool,
+    secret: Option<Remember>,
+    previous: Option<LoginKey>,
+    accepted: Option<(AuthMethod, Option<String>)>,
+    worker: Option<Task<()>>,
+    tick: Option<Task<()>>,
+}
+
+impl Attempt {
+    pub(super) fn new(
+        owner: WeakEntity<Workspace>,
+        id: PaneId,
+        request: Request,
+        replacing: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut attempt = Self::idle(owner, id, request, replacing, win, cx);
+        attempt.run(true, win, cx);
+        attempt
+    }
+
+    fn idle(
+        owner: WeakEntity<Workspace>,
+        id: PaneId,
+        request: Request,
+        replacing: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let user =
+            cx.new(|cx| InputState::new(win, cx).default_value(request.options.user.clone()));
+        let key = cx.new(|cx| {
+            InputState::new(win, cx)
+                .default_value(request.original.private_key.clone())
+                .placeholder(label("keyfile"))
+        });
+        Self {
+            owner,
+            id,
+            replacing,
+            request,
+            stage: Stage::Resolve,
+            started: Instant::now(),
+            progress: Vec::new(),
+            problem: None,
+            pending: None,
+            choices: Choices::default(),
+            user,
+            key,
+            scope: Lifetime::Once,
+            save: false,
+            secret: None,
+            previous: None,
+            accepted: None,
+            worker: None,
+            tick: None,
+        }
+    }
+
+    pub(super) fn profile(&self) -> Option<u64> {
+        self.request.profile
+    }
+
+    fn run(&mut self, initial: bool, win: &mut Window, cx: &mut Context<Self>) {
+        self.worker.take();
+        self.tick.take();
+        self.pending = None;
+        self.accepted = None;
+        self.secret = None;
+        self.phase_reset();
+        let mut req = self.request.clone();
+        let secret = Zeroizing::new(std::mem::take(&mut self.request.options.password));
+        self.request.credentials = None;
+        if !secret.is_empty() {
+            self.secret = Some(Remember {
+                scope: Lifetime::Once,
+                secret,
+            });
+        }
+        let (events, rx) = async_channel::bounded(16);
+        let (done, result) = async_channel::bounded(1);
+        // Decoding a key and waiting for interactive answers must not occupy
+        // a GPUI worker or block unrelated file IO.
+        let thread = std::thread::Builder::new()
+            .name("itinavis-login".into())
+            .spawn(move || {
+                let opened = Opened::connect(&mut req, events);
+                let _ = done.send_blocking(opened);
+            });
+        if thread.is_err() {
+            self.problem = Some("connection_error");
+            cx.notify();
+            return;
+        }
+        self.tick = Some(cx.spawn(async move |attempt, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                if attempt.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        }));
+        self.worker = Some(cx.spawn_in(win, async move |owner, cx| {
+            while let Ok(event) = rx.recv().await {
+                if owner
+                    .update_in(cx, |attempt, win, cx| {
+                        attempt.event(event, initial, win, cx)
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            let response = result.recv().await.unwrap_or(Err(ConnectError::Cancelled));
+            let _ = owner.update_in(cx, |attempt, win, cx| {
+                attempt.tick = None;
+                attempt.pending = None;
+                match response {
+                    Ok(opened) => attempt.finish(opened, win, cx),
+                    Err(error) => {
+                        attempt.problem = Some(problem(&error, attempt.stage));
+                        attempt.secret = None;
+                        attempt.notify(cx);
+                    }
+                }
+            });
+        }));
+        cx.notify();
+    }
+
+    fn phase_reset(&mut self) {
+        self.started = Instant::now();
+        self.stage = Stage::Resolve;
+        self.progress = vec![Stage::Resolve];
+        self.problem = None;
+        self.choices = Choices::default();
+    }
+
+    fn login_key(&self, prompt: &Prompt) -> Option<LoginKey> {
+        let profile = self.request.profile?;
+        let options = &self.request.options;
+        match prompt {
+            Prompt::Passphrase { path, fingerprint } => Some(LoginKey::new(
+                profile,
+                options,
+                Some(path),
+                fingerprint.as_deref(),
+            )),
+            Prompt::Password {
+                second_factor: false,
+                ..
+            } => Some(LoginKey::new(profile, options, None, None)),
+            _ => None,
+        }
+    }
+
+    fn notify(&self, cx: &mut Context<Self>) {
+        let _ = self.owner.update(cx, |_, cx| cx.notify());
+        cx.notify();
+    }
+
+    fn event(
+        &mut self,
+        event: LoginEvent,
+        initial: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            LoginEvent::Stage(stage) => {
+                self.stage = stage;
+                self.progress.push(stage);
+            }
+            LoginEvent::Methods {
+                password,
+                key,
+                interactive,
+            } => {
+                self.choices = Choices {
+                    password,
+                    key,
+                    interactive,
+                    known: true,
+                };
+            }
+            LoginEvent::Accepted(method, fingerprint) => {
+                if !matches!(method, AuthMethod::Password | AuthMethod::Key(_)) {
+                    self.secret = None;
+                }
+                self.accepted = Some((method, fingerprint));
+            }
+            LoginEvent::Prompt(prompt, reply) => {
+                if matches!(
+                    prompt,
+                    Prompt::Password {
+                        second_factor: false,
+                        ..
+                    } | Prompt::Passphrase { .. }
+                ) {
+                    // A rejected key must never be saved as the successful password.
+                    self.secret = None;
+                    self.scope = Lifetime::Once;
+                }
+                let key = self.login_key(&prompt);
+                let count = match &prompt {
+                    Prompt::Password { .. } | Prompt::Passphrase { .. } => 1,
+                    Prompt::Challenge { prompts, .. } => prompts.len(),
+                    _ => 0,
+                };
+                let inputs = (0..count)
+                    .map(|_| cx.new(|cx| InputState::new(win, cx).masked(true)))
+                    .collect::<Vec<_>>();
+                for field in &inputs {
+                    cx.subscribe_in(field, win, |a, field, event: &InputEvent, win, cx| {
+                        if matches!(event, InputEvent::PressEnter { .. })
+                            && let Some(question) = &a.pending
+                            && let Some(index) = question.inputs.iter().position(|f| f == field)
+                        {
+                            if let Some(next) = question.inputs.get(index + 1) {
+                                next.update(cx, |f, cx| f.focus(win, cx));
+                            } else {
+                                a.submit(cx);
+                            }
+                        }
+                    })
+                    .detach();
+                }
+                if let Some(field) = inputs.first()
+                    && self
+                        .owner
+                        .upgrade()
+                        .is_some_and(|w| w.read(cx).active == self.id)
+                    && !win.has_active_dialog(cx)
+                {
+                    field.update(cx, |f, cx| f.focus(win, cx));
+                }
+                if initial && let Some(lookup) = key.clone() {
+                    let task = cx.background_spawn(async move { lookup.load() });
+                    let sender = reply.clone();
+                    cx.spawn(async move |owner, cx| {
+                        if let Some(secret) = task.await {
+                            let _ = owner.update(cx, |a, cx| {
+                                if let Some(question) = &a.pending
+                                    && question.reply.same_channel(&sender)
+                                    && question
+                                        .inputs
+                                        .iter()
+                                        .all(|f| f.read(cx).value().is_empty())
+                                {
+                                    a.previous = question.key.clone();
+                                    a.reply(Answer::Secret(secret), cx);
+                                }
+                            });
+                        }
+                    })
+                    .detach();
+                }
+                self.pending = Some(Question {
+                    prompt,
+                    reply,
+                    inputs,
+                    key,
+                });
+            }
+        }
+        self.notify(cx);
+    }
+
+    fn submit(&mut self, cx: &mut Context<Self>) {
+        let Some(question) = &self.pending else {
+            return;
+        };
+        let answer = match question.prompt {
+            Prompt::Host { .. } | Prompt::Choose(_) => return,
+            Prompt::Challenge { .. } => Answer::Responses(Zeroizing::new(
+                question
+                    .inputs
+                    .iter()
+                    .map(|f| f.read(cx).value().to_string())
+                    .collect(),
+            )),
+            _ => {
+                let secret = Zeroizing::new(question.inputs[0].read(cx).value().to_string());
+                if secret.is_empty() {
+                    return;
+                }
+                if !matches!(
+                    question.prompt,
+                    Prompt::Password {
+                        second_factor: true,
+                        ..
+                    }
+                ) {
+                    self.secret = Some(Remember {
+                        scope: self.scope,
+                        secret: secret.clone(),
+                    });
+                }
+                Answer::Secret(secret)
+            }
+        };
+        self.reply(answer, cx);
+    }
+
+    fn reply(&mut self, answer: Answer, cx: &mut Context<Self>) {
+        if let Some(q) = self.pending.take() {
+            let _ = q.reply.try_send(answer);
+        }
+        self.notify(cx);
+    }
+
+    fn retry(&mut self, method: AuthMethod, win: &mut Window, cx: &mut Context<Self>) {
+        let user = self.user.read(cx).value().trim().to_string();
+        if user.is_empty() || user.contains(char::is_control) {
+            self.problem = Some("ssh_invalid_user");
+            cx.notify();
+            return;
+        }
+        if user != self.request.options.user {
+            self.request.keys.clear();
+            self.request.prefs.last_identity = None;
+        }
+        self.request.options.user = user;
+        self.request.method = method;
+        self.run(false, win, cx);
+        self.notify(cx);
+    }
+
+    fn cancel(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.worker = None;
+        self.tick = None;
+        self.pending = None;
+        self.secret = None;
+        let id = self.id;
+        let entity = cx.entity_id();
+        let _ = self.owner.update(cx, |w, cx| {
+            if let Some(slot) = w.files.get_mut(&id)
+                && slot
+                    .attempt
+                    .as_ref()
+                    .is_some_and(|a| a.entity_id() == entity)
+            {
+                slot.attempt = None;
+                if !self.replacing {
+                    if w.files.len() == 1 {
+                        w.add_files(id, w.local.clone(), win, cx);
+                    } else {
+                        w.close_tab(id, win, cx);
+                    }
+                }
+                win.focus(&w.focus, cx);
+                cx.notify();
+            }
+        });
+    }
+
+    fn finish(&mut self, mut opened: Opened, win: &mut Window, cx: &mut Context<Self>) {
+        opened.diagnostics.steps = self.progress.clone();
+        opened.diagnostics.credential = self.previous.take();
+        let owner = self.owner.clone();
+        let entity = cx.entity_id();
+        let id = self.id;
+        let mut req = self.request.clone();
+        let save = self.save;
+        let accepted = self.accepted.take();
+        let secret = self.secret.take();
+        // Keep disk and OS credential writes off the UI thread. A successful
+        // connection remains usable even if persisting its preferences fails.
+        let job = cx.background_spawn(async move {
+            let mut warning = None;
+            if let Some((method, fingerprint)) = accepted {
+                if save {
+                    match req.remember(&method, fingerprint.clone()) {
+                        Ok(profile) => req.profile = Some(profile),
+                        Err(error) => warning = Some(error),
+                    }
+                }
+                if req.original.user != req.options.user && (!save || warning.is_some()) {
+                    req.profile = None;
+                }
+                if let Some(secret) = secret
+                    && secret.scope != Lifetime::Once
+                {
+                    let binding = req.profile.and_then(|id| match &method {
+                        AuthMethod::Key(path) => Some(LoginKey::new(
+                            id,
+                            &req.options,
+                            Some(path),
+                            fingerprint.as_deref(),
+                        )),
+                        AuthMethod::Password => Some(LoginKey::new(id, &req.options, None, None)),
+                        _ => None,
+                    });
+                    if binding
+                        .clone()
+                        .is_none_or(|key| key.store(secret.scope, secret.secret).is_err())
+                    {
+                        warning = Some("ssh_store_error");
+                    } else {
+                        opened.diagnostics.credential = binding;
+                    }
+                }
+            }
+            (req, warning, opened)
+        });
+        cx.spawn_in(win, async move |_, cx| {
+            let (req, warning, opened) = job.await;
+            let _ = owner.update_in(cx, |w, win, cx| {
+                if !w
+                    .files
+                    .get(&id)
+                    .and_then(|s| s.attempt.as_ref())
+                    .is_some_and(|a| a.entity_id() == entity)
+                {
+                    return;
+                }
+                w.install_session(id, req, opened, win, cx);
+                if let Some(error) = warning {
+                    w.notice = Some(label(error));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn edit(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        let id = self.id;
+        let mode = self.request.prefs.mode.unwrap_or_default();
+        let _ = self.owner.update(cx, |w, cx| {
+            let form = Manager::open(w, Some(id), None, win, cx);
+            form.update(cx, |m, cx| m.edit_request(&self.request, mode, win, cx));
+        });
+    }
+}
+
+impl Request {
+    fn remember(
+        &self,
+        method: &AuthMethod,
+        fingerprint: Option<String>,
+    ) -> Result<u64, &'static str> {
+        let path = settings::config_file("ssh-profiles.json").map_err(|_| "ssh_write_error")?;
+        let data = catalog::load(&path).map_err(|_| "ssh_read_error")?;
+        let mut profile = self.original.clone();
+        if let Some(id) = self.profile {
+            if data.profile(id) != Some(&profile) {
+                return Err("ssh_conflict");
+            }
+        } else {
+            profile.id = data.new_id();
+            if profile.name.is_empty() {
+                profile.name = self.title();
+            }
+        }
+        profile.user.clone_from(&self.options.user);
+        profile.private_key.clear();
+        profile.agent = Some(
+            match method {
+                AuthMethod::Auto => return Err("ssh_invalid_user"),
+                AuthMethod::Agent(Agent::OpenSsh) => "ssh_agent",
+                AuthMethod::Agent(Agent::Pageant) => "ssh_pageant",
+                AuthMethod::Password => "ssh_only_password",
+                AuthMethod::Key(path) => {
+                    profile.private_key = path.to_string_lossy().to_string();
+                    "ssh_only_key"
+                }
+                AuthMethod::Interactive => "ssh_interactive",
+                AuthMethod::Name => "ssh_only_name",
+            }
+            .into(),
+        );
+        profile.prefs.last_identity = fingerprint;
+        let id = profile.id;
+        let mut next = data.clone();
+        next.save_profile(profile)?;
+        catalog::save(&path, &data, next)?;
+        Ok(id)
+    }
+}
+
+impl Opened {
+    fn connect(
+        req: &mut Request,
+        events: async_channel::Sender<LoginEvent>,
+    ) -> Result<Self, ConnectError> {
+        if let Some(storage) = req.storage.take() {
+            let _ = events.send_blocking(LoginEvent::Stage(Stage::Files));
+            return Ok(Self {
+                connection: None,
+                files: Some(storage.connect(req.credentials.take())?),
+                terminal: None,
+                diagnostics: Default::default(),
+            });
+        }
+        let guide = Guide {
+            host: req.options.host.clone(),
+            method: req.method.clone(),
+            keys: std::mem::take(&mut req.keys),
+            preferred: req.prefs.last_identity.clone(),
+            events: events.clone(),
+        };
+        let connection =
+            Connection::open_guided(req.options.clone(), req.via.as_ref(), Some(guide))?;
+        let mode = req.prefs.mode.unwrap_or_default();
+        let terminal = if mode != Mode::Files {
+            events
+                .send_blocking(LoginEvent::Stage(Stage::Terminal))
+                .map_err(|_| ConnectError::Cancelled)?;
+            Some(connection.terminal_with_type(req.prefs.emulation.unwrap_or_default()))
+        } else {
+            None
+        };
+        let files = if mode != Mode::Terminal {
+            events
+                .send_blocking(LoginEvent::Stage(Stage::Files))
+                .map_err(|_| ConnectError::Cancelled)?;
+            Some(connection.files())
+        } else {
+            None
+        };
+        let (files, terminal, warning) = match (files, terminal) {
+            (Some(Ok(f)), Some(Err(e))) => (Some(f), None, Some(problem(&e, Stage::Terminal))),
+            (Some(Err(e)), Some(Ok(t))) => (None, Some(t), Some(problem(&e, Stage::Files))),
+            (f, t) => (f.transpose()?, t.transpose()?, None),
+        };
+        Ok(Self {
+            connection: Some(connection),
+            files,
+            terminal,
+            diagnostics: Diagnostics {
+                unavailable: warning,
+                ..Default::default()
+            },
+        })
+    }
+}
+
+fn problem(error: &ConnectError, stage: Stage) -> &'static str {
+    match error {
+        ConnectError::ChangedKey(_) => "changed_key",
+        ConnectError::RevokedKey(_) => "revoked_key",
+        ConnectError::Cancelled => "ssh_cancelled",
+        ConnectError::NoIdentity => "ssh_no_keys",
+        ConnectError::UnlockKey => "ssh_unlock_error",
+        ConnectError::KeyUnavailable | ConnectError::Keys(_) => "ssh_key_error",
+        ConnectError::Authentication => match stage {
+            Stage::Key | Stage::Agent => "ssh_rejected_key",
+            Stage::Password => "ssh_rejected_password",
+            Stage::Interactive | Stage::SecondFactor => "ssh_factor_error",
+            _ => "auth_failed",
+        },
+        ConnectError::Rejected("PTY") => "ssh_pty_error",
+        ConnectError::Rejected("shell") => "ssh_shell_error",
+        ConnectError::Rejected("SFTP") | ConnectError::Sftp(_) => "ssh_files_error",
+        ConnectError::Io(e) if e.kind() == std::io::ErrorKind::TimedOut => "ssh_timeout",
+        ConnectError::Io(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => "ssh_refused",
+        _ => match stage {
+            Stage::Gateway => "ssh_gateway_error",
+            Stage::Resolve => "ssh_dns_error",
+            Stage::Handshake => "ssh_handshake_error",
+            Stage::HostKey => "ssh_host_error",
+            Stage::Terminal => "ssh_shell_error",
+            Stage::Files => "ssh_files_error",
+            _ => "connection_error",
+        },
+    }
+}

@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod bookmarks;
 mod commands;
+mod controls;
 mod editor;
 mod linked;
 mod menus;
@@ -57,6 +58,8 @@ actions!(
         CopyFile,
         NextPane,
         TogglePreview,
+        BriefList,
+        DetailedList,
         Dismiss,
         NewTab,
         CloseTab,
@@ -110,6 +113,7 @@ actions!(
 const WORKSPACE_CONTEXT: &str = "Workspace";
 
 struct FileSlot {
+    attempt: Option<Entity<remote::Attempt>>,
     resume: Option<tabs::Resume>,
     pane: Entity<FilePane>,
     _events: Subscription,
@@ -138,6 +142,11 @@ struct Workspace {
     closed: std::collections::VecDeque<PathBuf>,
     recent: Vec<tabs::TabId>,
     secondary_window: bool,
+    restored: bool,
+    placement: Option<tabs::WindowPlacement>,
+    pending_save: Option<Task<()>>,
+    layout_writer: tabs::LayoutWriter,
+    closed_windows: Vec<tabs::SavedLayout>,
     layout_epoch: usize,
     active: PaneId,
     next_id: PaneId,
@@ -156,6 +165,7 @@ struct Workspace {
     notice: Option<String>,
     connecting: bool,
     servers: Option<Entity<remote::Manager>>,
+    server_view: remote::ServerView,
     server_queue: std::collections::VecDeque<remote::Request>,
     expanded: bool,
     local: Location,
@@ -190,6 +200,11 @@ impl Workspace {
             closed: Default::default(),
             recent: vec![0],
             secondary_window,
+            restored: false,
+            placement: tabs::WindowPlacement::capture(window, cx),
+            pending_save: None,
+            layout_writer: Default::default(),
+            closed_windows: Vec::new(),
             layout_epoch: 0,
             active: 0,
             next_id: 1,
@@ -208,11 +223,20 @@ impl Workspace {
             notice: None,
             connecting: false,
             servers: None,
+            server_view: Default::default(),
             server_queue: Default::default(),
             expanded: false,
             local: folder.clone(),
         };
         Self::register_window(window, cx);
+        cx.observe_window_bounds(window, |w, win, cx| {
+            if let Some(placement) = tabs::WindowPlacement::capture(win, cx) {
+                w.placement = Some(placement);
+                w.schedule_layout_save(cx);
+            }
+        })
+        .detach();
+        cx.observe_self(|w, cx| w.schedule_layout_save(cx)).detach();
         if secondary_window {
             workspace.mode = view::WorkMode::Files;
             workspace.solo = false;
@@ -220,7 +244,15 @@ impl Workspace {
             return workspace;
         }
         workspace.load_recovery(cx);
+        if matches!(workspace.mode, view::WorkMode::Ssh | view::WorkMode::Both)
+            || startup::explicit_folder()
+            || workspace.settings.ask_at_start
+        {
+            workspace.mode = view::WorkMode::Files;
+            workspace.solo = false;
+        }
         if workspace.restore_layout(window, cx) {
+            workspace.restored = true;
             return workspace;
         }
         workspace.add_files(0, folder.clone(), window, cx);
@@ -259,6 +291,7 @@ impl Workspace {
             id,
             FileSlot {
                 resume: None,
+                attempt: None,
                 pane,
                 _events: events,
                 temporary_options: Default::default(),
@@ -289,11 +322,15 @@ impl Workspace {
                 }
                 PaneEvent::OpenPath => {
                     workspace.activate(id, cx);
-                    workspace.path_dialog(PathAction::Open, win, cx);
+                    pane.update(cx, |p, cx| p.edit_path(win, cx));
+                }
+                PaneEvent::OpenServer(address) => {
+                    workspace.activate(id, cx);
+                    workspace.open_server_address(address, win, cx);
                 }
                 PaneEvent::LocalTerminal(path) => {
                     workspace.activate(id, cx);
-                    workspace.choose_local_terminal(id, None, Some(path.clone()), win, cx);
+                    workspace.choose_local_terminal(id, Some(true), Some(path.clone()), win, cx);
                 }
                 PaneEvent::Bookmarks => {
                     workspace.activate(id, cx);
@@ -337,6 +374,10 @@ impl Workspace {
                     if let Some(link) = &workspace.preview
                         && link.source == id
                     {
+                        if pane.read(cx).is_computer() {
+                            workspace.dismiss_preview();
+                            return;
+                        }
                         let selected = pane.read(cx).selected_file();
                         link.pane.update(cx, |p, cx| p.show(selected, cx));
                     }
@@ -391,9 +432,6 @@ impl Workspace {
     }
 
     fn toggle_preview(&mut self, cx: &mut Context<Self>) {
-        if self.preview.is_none() && self.active_pane(cx).on_parent() {
-            return;
-        }
         self.show_preview(None, cx);
     }
 
@@ -419,9 +457,24 @@ impl Workspace {
         let selected = self.files[&source].pane.read(cx).selected_file();
         let pane = cx.new(|cx| {
             let mut pane = PreviewPane::new(self.viewer.clone());
+            pane.configure(self.settings.viewers.clone());
             pane.show_with(selected, plugin, cx);
             pane
         });
+        cx.subscribe(&pane, |w, _, ev: &itinavis_viewer_ui::ViewChanged, cx| {
+            if w.settings.viewers.remember
+                && let Some(rule) = w
+                    .settings
+                    .viewers
+                    .formats
+                    .iter_mut()
+                    .find(|r| r.kind == ev.0)
+            {
+                rule.mode = ev.1;
+                w.save_settings(cx);
+            }
+        })
+        .detach();
         self.preview = Some(QuickView {
             source,
             target,
@@ -449,6 +502,9 @@ impl Workspace {
 
     fn save_settings(&mut self, cx: &mut Context<Self>) {
         self.settings_error = self.settings.save().err().map(|e| e.to_string());
+        if self.settings_error.is_none() {
+            self.share_settings(cx);
+        }
         cx.refresh_windows();
     }
 
@@ -463,7 +519,11 @@ impl Workspace {
         self.files[&self.active].pane.update(cx, f);
     }
     fn shell(&self) -> Option<Entity<Shell>> {
-        self.files[&self.active].shell.clone()
+        let slot = &self.files[&self.active];
+        if slot.attempt.is_some() {
+            return None;
+        }
+        slot.shell.clone()
     }
     fn describe(&self, folder: &Location, cx: &App) -> String {
         if folder.source.virtual_directories() {
@@ -486,6 +546,9 @@ impl Workspace {
         )
     }
     fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.dismiss_servers(window, cx) {
+            return;
+        }
         if cx.stop_active_drag(window) {
             cx.notify();
             return;
@@ -508,9 +571,7 @@ impl Workspace {
     fn file_area(&self, window: &Window, cx: &Context<Self>) -> AnyElement {
         let mut area = window.viewport_size();
         area.height -= window.rem_size() * 6.;
-        if self.servers.is_some() {
-            area.width -= window.rem_size() * 16.;
-        }
+        area.width -= self.server_width(window);
         if self.settings.bars.vertical && !self.divider_toolbar() {
             area.width -= window.rem_size() * 2.5;
         }
@@ -581,6 +642,14 @@ impl Workspace {
             }))
             .on_action(
                 cx.listener(|w, _: &TogglePreview, win, cx| w.perform(menus::Item::Quick, win, cx)),
+            )
+            .on_action(
+                cx.listener(|w, _: &BriefList, win, cx| w.perform(menus::Item::Brief, win, cx)),
+            )
+            .on_action(
+                cx.listener(|w, _: &DetailedList, win, cx| {
+                    w.perform(menus::Item::Detailed, win, cx)
+                }),
             )
             .on_action(cx.listener(|w, _: &NewTab, win, cx| {
                 w.perform(
@@ -784,21 +853,7 @@ impl Render for Workspace {
                         !self.expanded && self.settings.bars.vertical && !self.divider_toolbar(),
                         |d| d.child(self.toolbar(menus::Bar::Side, window, cx)),
                     )
-                    .when_some(
-                        self.servers.as_ref().filter(|_| !self.expanded),
-                        |d, manager| {
-                            d.child(
-                                div()
-                                    .w(rems(16.))
-                                    .flex_shrink_0()
-                                    .h_full()
-                                    .border_r_1()
-                                    .border_color(cx.theme().border)
-                                    .child(manager.clone()),
-                            )
-                        },
-                    )
-                    .child(div().min_h_0().min_w_0().flex_1().h_full().child(body)),
+                    .child(self.with_servers(body, window, cx)),
             )
             .when_some(self.settings_error.as_ref(), |d, e| {
                 d.child(format!("{} · {e}", label("settings_error")))
@@ -869,6 +924,8 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("f8", DeleteFile, context),
         KeyBinding::new("delete", DeleteFile, context),
         KeyBinding::new("ctrl-q", TogglePreview, context),
+        KeyBinding::new("ctrl-f1", BriefList, context),
+        KeyBinding::new("ctrl-f2", DetailedList, context),
         KeyBinding::new("escape", Dismiss, context),
         KeyBinding::new("ctrl-t", NewTab, context),
         KeyBinding::new("ctrl-w", CloseTab, context),
@@ -926,11 +983,7 @@ fn main() {
                 title: Some("Itinavis".into()),
                 ..Default::default()
             }),
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                None,
-                size(px(1060.), px(700.)),
-                cx,
-            ))),
+            window_bounds: Some(tabs::initial_bounds(cx)),
             ..Default::default()
         };
         gpui_kit::open_window(options, cx, move |window, cx| {

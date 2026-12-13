@@ -1,10 +1,7 @@
 //! The preview owns immutable endpoints. Only a reviewed plan enters Ctrl+J.
 use super::*;
-use gpui_kit::component::{
-    checkbox::Checkbox,
-    radio::{Radio, RadioGroup},
-    tooltip::Tooltip,
-};
+use crate::controls::{Checkbox, Radio, RadioGroup};
+use gpui_kit::component::tooltip::Tooltip;
 use itinavis_cli::{Change, Mode, Plan, Reason, Side, SyncOptions};
 
 struct Form {

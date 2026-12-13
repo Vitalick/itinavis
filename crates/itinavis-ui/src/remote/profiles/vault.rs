@@ -16,7 +16,123 @@ mod windows;
 
 const MAGIC: &[u8; 4] = b"ITV1";
 const MAX: usize = 64 * 1024;
+#[test]
+fn process_secret_is_bound_to_login_and_key() {
+    let options = itinavis_ssh::Options {
+        host: "example.invalid".into(),
+        port: 22,
+        user: "test".into(),
+        password: String::new(),
+        private_key: None,
+        agent: None,
+        challenges: None,
+        trusted_fingerprint: None,
+    };
+    let key = LoginKey::new(1, &options, None, None);
+    let mut other = options.clone();
+    other.user = "another".into();
+    assert_ne!(key, LoginKey::new(1, &other, None, None));
+    assert_ne!(key, LoginKey::new(2, &options, None, None));
+    assert_ne!(
+        key,
+        LoginKey::new(1, &options, Some(Path::new("id")), Some("fp"))
+    );
+    key.clone()
+        .store(Lifetime::Process, Zeroizing::new("demo".into()))
+        .unwrap();
+    assert_eq!(&**key.load().unwrap(), "demo");
+    PROCESS.lock().unwrap().remove(&key);
+}
 type Secret = Zeroizing<Vec<u8>>;
+
+/// Store only verified SSH credentials. This namespace is disjoint from the
+/// manual vault and never used for keyboard-interactive or second factors.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(in crate::remote) struct LoginKey(String);
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub(in crate::remote) enum Lifetime {
+    #[default]
+    Once,
+    Process,
+    Protected,
+}
+
+use std::{collections::BTreeMap, sync::Mutex};
+static PROCESS: Mutex<BTreeMap<LoginKey, Zeroizing<String>>> = Mutex::new(BTreeMap::new());
+
+impl LoginKey {
+    pub(in crate::remote) fn new(
+        profile: u64,
+        options: &itinavis_ssh::Options,
+        key: Option<&Path>,
+        fingerprint: Option<&str>,
+    ) -> Self {
+        let binding = serde_json::to_vec(&(
+            profile,
+            options.host.to_ascii_lowercase(),
+            options.port,
+            &options.user,
+            key.map(|p| p.as_os_str().as_encoded_bytes()),
+            fingerprint,
+        ))
+        .expect("serializable login binding");
+        let hash = digest::digest(&digest::SHA256, &binding);
+        Self(hash.as_ref().iter().map(|b| format!("{b:02x}")).collect())
+    }
+
+    #[cfg(windows)]
+    fn path(&self) -> io::Result<std::path::PathBuf> {
+        settings::config_file(&format!("verified-ssh-{}.vault", self.0))
+    }
+
+    pub(in crate::remote) fn load(&self) -> Option<Zeroizing<String>> {
+        if let Some(value) = PROCESS.lock().ok()?.get(self) {
+            return Some(value.clone());
+        }
+        #[cfg(windows)]
+        if let Some(bytes) =
+            windows::run(Action::Load, &self.path().ok()?, Secret::default()).ok()?
+        {
+            return Some(Zeroizing::new(std::str::from_utf8(&bytes).ok()?.to_owned()));
+        }
+        None
+    }
+
+    pub(in crate::remote) fn store(
+        self,
+        scope: Lifetime,
+        secret: Zeroizing<String>,
+    ) -> io::Result<()> {
+        match scope {
+            Lifetime::Once => return Ok(()),
+            Lifetime::Process => {}
+            Lifetime::Protected => {
+                #[cfg(windows)]
+                windows::run(
+                    Action::Store,
+                    &self.path()?,
+                    Secret::new(secret.as_bytes().to_vec()),
+                )?;
+                #[cfg(not(windows))]
+                return Err(io::Error::from(io::ErrorKind::Unsupported));
+            }
+        }
+        PROCESS.lock().map_err(|_| denied())?.insert(self, secret);
+        Ok(())
+    }
+
+    pub(in crate::remote) fn forget(&self) -> io::Result<()> {
+        PROCESS.lock().map_err(|_| denied())?.remove(self);
+        #[cfg(windows)]
+        if let Err(error) = windows::run(Action::Remove, &self.path()?, Secret::default())
+            && error.raw_os_error() != Some(1168)
+        {
+            return Err(error);
+        }
+        Ok(())
+    }
+}
 
 #[test]
 fn vault_binds_the_endpoint_and_checks_integrity_before_rekey_or_delete() {
@@ -199,6 +315,33 @@ fn vault(
 }
 
 impl Manager {
+    pub(super) fn forget_login(&self, key: LoginKey, win: &mut Window, cx: &mut Context<Self>) {
+        let owner = cx.weak_entity();
+        win.open_alert_dialog(cx, move |dialog, _, _| {
+            let owner = owner.clone();
+            let key = key.clone();
+            dialog
+                .confirm()
+                .title(label("ssh_forget"))
+                .button_props(buttons("vault_remove"))
+                .on_ok(move |_, _, cx| {
+                    let _ = owner.update(cx, |_, cx| {
+                        let key = key.clone();
+                        let job = cx.background_spawn(async move { key.forget() });
+                        cx.spawn(async move |owner, cx| {
+                            let result = job.await;
+                            let _ = owner.update(cx, |m, cx| {
+                                m.error = result.err().map(|_| "vault_error");
+                                cx.notify();
+                            });
+                        })
+                        .detach();
+                    });
+                    true
+                })
+        });
+    }
+
     pub(super) fn access_fields(&self, cx: &App) -> Option<Vec<Field>> {
         let form = &self.storage;
         match form.settings(cx) {
@@ -210,7 +353,11 @@ impl Manager {
             Some(Storage::Web { .. } | Storage::Ftp { .. }) => {
                 Some(vec![form.web_password.clone()])
             }
-            None if super::value(&self.authentication, cx) == "ssh_password_key" => {
+            None if matches!(
+                super::value(&self.authentication, cx),
+                "ssh_password_key" | "ssh_only_key" | "ssh_only_password"
+            ) =>
+            {
                 Some(vec![self.password.clone()])
             }
             _ => None,

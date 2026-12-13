@@ -1,4 +1,5 @@
 use super::*;
+use gpui_kit::component::menu::DropdownMenu;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Bar {
@@ -128,6 +129,36 @@ impl Workspace {
         if let Some(reason) = reason {
             tip.push_str(&format!(" · {}", label(reason)));
         }
+        if item == Language && bar != Bar::Bottom {
+            let owner = cx.weak_entity();
+            let current = self.settings.language;
+            return Button::new(id)
+                .ghost()
+                .small()
+                .compact()
+                .icon(IconName::Globe)
+                .accessibility_label(title.to_owned())
+                .tooltip(tip)
+                .when(bar == Bar::Top, |b| b.label(current.to_uppercase()))
+                .dropdown_menu(move |mut menu, _, _| {
+                    for (code, name) in [("ru", "Русский"), ("en", "English")] {
+                        let owner = owner.clone();
+                        menu =
+                            menu.item(PopupMenuItem::new(name).checked(code == current).on_click(
+                                move |_, _, cx| {
+                                    let _ = owner.update(cx, |w, cx| {
+                                        w.settings.language = code;
+                                        gpui_kit::component::set_locale(code);
+                                        w.save_settings(cx);
+                                        cx.refresh_windows();
+                                    });
+                                },
+                            ));
+                    }
+                    menu
+                })
+                .into_any_element();
+        }
         let mut button = Button::new(id)
             .when(bar != Bar::Bottom, |b| b.ghost())
             .small()
@@ -166,9 +197,6 @@ impl Workspace {
                 View | Quick => button
                     .icon(IconName::Eye)
                     .when(!narrow && bar == Bar::Top, |b| b.label(label("preview"))),
-                Language => button.icon(IconName::Globe).when(bar == Bar::Top, |b| {
-                    b.label(self.settings.language.to_uppercase())
-                }),
                 Theme => button.icon(if cx.theme().is_dark() {
                     IconName::Moon
                 } else {
@@ -177,7 +205,9 @@ impl Workspace {
                 Settings => button.icon(assets::IconName::Settings),
                 Servers => button
                     .icon(assets::IconName::Network)
-                    .when(bar == Bar::Top, |b| b.label("SSH")),
+                    .when(!narrow && bar == Bar::Top, |b| {
+                        b.label(label("ssh_servers"))
+                    }),
                 Search => button.icon(IconName::Search),
                 Refresh => button.icon(IconName::RefreshCw),
                 Focus => button.icon(assets::IconName::SquareTerminal),

@@ -4,9 +4,9 @@ mod query;
 mod tests;
 
 use super::*;
+use crate::controls::{Radio, RadioGroup};
 use gpui_kit::component::{
     input::{Editor, EditorState},
-    radio::{Radio, RadioGroup},
     tooltip::Tooltip,
 };
 use query::{Failure, LIMITS, Stop, Table};

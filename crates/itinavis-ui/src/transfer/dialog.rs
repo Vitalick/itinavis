@@ -1,9 +1,8 @@
 use super::*;
+use crate::controls::{Checkbox, Radio, RadioGroup};
 use gpui_kit::component::{
     button::ButtonVariant,
-    checkbox::Checkbox,
     menu::{DropdownMenu, PopupMenuItem},
-    radio::{Radio, RadioGroup},
     tooltip::Tooltip,
 };
 use itinavis_files::Publication;

@@ -2,8 +2,8 @@
 //! dialog creation prevents reconnects and newly opened tabs from joining in.
 use super::*;
 mod library;
+use crate::controls::Checkbox;
 use gpui_kit::component::{
-    checkbox::Checkbox,
     dialog::DialogId,
     input::{Enter, Textarea, TextareaState},
 };

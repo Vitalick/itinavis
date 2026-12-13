@@ -1,5 +1,6 @@
 use super::*;
-use gpui_kit::component::{checkbox::Checkbox, scroll::ScrollableElement};
+use crate::controls::Checkbox;
+use gpui_kit::component::scroll::ScrollableElement;
 use itinavis_import::{Charset, Display, Profile, Reason};
 use plan::Preview;
 use std::collections::{BTreeSet, HashSet};

@@ -1,17 +1,26 @@
 use super::*;
-use gpui_kit::component::command::{Command, CommandItem, CommandState};
-use itinavis_config::bookmarks::{Owner, load, save};
+use gpui_kit::component::{
+    IndexPath,
+    command::{Command, CommandGroup, CommandItem, CommandState},
+};
+use itinavis_config::bookmarks::{Bookmark, Owner, load, load_bookmarks, save_bookmarks};
+
+mod editor;
+mod entries;
+#[cfg(test)]
+mod tests;
+use entries::Entries;
 
 #[derive(Clone)]
 pub(super) enum Scope {
     Saved(Owner),
-    Session(Entity<Vec<String>>),
+    Session(Entity<Vec<Bookmark>>),
 }
 
 impl Scope {
     pub(super) fn paths(&self, cx: &App) -> Vec<PathBuf> {
         let paths = match self {
-            Self::Session(paths) => paths.read(cx).clone(),
+            Self::Session(paths) => paths.read(cx).iter().map(|b| b.path.clone()).collect(),
             Self::Saved(owner) => settings::config_file("bookmarks.json")
                 .and_then(|path| load(&path, owner))
                 .unwrap_or_default(),
@@ -49,22 +58,26 @@ struct BookmarkList {
     pane: Entity<FilePane>,
     current: Option<String>,
     command: Entity<CommandState>,
-    paths: Vec<String>,
+    paths: Vec<Bookmark>,
     moved_to: Option<usize>,
     busy: bool,
     error: Option<String>,
 }
 
 impl BookmarkList {
-    fn change(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
+    fn change(&mut self, paths: Vec<Bookmark>, cx: &mut Context<Self>) {
         if self.busy || paths == self.paths {
             return;
         }
         self.error = None;
         match &self.scope {
             Scope::Session(items) => {
-                items.update(cx, |items, _| items.clone_from(&paths));
-                self.paths = paths;
+                if *items.read(cx) != self.paths {
+                    self.error = Some(label("bookmarks_write_error"));
+                } else {
+                    items.update(cx, |items, _| items.clone_from(&paths));
+                    self.paths = paths;
+                }
             }
             Scope::Saved(owner) => {
                 self.busy = true;
@@ -72,7 +85,7 @@ impl BookmarkList {
                 let previous = self.paths.clone();
                 let job = cx.background_spawn(async move {
                     let result = settings::config_file("bookmarks.json")
-                        .and_then(|path| save(&path, owner, &previous, &paths));
+                        .and_then(|path| save_bookmarks(&path, owner, &previous, &paths));
                     (result, paths)
                 });
                 cx.spawn(async move |this, cx| {
@@ -98,28 +111,25 @@ impl BookmarkList {
 
 impl Render for BookmarkList {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let entries = Entries::new(self, cx);
         let mut selected = self.command.read(cx).selected_index();
         if !self.busy
             && let Some(row) = self.moved_to.take()
             && self.error.is_none()
-            && let Some(index) = &mut selected
         {
-            // Command preserves a row number when its model changes. Keep the moved
-            // folder selected, including when a search limits the visible rows.
-            index.row = row;
+            selected = entries.position(row);
             let command = self.command.clone();
             window.defer(cx, move |win, cx| {
                 command.update(cx, |state, cx| state.set_selected_index(selected, win, cx));
             });
         }
-        let selected = selected.map(|ix| ix.row).filter(|&i| i < self.paths.len());
+        let selected = selected.and_then(|ix| entries.favorite(ix));
         let add = self
             .current
             .as_ref()
-            .is_some_and(|p| !self.paths.contains(p));
+            .is_some_and(|p| !self.paths.iter().any(|b| &b.path == p));
         let pane = self.pane.clone();
         let selection = cx.weak_entity();
-        let owner = cx.weak_entity();
         let scope = match &self.scope {
             Scope::Session(_) => label("bookmarks_session"),
             Scope::Saved(Owner::Local) => label("bookmarks_local"),
@@ -136,10 +146,7 @@ impl Render for BookmarkList {
         };
         let reorder = |up| {
             let key = if up { "bookmark_up" } else { "bookmark_down" };
-            let pair = selected.and_then(|i| {
-                let other = if up { i.checked_sub(1)? } else { i + 1 };
-                (other < self.paths.len()).then_some((i, other))
-            });
+            let pair = selected.and_then(|i| entries.neighbor(i, up).map(|other| (i, other)));
             Button::new(key)
                 .small()
                 .ghost()
@@ -153,13 +160,22 @@ impl Render for BookmarkList {
                 .disabled(self.busy || pair.is_none())
                 .on_click(cx.listener(move |list, _, _, cx| {
                     if let Some((i, other)) = pair {
-                        let mut paths = list.paths.clone();
-                        paths.swap(i, other);
-                        list.moved_to = Some(other);
-                        list.change(paths, cx);
+                        list.reorder(i, other, cx);
                     }
                 }))
         };
+        let earlier = reorder(true);
+        let later = reorder(false);
+        let mut command = Command::new(&self.command)
+            .placeholder(label("bookmark_search"))
+            .max_h((window.rem_size() * 18.).min(window.viewport_size().height * 0.39));
+        for section in &entries.sections {
+            command = command.group(
+                CommandGroup::new()
+                    .label(section.name.clone())
+                    .items(section.rows.iter().map(|row| row.item(self, cx))),
+            );
+        }
         div()
             .flex()
             .flex_col()
@@ -172,18 +188,11 @@ impl Render for BookmarkList {
                     .child(scope),
             )
             .child(
-                Command::new(&self.command)
-                    .placeholder(label("bookmark_search"))
-                    .max_h(rems(11.))
-                    .items(self.paths.iter().map(|p| {
-                        CommandItem::new()
-                            .label(p.clone())
-                            .checked(Some(p) == self.current.as_ref())
-                    }))
+                command
                     .empty({
                         let key = if self.busy {
                             "loading"
-                        } else if self.paths.is_empty() {
+                        } else if entries.sections.is_empty() {
                             "bookmarks_empty"
                         } else {
                             "bookmark_no_match"
@@ -195,9 +204,7 @@ impl Render for BookmarkList {
                     })
                     .on_query(cx.listener(|_, _, _, cx| cx.notify()))
                     .on_confirm(move |ix, win, cx| {
-                        if let Some(list) = owner.upgrade()
-                            && let Some(path) = list.read(cx).paths.get(ix.row).map(PathBuf::from)
-                        {
+                        if let Some(path) = entries.path(ix) {
                             pane.update(cx, |p, cx| p.go_to(path, cx));
                             win.close_dialog(cx);
                         }
@@ -209,6 +216,7 @@ impl Render for BookmarkList {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap_1()
                     .child(
@@ -219,21 +227,33 @@ impl Render for BookmarkList {
                             .when_some(self.current.clone(), |b, p| b.tooltip(p))
                             .on_click(cx.listener(|list, _, _, cx| {
                                 if let Some(path) = &list.current
-                                    && !list.paths.contains(path)
+                                    && !list.paths.iter().any(|b| &b.path == path)
                                 {
                                     let mut paths = list.paths.clone();
-                                    paths.push(path.clone());
+                                    paths.push(Bookmark::new(path.clone()));
                                     list.change(paths, cx);
                                 }
                             })),
                     )
                     .child(div().flex_1())
-                    .child(reorder(true))
-                    .child(reorder(false))
+                    .child(
+                        Button::new("bookmark-edit")
+                            .small()
+                            .label(label("bookmark_edit"))
+                            .disabled(self.busy || selected.is_none())
+                            .on_click(cx.listener(move |list, _, win, cx| {
+                                if let Some(index) = selected {
+                                    list.edit(index, win, cx);
+                                }
+                            })),
+                    )
+                    .child(earlier)
+                    .child(later)
                     .child(
                         Button::new("bookmark-remove")
                             .small()
                             .ghost()
+                            .tooltip(label("bookmark_forget"))
                             .label(label("bookmark_remove"))
                             .disabled(self.busy || selected.is_none())
                             .on_click(cx.listener(move |list, _, _, cx| {
@@ -254,9 +274,7 @@ impl Workspace {
         let pane = slot.pane.clone();
         let scope = slot.bookmarks.clone();
         let folder = pane.read(cx).folder();
-        let current = pane
-            .read(cx)
-            .ready()
+        let current = (pane.read(cx).ready() && !pane.read(cx).is_computer())
             .then(|| folder.path.to_str())
             .flatten()
             .map(|s| {
@@ -285,7 +303,7 @@ impl Workspace {
                     let owner = owner.clone();
                     list.busy = true;
                     let job = cx.background_spawn(async move {
-                        load(&settings::config_file("bookmarks.json")?, &owner)
+                        load_bookmarks(&settings::config_file("bookmarks.json")?, &owner)
                     });
                     cx.spawn(async move |this, cx| {
                         let result = job.await;
@@ -310,7 +328,7 @@ impl Workspace {
         window.open_dialog(cx, move |dialog, win, _| {
             dialog
                 .title(label("bookmarks"))
-                .width(win.rem_size() * 33.)
+                .width((win.rem_size() * 42.).min(win.viewport_size().width * 0.94))
                 .child(list.clone())
         });
         window.on_next_frame(move |win, cx| focus.update(cx, |state, cx| state.focus(win, cx)));

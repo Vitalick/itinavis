@@ -1,0 +1,245 @@
+use super::{Answer, Attempt, LoginEvent, Prompt, Request, Stage, Workspace, catalog, problem};
+use gpui_kit::{AppContext, TestAppContext, test::TestWindowExt};
+use itinavis_files::{LocalFiles, Location};
+use itinavis_ssh::ConnectError;
+use std::sync::Arc;
+
+#[gpui_kit::test]
+async fn startup_reuses_pinned_sftp_tab_and_keeps_remote_folder(cx: &mut TestAppContext) {
+    use crate::{
+        remote::{Destination, channels, saved_sftp_path},
+        tabs::Resume,
+        view::WorkMode,
+    };
+    use gpui_kit::component::WindowExt;
+    let temp = tempfile::tempdir().unwrap();
+    let (window, w) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            let folder = Location {
+                source: Arc::new(LocalFiles),
+                path: temp.path().into(),
+            };
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let profile = catalog::Profile {
+        storage: None,
+        id: 7,
+        name: "Local fixture".into(),
+        group: String::new(),
+        favorite: false,
+        host: "127.0.0.1".into(),
+        port: listener.local_addr().unwrap().port(),
+        user: "test".into(),
+        private_key: String::new(),
+        agent: None,
+        prefs: catalog::Preferences::default(),
+    };
+    assert!(saved_sftp_path("/home/demo".as_ref()).is_some());
+    assert_eq!(
+        saved_sftp_path(&std::path::Path::new("/home").join("demo"))
+            .unwrap()
+            .to_str(),
+        Some("/home/demo")
+    );
+    for path in [
+        "https://example.invalid",
+        "/folder?token=test",
+        "/../etc",
+        "//server/file",
+        "C:/folder",
+    ] {
+        assert!(saved_sftp_path(path.as_ref()).is_none());
+    }
+    let before = cx
+        .update_window(window, |_, win, cx| {
+            w.update(cx, |w, cx| {
+                w.create_tab(0, Some(channels::terminal_location()), win, cx);
+                let id = w.active;
+                let slot = w.files.get_mut(&id).unwrap();
+                slot.pinned = true;
+                slot.resume = Some(Resume::Server {
+                    profile: Some(7),
+                    files: true,
+                    terminal: false,
+                    folder: Some("/home/demo".into()),
+                    caption: None,
+                });
+                w.select_tab(0, win, cx);
+                w.settings.startup.mode = WorkMode::Both;
+                let mut req =
+                    Request::from_profile(&profile, &catalog::Catalog::default(), w.active);
+                w.resume_target(&mut req);
+                assert!(req.target == Destination::Active);
+                assert_eq!(req.anchor, id);
+                assert_eq!(req.prefs.mode, Some(catalog::Mode::Both));
+                assert_eq!(req.prefs.remote_dir.as_deref(), Some("/home/demo"));
+                let n = w.files.len();
+                w.queue_connections(vec![req], win, cx);
+                assert_eq!(w.active, id);
+                assert!(w.files[&id].attempt.is_some());
+                (id, n)
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(!win.has_active_dialog(cx));
+        win.click("ssh-cancel", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let w = w.read(cx);
+        assert_eq!(w.files.len(), before.1);
+        let slot = &w.files[&before.0];
+        assert!(slot.attempt.is_none() && slot.pinned && slot.resume.is_some());
+    });
+    cx.update_window(window, |_, win, cx| {
+        w.update(cx, |w, cx| w.open_saved_profile(987654, win, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(!win.has_active_dialog(cx));
+        assert!(w.read(cx).notice.is_some());
+    })
+    .unwrap();
+}
+
+#[test]
+fn login_errors_remain_distinguishable() {
+    assert_eq!(
+        problem(&ConnectError::Authentication, Stage::Key),
+        "ssh_rejected_key"
+    );
+    assert_eq!(
+        problem(&ConnectError::Authentication, Stage::Password),
+        "ssh_rejected_password"
+    );
+    assert_eq!(
+        problem(&ConnectError::UnlockKey, Stage::Key),
+        "ssh_unlock_error"
+    );
+    assert_eq!(
+        problem(&ConnectError::ChangedKey("test".into()), Stage::HostKey),
+        "changed_key"
+    );
+    assert_eq!(
+        problem(&ConnectError::Rejected("PTY"), Stage::Terminal),
+        "ssh_pty_error"
+    );
+    assert_eq!(
+        problem(
+            &ConnectError::Io(std::io::ErrorKind::ConnectionRefused.into()),
+            Stage::Network
+        ),
+        "ssh_refused"
+    );
+}
+
+#[gpui_kit::test]
+async fn login_prompt_is_local_to_tab_and_does_not_expose_secret(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let (window, w) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            let folder = Location {
+                source: Arc::new(LocalFiles),
+                path: temp.path().into(),
+            };
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    let attempt = cx
+        .update_window(window, |_, win, cx| {
+            w.update(cx, |w, cx| {
+                let profile = catalog::Profile {
+                    storage: None,
+                    id: 7,
+                    name: "Example server".into(),
+                    group: String::new(),
+                    favorite: false,
+                    host: "example.invalid".into(),
+                    port: 22,
+                    user: "test".into(),
+                    private_key: String::new(),
+                    agent: None,
+                    prefs: catalog::Preferences::default(),
+                };
+                let req = Request::from_profile(&profile, &catalog::Catalog::default(), w.active);
+                let owner = cx.weak_entity();
+                let a = cx.new(|cx| Attempt::idle(owner, w.active, req, true, win, cx));
+                w.files.get_mut(&w.active).unwrap().attempt = Some(a.clone());
+                cx.notify();
+                a
+            })
+        })
+        .unwrap();
+    let (send, recv) = async_channel::bounded(1);
+    cx.update_window(window, |_, win, cx| {
+        attempt.update(cx, |a, cx| {
+            a.event(LoginEvent::Stage(Stage::Password), false, win, cx);
+            a.event(
+                LoginEvent::Prompt(
+                    Prompt::Password {
+                        key_rejected: true,
+                        second_factor: false,
+                    },
+                    send,
+                ),
+                false,
+                win,
+                cx,
+            );
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find("ssh-login").visible());
+        assert!(!attempt.read(cx).title().contains("credential"));
+        win.click(("ssh-answer", 0usize), cx);
+        win.input("credential", cx);
+        win.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let Answer::Secret(secret) = recv.try_recv().unwrap() else {
+        panic!("missing password")
+    };
+    assert_eq!(&**secret, "credential");
+    cx.update_window(window, |_, win, cx| {
+        attempt.update(cx, |a, cx| {
+            assert!(a.pending.is_none());
+            assert!(a.request.options.password.is_empty());
+            assert!(!a.title().contains("credential"));
+            a.problem = Some("ssh_rejected_password");
+            a.notify(cx);
+        });
+        win.render_frame(cx);
+        assert!(win.find("ssh-error").visible());
+        assert!(win.find("ssh-retry").visible());
+        win.click("ssh-cancel", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let w = w.read(cx);
+        assert!(w.files[&w.active].attempt.is_none());
+        assert!(w.files[&w.active].session.is_none());
+    });
+}

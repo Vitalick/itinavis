@@ -79,7 +79,9 @@ items! {
     TerminalLock => ("terminal_toggle_lock", "Ctrl+Alt+K"),
     LockAll => ("terminal_toggle_all", ""),
     Quick => ("quick_view", "Ctrl+Q"),
-    Servers => ("ssh_manager", "Ctrl+N"),
+    Servers => ("ssh_servers", "Ctrl+N"),
+    QuickConnect => ("ssh_quick_connect", ""),
+    Computer => ("all_drives", ""),
     Sidebar => ("ssh_sidebar", ""),
     Session => ("tab_connect", ""),
     Workspace => ("view_current", "Ctrl+Shift+L"),
@@ -87,7 +89,8 @@ items! {
     Startup => ("view_startup", "Ctrl+Alt+L"),
     Colors => ("view_colors", "Ctrl+Shift+P"),
     List => ("list_columns", ""),
-    Brief => ("menu_brief", ""),
+    Brief => ("menu_brief", "Ctrl+F1"),
+    Detailed => ("menu_detailed", "Ctrl+F2"),
     Hidden => ("show_hidden", ""),
     Brackets => ("brackets", ""),
     ResetTab => ("menu_inherit", ""),
@@ -105,7 +108,8 @@ items! {
     Bars => ("custom_bars", ""),
     Import => ("import_settings", ""),
     Undo => ("undo_import", ""),
-    Theme => ("pref_theme", ""),
+    Theme => ("switch_theme", ""),
+    Appearance => ("pref_theme", ""),
     Language => ("language", ""),
     Launch => ("menu_add_command", ""),
     Manage => ("menu_manage", ""),
@@ -191,6 +195,7 @@ const MENUS: &[Menu] = &[
             Item::Details,
             Item::Sqlite,
             Item::Bookmarks,
+            Item::Computer,
             Item::Drive,
             Item::Focus,
             Item::LocalShell,
@@ -204,7 +209,12 @@ const MENUS: &[Menu] = &[
     (
         "menu_network",
         "network-menu",
-        &[Item::Servers, Item::Sidebar, Item::Session, Item::Transfers],
+        &[
+            Item::Servers,
+            Item::Session,
+            Item::QuickConnect,
+            Item::Transfers,
+        ],
     ),
     (
         "view",
@@ -216,6 +226,7 @@ const MENUS: &[Menu] = &[
             Item::Colors,
             Item::List,
             Item::Brief,
+            Item::Detailed,
             Item::Hidden,
             Item::Brackets,
             Item::ResetTab,
@@ -239,7 +250,7 @@ const MENUS: &[Menu] = &[
             Item::Bars,
             Item::Import,
             Item::Undo,
-            Item::Theme,
+            Item::Appearance,
             Item::Language,
         ],
     ),
@@ -283,7 +294,11 @@ impl Workspace {
             Item::Hidden => options.show_hidden,
             Item::Brackets => options.brackets,
             Item::Brief => self.active_pane(cx).brief(),
-            Item::Sidebar => self.servers_visible(),
+            Item::Detailed => {
+                let pane = self.active_pane(cx);
+                !pane.brief() && pane.navigation() != itinavis_files_ui::Navigation::Columns
+            }
+            Item::Servers | Item::Sidebar => self.servers_visible(),
             Item::Quick => self
                 .preview
                 .as_ref()
@@ -331,13 +346,27 @@ impl Workspace {
                 | Quick
                 | List
                 | Brief
+                | Detailed
+                | Computer
                 | Brackets
                 | Hidden
         );
-        if file_actions && (slot.terminal_tab || slot.resume.is_some() || self.expanded) {
+        if file_actions
+            && (slot.terminal_tab
+                || slot.attempt.is_some()
+                || slot.resume.is_some()
+                || self.expanded)
+        {
             return Some("needs_pane");
         }
         match cmd {
+            _ if p.is_computer()
+                && file_actions
+                && !matches!(cmd, Open | Path | Refresh | Drive | Computer | Bookmarks) =>
+            {
+                Some("needs_dir")
+            }
+            View if p.on_folder() => None,
             Rename | Move | Delete | Create | NewFile if !p.writable() => Some("storage_ro"),
             Rename if !p.has_single_selection() => Some("needs_single"),
             Properties if !properties::available(p) => Some("needs_single"),
@@ -353,6 +382,7 @@ impl Workspace {
             Copy | Move | Delete if !p.has_selection() || !p.ready() => Some("needs_selection"),
             Create if !p.can_create() => Some("needs_dir"),
             Mark | Measure if p.current().is_none() || !p.ready() => Some("needs_selection"),
+            Computer if p.folder().source.is_remote() => Some("needs_local"),
             Quick if self.preview.is_none() && p.on_parent() => Some("needs_selection"),
             Manage if self.settings.bars.commands.is_empty() => Some("no_commands"),
             SendCommand | LockAll if !self.files.values().any(|slot| slot.shell.is_some()) => {
@@ -385,13 +415,8 @@ impl Workspace {
                 Some("already_default")
             }
             Undo if self.settings.imported.restore.is_none() => Some("no_import"),
-            Servers | Session if self.connecting => Some("connecting"),
-            Focus if slot.session.as_ref().is_some_and(|s| !s.has_terminal()) => {
-                Some("needs_command")
-            }
-            Focus if !self.settings.command && !p.folder().source.is_remote() => {
-                Some("needs_command")
-            }
+            Session if self.connecting => Some("connecting"),
+            Focus if !self.can_focus_command(cx) => Some("needs_command"),
             _ => None,
         }
     }
@@ -426,7 +451,7 @@ impl Workspace {
             Move | Delete => self.confirm_file(cmd == Delete, win, cx),
             Create => self.path_dialog(PathAction::Create, win, cx),
             Open => self.update_pane(cx, FilePane::open),
-            Path => self.path_dialog(PathAction::Open, win, cx),
+            Path => self.update_pane(cx, |p, cx| p.edit_path(win, cx)),
             Refresh => self.update_pane(cx, FilePane::reload),
             Transfers => self.toggle_transfers(cx),
             Synchronize => self.sync_dialog(win, cx),
@@ -448,6 +473,7 @@ impl Workspace {
             Details => self.update_pane(cx, |p, cx| p.scan_details(win, cx)),
             Bookmarks => self.bookmark_dialog(win, cx),
             Drive => self.open_drives(None, win, cx),
+            Computer => self.update_pane(cx, FilePane::show_computer),
             SaveWorkspace => self.save_named(win, cx),
             OpenWorkspace => self.open_named(win, cx),
             NewWindow => self.new_window(None, win, cx),
@@ -458,15 +484,15 @@ impl Workspace {
             SendCommand => self.send_dialog(win, cx),
             TerminalLock | LockAll => self.lock_dialog(self.active, cmd == LockAll, win, cx),
             Quick => self.toggle_preview(cx),
-            Servers => self.connect_dialog(win, cx),
-            Sidebar => self.toggle_servers(win, cx),
-            Session => self.connect_at(Some(self.active), win, cx),
+            Servers | Sidebar => self.toggle_servers(win, cx),
+            QuickConnect => self.quick_connect(win, cx),
+            Session => self.connect_dialog(win, cx),
             Workspace => self.environment_dialog(view::Purpose::Current, win, cx),
             Remember => self.environment_dialog(view::Purpose::Remember, win, cx),
             Startup => self.environment_dialog(view::Purpose::Startup, win, cx),
             Colors => self.colors_dialog(win, cx),
             List => self.update_pane(cx, |p, cx| p.edit_columns(win, cx)),
-            Brief => self.update_pane(cx, FilePane::toggle_brief),
+            Brief | Detailed => self.update_pane(cx, |p, cx| p.set_brief(cmd == Brief, cx)),
             Hidden | Brackets | ResetTab => {
                 let current = self.tab_options(self.active);
                 let local = &mut self.files.get_mut(&self.active).unwrap().temporary_options;
@@ -495,19 +521,12 @@ impl Workspace {
             Import => self.import_dialog(win, cx),
             Undo => self.undo_import_dialog(win, cx),
             Theme => {
-                self.settings.appearance = self.settings.appearance.next();
+                self.settings.appearance = settings::Appearance::opposite(cx.theme().is_dark());
                 self.settings.appearance.apply(win, cx);
                 self.save_settings(cx);
             }
-            Language => {
-                self.settings.language = if self.settings.language == "en" {
-                    "ru"
-                } else {
-                    "en"
-                };
-                gpui_kit::component::set_locale(self.settings.language);
-                self.save_settings(cx);
-            }
+            Appearance => self.appearance_settings(win, cx),
+            Language => self.preferences(win, cx),
             Launch | Manage => self.launch_dialog((cmd == Manage).then_some(0), win, cx),
             Shortcuts | About | Handbook | Diagnostics => self.help_dialog(cmd, win, cx),
         }
@@ -533,26 +552,21 @@ impl Workspace {
             .or_else(|| win.focused(cx));
         let (key, _, items) = MENUS[index];
         let owner = cx.weak_entity();
-        let popup = PopupMenu::build(win, cx, |mut menu, _, cx| {
-            menu = menu.accessibility_label(label(key)).scrollable(true);
+        let popup = PopupMenu::build(win, cx, |mut menu, win, cx| {
+            menu = menu
+                .accessibility_label(label(key))
+                .scrollable(true)
+                .min_w((win.rem_size() * 25.).min(win.viewport_size().width - px(16.)));
             if let Some(f) = &previous {
                 menu = menu.action_context(f.clone());
             }
             for &cmd in items {
                 let owner = owner.clone();
                 let key = cmd.shortcut(self.settings.legacy_pane_keys);
-                let mut caption = label(cmd.label());
-                if !key.is_empty() {
-                    caption.push_str(&format!("    {key}"));
-                }
                 let why = self.reason(cmd, cx);
-                if let Some(reason) = why {
-                    caption.push_str(&format!(" · {}", label(reason)));
-                }
                 menu = menu.item(
-                    PopupMenuItem::new(caption)
+                    itinavis_files_ui::menu_item(label(cmd.label()), key, why.map(label))
                         .checked(self.checked(cmd, cx))
-                        .disabled(why.is_some())
                         .on_click(move |_, win, cx| {
                             let _ = owner.update(cx, |w, cx| {
                                 w.close_menu(win, cx);

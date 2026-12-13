@@ -1,6 +1,8 @@
 use super::*;
+use crate::controls::Checkbox;
 use crate::{settings::Appearance, view::WorkMode};
-use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use itinavis_files_ui::{DriveLabels, FolderSpace};
 use itinavis_files_ui::{Fill, Ink, Navigation, RowStyle, SelectionStyle, Weight};
 use itinavis_terminal::Scheme;
 
@@ -53,6 +55,62 @@ impl Role {
 }
 
 impl Preferences {
+    fn profile_field(&self, cx: &Context<Self>) -> Field {
+        let selected = self.draft.startup_profile;
+        let name = selected.map_or_else(
+            || label("no_start_server"),
+            |id| {
+                self.profiles
+                    .get(&id)
+                    .cloned()
+                    .unwrap_or_else(|| label("snapshot_missing"))
+            },
+        );
+        let owner = cx.weak_entity();
+        let profiles = self.profiles.clone();
+        Field::new(
+            "start_server",
+            div()
+                .flex()
+                .flex_col()
+                .items_start()
+                .gap_1()
+                .child(label("start_server"))
+                .child(
+                    Button::new("start_server")
+                        .label(name)
+                        .icon(IconName::ChevronDown)
+                        .dropdown_menu(move |mut menu, _, _| {
+                            for (id, name) in std::iter::once((None, label("no_start_server")))
+                                .chain(profiles.iter().map(|(i, n)| (Some(*i), n.clone())))
+                            {
+                                let owner = owner.clone();
+                                menu = menu.item(
+                                    PopupMenuItem::new(name).checked(selected == id).on_click(
+                                        move |_, _, cx| {
+                                            let _ = owner.update(cx, |p, cx| {
+                                                p.draft.startup_profile = id;
+                                                p.draft.ask_at_start = false;
+                                                if id.is_some()
+                                                    && !matches!(
+                                                        p.draft.startup.mode,
+                                                        WorkMode::Both | WorkMode::Ssh
+                                                    )
+                                                {
+                                                    p.draft.startup.mode = WorkMode::Both;
+                                                }
+                                                cx.notify();
+                                            });
+                                        },
+                                    ),
+                                );
+                            }
+                            menu.scrollable(true)
+                        }),
+                ),
+        )
+    }
+
     pub(super) fn check(
         &self,
         key: &'static str,
@@ -171,17 +229,66 @@ impl Preferences {
                     |p, v| p.draft.language = v,
                     cx,
                 ),
-                self.choice(
-                    "pref_theme",
-                    [Appearance::System, Appearance::Light, Appearance::Dark].map(|a| (a.key(), a)),
-                    draft.appearance,
-                    |p, v| p.draft.appearance = v,
-                    cx,
-                ),
                 self.check("buttons", draft.buttons, |p, v| p.draft.buttons = v, cx),
                 self.check("cmdline", draft.command, |p, v| p.draft.command = v, cx),
             ],
+            Section::Appearance => {
+                let mode = if draft.appearance == Appearance::System {
+                    self.manual_appearance
+                } else {
+                    draft.appearance
+                };
+                vec![
+                    self.check(
+                        "system",
+                        draft.appearance == Appearance::System,
+                        |p, value| {
+                            p.draft.appearance = if value {
+                                Appearance::System
+                            } else {
+                                p.manual_appearance
+                            };
+                        },
+                        cx,
+                    ),
+                    self.choice(
+                        "switch_theme",
+                        [Appearance::Light, Appearance::Dark].map(|a| (a.key(), a)),
+                        mode,
+                        |p, value| {
+                            p.manual_appearance = value;
+                            p.draft.appearance = value;
+                        },
+                        cx,
+                    ),
+                ]
+            }
             Section::Startup => vec![
+                self.check(
+                    "pref_layout",
+                    draft.restore_layout,
+                    |p, v| {
+                        p.draft.restore_layout = v;
+                        if v {
+                            p.draft.ask_at_start = false;
+                        }
+                    },
+                    cx,
+                )
+                .hint("pref_layout_hint", cx),
+                self.check(
+                    "ask_at_start",
+                    draft.ask_at_start,
+                    |p, v| {
+                        p.draft.ask_at_start = v;
+                        if v {
+                            p.draft.startup_profile = None;
+                            p.draft.restore_layout = false;
+                        }
+                    },
+                    cx,
+                ),
+                self.profile_field(cx),
                 self.choice(
                     "use_question",
                     [
@@ -192,7 +299,13 @@ impl Preferences {
                         ("mode_local_both", WorkMode::LocalBoth),
                     ],
                     draft.startup.mode,
-                    |p, v| p.draft.startup.mode = v,
+                    |p, v| {
+                        p.draft.startup.mode = v;
+                        p.draft.ask_at_start = false;
+                        if matches!(v, WorkMode::Local | WorkMode::LocalBoth | WorkMode::Files) {
+                            p.draft.startup_profile = None;
+                        }
+                    },
                     cx,
                 ),
                 self.choice(
@@ -213,13 +326,6 @@ impl Preferences {
                     cx,
                 )
                 .hint("next_launch_hint", cx),
-                self.check(
-                    "pref_layout",
-                    draft.restore_layout,
-                    |p, v| p.draft.restore_layout = v,
-                    cx,
-                )
-                .hint("pref_layout_hint", cx),
                 self.check(
                     "pref_reset_layout",
                     self.reset_layout,
@@ -290,6 +396,22 @@ impl Preferences {
                     fields.push(self.pane_check("dot_files", |o| &mut o.show_dots, cx));
                     fields.push(self.pane_check("show_system", |o| &mut o.show_system, cx));
                 }
+                fields.push(self.choice(
+                    "folder_space",
+                    [
+                        ("folder_space_mark_measure", FolderSpace::MarkAndMeasure),
+                        ("folder_space_mark", FolderSpace::Mark),
+                        ("folder_space_measure", FolderSpace::Measure),
+                    ],
+                    self.options().folder_space,
+                    |p, v| p.edit(|o| o.folder_space = v),
+                    cx,
+                ));
+                fields.push(self.pane_check(
+                    "auto_measure_remote",
+                    |o| &mut o.auto_measure_remote,
+                    cx,
+                ));
                 fields
             }
             Section::Selection => vec![
@@ -368,6 +490,17 @@ impl Preferences {
                 ),
             ],
             Section::Drives => vec![
+                self.choice(
+                    "drive_labels",
+                    [
+                        ("drive_let", DriveLabels::Letter),
+                        ("drive_let_name", DriveLabels::LetterName),
+                        ("drive_icon_name", DriveLabels::IconName),
+                    ],
+                    self.options().drive_labels,
+                    |p, v| p.edit(|o| o.drive_labels = v),
+                    cx,
+                ),
                 self.pane_check("pref_drive_bar", |o| &mut o.drive_bar, cx),
                 self.pane_check("pref_drive_selector", |o| &mut o.drive_selector, cx),
                 self.pane_check("pref_always_root", |o| &mut o.always_root, cx)
@@ -378,31 +511,7 @@ impl Preferences {
             Section::Columns => self.column_page(cx),
             Section::Servers => self.server_page(cx),
             Section::Import => self.import_page(cx),
-            Section::Files => vec![
-                Field::new(
-                    "plugins",
-                    div()
-                        .flex()
-                        .flex_col()
-                        .items_start()
-                        .gap_2()
-                        .child(
-                            div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(label("pref_viewers")),
-                        )
-                        .child(Button::new("plugins").label(label("plugins")).on_click(
-                            cx.listener(|p, _, _, cx| {
-                                p.error = itinavis_viewer::ensure_plugin_config()
-                                    .and_then(|path| commands::edit(&path))
-                                    .err()
-                                    .map(|e| format!("{} · {e}", label("plugin_error")));
-                                cx.notify();
-                            }),
-                        )),
-                )
-                .hint("pref_viewer_hint", cx),
-            ],
+            Section::Files => self.viewer_fields(cx),
             Section::Terminal => {
                 let mut fields = vec![
                     self.choice(
@@ -413,6 +522,14 @@ impl Preferences {
                         cx,
                     )
                     .hint("new_session_colors", cx),
+                    Field::new(
+                        "terminal_custom",
+                        terminal::custom_button(
+                            draft.scheme,
+                            |p, scheme| p.draft.scheme = scheme,
+                            cx,
+                        ),
+                    ),
                 ];
                 if self.session.is_some() {
                     fields.push(self.check(

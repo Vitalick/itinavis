@@ -1,0 +1,480 @@
+use super::*;
+
+pub(in crate::remote) fn stage_name(stage: Stage) -> String {
+    label(match stage {
+        Stage::Resolve => "ssh_resolve",
+        Stage::Network => "ssh_network",
+        Stage::Gateway => "ssh_gateway",
+        Stage::Handshake => "ssh_handshake",
+        Stage::HostKey => "ssh_verify",
+        Stage::Name => "ssh_name_login",
+        Stage::Agent => "ssh_agent_login",
+        Stage::Key => "ssh_key_login",
+        Stage::Password => "ssh_password_login",
+        Stage::Interactive => "ssh_interactive",
+        Stage::SecondFactor => "ssh_factor",
+        Stage::Terminal => "ssh_terminal",
+        Stage::Files => "ssh_files",
+    })
+}
+
+fn copy(id: &'static str, text: String) -> Button {
+    Button::new(id)
+        .xsmall()
+        .ghost()
+        .label(label("copy"))
+        .on_click(move |_, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        })
+}
+
+impl Attempt {
+    pub(crate) fn title(&self) -> String {
+        format!("{} · {}", self.status(), self.request.title())
+    }
+    pub(in crate::remote) fn status(&self) -> String {
+        if self.problem.is_some() {
+            format!("! {}", label("connection_error"))
+        } else if self.pending.is_some() {
+            format!("? {}", label("ssh_needs_reply"))
+        } else {
+            format!("… {}", stage_name(self.stage))
+        }
+    }
+
+    fn prompt(&self, question: &Question, cx: &Context<Self>) -> AnyElement {
+        let mut section = div().flex().flex_col().gap_2().flex_shrink_0().min_w_0();
+        let mut inputs = Vec::new();
+        match &question.prompt {
+            Prompt::Host {
+                algorithm,
+                fingerprint,
+            } => {
+                return section
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(label("unknown_key")),
+                    )
+                    .child(label("verify_key"))
+                    .child(algorithm.clone())
+                    .child(div().text_color(cx.theme().link).child(fingerprint.clone()))
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .items_center()
+                            .child(
+                                Button::new("ssh-trust")
+                                    .small()
+                                    .primary()
+                                    .label(label("trust"))
+                                    .on_click(
+                                        cx.listener(|a, _, _, cx| a.reply(Answer::Trust, cx)),
+                                    ),
+                            )
+                            .child(copy("ssh-copy-fingerprint", fingerprint.clone())),
+                    )
+                    .into_any_element();
+            }
+            Prompt::Choose(candidates) => {
+                return section
+                    .child(label("ssh_choose_key"))
+                    .children(candidates.iter().enumerate().map(|(index, candidate)| {
+                        let origin = match &candidate.method {
+                            AuthMethod::Agent(Agent::OpenSsh) => "ssh_agent",
+                            AuthMethod::Agent(Agent::Pageant) => "ssh_pageant",
+                            _ => "keyfile",
+                        };
+                        div()
+                            .id(("ssh-choice", index))
+                            .test_support()
+                            .role(Role::Button)
+                            .cursor_pointer()
+                            .rounded_sm()
+                            .p_2()
+                            .bg(cx.theme().background)
+                            .hover(|s| s.bg(cx.theme().list_hover))
+                            .child(div().truncate().child(format!(
+                                "{} · {}",
+                                label(origin),
+                                candidate.name
+                            )))
+                            .children(
+                                candidate
+                                    .fingerprint
+                                    .clone()
+                                    .map(|fp| div().text_xs().child(fp)),
+                            )
+                            .on_click(
+                                cx.listener(move |a, _, _, cx| a.reply(Answer::Choose(index), cx)),
+                            )
+                    }))
+                    .when(self.request.method == AuthMethod::Auto, |d| {
+                        d.child(
+                            Button::new("ssh-skip")
+                                .small()
+                                .label(label("ssh_skip"))
+                                .on_click(cx.listener(|a, _, _, cx| a.reply(Answer::Skip, cx))),
+                        )
+                    })
+                    .into_any_element();
+            }
+            Prompt::Password {
+                key_rejected,
+                second_factor,
+            } => {
+                if *key_rejected {
+                    section = section.child(
+                        div()
+                            .text_color(cx.theme().danger)
+                            .child(label("ssh_rejected_key")),
+                    );
+                }
+                inputs.push(format!(
+                    "{} · {}",
+                    label(if *second_factor {
+                        "ssh_factor"
+                    } else {
+                        "password"
+                    }),
+                    self.request.options.user
+                ));
+            }
+            Prompt::Passphrase { path, fingerprint } => {
+                section = section
+                    .child(div().truncate().child(path.to_string_lossy().to_string()))
+                    .children(fingerprint.clone().map(|fp| div().text_xs().child(fp)));
+                inputs.push(label("ssh_passphrase"));
+            }
+            Prompt::Challenge {
+                instructions,
+                prompts,
+            } => {
+                section = section
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(label("ssh_server_request")),
+                    )
+                    .child(instructions.clone());
+                inputs.clone_from(prompts);
+            }
+        }
+        for (index, (name, field)) in inputs.into_iter().zip(&question.inputs).enumerate() {
+            section = section
+                .child(name.clone())
+                .child(Input::new(field).id(("ssh-answer", index)).aria_label(name));
+        }
+        if (self.request.profile.is_some() || self.save)
+            && matches!(
+                question.prompt,
+                Prompt::Passphrase { .. }
+                    | Prompt::Password {
+                        second_factor: false,
+                        ..
+                    }
+            )
+        {
+            section = section.child(self.remember_scope(cx));
+        }
+        section
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        Button::new("ssh-submit")
+                            .small()
+                            .primary()
+                            .label(label("login"))
+                            .on_click(cx.listener(|a, _, _, cx| a.submit(cx))),
+                    )
+                    .when(
+                        matches!(question.prompt, Prompt::Passphrase { .. })
+                            && self.request.method == AuthMethod::Auto,
+                        |d| {
+                            d.child(
+                                Button::new("ssh-skip")
+                                    .small()
+                                    .label(label("ssh_skip"))
+                                    .on_click(cx.listener(|a, _, _, cx| a.reply(Answer::Skip, cx))),
+                            )
+                        },
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn remember_scope(&self, cx: &Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .flex_wrap()
+            .gap_1()
+            .items_center()
+            .children(
+                [
+                    (Lifetime::Once, "ssh_once"),
+                    (Lifetime::Process, "ssh_process"),
+                    (Lifetime::Protected, "ssh_protected"),
+                ]
+                .into_iter()
+                .filter(|(scope, _)| *scope != Lifetime::Protected || cfg!(windows))
+                .map(|(scope, key)| {
+                    Button::new(key)
+                        .xsmall()
+                        .toggled(self.scope == scope)
+                        .label(label(key))
+                        .on_click(cx.listener(move |a, _, _, cx| {
+                            a.scope = scope;
+                            if let Some(secret) = &mut a.secret {
+                                secret.scope = scope;
+                            }
+                            cx.notify();
+                        }))
+                }),
+            )
+            .into_any_element()
+    }
+
+    fn change_method(&self, cx: &Context<Self>) -> AnyElement {
+        let password = !self.choices.known || self.choices.password;
+        let key = !self.choices.known || self.choices.key;
+        let interactive = !self.choices.known || self.choices.interactive;
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .flex_shrink_0()
+            .child(label("ssh_change_user"))
+            .child(
+                Input::new(&self.user)
+                    .id("ssh-new-user")
+                    .small()
+                    .aria_label(label("user")),
+            )
+            .when(key, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            div().min_w_0().flex_1().child(
+                                Input::new(&self.key)
+                                    .id("ssh-new-key")
+                                    .small()
+                                    .aria_label(label("keyfile")),
+                            ),
+                        )
+                        .child(
+                            Button::new("ssh-use-key")
+                                .small()
+                                .label(label("ssh_other_key"))
+                                .on_click(cx.listener(|a, _, win, cx| {
+                                    let path = a.key.read(cx).value().trim().to_owned();
+                                    if !path.is_empty() {
+                                        a.retry(AuthMethod::Key(path.into()), win, cx);
+                                    } else {
+                                        a.problem = Some("server_key_error");
+                                        cx.notify();
+                                    }
+                                })),
+                        ),
+                )
+            })
+            .child(
+                div().flex().flex_wrap().gap_1().children(
+                    [
+                        (password, "ssh_only_password", AuthMethod::Password),
+                        (key, "ssh_agent", AuthMethod::Agent(Agent::OpenSsh)),
+                        (
+                            key && cfg!(windows),
+                            "ssh_pageant",
+                            AuthMethod::Agent(Agent::Pageant),
+                        ),
+                        (interactive, "ssh_interactive", AuthMethod::Interactive),
+                        (true, "ssh_auto", AuthMethod::Auto),
+                    ]
+                    .into_iter()
+                    .filter(|(show, _, _)| *show)
+                    .map(|(_, name, method)| {
+                        Button::new(name).small().label(label(name)).on_click(
+                            cx.listener(move |a, _, win, cx| a.retry(method.clone(), win, cx)),
+                        )
+                    }),
+                ),
+            )
+            .into_any_element()
+    }
+
+    fn forget(&mut self, cx: &mut Context<Self>) {
+        if let Some(key) = self.previous.take() {
+            let job = cx.background_spawn(async move { key.forget() });
+            cx.spawn(async move |owner, cx| {
+                if job.await.is_err() {
+                    let _ = owner.update(cx, |a, cx| {
+                        a.problem = Some("vault_error");
+                        cx.notify()
+                    });
+                }
+            })
+            .detach();
+            cx.notify();
+        }
+    }
+}
+
+impl Render for Attempt {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut kind = match self.request.prefs.mode.unwrap_or_default() {
+            Mode::Files => "SFTP",
+            Mode::Terminal => "SSH",
+            Mode::Both => "SSH + SFTP",
+        };
+        let storage = self.request.storage.is_some();
+        if storage {
+            kind = "";
+        }
+        let problem = self.problem;
+        let stage = stage_name(self.stage);
+        let retry = self.request.method.clone();
+        let ask = self.pending.is_some();
+        let trust = matches!(
+            self.pending.as_ref().map(|p| &p.prompt),
+            Some(Prompt::Host { .. })
+        );
+        let blocked = matches!(problem, Some("changed_key" | "revoked_key"));
+        let actions = problem.is_some() || ask && !trust;
+        let report = self
+            .progress
+            .iter()
+            .copied()
+            .map(stage_name)
+            .chain(problem.map(label))
+            .collect::<Vec<_>>()
+            .join(" → ");
+        let mut title = self.request.title();
+        if !self.request.original.name.is_empty() {
+            title = format!("{} · {title}", self.request.original.name);
+        }
+        div()
+            .id("ssh-login")
+            .test_support()
+            .overflow_y_scroll()
+            .size_full()
+            .p_3()
+            .text_sm()
+            .bg(cx.theme().background)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .min_w_0()
+                    .max_w(rems(42.))
+                    .child(
+                        div()
+                            .flex()
+                            .gap_1()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(cx.theme().link)
+                                    .child(kind),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(format!("{} s", self.started.elapsed().as_secs())),
+                            )
+                            .child(
+                                Button::new("ssh-cancel")
+                                    .small()
+                                    .ghost()
+                                    .label(label(if problem.is_some() {
+                                        "tab_close"
+                                    } else {
+                                        "cancel"
+                                    }))
+                                    .on_click(cx.listener(|a, _, win, cx| a.cancel(win, cx))),
+                            ),
+                    )
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                    .child(div().text_color(cx.theme().muted_foreground).child(stage))
+                    .when_some(problem, |d, key| {
+                        d.child(
+                            div()
+                                .id("ssh-error")
+                                .test_support()
+                                .text_color(cx.theme().danger)
+                                .child(label(if storage { "ssh_storage_error" } else { key })),
+                        )
+                    })
+                    .when_some(self.pending.as_ref(), |d, q| d.child(self.prompt(q, cx)))
+                    .when(!storage && !blocked && !trust, |d| {
+                        d.child(
+                            Checkbox::new("ssh-remember-method")
+                                .checked(self.save)
+                                .label(label("ssh_remember_method"))
+                                .on_change(cx.listener(|a, v, _, cx| {
+                                    a.save = *v;
+                                    cx.notify();
+                                })),
+                        )
+                    })
+                    .when(
+                        !ask && self.secret.is_some()
+                            && (self.request.profile.is_some() || self.save),
+                        |d| d.child(self.remember_scope(cx)),
+                    )
+                    .when(problem.is_some(), |d| {
+                        d.child(
+                            div()
+                                .flex()
+                                .gap_1()
+                                .items_center()
+                                .flex_wrap()
+                                .child(
+                                    Button::new("ssh-retry")
+                                        .small()
+                                        .primary()
+                                        .label(label("drive_retry"))
+                                        .on_click(cx.listener(move |a, _, win, cx| {
+                                            if a.request.storage.is_some() {
+                                                a.edit(win, cx);
+                                            } else {
+                                                a.retry(retry.clone(), win, cx);
+                                            }
+                                        })),
+                                )
+                                .child(copy("ssh-copy-error", report))
+                                .when(self.previous.is_some(), |d| {
+                                    d.child(
+                                        Button::new("ssh-forget")
+                                            .small()
+                                            .label(label("vault_remove"))
+                                            .on_click(cx.listener(|a, _, _, cx| a.forget(cx))),
+                                    )
+                                }),
+                        )
+                    })
+                    .when(actions && !blocked && !storage, |d| {
+                        d.child(self.change_method(cx))
+                    })
+                    .when(actions, |d| {
+                        d.child(
+                            Button::new("ssh-edit")
+                                .small()
+                                .ghost()
+                                .label(label("ssh_edit"))
+                                .on_click(cx.listener(|a, _, win, cx| a.edit(win, cx))),
+                        )
+                    }),
+            )
+    }
+}

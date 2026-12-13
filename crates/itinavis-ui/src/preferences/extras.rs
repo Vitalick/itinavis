@@ -1,6 +1,6 @@
 use super::*;
+use crate::controls::Checkbox;
 use crate::menus::{Bar, Item};
-use gpui_kit::component::checkbox::Checkbox;
 use itinavis_files_ui::ColumnSettings;
 mod palette;
 

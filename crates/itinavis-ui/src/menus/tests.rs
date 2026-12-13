@@ -119,6 +119,18 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
         })
         .unwrap();
     }
+    press(cx, "f10");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let edge = win.find("shortcut-F2").bounds().right();
+        for key in ["shortcut-F3", "shortcut-Alt+Enter", "shortcut-F4"] {
+            let badge = win.find(key);
+            assert!(badge.visible());
+            assert!((edge - badge.bounds().right()).abs() <= px(1.), "{key}");
+        }
+    })
+    .unwrap();
+    press(cx, "escape");
     for (key, expected) in [
         ("alt", Some(0)),
         ("right", Some(1)),

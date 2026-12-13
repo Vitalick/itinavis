@@ -1,21 +1,22 @@
 //! Modal settings editor. Only a successful Apply or OK publishes the draft.
+mod associations;
 mod extras;
 mod pages;
 mod samples;
 mod transfers;
+mod viewers;
 use pages::Field;
 #[cfg(test)]
 mod tests;
 use super::*;
-use gpui_kit::component::{
-    radio::{Radio, RadioGroup},
-    scroll::ScrollableElement,
-};
+use crate::controls::{Radio, RadioGroup};
+use gpui_kit::component::scroll::ScrollableElement;
 use itinavis_files_ui::PaneOptions;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Section {
     General,
+    Appearance,
     Bars,
     Startup,
     Tabs,
@@ -35,7 +36,13 @@ impl Section {
     const GROUPS: [(&'static str, &'static [Self]); 3] = [
         (
             "pref_workspace",
-            &[Self::General, Self::Startup, Self::Tabs, Self::Bars],
+            &[
+                Self::General,
+                Self::Appearance,
+                Self::Startup,
+                Self::Tabs,
+                Self::Bars,
+            ],
         ),
         (
             "pref_panes",
@@ -62,6 +69,7 @@ impl Section {
     fn key(self) -> &'static str {
         match self {
             Self::General => "general",
+            Self::Appearance => "pref_theme",
             Self::Bars => "custom_bars",
             Self::Columns => "list_columns",
             Self::Transfers => "pref_transfer",
@@ -96,6 +104,10 @@ enum Role {
 struct Preferences {
     owner: WeakEntity<Workspace>,
     draft: Settings,
+    original: Option<Vec<u8>>,
+    manual_appearance: settings::Appearance,
+    patterns: BTreeMap<&'static str, Entity<InputState>>,
+    profiles: BTreeMap<u64, String>,
     search: Entity<InputState>,
     section: Section,
     selected_bar: crate::menus::Bar,
@@ -122,19 +134,21 @@ impl Preferences {
             .edit_panes(self.current.then_some(self.pane), edit);
     }
 
-    fn reset(&mut self) {
+    fn reset(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         let defaults = Settings::default();
         let options = defaults.options;
         match self.section {
             Section::General => {
                 self.draft.language = defaults.language;
-                self.draft.appearance = defaults.appearance;
                 self.draft.buttons = defaults.buttons;
                 self.draft.command = defaults.command;
             }
+            Section::Appearance => self.draft.appearance = defaults.appearance,
             Section::Startup => {
                 self.draft.startup = defaults.startup;
                 self.draft.restore_layout = defaults.restore_layout;
+                self.draft.startup_profile = None;
+                self.draft.ask_at_start = false;
                 self.reset_layout = false;
             }
             Section::Tabs => {
@@ -152,6 +166,8 @@ impl Preferences {
                 p.show_system = options.show_system;
                 p.selection.dim_hidden = options.selection.dim_hidden;
                 p.exact_bytes = options.exact_bytes;
+                p.folder_space = options.folder_space;
+                p.auto_measure_remote = options.auto_measure_remote;
             }),
             Section::Selection => self.edit(|p| {
                 p.selection.cursor = options.selection.cursor;
@@ -168,10 +184,21 @@ impl Preferences {
             }),
             Section::Drives => self.edit(|p| {
                 p.drive_bar = options.drive_bar;
+                p.drive_labels = options.drive_labels;
                 p.drive_selector = options.drive_selector;
                 p.always_root = options.always_root;
             }),
-            Section::Files | Section::Import | Section::Servers => (),
+            Section::Files => {
+                self.draft.viewers = defaults.viewers;
+                for rule in &self.draft.viewers.formats {
+                    if let Some(input) = self.patterns.get(rule.kind.name()) {
+                        input.update(cx, |field, cx| {
+                            field.set_value(rule.patterns.clone(), win, cx)
+                        });
+                    }
+                }
+            }
+            Section::Import | Section::Servers => (),
             Section::Bars => {
                 let commands = std::mem::take(&mut self.draft.bars.commands);
                 self.draft.bars = defaults.bars;
@@ -200,8 +227,18 @@ impl Preferences {
         let Some(owner) = self.owner.upgrade() else {
             return false;
         };
+        if self.original != serde_json::to_vec(&owner.read(cx).settings).ok() {
+            self.error = Some(label("settings_stale"));
+            cx.notify();
+            return false;
+        }
         if owner.read(cx).settings.startup != self.draft.startup {
             self.draft.configured = true;
+        }
+        for rule in &mut self.draft.viewers.formats {
+            if let Some(input) = self.patterns.get(rule.kind.name()) {
+                rule.patterns = input.read(cx).value().trim().to_owned();
+            }
         }
         if let Err(error) = self.draft.save() {
             self.error = Some(format!("{} · {error}", label("settings_error")));
@@ -224,6 +261,7 @@ impl Preferences {
                 && self.draft.restore_layout
                 && w.settings.startup == self.draft.startup;
             w.publish_settings(self.draft.clone(), cx);
+            self.original = serde_json::to_vec(&self.draft).ok();
             w.schedule_transfers(win, cx);
             if self.update_session
                 && let Some(shell) = &self.session
@@ -232,6 +270,7 @@ impl Preferences {
             }
             if self.reset_layout {
                 w.reset_layout(cx);
+                w.placement = None;
             }
             if save_layout {
                 w.save_layout(cx);
@@ -350,7 +389,14 @@ impl Render for Preferences {
                     .small()
                     .when(compact, |b| b.xsmall())
                     .ghost()
-                    .label(label(section.key()))
+                    .accessibility_label(label(section.key()))
+                    .child(
+                        div()
+                            .w_full()
+                            .text_left()
+                            .truncate()
+                            .child(label(section.key())),
+                    )
                     .selected(selected)
                     .toggled(selected)
                     .on_click(cx.listener(move |form, _, _, cx| {
@@ -387,15 +433,11 @@ impl Render for Preferences {
                         .w_full()
                         .small()
                         .disabled(
-                            empty
-                                || matches!(
-                                    self.section,
-                                    Section::Files | Section::Servers | Section::Import
-                                ),
+                            empty || matches!(self.section, Section::Servers | Section::Import),
                         )
                         .label(label("pref_reset"))
-                        .on_click(cx.listener(|form, _, _, cx| {
-                            form.reset();
+                        .on_click(cx.listener(|form, _, win, cx| {
+                            form.reset(win, cx);
                             cx.notify();
                         })),
                 ),
@@ -484,10 +526,31 @@ impl Render for Preferences {
 
 impl Workspace {
     pub(super) fn publish_settings(&mut self, next: Settings, cx: &mut Context<Self>) {
+        self.apply_window_settings(next, cx);
+        self.share_settings(cx);
+    }
+
+    // Settings are persisted as a single profile. Keep the other windows' copies
+    // current so that their next write cannot undo a theme, language or layout edit.
+    pub(super) fn share_settings(&self, cx: &mut Context<Self>) {
+        for other in Self::other_workspaces(cx) {
+            other.update(cx, |w, cx| {
+                w.apply_window_settings(self.settings.clone(), cx);
+                cx.notify();
+            });
+        }
+    }
+
+    fn apply_window_settings(&mut self, next: Settings, cx: &mut Context<Self>) {
         if self.settings.transfer.rate_kib != next.transfer.rate_kib {
             self.set_transfer_rate(next.transfer.rate_kib, cx);
         }
         let old = std::mem::replace(&mut self.settings, next);
+        if let Some(preview) = &self.preview {
+            preview
+                .pane
+                .update(cx, |pane, _| pane.configure(self.settings.viewers.clone()));
+        }
         self.settings_error = None;
         for &id in self.files.keys() {
             self.update_tab_settings(id, Some(&old), cx);
@@ -536,6 +599,10 @@ impl Workspace {
         self.settings_page(Section::General, window, cx);
     }
 
+    pub(super) fn appearance_settings(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings_page(Section::Appearance, window, cx);
+    }
+
     pub(super) fn customize(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings_page(Section::Bars, window, cx);
     }
@@ -554,6 +621,29 @@ impl Workspace {
                 owner,
                 search,
                 draft: self.settings.clone(),
+                original: serde_json::to_vec(&self.settings).ok(),
+                manual_appearance: if cx.theme().is_dark() {
+                    settings::Appearance::Dark
+                } else {
+                    settings::Appearance::Light
+                },
+                patterns: self
+                    .settings
+                    .viewers
+                    .formats
+                    .iter()
+                    .map(|rule| {
+                        (
+                            rule.kind.name(),
+                            cx.new(|cx| {
+                                InputState::new(window, cx).default_value(rule.patterns.clone())
+                            }),
+                        )
+                    })
+                    .collect(),
+                profiles: settings::config_file("ssh-profiles.json")
+                    .and_then(|path| remote::profile_names(&path))
+                    .unwrap_or_default(),
                 section,
                 selected_bar: crate::menus::Bar::Top,
                 role: Role::Cursor,
@@ -572,8 +662,8 @@ impl Workspace {
             dialog
                 .centered()
                 .overlay_closable(false)
-                .width((viewport.width - rem * 2.).min(rem * 74.))
-                .h((viewport.height - rem * 2.).min(rem * 50.))
+                .width((viewport.width - rem * 2.).min(rem * 84.))
+                .h((viewport.height - rem * 2.).min(rem * 57.))
                 .title(label("settings"))
                 .child(form.clone())
                 .footer(form.update(cx, |p, cx| p.footer(cx)))

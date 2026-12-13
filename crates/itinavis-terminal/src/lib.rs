@@ -16,11 +16,11 @@ mod tests;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Scheme {
     /// Follow the application's current theme.
-    #[default]
     Theme,
     /// Dark text on white.
     Light,
     /// Light text on graphite.
+    #[default]
     Dark,
     /// Green text on black.
     Green,
@@ -30,6 +30,31 @@ pub enum Scheme {
     SolarizedLight,
     /// Deep blue canvas with Solarized colors.
     SolarizedDark,
+    /// Validated foreground and background independent of the application.
+    Custom(Colors),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Colors {
+    foreground: u32,
+    background: u32,
+}
+
+fn luminance(color: u32) -> f32 {
+    let [_, r, g, b] = color.to_be_bytes();
+    let linear = |channel: u8| {
+        let value = f32::from(channel) / 255.;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+}
+
+fn contrast(a: f32, b: f32) -> f32 {
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
 impl Scheme {
@@ -54,6 +79,7 @@ impl Scheme {
             Self::Amber => "terminal_amber",
             Self::SolarizedLight => "terminal_solarized_light",
             Self::SolarizedDark => "terminal_solarized_dark",
+            Self::Custom(_) => "terminal_custom",
         }
     }
 
@@ -62,7 +88,31 @@ impl Scheme {
         Self::ALL
             .into_iter()
             .find(|s| s.key() == key)
-            .unwrap_or_default()
+            .unwrap_or(Self::Theme)
+    }
+
+    /// Parse RRGGBB text and background colors. Require readable normal text.
+    pub fn custom(foreground: &str, background: &str) -> Option<Self> {
+        let parse = |value: &str| {
+            let value = value.strip_prefix('#').unwrap_or(value);
+            (value.len() == 6 && value.bytes().all(|c| c.is_ascii_hexdigit()))
+                .then(|| u32::from_str_radix(value, 16).ok())?
+        };
+        let foreground = parse(foreground)?;
+        let background = parse(background)?;
+        (contrast(luminance(foreground), luminance(background)) >= 4.5).then_some(Self::Custom(
+            Colors {
+                foreground,
+                background,
+            },
+        ))
+    }
+
+    pub fn custom_rgb(self) -> Option<(u32, u32)> {
+        match self {
+            Self::Custom(c) => Some((c.foreground, c.background)),
+            _ => None,
+        }
     }
 
     /// Resolve the scheme against the application colors in 0xRRGGBB format.
@@ -75,7 +125,41 @@ impl Scheme {
             Self::Amber => (0xffbf55, 0x000000, &DARK),
             Self::SolarizedLight => (0x586e75, 0xfdf6e3, &SOLARIZED),
             Self::SolarizedDark => (0x93a1a1, 0x002b36, &SOLARIZED),
+            Self::Custom(c) => (
+                c.foreground,
+                c.background,
+                if luminance(c.background) < 0.18 {
+                    &DARK
+                } else {
+                    &LIGHT
+                },
+            ),
         };
+        // PSReadLine and ConPTY often send ANSI white (7 or 15) without a
+        // background. Resolve that case once per palette, keeping the original
+        // table for explicit color pairs, e.g. white on a program's blue pane.
+        let bg = luminance(background);
+        let fg = luminance(foreground);
+        let mut ink = *ansi;
+        let mut on_fill = [foreground; 16];
+        for (i, &color) in ansi.iter().enumerate() {
+            let l = luminance(color);
+            if contrast(l, bg) < 4.5 {
+                let fallback = if bg > fg { LIGHT[i] } else { DARK[i] };
+                ink[i] = if contrast(luminance(fallback), bg) >= 4.5 {
+                    fallback
+                } else {
+                    foreground
+                };
+            }
+            if contrast(fg, l) < 4.5 {
+                on_fill[i] = if contrast(0., l) > contrast(1., l) {
+                    0
+                } else {
+                    0xffffff
+                };
+            }
+        }
         Palette {
             plain: Style {
                 foreground,
@@ -85,6 +169,8 @@ impl Scheme {
                 underline: false,
             },
             ansi,
+            ink,
+            on_fill,
         }
     }
 }
@@ -106,6 +192,8 @@ const SOLARIZED: [u32; 16] = [
 pub struct Palette {
     plain: Style,
     ansi: &'static [u32; 16],
+    ink: [u32; 16],
+    on_fill: [u32; 16],
 }
 
 /// Resolved attributes for one run of terminal text.
@@ -166,7 +254,11 @@ impl Palette {
     }
 
     fn style(&self, cell: &vt100::Cell, cursor: bool) -> Style {
-        let mut foreground = self.color(cell.fgcolor(), self.plain.foreground);
+        let mut foreground = match (cell.fgcolor(), cell.bgcolor()) {
+            (Color::Idx(i @ 0..=15), Color::Default) => self.ink[usize::from(i)],
+            (Color::Default, Color::Idx(i @ 0..=15)) => self.on_fill[usize::from(i)],
+            (color, _) => self.color(color, self.plain.foreground),
+        };
         let mut background = self.color(cell.bgcolor(), self.plain.background);
         if cell.inverse() {
             std::mem::swap(&mut foreground, &mut background);
@@ -175,7 +267,7 @@ impl Palette {
             // Keep the block visible even over inverse text and matching cell colors.
             foreground = self.plain.background;
             background = if background == self.plain.foreground {
-                self.ansi[4]
+                self.ink[4]
             } else {
                 self.plain.foreground
             };
@@ -226,7 +318,8 @@ impl Palette {
                     s.contains(row, col) || cell.is_wide() && s.contains(row, col + 1)
                 }) {
                     style.foreground = self.plain.background;
-                    style.background = self.plain.foreground;
+                    style.background = self.ink[4];
+                    style.underline |= here;
                 }
                 let start = text.len();
                 if cell.has_contents() {

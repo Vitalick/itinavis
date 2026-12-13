@@ -40,6 +40,8 @@ pub(super) struct Preferences {
     pub terminal_scheme: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub emulation: Option<Emulation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_identity: Option<String>,
 }
 
 impl Preferences {
@@ -51,6 +53,7 @@ impl Preferences {
     pub fn resolved(&self, defaults: &Self) -> Self {
         Self {
             mode: self.mode.or(defaults.mode),
+            last_identity: self.last_identity.clone(),
             emulation: self.emulation.or(defaults.emulation),
             view: self.view.or(defaults.view),
             local_dir: self
@@ -151,10 +154,17 @@ impl Profile {
         if !valid_name(&self.user) {
             return Err("ssh_invalid_user");
         }
-        if self
-            .agent
-            .as_deref()
-            .is_some_and(|s| !matches!(s, "ssh_agent" | "ssh_pageant" | "ssh_interactive"))
+        if self.agent.as_deref().is_some_and(|s| {
+            !matches!(
+                s,
+                "ssh_agent"
+                    | "ssh_pageant"
+                    | "ssh_interactive"
+                    | "ssh_only_name"
+                    | "ssh_only_key"
+                    | "ssh_only_password"
+            )
+        }) || (self.agent.as_deref() == Some("ssh_only_key") && self.private_key.is_empty())
             || self.private_key.contains(char::is_control)
             || self.private_key.contains("PRIVATE KEY-----")
         {
@@ -180,6 +190,19 @@ impl Profile {
             },
             trusted_fingerprint: None,
             challenges: None,
+        }
+    }
+
+    pub fn method(&self, provided: bool) -> AuthMethod {
+        match self.agent.as_deref() {
+            Some("ssh_agent") => AuthMethod::Agent(itinavis_ssh::Agent::OpenSsh),
+            Some("ssh_pageant") => AuthMethod::Agent(itinavis_ssh::Agent::Pageant),
+            Some("ssh_interactive") => AuthMethod::Interactive,
+            Some("ssh_only_name") => AuthMethod::Name,
+            Some("ssh_only_password") => AuthMethod::Password,
+            _ if !self.private_key.is_empty() => AuthMethod::Key(self.private_key.clone().into()),
+            _ if provided => AuthMethod::Password,
+            _ => AuthMethod::Auto,
         }
     }
 }
@@ -222,6 +245,13 @@ impl Default for Catalog {
 }
 
 impl Catalog {
+    pub fn keys_for(&self, profile: &Profile) -> Vec<PathBuf> {
+        self.profiles
+            .iter()
+            .filter(|p| p.same_endpoint(profile) && !p.private_key.is_empty())
+            .map(|p| PathBuf::from(&p.private_key))
+            .collect()
+    }
     pub fn profile(&self, id: u64) -> Option<&Profile> {
         self.profiles.iter().find(|p| p.id == id)
     }

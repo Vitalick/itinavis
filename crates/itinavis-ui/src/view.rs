@@ -1,8 +1,5 @@
 use super::*;
-use gpui_kit::component::{
-    checkbox::Checkbox,
-    radio::{Radio, RadioGroup},
-};
+use crate::controls::{Checkbox, Radio, RadioGroup};
 use itinavis_files_ui::Navigation;
 use itinavis_terminal::Scheme;
 
@@ -144,6 +141,11 @@ impl Render for ColorsForm {
                         cx.notify();
                     })),
             )
+            .child(terminal::custom_button(
+                self.scheme,
+                |form, scheme| form.scheme = scheme,
+                cx,
+            ))
             .when(self.has_session, |d| {
                 d.child(
                     Checkbox::new("remember-scheme")
@@ -166,13 +168,16 @@ impl Render for ColorsForm {
 }
 
 impl Workspace {
-    pub(super) fn startup(&self, win: &mut Window, cx: &mut Context<Self>) {
-        if !self.settings.configured {
+    pub(super) fn startup(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if startup::explicit_folder() {
+            return;
+        }
+        if self.settings.ask_at_start {
             self.environment_dialog(Purpose::FirstRun, win, cx);
-        } else if matches!(self.mode, WorkMode::Local | WorkMode::LocalBoth) {
+        } else if let Some(id) = self.settings.startup_profile {
+            self.open_saved_profile(id, win, cx);
+        } else if !self.restored && matches!(self.mode, WorkMode::Local | WorkMode::LocalBoth) {
             self.start_local_terminal(self.mode == WorkMode::LocalBoth, win, cx);
-        } else if self.mode != WorkMode::Files {
-            self.connect_dialog(win, cx);
         }
     }
 
@@ -217,6 +222,10 @@ impl Workspace {
                     if form.read(cx).remember {
                         let _ = owner.update(cx, |w, cx| {
                             w.settings.startup = choices;
+                            if purpose != Purpose::FirstRun {
+                                w.settings.ask_at_start = false;
+                                w.settings.startup_profile = None;
+                            }
                             if purpose != Purpose::Startup {
                                 w.layout_startup = choices;
                             }
@@ -252,22 +261,60 @@ impl Workspace {
             cx.notify();
             return;
         }
-        if self.mode != WorkMode::Files
-            && self.shell().is_none()
-            && let Some((&id, _)) = self.files.iter().find(|(_, slot)| slot.shell.is_some())
+        let mut needs_connection = false;
+        if matches!(self.mode, WorkMode::Ssh | WorkMode::Both) {
+            let current = &self.files[&self.active];
+            let session = current.session.as_ref();
+            let target = std::iter::once(self.active)
+                .chain(self.recent.iter().rev().copied())
+                .find(|id| {
+                    self.files.get(id).is_some_and(|s| {
+                        s.session.is_some()
+                            && session.is_none_or(|live| s.belongs_to(live))
+                            && s.attempt.is_none()
+                            && s.shell
+                                .as_ref()
+                                .is_some_and(|shell| shell.read(cx).running())
+                    })
+                });
+            if let Some(id) = target {
+                self.activate(id, cx);
+            } else {
+                needs_connection = true;
+            }
+        }
+        // A terminal tab has a placeholder pane. Switching the layout should
+        // reveal its actual folder, never split or duplicate the placeholder.
+        if !needs_connection
+            && self.files[&self.active].terminal_tab
+            && self.shell().is_some_and(|shell| shell.read(cx).has_files())
+            && matches!(self.mode, WorkMode::Files | WorkMode::Both)
         {
-            self.activate(id, cx);
+            if self.mode == WorkMode::Both {
+                self.show_files_and_terminal(self.active, win, cx);
+            } else {
+                self.open_linked_files(self.active, win, cx);
+            }
+            if !self.files[&self.active].terminal_tab {
+                self.update_pane(cx, |p, cx| p.set_navigation(choices.navigation, cx));
+                self.solo = self.mode == WorkMode::Files && !choices.dual && self.groups.len() > 1;
+            }
+            cx.notify();
+            return;
         }
         self.update_pane(cx, |p, cx| p.set_navigation(choices.navigation, cx));
-        let needs_connection = self.mode != WorkMode::Files && self.shell().is_none();
-        if choices.dual && self.groups.len() == 1 && !needs_connection {
+        if choices.dual
+            && self.groups.len() == 1
+            && !needs_connection
+            && !self.files[&self.active].terminal_tab
+        {
             let active = self.active;
             self.split(SplitAxis::Columns, win, cx);
             self.activate(active, cx);
         }
         // A temporary single-pane view must not close other sessions or discard their selection.
         self.solo = !choices.dual && (self.groups.len() > 1 || needs_connection);
-        self.expanded = self.mode == WorkMode::Ssh && self.shell().is_some();
+        self.expanded = self.mode == WorkMode::Ssh && !needs_connection;
         if self.expanded {
             self.focus_command(win, cx);
         } else {

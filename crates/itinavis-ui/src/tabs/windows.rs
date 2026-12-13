@@ -60,17 +60,22 @@ impl Workspace {
         folder: Location,
         cx: &mut App,
     ) -> Task<gpui_kit::Result<(AnyWindowHandle, Entity<Self>)>> {
+        Self::positioned_window(folder, None, cx)
+    }
+    pub(super) fn positioned_window(
+        folder: Location,
+        bounds: Option<WindowBounds>,
+        cx: &mut App,
+    ) -> Task<gpui_kit::Result<(AnyWindowHandle, Entity<Self>)>> {
         let options = WindowOptions {
             window_min_size: Some(size(px(760.), px(480.))),
             titlebar: Some(TitlebarOptions {
                 title: Some("Itinavis".into()),
                 ..Default::default()
             }),
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                None,
-                size(px(1060.), px(700.)),
-                cx,
-            ))),
+            window_bounds: Some(bounds.unwrap_or_else(|| {
+                WindowBounds::Windowed(Bounds::centered(None, size(px(1060.), px(700.)), cx))
+            })),
             ..Default::default()
         };
         gpui_kit::open_window(options, cx, move |win, cx| {
@@ -132,6 +137,9 @@ impl Workspace {
         let Some(slot) = self.files.get(&id) else {
             return false;
         };
+        if slot.attempt.is_some() {
+            return false;
+        }
         if let Some(shell) = &slot.shell
             && self
                 .files

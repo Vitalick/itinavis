@@ -2,12 +2,12 @@
 //! the source are executed. Account secrets and private keys stay out of JSON.
 use super::{Catalog, Manager, Profile, Storage, catalog};
 use crate::commands::buttons;
+use crate::controls::Checkbox;
 use gpui_kit::{
     AppContext, Context, IntoElement, ParentElement, Render, Styled, WeakEntity, Window,
     component::{
         Disableable, Sizable, WindowExt,
         button::{Button, ButtonVariants},
-        checkbox::Checkbox,
         menu::{DropdownMenu, PopupMenuItem},
     },
     div, px,

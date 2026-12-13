@@ -319,6 +319,9 @@ async fn startup_current_view_and_terminal_defaults_are_independent(cx: &mut Tes
     use itinavis_terminal::Scheme;
 
     let temp = tempfile::tempdir().unwrap();
+    let mut profile = super::Settings::read();
+    profile.ask_at_start = true;
+    profile.save().unwrap();
     let folder = Location {
         source: Arc::new(LocalFiles),
         path: temp.path().into(),
@@ -434,7 +437,9 @@ async fn startup_current_view_and_terminal_defaults_are_independent(cx: &mut Tes
 }
 
 #[gpui_kit::test]
-async fn each_first_run_combination_returns_to_the_same_view(cx: &mut TestAppContext) {
+async fn explicit_first_run_choice_is_preserved_without_prompting_for_ssh_on_reopen(
+    cx: &mut TestAppContext,
+) {
     use super::view::WorkMode;
     use itinavis_files_ui::Navigation;
     let temp = tempfile::tempdir().unwrap();
@@ -471,7 +476,13 @@ async fn each_first_run_combination_returns_to_the_same_view(cx: &mut TestAppCon
                     .await
                     .unwrap();
                 cx.update_window(window, |_, win, cx| {
-                    workspace.update(cx, |w, cx| w.startup(win, cx))
+                    workspace.update(cx, |w, cx| {
+                        if first {
+                            w.environment_dialog(super::view::Purpose::FirstRun, win, cx);
+                        } else {
+                            w.startup(win, cx);
+                        }
+                    })
                 })
                 .unwrap();
                 cx.run_until_parked();
@@ -496,12 +507,20 @@ async fn each_first_run_combination_returns_to_the_same_view(cx: &mut TestAppCon
                 cx.update_window(window, |_, win, cx| {
                     win.render_frame(cx);
                     let w = workspace.read(cx);
-                    assert_eq!(w.mode, mode);
+                    assert_eq!(w.settings.startup.mode, mode);
+                    let active_mode = if first { mode } else { WorkMode::Files };
+                    assert_eq!(w.mode, active_mode);
                     assert_eq!(w.active_pane(cx).navigation(), nav);
                     assert_eq!(w.settings.startup.dual, nav == Navigation::Panels);
-                    assert_eq!(w.solo, mode != WorkMode::Files && nav != Navigation::Panels);
-                    assert_eq!(win.try_find("host").is_some(), mode != WorkMode::Files);
-                    let local_pair = mode == WorkMode::Files && nav == Navigation::Panels;
+                    assert_eq!(
+                        w.solo,
+                        active_mode != WorkMode::Files && nav != Navigation::Panels
+                    );
+                    assert_eq!(
+                        win.try_find("host").is_some(),
+                        active_mode != WorkMode::Files
+                    );
+                    let local_pair = active_mode == WorkMode::Files && nav == Navigation::Panels;
                     assert_eq!(w.files.len(), if local_pair { 2 } else { 1 });
                     win.remove_window();
                 })
@@ -538,6 +557,9 @@ async fn session_bookmarks_open_the_filtered_path_in_the_same_pane(cx: &mut Test
                 temp.path().join("unrelated").display().to_string(),
                 path.display().to_string(),
             ]
+            .into_iter()
+            .map(itinavis_config::bookmarks::Bookmark::new)
+            .collect::<Vec<_>>()
         });
         workspace.update(cx, |w, _| {
             w.files.get_mut(&0).unwrap().bookmarks = super::bookmarks::Scope::Session(items.clone())
@@ -621,6 +643,139 @@ async fn local_bookmark_edits_persist_and_keep_the_selected_folder(cx: &mut Test
     );
     action(cx, "bookmark-remove");
     assert_eq!(load(&file, &Owner::Local).unwrap(), [child]);
+}
+
+#[gpui_kit::test]
+async fn clean_launch_restores_cursor_and_columns_even_after_a_torn_save(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let child = temp.path().join("Каталог");
+    std::fs::create_dir(&child).unwrap();
+    for file in ["a.txt", "b.txt"] {
+        std::fs::write(child.join(file), "test").unwrap();
+    }
+    let initial = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, w) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            let initial = initial.clone();
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(initial, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        w.update(cx, |w, cx| w.startup(win, cx));
+        win.render_frame(cx);
+        assert!(win.try_find("mode_files").is_none());
+        assert!(win.try_find("host").is_none());
+        win.press("down", cx);
+        win.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(w.read(cx).active_pane(cx).on_parent());
+        win.press("ctrl-f1", cx);
+        win.press("down", cx);
+        win.press("down", cx);
+        w.update(cx, |w, cx| {
+            assert_eq!(w.active_pane(cx).folder().path, child);
+            assert!(w.active_pane(cx).brief());
+            assert_eq!(
+                w.active_pane(cx).current().unwrap().path,
+                child.join("b.txt")
+            );
+            w.save_layout(cx);
+            w.files.get_mut(&w.active).unwrap().title = Some("later".into());
+            w.save_layout(cx);
+        });
+    })
+    .unwrap();
+    let path = super::settings::config_file("workspace.json").unwrap();
+    assert!(path.with_extension("json.bak").exists());
+    std::fs::write(path, "{").unwrap();
+    let opened = cx
+        .update_window(window, |_, win, cx| {
+            cx.new(|cx| Workspace::new(initial, win, cx))
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let p = opened.read(cx).active_pane(cx);
+        assert_eq!(p.folder().path, child);
+        assert!(p.brief());
+        assert_eq!(p.current().unwrap().path, child.join("b.txt"));
+    });
+}
+
+#[gpui_kit::test]
+async fn rich_preview_switches_views_and_preserves_input(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let bytes = b"{\r\n  \"hello\": [1,2]\r\n}";
+    let path = temp.path().join("tree.json");
+    std::fs::write(&path, bytes).unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, w) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    for action in ["down", "f3", "doc_both", "doc_raw", "doc_rich", "escape"] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            if action.starts_with("doc_") {
+                assert!(win.find(action).visible());
+                win.click(action, cx);
+            } else {
+                win.press(action, cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    cx.update(|cx| assert!(w.read(cx).preview.is_none()));
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        w.update(cx, |w, cx| {
+            w.update_pane(cx, |p, cx| {
+                p.set_navigation(itinavis_files_ui::Navigation::Columns, cx);
+            });
+        });
+        win.press("ctrl-f2", cx);
+        assert!(w.read(cx).active_pane(cx).navigation() == itinavis_files_ui::Navigation::Panels);
+        assert!(!w.read(cx).active_pane(cx).brief());
+        win.press("ctrl-q", cx);
+        assert!(w.read(cx).preview.is_some());
+        w.update(cx, |w, cx| w.perform(super::menus::Item::Computer, win, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let workspace = w.read(cx);
+        assert!(workspace.active_pane(cx).is_computer());
+        assert!(workspace.preview.is_none());
+        assert!(win.try_find(("local-command", workspace.active)).is_none());
+    })
+    .unwrap();
 }
 
 #[gpui_kit::test]
@@ -862,6 +1017,10 @@ async fn copy_to_neighbor_and_inspect_operations(cx: &mut TestAppContext) {
     });
     press("home", cx);
     press("down", cx);
+    // Space measured and marked the destination. Remove the mark so F5
+    // uses the cursor on sample.txt rather than the explicitly marked folder.
+    cx.update(|cx| assert!(workspace.read(cx).active_pane(cx).has_selection()));
+    press("space", cx);
     press("ctrl-shift-t", cx);
     cx.update(|cx| assert!(workspace.read(cx).active_pane(cx).on_parent()));
     press("down", cx);

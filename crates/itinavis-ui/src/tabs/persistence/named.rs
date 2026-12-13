@@ -13,6 +13,8 @@ pub(crate) enum Resume {
         profile: Option<u64>,
         terminal: bool,
         files: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        folder: Option<PathBuf>,
         #[serde(skip)]
         caption: Option<String>,
     },
@@ -45,6 +47,9 @@ impl Resume {
                 profile: session.profile,
                 files: !slot.terminal_tab,
                 terminal: slot.shell.is_some(),
+                folder: (session.profile.is_some() && session.has_terminal() && !slot.terminal_tab)
+                    .then(|| remote::saved_sftp_path(&slot.pane.read(cx).folder().path))
+                    .flatten(),
                 caption: None,
             });
         }
@@ -98,6 +103,24 @@ impl Resume {
             .p_3()
             .text_sm()
             .child(self.caption())
+            .when_some(
+                match self {
+                    Self::Server {
+                        folder: Some(path), ..
+                    } => remote::saved_sftp_path(path),
+                    _ => None,
+                },
+                |d, path| {
+                    d.child(
+                        div()
+                            .max_w_full()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .truncate()
+                            .child(path.display().to_string()),
+                    )
+                },
+            )
             .when(!hidden, |d| {
                 d.child(label("snapshot_manual")).child(
                     Button::new(("snapshot-review", id))
@@ -109,13 +132,8 @@ impl Resume {
                             }
                             w.activate(id, cx);
                             match &restore {
-                                Self::Server {
-                                    profile,
-                                    files,
-                                    terminal,
-                                    ..
-                                } => {
-                                    w.review_saved_profile(id, *profile, *files, *terminal, win, cx)
+                                Self::Server { .. } => {
+                                    w.review_saved_profile(id, &restore, win, cx)
                                 }
                                 Self::Local { folder, .. } => w.choose_local_terminal(
                                     id,

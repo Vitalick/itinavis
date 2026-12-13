@@ -40,12 +40,8 @@ impl Appearance {
             Self::Dark => "dark",
         }
     }
-    pub fn next(self) -> Self {
-        match self {
-            Self::System => Self::Light,
-            Self::Light => Self::Dark,
-            Self::Dark => Self::System,
-        }
+    pub fn opposite(is_dark: bool) -> Self {
+        if is_dark { Self::Light } else { Self::Dark }
     }
     pub fn apply(self, window: &mut Window, cx: &mut App) {
         match self {
@@ -126,6 +122,12 @@ pub struct Settings {
     pane_overrides: BTreeMap<PaneId, PaneOptions>,
     pub startup: Environment,
     pub configured: bool,
+    #[serde(default)]
+    pub ask_at_start: bool,
+    #[serde(default)]
+    pub startup_profile: Option<u64>,
+    #[serde(default)]
+    pub viewers: itinavis_viewer::document::Rules,
     #[serde(serialize_with = "write_scheme", deserialize_with = "read_scheme")]
     pub scheme: Scheme,
     pub serial: bool,
@@ -210,11 +212,21 @@ fn read_language<'de, D: Deserializer<'de>>(input: D) -> Result<Language, D::Err
 }
 
 fn write_scheme<S: Serializer>(scheme: &Scheme, output: S) -> Result<S::Ok, S::Error> {
-    output.serialize_str(scheme.key())
+    if let Some((fg, bg)) = scheme.custom_rgb() {
+        output.serialize_str(&format!("terminal_custom:{fg:06X}:{bg:06X}"))
+    } else {
+        output.serialize_str(scheme.key())
+    }
 }
 
 fn read_scheme<'de, D: Deserializer<'de>>(input: D) -> Result<Scheme, D::Error> {
     let key = String::deserialize(input)?;
+    if let Some(colors) = key.strip_prefix("terminal_custom:") {
+        return colors
+            .split_once(':')
+            .and_then(|(fg, bg)| Scheme::custom(fg, bg))
+            .ok_or_else(|| serde::de::Error::custom("invalid terminal colors"));
+    }
     Scheme::ALL
         .into_iter()
         .find(|s| s.key() == key)
@@ -330,6 +342,9 @@ impl Settings {
             restore_layout: true,
             startup: Environment::default(),
             configured: false,
+            ask_at_start: false,
+            startup_profile: None,
+            viewers: Default::default(),
             scheme: Scheme::default(),
             buttons: lines.next() != Some("no_buttons"),
             command: lines.next() != Some("no_command"),
@@ -360,7 +375,9 @@ impl Settings {
             },
             dual,
         };
-        settings.scheme = Scheme::from_key(lines.next().unwrap_or_default());
+        if let Some(key) = lines.next() {
+            settings.scheme = Scheme::from_key(key);
+        }
         settings
     }
 
@@ -472,7 +489,10 @@ mod tests {
                         navigation,
                         dual,
                     };
-                    for scheme in Scheme::ALL {
+                    for scheme in Scheme::ALL
+                        .into_iter()
+                        .chain(Scheme::custom("ddddff", "111111"))
+                    {
                         settings.scheme = scheme;
                         let restored: Settings =
                             serde_json::from_value(serde_json::to_value(&settings).unwrap())

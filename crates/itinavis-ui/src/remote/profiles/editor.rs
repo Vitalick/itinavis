@@ -42,6 +42,10 @@ impl Manager {
     fn prefs(&self, cx: &App) -> Preferences {
         let scheme = value(&self.scheme, cx);
         Preferences {
+            last_identity: self
+                .selected
+                .and_then(|id| self.store.read(cx).data.profile(id))
+                .and_then(|p| p.prefs.last_identity.clone()),
             local_dir: optional(&self.local, cx),
             remote_dir: optional(&self.remote, cx),
             terminal_scheme: (scheme != "server_inherit").then(|| scheme.to_owned()),
@@ -86,13 +90,17 @@ impl Manager {
                 0
             },
             user: if ssh {
-                text(&self.user, cx)
+                optional(&self.user, cx).unwrap_or_else(system_user)
             } else {
                 String::new()
             },
             agent: (ssh && value(&self.authentication, cx) != "ssh_password_key")
                 .then(|| value(&self.authentication, cx).to_owned()),
-            private_key: if ssh && value(&self.authentication, cx) == "ssh_password_key" {
+            private_key: if ssh
+                && matches!(
+                    value(&self.authentication, cx),
+                    "ssh_password_key" | "ssh_only_key"
+                ) {
                 text(&self.key, cx)
             } else {
                 String::new()
@@ -419,10 +427,23 @@ impl Manager {
                 .child(row("host", input("host", &self.host)))
                 .child(row("port", input("port", &self.port)))
                 .child(row("user", input("user", &self.user)));
-            if !batch && value(&self.authentication, cx) == "ssh_password_key" {
-                rows = rows.child(row("password", input("password", &self.password)));
+            let auth = value(&self.authentication, cx);
+            if !batch
+                && matches!(
+                    auth,
+                    "ssh_password_key" | "ssh_only_key" | "ssh_only_password"
+                )
+            {
+                let key = if auth == "ssh_only_key"
+                    || (auth == "ssh_password_key" && !text(&self.key, cx).is_empty())
+                {
+                    "ssh_passphrase"
+                } else {
+                    "password"
+                };
+                rows = rows.child(row(key, input("password", &self.password)));
             }
-            if batch || value(&self.authentication, cx) == "ssh_password_key" {
+            if batch || matches!(auth, "ssh_password_key" | "ssh_only_key") {
                 rows = rows.child(row("keyfile", input("keyfile", &self.key)));
             }
             if !batch {

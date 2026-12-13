@@ -1,4 +1,9 @@
+mod attempt;
 mod catalog;
+mod sidebar;
+pub(crate) use attempt::Attempt;
+use itinavis_ssh::{AuthMethod, Stage};
+pub(crate) use sidebar::ServerView;
 pub(super) mod channels;
 mod profiles;
 mod storage;
@@ -12,6 +17,22 @@ use itinavis_terminal::Emulation;
 use std::sync::OnceLock;
 
 pub(super) use profiles::Manager;
+
+/// Only canonical POSIX paths belong in session snapshots. In particular a
+/// storage URL or an alternate transport's display string must never be saved.
+pub(crate) fn saved_sftp_path(path: &std::path::Path) -> Option<PathBuf> {
+    let path = path.to_str()?;
+    // PathBuf::join on Windows inserts a backslash for each visited child.
+    // Use the same POSIX spelling as the SFTP transport.
+    #[cfg(windows)]
+    let path = path.replace('\\', "/");
+    let prefs = Preferences {
+        remote_dir: Some(path.to_owned()),
+        ..Default::default()
+    };
+    (prefs.validate().is_ok() && !path.contains("://") && !path.contains(['?', '#']))
+        .then(|| PathBuf::from(path))
+}
 
 pub(crate) fn profile_names(path: &std::path::Path) -> std::io::Result<BTreeMap<u64, String>> {
     Ok(catalog::load(path)?
@@ -32,7 +53,9 @@ enum Destination {
 #[derive(Clone)]
 pub(super) struct Request {
     via: Option<Connection>,
-    interactive: bool,
+    method: AuthMethod,
+    original: catalog::Profile,
+    keys: Vec<PathBuf>,
     storage: Option<Storage>,
     credentials: Option<Login>,
     options: Options,
@@ -41,7 +64,6 @@ pub(super) struct Request {
     anchor: tabs::TabId,
     replace: Option<EntityId>,
     target: Destination,
-    prompt: bool,
 }
 
 impl Request {
@@ -63,11 +85,45 @@ pub(super) struct Live {
     pub files: OnceLock<Location>,
     connection: Option<Box<dyn channels::Channels>>,
     prefs: Preferences,
+    diagnostics: Diagnostics,
+}
+
+#[derive(Default)]
+struct Diagnostics {
+    steps: Vec<Stage>,
+    unavailable: Option<&'static str>,
+    credential: Option<profiles::vault::LoginKey>,
 }
 
 impl Live {
     pub(crate) fn has_terminal(&self) -> bool {
         self.connection.is_some()
+    }
+
+    fn status(&self) -> String {
+        if self
+            .connection
+            .as_ref()
+            .and_then(|c| c.gateway())
+            .is_some_and(|c| c.is_closed())
+        {
+            format!("○ {}", label("disconnected"))
+        } else if let Some(key) = self.diagnostics.unavailable {
+            format!("! {}", label(key))
+        } else {
+            format!("● {}", label("ssh_ready"))
+        }
+    }
+
+    fn report(&self) -> String {
+        self.diagnostics
+            .steps
+            .iter()
+            .copied()
+            .map(attempt::stage_name)
+            .chain([self.status()])
+            .collect::<Vec<_>>()
+            .join(" → ")
     }
 }
 
@@ -75,47 +131,37 @@ struct Opened {
     connection: Option<Connection>,
     files: Option<Location>,
     terminal: Option<itinavis_ssh::Terminal>,
-}
-
-impl Opened {
-    fn connect(
-        options: Options,
-        mode: Mode,
-        emulation: Emulation,
-        via: Option<Connection>,
-    ) -> Result<Self, ConnectError> {
-        let connection = Connection::open_via(options, via.as_ref())?;
-        let files = (mode != Mode::Terminal)
-            .then(|| connection.files())
-            .transpose()?;
-        let terminal = (mode != Mode::Files)
-            .then(|| connection.terminal_with_type(emulation))
-            .transpose()?;
-        Ok(Self {
-            connection: Some(connection),
-            files,
-            terminal,
-        })
-    }
+    diagnostics: Diagnostics,
 }
 
 impl Workspace {
     pub(crate) fn review_saved_profile(
         &self,
         tab: PaneId,
-        id: Option<u64>,
-        files: bool,
-        terminal: bool,
+        restore: &tabs::Resume,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let tabs::Resume::Server {
+            profile,
+            files,
+            terminal,
+            folder,
+            ..
+        } = restore
+        else {
+            return;
+        };
         let form = Manager::open(self, Some(tab), None, win, cx);
-        let mode = match (files, terminal) {
+        let mode = match (*files, *terminal) {
             (true, true) => "server_both",
             (_, true) => "server_terminal",
             _ => "server_files",
         };
-        form.update(cx, |m, cx| m.load_saved_tab(id, mode, win, cx));
+        let folder = folder.as_deref().and_then(saved_sftp_path);
+        form.update(cx, |m, cx| {
+            m.load_saved_tab(*profile, mode, folder, win, cx)
+        });
     }
 
     pub(super) fn connect_dialog(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -129,19 +175,6 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         Manager::open(self, tab, None, window, cx);
-    }
-
-    pub(super) fn servers_visible(&self) -> bool {
-        self.servers.is_some()
-    }
-
-    pub(super) fn toggle_servers(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        if self.servers.take().is_none() {
-            self.servers = Some(Manager::sidebar(self, None, win, cx));
-            self.expanded = false;
-        }
-        win.focus(&self.focus, cx);
-        cx.notify();
     }
 
     fn queue_connections(
@@ -160,7 +193,7 @@ impl Workspace {
     fn next_connection(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         self.connecting = false;
         cx.notify();
-        let Some(mut req) = self.server_queue.pop_front() else {
+        let Some(req) = self.server_queue.pop_front() else {
             return;
         };
         self.connecting = true;
@@ -189,34 +222,6 @@ impl Workspace {
                         true
                     })
             });
-        } else if req.prompt && req.options.agent.is_none() && !req.interactive {
-            req.prompt = false;
-            let owner = cx.weak_entity();
-            let field = cx.new(|cx| InputState::new(win, cx).masked(true));
-            let focus = field.clone();
-            win.on_next_frame(move |win, cx| focus.update(cx, |f, cx| f.focus(win, cx)));
-            win.open_alert_dialog(cx, move |dialog, _, _| {
-                let yes = owner.clone();
-                let no = owner.clone();
-                let field = field.clone();
-                let request = req.clone();
-                dialog
-                    .confirm()
-                    .title(req.title())
-                    .button_props(buttons("login"))
-                    .child(label("password"))
-                    .child(Input::new(&field).aria_label(label("password")))
-                    .on_cancel(move |_, win, cx| {
-                        Self::continue_queue(no.clone(), win, cx);
-                        true
-                    })
-                    .on_ok(move |_, win, cx| {
-                        let mut request = request.clone();
-                        request.options.password = field.read(cx).value().to_string();
-                        let _ = yes.update(cx, |w, cx| w.start_connection(request, win, cx));
-                        true
-                    })
-            });
         } else {
             self.start_connection(req, win, cx);
         }
@@ -228,154 +233,71 @@ impl Workspace {
         });
     }
 
-    fn start_connection(&mut self, request: Request, window: &mut Window, cx: &mut Context<Self>) {
-        let mut options = request.options.clone();
-        if request.interactive {
-            let (send, recv) = async_channel::bounded::<itinavis_ssh::Challenge>(1);
-            options.challenges = Some(send);
-            let host = format!("{}@{}:{}", options.user, options.host, options.port);
-            cx.spawn_in(window, async move |owner, cx| {
-                while let Ok(challenge) = recv.recv().await {
-                    if owner
-                        .update_in(cx, |_, win, cx| {
-                            let host = host.clone();
-                            let challenge = Arc::new(challenge);
-                            let fields: Vec<_> = challenge
-                                .prompts
-                                .iter()
-                                .map(|_| cx.new(|cx| InputState::new(win, cx).masked(true)))
-                                .collect();
-                            let focus = fields.first().cloned();
-                            win.open_alert_dialog(cx, move |d, _, _| {
-                                let reply = challenge.clone();
-                                let inputs = fields.clone();
-                                let mut d = d
-                                    .confirm()
-                                    .title(host.clone())
-                                    .button_props(buttons("login"))
-                                    .child(challenge.instructions.clone());
-                                for (i, (text, field)) in
-                                    challenge.prompts.iter().zip(&fields).enumerate()
-                                {
-                                    d = d.child(text.clone()).child(
-                                        Input::new(field)
-                                            .id(("ssh-challenge", i))
-                                            .aria_label(text.clone()),
-                                    );
-                                }
-                                d.on_ok(move |_, _, cx| {
-                                    reply.answer(
-                                        inputs
-                                            .iter()
-                                            .map(|f| f.read(cx).value().to_string())
-                                            .collect(),
-                                    );
-                                    true
-                                })
-                            });
-                            if let Some(field) = focus {
-                                win.on_next_frame(move |win, cx| {
-                                    field.update(cx, |f, cx| f.focus(win, cx))
-                                });
-                            }
-                        })
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-            })
-            .detach();
-        }
-        let mode = request.prefs.mode.unwrap_or_default();
-        let emulation = request.prefs.emulation.unwrap_or_default();
-        let storage = request.storage.clone();
-        let credentials = request.credentials.clone();
-        let via = request.via.clone();
-        let job = cx.background_spawn(async move {
-            if let Some(storage) = storage {
-                let folder = storage.connect(credentials)?;
-                return Ok(Opened {
-                    connection: None,
-                    files: Some(folder),
-                    terminal: None,
-                });
-            }
-            Opened::connect(options, mode, emulation, via)
-        });
-        cx.spawn_in(window, async move |owner, cx| {
-            let result = job.await;
-            let _ = owner.update_in(cx, |w, win, cx| {
-                let title = request.title();
-                match result {
-                    Ok(opened) => {
-                        w.install_session(request, opened, win, cx);
-                    }
-                    Err(ConnectError::UnknownKey(key)) => {
-                        let owner = cx.weak_entity();
-                        let detail = format!("{}\n{title}\n{key}", label("verify_key"));
-                        win.open_alert_dialog(cx, move |dialog, _, _| {
-                            let mut retry = request.clone();
-                            retry.options.trusted_fingerprint = Some(key.clone());
-                            let yes = owner.clone();
-                            let no = owner.clone();
-                            dialog
-                                .confirm()
-                                .title(label("unknown_key"))
-                                .description(detail.clone())
-                                .button_props(buttons("trust"))
-                                .on_cancel(move |_, win, cx| {
-                                    Self::continue_queue(no.clone(), win, cx);
-                                    true
-                                })
-                                .on_ok(move |_, win, cx| {
-                                    let _ = yes.update(cx, |w, cx| {
-                                        w.start_connection(retry.clone(), win, cx)
-                                    });
-                                    true
-                                })
-                        });
-                        return;
-                    }
-                    Err(e) => {
-                        let reason = match e {
-                            ConnectError::ChangedKey(key) => {
-                                format!("{} · {key}", label("changed_key"))
-                            }
-                            ConnectError::RevokedKey(key) => {
-                                format!("{} · {key}", label("revoked_key"))
-                            }
-                            ConnectError::Authentication => label("auth_failed"),
-                            _ => format!("{} · {e}", label("connection_error")),
-                        };
-                        let line = format!("{title} · {reason}");
-                        w.notice = Some(
-                            w.notice
-                                .take()
-                                .map_or_else(|| line.clone(), |prev| format!("{prev}\n{line}")),
-                        );
-                    }
-                }
-                w.next_connection(win, cx);
-            });
-        })
-        .detach();
-    }
-
-    fn install_session(
-        &mut self,
-        req: Request,
-        mut opened: Opened,
-        win: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn start_connection(&mut self, req: Request, win: &mut Window, cx: &mut Context<Self>) {
         self.dismiss_preview();
-        let title = req.title();
+        self.expanded = false;
+        self.dismiss_servers(win, cx);
         let anchor = if self.files.contains_key(&req.anchor) {
             req.anchor
         } else {
             self.active
         };
+        let neighbor = self
+            .layout
+            .neighbor(self.group(anchor))
+            .map(|g| self.groups[&g].active);
+        // Keep a replaced tab alive under the login view until authentication
+        // succeeds, so cancellation restores the previous connection intact.
+        let replace = req.target == Destination::Active
+            && anchor == req.anchor
+            && (!self.files[&anchor].pinned || self.files[&anchor].resume.is_some())
+            && !self.locked(anchor, cx)
+            && !self.files[&anchor].pane.read(cx).path_locked()
+            && req.replace == Some(self.files[&anchor].pane.entity_id());
+        let id = if replace {
+            anchor
+        } else if req.target == Destination::Split
+            || (req.target == Destination::Neighbor && neighbor.is_none())
+        {
+            self.solo = false;
+            let id = self.split_leaf(anchor, SplitAxis::Columns);
+            self.add_files(id, channels::terminal_location(), win, cx);
+            id
+        } else {
+            let from = if req.target == Destination::Neighbor {
+                self.solo = false;
+                neighbor.unwrap_or(anchor)
+            } else {
+                anchor
+            };
+            self.create_tab(from, Some(channels::terminal_location()), win, cx);
+            self.active
+        };
+        let owner = cx.weak_entity();
+        let attempt = cx.new(|cx| Attempt::new(owner, id, req, replace, win, cx));
+        self.files.get_mut(&id).unwrap().attempt = Some(attempt);
+        self.activate(id, cx);
+        win.focus(&self.focus, cx);
+        cx.notify();
+        self.connecting = false;
+        if !self.server_queue.is_empty() {
+            Self::continue_queue(cx.weak_entity(), win, cx);
+        }
+    }
+
+    fn install_session(
+        &mut self,
+        id: PaneId,
+        req: Request,
+        mut opened: Opened,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let active = self.active == id;
+        let title = req.title();
+        if let Some(error) = opened.diagnostics.unavailable {
+            self.notice = Some(format!("{} · {}", title, label(error)));
+        }
         let bookmarks = match &req.storage {
             Some(storage) => storage.bookmarks(req.profile, cx),
             None => bookmarks::Scope::remote(req.profile, &req.options, cx),
@@ -399,42 +321,18 @@ impl Workspace {
                 .connection
                 .map(|c| Box::new(c) as Box<dyn channels::Channels>),
             prefs: req.prefs,
+            diagnostics: opened.diagnostics,
         });
-        let neighbor = self
-            .layout
-            .neighbor(self.group(anchor))
-            .and_then(|id| self.groups.get(&id))
-            .map(|g| g.active);
-        let id = match req.target {
-            Destination::Active
-                if anchor == req.anchor
-                    && !self.files[&anchor].pinned
-                    && !self.locked(anchor, cx)
-                    && !self.files[&anchor].pane.read(cx).path_locked()
-                    && req.replace == Some(self.files[&anchor].pane.entity_id()) =>
-            {
-                self.add_files(anchor, folder, win, cx);
-                anchor
-            }
-            Destination::Split | Destination::Neighbor
-                if req.target == Destination::Split || neighbor.is_none() =>
-            {
-                let id = self.split_leaf(anchor, SplitAxis::Columns);
-                self.add_files(id, folder, win, cx);
-                id
-            }
-            _ => {
-                let from = if req.target == Destination::Neighbor {
-                    neighbor.unwrap_or(anchor)
-                } else {
-                    anchor
-                };
-                self.create_tab(from, Some(folder), win, cx);
-                self.active
-            }
-        };
-        if matches!(req.target, Destination::Neighbor | Destination::Split) {
-            self.solo = false;
+        let restored = self.files[&id]
+            .resume
+            .is_some()
+            .then(|| (self.files[&id].title.clone(), self.files[&id].pinned));
+        self.add_files(id, folder, win, cx);
+        if let Some((title, pinned)) = restored
+            && let Some(slot) = self.files.get_mut(&id)
+        {
+            slot.title = title;
+            slot.pinned = pinned;
         }
         self.bind_session(
             id,
@@ -444,7 +342,8 @@ impl Workspace {
             terminal_only,
             cx,
         );
-        if let Some(path) = &session.prefs.local_dir
+        if active
+            && let Some(path) = &session.prefs.local_dir
             && !terminal_only
         {
             let local = self.local.at(path.into());
@@ -461,42 +360,27 @@ impl Workspace {
             }
             self.solo = false;
         }
-        self.activate(id, cx);
-        self.expanded =
-            !terminal_only && self.mode == view::WorkMode::Ssh && self.shell().is_some();
-        if self.shell().is_some() && self.mode == view::WorkMode::Files {
-            self.mode = view::WorkMode::Both;
-        }
-        if terminal_only || self.expanded {
-            self.focus_command(win, cx);
-        } else {
-            win.focus(&self.focus, cx);
+        if active {
+            self.activate(id, cx);
+            self.expanded =
+                !terminal_only && self.mode == view::WorkMode::Ssh && self.shell().is_some();
+            if self.shell().is_some() && self.mode == view::WorkMode::Files {
+                self.mode = view::WorkMode::Both;
+            }
+            if terminal_only || self.expanded {
+                self.focus_command(win, cx);
+            } else {
+                win.focus(&self.focus, cx);
+            }
         }
         if let Some(id) = session.profile {
             self.remember_connection(id, cx);
-        }
-        for request in &mut self.server_queue {
-            if request.prompt && request.anchor == anchor {
-                request.anchor = id;
-            }
         }
         cx.notify();
     }
 
     fn show_shell_files(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        if self.files[&self.active].terminal_tab {
-            self.open_linked_files(self.active, win, cx);
-            return;
-        }
-        if let Some(shell) = self.shell() {
-            self.expanded = false;
-            self.dismiss_preview();
-            if let Some(path) = shell.update(cx, |s, cx| s.follow(self.active, cx)) {
-                self.update_pane(cx, |p, cx| p.go_to(path, cx));
-            }
-            win.focus(&self.focus, cx);
-            cx.notify();
-        }
+        self.open_linked_files(self.active, win, cx);
     }
     fn toggle_full(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         self.expanded = !self.expanded;

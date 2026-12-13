@@ -1,0 +1,454 @@
+use super::*;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct ServerView {
+    pub visible: bool,
+    pub pinned: bool,
+    pub(super) right: bool,
+    pub(super) width: u8,
+}
+
+impl Default for ServerView {
+    fn default() -> Self {
+        Self {
+            visible: false,
+            pinned: false,
+            right: false,
+            width: 18,
+        }
+    }
+}
+
+impl Workspace {
+    pub(crate) fn servers_visible(&self) -> bool {
+        self.server_view.visible && self.servers.is_some()
+    }
+
+    pub(crate) fn restore_servers(
+        &mut self,
+        mut state: ServerView,
+        legacy: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if legacy && state == ServerView::default() {
+            state.pinned = true;
+            state.visible = true;
+        }
+        state.width = state.width.clamp(16, 30);
+        self.server_view = state;
+        if state.visible && self.servers.is_none() {
+            self.servers = Some(Manager::sidebar(self, None, win, cx));
+        }
+    }
+
+    pub(crate) fn toggle_servers(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.server_view.visible = !self.servers_visible();
+        if self.server_view.visible {
+            self.expanded = false;
+            if self.servers.is_none() {
+                self.servers = Some(Manager::sidebar(self, None, win, cx));
+            }
+            if let Some(manager) = &self.servers {
+                manager.update(cx, |m, cx| m.focus_search(win, cx));
+            }
+        } else {
+            win.focus(&self.focus, cx);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn dismiss_servers(&mut self, win: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.servers_visible() || self.server_view.pinned {
+            return false;
+        }
+        self.toggle_servers(win, cx);
+        true
+    }
+
+    fn panel_width(&self, window: &Window) -> Pixels {
+        (window.rem_size() * f32::from(self.server_view.width))
+            .min(window.viewport_size().width * 0.48)
+    }
+
+    pub(crate) fn server_width(&self, window: &Window) -> Pixels {
+        let bar = window.rem_size() * 2.;
+        if self.servers_visible() && self.server_view.pinned {
+            bar + self.panel_width(window)
+        } else {
+            bar
+        }
+    }
+
+    pub(crate) fn with_servers(
+        &self,
+        body: AnyElement,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let shown = self.servers_visible() && !self.expanded;
+        let panel = || {
+            div()
+                .id("server-list")
+                .test_support()
+                .flex_shrink_0()
+                .h_full()
+                .w(self.panel_width(window))
+                .bg(cx.theme().sidebar)
+                .border_color(cx.theme().border)
+                .when(self.server_view.right, |d| d.border_l_1())
+                .when(!self.server_view.right, |d| d.border_r_1())
+                .occlude()
+                .capture_key_down(cx.listener(|w, event: &KeyDownEvent, win, cx| {
+                    if event.keystroke.key == "escape" && w.dismiss_servers(win, cx) {
+                        cx.stop_propagation();
+                    }
+                }))
+                .children(self.servers.clone())
+        };
+        let pinned = shown && self.server_view.pinned;
+        let side = self.server_view.right;
+        let title = label("ssh_servers");
+        div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .h_full()
+            .when(!self.expanded, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .pt_1()
+                        .w(rems(2.))
+                        .flex_shrink_0()
+                        .h_full()
+                        .bg(cx.theme().sidebar)
+                        .border_r_1()
+                        .border_color(cx.theme().border)
+                        .child(
+                            Button::new("server-button")
+                                .small()
+                                .ghost()
+                                .icon(assets::IconName::MonitorDot)
+                                .accessibility_label(title.clone())
+                                .tooltip(format!("{title}  Ctrl+N"))
+                                .toggled(shown)
+                                .on_click(cx.listener(|w, _, win, cx| w.toggle_servers(win, cx))),
+                        ),
+                )
+            })
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .min_w_0()
+                    .min_h_0()
+                    .flex_1()
+                    .h_full()
+                    .when(pinned && !side, |d| d.child(panel()))
+                    .child(div().min_h_0().min_w_0().flex_1().h_full().child(body))
+                    .when(pinned && side, |d| d.child(panel()))
+                    .when(shown && !pinned, |d| {
+                        d.child(
+                            panel()
+                                .absolute()
+                                .top_0()
+                                .shadow_lg()
+                                .when(side, |d| d.right_0())
+                                .when(!side, |d| d.left_0()),
+                        )
+                    }),
+            )
+            .into_any_element()
+    }
+
+    pub(super) fn move_servers(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        let open = Self::workspace_window(self.local.clone(), cx);
+        let mut state = self.server_view;
+        state.pinned = true;
+        state.visible = true;
+        cx.spawn_in(win, async move |w, cx| {
+            let Ok((handle, destination)) = open.await else {
+                return;
+            };
+            let shown = handle.update(cx, |_, other, cx| {
+                destination.update(cx, |w, cx| {
+                    w.restore_servers(state, false, other, cx);
+                    cx.notify();
+                });
+            });
+            if shown.is_ok() {
+                let _ = w.update_in(cx, |w, win, cx| {
+                    if w.servers_visible() {
+                        w.toggle_servers(win, cx);
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn quick_connect(&self, win: &mut Window, cx: &mut Context<Self>) {
+        let host = cx.new(|cx| InputState::new(win, cx).placeholder(label("host")));
+        let user = cx.new(|cx| InputState::new(win, cx).placeholder(profiles::system_user()));
+        let port = cx.new(|cx| InputState::new(win, cx).default_value("22"));
+        let owner = cx.weak_entity();
+        let anchor = self.active;
+        host.update(cx, |f, cx| f.focus(win, cx));
+        win.open_alert_dialog(cx, move |dialog, _, _| {
+            let owner = owner.clone();
+            let mut dialog = dialog
+                .confirm()
+                .title(label("ssh_quick_connect"))
+                .button_props(buttons("login"));
+            for (name, field) in [("host", &host), ("port", &port), ("user", &user)] {
+                dialog = dialog
+                    .child(label(name))
+                    .child(Input::new(field).id(name).aria_label(label(name)));
+            }
+            let (host, user, port) = (host.clone(), user.clone(), port.clone());
+            dialog
+                .child(div().text_xs().child(label("ssh_auto_hint")))
+                .on_ok(move |_, win, cx| {
+                    let host = host.read(cx).value().trim().to_owned();
+                    let user = user.read(cx).value().trim().to_owned();
+                    let user = if user.is_empty() {
+                        profiles::system_user()
+                    } else {
+                        user
+                    };
+                    let profile = catalog::Profile {
+                        storage: None,
+                        id: 0,
+                        name: String::new(),
+                        group: String::new(),
+                        favorite: false,
+                        host,
+                        port: port.read(cx).value().parse().unwrap_or_default(),
+                        user,
+                        private_key: String::new(),
+                        agent: None,
+                        prefs: Preferences::default(),
+                    };
+                    if let Err(key) = profile.validate() {
+                        let _ = owner.update(cx, |w, cx| {
+                            w.notice = Some(label(key));
+                            cx.notify();
+                        });
+                        return false;
+                    }
+                    let req = Request::from_profile(&profile, &catalog::Catalog::default(), anchor);
+                    let owner = owner.clone();
+                    win.defer(cx, move |win, cx| {
+                        let _ = owner.update(cx, |w, cx| w.queue_connections(vec![req], win, cx));
+                    });
+                    true
+                })
+        });
+    }
+
+    pub(crate) fn open_saved_profile(&mut self, id: u64, win: &mut Window, cx: &mut Context<Self>) {
+        self.resolve_profile(ProfileRef::Id(id), win, cx);
+    }
+
+    pub(crate) fn open_server_address(
+        &mut self,
+        address: &str,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.resolve_profile(ProfileRef::Address(address.to_owned()), win, cx);
+    }
+
+    fn resolve_profile(&mut self, reference: ProfileRef, win: &mut Window, cx: &mut Context<Self>) {
+        let anchor = self.active;
+        let startup = matches!(reference, ProfileRef::Id(_));
+        let path = settings::config_file("ssh-profiles.json");
+        let job = cx.background_spawn(async move {
+            let path = path.map_err(|_| "ssh_read_error")?;
+            let data = catalog::load(&path).map_err(|_| "ssh_read_error")?;
+            reference.request(&data, anchor)
+        });
+        cx.spawn_in(win, async move |w, cx| {
+            let result = job.await;
+            let _ = w.update_in(cx, |w, win, cx| match result {
+                Ok(mut req) => {
+                    if startup {
+                        w.resume_target(&mut req);
+                    }
+                    w.queue_connections(vec![req], win, cx);
+                }
+                Err(key) => {
+                    w.notice = Some(label(key));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn resume_target(&self, req: &mut Request) {
+        let ssh = req.storage.is_none();
+        let mode = match self.settings.startup.mode {
+            view::WorkMode::Ssh if ssh => Some(Mode::Terminal),
+            view::WorkMode::Both if ssh => Some(Mode::Both),
+            _ => None,
+        };
+        req.prefs.mode = mode.or(req.prefs.mode);
+        let found = self
+            .files
+            .iter()
+            .filter_map(|(&id, slot)| {
+                let tabs::Resume::Server {
+                    profile,
+                    files,
+                    terminal,
+                    folder,
+                    ..
+                } = slot.resume.as_ref()?
+                else {
+                    return None;
+                };
+                if profile.is_none()
+                    || *profile != req.profile
+                    || slot.session.is_some()
+                    || slot.attempt.is_some()
+                {
+                    return None;
+                }
+                let saved = match (*files, *terminal) {
+                    (true, true) => Mode::Both,
+                    (_, true) => Mode::Terminal,
+                    _ => Mode::Files,
+                };
+                let score = (Some(saved) == mode, id == self.active);
+                Some((score, id, slot.pane.entity_id(), saved, folder))
+            })
+            .max_by_key(|row| row.0);
+        if let Some((_, id, entity, previous, folder)) = found {
+            req.anchor = id;
+            req.target = Destination::Active;
+            req.replace = Some(entity);
+            if ssh {
+                req.prefs.mode = Some(mode.unwrap_or(previous));
+                if let Some(path) = folder.as_deref().and_then(saved_sftp_path) {
+                    req.prefs.remote_dir = Some(path.to_string_lossy().to_string());
+                }
+            }
+        }
+    }
+}
+
+enum ProfileRef {
+    Id(u64),
+    Address(String),
+}
+
+#[::core::prelude::v1::test]
+fn address_requires_an_unambiguous_profile_and_safe_server_path() {
+    let profile = catalog::Profile {
+        storage: None,
+        id: 7,
+        name: "Example server".into(),
+        group: String::new(),
+        favorite: false,
+        host: "example.invalid".into(),
+        port: 22,
+        user: "test".into(),
+        private_key: String::new(),
+        agent: None,
+        prefs: Preferences::default(),
+    };
+    let mut data = catalog::Catalog::default();
+    data.save_profile(profile.clone()).unwrap();
+    let request =
+        |s: &str, data: &catalog::Catalog| ProfileRef::Address(s.to_owned()).request(data, 1);
+    let req = request("sftp://Example%20server/dir/file", &data).unwrap();
+    assert_eq!(req.profile, Some(7));
+    assert_eq!(req.prefs.mode, Some(Mode::Files));
+    assert_eq!(req.prefs.remote_dir.as_deref(), Some("/dir/file"));
+    for bad in [
+        "sftp://Example server/%2e%2e",
+        "sftp://another",
+        "ssh://Example server//",
+        "http://Example server/",
+    ] {
+        assert!(request(bad, &data).is_err());
+    }
+    let mut other = profile;
+    other.id = 9;
+    other.group = "team".into();
+    data.save_profile(other).unwrap();
+    assert!(request("ssh://Example server/", &data).is_err());
+}
+
+impl ProfileRef {
+    fn request(self, data: &catalog::Catalog, anchor: PaneId) -> Result<Request, &'static str> {
+        let missing = "ssh_missing_profile";
+        match self {
+            Self::Id(id) => {
+                let profile = data.profile(id).ok_or(missing)?;
+                Ok(Request::from_profile(profile, data, anchor))
+            }
+            Self::Address(address) => {
+                let (scheme, rest) = address.split_once("://").ok_or(missing)?;
+                let (name, path) = rest
+                    .split_once('/')
+                    .map_or((rest, None), |(n, p)| (n, Some(p)));
+                let name = percent_encoding::percent_decode_str(name)
+                    .decode_utf8()
+                    .map_err(|_| missing)?;
+                let mut candidates = data
+                    .profiles
+                    .iter()
+                    .filter(|p| p.name.to_lowercase() == name.to_lowercase());
+                let profile = candidates.next().ok_or(missing)?;
+                if candidates.next().is_some() || profile.storage.is_some() {
+                    return Err(missing);
+                }
+                let mut req = Request::from_profile(profile, data, anchor);
+                req.prefs.mode = Some(match scheme.to_ascii_lowercase().as_str() {
+                    "sftp" => Mode::Files,
+                    "ssh" => Mode::Both,
+                    _ => return Err(missing),
+                });
+                if let Some(path) = path {
+                    let path = percent_encoding::percent_decode_str(path)
+                        .decode_utf8()
+                        .map_err(|_| "server_remote_error")?;
+                    req.prefs.remote_dir = Some(format!("/{path}"));
+                }
+                req.prefs.validate()?;
+                Ok(req)
+            }
+        }
+    }
+}
+
+impl Request {
+    pub(super) fn from_profile(
+        p: &catalog::Profile,
+        data: &catalog::Catalog,
+        anchor: PaneId,
+    ) -> Self {
+        Self {
+            via: None,
+            method: p.method(false),
+            original: p.clone(),
+            keys: data.keys_for(p),
+            storage: p.storage.clone(),
+            credentials: None,
+            options: p.options(String::new()),
+            profile: (p.id != 0).then_some(p.id),
+            prefs: p.prefs.resolved(&data.defaults),
+            anchor,
+            replace: None,
+            target: Destination::Tab,
+        }
+    }
+}

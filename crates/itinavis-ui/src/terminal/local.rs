@@ -1,19 +1,26 @@
 use super::*;
+use crate::controls::Checkbox;
 use gpui_kit::component::{
     IndexPath,
-    checkbox::Checkbox,
     input::{Textarea, TextareaState},
     select::{Select, SelectEvent, SelectItem, SelectState},
 };
 use itinavis_local::{Command, Terminal};
 use std::io;
 
-#[derive(Clone, Debug)]
+mod integration;
+pub(super) use integration::{powershell_path, wsl_path};
+
+#[derive(Clone)]
 pub(super) struct Launch {
     pub(super) cwd: PathBuf,
     command: Command,
     emulation: Emulation,
     title: String,
+    integration: bool,
+    linked_files: Option<EntityId>,
+    axis: SplitAxis,
+    restore: bool,
 }
 
 impl Launch {
@@ -64,10 +71,66 @@ pub(super) fn reported_path(path: &str) -> Option<PathBuf> {
     absolute(path)
 }
 
+pub(crate) fn network_path(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        !matches!(path.components().next(), Some(Component::Prefix(prefix))
+            if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
+    }
+    #[cfg(not(windows))]
+    {
+        path.as_os_str().as_encoded_bytes().starts_with(b"//")
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Position {
+    #[default]
+    Below,
+    Right,
+    Tab,
+}
+
+impl Position {
+    fn split(self) -> Option<SplitAxis> {
+        match self {
+            Self::Below => Some(SplitAxis::Rows),
+            Self::Right => Some(SplitAxis::Columns),
+            Self::Tab => None,
+        }
+    }
+}
+
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 struct Defaults {
     program: String,
     emulation: Emulation,
+    position: Position,
+    disable_integration: bool,
+}
+
+impl Defaults {
+    fn load() -> Self {
+        settings::config_file("local-shell.json")
+            .and_then(|path| settings::read_json(&path))
+            .unwrap_or_default()
+    }
+
+    fn launch(&self, title: String, path: PathBuf, cwd: PathBuf) -> Launch {
+        Launch {
+            title,
+            command: Command::new(path),
+            emulation: self.emulation,
+            cwd,
+            integration: !self.disable_integration,
+            axis: self.position.split().unwrap_or(SplitAxis::Rows),
+            linked_files: None,
+            restore: false,
+        }
+    }
 }
 
 fn programs() -> Vec<(String, PathBuf)> {
@@ -144,6 +207,7 @@ struct Form {
     program: Entity<InputState>,
     args: Entity<TextareaState>,
     folder: Entity<InputState>,
+    defaults: Defaults,
     remember: bool,
     invalid: bool,
 }
@@ -187,6 +251,7 @@ impl Form {
             folder: cx.new(|cx| {
                 InputState::new(win, cx).default_value(cwd.to_string_lossy().into_owned())
             }),
+            defaults,
             remember: false,
             invalid: false,
         }
@@ -197,7 +262,7 @@ impl Form {
         self.programs.iter().find(|(n, _)| n == name)
     }
 
-    fn submit(&mut self, cx: &mut Context<Self>) -> Option<(Launch, Option<Defaults>)> {
+    fn submit(&mut self, cx: &mut Context<Self>) -> Option<(Launch, Defaults)> {
         let cwd = PathBuf::from(self.folder.read(cx).value().as_str());
         let built_in = self.selected(cx);
         let (title, path) = built_in.cloned().unwrap_or_else(|| {
@@ -216,25 +281,23 @@ impl Form {
         }
         let term = self.emulation.read(cx).selected_value()?;
         let emulation = Emulation::ALL.into_iter().find(|e| e.term() == term)?;
-        let command = Command::new(path).args(self.args.read(cx).value().lines());
-        let defaults = (self.remember && built_in.is_some()).then(|| Defaults {
-            program: title.clone(),
-            emulation,
-        });
-        Some((
-            Launch {
-                title,
-                cwd,
-                command,
-                emulation,
-            },
-            defaults,
-        ))
+        let mut defaults = self.defaults.clone();
+        if self.remember && built_in.is_some() {
+            defaults.program = title.clone();
+            defaults.emulation = emulation;
+        }
+        let mut launch = defaults.launch(title, path, cwd);
+        launch.emulation = emulation;
+        let args = self.args.read(cx).value();
+        launch.integration &= built_in.is_some() && args.is_empty();
+        launch.command = launch.command.args(args.lines());
+        Some((launch, defaults))
     }
 }
 
 impl Render for Form {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use gpui_kit::component::scroll::ScrollableElement;
         let row = |key: &'static str, field: AnyElement| {
             div()
                 .flex()
@@ -258,7 +321,12 @@ impl Render for Form {
                 .into_any_element()
         };
         let custom = self.selected(cx).is_none();
+        let powershell = self
+            .selected(cx)
+            .is_some_and(|(_, p)| integration::is_powershell(p));
         div()
+            .max_h(win.viewport_size().height * 0.6)
+            .overflow_y_scrollbar()
             .flex()
             .flex_col()
             .gap_2()
@@ -285,6 +353,43 @@ impl Render for Form {
                 "terminal_emulation",
                 select("terminal_emulation", &self.emulation),
             ))
+            .child(row(
+                "terminal_position",
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .children(
+                        [
+                            (Position::Below, "terminal_below", IconName::PanelBottom),
+                            (Position::Right, "terminal_right", IconName::PanelRight),
+                            (Position::Tab, "terminal_tab", IconName::PanelLeft),
+                        ]
+                        .map(|(position, key, icon)| {
+                            Button::new(key)
+                                .small()
+                                .icon(icon)
+                                .label(label(key))
+                                .selected(self.defaults.position == position)
+                                .on_click(cx.listener(move |form, _, _, cx| {
+                                    form.defaults.position = position;
+                                    cx.notify();
+                                }))
+                        }),
+                    )
+                    .into_any_element(),
+            ))
+            .when(powershell, |d| {
+                d.child(
+                    Checkbox::new("shell-integration")
+                        .checked(!self.defaults.disable_integration)
+                        .label(label("terminal_integration"))
+                        .on_change(cx.listener(|form, enabled, _, cx| {
+                            form.defaults.disable_integration = !enabled;
+                            cx.notify();
+                        })),
+                )
+            })
             .when(!custom, |d| {
                 d.child(
                     Checkbox::new("shell-default")
@@ -315,7 +420,7 @@ impl Shell {
         if let Some(local) = &self.local {
             return Some(tabs::Resume::Local {
                 program: local.title.clone(),
-                folder: self.local_folder(),
+                folder: self.local_folder().filter(|path| !network_path(path)),
                 emulation: local.emulation,
                 missing: false,
             });
@@ -357,13 +462,99 @@ impl Workspace {
         self.choose_local_terminal(id, None, None, win, cx);
     }
 
+    pub(crate) fn local_terminal_here(&self, id: PaneId, win: &mut Window, cx: &mut Context<Self>) {
+        self.choose_local_terminal(id, Some(true), None, win, cx);
+    }
+
+    /// Only known system shells are restarted. Never deserialize a command
+    /// line or replay an argument, process input, or previous terminal output.
+    pub(crate) fn restore_local_terminal(
+        &self,
+        id: PaneId,
+        linked_files: Option<EntityId>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(slot) = self.files.get(&id) else {
+            return;
+        };
+        let Some(tabs::Resume::Local {
+            program,
+            folder: Some(cwd),
+            emulation,
+            missing: false,
+        }) = slot.resume.clone()
+        else {
+            return;
+        };
+        if !cwd.is_absolute() || network_path(&cwd) {
+            return;
+        }
+        let anchor = slot.pane.entity_id();
+        let lookup = cx.background_spawn(async move {
+            let (_, path) = programs().into_iter().find(|(name, _)| name == &program)?;
+            let mut launch = Defaults::load().launch(program, path, cwd);
+            launch.emulation = emulation;
+            launch.linked_files = linked_files;
+            launch.restore = true;
+            Some(launch)
+        });
+        cx.spawn_in(win, async move |owner, cx| {
+            let result = lookup.await;
+            let _ = owner.update_in(cx, |w, win, cx| {
+                let Some(slot) = w
+                    .files
+                    .get_mut(&id)
+                    .filter(|s| s.pane.entity_id() == anchor)
+                else {
+                    return;
+                };
+                let Some(tabs::Resume::Local { missing, .. }) = &mut slot.resume else {
+                    return;
+                };
+                if let Some(launch) = result {
+                    w.launch_local(id, launch, None, None, win, cx);
+                } else {
+                    *missing = true;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     pub(crate) fn start_local_terminal(
         &self,
         both: bool,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.choose_local_terminal(self.active, Some(both), None, win, cx);
+        let pane = &self.files[&self.active].pane;
+        if both
+            && let Some(id) = std::iter::once(self.active)
+                .chain(self.recent.iter().rev().copied())
+                .find(|&id| {
+                    let Some(shell) = self.files.get(&id).and_then(|s| s.shell.as_ref()) else {
+                        return false;
+                    };
+                    let shell = shell.read(cx);
+                    shell.local.is_some()
+                        && shell.running()
+                        && !shell.locked()
+                        && (id == self.active
+                            || (shell.linked_files == Some(pane.entity_id())
+                                && shell.reported_folder().is_ok()
+                                && shell.local_folder().as_ref()
+                                    == Some(&pane.read(cx).folder().path)))
+                })
+        {
+            let owner = cx.weak_entity();
+            win.defer(cx, move |win, cx| {
+                let _ = owner.update(cx, |w, cx| w.show_files_and_terminal(id, win, cx));
+            });
+        } else {
+            self.choose_local_terminal(self.active, Some(both), None, win, cx);
+        }
     }
 
     pub(crate) fn choose_local_terminal(
@@ -376,13 +567,7 @@ impl Workspace {
     ) {
         let cwd = directory.unwrap_or_else(|| self.local_directory(id, cx));
         let anchor = self.files[&id].pane.entity_id();
-        let path = settings::config_file("local-shell.json");
-        let job = cx.background_spawn(async move {
-            let defaults = path
-                .and_then(|path| settings::read_json::<Defaults>(&path))
-                .unwrap_or_default();
-            (programs(), defaults)
-        });
+        let job = cx.background_spawn(async { (programs(), Defaults::load()) });
         cx.spawn_in(win, async move |workspace, cx| {
             let (items, mut defaults) = job.await;
             let _ = workspace.update_in(cx, |w, win, cx| {
@@ -406,13 +591,13 @@ impl Workspace {
                         })
                         .or_else(|| items.first())
                 {
-                    let launch = Launch {
-                        command: Command::new(path),
-                        cwd,
-                        title: title.clone(),
-                        emulation: defaults.emulation,
+                    let launch = defaults.launch(title.clone(), path.clone(), cwd);
+                    let split = if both && w.mode == view::WorkMode::LocalBoth {
+                        Some(launch.axis)
+                    } else {
+                        defaults.position.split().filter(|_| both)
                     };
-                    w.launch_local(id, launch, None, both.then_some(SplitAxis::Rows), win, cx);
+                    w.launch_local(id, launch, None, split, win, cx);
                     return;
                 }
                 if let Some(tabs::Resume::Local {
@@ -450,7 +635,11 @@ impl Workspace {
                                     .get(&id)
                                     .is_some_and(|s| s.pane.entity_id() == anchor)
                                 {
-                                    w.launch_local(id, launch, defaults, None, win, cx);
+                                    let split = defaults
+                                        .position
+                                        .split()
+                                        .filter(|_| w.files[&id].resume.is_none());
+                                    w.launch_local(id, launch, Some(defaults), split, win, cx);
                                 }
                             });
                             true
@@ -475,6 +664,8 @@ impl Workspace {
             self.open_stream(id, profile, split, win, cx);
         } else if let Some(mut launch) = terminal.read(cx).local.clone() {
             launch.cwd = self.local_directory(id, cx);
+            launch.restore = false;
+            launch.linked_files = None;
             self.launch_local(id, launch, None, split, win, cx);
         }
     }
@@ -482,16 +673,19 @@ impl Workspace {
     fn launch_local(
         &self,
         id: PaneId,
-        launch: Launch,
+        mut launch: Launch,
         defaults: Option<Defaults>,
         split: Option<SplitAxis>,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let anchor = self.files[&id].pane.entity_id();
+        if !launch.restore && !self.files[&id].pane.read(cx).folder().source.is_remote() {
+            launch.linked_files = Some(anchor);
+        }
         let path = settings::config_file("local-shell.json");
         let job = cx.background_spawn(async move {
-            let terminal = Terminal::open(&launch.command, &launch.cwd, launch.emulation)?;
+            let terminal = launch.open()?;
             let save_error =
                 defaults.and_then(|pref| path.and_then(|p| settings::write_json(&p, &pref)).err());
             Ok::<_, io::Error>((terminal, launch, save_error))
@@ -505,7 +699,7 @@ impl Workspace {
                 {
                     return;
                 }
-                let (terminal, launch, save_error) = match opened {
+                let ((terminal, token), launch, save_error) = match opened {
                     Ok(t) => t,
                     Err(error) => {
                         w.notice = Some(format!("{} · {error}", label("local_program_failed")));
@@ -516,21 +710,40 @@ impl Workspace {
                 if let Some(e) = save_error {
                     w.settings_error = Some(e.to_string());
                 }
+                let restore = launch.restore;
+                if restore && !matches!(w.files[&id].resume, Some(tabs::Resume::Local { .. })) {
+                    return;
+                }
                 let parent = cx.weak_entity();
                 let shell = cx.new(|cx| {
                     let mut view = Shell::new(terminal, launch.title.clone(), parent, cx);
-                    view.local = Some(launch);
+                    view.linked_files = launch.linked_files;
+                    view.file_axis = split.unwrap_or(launch.axis);
                     view.scheme = w.settings.scheme;
                     let directory = view.parser.callbacks_mut();
+                    directory.powershell = token;
+                    directory.wsl = launch.title == "WSL";
                     directory.local = true;
                     directory.host = Some(
                         std::env::var("COMPUTERNAME")
                             .or_else(|_| std::env::var("HOSTNAME"))
                             .unwrap_or_default(),
                     );
+                    view.local = Some(launch);
                     view
                 });
-                w.add_terminal_tab(id, shell, split, win, cx);
+                if restore {
+                    let slot = w.files.get_mut(&id).unwrap();
+                    slot.resume = None;
+                    slot.terminal_tab = true;
+                    slot.shell = Some(shell);
+                    if id == w.active {
+                        w.focus_command(win, cx);
+                    }
+                    cx.notify();
+                } else {
+                    w.add_terminal_tab(id, shell, split, win, cx);
+                }
             });
         })
         .detach();

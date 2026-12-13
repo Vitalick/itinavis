@@ -1,0 +1,162 @@
+use super::*;
+use crate::controls::Checkbox;
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use itinavis_viewer::document::{Mode, Scope};
+
+impl Preferences {
+    pub(super) fn viewer_fields(&self, cx: &Context<Self>) -> Vec<Field> {
+        let rules = &self.draft.viewers;
+        let mut rows = vec![
+            self.check(
+                "doc_keep_mode",
+                rules.remember,
+                |p, value| p.draft.viewers.remember = value,
+                cx,
+            )
+            .hint("doc_patterns", cx),
+        ];
+        for (i, rule) in rules.formats.iter().enumerate() {
+            let name = rule.kind.name();
+            let top = div()
+                .flex()
+                .flex_wrap()
+                .gap_1()
+                .items_center()
+                .child(
+                    div().min_w_0().flex_1().child(
+                        Checkbox::new(("viewer-active", i))
+                            .label(name)
+                            .checked(rule.enabled)
+                            .on_change(cx.listener(move |p, v, _, cx| {
+                                p.draft.viewers.formats[i].enabled = *v;
+                                cx.notify();
+                            })),
+                    ),
+                )
+                .children([("↑", -1isize, "bar_earlier"), ("↓", 1, "bar_later")].map(
+                    |(arrow, by, key)| {
+                        let other = i
+                            .checked_add_signed(by)
+                            .filter(|v| *v < rules.formats.len());
+                        Button::new((key, i))
+                            .small()
+                            .label(arrow)
+                            .tooltip(label(key))
+                            .disabled(other.is_none())
+                            .on_click(cx.listener(move |p, _, _, cx| {
+                                if let Some(other) = other {
+                                    p.draft.viewers.formats.swap(i, other);
+                                    cx.notify();
+                                }
+                            }))
+                    },
+                ))
+                .child(
+                    Button::new(("test-viewer", i))
+                        .small()
+                        .label(label("doc_sample"))
+                        .on_click(cx.listener(move |p, _, win, cx| {
+                            let sample =
+                                cx.new(|_| PreviewPane::sample(&p.draft.viewers.formats[i]));
+                            win.open_dialog(cx, move |d, win, _| {
+                                let viewport = win.viewport_size();
+                                d.title(name)
+                                    .width((viewport.width - px(96.)).min(px(880.)))
+                                    .child(
+                                        div()
+                                            .h((viewport.height - px(180.)).min(px(490.)))
+                                            .child(sample.clone()),
+                                    )
+                            });
+                        })),
+                );
+            let owner = cx.weak_entity();
+            let current = rule.scope;
+            let scopes = [
+                ("doc_everywhere", Scope::All),
+                ("doc_local_only", Scope::Local),
+                ("doc_remote_only", Scope::Remote),
+            ];
+            let scope = Button::new(("scope", i))
+                .small()
+                .icon(IconName::ChevronDown)
+                .label(label(scopes.iter().find(|s| s.1 == current).unwrap().0))
+                .dropdown_menu(move |mut menu, _, _| {
+                    for (key, s) in scopes {
+                        let owner = owner.clone();
+                        menu = menu.item(
+                            PopupMenuItem::new(label(key))
+                                .checked(s == current)
+                                .on_click(move |_, _, cx| {
+                                    let _ = owner.update(cx, |p, cx| {
+                                        p.draft.viewers.formats[i].scope = s;
+                                        cx.notify();
+                                    });
+                                }),
+                        );
+                    }
+                    menu
+                });
+            let fields = div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div().min_w_0().flex_1().child(
+                        Input::new(&self.patterns[name])
+                            .id(("patterns", i))
+                            .small()
+                            .aria_label(name),
+                    ),
+                )
+                .child(scope);
+            let mode = div().flex().flex_wrap().gap_1().children(
+                [
+                    ("doc_raw", Mode::Source),
+                    ("doc_rich", Mode::Formatted),
+                    ("doc_both", Mode::Both),
+                ]
+                .map(|(key, m)| {
+                    Button::new((key, i))
+                        .small()
+                        .label(label(key))
+                        .selected(rule.mode == m)
+                        .on_click(cx.listener(move |p, _, _, cx| {
+                            p.draft.viewers.formats[i].mode = m;
+                            cx.notify();
+                        }))
+                }),
+            );
+            rows.push(Field::new(
+                "doc_formats",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .p_2()
+                    .border_1()
+                    .rounded_md()
+                    .border_color(cx.theme().border)
+                    .child(top)
+                    .child(fields)
+                    .child(mode),
+            ));
+        }
+        rows.push(self.check(
+            "doc_plugins",
+            rules.external,
+            |p, v| p.draft.viewers.external = v,
+            cx,
+        ));
+        rows.push(
+            Field::new(
+                "plugins",
+                Button::new("plugins")
+                    .label(label("association_editor"))
+                    .on_click(|_, win, cx| super::associations::open(win, cx)),
+            )
+            .hint("pref_viewer_hint", cx),
+        );
+        rows
+    }
+}

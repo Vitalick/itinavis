@@ -3,7 +3,7 @@ use super::*;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
 
 mod persistence;
-pub(crate) use persistence::Resume;
+pub(crate) use persistence::{LayoutWriter, Resume, SavedLayout, WindowPlacement, initial_bounds};
 mod strip;
 #[cfg(test)]
 mod tests;
@@ -69,6 +69,9 @@ impl Workspace {
 
     fn display_name(&self, id: TabId, cx: &App) -> String {
         let slot = &self.files[&id];
+        if let Some(attempt) = &slot.attempt {
+            return attempt.read(cx).title();
+        }
         if let Some(title) = &slot.title {
             return title.clone();
         }
@@ -535,6 +538,21 @@ impl Workspace {
         if let Some(target) = self.layout.neighbor(source) {
             self.dock_group(source, target, Placement::Center, cx);
         }
+    }
+
+    pub(crate) fn separate_terminal(
+        &mut self,
+        terminal: PaneId,
+        files: PaneId,
+        axis: SplitAxis,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let placement = match axis {
+            SplitAxis::Rows => Placement::Below,
+            SplitAxis::Columns => Placement::Right,
+        };
+        self.move_tab(terminal, self.group(files), None, placement, win, cx);
     }
 
     fn move_tab(

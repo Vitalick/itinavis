@@ -307,10 +307,38 @@ async fn save_update_select_and_confirm_removal_without_reusing_passwords(cx: &m
     .unwrap();
     cx.run_until_parked();
     workspace.update(cx, |w, _| assert!(w.servers_visible()));
+    let panel = cx.update(|cx| workspace.read(cx).servers.clone().unwrap());
+    for (button, visible, pinned) in [
+        ("server-hide", false, true),
+        ("server-button", true, true),
+        ("pin-servers", true, false),
+        ("server-hide", false, false),
+        ("server-button", true, false),
+    ] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click(button, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let w = workspace.read(cx);
+            assert_eq!(w.servers_visible(), visible);
+            assert_eq!(w.server_view.pinned, pinned);
+            assert_eq!(w.servers.as_ref(), Some(&panel));
+        });
+    }
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.press("escape", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| assert!(!workspace.read(cx).servers_visible()));
 }
 
 #[gpui_kit::test]
-async fn group_review_cancel_apply_and_separate_login_prompts(cx: &mut TestAppContext) {
+async fn group_review_cancel_apply_and_independent_login_tabs(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("profiles.json");
     fs::write(&path, OLD).unwrap();
@@ -339,13 +367,14 @@ async fn group_review_cancel_apply_and_separate_login_prompts(cx: &mut TestAppCo
         })
         .await
         .unwrap();
-    cx.update_window(window, |_, win, cx| {
-        let store = Store::open(Ok(path.clone()), cx);
-        w.update(cx, |w, cx| {
-            Manager::dialog(store, None, None, w.active, win, cx)
+    let manager = cx
+        .update_window(window, |_, win, cx| {
+            let store = Store::open(Ok(path.clone()), cx);
+            w.update(cx, |w, cx| {
+                Manager::dialog(store, None, None, w.active, win, cx)
+            })
         })
-    })
-    .unwrap();
+        .unwrap();
     cx.run_until_parked();
     let click = |cx: &mut TestAppContext, key: &'static str| {
         cx.update_window(window, |_, win, cx| {
@@ -377,20 +406,50 @@ async fn group_review_cancel_apply_and_separate_login_prompts(cx: &mut TestAppCo
         p.port = 22;
     }
     assert_eq!(catalog::load(&path).unwrap(), expected);
+    // Keep the handshake pending on loopback. The two tabs must be independently
+    // cancellable before the peer sends its SSH identification.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    cx.update(|cx| {
+        manager.read(cx).store.clone().update(cx, |store, cx| {
+            for profile in &mut store.data.profiles {
+                profile.host = "127.0.0.1".into();
+                profile.port = listener.local_addr().unwrap().port();
+            }
+            cx.notify();
+        });
+    });
     click(cx, "group-check-Team");
     click(cx, "server-open-many");
     cx.update(|cx| {
-        assert!(w.read(cx).connecting);
-        assert_eq!(w.read(cx).server_queue.len(), 1);
-        assert!(w.read(cx).server_queue[0].options.password.is_empty());
+        assert!(!w.read(cx).connecting);
+        assert_eq!(
+            w.read(cx)
+                .files
+                .values()
+                .filter(|s| s.attempt.is_some())
+                .count(),
+            2
+        );
+        assert!(w.read(cx).server_queue.is_empty());
     });
-    for _ in 0..2 {
+    for remaining in [1, 0] {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            win.click("cancel", cx);
+            assert!(win.find("ssh-login").visible());
+            win.click("ssh-cancel", cx);
         })
         .unwrap();
         cx.run_until_parked();
+        cx.update(|cx| {
+            assert_eq!(
+                w.read(cx)
+                    .files
+                    .values()
+                    .filter(|s| s.attempt.is_some())
+                    .count(),
+                remaining
+            );
+        });
     }
     cx.update(|cx| {
         assert!(!w.read(cx).connecting);

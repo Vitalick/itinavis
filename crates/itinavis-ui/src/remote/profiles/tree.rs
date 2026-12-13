@@ -23,6 +23,8 @@ fn group_contains(group: &str, path: &str) -> bool {
 impl Manager {
     fn open_profile(&mut self, profile: Option<u64>, win: &mut Window, cx: &mut Context<Self>) {
         if self.sidebar {
+            self.selected = profile;
+            cx.notify();
             let _ = self.owner.update(cx, |w, cx| {
                 // Pass the same store directly. The sidebar is borrowed by this event.
                 Self::dialog(
@@ -135,19 +137,7 @@ impl Manager {
             .profiles
             .iter()
             .filter(|p| self.checked.contains(&p.id) && !p.unavailable())
-            .map(|p| Request {
-                via: None,
-                interactive: p.agent.as_deref() == Some("ssh_interactive"),
-                storage: p.storage.clone(),
-                credentials: None,
-                options: p.options(String::new()),
-                profile: Some(p.id),
-                prefs: p.prefs.resolved(&data.defaults),
-                anchor: self.anchor,
-                replace: None,
-                target: Destination::Tab,
-                prompt: p.storage.is_none(),
-            })
+            .map(|p| Request::from_profile(p, data, self.anchor))
             .collect::<Vec<_>>();
         if requests.is_empty() {
             return;
@@ -161,6 +151,19 @@ impl Manager {
     fn profile_row(&self, profile: &Profile, depth: usize, cx: &Context<Self>) -> AnyElement {
         let id = profile.id;
         let caption = profile.caption();
+        let progress = self.owner.upgrade().and_then(|owner| {
+            let w = owner.read(cx);
+            w.files.values().find_map(|s| {
+                if let Some(attempt) = &s.attempt {
+                    let a = attempt.read(cx);
+                    return (a.profile() == Some(id)).then(|| a.status());
+                }
+                s.session
+                    .as_ref()
+                    .filter(|s| s.profile == Some(id))
+                    .map(|session| session.status())
+            })
+        });
         let name = if profile.favorite {
             format!("★ {}", profile.name)
         } else {
@@ -210,6 +213,15 @@ impl Manager {
                             .text_color(cx.theme().muted_foreground)
                             .child(caption),
                     )
+                    .when_some(progress, |d, status| {
+                        d.child(
+                            div()
+                                .text_xs()
+                                .truncate()
+                                .text_color(cx.theme().link)
+                                .child(status),
+                        )
+                    })
                     .on_click(cx.listener(move |m, _, win, cx| m.open_profile(Some(id), win, cx))),
             )
             .when(
@@ -405,6 +417,28 @@ impl Manager {
                 let w = owner.read(cx);
                 let mut seen = BTreeSet::new();
                 for (&id, slot) in &w.files {
+                    if let Some(attempt) = &slot.attempt {
+                        let title = attempt.read(cx).title();
+                        if title.to_lowercase().contains(&query) {
+                            rows.push(
+                                Button::new(("server-attempt", id))
+                                    .small()
+                                    .ghost()
+                                    .label(title)
+                                    .on_click(cx.listener(move |m, _, win, cx| {
+                                        if !m.sidebar {
+                                            win.close_dialog(cx);
+                                        }
+                                        let _ = m.owner.update(cx, |w, cx| {
+                                            w.dismiss_servers(win, cx);
+                                            w.select_tab(id, win, cx);
+                                        });
+                                    }))
+                                    .into_any_element(),
+                            );
+                        }
+                        continue;
+                    }
                     let Some(session) = &slot.session else {
                         continue;
                     };
@@ -424,6 +458,55 @@ impl Manager {
                                 .truncate()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(format!("{name} · #{}", id + 1))
+                                .into_any_element(),
+                        );
+                        let report = session.report();
+                        let credential = session.diagnostics.credential.clone();
+                        rows.push(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap_1()
+                                .child(
+                                    Button::new(("session-status", id))
+                                        .xsmall()
+                                        .ghost()
+                                        .label(session.status())
+                                        .tooltip(format!("{} · {report}", label("copy")))
+                                        .on_click(move |_, _, cx| {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                                report.clone(),
+                                            ))
+                                        }),
+                                )
+                                .when(session.diagnostics.unavailable.is_some(), |d| {
+                                    let terminal = session.files.get().is_some();
+                                    d.child(
+                                        Button::new(("session-retry", id))
+                                            .xsmall()
+                                            .label(label("drive_retry"))
+                                            .on_click(cx.listener(move |m, _, win, cx| {
+                                                if !m.sidebar {
+                                                    win.close_dialog(cx);
+                                                }
+                                                let _ = m.owner.update(cx, |w, cx| {
+                                                    w.dismiss_servers(win, cx);
+                                                    w.open_channel(id, terminal, None, win, cx);
+                                                });
+                                            })),
+                                    )
+                                })
+                                .when_some(credential, |d, key| {
+                                    d.child(
+                                        Button::new(("forget-session", id))
+                                            .xsmall()
+                                            .label(label("vault_remove"))
+                                            .tooltip(label("ssh_forget"))
+                                            .on_click(cx.listener(move |m, _, win, cx| {
+                                                m.forget_login(key.clone(), win, cx);
+                                            })),
+                                    )
+                                })
                                 .into_any_element(),
                         );
                         for (&tab, other) in
@@ -449,8 +532,10 @@ impl Manager {
                                         if !m.sidebar {
                                             win.close_dialog(cx);
                                         }
-                                        let _ =
-                                            m.owner.update(cx, |w, cx| w.select_tab(tab, win, cx));
+                                        let _ = m.owner.update(cx, |w, cx| {
+                                            w.dismiss_servers(win, cx);
+                                            w.select_tab(tab, win, cx);
+                                        });
                                     }))
                                     .into_any_element(),
                             );
@@ -476,7 +561,12 @@ impl Manager {
         let pinned = self
             .owner
             .upgrade()
-            .is_some_and(|w| w.read(cx).servers_visible());
+            .is_some_and(|w| w.read(cx).server_view.pinned);
+        let pin_label = label(if pinned { "ssh_unpin" } else { "ssh_sidebar" });
+        let owner = self.owner.clone();
+        let right = owner
+            .upgrade()
+            .is_some_and(|w| w.read(cx).server_view.right);
         div()
             .min_w_0()
             .flex()
@@ -516,9 +606,63 @@ impl Manager {
                             .ghost()
                             .icon(assets::IconName::Pin)
                             .toggled(pinned)
-                            .tooltip(label("ssh_sidebar"))
+                            .tooltip(pin_label.clone())
+                            .accessibility_label(pin_label)
                             .on_click(cx.listener(|m, _, win, cx| m.pin(win, cx))),
-                    ),
+                    )
+                    .when(self.sidebar, |d| {
+                        d.child(
+                            Button::new("server-placement")
+                                .ghost()
+                                .xsmall()
+                                .label("⋯")
+                                .tooltip(label("ssh_panel_options"))
+                                .accessibility_label(label("ssh_panel_options"))
+                                .dropdown_menu(move |mut menu, _, _| {
+                                    for action in [
+                                        if right { "ssh_left" } else { "ssh_right" },
+                                        "ssh_wider",
+                                        "ssh_narrower",
+                                        "ssh_window",
+                                    ] {
+                                        let owner = owner.clone();
+                                        menu =
+                                            menu.item(PopupMenuItem::new(label(action)).on_click(
+                                                move |_, win, cx| {
+                                                    let _ = owner.update(cx, |w, cx| {
+                                                        let state = &mut w.server_view;
+                                                        match action {
+                                                            "ssh_wider" => {
+                                                                state.width =
+                                                                    (state.width + 2).min(30)
+                                                            }
+                                                            "ssh_narrower" => {
+                                                                state.width =
+                                                                    (state.width - 2).max(16)
+                                                            }
+                                                            "ssh_window" => w.move_servers(win, cx),
+                                                            _ => state.right = !state.right,
+                                                        }
+                                                        cx.notify();
+                                                    });
+                                                },
+                                            ));
+                                    }
+                                    menu
+                                }),
+                        )
+                        .child(
+                            Button::new("server-hide")
+                                .ghost()
+                                .xsmall()
+                                .icon(IconName::Close)
+                                .accessibility_label(label("ssh_hide"))
+                                .tooltip(label("ssh_hide"))
+                                .on_click(cx.listener(|m, _, win, cx| {
+                                    let _ = m.owner.update(cx, |w, cx| w.toggle_servers(win, cx));
+                                })),
+                        )
+                    }),
             )
             .child(
                 Input::new(&self.search)
