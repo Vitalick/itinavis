@@ -3,6 +3,9 @@ use itinavis_files_ui::Navigation;
 use std::io;
 
 pub(super) trait Channels: Send + Sync {
+    fn is_closed(&self) -> bool {
+        false
+    }
     fn gateway(&self) -> Option<Connection> {
         None
     }
@@ -11,6 +14,9 @@ pub(super) trait Channels: Send + Sync {
 }
 
 impl Channels for Connection {
+    fn is_closed(&self) -> bool {
+        Connection::is_closed(self)
+    }
     fn gateway(&self) -> Option<Connection> {
         Some(self.clone())
     }
@@ -26,8 +32,19 @@ impl Channels for Connection {
 #[cfg(test)]
 impl Live {
     pub(crate) fn for_test(title: &str, folder: Location) -> Arc<Self> {
-        struct NoNetwork;
+        Self::for_test_connection(title, folder, Arc::default())
+    }
+
+    pub(super) fn for_test_connection(
+        title: &str,
+        folder: Location,
+        closed: Arc<std::sync::atomic::AtomicBool>,
+    ) -> Arc<Self> {
+        struct NoNetwork(Arc<std::sync::atomic::AtomicBool>);
         impl Channels for NoNetwork {
+            fn is_closed(&self) -> bool {
+                self.0.load(std::sync::atomic::Ordering::Relaxed)
+            }
             fn terminal(&self, _: Emulation) -> Result<itinavis_ssh::Terminal, ConnectError> {
                 panic!("session navigation must not request a new terminal")
             }
@@ -39,7 +56,7 @@ impl Live {
             title: title.into(),
             profile: Some(1),
             files: OnceLock::from(folder),
-            connection: Some(Box::new(NoNetwork)),
+            connection: Some(Box::new(NoNetwork(closed))),
             prefs: Preferences::default(),
             diagnostics: Default::default(),
         })

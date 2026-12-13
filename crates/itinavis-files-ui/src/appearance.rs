@@ -20,6 +20,30 @@ pub enum FolderSpace {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct StatusFields {
+    pub name: bool,
+    pub counts: bool,
+    pub total: bool,
+    pub size: bool,
+    pub metadata: bool,
+    pub hints: bool,
+}
+
+impl Default for StatusFields {
+    fn default() -> Self {
+        Self {
+            name: true,
+            counts: true,
+            total: false,
+            size: true,
+            metadata: false,
+            hints: true,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct PaneOptions {
     pub navigation: Option<Navigation>,
     pub compact: bool,
@@ -39,6 +63,7 @@ pub struct PaneOptions {
     pub breadcrumbs: bool,
     pub column_header: bool,
     pub status_bar: bool,
+    pub status_fields: StatusFields,
     pub hidden_overlay: bool,
     pub trailing_separator: bool,
     pub show_dots: bool,
@@ -67,6 +92,7 @@ impl Default for PaneOptions {
             breadcrumbs: true,
             column_header: true,
             status_bar: true,
+            status_fields: StatusFields::default(),
             hidden_overlay: true,
             trailing_separator: false,
             show_dots: true,

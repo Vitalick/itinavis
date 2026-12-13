@@ -13,6 +13,12 @@ pub use position::PanePosition;
 mod tests;
 mod values;
 
+pub(super) fn status_metadata(entry: &Entry) -> impl Iterator<Item = String> + '_ {
+    ["modified", "attributes", "permissions"]
+        .into_iter()
+        .filter_map(move |field| values::value(entry, field, false))
+}
+
 /// Stable string IDs leave room for provider fields (for example "wdx.plugin.field").
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Column {

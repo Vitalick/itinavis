@@ -310,7 +310,14 @@ impl Shell {
                 if let Some(hex) = &s.hex {
                     hex.update(cx, |view, cx| view.disconnect(cx));
                 }
-                let _ = s.owner.update(cx, |_, cx| cx.notify());
+                let _ = s.owner.update(cx, |w, cx| {
+                    // SSH disconnects are handled once per transport. A raw
+                    // stream owns its transport and reports its own failure.
+                    if s.stream.is_some() && s.terminal.error().is_some() {
+                        transfer::signal(w.settings.transfer.sound_disconnect);
+                    }
+                    cx.notify();
+                });
                 if let Some(error) = s.terminal.error() {
                     s.error = Some(error);
                 }
@@ -356,6 +363,10 @@ impl Shell {
             focus_events: None,
             _read: task,
         }
+    }
+
+    pub(crate) fn exited_normally(&self) -> bool {
+        self.closed && self.terminal.exit_code().is_some()
     }
 
     pub(super) fn scheme(&self) -> Scheme {

@@ -370,8 +370,10 @@ impl Workspace {
                             shell
                         });
                         w.add_terminal_tab(id, shell, split, win, cx);
+                        transfer::signal(w.settings.transfer.sound_connected);
                     }
                     Err(error) => {
+                        transfer::signal(w.settings.transfer.sound_disconnect);
                         w.notice = Some(format!("{title} · {error}"));
                         cx.notify();
                     }

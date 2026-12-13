@@ -1,4 +1,92 @@
-use super::{Bar, Bars, Item};
+use super::{Bar, Bars, Item, MENUS, bars::Launcher};
+
+#[test]
+fn menu_layouts_are_independent_and_keep_the_actual_shortcuts() {
+    let mut bars: Bars = serde_json::from_str(r#"{"top":false,"top_items":["quick"]}"#).unwrap();
+    assert_eq!(MENUS.len(), 8);
+    for (index, (_, _, standard)) in MENUS.iter().enumerate() {
+        let mut rows = bars.menu(index);
+        assert_eq!(
+            rows.iter().filter_map(|row| row.item()).collect::<Vec<_>>(),
+            *standard
+        );
+        rows.swap(0, 1);
+        rows[0].hidden = true;
+        bars.set_menu(index, rows.clone());
+        let saved: Bars = serde_json::from_slice(&serde_json::to_vec(&bars).unwrap()).unwrap();
+        assert_eq!(saved.menu(index), rows);
+        for row in rows {
+            for legacy in [false, true] {
+                assert_eq!(row.shortcut(legacy), row.item().unwrap().shortcut(legacy));
+            }
+        }
+        for other in 0..MENUS.len() {
+            if other != index {
+                assert_eq!(saved.menu(other), saved.default_menu(other));
+            }
+        }
+        bars.set_menu(index, bars.default_menu(index));
+        assert!(
+            !serde_json::to_value(&bars)
+                .unwrap()
+                .as_object()
+                .unwrap()
+                .contains_key("menus")
+        );
+    }
+    assert_eq!(bars.entries(Bar::Top), &[Item::Quick]);
+    assert!(!bars.top);
+}
+
+#[test]
+fn a_partial_or_invalid_layout_cannot_hide_settings_or_inject_another_menus_items() {
+    let mut bars = Bars::default();
+    let config = MENUS.iter().position(|m| m.1 == "config-menu").unwrap();
+    let mut rows = bars.menu(config);
+    rows.truncate(2);
+    rows[0].hidden = true;
+    rows.push(rows[1].clone());
+    rows.push(bars.menu(0)[0].clone());
+    bars.set_menu(config, rows);
+    assert_eq!(bars.menu(config), bars.default_menu(config));
+    bars.set_menu(config, vec![]);
+    assert!(bars.menu(config).iter().any(|r| r.required() && !r.hidden));
+}
+
+#[test]
+fn custom_launchers_use_current_commands_and_removed_entries_stay_removed() {
+    let mut bars = Bars::default();
+    let launch = MENUS.iter().position(|m| m.1 == "launch-menu").unwrap();
+    for command in ["first", "second"] {
+        bars.commands.push(Launcher {
+            name: "Example".into(),
+            command: command.into(),
+        });
+    }
+    let mut rows = bars.menu(launch);
+    rows.swap(0, 3);
+    rows[2].hidden = true;
+    bars.set_menu(launch, rows);
+    assert_eq!(
+        bars.menu(launch)[0].launcher(&bars).unwrap().command,
+        "second"
+    );
+    bars.commands[1].command = "edited".into();
+    assert_eq!(
+        bars.menu(launch)[0].launcher(&bars).unwrap().command,
+        "edited"
+    );
+    bars.commands.pop();
+    let rows = bars.menu(launch);
+    assert_eq!(rows.len(), 3);
+    assert!(
+        rows.iter()
+            .any(|row| row.hidden && row.launcher(&bars).is_some())
+    );
+    bars.set_menu(launch, bars.default_menu(launch));
+    assert_eq!(bars.commands[0].command, "first");
+    assert!(bars.menu(launch).iter().all(|row| !row.hidden));
+}
 
 #[test]
 fn function_keys_keep_command_names_without_dialog_suffixes() {
@@ -128,6 +216,24 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
             assert!(badge.visible());
             assert!((edge - badge.bounds().right()).abs() <= px(1.), "{key}");
         }
+    })
+    .unwrap();
+    press(cx, "escape");
+    cx.update(|cx| {
+        w.update(cx, |w, _| {
+            let mut files = w.settings.bars.menu(0);
+            files[0].hidden = true;
+            files.swap(1, 2);
+            w.settings.bars.set_menu(0, files);
+        })
+    });
+    press(cx, "f10");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("shortcut-F2").is_none());
+        assert!(
+            win.find("shortcut-Alt+Enter").bounds().top() < win.find("shortcut-F3").bounds().top()
+        );
     })
     .unwrap();
     press(cx, "escape");

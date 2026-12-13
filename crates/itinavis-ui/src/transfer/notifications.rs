@@ -14,6 +14,34 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[test]
+fn sounds_distinguish_sync_from_transfer_and_ignore_skips_and_cancellation() {
+    let source: Arc<dyn FileSource> = Arc::new(LocalFiles);
+    let mut transfers = super::Transfers::default();
+    transfers.add_test_operation(&source, "a");
+    let op = &mut transfers.jobs[0];
+    let mut options = crate::settings::TransferSettings {
+        sound: true,
+        finish_notice: false,
+        ..Default::default()
+    };
+    assert!(!op.completion_sound(&options));
+    op.finish(Ok(()));
+    assert!(op.completion_sound(&options));
+    op.action = super::Action::Sync(String::new());
+    assert!(!op.completion_sound(&options));
+    options.sound_sync = true;
+    assert!(op.completion_sound(&options));
+    op.state = Status::Failed(String::new());
+    assert!(!op.completion_sound(&options));
+    options.sound_error = true;
+    assert!(op.completion_sound(&options));
+    op.state = Status::Skipped(String::new());
+    assert!(!op.completion_sound(&options));
+    op.state = Status::Cancelled;
+    assert!(!op.completion_sound(&options));
+}
+
 async fn workspace(
     cx: &mut TestAppContext,
     folder: &Location,

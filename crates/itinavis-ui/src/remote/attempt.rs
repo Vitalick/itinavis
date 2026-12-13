@@ -138,6 +138,7 @@ impl Attempt {
             });
         if thread.is_err() {
             self.problem = Some("connection_error");
+            self.signal_failure(cx);
             cx.notify();
             return;
         }
@@ -168,6 +169,9 @@ impl Attempt {
                     Ok(opened) => attempt.finish(opened, win, cx),
                     Err(error) => {
                         attempt.problem = Some(problem(&error, attempt.stage));
+                        if !matches!(error, ConnectError::Cancelled) {
+                            attempt.signal_failure(cx);
+                        }
                         attempt.secret = None;
                         attempt.notify(cx);
                     }
@@ -175,6 +179,24 @@ impl Attempt {
             });
         }));
         cx.notify();
+    }
+
+    fn signal_failure(&self, cx: &mut Context<Self>) {
+        let owner = self.owner.clone();
+        let entity = cx.entity_id();
+        let id = self.id;
+        cx.defer(move |cx| {
+            if let Some(owner) = owner.upgrade() {
+                let w = owner.read(cx);
+                if w.files
+                    .get(&id)
+                    .and_then(|s| s.attempt.as_ref())
+                    .is_some_and(|a| a.entity_id() == entity)
+                {
+                    transfer::signal(w.settings.transfer.sound_disconnect);
+                }
+            }
+        });
     }
 
     fn phase_reset(&mut self) {

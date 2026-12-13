@@ -28,6 +28,56 @@ pub(crate) struct Launcher {
     pub command: String,
 }
 
+// Store only the identity and visibility. Captions, shortcuts, availability
+// and the actual launcher command always come from their current definitions.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum MenuAction {
+    Builtin(Item),
+    Launcher { name: String, occurrence: usize },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct MenuRow {
+    action: MenuAction,
+    #[serde(default)]
+    pub hidden: bool,
+}
+
+impl MenuRow {
+    pub(super) fn item(&self) -> Option<Item> {
+        match self.action {
+            MenuAction::Builtin(item) => Some(item),
+            MenuAction::Launcher { .. } => None,
+        }
+    }
+
+    pub(super) fn launcher<'a>(&self, bars: &'a Bars) -> Option<&'a Launcher> {
+        let MenuAction::Launcher { name, occurrence } = &self.action else {
+            return None;
+        };
+        bars.commands
+            .iter()
+            .filter(|cmd| &cmd.name == name)
+            .nth(*occurrence)
+    }
+
+    pub(crate) fn title(&self) -> String {
+        match &self.action {
+            MenuAction::Builtin(item) => label(item.label()),
+            MenuAction::Launcher { name, .. } => name.clone(),
+        }
+    }
+
+    pub(crate) fn shortcut(&self, legacy: bool) -> &'static str {
+        self.item().map_or("", |item| item.shortcut(legacy))
+    }
+
+    pub(crate) fn required(&self) -> bool {
+        self.item() == Some(Item::Settings)
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Bars {
@@ -37,6 +87,8 @@ pub(crate) struct Bars {
     top_items: Vec<Item>,
     side_items: Vec<Item>,
     bottom_items: Vec<Item>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    menus: BTreeMap<String, Vec<MenuRow>>,
 }
 
 impl Default for Bars {
@@ -51,11 +103,66 @@ impl Default for Bars {
             ],
             side_items: vec![Swap, Copy, Move, Create, Delete],
             bottom_items: vec![Rename, View, Edit, Copy, Move, Create, Delete],
+            menus: BTreeMap::new(),
         }
     }
 }
 
 impl Bars {
+    pub(crate) fn default_menu(&self, index: usize) -> Vec<MenuRow> {
+        let (key, _, entries) = MENUS[index];
+        let mut rows: Vec<_> = entries
+            .iter()
+            .map(|&item| MenuRow {
+                action: MenuAction::Builtin(item),
+                hidden: false,
+            })
+            .collect();
+        if key == "menu_launch" {
+            let mut seen = BTreeMap::new();
+            for command in &self.commands {
+                let count = seen.entry(&command.name).or_insert(0);
+                rows.push(MenuRow {
+                    action: MenuAction::Launcher {
+                        name: command.name.clone(),
+                        occurrence: *count,
+                    },
+                    hidden: false,
+                });
+                *count += 1;
+            }
+        }
+        rows
+    }
+
+    pub(crate) fn menu(&self, index: usize) -> Vec<MenuRow> {
+        let mut available = self.default_menu(index);
+        let Some(saved) = self.menus.get(MENUS[index].1) else {
+            return available;
+        };
+        // Whitelist the entries from this menu, drop duplicates and removed
+        // launchers and append commands introduced since the layout was saved.
+        let mut ordered = Vec::with_capacity(available.len());
+        for row in saved {
+            if let Some(i) = available.iter().position(|v| v.action == row.action) {
+                let mut entry = available.remove(i);
+                entry.hidden = row.hidden && !entry.required();
+                ordered.push(entry);
+            }
+        }
+        ordered.extend(available);
+        ordered
+    }
+
+    pub(crate) fn set_menu(&mut self, index: usize, rows: Vec<MenuRow>) {
+        let id = MENUS[index].1;
+        if rows == self.default_menu(index) {
+            self.menus.remove(id);
+        } else {
+            self.menus.insert(id.to_owned(), rows);
+        }
+    }
+
     pub(crate) fn entries(&self, which: Bar) -> &[Item] {
         match which {
             Bar::Top => &self.top_items,

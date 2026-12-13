@@ -9,7 +9,7 @@ use itinavis_files_ui::PaneCommand;
 use serde::{Deserialize, Serialize};
 mod bars;
 mod dialogs;
-pub(crate) use bars::{Bar, Bars};
+pub(crate) use bars::{Bar, Bars, MenuRow};
 #[cfg(test)]
 mod tests;
 
@@ -146,8 +146,8 @@ impl Item {
     }
 }
 
-type Menu = (&'static str, &'static str, &'static [Item]);
-const MENUS: &[Menu] = &[
+pub(crate) type Menu = (&'static str, &'static str, &'static [Item]);
+pub(crate) const MENUS: &[Menu] = &[
     (
         "files",
         "files-menu",
@@ -550,7 +550,8 @@ impl Workspace {
             .take()
             .and_then(|v| v.previous)
             .or_else(|| win.focused(cx));
-        let (key, _, items) = MENUS[index];
+        let (key, _, _) = MENUS[index];
+        let items = self.settings.bars.menu(index);
         let owner = cx.weak_entity();
         let popup = PopupMenu::build(win, cx, |mut menu, win, cx| {
             menu = menu
@@ -560,25 +561,25 @@ impl Workspace {
             if let Some(f) = &previous {
                 menu = menu.action_context(f.clone());
             }
-            for &cmd in items {
-                let owner = owner.clone();
-                let key = cmd.shortcut(self.settings.legacy_pane_keys);
-                let why = self.reason(cmd, cx);
-                menu = menu.item(
-                    itinavis_files_ui::menu_item(label(cmd.label()), key, why.map(label))
-                        .checked(self.checked(cmd, cx))
-                        .on_click(move |_, win, cx| {
-                            let _ = owner.update(cx, |w, cx| {
-                                w.close_menu(win, cx);
-                                w.perform(cmd, win, cx);
-                            });
-                        }),
-                );
+            if items.iter().all(|row| row.hidden) {
+                menu = menu.item(PopupMenuItem::new(label("bar_menu_empty")).disabled(true));
             }
-            if key == "menu_launch" {
-                for action in &self.settings.bars.commands {
-                    let owner = owner.clone();
-                    let action = action.clone();
+            for row in items.iter().filter(|row| !row.hidden) {
+                let owner = owner.clone();
+                if let Some(cmd) = row.item() {
+                    let key = row.shortcut(self.settings.legacy_pane_keys);
+                    let why = self.reason(cmd, cx);
+                    menu = menu.item(
+                        itinavis_files_ui::menu_item(row.title(), key, why.map(label))
+                            .checked(self.checked(cmd, cx))
+                            .on_click(move |_, win, cx| {
+                                let _ = owner.update(cx, |w, cx| {
+                                    w.close_menu(win, cx);
+                                    w.perform(cmd, win, cx);
+                                });
+                            }),
+                    );
+                } else if let Some(action) = row.launcher(&self.settings.bars).cloned() {
                     menu = menu.item(
                         PopupMenuItem::new(action.name.clone())
                             .disabled(self.active_pane(cx).folder().source.is_remote())

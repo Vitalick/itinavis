@@ -69,6 +69,21 @@ async fn local_command_focus_history_and_drafts_follow_their_tab_and_folder(
     cx.run_until_parked();
     keys(cx, &["=cd .", "enter", "ctrl-down", "=cd .."]);
     lines(cx, 1, "cd ..");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click(("command-history", 1usize), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click(("command-recall", 0usize), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    lines(cx, 1, "cd .");
+    keys(cx, &["down"]);
+    lines(cx, 1, "cd ..");
     keys(cx, &["up"]);
     lines(cx, 1, "cd .");
     let change_folder = |cx: &mut TestAppContext, target: &std::path::Path| {

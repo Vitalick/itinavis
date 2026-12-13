@@ -22,8 +22,8 @@ impl MarkedSize {
         }
     }
 
-    fn summary(&self, count: usize, total: usize, exact: bool) -> String {
-        let size = if self.known == 0 {
+    fn summary(&self, count: usize, exact: bool, counts: bool) -> String {
+        if self.known == 0 {
             label("marked_unknown")
         } else {
             let bytes = u64::try_from(self.bytes).map_or_else(
@@ -32,6 +32,8 @@ impl MarkedSize {
             );
             if self.known == count {
                 bytes
+            } else if !counts {
+                format!("{} · {bytes}", label("marked_partial"))
             } else {
                 format!(
                     "{bytes} · {} {}/{count}",
@@ -39,12 +41,7 @@ impl MarkedSize {
                     self.known
                 )
             }
-        };
-        format!(
-            "{} {count} {} {total} · {size}",
-            label("marked"),
-            label("marked_of")
-        )
+        }
     }
 }
 
@@ -60,33 +57,57 @@ impl FilePane {
         }
     }
 
-    pub(crate) fn item_status(&self) -> impl IntoElement + use<> {
-        let mut text = if self.marked.is_empty() {
-            if self.on_parent() || self.current().is_some() {
-                label("cursor_name")
-            } else {
-                format!("{} · {}", label("items"), self.entries.len())
+    pub(super) fn status_text(&self) -> String {
+        let fields = self.options.status_fields;
+        let marked = self.marked.len();
+        let total = self.entries.len();
+        let entry = self.current().filter(|_| !self.nested_map_selection());
+        let mut parts = Vec::new();
+        if marked > 0 && (fields.counts || fields.size) {
+            let mut summary = label("marked");
+            if fields.counts {
+                summary.push_str(&format!(" {marked} {} {total}", label("marked_of")));
             }
-        } else {
-            self.marked_size.summary(
-                self.marked.len(),
-                self.entries.len(),
-                self.options.exact_bytes,
-            )
-        };
-        if self.marked.is_empty() && self.on_parent() {
-            text.push_str(" · [..]");
-        } else if self.marked.is_empty()
-            && let Some(entry) = self.current().filter(|_| !self.nested_map_selection())
-        {
-            text.push_str(" · ");
-            text.push_str(&self.entry_name(&entry.path, entry.kind == Kind::Folder));
-            if let Some(bytes) = entry.size {
-                text.push_str(" · ");
-                text.push_str(&format_size(bytes, self.options.exact_bytes));
+            parts.push(summary);
+            if fields.size {
+                parts.push(self.marked_size.summary(
+                    marked,
+                    self.options.exact_bytes,
+                    fields.counts,
+                ));
             }
         }
-        if self.on_folder() && self.active {
+        // Never attach cursor metadata to the size or count of the marked set.
+        let cursor = parts.len();
+        if marked == 0 && fields.name && self.on_parent() {
+            parts.push("[..]".into());
+        }
+        if let Some(entry) = entry {
+            if marked == 0 && fields.name {
+                parts.push(
+                    self.entry_name(&entry.path, entry.kind == Kind::Folder)
+                        .to_string(),
+                );
+            }
+            if marked == 0
+                && fields.size
+                && let Some(bytes) = entry.size
+            {
+                parts.push(format_size(bytes, self.options.exact_bytes));
+            }
+            if fields.metadata {
+                parts.extend(columns::status_metadata(entry));
+            }
+        }
+        if parts.len() > cursor {
+            parts.insert(cursor, label("cursor_name"));
+        }
+        if (fields.total && (marked == 0 || !fields.counts))
+            || (marked == 0 && fields.counts && parts.is_empty())
+        {
+            parts.push(format!("{} · {total}", label("items")));
+        }
+        if fields.hints && self.on_folder() && self.active {
             let action = match self.options.folder_space {
                 FolderSpace::Measure => "folder_space_measure",
                 FolderSpace::MarkAndMeasure | FolderSpace::Mark
@@ -103,23 +124,30 @@ impl FilePane {
                 }
                 _ => "folder_space_mark",
             };
-            text.push_str(&format!(
-                " · {} · {}",
-                label("folder_space_key"),
-                label(action)
-            ));
+            parts.push(label("folder_space_key"));
+            parts.push(label(action));
         }
-        div()
-            .id("item-status")
-            .test_support()
-            .role(Role::Status)
-            .aria_label(text.clone())
-            .min_w_0()
-            .flex_1()
-            .truncate()
-            .child(text.clone())
-            .tooltip(move |win, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(win, cx)
-            })
+        parts.join(" · ")
+    }
+
+    pub(crate) fn item_status(&self) -> Option<impl IntoElement + use<>> {
+        let text = self.status_text();
+        if text.is_empty() {
+            return None;
+        }
+        Some(
+            div()
+                .id("item-status")
+                .test_support()
+                .role(Role::Status)
+                .aria_label(text.clone())
+                .min_w_0()
+                .flex_1()
+                .truncate()
+                .child(text.clone())
+                .tooltip(move |win, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(win, cx)
+                }),
+        )
     }
 }

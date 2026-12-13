@@ -1,10 +1,136 @@
 use super::*;
 use crate::controls::Checkbox;
-use crate::menus::{Bar, Item};
+use crate::menus::{Bar, Item, MENUS, MenuRow};
 use itinavis_files_ui::ColumnSettings;
 mod palette;
 
+struct MenuEditor {
+    rows: Vec<MenuRow>,
+    defaults: Vec<MenuRow>,
+    legacy: bool,
+}
+
+impl Render for MenuEditor {
+    fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let rows = self.rows.iter().enumerate().map(|(i, entry)| {
+            let shortcut = entry.shortcut(self.legacy);
+            div()
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap_2()
+                .child(
+                    div().min_w_0().flex_1().child(
+                        Checkbox::new(("menu-toggle", i))
+                            .label(entry.title())
+                            .checked(!entry.hidden)
+                            .disabled(entry.required())
+                            .on_change(cx.listener(move |editor, visible: &bool, _, cx| {
+                                editor.rows[i].hidden = !*visible;
+                                cx.notify();
+                            })),
+                    ),
+                )
+                .when(!shortcut.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .rounded_sm()
+                            .px_1()
+                            .border_1()
+                            .border_color(cx.theme().border)
+                            .bg(cx.theme().sidebar)
+                            .text_xs()
+                            .child(shortcut),
+                    )
+                })
+                .children(
+                    [
+                        ("bar_earlier", IconName::ArrowUp, -1),
+                        ("bar_later", IconName::ArrowDown, 1),
+                    ]
+                    .map(|(key, icon, by)| {
+                        let other = i.checked_add_signed(by).filter(|n| *n < self.rows.len());
+                        Button::new((key, i))
+                            .small()
+                            .ghost()
+                            .icon(icon)
+                            .accessibility_label(label(key))
+                            .tooltip(label(key))
+                            .disabled(other.is_none())
+                            .on_click(cx.listener(move |editor, _, _, cx| {
+                                if let Some(other) = other {
+                                    editor.rows.swap(i, other);
+                                    cx.notify();
+                                }
+                            }))
+                    }),
+                )
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .text_sm()
+            .child(label("bar_menu_hint"))
+            .when(self.rows.iter().any(MenuRow::required), |d| {
+                d.child(label("bar_menu_required"))
+            })
+            .child(
+                div()
+                    .max_h(win.viewport_size().height * 0.5)
+                    .overflow_y_scrollbar()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .children(rows),
+            )
+            .child(
+                div().child(
+                    Button::new("bar_menu_reset")
+                        .small()
+                        .label(label("bar_menu_reset"))
+                        .disabled(self.rows == self.defaults)
+                        .on_click(cx.listener(|editor, _, _, cx| {
+                            editor.rows.clone_from(&editor.defaults);
+                            cx.notify();
+                        })),
+                ),
+            )
+    }
+}
+
 impl Preferences {
+    fn edit_menu(&self, index: usize, win: &mut Window, cx: &mut Context<Self>) {
+        let owner = cx.weak_entity();
+        let form = cx.new(|_| MenuEditor {
+            rows: self.draft.bars.menu(index),
+            defaults: self.draft.bars.default_menu(index),
+            legacy: self.draft.legacy_pane_keys,
+        });
+        win.open_alert_dialog(cx, move |dialog, win, _| {
+            let owner = owner.clone();
+            let form = form.clone();
+            dialog
+                .confirm()
+                .title(format!(
+                    "{} · {}",
+                    label("bar_menus"),
+                    label(MENUS[index].0)
+                ))
+                .width((win.viewport_size().width - px(64.)).min(px(620.)))
+                .child(form.clone())
+                .button_props(commands::buttons("apply"))
+                .on_ok(move |_, _, cx| {
+                    let rows = form.read(cx).rows.clone();
+                    let _ = owner.update(cx, |p, cx| {
+                        p.draft.bars.set_menu(index, rows);
+                        cx.notify();
+                    });
+                    true
+                })
+        });
+    }
+
     pub(super) fn bar_page(&self, cx: &Context<Self>) -> Vec<Field> {
         let mut rows = vec![
             self.check(
@@ -24,6 +150,28 @@ impl Preferences {
                 self.draft.buttons,
                 |p, v| p.draft.buttons = v,
                 cx,
+            ),
+            Field::new(
+                "bar_menus",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(label("bar_menus")),
+                    )
+                    .child(div().flex().flex_wrap().gap_1().children(
+                        MENUS.iter().enumerate().map(|(index, &(caption, _, _))| {
+                            Button::new(("edit-menu", index))
+                                .small()
+                                .label(label(caption))
+                                .on_click(
+                                    cx.listener(move |p, _, win, cx| p.edit_menu(index, win, cx)),
+                                )
+                        }),
+                    )),
             ),
             self.choice(
                 "bar_order",

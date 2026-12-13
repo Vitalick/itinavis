@@ -9,7 +9,8 @@ pub use columns::{
 };
 mod drives;
 pub use appearance::{
-    DriveLabels, Fill, FolderSpace, Ink, PaneOptions, RowStyle, SelectionStyle, Weight,
+    DriveLabels, Fill, FolderSpace, Ink, PaneOptions, RowStyle, SelectionStyle, StatusFields,
+    Weight,
 };
 pub use drives::DriveStyle;
 mod filter;
@@ -956,7 +957,9 @@ impl FilePane {
             options.show_path = true;
         }
         let share = compact && options.show_path && self.address.is_none();
-        let status = options.status_bar && !compact;
+        let status = (options.status_bar && !compact && !self.is_computer())
+            .then(|| self.item_status())
+            .flatten();
         div()
             .flex()
             .flex_col()
@@ -1042,7 +1045,7 @@ impl FilePane {
                 self.navigation_view(cx)
             })
             .when_some(self.map.as_ref(), |d, map| d.child(map.render(self, cx)))
-            .when(!self.is_computer() && (status || progress), |d| {
+            .when(!self.is_computer() && (status.is_some() || progress), |d| {
                 d.child(
                     div()
                         .px_3()
@@ -1054,7 +1057,7 @@ impl FilePane {
                         .flex()
                         .items_center()
                         .gap_3()
-                        .when(status, |d| d.child(self.item_status()))
+                        .when_some(status, |d, status| d.child(status))
                         .when_some(self.scan.as_ref(), |d, job| {
                             let path = job.path.clone();
                             let name = self.entry_name(&job.path, true);

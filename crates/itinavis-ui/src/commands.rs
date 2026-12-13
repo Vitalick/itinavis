@@ -1,4 +1,5 @@
 use super::*;
+use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
 #[cfg(test)]
 mod tests;
 use std::{
@@ -243,6 +244,10 @@ impl CommandLine {
             None if older => 0,
             None => return,
         };
+        self.recall_index(ix, window, cx);
+    }
+
+    fn recall_index(&mut self, ix: usize, window: &mut Window, cx: &mut App) {
         let Some(text) = self.history.get(ix) else {
             return;
         };
@@ -371,12 +376,94 @@ impl Workspace {
         }
     }
 
+    fn command_menu(&self, id: PaneId, mut menu: PopupMenu, cx: &Context<Self>) -> PopupMenu {
+        let Some(line) = self.local_command(id, cx) else {
+            return menu;
+        };
+        let path = line.folder.display().to_string();
+        let owner = cx.weak_entity();
+        menu = menu
+            .scrollable(true)
+            .item(
+                PopupMenuItem::new(label("prop_copy_path")).on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(path.clone()));
+                }),
+            )
+            .item(
+                PopupMenuItem::new(label("command_history_clear"))
+                    .disabled(line.history.is_empty())
+                    .on_click(move |_, win, cx| {
+                        let _ = owner.update(cx, |w, cx| {
+                            if !w.command_available(id, cx) {
+                                return;
+                            }
+                            w.activate(id, cx);
+                            if let Some(line) = w.command_mut() {
+                                if let Some((_, draft)) = line.browsing.take() {
+                                    line.input
+                                        .update(cx, |field, cx| field.set_value(draft, win, cx));
+                                }
+                                line.history.clear();
+                            }
+                            w.focus_command(win, cx);
+                        });
+                    }),
+            );
+        if line.history.is_empty() {
+            return menu;
+        }
+        menu = menu.separator();
+        for (ix, text) in line.history.iter().enumerate() {
+            let owner = cx.weak_entity();
+            let text = text.clone();
+            let mut shown: String = text
+                .chars()
+                .take(56)
+                .map(|c| if c.is_control() { ' ' } else { c })
+                .collect();
+            if text.len() > shown.len() {
+                shown.push('…');
+            }
+            let caption = shown.clone();
+            menu = menu.item(
+                PopupMenuItem::element(move |_, _| {
+                    div()
+                        .id(("command-recall", ix))
+                        .test_support()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(caption.clone())
+                })
+                .accessibility_label(shown)
+                .on_click(move |_, win, cx| {
+                    let _ = owner.update(cx, |w, cx| {
+                        if !w.command_available(id, cx) || w.groups[&w.group(id)].active != id {
+                            return;
+                        }
+                        w.activate(id, cx);
+                        if let Some(line) = w.command_mut()
+                            && line.history.get(ix) == Some(&text)
+                        {
+                            // Only populate the input. Execution still requires a separate Enter.
+                            line.recall_index(ix, win, cx);
+                            w.focus_command(win, cx);
+                        }
+                    });
+                }),
+            );
+        }
+        menu
+    }
+
     pub(super) fn command_bar(
         &self,
         id: PaneId,
         command: &CommandLine,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let context = cx.weak_entity();
+        let history = context.clone();
         let path = self.files[&id]
             .pane
             .read(cx)
@@ -438,7 +525,13 @@ impl Workspace {
                     .whitespace_nowrap()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(format!("{path} >")),
+                    .child(format!("{path} >"))
+                    .context_menu(move |menu, _, cx| {
+                        let Some(owner) = context.upgrade() else {
+                            return menu;
+                        };
+                        owner.update(cx, |w, cx| w.command_menu(id, menu, cx))
+                    }),
             )
             .child(
                 div()
@@ -468,6 +561,20 @@ impl Workspace {
                             .small()
                             .aria_label(label("command")),
                     ),
+            )
+            .child(
+                Button::new(("command-history", id))
+                    .small()
+                    .ghost()
+                    .icon(assets::IconName::Clock)
+                    .accessibility_label(label("command_history"))
+                    .tooltip(label("command_history"))
+                    .dropdown_menu(move |menu, _, cx| {
+                        let Some(owner) = history.upgrade() else {
+                            return menu;
+                        };
+                        owner.update(cx, |w, cx| w.command_menu(id, menu, cx))
+                    }),
             )
             .into_any_element()
     }

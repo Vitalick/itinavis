@@ -344,6 +344,56 @@ async fn remote_selector_uses_only_server_roots_and_works_without_the_bar(cx: &m
 }
 
 #[gpui_kit::test]
+fn status_fields_distinguish_cursor_and_marks_and_can_be_hidden(cx: &mut TestAppContext) {
+    use itinavis::label;
+    let pane = cx.new(|cx| {
+        FilePane::new(
+            location(Arc::default(), "/work"),
+            PaneOptions::default(),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.status_text(), format!("{} · [..]", label("cursor_name")));
+        p.set_mask("a".into(), cx);
+        p.step(1, cx);
+        p.entries[0].metadata.permissions = Some(0o640);
+        let bytes = crate::format_size(112, false);
+        assert_eq!(
+            p.status_text(),
+            format!("{} · a · {bytes}", label("cursor_name"))
+        );
+        p.mark(cx);
+        assert_eq!(
+            p.status_text(),
+            format!("{} 1 {} 1 · {bytes}", label("marked"), label("marked_of"))
+        );
+        let mut options = PaneOptions::default();
+        options.status_fields.counts = false;
+        options.status_fields.metadata = true;
+        p.set_options(options, cx);
+        assert_eq!(
+            p.status_text(),
+            format!(
+                "{} · {bytes} · {} · 0640",
+                label("marked"),
+                label("cursor_name")
+            )
+        );
+        options.status_fields.size = false;
+        options.status_fields.metadata = false;
+        options.status_fields.name = false;
+        p.set_options(options, cx);
+        assert!(p.item_status().is_none());
+        p.mark(cx);
+        options.status_fields.total = true;
+        p.set_options(options, cx);
+        assert_eq!(p.status_text(), format!("{} · 1", label("items")));
+    });
+}
+
+#[gpui_kit::test]
 fn marked_size_tracks_partial_results_and_refiltering(cx: &mut TestAppContext) {
     let pane = cx.new(|cx| {
         FilePane::new(

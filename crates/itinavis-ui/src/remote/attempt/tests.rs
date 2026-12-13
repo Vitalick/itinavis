@@ -5,6 +5,52 @@ use itinavis_ssh::ConnectError;
 use std::sync::Arc;
 
 #[gpui_kit::test]
+async fn shared_sftp_transport_signals_loss_only_once(cx: &mut TestAppContext) {
+    use crate::{
+        remote::{Live, channels},
+        transfer::SIGNAL_COUNT,
+    };
+    use std::{
+        sync::atomic::{AtomicBool, Ordering},
+        time::Duration,
+    };
+    let closed = Arc::new(AtomicBool::new(false));
+    let folder = channels::terminal_location();
+    let session = Live::for_test_connection("fixture", folder.clone(), closed.clone());
+    let (window, owner) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::open_workspace(folder, true, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.update_window(window, |_, win, cx| {
+        owner.update(cx, |w, cx| {
+            w.create_tab(0, Some(channels::terminal_location()), win, cx);
+            assert_eq!(w.files.len(), 2);
+            for slot in w.files.values_mut() {
+                slot.session = Some(session.clone());
+            }
+            w.watch_disconnect(&session, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let before = SIGNAL_COUNT.get();
+    // A preference changed after login must apply to the existing session.
+    cx.update(|cx| owner.update(cx, |w, _| w.settings.transfer.sound_disconnect = true));
+    closed.store(true, Ordering::Relaxed);
+    for _ in 0..3 {
+        cx.background_executor.advance_clock(Duration::from_secs(3));
+        cx.run_until_parked();
+        assert_eq!(SIGNAL_COUNT.get(), before + 1);
+    }
+}
+
+#[gpui_kit::test]
 async fn startup_reuses_pinned_sftp_tab_and_keeps_remote_folder(cx: &mut TestAppContext) {
     use crate::{
         remote::{Destination, channels, saved_sftp_path},

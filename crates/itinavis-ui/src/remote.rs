@@ -100,13 +100,12 @@ impl Live {
         self.connection.is_some()
     }
 
+    fn disconnected(&self) -> bool {
+        self.connection.as_ref().is_some_and(|c| c.is_closed())
+    }
+
     fn status(&self) -> String {
-        if self
-            .connection
-            .as_ref()
-            .and_then(|c| c.gateway())
-            .is_some_and(|c| c.is_closed())
-        {
+        if self.disconnected() {
             format!("○ {}", label("disconnected"))
         } else if let Some(key) = self.diagnostics.unavailable {
             format!("! {}", label(key))
@@ -285,6 +284,51 @@ impl Workspace {
         }
     }
 
+    // Watch the shared transport once, including sessions with only an SFTP
+    // pane. Never hold the last strong reference over an await.
+    fn watch_disconnect(&self, session: &Arc<Live>, cx: &mut Context<Self>) {
+        if !session.has_terminal() {
+            return;
+        }
+        let session = Arc::downgrade(session);
+        let initial = self.settings.transfer.sound_disconnect;
+        cx.spawn(async move |owner, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(2))
+                    .await;
+                let Some(live) = session.upgrade() else {
+                    return;
+                };
+                if !live.disconnected() {
+                    continue;
+                }
+                let enabled = owner.update(cx, |w, cx| {
+                    cx.notify();
+                    let affected = |w: &Workspace| {
+                        w.files.values().any(|slot| {
+                            slot.belongs_to(&live)
+                                && (!slot.terminal_tab
+                                    || slot
+                                        .shell
+                                        .as_ref()
+                                        .is_some_and(|s| !s.read(cx).exited_normally()))
+                        })
+                    };
+                    affected(w) && w.settings.transfer.sound_disconnect
+                        || Self::other_workspaces(cx).iter().any(|other| {
+                            let w = other.read(cx);
+                            affected(w) && w.settings.transfer.sound_disconnect
+                        })
+                });
+                // A tab may have moved to another window and outlived its opener.
+                transfer::signal(enabled.unwrap_or(initial));
+                return;
+            }
+        })
+        .detach();
+    }
+
     fn install_session(
         &mut self,
         id: PaneId,
@@ -375,6 +419,16 @@ impl Workspace {
         }
         if let Some(id) = session.profile {
             self.remember_connection(id, cx);
+        }
+        if session.disconnected() {
+            transfer::signal(self.settings.transfer.sound_disconnect);
+        } else {
+            transfer::signal(if session.diagnostics.unavailable.is_some() {
+                self.settings.transfer.sound_disconnect
+            } else {
+                self.settings.transfer.sound_connected
+            });
+            self.watch_disconnect(&session, cx);
         }
         cx.notify();
     }

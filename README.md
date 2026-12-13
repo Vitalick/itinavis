@@ -66,9 +66,11 @@ Itinavis opens local files on first launch. Under **Settings > Startup** choose 
 | Folder tree | Expand branches with the arrows and click a folder to open it in the list. |
 | Columns | Each level you enter stays on the left. The next column previews the selected folder. |
 
-**Alt** or **F10** opens the menu. Use Left and Right to switch menus, Up and Down to choose an action, Enter to run it and Esc to return. **Help > Keyboard shortcuts** (F1) shows the current bindings. **Configuration > Toolbars** lets you add, remove and reorder buttons on the top, side and bottom bars. Reset this section to restore the original layout. Under **Launch** you can save local commands. Review the command and working folder before each run. Omit secrets because these commands are stored in plain text.
+**Alt** or **F10** opens the menu. Use Left and Right to switch menus, Up and Down to choose an action, Enter to run it and Esc to return. **Help > Keyboard shortcuts** (F1) shows the current bindings. **Configuration > Toolbars** lets you add, remove and reorder buttons on the top, side and bottom bars. Under **Main menu items**, pick a menu to change its order or hide individual actions. Keyboard shortcuts remain active. You can restore a single menu or reset the whole section. Under **Launch** you can save local commands. Review the command and working folder before each run. Omit secrets because these commands are stored in plain text.
 
 The sun or moon switches directly between light and dark. **Configuration > Appearance** opens theme settings, including the option to follow the system. The globe opens the language selector.
+
+Under **Settings > Navigation**, choose status fields for all panes or the current pane. Counts and totals for marked items are separate from details of the item under the cursor.
 
 **View > Change now** (Ctrl+Shift+L) changes the workspace and the active tab's navigation. Switching to one pane hides the others and keeps their sessions open. **Tab** still reaches them. **Also use this layout at startup** saves the same choices for next time. **View > Startup** (Ctrl+Alt+L) changes the defaults for future launches without changing the open window.
 
@@ -131,7 +133,7 @@ Click a drive button or use the selector for more drives. The active drive shows
 
 **Name filters** match the full name of a file or folder, ignoring case. Use `*.log` for names ending in `.log` or `part-?.txt` for a single character after the dash. The filter follows the pane across folders. Hiding an item clears its mark. Each pane remembers up to 32 recent filters.
 
-**Local commands** run in the current folder. Each local tab keeps up to 100 commands in memory and separate drafts for the last 100 folders. Up and Down recall them. Down past the newest command restores your draft. Esc returns focus to the files. Use `cd` followed by a path to change folders. Other commands run separately in `cmd.exe` on Windows or `/bin/sh` on Unix. The output area shows up to 16 KiB. Click the path beside the command field or press Ctrl+Down to focus it.
+**Local commands** run in the current folder. Each local tab keeps up to 100 commands in memory and separate drafts for the last 100 folders. Up and Down recall them. Down past the newest command restores your draft. Esc returns focus to the files. Use `cd` followed by a path to change folders. Other commands run separately in `cmd.exe` on Windows or `/bin/sh` on Unix. The output area shows up to 16 KiB. Click the path beside the command field or press Ctrl+Down to focus it. The clock button and the path’s context menu let you copy the folder path, recall a command without running it or clear this tab’s command history.
 
 ## Transfers
 
@@ -139,7 +141,7 @@ In **Ctrl+J**, set a job’s priority and move waiting jobs within the same prio
 
 Press **F5** or **F6** and review the selection, total size and final path. The default destination is the nearest visible file pane. You can also choose **Tabs and bookmarks** or type an absolute directory path, even with one pane. A preview cannot receive files. For a single item you can specify a new name. After confirmation, switching tabs leaves the destination unchanged. **More options** includes masks to include or exclude (`*`, `?`, separated by `;`), preservation of supported timestamps and attributes, content verification and queuing.
 
-**Ctrl+J** opens the queue and per-item logs. Up to two operations run at once. **Settings > Transfers and deletion** controls sequential execution, collision defaults, verification, notifications, duration and sound. A job that needs a decision frees its running slot. Return to the question from the queue. Choose skip, keep both, a different name or path, merge folders, or replace a file as appropriate. Replacing older files requires comparable timestamps. A decision for all similar cases applies only to that job. Saved defaults are limited to asking, skipping or keeping both.
+**Ctrl+J** opens the queue and per-item logs. Up to two operations run at once. **Settings > Transfers and deletion** controls sequential execution, collision defaults, verification, notifications, duration and sound. Choose separate alerts for connection, loss of connection, file operations, synchronization and errors. A job that needs a decision frees its running slot. Return to the question from the queue. Choose skip, keep both, a different name or path, merge folders, or replace a file as appropriate. Replacing older files requires comparable timestamps. A decision for all similar cases applies only to that job. Saved defaults are limited to asking, skipping or keeping both.
 
 Local and SFTP files use temporary names. S3 uses conditional requests. A move can rename a file on the same filesystem or copy and verify it before removing the source. Skipped files remain in place. If source removal fails, retry that step or keep both copies. On SFTP, replacement uses a temporary backup name and is not atomic. A lost connection can leave a `.itinavis-*.bak` file on the server. Interrupted local copies can resume after checking the partial file. Other transfers restart the interrupted file.
 

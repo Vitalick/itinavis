@@ -69,9 +69,33 @@ impl Preferences {
                 cx,
             ),
             self.check(
+                "tx_sound_connected",
+                options.sound_connected,
+                |p, v| p.draft.transfer.sound_connected = v,
+                cx,
+            ),
+            self.check(
+                "tx_sound_disconnect",
+                options.sound_disconnect,
+                |p, v| p.draft.transfer.sound_disconnect = v,
+                cx,
+            ),
+            self.check(
+                "tx_sound_sync",
+                options.sound_sync,
+                |p, v| p.draft.transfer.sound_sync = v,
+                cx,
+            ),
+            self.check(
                 "tx_sound",
                 options.sound,
                 |p, v| p.draft.transfer.sound = v,
+                cx,
+            ),
+            self.check(
+                "tx_sound_error",
+                options.sound_error,
+                |p, v| p.draft.transfer.sound_error = v,
                 cx,
             ),
         ]

@@ -181,6 +181,7 @@ impl Preferences {
                 p.show_path = options.show_path;
                 p.breadcrumbs = options.breadcrumbs;
                 p.status_bar = options.status_bar;
+                p.status_fields = options.status_fields;
             }),
             Section::Drives => self.edit(|p| {
                 p.drive_bar = options.drive_bar;

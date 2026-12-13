@@ -235,6 +235,15 @@ impl Operation {
         }
     }
 
+    fn completion_sound(&self, options: &settings::TransferSettings) -> bool {
+        match self.state {
+            Status::Done if matches!(self.action, Action::Sync(_)) => options.sound_sync,
+            Status::Done => options.sound,
+            Status::Failed(_) => options.sound_error,
+            Status::Queued(_) | Status::Running | Status::Skipped(_) | Status::Cancelled => false,
+        }
+    }
+
     fn notify(
         &self,
         options: &settings::TransferSettings,
@@ -242,9 +251,6 @@ impl Operation {
         cx: &mut Context<Workspace>,
     ) {
         let id = self.id;
-        if options.sound && !self.pending() {
-            signal();
-        }
         if (self.pending() && !options.start_notice) || (!self.pending() && !options.finish_notice)
         {
             window.remove_notification1::<Operation>(id, cx);
@@ -314,13 +320,23 @@ impl Operation {
     }
 }
 
-fn signal() {
-    #[cfg(windows)]
+#[cfg(test)]
+thread_local! {
+    pub(crate) static SIGNAL_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+pub(super) fn signal(enabled: bool) {
+    if !enabled {
+        return;
+    }
+    #[cfg(test)]
+    SIGNAL_COUNT.set(SIGNAL_COUNT.get() + 1);
+    #[cfg(all(windows, not(test)))]
     // SAFETY: this asks Windows to play a standard system notification sound.
     unsafe {
         windows_sys::Win32::System::Diagnostics::Debug::MessageBeep(0);
     }
-    #[cfg(not(windows))]
+    #[cfg(all(not(windows), not(test)))]
     {
         use std::io::IsTerminal;
         if std::io::stderr().is_terminal() {
@@ -534,10 +550,17 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(op) = self.transfers.jobs.iter_mut().find(|job| job.id == id) {
+        if let Some(op) = self
+            .transfers
+            .jobs
+            .iter_mut()
+            .find(|job| job.id == id && job.running())
+        {
             op.finish(result);
             self.transfers.recovery.retire(op, cx);
             if self.transfers.exit != exit::Exit::Stopping {
+                // Emit once at the state transition, independent of toast visibility.
+                signal(op.completion_sound(&self.settings.transfer));
                 op.notify(&self.settings.transfer, window, cx);
             }
         }

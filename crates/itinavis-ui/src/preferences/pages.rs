@@ -467,6 +467,12 @@ impl Preferences {
                 self.pane_check("show_path_bar", |o| &mut o.show_path, cx),
                 self.pane_check("crumb_bar", |o| &mut o.breadcrumbs, cx),
                 self.pane_check("show_status", |o| &mut o.status_bar, cx),
+                self.pane_check("status_name", |o| &mut o.status_fields.name, cx),
+                self.pane_check("status_counts", |o| &mut o.status_fields.counts, cx),
+                self.pane_check("status_total", |o| &mut o.status_fields.total, cx),
+                self.pane_check("status_size", |o| &mut o.status_fields.size, cx),
+                self.pane_check("status_metadata", |o| &mut o.status_fields.metadata, cx),
+                self.pane_check("status_hints", |o| &mut o.status_fields.hints, cx),
                 self.pane_check("parent_at_root", |o| &mut o.parent_at_root, cx),
                 self.choice(
                     "left_key",

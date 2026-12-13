@@ -170,6 +170,10 @@ pub struct TransferSettings {
     pub start_notice: bool,
     pub finish_notice: bool,
     pub sound: bool,
+    pub sound_connected: bool,
+    pub sound_disconnect: bool,
+    pub sound_sync: bool,
+    pub sound_error: bool,
     pub seconds: u8,
 }
 
@@ -184,6 +188,10 @@ impl Default for TransferSettings {
             start_notice: true,
             finish_notice: true,
             sound: false,
+            sound_connected: false,
+            sound_disconnect: false,
+            sound_sync: false,
+            sound_error: false,
             seconds: 5,
         }
     }
@@ -427,6 +435,21 @@ mod tests {
         assert!(restored.read_error.is_none());
         assert!(restored.configured && restored.startup.dual);
         assert!(restored.restore_layout && restored.show_tabs && !restored.legacy_pane_keys);
+    }
+
+    #[test]
+    fn existing_completion_sound_does_not_enable_new_events() {
+        let mut prefs: super::TransferSettings = serde_json::from_str(r#"{"sound":true}"#).unwrap();
+        assert!(prefs.sound);
+        assert!(!prefs.sound_connected && !prefs.sound_disconnect);
+        assert!(!prefs.sound_sync && !prefs.sound_error);
+        prefs.sound = false;
+        prefs.sound_connected = true;
+        prefs.sound_sync = true;
+        let saved = serde_json::to_value(prefs).unwrap();
+        let restored: super::TransferSettings = serde_json::from_value(saved).unwrap();
+        assert!(restored.sound_connected && restored.sound_sync);
+        assert!(!restored.sound && !restored.sound_error && !restored.sound_disconnect);
     }
 
     #[test]
