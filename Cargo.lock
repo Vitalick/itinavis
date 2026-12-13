@@ -4403,6 +4403,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "itinavis-import"
+version = "0.1.0"
+dependencies = [
+ "encoding_rs",
+ "serde",
+ "tempfile",
+]
+
+[[package]]
 name = "itinavis-outline"
 version = "0.1.0"
 dependencies = [
