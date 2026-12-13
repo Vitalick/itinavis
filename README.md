@@ -26,11 +26,13 @@ On first launch, choose what to open and how to browse folders. **Files** starts
 | Folder tree | Expand branches with the arrows and click a folder to open it in the list. |
 | Columns | Each level you enter stays on the left. The next column previews the selected folder. |
 
-**View > Workspace** (Ctrl+Shift+L) changes the current workspace and the active pane's navigation. Switching to one pane hides the others and keeps their sessions open. **Tab** still reaches them. Check **Also use this layout at startup** to keep your choices. **View > Startup** (Ctrl+Alt+L) changes the defaults for future launches without changing the open window.
+**Alt** or **F10** opens the menu. Use Left and Right to switch menus, Up and Down to choose an action, Enter to run it and Esc to return. **Help > Keyboard shortcuts** (F1) shows the current bindings. **Configuration > Toolbars** lets you add, remove and reorder buttons on the top, side and bottom bars. Reset this section to restore the original layout. Under **Launch** you can save local commands. Review the command and working folder before each run. Omit secrets because these commands are stored in plain text.
 
-In an active SSH session, switching to **Files** hides the terminal and keeps SFTP open. Ctrl+Down brings the terminal back. If a session is already open, switching to an SSH view reuses it.
+**View > Change now** (Ctrl+Shift+L) changes the workspace and the active tab's navigation. Switching to one pane hides the others and keeps their sessions open. **Tab** still reaches them. **Also use this layout at startup** saves the same choices for next time. **View > Startup** (Ctrl+Alt+L) changes the defaults for future launches without changing the open window.
 
-Open **Settings** with `Ctrl+,` or the gear button. Search the nine sections to change language, theme, startup, tabs and shortcuts, file lists, selection, navigation, drives, file operations and terminal colors. Choose **Current pane** or **All panes** for display and drive options. Preview cursor and mark styles, or reset the current section. **Apply** saves without closing, **OK** saves and closes, and **Cancel** discards changes made since the last save.
+In a combined SSH session, switching to **Files** hides the terminal and keeps SFTP open. Ctrl+Down brings the terminal back. If a shell is already open, switching to an SSH view reuses it.
+
+Open **Settings** with `Ctrl+,` or the gear button. Search for a setting, choose **Current pane** or **All panes** where available and preview the result. **Apply** saves without closing, **OK** saves and closes, and **Cancel** discards changes made since the last save. The hidden file and folder bracket switches in **View** affect just the active tab. **Use pane settings** returns it to the saved settings.
 
 On the first save after an upgrade, Itinavis backs up the old `appearance` file as `appearance.bak` and writes versioned JSON to `appearance`. Unreadable files and unknown versions are left intact.
 
@@ -41,6 +43,10 @@ Click **+** above the drive buttons to open the current folder in another tab. R
 Drag a tab along the bar to reorder it, onto another pane to move it, or to an edge to split the pane. Drag the dotted handle next to the tabs to move a whole pane. Drop it in the center to swap panes or at an edge to dock it. Esc cancels the drag. Drag the divider to resize. In the Files workspace, Itinavis can restore the layout and local tabs on startup. It does not reconnect SSH sessions or run saved commands.
 
 Click a drive button or use the selector for more drives. The active drive shows free and total space when available. Use **Settings > Drives** to show either control or always open the root. Otherwise, each tab remembers its last folder on each drive. Click a path segment to go up to that folder.
+
+**File columns.** Click a heading to sort, then click again to reverse. Shift+click adds a secondary sort key, reverses it or removes it. Drag a heading to move it. Drag its right edge to resize it, or double-click the edge to fit a sample of the list. Right-click a heading or use the column button to choose fields, pin the name, switch formats and edit named sets. Local and SFTP lists have separate layouts. Permissions are octal, owner and group are numeric IDs where available. Missing values are distinct from zero.
+
+**View > Brief list** fills columns from top to bottom within one folder. Left and Right move between columns and the wheel scrolls horizontally. The separate folder-level navigation view still shows the successive folders in your path. In very short panes the drive and path controls share a row and the headings and status bar hide until more space is available.
 
 | Control | Action |
 | --- | --- |
@@ -67,15 +73,15 @@ Click a drive button or use the selector for more drives. The active drive shows
 | F2 / Shift+F6 | Rename one file or folder locally or over SFTP. Enter a name without a path. If the name is taken, edit it and try again. |
 | F3 / Ctrl+Q | Open the configured viewer or toggle the built-in quick preview. |
 | F4 | Edit a local file with an external application. |
-| F5 | Copy marked files and folders, or the current item, to the nearest visible sibling file pane. |
-| F6 | Move one file to the other folder after confirmation. |
+| F5 | Review the selection and destination, then copy files or folders. |
+| F6 | Confirm and move selected files or folders. |
 | F7 | Create a folder. |
-| F8 / Delete | Permanently delete one file or empty folder after confirmation. |
+| F8 / Delete | Review the list and choose recycling or confirm permanent deletion. |
 | Ctrl+Down | Focus the local command line or the active SSH terminal. |
 
 **Navigation.** When you enter a folder, the cursor starts on `[..]`. Press Enter or double-click that row to go up. The cursor returns to the folder you left if it is visible. At the root, the first available item is selected. The row stays first even in an empty or filtered list. It cannot be marked or used as a file operation target. Existing marks still apply. The `\` or `/` button jumps to the root, where you can optionally show a disabled `[..]` row. F7 creates folders in the current directory, including when the list is empty.
 
-**File names.** Toggle folder brackets in **View** or **Settings > File list**. They only affect display. Rename from **Files**, the row menu or F2. With the terminal focused, F2 goes to the shell. Windows uses the Hidden attribute and has a separate switch for System. Unix and SFTP use a leading dot. Showing and dimming hidden items are separate options.
+**File names.** Toggle folder brackets in **View** or **Settings > File list**. They only affect display. Rename from **Files**, the row menu or F2. With the terminal focused, F2 goes to the shell. Windows uses the Hidden attribute and has a separate switch for System. Unix and SFTP use a leading dot. Showing and dimming hidden items are separate options. On Windows, names beginning with a dot and badges for hidden and system items have independent controls. Use **Selection** to mark or unmark by mask or invert marks.
 
 **Name filters** match the full name of a file or folder, ignoring case. Use `*.log` for names ending in `.log` or `part-?.txt` for a single character after the dash. The filter follows the pane across folders. Hiding an item clears its mark. Each pane remembers up to 32 recent filters.
 
@@ -83,32 +89,38 @@ Click a drive button or use the selector for more drives. The active drive shows
 
 ## Transfers
 
-Open **Transfers** (Ctrl+J) to see progress, paths and errors. Notifications distinguish queued jobs, starts, completion, cancellation, skips and failures. Click **Details** to jump to the job. The result replaces the start message. Copy and move jobs can be paused, resumed or cancelled. Deletion starts immediately after confirmation and also appears in the log.
+Press **F5** or **F6** and review the selection, total size and final path. The default destination is the nearest visible file pane. You can also choose **Tabs and bookmarks** or type an absolute directory path, even with one pane. A preview cannot receive files. For a single item you can specify a new name. After confirmation, switching tabs leaves the destination unchanged. **More options** includes masks to include or exclude (`*`, `?`, separated by `;`), preservation of supported timestamps and attributes, content verification and queuing.
 
-For a transfer, open a different folder in a visible neighboring pane. A preview cannot receive files. The progress indicator shows activity while the total size is unknown.
+**Ctrl+J** opens the queue and per-item logs. Up to two operations run at once. **Settings > Transfers and deletion** controls sequential execution, collision defaults, verification, notifications, duration and sound. A job that needs a decision frees its running slot. Return to the question from the queue. Choose skip, keep both, a different name or path, merge folders, or replace a file as appropriate. Replacing older files requires comparable timestamps. A decision for all similar cases applies only to that job. Saved defaults are limited to asking, skipping or keeping both.
 
-Up to two transfers run at once. Enable **Run one transfer at a time** in Settings to queue new jobs until the current ones finish. A paused running job keeps its slot and resumes from its current offset once any pending I/O completes. Paused jobs waiting to start can be skipped. The queue lasts for the current app session.
+Files are staged before publication. A move can rename a file on the same filesystem or copy and verify it before removing the source. Skipped files remain in place. If source removal fails, retry that step or keep both copies. On SFTP, replacement uses a temporary backup name and is not atomic. A lost connection can leave a `.itinavis-*.bak` file on the server. Retrying a failed copy starts that file from the beginning.
 
-If a name is taken, the transfer stops and reports the skipped item and completed work. Each new file is staged before publication. Cancelling leaves completed files and created folders in place. Unsupported entries such as symbolic links can stop the job. A move deletes the source file only after the copy succeeds.
+**F8 / Delete** lists the selected items and nested contents. Choose the local recycle bin where supported, or explicitly confirm permanent deletion. SFTP has no recycle bin. A recycle failure never switches to permanent deletion. Unsupported links stop the preflight check. Cancelling leaves completed changes in place. The queue lives in memory. Confirming exit with unfinished operations cancels them and waits for file activity to stop.
 
 ## SSH profiles and bookmarks
 
-**SSH** (Ctrl+N) opens the connection dialog. Enter the host, port and username, then supply a password or a private key path and its optional passphrase. Choose **Connect** for a quick connection, or enter a profile name and click **Save** before connecting.
+**Network > Server manager** (Ctrl+N) and the pinned server list share a catalog. Search by name, group, host or username, browse favorites and recent connections, or jump to an active session. Use **Quick connection** or save a named profile. Verify an unfamiliar fingerprint before saving the host key to `~/.ssh/known_hosts`. A changed host key blocks the connection.
 
-Select a saved profile to reuse, update or remove it. **New** clears the form. Switching profiles clears the password field. The file `ssh-profiles.json` stores the host, port, username, key path and optional terminal color scheme under the profile name. Passwords and passphrases are never saved. Verify an unfamiliar fingerprint before saving the host key to `~/.ssh/known_hosts`. A changed host key blocks the connection.
+Choose **Files** for SFTP without a shell, **Terminal** for an interactive shell without SFTP, or **Files and terminal** for both. Choose the current tab, a new tab, a neighboring pane or a split. Profiles can inherit settings or override the starting folders, file view and terminal colors. The remote starting folder sets the SFTP path. Itinavis sends no shell command when switching tabs.
 
-**Folder bookmarks** (Ctrl+D) are shared across local panes. SFTP bookmarks are saved separately for each profile name, host, port and username in `bookmarks.json`. If you change connection details, update the profile before connecting to keep bookmarks between sessions. Quick connections keep bookmarks only until disconnection.
+Use `/` to nest groups. Change a profile's group to move it. Names can repeat across groups. Choose manual or alphabetical order. Select multiple profiles to open them in tabs or preview changes to just the checked fields. Each connection requests its own credentials. Removing a saved profile leaves active connections open.
 
-The server must support SFTP and an interactive shell with a PTY. The session starts in the SFTP login directory. Use the same selection, preview and transfer commands locally and remotely. Transfers between two servers stream through the desktop.
+`ssh-profiles.json` stores connection settings and key paths. Passwords, passphrases and private key contents are never saved. **Folder bookmarks** (Ctrl+D) are shared across local panes. Saved SFTP bookmarks in `bookmarks.json` follow the profile ID, host, port and user. Existing entries migrate on upgrade. Renaming or moving a profile preserves bookmarks. Changing the server or account keeps the old bookmarks separate. Quick connections keep bookmarks only for the session.
+
+## Import settings
+
+Open **Configuration > Import settings**. Check the proposed path or choose a `wincmd.ini` file and select **Read**. Check the encoding, select sections and compare the current and proposed settings in the two sample panes. Review unsupported entries and choose a substitute for any missing font. External sections require a separate file selection and read.
+
+**Apply** saves a backup and updates display settings, column sets and tab records. Use **Configuration > Undo last import** to restore the previous settings in those areas. Existing tabs stay open. To open available local folders, return to the wizard and select **Open saved local tabs**. Unavailable and network paths stay as records. On Windows, batch opening also skips removable drives and paths with reparse points, including directory links. Import never runs commands, loads plugins, connects to a server or changes F2. It leaves the source file untouched.
 
 ## SSH terminal
 
 **View > Terminal colors** (Ctrl+Shift+P) previews seven schemes. Follow the application theme or choose a separate palette. With a terminal active, **Apply** changes that session. Check **Also use for new sessions** to make it the default. From a local pane the choice applies to future sessions.
 
-Use **Terminal colors** in the connection dialog to override the default for one connection. Click **Save** or **Update** to keep that scheme for the profile. **Default for new sessions** follows the current default.
+Use the tab menu to open an independent terminal on the same SSH connection. Each terminal has its own shell. Ctrl+Down from a file-only session requests a terminal. In a separate terminal tab Ctrl+Shift+F switches to the linked file tab or opens SFTP. Closing a session lists the affected tabs and transfers. Confirmed jobs can continue while the app stays open.
 
 - **Expand terminal** (Ctrl+Shift+Enter in the terminal) and **Show both** switch views without restarting the shell.
-- **Show files here** (Ctrl+Shift+F) opens the shell directory in the associated pane. It uses OSC 7 when available. Otherwise it sends a `printf` command to query `$PWD`.
+- In the embedded terminal **Show files here** (Ctrl+Shift+F) opens the shell directory in the associated pane. It uses OSC 7 when available. Otherwise it sends a `printf` command to query `$PWD`.
 - **Go to pane folder** sends a quoted `cd` to the same shell. Use these commands at an idle POSIX shell prompt with matching SFTP paths.
 - Ctrl+Shift+V pastes into the terminal. Ctrl+Shift+Up returns focus to files. While the terminal has focus it receives normal function keys.
 
@@ -152,6 +164,7 @@ Include each file and directory with its parent and the root. Rows may be out of
 | `itinavis-ui` | GPUI Kit window, keyboard commands, transfer panel, preferences and terminal display. |
 | `itinavis` | Recursive pane layout and translations. |
 | `itinavis-config` | Configuration files, atomic writes and folder bookmarks. |
+| `itinavis-import` | Read-only INI parsing for supported settings, tabs and columns. |
 | `itinavis-files` / `itinavis-files-ui` | File sources, file operations, virtualized lists, filters and navigation. |
 | `itinavis-ssh` | SSH authentication, SFTP and interactive PTY channels. |
 | `itinavis-terminal` | Terminal color schemes and text styles for the visible screen. |
