@@ -1,0 +1,365 @@
+//! Command library. This dialog can edit a draft but never has a send action.
+use super::*;
+mod store;
+use store::Entries;
+
+struct Library {
+    owner: WeakEntity<Dispatch>,
+    path: PathBuf,
+    saved: Entries,
+    imported: Entries,
+    filter: Entity<InputState>,
+    name: Entity<InputState>,
+    text: Entity<TextareaState>,
+    variable: Entity<InputState>,
+    page: usize,
+    busy: bool,
+    status: Option<&'static str>,
+}
+
+impl Dispatch {
+    pub(super) fn library(&mut self, _: &ClickEvent, win: &mut Window, cx: &mut Context<Self>) {
+        if self.direct {
+            return;
+        }
+        let path = settings::config_file("terminal-commands.json");
+        cx.spawn_in(win, async move |owner, cx| {
+            let loaded = cx
+                .background_spawn(async move {
+                    let path = path?;
+                    store::load(&path).map(|entries| (path, entries))
+                })
+                .await;
+            let _ = owner.update_in(cx, |form, win, cx| {
+                let Ok((path, saved)) = loaded else {
+                    form.error = Some(label("snippet_error"));
+                    cx.notify();
+                    return;
+                };
+                if form.direct || !form.valid_draft(cx) {
+                    return;
+                }
+                let weak = cx.weak_entity();
+                let input =
+                    cx.new(|cx| InputState::new(win, cx).placeholder(label("snippet_search")));
+                let view = cx.new(|cx| {
+                    cx.subscribe(&input, |s: &mut Library, _, _: &InputEvent, cx| {
+                        s.page = 0;
+                        cx.notify()
+                    })
+                    .detach();
+                    Library {
+                        owner: weak,
+                        path,
+                        saved,
+                        imported: Entries::new(),
+                        page: 0,
+                        busy: false,
+                        status: None,
+                        filter: input.clone(),
+                        name: cx
+                            .new(|cx| InputState::new(win, cx).placeholder(label("snippet_name"))),
+                        text: cx.new(|cx| TextareaState::new(win, cx).rows(4)),
+                        variable: cx
+                            .new(|cx| InputState::new(win, cx).placeholder(label("snippet_param"))),
+                    }
+                });
+                win.open_dialog(cx, move |d, win, _| {
+                    d.title(label("snippet_library"))
+                        .width(win.rem_size() * 38.)
+                        .child(view.clone())
+                });
+                win.on_next_frame(move |win, cx| win.focus(&input.focus_handle(cx), cx));
+            });
+        })
+        .detach();
+    }
+
+    fn valid_draft(&self, cx: &App) -> bool {
+        self.targets
+            .iter()
+            .find(|r| r.id == self.active)
+            .is_none_or(|r| {
+                r.shell
+                    .upgrade()
+                    .is_some_and(|s| s.read(cx).epoch == r.epoch && !s.read(cx).locked())
+            })
+    }
+}
+
+fn expand(body: &str, value: &str) -> Option<String> {
+    let count = body.matches("{{value}}").count();
+    if count == 0 {
+        return Some(body.to_owned());
+    }
+    if value.is_empty()
+        || value.contains(char::is_control)
+        || body.len() - count * 9 + count.checked_mul(value.len())? > 65536
+    {
+        return None;
+    }
+    Some(body.replace("{{value}}", value))
+}
+
+impl Library {
+    fn choose(&mut self, name: String, import: bool, win: &mut Window, cx: &mut Context<Self>) {
+        let map = if import { &self.imported } else { &self.saved };
+        let Some(body) = map.get(&name) else { return };
+        self.name.update(cx, |s, cx| s.set_value(name, win, cx));
+        self.text
+            .update(cx, |s, cx| s.set_value(body.clone(), win, cx));
+        self.variable.update(cx, |s, cx| s.set_value("", win, cx));
+        self.status = None;
+        cx.notify();
+    }
+
+    fn import(&mut self, _: &ClickEvent, win: &mut Window, cx: &mut Context<Self>) {
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(label("legacy_pick").into()),
+        });
+        self.busy = true;
+        cx.notify();
+        cx.spawn_in(win, async move |owner, cx| {
+            let result = if let Ok(Ok(Some(files))) = chosen.await
+                && let Some(file) = files.into_iter().next()
+            {
+                Some(
+                    cx.background_spawn(async move { store::legacy(&file) })
+                        .await,
+                )
+            } else {
+                None
+            };
+            let _ = owner.update(cx, |s, cx| {
+                s.busy = false;
+                match result {
+                    Some(Ok(list)) => {
+                        s.imported = list;
+                        s.page = 0;
+                        s.status = Some("snippet_imported")
+                    }
+                    Some(Err(_)) => s.status = Some("snippet_invalid"),
+                    _ => {}
+                }
+                cx.notify()
+            });
+        })
+        .detach();
+    }
+
+    fn modify(&mut self, remove: bool, win: &mut Window, cx: &mut Context<Self>) {
+        let name = self.name.read(cx).value().trim().to_owned();
+        let body = self.text.read(cx).value().to_string();
+        if self.busy {
+            return;
+        }
+        if remove && !self.saved.contains_key(&name) || !remove && !store::valid(&name, &body) {
+            self.status = Some("snippet_invalid");
+            cx.notify();
+            return;
+        }
+        let mut next = self.saved.clone();
+        let confirm = if remove {
+            next.remove(&name);
+            true
+        } else {
+            next.insert(name.clone(), body).is_some()
+        };
+        if !confirm {
+            self.commit(next, cx);
+            return;
+        }
+        let weak = cx.weak_entity();
+        win.open_alert_dialog(cx, move |d, _, _| {
+            let weak = weak.clone();
+            let next = next.clone();
+            d.confirm()
+                .title(label(if remove {
+                    "delete"
+                } else {
+                    "snippet_overwrite"
+                }))
+                .child(name.clone())
+                .button_props(commands::buttons("apply"))
+                .on_ok(move |_, _, cx| {
+                    let _ = weak.update(cx, |s, cx| s.commit(next.clone(), cx));
+                    true
+                })
+        });
+    }
+
+    fn commit(&mut self, next: Entries, cx: &mut Context<Self>) {
+        self.busy = true;
+        cx.notify();
+        let path = self.path.clone();
+        let before = self.saved.clone();
+        let job =
+            cx.background_spawn(async move { store::update(&path, &before, &next).map(|_| next) });
+        cx.spawn(async move |owner, cx| {
+            let result = job.await;
+            let _ = owner.update(cx, |s, cx| {
+                s.busy = false;
+                s.status = Some(match result {
+                    Ok(saved) => {
+                        s.saved = saved;
+                        s.page = 0;
+                        "doc_saved"
+                    }
+                    Err(_) => "snippet_error",
+                });
+                cx.notify()
+            });
+        })
+        .detach();
+    }
+
+    fn insert(&mut self, _: &ClickEvent, win: &mut Window, cx: &mut Context<Self>) {
+        let val = self.variable.read(cx).value();
+        let Some(text) =
+            expand(&self.text.read(cx).value(), &val).filter(|s| store::valid("draft", s))
+        else {
+            self.status = Some("snippet_invalid");
+            cx.notify();
+            return;
+        };
+        let ok = self
+            .owner
+            .update(cx, |form, cx| {
+                if form.direct || !form.valid_draft(cx) {
+                    return false;
+                }
+                form.input
+                    .update(cx, |input, cx| input.insert(&text, win, cx));
+                true
+            })
+            .unwrap_or(false);
+        if ok {
+            win.close_dialog(cx)
+        } else {
+            self.status = Some("terminal_missing");
+            cx.notify()
+        }
+    }
+}
+
+impl Render for Library {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let query = self.filter.read(cx).value().trim().to_lowercase();
+        let mut list = div().flex().flex_col().gap_1();
+        let entries = [(true, &self.imported), (false, &self.saved)]
+            .into_iter()
+            .flat_map(|(legacy, map)| map.iter().map(move |(n, b)| (legacy, n, b)))
+            .filter(|(_, name, body)| {
+                query.is_empty()
+                    || name.to_lowercase().contains(&query)
+                    || body.to_lowercase().contains(&query)
+            })
+            .collect::<Vec<_>>();
+        let pages = entries.len().div_ceil(4).max(1);
+        for (i, (legacy, name, _)) in entries.into_iter().enumerate().skip(4 * self.page).take(4) {
+            let name = name.clone();
+            let caption = if legacy {
+                format!("TOML · {name}")
+            } else {
+                name.clone()
+            };
+            list = list.child(
+                Button::new(SharedString::from(format!("saved-command-{i}")))
+                    .small()
+                    .label(caption)
+                    .disabled(self.busy)
+                    .on_click(
+                        cx.listener(move |s, _, win, cx| s.choose(name.clone(), legacy, win, cx)),
+                    ),
+            );
+        }
+        let btn = |key: &'static str| {
+            Button::new(key)
+                .small()
+                .disabled(self.busy)
+                .label(label(key))
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .text_sm()
+            .child(
+                div()
+                    .flex()
+                    .gap_1()
+                    .items_center()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(Input::new(&self.filter).aria_label(label("snippet_search"))),
+                    )
+                    .child(
+                        Button::new("snippet-prev")
+                            .small()
+                            .label("‹")
+                            .disabled(self.page == 0)
+                            .on_click(cx.listener(|s, _, _, cx| {
+                                s.page = s.page.saturating_sub(1);
+                                cx.notify()
+                            })),
+                    )
+                    .child(format!("{}/{pages}", self.page + 1))
+                    .child(
+                        Button::new("snippet-next")
+                            .small()
+                            .label("›")
+                            .disabled(self.page + 1 >= pages)
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                s.page = (s.page + 1).min(pages - 1);
+                                cx.notify()
+                            })),
+                    )
+                    .child(btn("snippet_import").on_click(cx.listener(Self::import))),
+            )
+            .child(list)
+            .child(Input::new(&self.name).aria_label(label("snippet_name")))
+            .child(Textarea::new(&self.text).aria_label(label("command")))
+            .child(Input::new(&self.variable).aria_label(label("snippet_param")))
+            .child(label("snippet_warning"))
+            .when_some(self.status, |d, k| d.child(label(k)))
+            .child(
+                div()
+                    .flex()
+                    .gap_1()
+                    .flex_wrap()
+                    .child(
+                        btn("doc_save")
+                            .on_click(cx.listener(|s, _, win, cx| s.modify(false, win, cx))),
+                    )
+                    .child(
+                        btn("delete")
+                            .on_click(cx.listener(|s, _, win, cx| s.modify(true, win, cx))),
+                    )
+                    .child(
+                        btn("snippet_insert")
+                            .primary()
+                            .on_click(cx.listener(Self::insert)),
+                    ),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::expand;
+    #[test]
+    fn placeholders_are_literal_single_pass_and_bounded() {
+        assert_eq!(
+            expand("echo {{value}}", "$HOME {{value}}").unwrap(),
+            "echo $HOME {{value}}"
+        );
+        assert!(expand("echo {{value}}", "").is_none());
+        assert!(expand("echo {{value}}", "a\nb").is_none());
+        assert!(expand(&"{{value}}".repeat(4096), "0123456789abcdefgh").is_none());
+    }
+}

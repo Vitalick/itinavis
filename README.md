@@ -156,6 +156,10 @@ Open **Configuration > Import settings**. Check the proposed path or choose a `w
 
 ## SSH terminal
 
+In **Ctrl+Shift+M**, open **Saved commands**. Enter a name such as `Tools/Location` and a command such as `Get-Location`. Use `{{value}}` for a single literal parameter. **Open TOML** lists commands from a selected copy of `sessions.toml` for individual review. **Save** records the template in plain text in the workspace. Keep secrets out of it. **Insert into draft** does not send anything. Check the expanded command and recipients before sending.
+
+The terminal menu can save the selection or screen as text. The optional HEX/ASCII viewer records the latest 8 KiB of incoming bytes after confirmation. Pausing holds a separate snapshot. Closing the viewer or locking the terminal clears the buffers.
+
 **Ctrl+Shift+B** copies a rectangular block of terminal cells. The terminal menu can also preserve screen line breaks. For command-line work, see [interactive SFTP and the JSON Lines API](crates/itinavis-cli/README.md).
 
 **View > Terminal colors** (Ctrl+Shift+P) previews seven schemes. Follow the application theme or choose a separate palette. With a terminal active, **Apply** changes that session. Check **Also use for new sessions** to make it the default. From a local pane the choice applies to future sessions.

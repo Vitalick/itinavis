@@ -1,0 +1,174 @@
+use serde::Deserialize;
+use std::{
+    collections::BTreeMap,
+    fs::{self, File},
+    io::{self, Read},
+    path::Path,
+};
+
+pub(super) type Entries = BTreeMap<String, String>;
+const LIMIT: u64 = 4 * 1024 * 1024;
+
+fn read_file(path: &Path) -> io::Result<zeroize::Zeroizing<String>> {
+    let mut text = zeroize::Zeroizing::new(String::new());
+    File::open(path)?
+        .take(LIMIT + 1)
+        .read_to_string(&mut text)?;
+    if text.len() as u64 > LIMIT {
+        return Err(io::ErrorKind::FileTooLarge.into());
+    }
+    Ok(text)
+}
+
+pub(super) fn valid(name: &str, body: &str) -> bool {
+    name.len() <= 256
+        && !name.contains(['\\', ':'])
+        && !name.contains(char::is_control)
+        && name
+            .split('/')
+            .all(|part| !matches!(part, "" | "." | "..") && part.trim() == part)
+        && body.len() <= 65536
+        && !body.trim().is_empty()
+        && !body
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\t' | '\r'))
+}
+
+pub(super) fn load(path: &Path) -> io::Result<Entries> {
+    match read_file(path) {
+        Ok(text) => {
+            let entries: Entries =
+                serde_json::from_str(&text).map_err(|_| io::ErrorKind::InvalidData)?;
+            if entries.len() > 2000 || entries.iter().any(|(n, b)| !valid(n, b)) {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            Ok(entries)
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Entries::new()),
+        Err(e) => Err(e),
+    }
+}
+
+pub(super) fn update(path: &Path, expected: &Entries, entries: &Entries) -> io::Result<()> {
+    if entries.len() > 2000 || entries.iter().any(|(n, b)| !valid(n, b)) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let bytes = serde_json::to_vec_pretty(entries)?;
+    if bytes.len() as u64 > LIMIT {
+        return Err(io::ErrorKind::FileTooLarge.into());
+    }
+    fs::create_dir_all(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    let guard = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .read(true)
+        .open(path.with_extension("lock"))?;
+    guard.try_lock().map_err(|_| io::ErrorKind::WouldBlock)?;
+    if &load(path)? != expected {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    itinavis_config::write_config(path, &bytes)
+}
+
+#[derive(Deserialize)]
+struct Snippet {
+    name: String,
+    body: String,
+}
+
+#[derive(Deserialize)]
+struct Folder {
+    name: String,
+    #[serde(default)]
+    commands: Vec<Snippet>,
+    #[serde(default)]
+    folders: Vec<Folder>,
+}
+
+impl Folder {
+    fn gather(self, parent: &str, out: &mut Entries) -> io::Result<()> {
+        for command in self.commands {
+            let path = format!("{parent}{}", command.name);
+            if command.name.contains('/')
+                || !valid(&path, &command.body)
+                || out.len() >= 2000
+                || out.insert(path, command.body).is_some()
+            {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+        }
+        for folder in self.folders {
+            if folder.name.contains('/') || !valid(&folder.name, "x") {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            let path = format!("{parent}{}/", folder.name);
+            if path.len() > 256 {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            folder.gather(&path, out)?;
+        }
+        Ok(())
+    }
+}
+
+/// Keep only explicitly selected command bodies. Ignore sessions, login sequences and paths.
+pub(super) fn legacy(path: &Path) -> io::Result<Entries> {
+    let text = read_file(path)?;
+    let root: Folder = toml::from_str(&text).map_err(|_| io::ErrorKind::InvalidData)?;
+    let mut out = Entries::new();
+    root.gather("", &mut out)?;
+    if out.is_empty() {
+        return Err(io::ErrorKind::NotFound.into());
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn legacy_commands_are_inert_until_individually_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("sessions.toml");
+        let store = dir.path().join("saved.json");
+        fs::write(
+            &file,
+            r#"name="Sessions"
+[[sessions]]
+name="Ignore"
+password="EXCLUDED"
+[[folders]]
+name="Серверы"
+[[folders.commands]]
+name="путь"
+body="pwd"
+[[folders.commands]]
+name="other"
+body="Get-Location"
+"#,
+        )
+        .unwrap();
+        let imported = legacy(&file).unwrap();
+        assert_eq!(imported.len(), 2);
+        assert!(!store.exists());
+        let name = "Серверы/путь";
+        let entries = Entries::from([(name.to_owned(), imported[name].clone())]);
+        update(&store, &Entries::new(), &entries).unwrap();
+        assert_eq!(load(&store).unwrap(), entries);
+        let text = fs::read_to_string(&store).unwrap();
+        assert!(!text.contains("EXCLUDED") && !text.contains("other"));
+        assert!(update(&store, &Entries::new(), &Entries::new()).is_err());
+        assert_eq!(load(&store).unwrap(), entries);
+        update(&store, &entries, &Entries::new()).unwrap();
+        assert!(load(&store).unwrap().is_empty());
+    }
+    #[test]
+    fn unsafe_folders_and_terminal_controls_are_rejected() {
+        for name in ["", "a//b", "../dir", "folder/..", "a\\b", "foo\nbar"] {
+            assert!(!valid(name, "pwd"))
+        }
+        assert!(!valid("text", "\x1b[2J"));
+        assert!(valid("tools/location", "pwd\nGet-Location"));
+    }
+}

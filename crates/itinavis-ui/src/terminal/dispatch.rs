@@ -1,6 +1,7 @@
 //! Explicit input to existing terminal sessions. Capturing weak references at
 //! dialog creation prevents reconnects and newly opened tabs from joining in.
 use super::*;
+mod library;
 use gpui_kit::component::{
     checkbox::Checkbox,
     dialog::DialogId,
@@ -305,6 +306,13 @@ impl Render for Dispatch {
                     .gap_1()
                     .items_center()
                     .child(format!("{} ({count})", label("terminal_recipients")))
+                    .child(
+                        Button::new("commands-library")
+                            .small()
+                            .disabled(self.direct)
+                            .label(label("snippet_library"))
+                            .on_click(cx.listener(Self::library)),
+                    )
                     .child(
                         Button::new("active")
                             .small()

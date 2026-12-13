@@ -5,6 +5,7 @@ use percent_encoding::percent_decode_str;
 use std::{path::Path, sync::LazyLock};
 
 mod dispatch;
+mod hex;
 mod history;
 #[cfg(test)]
 #[path = "terminal/tests.rs"]
@@ -219,6 +220,7 @@ pub(super) struct Shell {
     pointer: pointer::Pointer,
     search: history::Search,
     recording: Option<async_channel::Sender<Vec<u8>>>,
+    hex: Option<Entity<hex::Inspector>>,
     log_id: u64,
     draft: Option<Entity<gpui_kit::component::input::TextareaState>>,
     focus_events: Option<[Subscription; 2]>,
@@ -238,6 +240,9 @@ impl Shell {
             while let Ok(data) = reader.recv().await {
                 let Ok(request) = shell.update(cx, |s, cx| {
                     s.record_output(&data);
+                    if let Some(hex) = &s.hex {
+                        hex.update(cx, |view, cx| view.append(&data, cx));
+                    }
                     s.parser.process(&data);
                     let replies = std::mem::take(&mut s.parser.callbacks_mut().replies);
                     if !replies.is_empty()
@@ -270,6 +275,9 @@ impl Shell {
             let _ = shell.update(cx, |s, cx| {
                 s.closed = true;
                 s.recording = None;
+                if let Some(hex) = &s.hex {
+                    hex.update(cx, |view, cx| view.disconnect(cx));
+                }
                 let _ = s.owner.update(cx, |_, cx| cx.notify());
                 if let Some(error) = s.terminal.error() {
                     s.error = Some(error);
@@ -307,6 +315,7 @@ impl Shell {
             pointer: pointer::Pointer::default(),
             search: history::Search::default(),
             recording: None,
+            hex: None,
             log_id: 0,
             draft: None,
             focus_events: None,
@@ -325,6 +334,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         self.owner = owner;
+        self.end_inspection(cx);
         self.epoch += 1;
         self.pending = None;
         self.focus_events = None;
@@ -761,7 +771,7 @@ impl Render for Shell {
                         },
                     ));
                 let menu = Self::history_menu(menu, &menu_owner, alternate);
-                Self::log_menu(menu, &menu_owner, closed, recording)
+                Self::log_menu(menu, &menu_owner, closed, recording, selected)
             })
             .into_any_element()
     }

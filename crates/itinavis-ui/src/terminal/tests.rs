@@ -34,7 +34,7 @@ impl Session for Loopback {
 }
 
 #[gpui_kit::test]
-async fn block_shortcut_copies_grid_cells_without_sending_input(cx: &mut TestAppContext) {
+async fn block_shortcut_and_hex_view_never_send_input(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let folder = Location {
         source: Arc::new(LocalFiles),
@@ -52,7 +52,7 @@ async fn block_shortcut_copies_grid_cells_without_sending_input(cx: &mut TestApp
         .await
         .unwrap();
     let (input, received) = async_channel::bounded(2);
-    let (_keep_open, output) = async_channel::bounded(1);
+    let (incoming, output) = async_channel::bounded(1);
     let shell = cx
         .update_window(window, |_, win, cx| {
             win.activate_window();
@@ -92,8 +92,39 @@ async fn block_shortcut_copies_grid_cells_without_sending_input(cx: &mut TestApp
             Some("界xQ\nbB")
         );
         assert!(received.is_empty());
+        shell.update(cx, |s, cx| s.confirm_hex(win, cx));
+        assert!(shell.read(cx).hex.is_none());
     })
     .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("ok", cx);
+    })
+    .unwrap();
+    cx.background_executor
+        .advance_clock(std::time::Duration::from_millis(300));
+    cx.run_until_parked();
+    incoming.try_send(vec![b'A'; 300]).unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(shell.read(cx).hex.is_some());
+        assert!(win.find("hex-pause").visible());
+        win.click("terminal_hex_previous", cx);
+        win.render_frame(cx);
+        win.click("hex-clear", cx);
+        win.render_frame(cx);
+        win.press("escape", cx);
+    })
+    .unwrap();
+    cx.background_executor
+        .advance_clock(std::time::Duration::from_millis(300));
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert!(shell.read(cx).hex.is_none());
+        assert!(received.is_empty());
+    });
 }
 
 #[gpui_kit::test]
@@ -172,7 +203,22 @@ async fn local_picker_and_session_dispatch_are_reachable(cx: &mut TestAppContext
     .unwrap();
     cx.run_until_parked();
     second.try_send(vec![]).unwrap();
-    keys(cx, &["ctrl-shift-m", "#all"]);
+    let path = crate::settings::config_file("terminal-commands.json").unwrap();
+    std::fs::write(path, r#"{"Tools/Echo":"echo 1"}"#).unwrap();
+    keys(
+        cx,
+        &[
+            "ctrl-shift-m",
+            "#all",
+            "#commands-library",
+            "#saved-command-0",
+            "#snippet_insert",
+        ],
+    );
+    cx.background_executor
+        .advance_clock(std::time::Duration::from_millis(300));
+    cx.run_until_parked();
+    assert!(rx_a.is_empty(), "the library can only populate the draft");
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         let draft = w.read(cx).shell().unwrap().read(cx).draft.clone().unwrap();
@@ -180,7 +226,7 @@ async fn local_picker_and_session_dispatch_are_reachable(cx: &mut TestAppContext
     })
     .unwrap();
     cx.run_until_parked();
-    keys(cx, &["=echo 1", "ctrl-enter", "=echo 2", "enter"]);
+    keys(cx, &["ctrl-enter", "=echo 2", "enter"]);
     cx.update(|cx| {
         let draft = w.read(cx).shell().unwrap().read(cx).draft.clone().unwrap();
         assert_eq!(draft.read(cx).value().as_str(), "echo 1\necho 2");

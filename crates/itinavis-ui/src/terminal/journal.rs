@@ -10,7 +10,8 @@ const PARTS: u8 = 5;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
-    Snapshot,
+    Screen,
+    Selection,
     Plain,
     Raw,
 }
@@ -172,19 +173,20 @@ impl Shell {
             return;
         }
         let directory = std::env::home_dir().unwrap_or_default();
-        let name = match mode {
-            Mode::Plain => "terminal.log",
-            Mode::Raw => "terminal.bin",
-            Mode::Snapshot => "screen.txt",
+        let (name, snapshot) = match mode {
+            Mode::Plain => ("terminal.log", None),
+            Mode::Raw => ("terminal.bin", None),
+            Mode::Screen => ("screen.txt", Some(self.parser.screen().contents())),
+            Mode::Selection => {
+                let Some(selection) = self.pointer.selected else {
+                    return;
+                };
+                ("selection.txt", Some(selection.text(self.parser.screen())))
+            }
         };
+        let snapshot = snapshot.map(zeroize::Zeroizing::new);
         let filename = cx.prompt_for_new_path(&directory, Some(name));
         let epoch = self.epoch;
-        let snapshot = (mode == Mode::Snapshot).then(|| {
-            let screen = self.parser.screen();
-            self.pointer
-                .selected
-                .map_or_else(|| screen.contents(), |s| s.text(screen))
-        });
         cx.spawn(async move |owner, cx| {
             let Ok(Ok(Some(path))) = filename.await else {
                 return;
@@ -246,15 +248,32 @@ impl Shell {
         owner: &WeakEntity<Self>,
         closed: bool,
         recording: bool,
+        selected: bool,
     ) -> PopupMenu {
         let save = owner.clone();
-        let mut menu =
-            menu.separator()
-                .item(
-                    PopupMenuItem::new(label("terminal_export")).on_click(move |_, _, cx| {
-                        let _ = save.update(cx, |s, cx| s.save_output(Mode::Snapshot, cx));
+        let selection = owner.clone();
+        let mut menu = menu
+            .separator()
+            .item(
+                PopupMenuItem::new(label("terminal_export")).on_click(move |_, _, cx| {
+                    let _ = save.update(cx, |s, cx| s.save_output(Mode::Screen, cx));
+                }),
+            )
+            .item(
+                PopupMenuItem::new(label("terminal_export_selection"))
+                    .disabled(!selected)
+                    .on_click(move |_, _, cx| {
+                        let _ = selection.update(cx, |s, cx| s.save_output(Mode::Selection, cx));
                     }),
-                );
+            );
+        if !closed {
+            let inspector = owner.clone();
+            menu = menu.item(PopupMenuItem::new(label("terminal_hex")).on_click(
+                move |_, win, cx| {
+                    let _ = inspector.update(cx, |s, cx| s.confirm_hex(win, cx));
+                },
+            ));
+        }
         if recording {
             let stop = owner.clone();
             return menu.item(PopupMenuItem::new(label("terminal_stop_log")).on_click(

@@ -131,6 +131,7 @@ impl Form {
                 s.epoch += 1;
                 s.guard = guard.clone();
                 s.recording = None;
+                s.end_inspection(cx);
                 s.draft = None;
                 s.pending = None;
                 s.pointer.selected = None;
