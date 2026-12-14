@@ -32,6 +32,7 @@ pub(super) struct Drives {
     server: Option<String>,
     last: HashMap<PathBuf, PathBuf>,
     popup: Option<DriveMenu>,
+    actions: Option<(HeaderMenu, Entity<PopupMenu>, Subscription)>,
     place: usize,
     place_scroll: UniformListScrollHandle,
 }
@@ -51,6 +52,7 @@ impl Drives {
             server: remote.then(|| String::from("SFTP")),
             last: HashMap::new(),
             popup: None,
+            actions: None,
             place: 0,
             place_scroll: UniformListScrollHandle::default(),
         };
@@ -119,7 +121,48 @@ impl Drives {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HeaderMenu {
+    Favorites,
+    Space,
+}
+
 impl FilePane {
+    pub fn show_favorites(
+        &mut self,
+        menu: Entity<PopupMenu>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_header_menu(HeaderMenu::Favorites, menu, win, cx);
+    }
+
+    pub(crate) fn has_header_menu(&self) -> bool {
+        self.drives.actions.is_some()
+    }
+
+    pub(crate) fn show_header_menu(
+        &mut self,
+        kind: HeaderMenu,
+        menu: Entity<PopupMenu>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let dismiss = cx.subscribe(&menu, |p, menu, _: &DismissEvent, cx| {
+            if p.drives
+                .actions
+                .as_ref()
+                .is_some_and(|(_, shown, _)| shown == &menu)
+            {
+                p.drives.actions = None;
+                cx.notify();
+            }
+        });
+        menu.focus_handle(cx).focus(win, cx);
+        self.drives.actions = Some((kind, menu, dismiss));
+        cx.notify();
+    }
+
     pub(crate) fn remember_drive(&mut self, cx: &mut Context<Self>) {
         let path = &self.folder.path;
         #[cfg(windows)]
@@ -146,6 +189,19 @@ impl FilePane {
         cx.emit(PaneEvent::Activate);
         let target = self.drives.destination(root, self.options.always_root);
         self.go_to(target, cx);
+    }
+
+    pub(crate) fn search_roots(&self) -> Vec<(String, String)> {
+        self.drives
+            .items
+            .iter()
+            .map(|drive| {
+                (
+                    self.drive_title(drive),
+                    self.path_label(&drive.root).to_string(),
+                )
+            })
+            .collect()
     }
 
     /// The same menu is used by the selector and by the pane shortcuts.

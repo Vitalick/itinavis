@@ -12,8 +12,8 @@ const KEYS: [&str; 7] = [
     "snapshot_before",
 ];
 
-struct Search {
-    pane: WeakEntity<FilePane>,
+struct Search<T: TileHost> {
+    owner: WeakEntity<T>,
     root: usize,
     report: Arc<Report>,
     index: Option<Arc<Index>>,
@@ -25,46 +25,44 @@ struct Search {
     error: Option<String>,
 }
 
-impl Drop for Search {
+impl<T: TileHost> Drop for Search<T> {
     fn drop(&mut self) {
         self.scan.cancel()
     }
 }
 
-impl FilePane {
-    pub(super) fn snapshot_search(&self, win: &mut Window, cx: &mut Context<Self>) {
-        let Some(map) = self.map.as_ref() else { return };
-        let root = map.root;
-        let pane = cx.weak_entity();
-        let report = map.report.clone();
-        let fields = KEYS.map(|key| cx.new(|cx| InputState::new(win, cx).placeholder(label(key))));
-        let focus = fields[0].clone();
-        let form = cx.new(|cx| {
-            let mut s = Search {
-                pane,
-                root,
-                report,
-                index: None,
-                fields,
-                ids: vec![],
-                page: 0,
-                scan: Scan::default(),
-                busy: false,
-                error: None,
-            };
-            s.run(cx);
-            s
-        });
-        win.open_dialog(cx, move |d, _, _| {
-            d.title(label("snapshot_search"))
-                .w(px(650.))
-                .child(form.clone())
-        });
-        win.on_next_frame(move |win, cx| focus.update(cx, |field, cx| field.focus(win, cx)));
-    }
+pub(super) fn snapshot_search<T: TileHost>(host: &T, win: &mut Window, cx: &mut Context<T>) {
+    let Some(map) = host.map() else { return };
+    let root = map.root;
+    let owner = cx.weak_entity();
+    let report = map.report.clone();
+    let fields = KEYS.map(|key| cx.new(|cx| InputState::new(win, cx).placeholder(label(key))));
+    let focus = fields[0].clone();
+    let form = cx.new(|cx| {
+        let mut s = Search {
+            owner,
+            root,
+            report,
+            index: None,
+            fields,
+            ids: vec![],
+            page: 0,
+            scan: Scan::default(),
+            busy: false,
+            error: None,
+        };
+        s.run(cx);
+        s
+    });
+    win.open_dialog(cx, move |d, win, _| {
+        d.title(label("snapshot_search"))
+            .w((win.viewport_size().width - px(36.)).min(px(650.)))
+            .child(form.clone())
+    });
+    win.on_next_frame(move |win, cx| focus.update(cx, |field, cx| field.focus(win, cx)));
 }
 
-impl Search {
+impl<T: TileHost> Search<T> {
     fn query(&self, cx: &App) -> Option<Query> {
         let [name, path, extension, min, max, since, before] = self
             .fields
@@ -148,7 +146,7 @@ impl Search {
     }
 }
 
-impl Render for Search {
+impl<T: TileHost> Render for Search<T> {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let field = |i: usize| {
             div().flex_1().min_w_0().child(
@@ -243,6 +241,9 @@ impl Render for Search {
                         let bytes = format_size(node.bytes, true);
                         div()
                             .id(("result", id))
+                            .test_support()
+                            .role(Role::Button)
+                            .aria_label(path.clone())
                             .flex()
                             .items_center()
                             .gap_2()
@@ -253,19 +254,11 @@ impl Render for Search {
                             .child(bytes)
                             .on_click(cx.listener(move |s, _, win, cx| {
                                 let opened = s
-                                    .pane
-                                    .update(cx, |pane, cx| {
-                                        if pane.ready()
-                                            && pane.map.as_ref().is_some_and(|m| {
-                                                m.root == s.root
-                                                    && Arc::ptr_eq(&s.report, &m.report)
-                                            })
-                                        {
-                                            pane.open_tile(id, false, cx);
-                                            true
-                                        } else {
-                                            false
-                                        }
+                                    .owner
+                                    .update(cx, |host, cx| {
+                                        host.map().is_some_and(|m| {
+                                            m.root == s.root && Arc::ptr_eq(&s.report, &m.report)
+                                        }) && host.show_result(id, cx)
                                     })
                                     .unwrap_or(false);
                                 if opened {

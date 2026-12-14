@@ -257,6 +257,47 @@ async fn dialog_finds_nested_result_and_reveals_it_in_the_originating_pane(
 }
 
 #[gpui_kit::test]
+async fn criteria_tabs_keep_values_and_apply_hidden_filters(cx: &mut TestAppContext) {
+    let (window, _) = open_search(cx).await;
+    frame(cx, window, |win, cx| {
+        win.input("*.txt", cx);
+        win.click("search_limits", cx);
+    });
+    frame(cx, window, |win, cx| {
+        win.click("search_min_size", cx);
+        win.input("7", cx);
+        win.click("search_text", cx);
+    });
+    frame(cx, window, |win, cx| {
+        win.click("search_content", cx);
+        win.input("^cont", cx);
+        win.click("search_content_regex", cx);
+    });
+    for tab in [
+        "search_attributes",
+        "search_duplicates",
+        "search_presets",
+        "search_general",
+    ] {
+        frame(cx, window, |win, cx| win.click(tab, cx));
+    }
+    frame(cx, window, |win, cx| {
+        assert_eq!(win.find("search_mask").value(), Some("*.txt"));
+        assert_eq!(win.find("search_content").value(), Some("^cont"));
+        win.click("search-go", cx);
+    });
+    frame(cx, window, |win, cx| {
+        assert!(win.find(("search-result", 0usize)).visible());
+        assert!(win.try_find(("search-result", 1usize)).is_none());
+        win.click("search_reset", cx);
+    });
+    frame(cx, window, |win, _| {
+        assert_eq!(win.find("search_mask").value(), Some(""));
+        assert!(win.try_find(("search-result", 0usize)).is_none());
+    });
+}
+
+#[gpui_kit::test]
 async fn dialog_down_and_enter_open_the_highlighted_result(cx: &mut TestAppContext) {
     let (window, pane) = open_search(cx).await;
     frame(cx, window, |win, cx| win.input("*.txt", cx));
@@ -320,5 +361,175 @@ async fn dialog_stop_then_escape_keeps_the_current_folder(cx: &mut TestAppContex
         assert!(win.try_find("search-go").is_none());
         assert_eq!(pane.read(cx).folder.path, Path::new("/root"));
         assert_eq!(pane.read(cx).filter(), "*.log");
+    });
+}
+
+#[gpui_kit::test]
+async fn result_sort_filter_copy_and_remove_keep_the_source_intact(cx: &mut TestAppContext) {
+    let (window, pane) = open_search(cx).await;
+    frame(cx, window, |win, cx| {
+        win.input("*.txt", cx);
+        win.press("enter", cx);
+    });
+    let menu_action = |cx: &mut TestAppContext, row, action| {
+        frame(cx, window, |win, cx| {
+            win.right_click(("search-result", row), cx)
+        });
+        frame(cx, window, |win, cx| {
+            let mut menu = win.within("popup-menu");
+            let action = menu.find_by_label(&itinavis::label(action));
+            menu.click(action.path().last().unwrap().clone(), cx);
+        });
+    };
+    frame(cx, window, |win, cx| win.click("search_result_name", cx));
+    frame(cx, window, |win, _| {
+        let first = win.find(("search-result", 0usize));
+        assert!(first.label().unwrap().ends_with("result.TXT"));
+    });
+    menu_action(cx, 0usize, "search_result_copy_all");
+    let base = Path::new("/root");
+    let first = base.join("sub").join("result.TXT");
+    let second = base.join("root.txt");
+    frame(cx, window, |win, cx| {
+        let text = cx
+            .read_from_clipboard()
+            .and_then(|item| item.text())
+            .unwrap();
+        assert_eq!(
+            text.lines().map(Path::new).collect::<Vec<_>>(),
+            [first.as_path(), second.as_path()]
+        );
+        win.click("search_result_path", cx);
+    });
+    frame(cx, window, |win, _| {
+        assert_eq!(
+            win.find(("search-result", 0usize)).label(),
+            Some("root.txt")
+        );
+    });
+    menu_action(cx, 1usize, "search_result_copy");
+    frame(cx, window, |win, cx| {
+        let text = cx
+            .read_from_clipboard()
+            .and_then(|item| item.text())
+            .unwrap();
+        assert_eq!(Path::new(&text), first);
+        win.click("result-filter", cx);
+        win.input("sub/res", cx);
+    });
+    frame(cx, window, |win, _| {
+        assert!(win.try_find(("search-result", 1usize)).is_none());
+        assert!(
+            win.find(("search-result", 0usize))
+                .label()
+                .unwrap()
+                .ends_with("result.TXT")
+        );
+    });
+    menu_action(cx, 0usize, "search_result_remove");
+    frame(cx, window, |win, cx| {
+        assert!(win.try_find(("search-result", 0usize)).is_none());
+        assert_eq!(pane.read(cx).folder.path, base);
+        win.click("result-filter", cx);
+        win.press("enter", cx);
+    });
+    frame(cx, window, |win, cx| {
+        assert_eq!(win.find("result-filter").value(), Some("sub/res"));
+        win.press("secondary-a", cx);
+        win.input("ROOT.TXT", cx);
+    });
+    frame(cx, window, |win, cx| {
+        assert_eq!(
+            win.find(("search-result", 0usize)).label(),
+            Some("root.txt")
+        );
+        win.press("enter", cx);
+    });
+    pane.update(cx, |p, _| {
+        assert_eq!(p.folder.path, base);
+        assert_eq!(p.current().unwrap().path, second);
+    });
+}
+
+#[gpui_kit::test]
+async fn result_f3_previews_the_exact_item_after_the_directory_load(cx: &mut TestAppContext) {
+    let (window, pane) = open_search(cx).await;
+    let previews = cx.new(|cx| {
+        cx.subscribe(&pane, |paths: &mut Vec<_>, pane, event, cx| {
+            if matches!(event, crate::PaneEvent::OpenFile) {
+                paths.push(pane.read(cx).selected_file_path().unwrap().to_owned());
+            }
+        })
+        .detach();
+        Vec::new()
+    });
+    frame(cx, window, |win, cx| {
+        win.input("*.txt", cx);
+        win.press("enter", cx);
+    });
+    frame(cx, window, |win, cx| {
+        win.click("result-filter", cx);
+        win.input("result", cx);
+    });
+    frame(cx, window, |win, cx| win.press("f3", cx));
+    frame(cx, window, |win, cx| {
+        assert!(win.try_find("search-go").is_none());
+        assert_eq!(pane.read(cx).folder.path, Path::new("/root/sub"));
+        assert_eq!(previews.read(cx), &[PathBuf::from("/root/sub/result.TXT")]);
+    });
+}
+
+#[gpui_kit::test]
+async fn result_panel_keeps_the_filtered_order_and_navigates_the_real_pane(
+    cx: &mut TestAppContext,
+) {
+    let (window, pane) = open_search(cx).await;
+    let source = cx.update(|cx| pane.read(cx).folder.source.clone());
+    frame(cx, window, |win, cx| win.click("search-go", cx));
+    frame(cx, window, |win, cx| {
+        win.click("result-filter", cx);
+        win.input(".txt", cx);
+    });
+    frame(cx, window, |win, cx| win.click("search_result_name", cx));
+    frame(cx, window, |win, cx| win.click("search-show-panel", cx));
+    frame(cx, window, |win, cx| {
+        assert!(win.try_find("search-go").is_none());
+        assert!(win.try_find(("search-panel-hit", 2usize)).is_none());
+        assert_eq!(
+            win.find(("search-panel-hit", 1usize)).label(),
+            Some("root.txt")
+        );
+        assert!(
+            win.find(("search-panel-hit", 0usize))
+                .label()
+                .unwrap()
+                .ends_with("result.TXT")
+        );
+        win.click("search-panel-toggle", cx);
+    });
+    frame(cx, window, |win, cx| {
+        assert!(win.try_find(("search-panel-hit", 0usize)).is_none());
+        win.click("search-panel-toggle", cx);
+    });
+    frame(cx, window, |win, cx| {
+        win.click(("search-panel-hit", 0usize), cx)
+    });
+    frame(cx, window, |win, cx| {
+        assert_eq!(
+            pane.read(cx).selected_file_path(),
+            Some(Path::new("/root/sub/result.TXT"))
+        );
+        win.click(("search-panel-hit", 1usize), cx);
+    });
+    frame(cx, window, |win, cx| {
+        assert_eq!(
+            pane.read(cx).selected_file_path(),
+            Some(Path::new("/root/root.txt"))
+        );
+        assert!(Arc::ptr_eq(&source, &pane.read(cx).folder.source));
+        win.click("search-panel-close", cx);
+    });
+    frame(cx, window, |win, _| {
+        assert!(win.try_find("search-panel-toggle").is_none());
     });
 }

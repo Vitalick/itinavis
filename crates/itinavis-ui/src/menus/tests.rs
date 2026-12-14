@@ -190,8 +190,8 @@ fn customization_updates_one_bar_and_keeps_shortcuts() {
 
 use crate::{Settings, Workspace, bind_keys};
 use gpui_kit::{
-    AppContext, Capslock, Modifiers, ModifiersChangedEvent, SharedString, TestAppContext, px, size,
-    test::TestWindowExt,
+    AppContext, Capslock, Modifiers, ModifiersChangedEvent, SharedString, TestAppContext,
+    component::WindowExt, px, size, test::TestWindowExt,
 };
 use itinavis_files::{LocalFiles, Location};
 use std::sync::Arc;
@@ -262,9 +262,12 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
     }
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert!(w.read(cx).menus.popup.is_none());
+        assert_eq!(w.read(cx).menus.popup.as_ref().map(|p| p.index), Some(0));
+        assert!(w.read(cx).tab_popup.is_none());
+        assert!(!win.has_active_dialog(cx));
+        assert!(win.find("submenu").visible());
         assert!(win.find(("new_files", 0usize)).visible());
-        assert!(win.find("popup-menu").bounds().size.width < px(360.));
+        assert!(win.find("submenu").bounds().size.width < px(360.));
     })
     .unwrap();
     press(cx, "escape");
@@ -450,6 +453,79 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
             first.right() <= tools.left() && tools.right() <= second.left(),
             "{first:?} {tools:?} {second:?}"
         );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn file_new_tab_submenu_opens_beside_file_in_the_last_active_pane(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, w) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1280.), px(800.)));
+    cx.run_until_parked();
+    let (left, right) = cx
+        .update_window(window, |_, win, cx| {
+            w.update(cx, |w, cx| {
+                let left = w.active;
+                w.keyboard_tab(Item::Columns, win, cx);
+                (left, w.active)
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("files-menu", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let parent = cx
+        .update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let parent = win.find("popup-menu").bounds();
+            win.within("popup-menu").hover(0usize, cx);
+            parent
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let child = win.find("submenu").bounds();
+        assert!(child.left() >= parent.right(), "{parent:?} {child:?}");
+        assert!((child.top() - parent.top()).abs() < win.rem_size());
+        assert!(w.read(cx).tab_popup.is_none());
+        assert!(!win.has_active_dialog(cx));
+        win.click(("new_files", right), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(!win.has_active_dialog(cx));
+        assert!(win.try_find("popup-menu").is_none());
+        let state = w.read(cx);
+        assert!(state.menus.popup.is_none());
+        assert_eq!(state.groups.len(), 2);
+        assert_eq!(state.groups[&state.group(left)].tabs, [left]);
+        assert_eq!(
+            state.groups[&state.group(right)].tabs,
+            [right, state.active]
+        );
+        assert_ne!(state.active, right);
     })
     .unwrap();
 }

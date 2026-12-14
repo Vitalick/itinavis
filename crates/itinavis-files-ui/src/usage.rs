@@ -15,6 +15,10 @@ mod preview;
 pub(super) use preview::Measurements;
 mod scan;
 mod search;
+mod space;
+mod traversal;
+pub(crate) use space::SpaceAnalysis;
+pub(super) use traversal::Pending;
 #[cfg(test)]
 mod tests;
 
@@ -39,6 +43,50 @@ enum Selection {
     Tile(Target),
     // A changed filter must not silently retarget a file command.
     Filtered,
+}
+
+// Both the embedded preview and detached analyses use exactly the same tile
+// geometry and hit testing. Only the preview may change the live file cursor.
+trait TileHost: Sized + 'static {
+    fn map(&self) -> Option<&SizeMap>;
+    fn map_mut(&mut self) -> Option<&mut SizeMap>;
+    fn show_result(&mut self, id: usize, cx: &mut Context<Self>) -> bool;
+    fn tile_hint(&self, tile: Tile) -> String;
+    fn click_tile(
+        &mut self,
+        target: Target,
+        double: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    );
+}
+
+impl TileHost for FilePane {
+    fn map(&self) -> Option<&SizeMap> {
+        self.map.as_ref()
+    }
+
+    fn map_mut(&mut self) -> Option<&mut SizeMap> {
+        self.map.as_mut()
+    }
+
+    fn show_result(&mut self, id: usize, cx: &mut Context<Self>) -> bool {
+        if !self.ready() {
+            return false;
+        }
+        self.open_tile(id, false, cx);
+        true
+    }
+
+    fn tile_hint(&self, tile: Tile) -> String {
+        self.map.as_ref().map_or_else(String::new, |map| {
+            map.tooltip(tile, |path| self.path_label(&self.folder.path.join(path)))
+        })
+    }
+
+    fn click_tile(&mut self, target: Target, double: bool, _: &mut Window, cx: &mut Context<Self>) {
+        self.pick_tile(target, double, cx)
+    }
 }
 
 pub(super) struct PartialScan {
@@ -75,27 +123,43 @@ impl PartialScan {
     }
 }
 
+fn display_path(source: &dyn itinavis_files::FileSource, path: &Path) -> SharedString {
+    if source.virtual_directories() {
+        source.display_path(path).into()
+    } else if source.is_remote() {
+        source.display_path(path).replace('\\', "/").into()
+    } else {
+        path.to_string_lossy().into()
+    }
+}
+
 impl FilePane {
     pub(super) fn path_label(&self, path: &Path) -> SharedString {
-        if self.folder.source.virtual_directories() {
-            self.folder.source.display_path(path).into()
-        } else if self.folder.source.is_remote() {
-            self.folder
-                .source
-                .display_path(path)
-                .replace('\\', "/")
-                .into()
-        } else {
-            path.to_string_lossy().into()
-        }
+        display_path(self.folder.source.as_ref(), path)
     }
 
     /// Show the last partial scan's skipped count and available path errors.
     pub fn scan_details(&self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(partial) = &self.partial else { return };
-        let mut text = self.path_label(&partial.root).to_string();
-        let issues = &partial.report.issues;
-        let skipped = partial.report.progress.skipped;
+        Self::show_issues(
+            &partial.report,
+            &partial.root,
+            |p| self.path_label(p),
+            window,
+            cx,
+        );
+    }
+
+    fn show_issues(
+        report: &Report,
+        root: &Path,
+        display: impl Fn(&Path) -> SharedString,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let mut text = display(root).to_string();
+        let issues = &report.issues;
+        let skipped = report.progress.skipped;
         if issues.is_empty() {
             text.push_str("\n\n");
             text.push_str(&label("scan_no_paths"));
@@ -104,12 +168,7 @@ impl FilePane {
                 let _ = write!(text, "\n{} · {}", label("scan_sample"), issues.len());
             }
             for issue in issues {
-                let _ = write!(
-                    text,
-                    "\n\n{}\n{}",
-                    self.path_label(&issue.path),
-                    issue.error
-                );
+                let _ = write!(text, "\n\n{}\n{}", display(&issue.path), issue.error);
             }
         }
         let title = format!("{} · {}", label("partial"), skipped);
@@ -170,7 +229,13 @@ impl FilePane {
 }
 
 impl SizeMap {
-    fn new(entries: &[Entry], mut report: Arc<Report>, root: usize, options: PaneOptions) -> Self {
+    fn new(entries: &[Entry], report: Arc<Report>, root: usize, options: PaneOptions) -> Self {
+        let mut map = Self::snapshot(report, root);
+        map.update(entries, options);
+        map
+    }
+
+    fn snapshot(mut report: Arc<Report>, root: usize) -> Self {
         // A summary-only report can still show its total as undetailed bytes.
         if report.nodes.is_empty() {
             let mut summary = Report::default();
@@ -199,7 +264,7 @@ impl SizeMap {
                 }
             }
         }
-        let mut map = Self {
+        Self {
             report,
             root,
             visible: Vec::new(),
@@ -210,9 +275,7 @@ impl SizeMap {
             depth: 4,
             selected: Selection::List,
             opening: None,
-        };
-        map.update(entries, options);
-        map
+        }
     }
 
     pub(super) fn clear_selection(&mut self) {
@@ -314,8 +377,11 @@ impl SizeMap {
         }
     }
 
-    fn tooltip(&self, pane: &FilePane, tile: Tile) -> String {
+    fn tooltip(&self, tile: Tile, display: impl FnOnce(PathBuf) -> SharedString) -> String {
         let id = tile.target.id();
+        if id >= self.report.nodes.len() {
+            return String::new();
+        }
         let mut path = self.report.path_below(self.root, id);
         match tile.target {
             Target::Others(_) => path.push(label("map_other")),
@@ -324,7 +390,7 @@ impl SizeMap {
         }
         format!(
             "{}\n{} · {} {}% · {} {}%",
-            pane.path_label(&pane.folder.path.join(path)),
+            display(path),
             format_size(tile.bytes, true),
             label("map_parent"),
             self.share(tile),
@@ -341,14 +407,14 @@ impl SizeMap {
         decimal(tile.bytes as f64 * 100. / self.report.nodes[parent].bytes as f64)
     }
 
-    fn render_tiles(
+    fn render_tiles<T: TileHost>(
         &self,
-        pane: &FilePane,
+        selected: Option<Target>,
+        exact: bool,
         width: f32,
         height: f32,
-        cx: &Context<FilePane>,
+        cx: &Context<T>,
     ) -> Div {
-        let selected = self.selected_target(pane);
         let theme = cx.theme();
         let colors = [
             theme.blue,
@@ -409,20 +475,13 @@ impl SizeMap {
                 .tooltip(move |win, cx| {
                     // Resolve a full path only for the tile under the pointer.
                     let text = owner
-                        .read_with(cx, |pane, _| {
-                            pane.map
-                                .as_ref()
-                                .filter(|map| target.id() < map.report.nodes.len())
-                                .map(|map| map.tooltip(pane, tile))
-                        })
-                        .ok()
-                        .flatten()
+                        .read_with(cx, |host, _| host.tile_hint(tile))
                         .unwrap_or_default();
                     Tooltip::new(text).build(win, cx)
                 })
                 .hover(move |d| d.border_color(color))
-                .on_click(cx.listener(move |pane, event: &ClickEvent, _, cx| {
-                    pane.pick_tile(target, event.click_count() == 2, cx);
+                .on_click(cx.listener(move |host, event: &ClickEvent, win, cx| {
+                    host.click_tile(target, event.click_count() == 2, win, cx);
                 }))
                 .when(rect.width > 2. && rect.height > 1.25, |d| {
                     d.child(
@@ -443,15 +502,53 @@ impl SizeMap {
                                 d.child(div().truncate().child(if rect.width < 7. {
                                     format!("{share}%")
                                 } else {
-                                    format!(
-                                        "{} · {share}%",
-                                        format_size(bytes, pane.options.exact_bytes)
-                                    )
+                                    format!("{} · {share}%", format_size(bytes, exact))
                                 }))
                             }),
                     )
                 })
         }))
+    }
+
+    fn search_button<T: TileHost>(cx: &Context<T>) -> Button {
+        Button::new("map-search")
+            .small()
+            .ghost()
+            .icon(assets::IconName::Search)
+            .tooltip(label("snapshot_search"))
+            .accessibility_label(label("snapshot_search"))
+            .on_click(cx.listener(|host, _, win, cx| search::snapshot_search(host, win, cx)))
+    }
+
+    fn depth_button<T: TileHost>(&self, cx: &Context<T>) -> impl IntoElement + use<T> {
+        let depth = self.depth;
+        let owner = cx.weak_entity();
+        Button::new("map-depth")
+            .small()
+            .ghost()
+            .icon(assets::IconName::Layers)
+            .tooltip(label("map_depth"))
+            .accessibility_label(label("map_depth"))
+            .label(depth.to_string())
+            .dropdown_menu(move |mut menu, _, _| {
+                menu = menu.label(label("map_depth"));
+                for value in 1..=MAX_DEPTH {
+                    let owner = owner.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(value.to_string())
+                            .checked(value == depth)
+                            .on_click(move |_, _, cx| {
+                                let _ = owner.update(cx, |host, cx| {
+                                    if let Some(map) = host.map_mut() {
+                                        map.depth = value;
+                                        cx.notify();
+                                    }
+                                });
+                            }),
+                    );
+                }
+                menu
+            })
     }
 
     fn toolbar(&self, pane: &FilePane, cx: &Context<FilePane>) -> Div {
@@ -467,8 +564,6 @@ impl SizeMap {
                 .to_string_lossy()
                 .into_owned()
         };
-        let depth = self.depth;
-        let owner = cx.weak_entity();
         let button = |id, icon, key| {
             Button::new(id)
                 .small()
@@ -510,10 +605,7 @@ impl SizeMap {
                     .truncate()
                     .child(format_size(region.bytes, pane.options.exact_bytes)),
             )
-            .child(
-                button("map-search", assets::IconName::Search, "snapshot_search")
-                    .on_click(cx.listener(|pane, _, win, cx| pane.snapshot_search(win, cx))),
-            )
+            .child(Self::search_button(cx))
             .child(
                 button("map-reveal", assets::IconName::FolderSearch, "map_reveal")
                     .loading(self.opening.is_some())
@@ -539,29 +631,7 @@ impl SizeMap {
                         }
                     })),
             )
-            .child(
-                button("map-depth", assets::IconName::Layers, "map_depth")
-                    .label(depth.to_string())
-                    .dropdown_menu(move |mut menu, _, _| {
-                        menu = menu.label(label("map_depth"));
-                        for value in 1..=MAX_DEPTH {
-                            let owner = owner.clone();
-                            menu = menu.item(
-                                PopupMenuItem::new(value.to_string())
-                                    .checked(value == depth)
-                                    .on_click(move |_, _, cx| {
-                                        let _ = owner.update(cx, |pane, cx| {
-                                            if let Some(map) = pane.map.as_mut() {
-                                                map.depth = value;
-                                                cx.notify();
-                                            }
-                                        });
-                                    }),
-                            );
-                        }
-                        menu
-                    }),
-            )
+            .child(self.depth_button(cx))
             .child(
                 Button::new("dismiss-map")
                     .small()
@@ -598,7 +668,13 @@ impl SizeMap {
                         |pane, size: Size<Pixels>, window, cx| {
                             let rem = window.rem_size();
                             pane.map.as_ref().map_or_else(div, |map| {
-                                map.render_tiles(pane, size.width / rem, size.height / rem, cx)
+                                map.render_tiles(
+                                    map.selected_target(pane),
+                                    pane.options.exact_bytes,
+                                    size.width / rem,
+                                    size.height / rem,
+                                    cx,
+                                )
                             })
                         },
                     ))),

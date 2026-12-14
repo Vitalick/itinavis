@@ -1,10 +1,23 @@
 use super::*;
 use gpui_kit::component::{
-    WindowExt,
-    dialog::DialogButtonProps,
-    input::{Input, InputState},
-    menu::{DropdownMenu, PopupMenuItem},
+    input::{Input, InputEvent, InputState},
+    menu::DropdownMenu,
 };
+
+pub(super) struct Bar {
+    field: Entity<InputState>,
+    previous: Option<FocusHandle>,
+    _events: Subscription,
+    draft: Option<Draft>,
+}
+
+// Intermediate patterns (for example "a" on the way to "a*") must not
+// permanently lose the cursor or marks that match the final pattern.
+struct Draft {
+    folder: PathBuf,
+    cursor: Option<PathBuf>,
+    marks: HashSet<PathBuf>,
+}
 
 // Retry only the most recent star, one Unicode character further each time.
 fn matches(mask: &str, name: &str) -> bool {
@@ -85,17 +98,40 @@ impl FilePane {
     }
 
     pub(super) fn set_mask(&mut self, mask: SharedString, cx: &mut Context<Self>) {
+        if self.filter_bar.take().is_some() {
+            cx.notify();
+        }
+        self.remember_mask(mask.clone());
+        self.apply_mask(mask, cx);
+    }
+
+    fn remember_mask(&mut self, mask: SharedString) {
+        if !mask.is_empty() {
+            self.masks.retain(|m| *m != mask);
+            self.masks.push_front(mask);
+            self.masks.truncate(32);
+        }
+    }
+
+    fn apply_mask(&mut self, mask: SharedString, cx: &mut Context<Self>) {
         if self.mask == mask {
             return;
         }
-        if !mask.is_empty() {
-            self.masks.retain(|m| *m != mask);
-            self.masks.push_front(mask.clone());
-            self.masks.truncate(32);
+        let mut cursor = self.current().map(|e| e.path.clone());
+        if let Some(bar) = &mut self.filter_bar {
+            let draft = bar.draft.get_or_insert_with(|| Draft {
+                folder: self.folder.path.clone(),
+                cursor: cursor.clone(),
+                marks: HashSet::new(),
+            });
+            if draft.folder == self.folder.path {
+                self.marked.extend(draft.marks.drain());
+                cursor.clone_from(&draft.cursor);
+            }
         }
         self.mask = mask;
         self.side.filter_columns(&self.mask, self.options);
-        self.refilter(self.current().map(|e| e.path.clone()), cx);
+        self.refilter(cursor, cx);
     }
 
     pub(super) fn refilter(&mut self, restore: Option<PathBuf>, cx: &mut Context<Self>) {
@@ -118,6 +154,11 @@ impl FilePane {
                     .filter(|e| e.kind != Kind::Other)
                     .filter_map(|e| previous.take(&e.path)),
             );
+            if let Some(draft) = self.filter_bar.as_mut().and_then(|b| b.draft.as_mut())
+                && draft.folder == self.folder.path
+            {
+                draft.marks = previous;
+            }
         }
         self.refresh_marked();
         if let Some(map) = self.map.as_mut() {
@@ -138,38 +179,147 @@ impl FilePane {
         cx.notify();
     }
 
-    /// Edit this pane's filename mask. Confirming an empty field shows all names again.
-    pub fn filter_dialog(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let trigger = window.focused(cx);
+    /// Open or refocus the filter on this pane, keeping it visible after Enter.
+    pub fn edit_filter(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if self.is_computer() {
+            return;
+        }
+        cx.emit(PaneEvent::Activate);
+        if self.filter_bar.is_none() {
+            self.init_filter(win, cx);
+        }
+        if let Some(bar) = &mut self.filter_bar {
+            if !bar.field.focus_handle(cx).is_focused(win) {
+                bar.previous = win.focused(cx);
+            }
+            bar.field.update(cx, |f, cx| {
+                f.focus(win, cx);
+                f.select_all(win, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    pub(super) fn init_filter(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         let field = cx.new(|cx| {
-            let mut field = InputState::new(window, cx).default_value(self.mask.clone());
-            field.select_all(window, cx);
-            field
+            InputState::new(win, cx)
+                .default_value(self.mask.clone())
+                .placeholder(format!("{}  *.txt", label("filter")))
         });
-        let focus = field.clone();
-        let pane = cx.weak_entity();
-        let masks = self.masks.clone();
-        window.open_alert_dialog(cx, move |dialog, _, _| {
-            let field = field.clone();
-            let pane = pane.clone();
-            let trigger = trigger.clone();
-            let input = div()
+        let events =
+            cx.subscribe_in(
+                &field,
+                win,
+                |pane, field, event: &InputEvent, win, cx| match event {
+                    InputEvent::Focus => cx.emit(PaneEvent::Activate),
+                    InputEvent::Change => pane.apply_mask(field.read(cx).value(), cx),
+                    InputEvent::PressEnter { .. } => pane.finish_filter(false, win, cx),
+                    InputEvent::Blur => {
+                        pane.commit_filter();
+                        cx.notify();
+                    }
+                },
+            );
+        self.filter_bar = Some(Bar {
+            field,
+            previous: win.focused(cx),
+            _events: events,
+            draft: None,
+        });
+    }
+
+    fn commit_filter(&mut self) {
+        if let Some(bar) = &mut self.filter_bar
+            && bar.draft.take().is_some()
+        {
+            self.remember_mask(self.mask.clone());
+        }
+    }
+
+    fn finish_filter(&mut self, clear: bool, win: &mut Window, cx: &mut Context<Self>) {
+        if clear {
+            self.apply_mask(SharedString::default(), cx);
+        } else {
+            self.commit_filter();
+        }
+        if let Some(bar) = &self.filter_bar {
+            if let Some(previous) = &bar.previous {
+                win.focus(previous, cx);
+            } else {
+                win.blur(cx);
+            }
+        }
+        if self.mask.is_empty() {
+            self.filter_bar = None;
+        }
+        cx.notify();
+    }
+
+    pub(super) fn filter_row(&self, cx: &Context<Self>) -> Option<Div> {
+        let bar = self.filter_bar.as_ref().filter(|_| !self.is_computer())?;
+        let visible = self.entries.len();
+        Some(
+            div()
+                .h_8()
                 .flex()
-                .gap_2()
+                .flex_shrink_0()
                 .items_center()
-                .child(
-                    div().min_w_0().flex_1().child(
-                        Input::new(&field)
-                            .id("filter-mask")
-                            .cleanable(true)
-                            .aria_label(label("filter")),
-                    ),
+                .min_w_0()
+                .gap_1()
+                .px_1()
+                .bg(cx.theme().muted)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|_, _, _, cx| {
+                        // The surrounding file list otherwise takes focus from the input.
+                        cx.emit(PaneEvent::Activate);
+                        cx.stop_propagation();
+                    }),
                 )
-                .when(!masks.is_empty(), |d| {
-                    let field = field.clone();
-                    let masks = masks.clone();
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .capture_key_down(cx.listener(|pane, event: &KeyDownEvent, win, cx| {
+                            let key = &event.keystroke;
+                            if key.key == "escape" || (key.modifiers.control && key.key == "f10") {
+                                pane.finish_filter(true, win, cx);
+                            } else if key.modifiers.control && key.key == "f12" {
+                                pane.edit_filter(win, cx);
+                            } else {
+                                return;
+                            }
+                            win.prevent_default();
+                            cx.stop_propagation();
+                        }))
+                        .child(
+                            Input::new(&bar.field)
+                                .id("filter-mask")
+                                .small()
+                                .aria_label(label("filter"))
+                                .prefix(Icon::new(assets::IconName::Funnel).small())
+                                .suffix(
+                                    div()
+                                        .id("filter-count")
+                                        .text_xs()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .aria_label(format!("{} {visible}", label("items")))
+                                        .child(visible.to_string()),
+                                ),
+                        )
+                        .id("filter-field")
+                        .tooltip(|win, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(label("mask_hint"))
+                                .build(win, cx)
+                        }),
+                )
+                .when(!self.masks.is_empty(), |d| {
+                    let field = bar.field.clone();
+                    let masks = self.masks.clone();
                     d.child(
                         Button::new("filter-history")
+                            .small()
+                            .ghost()
                             .icon(assets::IconName::ChevronDown)
                             .tooltip(label("recent_masks"))
                             .accessibility_label(label("recent_masks"))
@@ -180,7 +330,8 @@ impl FilePane {
                                     menu = menu.item(PopupMenuItem::new(mask.clone()).on_click(
                                         move |_, win, cx| {
                                             field.update(cx, |f, cx| {
-                                                f.set_value(mask.clone(), win, cx)
+                                                f.replace_all(mask.clone(), win, cx);
+                                                f.focus(win, cx);
                                             });
                                         },
                                     ));
@@ -188,28 +339,19 @@ impl FilePane {
                                 menu.scrollable(true)
                             }),
                     )
-                });
-            dialog
-                .confirm()
-                .title(label("filter"))
-                .button_props(
-                    DialogButtonProps::default()
-                        .ok_text(label("apply_filter"))
-                        .cancel_text(label("cancel")),
-                )
-                .child(input)
-                .child(div().text_sm().child(label("mask_hint")))
-                .on_ok(move |_, win, cx| {
-                    let mask = field.read(cx).value();
-                    let _ = pane.update(cx, |p, cx| p.set_mask(mask, cx));
-                    // Enter can leave focus on the removed input when motion is reduced.
-                    if let Some(trigger) = trigger.clone() {
-                        win.defer(cx, move |win, cx| win.focus(&trigger, cx));
-                    }
-                    true
                 })
-        });
-        window.on_next_frame(move |win, cx| focus.update(cx, |f, cx| f.focus(win, cx)));
+                .child(
+                    Button::new("clear-filter")
+                        .ghost()
+                        .small()
+                        .icon(IconName::Close)
+                        .accessibility_label(label("clear_filter"))
+                        .tooltip(format!("{}  Ctrl+F10", label("clear_filter")))
+                        .on_click(
+                            cx.listener(|pane, _, win, cx| pane.finish_filter(true, win, cx)),
+                        ),
+                ),
+        )
     }
 }
 

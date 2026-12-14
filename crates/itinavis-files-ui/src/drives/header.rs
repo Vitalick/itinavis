@@ -227,7 +227,7 @@ impl FilePane {
             return editor;
         }
         let compact = width < 26.;
-        let narrow = width < 16.;
+        let narrow = width < 18.;
         let path = if self.is_computer() {
             label("all_drives").into()
         } else {
@@ -235,7 +235,8 @@ impl FilePane {
         };
         let owner = cx.weak_entity();
         let hidden = move |action| match action {
-            Action::Back | Action::Forward | Action::Edit | Action::Bookmarks => compact,
+            Action::Back | Action::Forward | Action::Bookmarks => compact,
+            Action::Edit => false,
             Action::Filter | Action::Map | Action::Refresh => narrow,
         };
         let buttons = |actions: &'static [Action]| {
@@ -300,6 +301,7 @@ impl FilePane {
                         p.parent(cx);
                     })),
             )
+            .child(Action::Edit.button(self, cx))
             .child(
                 div()
                     .id("current-path")
@@ -318,8 +320,7 @@ impl FilePane {
                     ))),
             )
             .children(buttons(&[
-                Action::Edit,
-                Action::Bookmarks,
+                Action::Bookmarks, // quick access
                 Action::Filter,
                 Action::Map,
                 Action::Refresh,
@@ -352,7 +353,6 @@ impl FilePane {
                             for action in [
                                 Action::Back,
                                 Action::Forward,
-                                Action::Edit,
                                 Action::Bookmarks,
                                 Action::Filter,
                                 Action::Map,
@@ -375,33 +375,88 @@ impl FilePane {
                             }
                             menu = menu.separator();
                         }
-                        menu = menu.scrollable(true).label(label("drive_history"));
-                        for (ix, visit) in pane.history.iter().enumerate().rev() {
-                            let owner = owner.clone();
-                            let target = visit.clone();
-                            menu = menu.item(
-                                PopupMenuItem::new(if visit.computer {
-                                    label("all_drives").into()
-                                } else {
-                                    pane.path_label(&visit.path)
-                                })
-                                .checked(ix == pane.history_ix)
-                                .on_click(move |_, _, cx| {
-                                    let _ = owner.update(cx, |pane, cx| {
-                                        cx.emit(PaneEvent::Activate);
-                                        if let Some(visit) = pane.history.get(ix)
-                                            && visit.path == target.path
-                                            && ix != pane.history_ix
-                                        {
-                                            pane.load_directory(visit.clone(), Some(ix), cx);
-                                        }
-                                    });
-                                }),
-                            );
+                        pane.history_menu(
+                            menu.label(label("drive_history")),
+                            &owner,
+                            (0..pane.history.len()).rev(),
+                        )
+                    })
+                    .map(|trigger| {
+                        if self.drives.actions.as_ref().is_some_and(|(kind, _, _)| {
+                            hidden(match kind {
+                                HeaderMenu::Favorites => Action::Bookmarks,
+                                HeaderMenu::Space => Action::Map,
+                            })
+                        }) {
+                            self.menu_host(trigger)
+                        } else {
+                            trigger.into_any_element()
                         }
-                        menu
                     }),
             )
+    }
+
+    fn menu_host(&self, button: impl IntoElement) -> AnyElement {
+        let Some((_, menu, _)) = &self.drives.actions else {
+            return button.into_any_element();
+        };
+        gpui_kit::base::Popup::new("folder-popup", button)
+            .anchor(Anchor::TopRight)
+            .offset(px(4.))
+            .flex_shrink_0()
+            .content(menu.clone())
+            .into_any_element()
+    }
+
+    fn history_menu(
+        &self,
+        mut menu: PopupMenu,
+        owner: &WeakEntity<Self>,
+        indices: impl Iterator<Item = usize>,
+    ) -> PopupMenu {
+        for ix in indices {
+            let visit = &self.history[ix];
+            let path = visit.path.clone();
+            let computer = visit.computer;
+            let title = if computer {
+                label("all_drives").into()
+            } else {
+                self.path_label(&path)
+            };
+            let owner = owner.clone();
+            menu = menu.item(
+                PopupMenuItem::element({
+                    let title = title.clone();
+                    move |_, _| {
+                        let full = title.clone();
+                        div()
+                            .id(("history-visit", ix))
+                            .test_support()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_ellipsis_middle()
+                            .child(title.clone())
+                            .tooltip(move |win, cx| Tooltip::new(full.clone()).build(win, cx))
+                    }
+                })
+                .accessibility_label(title)
+                .checked(ix == self.history_ix)
+                .on_click(move |_, _, cx| {
+                    let _ = owner.update(cx, |pane, cx| {
+                        // A pending navigation may have replaced this entry.
+                        if let Some(target) = pane.history.get(ix)
+                            && target.computer == computer
+                            && target.path == path
+                        {
+                            cx.emit(PaneEvent::Activate);
+                            pane.visit_history(ix, cx);
+                        }
+                    });
+                }),
+            );
+        }
+        menu.scrollable(true)
     }
 
     fn breadcrumbs(&self, width: f32, cx: &Context<Self>) -> Div {
@@ -522,12 +577,13 @@ impl Action {
         match self {
             Self::Back => pane.history_target(false).is_none(),
             Self::Forward => pane.history_target(true).is_none(),
-            Self::Map => !pane.ready(),
+            Self::Map => !pane.ready() && !pane.activities.has(ActivityKind::Space),
+            Self::Filter => pane.is_computer(),
             _ => false,
         }
     }
 
-    fn button(self, pane: &FilePane, cx: &Context<FilePane>) -> Button {
+    fn button(self, pane: &FilePane, cx: &Context<FilePane>) -> AnyElement {
         let (id, key, icon) = self.info();
         let title = label(key);
         let shortcut = match self {
@@ -536,7 +592,7 @@ impl Action {
             Self::Refresh => "  Ctrl+R",
             _ => "",
         };
-        Button::new(id)
+        let button = Button::new(id)
             .ghost()
             .small()
             .icon(icon)
@@ -545,12 +601,39 @@ impl Action {
             .disabled(self.disabled(pane))
             .when(matches!(self, Self::Map), |b| b.toggled(pane.map_open()))
             .when(matches!(self, Self::Filter), |b| {
-                b.toggled(!pane.mask.is_empty())
+                b.toggled(pane.filter_bar.is_some() || !pane.mask.is_empty())
             })
             .when(matches!(self, Self::Refresh), |b| {
                 b.loading(pane.load.is_some())
             })
-            .on_click(cx.listener(move |pane, _, win, cx| self.run(pane, win, cx)))
+            .on_click(cx.listener(move |pane, _, win, cx| self.run(pane, win, cx)));
+        if let Some((kind, _, _)) = &pane.drives.actions
+            && matches!(
+                (self, kind),
+                (Self::Bookmarks, HeaderMenu::Favorites) | (Self::Map, HeaderMenu::Space)
+            )
+        {
+            return pane.menu_host(button);
+        }
+        let forward = match self {
+            Self::Back => false,
+            Self::Forward => true,
+            _ => return button.into_any_element(),
+        };
+        let owner = cx.weak_entity();
+        button
+            .context_menu(move |menu, _, cx| {
+                let Some(entity) = owner.upgrade() else {
+                    return menu;
+                };
+                let pane = entity.read(cx);
+                pane.history_menu(
+                    menu.accessibility_label(label(key)),
+                    &owner,
+                    pane.history_indices(forward),
+                )
+            })
+            .into_any_element()
     }
 
     fn run(self, pane: &mut FilePane, window: &mut Window, cx: &mut Context<FilePane>) {
@@ -560,8 +643,8 @@ impl Action {
             Self::Forward => pane.history(true, cx),
             Self::Edit => cx.emit(PaneEvent::OpenPath),
             Self::Bookmarks => cx.emit(PaneEvent::Bookmarks),
-            Self::Filter => pane.filter_dialog(window, cx),
-            Self::Map => pane.toggle_map(cx),
+            Self::Filter => pane.edit_filter(window, cx),
+            Self::Map => pane.analysis_menu(window, cx),
             Self::Refresh => pane.reload(cx),
         }
     }

@@ -7,6 +7,7 @@ use itinavis_config::bookmarks::{Bookmark, Owner, load, load_bookmarks, save_boo
 
 mod editor;
 mod entries;
+mod menu;
 #[cfg(test)]
 mod tests;
 use entries::Entries;
@@ -55,7 +56,7 @@ impl Scope {
 
 struct BookmarkList {
     scope: Scope,
-    pane: Entity<FilePane>,
+    pane: WeakEntity<FilePane>,
     current: Option<String>,
     command: Entity<CommandState>,
     paths: Vec<Bookmark>,
@@ -65,46 +66,49 @@ struct BookmarkList {
 }
 
 impl BookmarkList {
+    fn save(&self, paths: Vec<Bookmark>, cx: &mut App) -> Task<Result<Vec<Bookmark>, String>> {
+        let message = label("bookmarks_write_error");
+        match &self.scope {
+            Scope::Session(items) => {
+                if *items.read(cx) != self.paths {
+                    Task::ready(Err(message))
+                } else {
+                    items.update(cx, |items, _| items.clone_from(&paths));
+                    Task::ready(Ok(paths))
+                }
+            }
+            Scope::Saved(owner) => {
+                let owner = owner.clone();
+                let previous = self.paths.clone();
+                cx.background_spawn(async move {
+                    settings::config_file("bookmarks.json")
+                        .and_then(|path| save_bookmarks(&path, owner, &previous, &paths))
+                        .map(|()| paths)
+                        .map_err(|e| format!("{message} · {e}"))
+                })
+            }
+        }
+    }
+
     fn change(&mut self, paths: Vec<Bookmark>, cx: &mut Context<Self>) {
         if self.busy || paths == self.paths {
             return;
         }
         self.error = None;
-        match &self.scope {
-            Scope::Session(items) => {
-                if *items.read(cx) != self.paths {
-                    self.error = Some(label("bookmarks_write_error"));
-                } else {
-                    items.update(cx, |items, _| items.clone_from(&paths));
-                    self.paths = paths;
+        self.busy = true;
+        let job = self.save(paths, cx);
+        cx.spawn(async move |this, cx| {
+            let result = job.await;
+            let _ = this.update(cx, |list, cx| {
+                list.busy = false;
+                match result {
+                    Ok(paths) => list.paths = paths,
+                    Err(e) => list.error = Some(e),
                 }
-            }
-            Scope::Saved(owner) => {
-                self.busy = true;
-                let owner = owner.clone();
-                let previous = self.paths.clone();
-                let job = cx.background_spawn(async move {
-                    let result = settings::config_file("bookmarks.json")
-                        .and_then(|path| save_bookmarks(&path, owner, &previous, &paths));
-                    (result, paths)
-                });
-                cx.spawn(async move |this, cx| {
-                    let (result, paths) = job.await;
-                    let _ = this.update(cx, |list, cx| {
-                        list.busy = false;
-                        match result {
-                            Ok(()) => list.paths = paths,
-                            Err(e) => {
-                                list.error =
-                                    Some(format!("{} · {e}", label("bookmarks_write_error")))
-                            }
-                        }
-                        cx.notify();
-                    });
-                })
-                .detach();
-            }
-        }
+                cx.notify();
+            });
+        })
+        .detach();
         cx.notify();
     }
 }
@@ -205,7 +209,7 @@ impl Render for BookmarkList {
                     .on_query(cx.listener(|_, _, _, cx| cx.notify()))
                     .on_confirm(move |ix, win, cx| {
                         if let Some(path) = entries.path(ix) {
-                            pane.update(cx, |p, cx| p.go_to(path, cx));
+                            let _ = pane.update(cx, |p, cx| p.go_to(path, cx));
                             win.close_dialog(cx);
                         }
                     }),
@@ -269,7 +273,7 @@ impl Render for BookmarkList {
 }
 
 impl Workspace {
-    pub(super) fn bookmark_dialog(&self, window: &mut Window, cx: &mut Context<Self>) {
+    fn bookmark_list(&self, window: &mut Window, cx: &mut Context<Self>) -> Entity<BookmarkList> {
         let slot = &self.files[&self.active];
         let pane = slot.pane.clone();
         let scope = slot.bookmarks.clone();
@@ -285,11 +289,10 @@ impl Workspace {
                 }
             });
         let command = cx.new(|cx| CommandState::new(window, cx));
-        let focus = command.clone();
-        let list = cx.new(|cx: &mut Context<BookmarkList>| {
+        cx.new(|cx: &mut Context<BookmarkList>| {
             let mut list = BookmarkList {
                 scope,
-                pane,
+                pane: pane.downgrade(),
                 current,
                 command,
                 paths: Vec::new(),
@@ -324,7 +327,13 @@ impl Workspace {
                 }
             }
             list
-        });
+        })
+    }
+}
+
+impl BookmarkList {
+    fn manage(list: Entity<Self>, window: &mut Window, cx: &mut App) {
+        let focus = list.read(cx).command.clone();
         window.open_dialog(cx, move |dialog, win, _| {
             dialog
                 .title(label("bookmarks"))

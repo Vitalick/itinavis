@@ -620,6 +620,29 @@ impl Workspace {
                 div()
                     .id(("pane", group))
                     .test_support()
+                    .when(
+                        !slot.terminal_tab && slot.attempt.is_none() && slot.resume.is_none(),
+                        |d| {
+                            d.on_any_mouse_down(cx.listener(
+                                move |w, event: &MouseDownEvent, win, cx| {
+                                    let MouseButton::Navigate(direction) = event.button else {
+                                        return;
+                                    };
+                                    if win.has_active_dialog(cx) {
+                                        return;
+                                    }
+                                    // Route the click to the visible tab under the pointer.
+                                    cx.stop_propagation();
+                                    win.prevent_default();
+                                    w.activate(id, cx);
+                                    win.focus(&w.focus, cx);
+                                    w.update_pane(cx, |p, cx| {
+                                        p.history(direction == NavigationDirection::Forward, cx)
+                                    });
+                                },
+                            ))
+                        },
+                    )
                     .size_full()
                     .min_w_0()
                     .min_h_0()

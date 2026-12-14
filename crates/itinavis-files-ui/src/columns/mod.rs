@@ -3,6 +3,7 @@ use super::*;
 use serde::{Deserialize, Serialize};
 use std::{cell::Cell, collections::BTreeMap};
 
+mod brief;
 mod editor;
 mod header;
 pub use editor::edit_column_settings;
@@ -214,6 +215,8 @@ pub(super) struct Table {
     detail_scroll: ScrollHandle,
     brief_scroll: ScrollHandle,
     brief_rows: Cell<usize>,
+    brief_layout: std::cell::RefCell<brief::Layout>,
+    brief_page: Cell<usize>,
     restored_rows: Cell<Option<usize>>,
     pub(super) reveal: Cell<bool>,
     pinned_width: Cell<Pixels>,
@@ -250,6 +253,7 @@ impl FilePane {
         }
         let old = self.set().sort.clone();
         self.columns = settings;
+        self.table.brief_layout.get_mut().clear();
         if old != self.set().sort {
             self.reorder(cx);
         }
@@ -295,6 +299,7 @@ impl FilePane {
     }
 
     pub(crate) fn order(&mut self) {
+        self.table.brief_layout.get_mut().clear();
         self.gestures = Default::default();
         let set = if self.folder.source.is_remote() {
             &self.columns.remote

@@ -5,7 +5,7 @@ use gpui_kit::component::{
     button::ButtonCustomVariant,
     menu::{PopupMenu, PopupMenuItem},
 };
-use itinavis_files_ui::PaneCommand;
+use itinavis_files_ui::{ActivityKind, PaneCommand};
 use serde::{Deserialize, Serialize};
 mod bars;
 mod dialogs;
@@ -380,15 +380,15 @@ impl Workspace {
             All => self.update_pane(cx, FilePane::mark_all),
             Invert => self.update_pane(cx, FilePane::invert_marks),
             MarkMask | UnmarkMask => self.mask_dialog(cmd, win, cx),
-            Filter => self.update_pane(cx, |p, cx| p.filter_dialog(win, cx)),
+            Filter => self.update_pane(cx, |p, cx| p.edit_filter(win, cx)),
             ClearFilter => self.update_pane(cx, FilePane::clear_filter),
             Search => self.update_pane(cx, |p, cx| p.search_files(win, cx)),
             QuickFind => self.search_dialog(win, cx),
             Next => self.update_pane(cx, FilePane::find_next),
             Measure => self.update_pane(cx, FilePane::measure),
-            Map => self.update_pane(cx, FilePane::toggle_map),
+            Map => self.update_pane(cx, |p, cx| p.analysis_menu(win, cx)),
             Details => self.update_pane(cx, |p, cx| p.scan_details(win, cx)),
-            Bookmarks => self.bookmark_dialog(win, cx),
+            Bookmarks => self.bookmark_menu(win, cx),
             Drive => self.open_drives(None, win, cx),
             Computer => self.update_pane(cx, FilePane::show_computer),
             SaveWorkspace => self.save_named(win, cx),
@@ -476,6 +476,41 @@ impl Workspace {
             .or_else(|| win.focused(cx));
         let layout = &MENUS[index];
         let items = self.settings.bars.menu(index);
+        let mut submenus = Vec::new();
+        for cmd in items.iter().filter(|r| !r.hidden).filter_map(MenuRow::item) {
+            let available = self.reason(cmd, cx).is_none();
+            let submenu = match cmd {
+                Item::New => self.tab_choices(self.active, None, previous.clone(), win, cx),
+                Item::Bookmarks if available => {
+                    Some(self.bookmark_choices(previous.clone(), win, cx))
+                }
+                Item::Map | Item::Search => {
+                    let kind = if cmd == Item::Map {
+                        ActivityKind::Space
+                    } else {
+                        ActivityKind::Search
+                    };
+                    let source = (available && self.active_pane(cx).ready()).then(|| {
+                        (
+                            self.files[&self.active].pane.downgrade(),
+                            self.active_pane(cx).on_folder(),
+                        )
+                    });
+                    if source.is_some() || self.activities.has(kind) {
+                        Some(
+                            self.activities
+                                .choices(kind, source, previous.clone(), win, cx),
+                        )
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            };
+            if let Some(submenu) = submenu {
+                submenus.push((cmd, submenu));
+            }
+        }
         let owner = cx.weak_entity();
         let popup = PopupMenu::build(win, cx, |mut menu, win, cx| {
             menu = menu
@@ -504,6 +539,11 @@ impl Workspace {
                 }
                 let owner = owner.clone();
                 if let Some(cmd) = row.item() {
+                    if let Some((_, submenu)) = submenus.iter().find(|(command, _)| *command == cmd)
+                    {
+                        menu = menu.item(PopupMenuItem::submenu(row.title(), submenu.clone()));
+                        continue;
+                    }
                     let key = row.shortcut(self.settings.legacy_pane_keys);
                     let why = self.reason(cmd, cx);
                     let title = if cmd == Item::Focus && self.command_available(self.active, cx) {
@@ -566,14 +606,8 @@ impl Workspace {
             cx.stop_propagation();
             return;
         }
-        if let Some(menu) = &self.menus.popup {
-            let i = menu.index;
-            match e.keystroke.key.as_str() {
-                "left" => self.open_menu((i + MENUS.len() - 1) % MENUS.len(), win, cx),
-                "right" => self.open_menu((i + 1) % MENUS.len(), win, cx),
-                "escape" | "f10" => self.close_menu(win, cx),
-                _ => return,
-            }
+        if self.menus.popup.is_some() && e.keystroke.key == "f10" {
+            self.close_menu(win, cx);
             win.prevent_default();
             cx.stop_propagation();
         }
@@ -614,6 +648,22 @@ impl Workspace {
         div()
             .id("main-menu")
             .role(Role::MenuBar)
+            // PopupMenu handles entering and leaving a submenu before it passes
+            // unused arrow actions up to the menu bar.
+            .on_action(
+                cx.listener(|w, _: &gpui_kit::base::actions::SelectLeft, win, cx| {
+                    if let Some(menu) = &w.menus.popup {
+                        w.open_menu((menu.index + MENUS.len() - 1) % MENUS.len(), win, cx);
+                    }
+                }),
+            )
+            .on_action(
+                cx.listener(|w, _: &gpui_kit::base::actions::SelectRight, win, cx| {
+                    if let Some(menu) = &w.menus.popup {
+                        w.open_menu((menu.index + 1) % MENUS.len(), win, cx);
+                    }
+                }),
+            )
             .flex()
             .items_center()
             .h_7()

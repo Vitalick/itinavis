@@ -1,4 +1,4 @@
-use super::{FilePane, PaneOptions, SizeMap, Target, Tile, layout, open};
+use super::{FilePane, PaneOptions, SizeMap, SpaceAnalysis, Target, Tile, layout, open};
 use crate::FolderSpace;
 use gpui_kit::{AppContext, TestAppContext, point, px, size, test::TestWindowExt};
 use itinavis_analysis::{Analyzer, FolderSize, Node, Report, Scan};
@@ -80,6 +80,245 @@ fn id(map: &SizeMap, path: &str) -> usize {
     (1..map.report.nodes.len())
         .find(|&id| map.report.path_below(map.root, id) == Path::new(path))
         .unwrap()
+}
+
+#[gpui_kit::test]
+fn detached_maps_follow_a_pending_measurement_and_share_a_parent_scan(cx: &mut TestAppContext) {
+    use crate::activity::Status;
+    let source = Arc::new(Source::default());
+    let pane = cx.new(|cx| FilePane::new(root(source.clone()), measure_settings(), cx));
+    cx.run_until_parked();
+    let selected = pane.update(cx, |p, cx| {
+        p.step(1, cx);
+        p.measure(cx);
+        let owner = cx.weak_entity();
+        cx.new(|cx| SpaceAnalysis::new(p, owner, true, cx))
+    });
+    cx.run_until_parked();
+    assert_eq!(source.scans.load(Relaxed), 2);
+    cx.update(|cx| {
+        assert_eq!(selected.read(cx).status(), Status::Done);
+        assert!(selected.read(cx).summary().contains("600"));
+    });
+    let (a, b) = pane.update(cx, |p, cx| {
+        let owner = cx.weak_entity();
+        let a = cx.new(|cx| SpaceAnalysis::new(p, owner.clone(), false, cx));
+        let b = cx.new(|cx| SpaceAnalysis::new(p, owner, false, cx));
+        (a, b)
+    });
+    cx.run_until_parked();
+    // Only the parent listing is missing. Both requests consume one worker.
+    assert_eq!(source.scans.load(Relaxed), 3);
+    cx.update(|cx| {
+        for result in [&a, &b] {
+            assert_eq!(result.read(cx).status(), Status::Done);
+            assert!(result.read(cx).summary().contains("1000"));
+        }
+    });
+    pane.update(cx, |p, cx| {
+        assert!(!p.map_open());
+        assert_eq!(p.folder.path, Path::new("/root"));
+        assert!(p.current().unwrap().path.ends_with("A"));
+        p.toggle_map(cx);
+        assert!(p.scan.is_none());
+        assert_eq!(p.map.as_ref().unwrap().viewport().bytes, 1000);
+    });
+    assert_eq!(source.scans.load(Relaxed), 3);
+}
+
+#[gpui_kit::test]
+fn background_analysis_feeds_space_and_refresh_rejects_stale_results(cx: &mut TestAppContext) {
+    use crate::activity::Status;
+    for selected in [true, false] {
+        let source = Arc::new(Source::default());
+        let pane = cx.new(|cx| FilePane::new(root(source.clone()), measure_settings(), cx));
+        cx.run_until_parked();
+        let analysis = pane.update(cx, |p, cx| {
+            p.step(1, cx);
+            let owner = cx.weak_entity();
+            let view = cx.new(|cx| SpaceAnalysis::new(p, owner, selected, cx));
+            p.measure(cx);
+            assert!(p.scan.is_some());
+            view
+        });
+        cx.run_until_parked();
+        assert_eq!(source.scans.load(Relaxed), if selected { 2 } else { 3 });
+        cx.update(|cx| {
+            assert_eq!(analysis.read(cx).status(), Status::Done);
+            let p = pane.read(cx);
+            assert!(p.scan.is_none());
+            assert_eq!(p.current().unwrap().size, Some(600));
+            assert!(!p.map_open());
+        });
+        let stale = pane.update(cx, |p, cx| {
+            let location = p.folder.clone();
+            p.invalidate_sizes(&location, cx);
+            let owner = cx.weak_entity();
+            let view = cx.new(|cx| SpaceAnalysis::new(p, owner, selected, cx));
+            p.measure(cx);
+            // A measurement of A can be borrowing its parent's worker.
+            // In that case even a change in B invalidates the borrowed tree.
+            let changed = if selected {
+                location
+            } else {
+                location.at("/root/B".into())
+            };
+            p.invalidate_sizes(&changed, cx);
+            view
+        });
+        cx.run_until_parked();
+        cx.update(|cx| {
+            // The old window is a historical report, never a new live size.
+            assert_eq!(stale.read(cx).status(), Status::Done);
+            let p = pane.read(cx);
+            assert!(p.scan.is_none());
+            assert_eq!(p.current().unwrap().size, None);
+            assert!(p.snapshots.get(&p.folder.at("/root/A".into())).is_none());
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn joined_measurement_opens_the_map_for_the_visible_folder(cx: &mut TestAppContext) {
+    let source = Arc::new(Source::default());
+    let pane = cx.new(|cx| FilePane::new(root(source.clone()), measure_settings(), cx));
+    cx.run_until_parked();
+    let _analysis = pane.update(cx, |p, cx| {
+        p.step(1, cx);
+        let owner = cx.weak_entity();
+        let view = cx.new(|cx| SpaceAnalysis::new(p, owner, false, cx));
+        p.measure(cx);
+        p.toggle_map(cx);
+        view
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let p = pane.read(cx);
+        assert_eq!(p.current().unwrap().size, Some(600));
+        assert_eq!(p.map.as_ref().unwrap().viewport().bytes, 1000);
+    });
+    assert_eq!(source.scans.load(Relaxed), 3);
+}
+
+#[gpui_kit::test]
+async fn space_dialog_preserves_zoom_and_selection_across_background_and_rechecks_reveal(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::component::WindowExt;
+    let source = Arc::new(Source::default());
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            let folder = root(source.clone());
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1120.), px(840.)));
+    cx.run_until_parked();
+    let action = |cx: &mut TestAppContext, action: &'static str| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            match action {
+                "row" => win.double_click(("space-row", 0usize), cx),
+                "restore" => win.click(("job-item", 0usize), cx),
+                "query" => win.input("little", cx),
+                "result" => {
+                    let pane = pane.read(cx);
+                    let (report, _) = pane.snapshots.get(&pane.folder).unwrap();
+                    let index = report
+                        .nodes
+                        .iter()
+                        .position(|node| node.name == "little")
+                        .unwrap();
+                    win.click(("result", index), cx);
+                }
+                _ => win.click(action, cx),
+            }
+        })
+        .unwrap();
+        cx.background_executor
+            .advance_clock(std::time::Duration::from_millis(300));
+        cx.run_until_parked();
+    };
+    action(cx, "size-map");
+    assert_eq!(source.scans.load(Relaxed), 0);
+    action(cx, "job_current");
+    action(cx, "row");
+    let small = cx
+        .update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.has_active_dialog(cx));
+            assert!(
+                win.find(("space-row", 0usize))
+                    .label()
+                    .unwrap()
+                    .contains("big")
+            );
+            win.find("space-map").bounds().size
+        })
+        .unwrap();
+    action(cx, "job-expand");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let large = win.find("space-map").bounds().size;
+        assert!(large.width > small.width && large.height > small.height);
+    })
+    .unwrap();
+    action(cx, "job-hide");
+    pane.update(cx, |p, _| {
+        assert!(!p.map_open() && p.on_parent());
+        assert_eq!(p.folder.path, Path::new("/root"));
+    });
+    action(cx, "size-map");
+    action(cx, "restore");
+    assert_eq!(source.scans.load(Relaxed), 3);
+    let before = source.calls.load(Relaxed);
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(
+            win.find(("space-row", 0usize))
+                .label()
+                .unwrap()
+                .contains("big")
+        );
+        assert!(win.find("map-depth").visible());
+    })
+    .unwrap();
+    for key in ["map-search", "query", "snapshot-run", "result"] {
+        action(cx, key);
+    }
+    assert_eq!(source.calls.load(Relaxed), before);
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let row = win.find(("space-row", 1usize));
+        assert!(row.label().unwrap().contains("little"));
+        assert_eq!(row.selected(), Some(true));
+        assert!(pane.read(cx).on_parent());
+    })
+    .unwrap();
+    source.linked.store(true, Relaxed);
+    action(cx, "space-reveal");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.has_active_dialog(cx));
+        assert!(pane.read(cx).on_parent());
+    })
+    .unwrap();
+    source.linked.store(false, Relaxed);
+    action(cx, "space-reveal");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(!win.has_active_dialog(cx));
+        assert_eq!(
+            pane.read(cx).current().unwrap().path,
+            Path::new("/root/A/C/little")
+        );
+    })
+    .unwrap();
 }
 
 #[gpui_kit::test]

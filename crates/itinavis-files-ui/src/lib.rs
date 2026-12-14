@@ -1,3 +1,5 @@
+mod activity;
+pub use activity::{Activities, ActivityKind};
 mod address;
 mod appearance;
 pub use address::directory;
@@ -44,6 +46,7 @@ use std::{
 
 pub enum PaneEvent {
     Activate,
+    Reveal,
     Selection,
     OpenFile,
     OpenPath,
@@ -74,11 +77,14 @@ enum Row {
 pub struct FilePane {
     folder: Location,
     drives: drives::Drives,
+    activities: Activities,
     side: navigation::Side,
     entries: Vec<Entry>,
     hidden: Vec<Entry>,
     mask: SharedString,
     masks: VecDeque<SharedString>,
+    filter_bar: Option<filter::Bar>,
+    search_panel: Option<search::Panel>,
     selected: Option<Row>,
     active: bool,
     path_locked: bool,
@@ -111,7 +117,7 @@ struct SizeJob {
     show_map: bool,
     scan: Scan,
     started: std::time::Instant,
-    _ticker: Task<()>,
+    pending: usage::Pending,
 }
 
 #[derive(Clone)]
@@ -124,13 +130,8 @@ struct Visit {
 struct Load {
     _task: Task<()>,
     history_ix: Option<usize>,
+    result: Option<search::Reveal>,
     _lifetime: std::sync::Arc<()>,
-}
-
-impl Drop for SizeJob {
-    fn drop(&mut self) {
-        self.scan.cancel();
-    }
 }
 
 pub fn format_size(bytes: u64, exact: bool) -> String {
@@ -163,12 +164,15 @@ impl FilePane {
         let options = options.for_source(folder.source.is_remote());
         let mut pane = Self {
             drives: drives::Drives::new(&folder, cx),
+            activities: Activities::default(),
             folder,
             side: navigation::Side::default(),
             entries: Vec::new(),
             hidden: Vec::new(),
             mask: SharedString::default(),
             masks: VecDeque::new(),
+            filter_bar: None,
+            search_panel: None,
             selected: None,
             active: true,
             path_locked: false,
@@ -485,25 +489,46 @@ impl FilePane {
         );
     }
 
-    fn history_target(&self, forward: bool) -> Option<usize> {
-        let ix = self
+    // Both the next step and the jump list start at an in-flight history
+    // destination. A slow listing must not make repeated clicks skip a visit.
+    fn history_indices(&self, forward: bool) -> impl Iterator<Item = usize> + use<> {
+        let current = self
             .load
             .as_ref()
             .and_then(|job| job.history_ix)
             .unwrap_or(self.history_ix);
-        let next = ix.checked_add_signed(if forward { 1 } else { -1 })?;
-        (next < self.history.len()).then_some(next)
+        let indices = if forward {
+            current + 1..self.history.len()
+        } else {
+            0..current
+        };
+        indices.map(move |i| if forward { i } else { current - 1 - i })
+    }
+
+    fn history_target(&self, forward: bool) -> Option<usize> {
+        self.history_indices(forward).next()
     }
 
     pub fn history(&mut self, forward: bool, cx: &mut Context<Self>) {
         if let Some(ix) = self.history_target(forward) {
-            if ix == self.history_ix {
+            self.visit_history(ix, cx);
+        }
+    }
+
+    fn visit_history(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if ix == self.history_ix {
+            if self
+                .load
+                .as_ref()
+                .and_then(|job| job.history_ix)
+                .is_some_and(|target| target != ix)
+            {
                 self.load = None;
                 cx.emit(PaneEvent::Selection);
                 cx.notify();
-            } else {
-                self.load_directory(self.history[ix].clone(), Some(ix), cx);
             }
+        } else if let Some(visit) = self.history.get(ix) {
+            self.load_directory(visit.clone(), Some(ix), cx);
         }
     }
 
@@ -595,9 +620,14 @@ impl FilePane {
         let task = cx.spawn(async move |pane, cx| {
             let (target, result) = job.await;
             let _ = pane.update(cx, |pane, cx| {
-                pane.load = None;
+                let reveal = pane.load.take().and_then(|load| load.result);
                 match result {
-                    Ok(entries) => pane.accept_listing(target, history_ix, entries, cx),
+                    Ok(entries) => {
+                        pane.accept_listing(target, history_ix, entries, cx);
+                        if let Some(reveal) = reveal {
+                            pane.finish_result(reveal, cx);
+                        }
+                    }
                     Err(error) => {
                         pane.failed_address();
                         pane.error = Some(format!("{} · {error}", pane.path_label(&target.path)));
@@ -611,6 +641,7 @@ impl FilePane {
         self.load = Some(Load {
             _task: task,
             history_ix,
+            result: None,
             _lifetime: lifetime,
         });
         cx.notify();
@@ -979,9 +1010,10 @@ impl FilePane {
         // access to mounted volumes and the address on one line when possible.
         let progress = self.scan.is_some() || self.partial.is_some() || self.report.is_some();
         let alerts = usize::from(self.error.is_some())
-            + usize::from(!self.mask.is_empty())
+            + usize::from(self.filter_bar.is_some() && !self.is_computer())
             + usize::from(progress);
-        let height = size.height / window.rem_size() - 2. * alerts as f32;
+        let panel_height = self.result_panel_height(size.height, window);
+        let height = (size.height - panel_height) / window.rem_size() - 2. * alerts as f32;
         let compact = height < 12.;
         let mut options = self.options;
         if height < 4.5 {
@@ -989,7 +1021,7 @@ impl FilePane {
             options.drive_bar = false;
             options.show_path = false;
         }
-        if self.address.is_some() {
+        if self.address.is_some() || self.has_header_menu() {
             options.show_path = true;
         }
         let share = compact && options.show_path && self.address.is_none();
@@ -1064,26 +1096,9 @@ impl FilePane {
                         }),
                 )
             })
-            .when(!self.is_computer() && !self.mask.is_empty(), |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .px_3()
-                        .py_1()
-                        .bg(cx.theme().muted)
-                        .child(div().flex_1().min_w_0().truncate().child(self.mask.clone()))
-                        .child(
-                            Button::new("clear-filter")
-                                .ghost()
-                                .small()
-                                .icon(IconName::Close)
-                                .label(label("clear_filter"))
-                                .tooltip("Ctrl+F10")
-                                .on_click(cx.listener(|p, _, _, cx| p.clear_filter(cx))),
-                        ),
-                )
+            .when_some(self.filter_row(cx), |d, row| d.child(row))
+            .when_some(self.result_panel(panel_height, cx), |d, panel| {
+                d.child(panel)
             })
             .child(if self.is_computer() {
                 self.computer_view(cx)
@@ -1134,7 +1149,11 @@ impl FilePane {
 }
 
 impl Render for FilePane {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // A restored tab can already have a mask before the first frame.
+        if !self.mask.is_empty() && self.filter_bar.is_none() && !self.is_computer() {
+            self.init_filter(window, cx);
+        }
         container_query(cx.processor(|pane, size, window, cx| pane.body(size, window, cx)))
     }
 }

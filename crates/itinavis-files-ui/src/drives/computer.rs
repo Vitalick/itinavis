@@ -4,8 +4,18 @@ use gpui_kit::component::{
     WindowExt,
     dialog::DialogButtonProps,
     input::{Input, InputState},
+    progress::Progress,
     scroll::ScrollableElement,
 };
+use itinavis_files::drives::Space;
+
+fn drive_usage(space: Space) -> Option<(Space, f32)> {
+    if space.total == 0 {
+        return None;
+    }
+    let used = space.total.checked_sub(space.available)?;
+    Some((space, (used as f64 / space.total as f64 * 100.) as f32))
+}
 
 #[derive(Default)]
 pub(super) struct Volume {
@@ -317,10 +327,11 @@ impl FilePane {
 
     fn place_row(&self, ix: usize, cx: &Context<Self>) -> AnyElement {
         let drive = self.drives.items.get(ix);
+        let usage = drive.and_then(|d| d.space).and_then(drive_usage);
         let (icon, name, subtitle, path) = if let Some(d) = drive {
-            let description = d.space.map_or_else(
+            let description = usage.map_or_else(
                 || label("drive_unavailable"),
-                |s| {
+                |(s, _)| {
                     format!(
                         "{} {} / {}",
                         label("drive_free"),
@@ -357,6 +368,12 @@ impl FilePane {
         } else {
             return div().into_any_element();
         };
+        let progress = usage.map(|(_, percent)| {
+            Progress::new(("drive-usage", ix))
+                .xsmall()
+                .accessibility_label(format!("{name} · {}", label("drive_used")))
+                .value(percent)
+        });
         let hover = cx.theme().list_hover;
         let selected = ix == self.drives.place;
         self.options
@@ -382,6 +399,7 @@ impl FilePane {
                     .flex()
                     .flex_col()
                     .child(div().truncate().child(name))
+                    .children(progress)
                     .child(
                         div()
                             .truncate()
@@ -455,5 +473,21 @@ impl FilePane {
                     .vertical_scrollbar(&self.drives.place_scroll),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Space, drive_usage};
+
+    #[test]
+    fn disk_usage_distinguishes_empty_full_and_unknown_capacity() {
+        let percent = |total, available| drive_usage(Space { total, available }).map(|(_, p)| p);
+        assert_eq!(percent(0, 0), None);
+        assert_eq!(percent(1, u64::MAX), None);
+        assert_eq!(percent(u64::MAX, u64::MAX), Some(0.));
+        assert_eq!(percent(u64::MAX, 0), Some(100.));
+        assert_eq!(percent(1024, 256), Some(75.));
+        assert!(percent(u64::MAX, u64::MAX - 1).unwrap() > 0.);
     }
 }

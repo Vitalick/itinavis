@@ -1,5 +1,5 @@
 use crate::{Workspace, bind_keys, settings};
-use gpui_kit::{AppContext, TestAppContext, px, size, test::TestWindowExt};
+use gpui_kit::{AppContext, TestAppContext, component::WindowExt, px, size, test::TestWindowExt};
 use itinavis_config::bookmarks::{Owner, load_bookmarks, save};
 use itinavis_files::{LocalFiles, Location};
 use std::{sync::Arc, time::Duration};
@@ -41,8 +41,20 @@ async fn favorites_drag_rename_group_and_open_by_name(cx: &mut TestAppContext) {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             match key {
+                "files-menu" => win.click(key, cx),
+                "favorites" => {
+                    let mut menu = win.within("popup-menu");
+                    let title = itinavis::label("bookmarks");
+                    let index = (0usize..)
+                        .map_while(|i| menu.try_find(i))
+                        .position(|item| item.label() == Some(title.as_str()))
+                        .expect("Favorites submenu in File");
+                    menu.hover(index, cx);
+                }
                 "drag" => win.drag_to(("bookmark-drag", 1usize), ("bookmark-drag", 0usize), cx),
-                "bookmark-edit" | "ok" | "bookmark_name" | "bookmark_group" => win.click(key, cx),
+                "bookmark-manage" | "bookmark-edit" | "ok" | "bookmark_name" | "bookmark_group" => {
+                    win.click(key, cx)
+                }
                 "Project" | "Work" => win.input(key, cx),
                 _ => win.press(key, cx),
             }
@@ -52,7 +64,16 @@ async fn favorites_drag_rename_group_and_open_by_name(cx: &mut TestAppContext) {
             .advance_clock(Duration::from_millis(300));
         cx.run_until_parked();
     };
-    action(cx, "ctrl-d");
+    action(cx, "files-menu");
+    action(cx, "favorites");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(!win.has_active_dialog(cx));
+        assert!(win.find("submenu").visible());
+        assert!(win.find(("bookmark-go", 0usize)).visible());
+    })
+    .unwrap();
+    action(cx, "bookmark-manage");
     action(cx, "drag");
     assert_eq!(
         load_bookmarks(&file, &Owner::Local).unwrap()[0].path,
@@ -73,7 +94,7 @@ async fn favorites_drag_rename_group_and_open_by_name(cx: &mut TestAppContext) {
     assert_eq!(saved[0].name, "Project");
     assert_eq!(saved[0].group, "Work");
     assert!(first.is_dir() && second.is_dir());
-    for key in ["ctrl-d", "Work", "enter"] {
+    for key in ["ctrl-d", "bookmark-manage", "Work", "enter"] {
         action(cx, key);
     }
     cx.update(|cx| assert_eq!(w.read(cx).active_pane(cx).folder().path, second));

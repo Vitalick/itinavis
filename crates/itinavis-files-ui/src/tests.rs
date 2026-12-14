@@ -813,6 +813,7 @@ async fn partial_scan_details_show_the_remote_path_and_survive_filtering(cx: &mu
     let (window, pane) = cx
         .update(|cx| {
             gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
             gpui_kit::open_window(Default::default(), cx, |_, cx| {
                 cx.new(|cx| FilePane::new(root(Arc::default()), PaneOptions::default(), cx))
             })
@@ -820,33 +821,47 @@ async fn partial_scan_details_show_the_remote_path_and_survive_filtering(cx: &mu
         .await
         .unwrap();
     cx.run_until_parked();
-    cx.update_window(window, |_, win, cx| {
-        win.render_frame(cx);
-        win.click("size-map", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
+    let action = |cx: &mut TestAppContext, action: &'static str| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            if action == "escape" {
+                win.press(action, cx);
+            } else {
+                win.click(action, cx);
+            }
+        })
+        .unwrap();
+        cx.background_executor
+            .advance_clock(std::time::Duration::from_millis(300));
+        cx.run_until_parked();
+    };
+    let check_details = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let report = win.find_by_label(&itinavis::label("scan_details"));
+            let text = report.value().unwrap();
+            assert!(text.contains("/root/alpha"), "{text}");
+            assert!(text.contains(&io::Error::from(io::ErrorKind::PermissionDenied).to_string()));
+        })
+        .unwrap();
+    };
+    action(cx, "size-map");
+    action(cx, "job_current");
+    action(cx, "space-errors");
+    check_details(cx);
+    action(cx, "escape");
+    action(cx, "job-hide");
     pane.update(cx, |p, cx| {
+        assert!(p.map.is_none() && p.partial.is_some());
+        p.toggle_map(cx);
+        assert!(p.scan.is_none());
         p.set_mask("*.log".into(), cx);
         assert!(p.map.is_some());
         assert!(p.partial.is_some());
     });
-    cx.update_window(window, |_, win, cx| {
-        win.render_frame(cx);
-        win.click("scan-details", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    cx.update_window(window, |_, win, cx| {
-        win.render_frame(cx);
-        let report = win.find_by_label(&itinavis::label("scan_details"));
-        let text = report.value().unwrap();
-        assert!(text.contains("/root/alpha"), "{text}");
-        assert!(text.contains(&io::Error::from(io::ErrorKind::PermissionDenied).to_string()));
-        win.press("escape", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
+    action(cx, "scan-details");
+    check_details(cx);
+    action(cx, "escape");
     pane.update(cx, |p, cx| {
         assert!(p.map_open());
         p.go_to("/new".into(), cx);
@@ -989,7 +1004,8 @@ fn filtering_during_navigation_uses_the_new_listing_and_keeps_other_panes_intact
 }
 
 #[gpui_kit::test]
-async fn mask_dialog_filters_in_memory_and_discards_hidden_marks(cx: &mut TestAppContext) {
+async fn inline_filter_previews_names_and_keeps_only_committed_masks(cx: &mut TestAppContext) {
+    use gpui_kit::component::WindowExt;
     let source = Arc::new(Source::default());
     let (window, pane) = cx
         .update(|cx| {
@@ -1006,62 +1022,82 @@ async fn mask_dialog_filters_in_memory_and_discards_hidden_marks(cx: &mut TestAp
         p.step(isize::MAX, cx);
         p.mark_all(cx);
     });
-    cx.update_window(window, |_, win, cx| {
-        win.render_frame(cx);
-        win.click("filter", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    cx.update_window(window, |_, win, cx| {
-        win.render_frame(cx);
+    let act = |cx: &mut TestAppContext, action: fn(&mut gpui_kit::Window, &mut gpui_kit::App)| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            action(win, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    act(cx, |win, cx| win.click("filter", cx));
+    act(cx, |win, cx| {
+        assert!(!win.has_active_dialog(cx));
         assert_eq!(win.find("filter-mask").focused(), Some(true));
-        win.input("ОТ*?.txt", cx);
-        win.press("enter", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
+        win.input("О", cx);
+    });
+    pane.update(cx, |p, _| {
+        assert!(p.entries.is_empty());
+        assert!(p.masks.is_empty());
+    });
+    act(cx, |win, cx| {
+        assert_eq!(win.find("filter-mask").focused(), Some(true));
+        win.input("Т*?.txt", cx);
+    });
     pane.update(cx, |p, _| {
         assert_eq!(p.entries.len(), 1);
         assert_eq!(cursor(p), Path::new("/root/отчёт1.TXT"));
+        assert!(p.marked.contains(cursor(p)));
+        assert!(p.masks.is_empty());
+    });
+    act(cx, |win, cx| win.press("enter", cx));
+    pane.update(cx, |p, _| {
+        assert_eq!(p.masks.len(), 1);
+        assert_eq!(p.masks[0].as_ref(), "ОТ*?.txt");
         assert_eq!(p.selected_items().len(), 1);
     });
-    cx.update_window(window, |_, win, cx| {
-        win.render_frame(cx);
+    act(cx, |win, cx| {
+        assert_eq!(win.find("filter-mask").value(), Some("ОТ*?.txt"));
+        assert_ne!(win.find("filter-mask").focused(), Some(true));
         win.click("clear-filter", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
+    });
     pane.update(cx, |p, _| {
         assert_eq!(p.entries.len(), 4);
         assert_eq!(p.selected_items().len(), 1);
         assert!(p.marked.contains(cursor(p)));
     });
-    cx.update_window(window, |_, win, cx| {
-        win.render_frame(cx);
+    act(cx, |win, cx| {
+        assert!(win.try_find("filter-mask").is_none());
         win.click("filter", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    cx.update_window(window, |_, win, cx| {
-        win.render_frame(cx);
-        win.click("filter-history", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    cx.update_window(window, |_, win, cx| {
-        win.render_frame(cx);
+    });
+    act(cx, |win, cx| win.click("filter-history", cx));
+    act(cx, |win, cx| {
         win.press("down", cx);
         win.press("enter", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    cx.update_window(window, |_, win, cx| {
-        win.render_frame(cx);
+    });
+    pane.update(cx, |p, _| assert_eq!(p.entries.len(), 1));
+    act(cx, |win, cx| {
         assert_eq!(win.find("filter-mask").value(), Some("ОТ*?.txt"));
+        assert_eq!(win.find("filter-mask").focused(), Some(true));
         win.press("escape", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    pane.update(cx, |p, _| assert!(p.mask.is_empty()));
+    });
+    pane.update(cx, |p, _| {
+        assert!(p.mask.is_empty());
+        assert!(p.filter_bar.is_none());
+        assert_eq!(p.entries.len(), 4);
+    });
+    pane.update(cx, |p, cx| p.set_filter("a*", cx));
+    act(cx, |win, cx| {
+        assert_eq!(win.find("filter-mask").value(), Some("a*"));
+        win.click("filter-mask", cx);
+    });
+    act(cx, |win, cx| win.press("ctrl-f12", cx));
+    act(cx, |win, cx| win.input("b*", cx));
+    pane.update(cx, |p, _| assert_eq!(p.filter(), "b*"));
+    act(cx, |win, cx| win.press("ctrl-f10", cx));
+    pane.update(cx, |p, _| {
+        assert!(p.mask.is_empty());
+        assert!(p.filter_bar.is_none());
+    });
     assert_eq!(source.0.load(Ordering::Relaxed), 1);
 }

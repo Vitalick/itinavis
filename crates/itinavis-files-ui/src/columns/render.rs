@@ -109,6 +109,31 @@ impl FilePane {
         {
             row = row.child(make(ix, field, self.table.pinned_width.get()));
         }
+        // Brief mode has its own file scroller. Only its header follows the
+        // detail columns, including a pinned name and off-screen sort keys.
+        if self.brief() {
+            let scroll = &self.table.detail_scroll;
+            let width = fields.clone().map(|(_, f)| f32::from(f.width)).sum::<f32>();
+            return row.child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(
+                        div()
+                            .id("brief-header")
+                            .test_support()
+                            .overflow_x_scroll()
+                            .track_scroll(scroll)
+                            .size_full()
+                            .child(div().flex().w(px(width)).h_full().items_center().children(
+                                fields.map(|(ix, f)| make(ix, f, px(f32::from(f.width)))),
+                            )),
+                    )
+                    .horizontal_scrollbar(scroll),
+            );
+        }
         row.child(
             div().flex_1().min_w_0().h_full().overflow_hidden().child(
                 div()
@@ -206,12 +231,12 @@ impl FilePane {
         let header = self.options.column_header && size.height >= window.rem_size() * 6.5;
         let width = size.width;
         // The menu at the right edge of the header must never cover the last resize handle.
-        let mut content = if header && !finder && !brief {
+        let mut content = if header && !finder {
             height * 2.
         } else {
             px(0.)
         };
-        if !finder && !brief {
+        if !finder {
             let other_fields = self
                 .set()
                 .fields
@@ -276,7 +301,7 @@ impl FilePane {
                 let body_height = size.height - if header { height } else { px(0.) };
                 let row_height = (window.rem_size() * if self.options.compact { 1.5 } else { 2. })
                     .max(self.min_row_height());
-                list.child(self.brief_view(count, width, body_height, row_height, cx))
+                list.child(self.brief_view(count, width, body_height, row_height, window, cx))
                     .into_any_element()
             } else {
                 list.child(
@@ -293,7 +318,7 @@ impl FilePane {
                 .vertical_scrollbar(&self.scroll)
                 .into_any_element()
             })
-            .when(overflow > px(0.), |d| {
+            .when(!brief && overflow > px(0.), |d| {
                 d.on_scroll(cx.listener(move |pane, event: &ScrollEvent, _, cx| {
                     let delta = event.delta.pixel_delta(px(30.));
                     let x = if event.modifiers.shift && delta.x == px(0.) {
@@ -337,133 +362,9 @@ impl FilePane {
             .map_or(px(0.), |font| px(f32::from(font.clamp(8, 48)) * 1.45 + 4.))
     }
 
-    fn brief_view(
-        &self,
-        count: usize,
-        width: Pixels,
-        height: Pixels,
-        row_height: Pixels,
-        cx: &Context<Self>,
-    ) -> Div {
-        let rows = (((height - px(10.)) / row_height).floor() as usize).max(1);
-        let resized = self.table.brief_rows.replace(rows) != rows;
-        let cols = count.div_ceil(rows);
-        // Fit whole columns. Revealing a row should never leave a sliver of
-        // the adjacent column visible or hide the rightmost file name.
-        let visible = (width / px(f32::from(self.set().brief_width)))
-            .floor()
-            .max(1.);
-        let column_width = (width / visible).max(px(1.));
-        let total_width = column_width * cols as f32;
-        let overflow = (total_width - width).max(px(0.));
-        let scroll = &self.table.brief_scroll;
-        let mut left = (-scroll.offset().x).clamp(px(0.), overflow);
-        let same_height = self.table.restored_rows.take() == Some(rows);
-        if self.table.reveal.replace(false)
-            || (!same_height && (resized || scroll.bounds().size.width != width))
-        {
-            let index = match self.selected {
-                Some(Row::Entry(i)) => i + usize::from(self.has_parent_row()),
-                _ => 0,
-            };
-            let at = column_width * (index / rows) as f32;
-            left = left
-                .min(at)
-                .max(at + column_width - width)
-                .clamp(px(0.), overflow);
-        }
-        if scroll.offset().x != -left {
-            scroll.set_offset(point(-left, px(0.)));
-        }
-        // Virtualize in whole columns, including a one-column overscan margin.
-        let first = ((left / column_width).floor() as usize).saturating_sub(1);
-        let end = (((left + width) / column_width).ceil() as usize + 1).min(cols);
-        div()
-            .relative()
-            .size_full()
-            .child(
-                div()
-                    .id("brief-files")
-                    .test_support()
-                    .size_full()
-                    .overflow_x_scroll()
-                    .track_scroll(scroll)
-                    .on_scroll(cx.listener(move |pane, event: &ScrollEvent, _, cx| {
-                        let delta = event.delta.pixel_delta(column_width / 3.);
-                        let x = if delta.x != px(0.) { delta.x } else { delta.y };
-                        let scroll = &pane.table.brief_scroll;
-                        scroll.set_offset(point(
-                            (scroll.offset().x + x).clamp(-overflow, px(0.)),
-                            px(0.),
-                        ));
-                        cx.stop_propagation();
-                        cx.notify();
-                    }))
-                    .child(
-                        div()
-                            .relative()
-                            .w(total_width)
-                            .h_full()
-                            .children((first..end).map(|column| {
-                                let begin = column * rows;
-                                div()
-                                    .absolute()
-                                    .left(column_width * column as f32)
-                                    .w(column_width)
-                                    .h_full()
-                                    .flex()
-                                    .flex_col()
-                                    .border_r_1()
-                                    .border_color(cx.theme().border)
-                                    .children(
-                                        (begin..(begin + rows).min(count))
-                                            .map(|ix| self.item_row(ix, cx)),
-                                    )
-                            })),
-                    ),
-            )
-            .horizontal_scrollbar(scroll)
-    }
-
-    pub(crate) fn brief_page_size(&self) -> usize {
-        let width = self.table.brief_scroll.bounds().size.width;
-        let visible = (width / px(f32::from(self.set().brief_width))).floor() as usize;
-        self.table.brief_rows.get().max(1) * visible.max(1)
-    }
-
-    pub(crate) fn step_column(&mut self, right: bool, cx: &mut Context<Self>) {
-        let offset = usize::from(self.has_parent_row());
-        let position = match self.selected {
-            Some(Row::Entry(i)) => i + offset,
-            _ => 0,
-        };
-        let count = self.entries.len() + offset;
-        let stride = self.table.brief_rows.get().max(1);
-        let col = position / stride;
-        if count == 0 {
-            return;
-        }
-        let ix = if !right && col == 0 {
-            0
-        } else if right && (col + 1) * stride >= count {
-            count - 1
-        } else if right {
-            (position + stride).min(count - 1)
-        } else {
-            position - stride
-        };
-        if let Some(i) = ix.checked_sub(offset) {
-            self.select(i, cx);
-        } else if self.can_parent() {
-            self.choose(Row::Parent, cx);
-        } else if !self.entries.is_empty() {
-            self.select(0, cx);
-        }
-    }
-
     fn field_header(&self, cx: &Context<Self>) -> Div {
         let owner = cx.weak_entity();
-        let simple = self.brief() || self.navigation() == Navigation::Columns;
+        let simple = self.navigation() == Navigation::Columns;
         div()
             .h_8()
             .flex_shrink_0()

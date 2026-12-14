@@ -169,6 +169,7 @@ struct Workspace {
     settings: Settings,
     layout_startup: view::Environment,
     menus: menus::MenuState,
+    activities: itinavis_files_ui::Activities,
     tab_popup: Option<tabs::TabPopup>,
     mode: view::WorkMode,
     solo: bool,
@@ -228,6 +229,7 @@ impl Workspace {
             mode: settings.startup.mode,
             layout_startup: settings.startup,
             menus: Default::default(),
+            activities: Default::default(),
             tab_popup: None,
             solo: settings.startup.mode != view::WorkMode::Files && !settings.startup.dual,
             settings,
@@ -296,6 +298,7 @@ impl Workspace {
                 slot.pane.read(cx).navigation()
             });
         pane.update(cx, |p, cx| {
+            p.set_activities(self.activities.clone());
             p.set_active(self.active == id, cx);
             p.set_columns(self.settings.columns_for(self.group(id)), cx);
             p.set_navigation(options.navigation.unwrap_or(mode), cx);
@@ -331,6 +334,7 @@ impl Workspace {
             pane,
             window,
             move |workspace, pane, event, win, cx| match event {
+                PaneEvent::Reveal => workspace.select_tab(id, win, cx),
                 PaneEvent::Activate => {
                     workspace.activate(id, cx);
                     cx.notify();
@@ -349,7 +353,7 @@ impl Workspace {
                 }
                 PaneEvent::Bookmarks => {
                     workspace.activate(id, cx);
-                    workspace.bookmark_dialog(win, cx);
+                    workspace.bookmark_menu(win, cx);
                 }
                 PaneEvent::Rename => {
                     workspace.activate(id, cx);

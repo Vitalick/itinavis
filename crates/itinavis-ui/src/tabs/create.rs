@@ -126,9 +126,36 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(slot) = self.files.get(&id) else {
+        let Some(menu) = self.tab_choices(id, split, win.focused(cx), win, cx) else {
             return;
         };
+        let dismiss = cx.subscribe(&menu, |w, menu, _: &DismissEvent, cx| {
+            if w.tab_popup.as_ref().is_some_and(|p| p.menu == menu) {
+                w.tab_popup = None;
+                cx.notify();
+            }
+        });
+        menu.focus_handle(cx).focus(win, cx);
+        self.tab_popup = Some(TabPopup {
+            id,
+            trigger,
+            menu,
+            _dismiss: dismiss,
+        });
+        cx.notify();
+    }
+
+    /// Build choices for the tab that owned the panel before the menu took focus.
+    /// The caller can display them on a plus button or as a native submenu.
+    pub(crate) fn tab_choices(
+        &self,
+        id: TabId,
+        split: Option<SplitAxis>,
+        previous: Option<FocusHandle>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<PopupMenu>> {
+        let slot = self.files.get(&id)?;
         let source = slot.pane.entity_id();
         let channels = !self.locked(id, cx)
             && slot
@@ -136,7 +163,7 @@ impl Workspace {
                 .as_ref()
                 .is_some_and(|s| s.has_terminal() && !s.disconnected());
         let owner = cx.weak_entity();
-        let menu = PopupMenu::build(win, cx, |menu, win, cx| {
+        Some(PopupMenu::build(win, cx, |menu, win, _| {
             let item = |what, key: &'static str, icon: assets::IconName| {
                 let owner = owner.clone();
                 PopupMenuItem::element(move |_, _| {
@@ -171,7 +198,7 @@ impl Workspace {
                 Some(SplitAxis::Rows) => "rows",
             };
             menu.accessibility_label(label(title))
-                .action_context(win.focused(cx).unwrap_or_else(|| self.focus.clone()))
+                .action_context(previous.unwrap_or_else(|| self.focus.clone()))
                 .min_w((win.rem_size() * 14.).min(win.viewport_size().width - px(16.)))
                 .scrollable(true)
                 .max_h((win.viewport_size().height - px(24.)).max(px(64.)))
@@ -204,21 +231,7 @@ impl Workspace {
                     "ssh_servers",
                     assets::IconName::Network,
                 ))
-        });
-        let dismiss = cx.subscribe(&menu, |w, menu, _: &DismissEvent, cx| {
-            if w.tab_popup.as_ref().is_some_and(|p| p.menu == menu) {
-                w.tab_popup = None;
-                cx.notify();
-            }
-        });
-        menu.focus_handle(cx).focus(win, cx);
-        self.tab_popup = Some(TabPopup {
-            id,
-            trigger,
-            menu,
-            _dismiss: dismiss,
-        });
-        cx.notify();
+        }))
     }
 
     fn create_view(

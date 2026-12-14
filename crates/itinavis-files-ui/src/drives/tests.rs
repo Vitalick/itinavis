@@ -86,6 +86,14 @@ async fn computer_is_read_only_supports_history_and_shows_all_drives(cx: &mut Te
         p.drives.items = (0..20)
             .map(|i| Drive::new(format!("/disk{i}"), DriveKind::Local))
             .collect();
+        p.drives.items[18].space = Some(Space {
+            available: 0,
+            total: 0,
+        });
+        p.drives.items[19].space = Some(Space {
+            available: 256,
+            total: 1024,
+        });
         assert!(p.on_parent());
         p.open(cx);
         assert!(p.is_computer());
@@ -99,6 +107,22 @@ async fn computer_is_read_only_supports_history_and_shows_all_drives(cx: &mut Te
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert!(win.find(("place", 19usize)).visible());
+        assert!(win.find(("place", 17usize)).visible());
+        assert!(win.try_find(("drive-usage", 17usize)).is_none());
+        assert!(win.try_find(("drive-usage", 18usize)).is_none());
+        let progress = win.find(("drive-usage", 19usize));
+        assert!(progress.visible());
+        assert_eq!(progress.role(), Some(gpui_kit::Role::ProgressIndicator));
+        assert!(
+            progress
+                .label()
+                .unwrap()
+                .contains(&itinavis::label("drive_used"))
+        );
+        let row = win.find(("place", 19usize)).bounds();
+        let bar = progress.bounds();
+        assert!(row.top() < bar.top() && bar.bottom() < row.bottom());
+        assert!(bar.size.width > row.size.width * 0.5);
     })
     .unwrap();
     pane.update(cx, |p, cx| p.open(cx));
@@ -119,6 +143,108 @@ async fn computer_is_read_only_supports_history_and_shows_all_drives(cx: &mut Te
     });
     cx.run_until_parked();
     pane.update(cx, |p, _| assert_eq!(p.folder.path, Path::new("/disk19")));
+}
+
+#[gpui_kit::test]
+async fn history_arrows_offer_nearest_first_jumps_in_each_direction(cx: &mut TestAppContext) {
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            let folder = location(Arc::default(), "/first");
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(800.), px(480.)));
+    cx.run_until_parked();
+    for path in ["/second", "/third", "/fourth"] {
+        pane.update(cx, |p, cx| {
+            p.step(1, cx);
+            p.go_to(path.into(), cx);
+        });
+        cx.run_until_parked();
+    }
+    let jump = |cx: &mut TestAppContext, arrow: &'static str, order: &[usize], target: usize| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.right_click(arrow, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            for ix in 0..4usize {
+                assert_eq!(
+                    win.try_find(("history-visit", ix)).is_some(),
+                    order.contains(&ix)
+                );
+            }
+            for pair in order.windows(2) {
+                let first = win.find(("history-visit", pair[0])).bounds();
+                let next = win.find(("history-visit", pair[1])).bounds();
+                assert!(first.bottom() <= next.top());
+            }
+            win.click(("history-visit", target), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    jump(cx, "back", &[2, 1, 0], 1);
+    pane.update(cx, |p, _| {
+        assert_eq!(p.folder.path, Path::new("/second"));
+        assert_eq!(p.current().unwrap().path, Path::new("/second/sub"));
+        assert_eq!(p.history.len(), 4);
+    });
+    jump(cx, "forward", &[2, 3], 3);
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.folder.path, Path::new("/fourth"));
+        assert_eq!(p.history.len(), 4);
+        p.history(false, cx);
+        assert_eq!(p.history_indices(false).collect::<Vec<_>>(), [1, 0]);
+        assert_eq!(p.history_indices(true).collect::<Vec<_>>(), [3]);
+        p.visit_history(3, cx);
+        assert!(p.load.is_none());
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, _| assert_eq!(p.folder.path, Path::new("/fourth")));
+}
+
+#[gpui_kit::test]
+async fn edit_button_stays_left_of_the_path_in_compact_and_full_headers(cx: &mut TestAppContext) {
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            let folder = location(Arc::default(), "/long/path/to/folder");
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    for (width, breadcrumbs) in [(800., true), (360., false), (260., true)] {
+        pane.update(cx, |p, cx| {
+            p.set_options(
+                PaneOptions {
+                    breadcrumbs,
+                    ..p.options
+                },
+                cx,
+            );
+        });
+        cx.simulate_window_resize(window, size(px(width), px(480.)));
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let edit = win.find("edit-address").bounds();
+            let path = win.find("current-path").bounds();
+            assert!(edit.right() <= path.left());
+            assert!(path.left() - edit.right() < win.rem_size() * 0.5);
+            assert!(path.size.width > px(0.));
+        })
+        .unwrap();
+    }
 }
 
 // Substitute a deterministic mount table, without ever touching the host's network.

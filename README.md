@@ -53,7 +53,9 @@ Press **Ctrl+Alt+P** in a local folder, choose an installed shell, and run a com
 
 **Ctrl+Alt+N** opens a window. **Ctrl+Alt+W** moves a tab to a new window. **Alt+1** through **Alt+0** select a tab. **Ctrl+Alt+K** locks terminal input and display. **Ctrl+Shift+M** opens the command sender. Check each recipient before sending. **Ctrl+Shift+H** searches terminal history. Logging is optional and may capture private data. Named layouts restore connections as inactive tabs for manual review.
 
-Use the search button on the size map to filter the scan by name, path, extension, size or UTC date. Opening a result rechecks the live location. The optional `itinavis-table` plugin previews delimited files and JSON Lines. In `viewers.conf` add `csv,tsv,jsonl,ndjson=itinavis-viewer-v1|C:\Tools\itinavis-table.exe` with the actual absolute program path. Only register trusted programs.
+Use the search button on a size map to filter the snapshot by name, path, extension, size or UTC date. Selecting a result locates it on the map. **Show in folder** checks the live location before moving the file cursor.
+
+The optional `itinavis-table` plugin previews delimited files and JSON Lines. In `viewers.conf` add `csv,tsv,jsonl,ndjson=itinavis-viewer-v1|C:\Tools\itinavis-table.exe` with the actual absolute program path. Only register trusted programs.
 
 ## Set up the workspace
 
@@ -76,7 +78,7 @@ Under **Settings > Navigation**, choose status fields for all panes or the curre
 
 **Window > Change now** (Ctrl+Shift+L) changes the workspace and the active tab's navigation. Switching to one pane hides the others and keeps their sessions open. **Tab** still reaches them. **Also use this layout at startup** saves the same choices for next time. **Window > Startup** (Ctrl+Alt+L) changes the defaults for future launches without changing the open window.
 
-SSH terminals and SFTP files have separate tabs. Use **+** to open a compact menu by the button. The new tab opens in the same pane. Drag it to an edge to split the pane. From SFTP, Ctrl+Down focuses the linked shell or opens one if needed.
+SSH terminals and SFTP files have separate tabs. Use **+** to open a compact menu by the button. The new tab opens in the same pane. **File > New tab** opens the same choices as a submenu for the last active pane. **My computer** shows usage bars when the total and free space are known. Drag it to an edge to split the pane. From SFTP, Ctrl+Down focuses the linked shell or opens one if needed.
 
 Open **Settings** with `Ctrl+,` or the gear button. Search for a setting, choose **Current pane** or **All panes** where available and preview the result. **Apply** saves without closing, **OK** saves and closes, and **Cancel** discards changes made since the last save. The hidden file and folder bracket switches in **View** affect just the active tab. **Use pane settings** returns it to the saved settings.
 
@@ -96,7 +98,7 @@ Click a drive button or use the selector for more drives. The active drive shows
 
 **File columns.** Click a heading to sort, then click again to reverse. Shift+click adds a secondary sort key, reverses it or removes it. Drag a heading to move it. Drag its right edge to resize it, or double-click the edge to fit a sample of the list. Right-click a heading or use the column button to choose fields, pin the name, switch formats and edit named sets. Local and SFTP lists have separate layouts. Permissions are octal, owner and group are numeric IDs where available. Missing values are distinct from zero.
 
-**View > Names in columns** (Ctrl+F1) fills each column from top to bottom. Left and Right scroll across the visible edges, including when the last column is incomplete. **Detailed list** (Ctrl+F2) brings back size, date and other columns. The folder-level navigation mode is separate.
+**View > Names in columns** (Ctrl+F1) fills each column from top to bottom. Columns fit their longest name and keep the detailed list's sort headings, including **Type**. Left and Right scroll across the visible edges, including when the last column is incomplete. **Detailed list** (Ctrl+F2) brings back size, date and other columns. The folder-level navigation mode is separate.
 
 | Control | Action |
 | --- | --- |
@@ -110,15 +112,15 @@ Click a drive button or use the selector for more drives. The active drive shows
 | Left / Right | In the detailed list, Left goes to the first row like Home, or to the root if configured. In tree and column views, Left goes up one level and Right enters the selected folder. |
 | Enter or double-click | Open a folder or show a quick preview. |
 | Backspace / Ctrl+L | Go up or enter a folder path. |
-| Alt+Left / Alt+Right | Go back or forward through up to 128 visits in this pane, restoring the cursor where possible. Failed visits leave the folder, selection and history intact. |
-| Ctrl+D | Save the current folder. Search, rename, group or drag bookmarks. Removing a bookmark keeps the folder. |
-| Ctrl+F12 / Ctrl+F10 | Apply a name filter, reuse a recent filter or clear the current one. |
+| Alt+Left / Alt+Right | Go back or forward through up to 128 visits in this pane, restoring the cursor where possible. Mouse back and forward buttons follow the pane under the pointer. Right-click either arrow to choose a visit. |
+| Ctrl+D | Open the bookmarks menu. Save a folder or open the manager to search, rename, group or reorder bookmarks. Removing a bookmark keeps the folder. |
+| Ctrl+F12 / Ctrl+F10 | Edit the name filter above the list. It stays visible while active. Ctrl+F10 clears it. |
 | Insert / Ctrl+click / Ctrl+A | Mark items or toggle all marks. Insert advances the cursor. |
 | Shift+click / Shift+arrows / Shift+Space | Select a range. Shift+Space marks from the anchor to the cursor. |
 | Space | Toggle a mark. By default marking a local folder also measures it. Under **Settings > File panes > Mouse and keys**, choose what Space does and whether right-click opens a menu or marks items. In selection mode, drag with the right button to mark multiple rows. Hold for a second or press Shift+F10 for the menu. |
-| Ctrl+Shift+S | Calculate sizes for the open folder and show the size map under its file list. Esc closes the map. |
+| Ctrl+Shift+S | Analyze the current or selected folder, or return to an existing size map. |
 | Ctrl+Shift+E | Inspect skipped paths and errors after a partial scan. |
-| Ctrl+F / Alt+F7 | Search by name, masks such as `*.txt;*.md`, size in bytes and literal UTF-8 text. Set case sensitivity and recursion. Enter starts the search. Use Up, Down and Enter or click a result to reveal it. |
+| Ctrl+F / Alt+F7 | Open a new file search. Enter starts it. Select a result with Up or Down, then press F3 to preview or Enter to reveal it. |
 | Ctrl+G | Repeat **Search > Find in list** for the next visible match. |
 | Ctrl+F3 / Ctrl+F6 | Sort by name or size. Repeat or click the column heading to reverse. Folders stay first. |
 | Ctrl+R | Refresh the active folder and clear related size scans. |
@@ -131,7 +133,17 @@ Click a drive button or use the selector for more drives. The active drive shows
 | F8 / Delete | Review the list and choose recycling or confirm permanent deletion. |
 | Ctrl+Down | Focus the local command line or switch from SFTP to the linked SSH terminal. |
 
-**File search.** The search starts in the active folder and follows the pane’s visibility settings. It skips symbolic links and stops at 20,000 matches. A text query reads matching files over the network on remote storage. Stop keeps the current results. Opening a result clears the name filter so the file is visible.
+**File search.** Try `*.txt;*.md | build/ *.tmp` to skip build folders and temporary files. You can also use regular expressions for names. Start in the current folder, limit the search to selected items or enter paths separated by semicolons. Use `@list.txt` for one path per line. Relative paths in a list start at its parent folder. A depth of 0 searches the current level. The search follows the pane's visibility settings by default, skips links and stops at 20,000 matches.
+
+- **Text** supports whole words, regular expressions, missing text, escape sequences and byte patterns such as `4D 5A ?? 00`. Choose UTF-8 with BOM detection, a specific UTF encoding, Windows-1251, Windows-1252, DOS 866 or KOI8-R. Regular expressions read up to 64 MiB of decoded text per file. Searching remote content reads the files over the network.
+- **Size and date** filters by type, size in bytes through TiB, local modification date or age. **Attributes** lets you require or exclude properties such as hidden, system and read-only. For **Duplicates**, combine name, size, date and SHA-256 content checks. You can ignore file extensions.
+- **In archives** reads ZIP, JAR, EPUB, TAR and TAR.GZ, including two nested archive levels. It can search the XML parts of supported office documents. Each outer archive shares a limit of 50,000 entries and 256 MiB of expanded data across all levels. Compressed inputs are limited to 64 MiB each. Results show the internal path. Navigation and preview target the outer archive. Disable archive search to compare duplicates.
+- On Windows, **Index** lets you choose a trusted local `es.exe` and explicitly enable the running index service for this search. Only the current folder on a fixed local drive is supported. Itinavis checks candidates and applies the same filters. Index results omit unindexed files. The query times out after 15 seconds and accepts up to 100,000 paths or 32 MiB of output.
+- Save named criteria in **Presets**. Applying a preset fills the form without starting the search. It clears the index selection. The workspace stores criteria, including search text and paths, in `search-presets.json`.
+
+**Results and background tasks.** Stop a search to keep partial results. Sort or filter the results and use **Show in pane** to place a copy of the visible rows above the file list. Right-click a result to copy paths or remove the row without deleting its file. Opening a result clears the pane's name filter.
+
+Use the title bar to expand, switch or hide a search or size map. Hidden tasks keep running. Return through **Search > Find files** or **Tools > Size map** in the same window. Closing a task removes it from the list.
 
 **Navigation.** When you enter a folder, the cursor starts on `[..]`. Press Enter or double-click that row to go up. The cursor returns to the folder you left if it is visible. At the root, the first available item is selected. The row stays first even in an empty or filtered list. It cannot be marked or used as a file operation target. Existing marks still apply. The `\` or `/` button jumps to the root, where you can optionally show a disabled `[..]` row. F7 creates folders in the current directory, including when the list is empty.
 
@@ -225,11 +237,11 @@ The [viewer SDK](sdk/itinavis-viewer-sdk) accepts a temporary copy of the first 
 
 For structured previews use `itinavis-viewer-v2` in the same association and implement `run_blocks` in the SDK. It accepts up to 1,024 single-line headings, paragraphs, code blocks or quotes with one-based source line ranges. The size and time limits also apply to this protocol. Existing `itinavis-viewer-v1` plugins continue to return plain text.
 
-**From a folder size to a map.** Select a folder and press Space. Enter the folder and press Ctrl+Shift+S to explore the same scan. The tab keeps recent snapshots in memory, including nested folders. Splitting a pane or duplicating a tab also reuses completed scans. You can reopen the map or go deeper without scanning those items again. Refresh with Ctrl+R after external changes, then reopen the map to recalculate.
+**From a folder size to a map.** Select a folder and press Space with the default settings. Press Ctrl+Shift+S and choose **Analyze selected folder** to explore the same scan. You can also choose **Analyze current folder**. The tab keeps recent snapshots in memory, including nested folders. Splitting a pane or duplicating a tab reuses completed scans. Use **Recalculate** to refresh a map after external changes.
 
-Click **Size map** by the path or press Ctrl+Shift+S. Each folder keeps its share of the total area, with its contents drawn inside in proportion to their logical sizes. Up to 24 items appear individually at the top level. Small and filtered items count toward **Other items** in their folder. **Unaccounted** represents bytes missing from a partial breakdown. The results also populate the size column for sorting and searching.
+The map has its own file list. The progress line shows bytes, file and folder counts and elapsed time. Each folder keeps its share of the total area, with its contents drawn inside in proportion to their logical sizes. Up to 24 items appear individually at the top level. Small items count toward **Other items** in their folder. **Unaccounted** represents bytes missing from a partial breakdown. The results also populate the pane's size column for sorting and searching.
 
-Hover for the path, bytes and shares of the parent folder and the entire map. Click a folder frame or a nested item. Use **Zoom in**, go back or adjust **Visible levels** from 1 to 8 without rescanning. Double-click to open the item after checking its path and visibility. Use **Show in folder** to select a nested item in the file list before moving or deleting it.
+Hover for the path, bytes and shares of the parent folder and the entire map. Select a row with Up or Down. Double-click a folder, press Enter or Right to zoom in. Left or Backspace returns to the previous area. Adjust **Visible levels** from 1 to 8 without rescanning. The file pane stays in place until you choose **Show in folder**.
 
 If a scan is incomplete, click **Skipped** or press Ctrl+Shift+E for the skipped count and up to 32 path errors from the built-in analyzer. An external analyzer may report only the count.
 

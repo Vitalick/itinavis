@@ -566,10 +566,15 @@ async fn session_bookmarks_open_the_filtered_path_in_the_same_pane(cx: &mut Test
         });
         items
     });
-    for action in ["ctrl-d", "add", "search", "enter"] {
+    for action in ["ctrl-d", "manage", "add", "search", "enter"] {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             match action {
+                "manage" => {
+                    assert!(!win.has_active_dialog(cx));
+                    assert!(win.find(("bookmark-go", 1usize)).visible());
+                    win.click("bookmark-manage", cx);
+                }
                 "add" => win.click("bookmark-add", cx),
                 "search" => win.input("another", cx),
                 key => win.press(key, cx),
@@ -601,7 +606,7 @@ async fn local_bookmark_edits_persist_and_keep_the_selected_folder(cx: &mut Test
         source: Arc::new(LocalFiles),
         path: temp.path().into(),
     };
-    let (window, _) = cx
+    let (window, workspace) = cx
         .update(|cx| {
             gpui_kit::init(cx);
             cx.set_reduce_motion(true);
@@ -616,7 +621,7 @@ async fn local_bookmark_edits_persist_and_keep_the_selected_folder(cx: &mut Test
         cx.run_until_parked();
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            if action.starts_with("bookmark") {
+            if action.starts_with("bookmark") || action == "pane-bookmarks" {
                 assert_ne!(win.find(action).disabled(), Some(true), "{action}");
                 win.click(action, cx);
             } else {
@@ -627,14 +632,26 @@ async fn local_bookmark_edits_persist_and_keep_the_selected_folder(cx: &mut Test
         cx.run_until_parked();
     };
     action(cx, "ctrl-d");
-    action(cx, "bookmark-add");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(!win.has_active_dialog(cx));
+        assert!(win.find("bookmark-quick-add").visible());
+        assert!(win.find(("bookmark-go", 0usize)).visible());
+    })
+    .unwrap();
+    action(cx, "bookmark-quick-add");
     assert_eq!(
         load(&file, &Owner::Local).unwrap(),
         [child.clone(), original.clone()]
     );
-    action(cx, "escape");
-    settle_dialog(cx);
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(!win.has_active_dialog(cx));
+        assert!(win.try_find("bookmark-manage").is_none());
+    })
+    .unwrap();
     action(cx, "ctrl-d");
+    action(cx, "bookmark-manage");
     action(cx, "down");
     action(cx, "bookmark_up");
     assert_eq!(
@@ -643,6 +660,25 @@ async fn local_bookmark_edits_persist_and_keep_the_selected_folder(cx: &mut Test
     );
     action(cx, "bookmark-remove");
     assert_eq!(load(&file, &Owner::Local).unwrap(), [child]);
+    action(cx, "escape");
+    settle_dialog(cx);
+    action(cx, "pane-bookmarks");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(!win.has_active_dialog(cx));
+        win.click(("bookmark-go", 0usize), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(!win.has_active_dialog(cx));
+        assert!(win.try_find("bookmark-manage").is_none());
+        let w = workspace.read(cx);
+        assert_eq!(w.active_pane(cx).folder().path, sub);
+        assert_eq!(w.files.len(), 1);
+    })
+    .unwrap();
 }
 
 #[gpui_kit::test]
@@ -1073,12 +1109,25 @@ async fn copy_to_neighbor_and_inspect_operations(cx: &mut TestAppContext) {
     press("home", cx);
     press("down", cx);
     press("ctrl-shift-s", cx);
-    cx.update(|cx| {
-        let pane = workspace.read(cx).active_pane(cx);
-        assert!(pane.map_open());
-        assert_eq!(pane.current().unwrap().size, Some(4));
-    });
-    press("escape", cx);
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find("job_current").visible());
+        assert!(!workspace.read(cx).active_pane(cx).map_open());
+        win.click("job_current", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find("space-map").visible());
+        assert_eq!(
+            workspace.read(cx).active_pane(cx).current().unwrap().size,
+            Some(4)
+        );
+        win.click("job-close", cx);
+    })
+    .unwrap();
+    settle_dialog(cx);
     cx.update(|cx| assert!(!workspace.read(cx).active_pane(cx).map_open()));
     press("ctrl-down", cx);
     cx.update_window(window, |_, win, cx| {

@@ -12,16 +12,18 @@ pub(super) struct Section {
 }
 
 pub(super) struct Row {
-    id: Option<usize>,
-    path: PathBuf,
-    title: String,
+    pub(super) id: Option<usize>,
+    pub(super) path: PathBuf,
+    pub(super) title: String,
 }
 
 impl Entries {
     pub fn new(list: &BookmarkList, cx: &App) -> Self {
         let mut entries = Self::favorites(&list.paths);
-        if matches!(list.scope, Scope::Saved(Owner::Local)) {
-            let pane = list.pane.read(cx);
+        if let Some(owner) = list.pane.upgrade()
+            && matches!(list.scope, Scope::Saved(Owner::Local))
+        {
+            let pane = owner.read(cx);
             let mut seen: HashSet<_> = list.paths.iter().map(|b| key(&b.path)).collect();
             let mut add = |name, rows: Vec<Row>| {
                 let rows = rows

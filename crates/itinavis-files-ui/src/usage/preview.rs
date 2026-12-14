@@ -5,6 +5,8 @@ use std::{sync::Weak, time::Instant};
 
 #[derive(Default)]
 pub(crate) struct Measurements {
+    // Never publish a detached analysis into a cache invalidated during its run.
+    pub(super) runs: traversal::Traversals,
     pub(super) queue: VecDeque<PathBuf>,
     pub(super) errors: HashMap<PathBuf, String>,
     pub(super) stats: Vec<Statistics>,
@@ -35,11 +37,18 @@ pub(super) fn counts(report: &Report) -> Counts {
 }
 
 impl Measurements {
-    pub(super) fn record(&mut self, tree: &Arc<Report>, counts: Counts) {
+    pub(super) fn counts_for(&self, tree: &Arc<Report>) -> Option<Arc<Counts>> {
+        self.stats
+            .iter()
+            .find(|s| s.tree.as_ptr() == Arc::as_ptr(tree))
+            .map(|s| s.counts.clone())
+    }
+
+    pub(super) fn record_shared(&mut self, tree: &Arc<Report>, counts: Arc<Counts>) {
         self.stats.retain(|s| s.tree.strong_count() > 0);
         self.stats.push(Statistics {
             tree: Arc::downgrade(tree),
-            counts: Arc::new(counts),
+            counts,
             completed: Instant::now(),
         });
     }

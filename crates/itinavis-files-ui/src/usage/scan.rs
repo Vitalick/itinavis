@@ -8,11 +8,19 @@ impl FilePane {
         if self.history.is_empty() && Arc::ptr_eq(&self.folder.source, &original.folder.source) {
             self.snapshots = original.snapshots.clone();
             self.sizes.stats.clone_from(&original.sizes.stats);
+            self.sizes.runs = original.sizes.runs.clone();
         }
     }
 
     pub(crate) fn restore_sizes(&mut self) {
+        let cached = self.snapshots.get(&self.folder).is_some();
         self.snapshots.restore(&self.folder, &mut self.entries);
+        if cached && self.snapshots.get(&self.folder).is_none() {
+            // A fresh listing contradicted the old snapshot. A walk started
+            // from that snapshot must not reinsert the discarded branch.
+            self.sizes.runs = Default::default();
+            self.scan = None;
+        }
         self.partial = self
             .snapshots
             .get(&self.folder)
@@ -92,79 +100,83 @@ impl FilePane {
             return;
         }
         self.map = None;
-        let scan = Scan::default();
-        let worker = scan.clone();
-        let snapshots = self.snapshots.clone();
         let path = location.path.clone();
-        let job = cx.background_spawn(async move {
-            // Even a Space measurement must produce the tree for the side preview.
-            let report = snapshots.scan(&location, &worker, true)?;
-            let counts = preview::counts(&report);
-            Ok::<_, std::io::Error>((report, counts))
-        });
-        let ticker = cx.spawn(async move |pane, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(150))
-                    .await;
-                if pane
-                    .update(cx, |pane, cx| {
-                        if pane.on_folder() {
-                            cx.emit(PaneEvent::Selection);
-                        }
-                        cx.notify()
-                    })
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        });
-        self.scan = Some(SizeJob {
-            path,
-            show_map,
-            scan: scan.clone(),
-            started: std::time::Instant::now(),
-            _ticker: ticker,
-        });
-        cx.spawn(async move |pane, cx| {
-            let result = job.await;
-            let _ = pane.update(cx, |pane, cx| {
-                if scan.is_cancelled() {
+        let pending = Pending::watch(
+            location,
+            self.snapshots.clone(),
+            self.sizes.runs.clone(),
+            cx,
+            |pane, run, cx| {
+                if pane.scan.as_ref().is_none_or(|job| job.pending.run != run) {
                     return;
                 }
-                let Some(job) = pane.scan.take() else { return };
-                match result {
-                    Ok((report, counts)) => pane.finish_scan(&job, report, counts, cx),
-                    Err(e) => {
-                        let error = format!("{} · {e}", label("failed"));
-                        pane.sizes.errors.insert(job.path.clone(), error.clone());
-                        pane.report = Some(error);
-                    }
+                if !pane.sizes.runs.contains(&run) {
+                    pane.scan = None;
+                    pane.next_measurement(cx);
+                    cx.notify();
+                    return;
                 }
-                pane.next_measurement(cx);
+                let task = run.read(cx);
+                if let Some(result) = task.result.clone() {
+                    let job = pane.scan.take().unwrap();
+                    if task.path != job.path {
+                        // This traversal covered a parent or child. Use the
+                        // cached branch, walking only what wasn't covered.
+                        let base = task.path.clone();
+                        if let Ok((report, counts)) = result {
+                            pane.accept_analysis(&base, &report, &counts, cx);
+                        }
+                        let location = if job.show_map {
+                            pane.folder.clone()
+                        } else {
+                            pane.folder.at(job.path)
+                        };
+                        pane.start_scan(location, job.show_map, cx);
+                    } else {
+                        match result {
+                            Ok((report, counts)) => pane.finish_scan(&job, report, counts, cx),
+                            Err(e) => {
+                                let error = format!("{} · {e}", label("failed"));
+                                pane.sizes.errors.insert(job.path, error.clone());
+                                pane.report = Some(error);
+                            }
+                        }
+                    }
+                    pane.next_measurement(cx);
+                }
                 if pane.on_folder() {
                     cx.emit(PaneEvent::Selection);
                 }
                 cx.notify();
-            });
-        })
-        .detach();
+            },
+        );
+        self.scan = Some(SizeJob {
+            path,
+            show_map,
+            scan: pending.scan.clone(),
+            started: std::time::Instant::now(),
+            pending,
+        });
         cx.notify();
     }
 
     fn finish_scan(
         &mut self,
         job: &SizeJob,
-        report: Report,
-        counts: preview::Counts,
+        report: Arc<Report>,
+        counts: Arc<preview::Counts>,
         cx: &mut Context<Self>,
     ) {
-        let report = Arc::new(report);
         self.partial = PartialScan::new(&job.path, &report, 0);
-        self.snapshots
-            .insert(self.folder.at(job.path.clone()), report.clone());
-        self.sizes.record(&report, counts);
+        let location = self.folder.at(job.path.clone());
+        if self
+            .snapshots
+            .get(&location)
+            .is_none_or(|(r, _)| !Arc::ptr_eq(&r, &report))
+        {
+            self.snapshots.insert(location, report.clone());
+            self.sizes.record_shared(&report, counts);
+        }
         let mut rows = self.entries.iter_mut().chain(&mut self.hidden);
         if job.path == self.folder.path && !report.nodes.is_empty() {
             for entry in rows.filter(|e| e.kind == Kind::Folder) {
@@ -191,7 +203,7 @@ impl FilePane {
         }
     }
 
-    fn sizes_changed(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn sizes_changed(&mut self, cx: &mut Context<Self>) {
         self.refresh_marked();
         if self.size_sort() {
             self.reorder(cx);
@@ -203,13 +215,18 @@ impl FilePane {
         if !Arc::ptr_eq(&self.folder.source, &changed.source) {
             return;
         }
+        self.sizes.runs.invalidate(&changed.path, cx);
         let overlaps =
             |path: &Path| changed.path.starts_with(path) || path.starts_with(&changed.path);
         let cached = self.snapshots.get(&self.folder).is_some();
         let removed = self.snapshots.invalidate(changed);
         self.sizes.errors.retain(|p, _| !overlaps(p));
         self.sizes.queue.retain(|p| !overlaps(p));
-        if self.scan.as_ref().is_some_and(|job| overlaps(&job.path)) {
+        if self
+            .scan
+            .as_ref()
+            .is_some_and(|job| overlaps(&job.path) || !self.sizes.runs.contains(&job.pending.run))
+        {
             self.scan = None;
             cx.notify();
         }

@@ -409,6 +409,103 @@ async fn brief_rows_fill_down_and_follow_the_cursor_through_resize_and_back(
 }
 
 #[gpui_kit::test]
+async fn brief_keeps_sort_headers_and_only_widens_columns_with_long_names(cx: &mut TestAppContext) {
+    let source = Arc::new(Source::default());
+    let folder = Location {
+        source: source.clone(),
+        path: "/work".into(),
+    };
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(880.), px(480.)));
+    cx.run_until_parked();
+    let headers = |win: &gpui_kit::Window| {
+        ["name", "extension", "size", "modified"].map(|id| win.find(id).bounds())
+    };
+    let detail = cx
+        .update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            headers(win)
+        })
+        .unwrap();
+    let long = Arc::<Path>::from(Path::new(&format!(
+        "/work/{}_2026.txt",
+        "Большой отчёт ".repeat(12)
+    )));
+    pane.update(cx, |p, cx| {
+        p.entries[0].path = long.to_path_buf();
+        p.step(1, cx);
+        p.set_brief(true, cx);
+    });
+    cx.run_until_parked();
+    let next = cx
+        .update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert_eq!(headers(win), detail);
+            let viewport = win.find("brief-files").bounds();
+            let wide = win.find(long.clone()).bounds();
+            assert_eq!(wide.left(), viewport.left());
+            assert!(
+                wide.size.width > viewport.size.width,
+                "{wide:?} {viewport:?}"
+            );
+            let p = pane.read(cx);
+            let next = Arc::<Path>::from(p.entries[p.table.brief_rows.get()].path.as_path());
+            assert!(win.find(next.clone()).bounds().size.width < viewport.size.width);
+            win.scroll(
+                "brief-files",
+                ScrollDelta::Pixels(point(px(-160.), px(0.))),
+                cx,
+            );
+            next
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find(long.clone()).bounds().left() < win.find("brief-files").bounds().left());
+        assert_eq!(headers(win), detail);
+    })
+    .unwrap();
+    pane.update(cx, |p, cx| p.navigate_side(true, cx));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let vp = win.find("brief-files").bounds();
+        let row = win.find(next).bounds();
+        assert!(
+            row.left() >= vp.left() && row.right() <= vp.right() + px(1.),
+            "{row:?} {vp:?}"
+        );
+    })
+    .unwrap();
+    pane.update(cx, |p, cx| p.navigate_side(false, cx));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(
+            win.find(long.clone()).bounds().left(),
+            win.find("brief-files").bounds().left()
+        );
+        win.click("extension", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, _| {
+        assert_eq!(p.set().sort[0].id, "extension");
+        assert_eq!(p.current().unwrap().path, long.as_ref());
+    });
+    assert_eq!(source.0.load(Ordering::Relaxed), 1);
+}
+
+#[gpui_kit::test]
 async fn large_listing_virtualizes_columns_in_both_directions(cx: &mut TestAppContext) {
     let source = Arc::new(Source::default());
     let folder = Location {

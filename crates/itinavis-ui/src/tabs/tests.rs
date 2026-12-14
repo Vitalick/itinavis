@@ -103,6 +103,81 @@ async fn close_and_switch_use_the_live_session_even_for_the_same_saved_profile(
 }
 
 #[gpui_kit::test]
+async fn mouse_navigation_uses_the_tab_under_the_pointer(cx: &mut TestAppContext) {
+    use gpui_kit::{MouseButton, MouseDownEvent, MouseUpEvent, NavigationDirection, PlatformInput};
+    let temp = tempfile::tempdir().unwrap();
+    let child = temp.path().join("child");
+    std::fs::create_dir(&child).unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        workspace.update(cx, |w, cx| {
+            w.split(crate::SplitAxis::Columns, win, cx);
+            w.files[&0]
+                .pane
+                .update(cx, |p, cx| p.go_to(child.clone(), cx));
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let w = workspace.read(cx);
+        assert_ne!(w.active, 0);
+        assert_eq!(w.files[&0].pane.read(cx).folder().path, child);
+    });
+    for (direction, expected) in [
+        (NavigationDirection::Back, temp.path()),
+        (NavigationDirection::Forward, child.as_path()),
+    ] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let position = win.find(("body", 0usize)).bounds().center();
+            let button = MouseButton::Navigate(direction);
+            win.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button,
+                    position,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            win.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button,
+                    position,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let w = workspace.read(cx);
+            assert_eq!(w.active, 0);
+            assert_eq!(w.active_pane(cx).folder().path, expected);
+            assert_eq!(w.files[&1].pane.read(cx).folder().path, temp.path());
+        });
+    }
+}
+
+#[gpui_kit::test]
 async fn tab_buttons_and_keys_keep_the_cursor_and_drag_live_panes(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("child")).unwrap();
