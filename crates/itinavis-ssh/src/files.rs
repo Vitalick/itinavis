@@ -13,13 +13,15 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     runtime::Runtime,
 };
+mod copy;
 mod sudo;
 pub(super) use sudo::sudo_challenge;
 pub use sudo::{SudoAccess, SudoPassword};
 
 pub(super) struct Remote {
-    pub _via: Option<Arc<super::Connection>>,
-    pub endpoint: (String, u16),
+    pub connection: super::Connection,
+    pub home: PathBuf,
+    pub copier: copy::Copier,
     pub elevated: bool,
     pub sftp: SftpSession,
     pub runtime: Arc<Runtime>,
@@ -130,7 +132,20 @@ impl FileSource for Remote {
     }
 
     fn transfer_endpoint(&self) -> Option<(&str, u16)> {
-        Some((&self.endpoint.0, self.endpoint.1))
+        Some((&self.connection.endpoint.0, self.connection.endpoint.1))
+    }
+
+    fn copy_from_session(
+        &self,
+        source: &dyn FileSource,
+        from: &Path,
+        to: &Path,
+        advance: &mut dyn FnMut(u64) -> io::Result<()>,
+    ) -> io::Result<bool> {
+        let Some(source) = (source as &dyn std::any::Any).downcast_ref::<Remote>() else {
+            return Ok(false);
+        };
+        self.server_copy(source, from, to, advance)
     }
 
     fn transfer_info(&self, path: &Path) -> io::Result<Option<Entry>> {

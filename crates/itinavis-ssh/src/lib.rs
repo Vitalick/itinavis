@@ -21,7 +21,7 @@ mod tests;
 use std::{
     io,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, OnceLock},
     time::Duration,
 };
 
@@ -124,6 +124,8 @@ pub struct Session {
 #[derive(Clone)]
 pub struct Connection {
     endpoint: (String, u16),
+    login: String,
+    verified_host: Option<String>,
     ssh: Arc<client::Handle<HostKey>>,
     runtime: Arc<tokio::runtime::Runtime>,
     via: Option<Arc<Self>>,
@@ -176,6 +178,7 @@ pub enum ConnectError {
 }
 
 struct HostKey {
+    verified_host: Arc<OnceLock<String>>,
     host: String,
     port: u16,
     path: PathBuf,
@@ -250,6 +253,19 @@ impl client::Handler for HostKey {
     }
 
     async fn check_server_key(&mut self, key: &PublicKey) -> Result<bool, Self::Error> {
+        let accepted = self.verify_host(key).await?;
+        if accepted {
+            let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
+            if self.verified_host.get_or_init(|| fingerprint.clone()) != &fingerprint {
+                return Err(ConnectError::ChangedKey(fingerprint));
+            }
+        }
+        Ok(accepted)
+    }
+}
+
+impl HostKey {
+    async fn verify_host(&mut self, key: &PublicKey) -> Result<bool, ConnectError> {
         let progress = self.events.take();
         if let Some(tx) = &progress {
             login::stage(tx, Stage::HostKey).await?;
@@ -478,8 +494,9 @@ impl Connection {
 
     fn sftp_location(&self, sftp: SftpSession, path: PathBuf, elevated: bool) -> Location {
         let source = Arc::new(files::Remote {
-            _via: self.via.clone(),
-            endpoint: self.endpoint.clone(),
+            connection: self.clone(),
+            home: path.clone(),
+            copier: Default::default(),
             elevated,
             sftp,
             runtime: self.runtime.clone(),
@@ -581,7 +598,9 @@ where
     }
     let endpoint = (host.clone(), options.port);
     let (forwarding, listeners) = forward::prepare(transport.forwards);
+    let verified_host = Arc::new(OnceLock::new());
     let handler = HostKey {
+        verified_host: verified_host.clone(),
         host,
         port: options.port,
         path,
@@ -656,6 +675,8 @@ where
     Ok(Connection {
         via: None,
         endpoint,
+        login: std::mem::take(&mut options.user),
+        verified_host: verified_host.get().cloned(),
         ssh,
         runtime,
     })

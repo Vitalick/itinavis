@@ -951,7 +951,24 @@ impl Worker<'_> {
         {
             super::resume::write(journal.as_ref(), item, path, stage, &mut reader)?
         } else {
-            dest.source.write_new(&stage, &mut reader)?;
+            // Opening the reviewed source above also checks the originating
+            // session's read access. A successful server copy never reads its
+            // contents through the client. Keep the same publication, conflict,
+            // verification and metadata policy as a streamed copy.
+            if resume
+                || !dest.source.copy_from_session(
+                    self.manifest.source.source.as_ref(),
+                    &item.path,
+                    &stage,
+                    &mut |bytes| {
+                        self.progress.checkpoint()?;
+                        self.progress.bytes.fetch_add(bytes, Relaxed);
+                        Ok(())
+                    },
+                )?
+            {
+                dest.source.write_new(&stage, &mut reader)?;
+            }
             stage
         };
         let stage_id = dest.source.transfer_id(&stage)?;

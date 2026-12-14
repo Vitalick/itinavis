@@ -29,7 +29,7 @@ pub struct Listing {
 /// Immediate children grouped by parent from a single recursive query.
 pub type TreeListing = std::collections::HashMap<PathBuf, Vec<Entry>>;
 
-pub trait FileSource: Send + Sync {
+pub trait FileSource: Send + Sync + std::any::Any {
     /// Only the native filesystem supports durable, locked staging files.
     fn local_staging(&self) -> bool {
         false
@@ -52,6 +52,21 @@ pub trait FileSource: Send + Sync {
         _from: &Path,
         _to: &Path,
         _expected: Option<u128>,
+    ) -> io::Result<bool> {
+        Ok(false)
+    }
+    /// Ask this destination to copy from another authenticated session. A
+    /// matching host name alone never grants access. Check the concrete
+    /// source and its security context before using server-side paths.
+    /// Never overwrite a name. Report deltas only after completed chunks,
+    /// abort on callback errors, and leave no partial file on failure.
+    /// Ok(false) means unsupported, with no writes or progress to retain.
+    fn copy_from_session(
+        &self,
+        _source: &dyn FileSource,
+        _from: &Path,
+        _to: &Path,
+        _advance: &mut dyn FnMut(u64) -> io::Result<()>,
     ) -> io::Result<bool> {
         Ok(false)
     }
@@ -241,10 +256,17 @@ impl Location {
 
     pub fn copy_into(&self, folder: &Location) -> io::Result<()> {
         let name = self.source.transfer_name(&self.path)?;
+        let target = folder.source.child(&folder.path, &name)?;
         let mut input = self.source.open(&self.path)?;
-        folder
-            .source
-            .write_new(&folder.source.child(&folder.path, &name)?, &mut input)
+        if folder.source.copy_from_session(
+            self.source.as_ref(),
+            &self.path,
+            &target,
+            &mut |_| Ok(()),
+        )? {
+            return Ok(());
+        }
+        folder.source.write_new(&target, &mut input)
     }
 
     /// Rename this entry in its current directory and return the new path.

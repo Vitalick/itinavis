@@ -43,6 +43,7 @@ fn live_openssh() {
         .join(format!("itinavis-test-{:032x}", rand::random::<u128>())));
     home.source.create_dir(&folder.path).unwrap();
     check_sftp(&folder);
+    check_session_copy(&folder, &options);
     check_interruption(&folder, options, &workspace.join("known_hosts"));
     home.source.remove(&folder.path, Kind::Folder).unwrap();
     let output = connection
@@ -350,6 +351,310 @@ fn check_sftp(folder: &Location) {
         "SFTP upload, download, collision, rename and delete verified ({} bytes)",
         data.len()
     );
+}
+
+fn remote(location: &Location) -> &super::files::Remote {
+    (location.source.as_ref() as &dyn std::any::Any)
+        .downcast_ref::<super::files::Remote>()
+        .unwrap()
+}
+
+fn check_session_copy(source: &Location, options: &Options) {
+    use itinavis_files::{CopyProgress, copy_items};
+    use std::sync::atomic::Ordering::Relaxed;
+    let other = Connection::open(options.clone()).unwrap();
+    let dest = other.files().unwrap().at(source.path.join("target"));
+    let peer = remote(&dest);
+    assert!(!std::sync::Arc::ptr_eq(
+        &remote(source).connection.ssh,
+        &peer.connection.ssh
+    ));
+    dest.source.create_dir(&dest.path).unwrap();
+    let name = "данные ' ; $name.bin";
+    let original = source.path.join(name);
+    let target = dest.path.join(name);
+    let bytes = (0..=255u8)
+        .cycle()
+        .take(2 * 1024 * 1024 + 19)
+        .collect::<Vec<_>>();
+    source
+        .source
+        .write_new(&original, &mut bytes.as_slice())
+        .unwrap();
+    let entry = source.source.transfer_info(&original).unwrap().unwrap();
+    let progress = CopyProgress::default();
+    copy_items(source, vec![entry.clone()], &dest, &progress).unwrap();
+    assert_eq!(
+        peer.copier.completed.load(Relaxed),
+        1,
+        "expected OpenSSH copy-data, not the streaming fallback"
+    );
+    let len = bytes.len() as u64;
+    assert_eq!(progress.bytes(), (len, Some(len)));
+    assert_eq!(progress.completed(), (1, 0));
+    let mut actual = Vec::new();
+    dest.source
+        .open(&target)
+        .unwrap()
+        .read_to_end(&mut actual)
+        .unwrap();
+    assert!(actual == bytes);
+    let input = source.at(original.clone());
+    assert_eq!(
+        input.copy_into(&dest).unwrap_err().kind(),
+        io::ErrorKind::AlreadyExists
+    );
+    // Replacement still goes through the normal approval and staging logic.
+    let expected = dest.source.transfer_info(&target).unwrap().unwrap();
+    let transfer = itinavis_files::transfer::Manifest::scan(
+        source.clone(),
+        vec![entry],
+        &CopyProgress::default(),
+    )
+    .unwrap();
+    transfer
+        .replace_matching(
+            &dest,
+            &expected,
+            None,
+            &itinavis_files::transfer::Options {
+                collision: itinavis_files::transfer::Collision::Fail,
+                preserve_time: true,
+                ..Default::default()
+            },
+            &CopyProgress::default(),
+        )
+        .unwrap();
+    assert_eq!(peer.copier.completed.load(Relaxed), 2);
+    dest.source.remove(&target, Kind::File).unwrap();
+
+    // Duplicating a tab reuses the same FileSource. It must take the same
+    // server-side route as a second independent login.
+    let shared = source.at(dest.path.clone());
+    let count = remote(source).copier.completed.load(Relaxed);
+    let progress = CopyProgress::default();
+    transfer
+        .execute(
+            itinavis_files::transfer::Action::Copy,
+            Some(&shared),
+            &itinavis_files::transfer::Options::default(),
+            &progress,
+        )
+        .unwrap();
+    assert_eq!(remote(source).copier.completed.load(Relaxed), count + 1);
+    assert_eq!(progress.bytes(), (len, Some(len)));
+    assert_eq!(progress.completed(), (1, 0));
+    for path in [&target, &original] {
+        actual.clear();
+        source
+            .source
+            .open(path)
+            .unwrap()
+            .read_to_end(&mut actual)
+            .unwrap();
+        assert!(actual == bytes);
+    }
+    dest.source.remove(&target, Kind::File).unwrap();
+    eprintln!(
+        "Verified copy-data through two tabs on a shared connection, progress and both multi-block files"
+    );
+
+    let mut stopped_at = 0;
+    let cancelled =
+        dest.source
+            .copy_from_session(source.source.as_ref(), &original, &target, &mut |delta| {
+                stopped_at += delta;
+                if delta > 0 {
+                    Err(io::ErrorKind::ConnectionAborted.into())
+                } else {
+                    Ok(())
+                }
+            });
+    assert_eq!(
+        cancelled.unwrap_err().kind(),
+        io::ErrorKind::ConnectionAborted
+    );
+    assert!(stopped_at > 0 && stopped_at < len);
+    assert!(dest.source.list(&dest.path).unwrap().is_empty());
+
+    // SFTP paths must stay literal. Never publish through a link or use
+    // the contents of a linked file as an implicit source.
+    let link = source.path.join("shortcut");
+    let wire_link = link.to_str().unwrap().replace('\\', "/");
+    peer.runtime
+        .block_on(peer.sftp.symlink(name, &wire_link))
+        .unwrap();
+    assert!(source.source.is_link(&link).unwrap());
+    assert_eq!(
+        dest.source
+            .copy_from_session(source.source.as_ref(), &link, &target, &mut |_| Ok(()))
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::Unsupported
+    );
+    assert_eq!(
+        dest.source
+            .copy_from_session(source.source.as_ref(), &original, &link, &mut |_| Ok(()))
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::AlreadyExists
+    );
+    peer.runtime
+        .block_on(peer.sftp.remove_file(&wire_link))
+        .unwrap();
+    check_session_scope(&other, source, &original, &target);
+    check_session_tree(source, &dest);
+
+    // Simulate a server without the extension on an independent SFTP tab.
+    let fallback = other.files().unwrap().at(dest.path.clone());
+    remote(&fallback).copier.without_extension();
+    input.copy_into(&fallback).unwrap();
+    assert_eq!(remote(&fallback).copier.completed.load(Relaxed), 0);
+    actual.clear();
+    dest.source
+        .open(&target)
+        .unwrap()
+        .read_to_end(&mut actual)
+        .unwrap();
+    assert!(actual == bytes);
+    dest.source.remove(&target, Kind::File).unwrap();
+    source.source.remove(&original, Kind::File).unwrap();
+    dest.source.remove(&dest.path, Kind::Folder).unwrap();
+    eprintln!(
+        "Verified OpenSSH copy-data between independent logins, progress, cancellation, collision and streaming fallback"
+    );
+}
+
+fn check_session_tree(source: &Location, dest: &Location) {
+    use itinavis_files::{
+        CopyProgress,
+        transfer::{Action, Collision, Manifest, Options},
+    };
+    use std::sync::atomic::Ordering::Relaxed;
+    let src = &source.source;
+    let tree = source.path.join("снимок ' 01");
+    let inside = tree.join("a b.txt");
+    let empty = source.path.join("zero");
+    src.create_dir(&tree).unwrap();
+    src.write_new(&inside, &mut b"kept".as_slice()).unwrap();
+    src.write_new(&empty, &mut io::empty()).unwrap();
+    let manifest = |paths: &[&Path]| {
+        Manifest::scan(
+            source.clone(),
+            paths
+                .iter()
+                .map(|p| src.transfer_info(p).unwrap().unwrap())
+                .collect(),
+            &CopyProgress::default(),
+        )
+        .unwrap()
+    };
+    let copy = |plan: &Manifest, target: &Location, collision, verify| {
+        plan.execute(
+            Action::Copy,
+            Some(target),
+            &Options {
+                collision,
+                verify,
+                ..Default::default()
+            },
+            &CopyProgress::default(),
+        )
+    };
+    let one = manifest(&[&empty]);
+    let many = manifest(&[&tree, &empty]);
+    let before = remote(dest).copier.completed.load(Relaxed);
+    copy(&many, dest, Collision::Fail, true).unwrap();
+    assert_eq!(remote(dest).copier.completed.load(Relaxed), before + 2);
+    let copied_tree = dest.path.join(tree.file_name().unwrap());
+    let copied_file = copied_tree.join("a b.txt");
+    let copied_empty = dest.path.join("zero");
+    assert_eq!(
+        dest.source
+            .transfer_info(&copied_empty)
+            .unwrap()
+            .unwrap()
+            .size,
+        Some(0)
+    );
+    let contents = |location: &Location, path: &Path| {
+        let mut data = Vec::new();
+        location
+            .source
+            .open(path)
+            .unwrap()
+            .read_to_end(&mut data)
+            .unwrap();
+        data
+    };
+    assert_eq!(contents(dest, &copied_file), b"kept");
+    assert_eq!(contents(source, &inside), b"kept");
+    copy(&one, dest, Collision::Skip, false).unwrap();
+    assert_eq!(remote(dest).copier.completed.load(Relaxed), before + 2);
+    copy(&one, dest, Collision::KeepBoth, false).unwrap();
+    assert_eq!(remote(dest).copier.completed.load(Relaxed), before + 3);
+    let files = dest.source.list(&dest.path).unwrap();
+    assert_eq!(files.len(), 3);
+    for file in files.iter().filter(|e| e.kind == Kind::File) {
+        assert_eq!(file.size, Some(0));
+        dest.source.remove(&file.path, Kind::File).unwrap();
+    }
+    let same = source.at(dest.path.clone());
+    let count = remote(source).copier.completed.load(Relaxed);
+    copy(&one, &same, Collision::Fail, false).unwrap();
+    assert_eq!(remote(source).copier.completed.load(Relaxed), count + 1);
+    assert!(copy(&one, source, Collision::Fail, false).is_err());
+    assert!(
+        copy(
+            &manifest(&[&tree]),
+            &dest.at(tree.clone()),
+            Collision::Fail,
+            false
+        )
+        .is_err()
+    );
+    assert_eq!(contents(source, &inside), b"kept");
+    for (loc, file) in [
+        (source, &inside),
+        (source, &empty),
+        (dest, &copied_file),
+        (dest, &copied_empty),
+    ] {
+        loc.source.remove(file, Kind::File).unwrap();
+    }
+    src.remove(&tree, Kind::Folder).unwrap();
+    dest.source.remove(&copied_tree, Kind::Folder).unwrap();
+    eprintln!(
+        "Verified copy-data for shared and independent connections, recursive multi-selection, empty files, verification, skip, keep both and self-copy prevention"
+    );
+}
+
+fn check_session_scope(connection: &Connection, source: &Location, original: &Path, target: &Path) {
+    use itinavis_files::FileSource;
+    use std::sync::Arc;
+    let mut tab = connection.files().unwrap();
+    let view = (Arc::get_mut(&mut tab.source).unwrap() as &mut dyn std::any::Any)
+        .downcast_mut::<super::files::Remote>()
+        .unwrap();
+    for changed in 0..7 {
+        view.connection = connection.clone();
+        match changed {
+            0 => view.connection.login.push('x'),
+            1 => view.connection.endpoint.1 = 0,
+            2 => view.connection.endpoint.0 = "other.invalid".into(),
+            3 => view.connection.verified_host = None,
+            4 => view.connection.verified_host = Some("different".into()),
+            5 => view.connection.via = Some(Arc::new(connection.clone())),
+            _ => view.elevated = true,
+        }
+        assert!(
+            !view
+                .copy_from_session(source.source.as_ref(), original, target, &mut |_| panic!(
+                    "mismatched sessions must not delegate"
+                ))
+                .unwrap()
+        );
+    }
 }
 
 struct CutAfter {

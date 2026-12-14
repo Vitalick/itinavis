@@ -175,6 +175,7 @@ mod tests {
             fs::write(&path, &before).unwrap();
             let (events, rx) = async_channel::bounded(2);
             let mut handler = HostKey {
+                verified_host: Default::default(),
                 host: "server.test".into(),
                 port: 22,
                 path: path.clone(),
@@ -218,6 +219,7 @@ mod tests {
             fs::write(&path, &before).unwrap();
             let (events, rx) = async_channel::bounded(2);
             let mut handler = HostKey {
+                verified_host: Default::default(),
                 host: "server.test".into(),
                 port: 2222,
                 path: path.clone(),
