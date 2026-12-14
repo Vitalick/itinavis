@@ -17,6 +17,7 @@ struct Question {
     reply: async_channel::Sender<Answer>,
     inputs: Vec<Entity<InputState>>,
     checking: bool,
+    verified: bool,
 }
 
 struct Remember {
@@ -393,6 +394,7 @@ impl Attempt {
                     .detach();
                 }
                 self.pending = Some(Question {
+                    verified: false,
                     prompt,
                     reply,
                     inputs,
@@ -427,7 +429,7 @@ impl Attempt {
             return;
         };
         let answer = match question.prompt {
-            Prompt::Host { .. } | Prompt::Choose(_) => return,
+            Prompt::Host { .. } | Prompt::ReplaceHost { .. } | Prompt::Choose(_) => return,
             Prompt::Challenge { .. } => Answer::Responses(Zeroizing::new(
                 question
                     .inputs
@@ -650,8 +652,17 @@ impl Opened {
             preferred: req.prefs.last_identity.clone(),
             events: events.clone(),
         };
-        let connection =
-            Connection::open_guided(req.options.clone(), req.via.as_ref(), Some(guide))?;
+        let transport = itinavis_ssh::Transport {
+            connect_timeout_secs: req.prefs.connect_timeout_secs,
+            keepalive_secs: req.prefs.keepalive_secs,
+            forwards: &req.prefs.forwards,
+        };
+        let connection = Connection::open_with_transport(
+            req.options.clone(),
+            req.via.as_ref(),
+            Some(guide),
+            transport,
+        )?;
         let mode = req.prefs.mode.unwrap_or_default();
         let terminal = if mode != Mode::Files {
             events
@@ -703,6 +714,9 @@ fn problem(error: &ConnectError, stage: Stage) -> &'static str {
         ConnectError::Rejected("PTY") => "ssh_pty_error",
         ConnectError::Rejected("shell") => "ssh_shell_error",
         ConnectError::Rejected("SFTP") | ConnectError::Sftp(_) => "ssh_files_error",
+        ConnectError::LocalForward(_) => "ssh_forward_local_error",
+        ConnectError::RemoteForward(_) => "ssh_forward_remote_error",
+        ConnectError::InvalidForward(_) => "ssh_forward_invalid_error",
         ConnectError::Io(e) if e.kind() == std::io::ErrorKind::TimedOut => "ssh_timeout",
         ConnectError::Io(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => "ssh_refused",
         _ => match stage {

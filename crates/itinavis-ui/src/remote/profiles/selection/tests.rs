@@ -165,6 +165,7 @@ async fn bulk_removal_can_be_cancelled_and_keeps_connected_tabs_open(cx: &mut Te
         cx.run_until_parked();
     };
     for (key, count) in [
+        ("server-check-mode", 0),
         ("first", 1),
         ("server-select-all", 3),
         ("server-clear-selection", 0),
@@ -360,6 +361,7 @@ async fn sidebar_can_remove_empty_groups_and_review_the_full_catalogue(cx: &mut 
         "server-group-Other",
         "server-remove-current",
         "cancel",
+        "server-check-mode",
         "group-check-Empty",
         "group-check-Other",
     ] {
@@ -467,6 +469,10 @@ async fn manager_and_sidebar_share_marks_and_expansions_but_only_folders_reopen(
         assert!(win.try_find(("server", 2usize)).is_none());
         assert_eq!(panel.read(cx).visible_servers(cx), [3]);
         win.click(("server", 3usize), cx);
+        win.render_frame(cx);
+        assert!(win.try_find(("check-server", 3usize)).is_none());
+        assert!(win.try_find(("server-caption", 3usize)).is_none());
+        win.click("server-check-mode", cx);
         win.render_frame(cx);
         win.click(("check-server", 3usize), cx);
     })
@@ -606,4 +612,80 @@ async fn manager_and_sidebar_share_marks_and_expansions_but_only_folders_reopen(
     let closed = create_sidebar(cx);
     cx.update(|cx| assert_eq!(closed.read(cx).visible_servers(cx), [3]));
     assert_eq!(catalog::load(&path).unwrap(), data);
+}
+
+#[gpui_kit::test]
+async fn compact_rows_select_without_checks_and_clear_search_in_place(cx: &mut TestAppContext) {
+    use gpui_kit::Modifiers;
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    catalog::save(&path, &Catalog::default(), three_profiles()).unwrap();
+    let (window, panel) = open_sidebar(cx, &path).await;
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let row = win.find(("server-row", 1usize)).bounds();
+        assert!(row.right() >= win.find(("server-ssh", 1usize)).bounds().right());
+        assert!(win.try_find(("check-server", 1usize)).is_none());
+        assert!(win.try_find(("server-caption", 1usize)).is_none());
+        win.click(("server", 1usize), cx);
+        win.click_with_modifiers(
+            ("server", 3usize),
+            Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        assert_eq!(panel.read(cx).store.read(cx).checked, [1, 2, 3].into());
+        win.click_with_modifiers(
+            ("server", 2usize),
+            Modifiers {
+                control: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        assert_eq!(panel.read(cx).store.read(cx).checked, [1, 3].into());
+        win.click(("server", 2usize), cx);
+        assert!(panel.read(cx).store.read(cx).checked.is_empty());
+        assert_eq!(panel.read(cx).tree_cursor(cx), Some(2));
+        win.click("server-search", cx);
+        win.input("server-1", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(panel.read(cx).visible_servers(cx), [1]);
+        win.within("server-search").click("clean", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(panel.read(cx).visible_servers(cx), [1, 2, 3]);
+        win.click("server-manage", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let mut menu = win.within("popup-menu");
+        let action = menu.find_by_label(&itinavis::label("server_show_details"));
+        menu.click(action.path().last().unwrap().clone(), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find(("server-caption", 1usize)).visible());
+        assert!(
+            crate::settings::read_json::<super::super::TreeState>(
+                &path.with_extension("tree.json")
+            )
+            .unwrap()
+            .show_details
+        );
+    })
+    .unwrap();
 }

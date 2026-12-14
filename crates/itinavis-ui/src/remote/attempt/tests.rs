@@ -33,6 +33,20 @@ fn live_ssh_channel_modes_and_folder() {
         req.prefs.mode = mode;
         req.method = AuthMethod::Password;
         req.options.password.clone_from(&password);
+        if mode == Some(Mode::Both) {
+            let port = std::net::TcpListener::bind("127.0.0.1:0")
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port();
+            req.prefs.forwards.push(itinavis_ssh::PortForward {
+                enabled: true,
+                remote: false,
+                listen_port: port,
+                host: "127.0.0.1".into(),
+                port: 2222,
+            });
+        }
         let (events, rx) = async_channel::unbounded();
         let result = Opened::connect(&mut req, events).unwrap();
         let terminal = mode != Some(Mode::Files);
@@ -48,6 +62,17 @@ fn live_ssh_channel_modes_and_folder() {
             .collect();
         assert_eq!(stages.contains(&Stage::Terminal), terminal);
         assert_eq!(stages.contains(&Stage::Files), files);
+        for rule in &req.prefs.forwards {
+            use std::io::Read;
+            assert!(stages.contains(&Stage::Forward(rule.listen_port)));
+            let mut socket = std::net::TcpStream::connect(("127.0.0.1", rule.listen_port)).unwrap();
+            socket
+                .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                .unwrap();
+            let mut banner = [0; 8];
+            socket.read_exact(&mut banner).unwrap();
+            assert_eq!(&banner, b"SSH-2.0-");
+        }
         assert_eq!(result.terminal.is_some(), terminal);
         assert_eq!(result.files.is_some(), files);
         if let Some(tty) = result.terminal {
@@ -432,4 +457,43 @@ async fn login_prompt_is_local_to_tab_and_does_not_expose_secret(cx: &mut TestAp
         assert!(w.files[&w.active].attempt.is_none());
         assert!(w.files[&w.active].session.is_none());
     });
+}
+
+#[gpui_kit::test]
+async fn rotation_needs_separate_consent_bound_to_both_keys(cx: &mut TestAppContext) {
+    let (_temp, window, _w, attempt) = login_tab(cx).await;
+    let (send, recv) = async_channel::bounded(1);
+    cx.update_window(window, |_, win, cx| {
+        attempt.update(cx, |a, cx| {
+            a.event(
+                LoginEvent::Prompt(
+                    Prompt::ReplaceHost {
+                        previous: "ssh-ed25519 SHA256:old".into(),
+                        algorithm: "ssh-ed25519".into(),
+                        fingerprint: "SHA256:new".into(),
+                    },
+                    send,
+                ),
+                false,
+                win,
+                cx,
+            );
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("ssh-trust").is_none());
+        assert_eq!(win.find("ssh-replace-host").disabled(), Some(true));
+        win.press("enter", cx);
+        assert!(recv.is_empty());
+        win.click("ssh-host-verified", cx);
+        win.render_frame(cx);
+        win.click("ssh-replace-host", cx);
+    })
+    .unwrap();
+    assert!(
+        matches!(recv.try_recv(),Ok(Answer::ReplaceHost{previous,fingerprint}) if previous=="ssh-ed25519 SHA256:old" && fingerprint=="SHA256:new")
+    );
 }

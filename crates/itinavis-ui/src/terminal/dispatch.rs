@@ -230,6 +230,7 @@ impl Dispatch {
         if matches!(k.key.as_str(), "ctrl" | "alt" | "shift" | "control") {
             return;
         }
+        win.prevent_default();
         cx.stop_propagation();
         if k.key == "escape" && !k.modifiers.alt {
             self.toggle(win, cx);
@@ -346,6 +347,7 @@ impl Render for Dispatch {
                 d.child(
                     div()
                         .track_focus(&self.keys)
+                        .key_context(INPUT_CONTEXT)
                         .capture_key_down(cx.listener(Self::direct_key))
                         .on_mouse_down(
                             MouseButton::Left,

@@ -38,6 +38,7 @@ pub enum Stage {
     Password,
     Interactive,
     SecondFactor,
+    Forward(u16),
     Terminal,
     Files,
 }
@@ -75,6 +76,11 @@ pub enum Prompt {
         algorithm: String,
         fingerprint: String,
     },
+    ReplaceHost {
+        previous: String,
+        algorithm: String,
+        fingerprint: String,
+    },
     Choose(Vec<Candidate>),
     UnlockVault(String),
     Passphrase {
@@ -93,6 +99,11 @@ pub enum Prompt {
 
 pub enum Answer {
     Trust,
+    /// Separate consent, never fulfilled by the initial-trust response.
+    ReplaceHost {
+        previous: String,
+        fingerprint: String,
+    },
     Choose(usize),
     Secret(Zeroizing<String>),
     Responses(Zeroizing<Vec<String>>),

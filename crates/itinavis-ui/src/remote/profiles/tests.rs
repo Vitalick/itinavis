@@ -537,6 +537,8 @@ async fn sort_preserves_selection_and_import_undo_and_does_not_rewrite_the_catal
             panel.read(cx).visible_servers(cx),
             [before.profiles[0].id, id]
         );
+        win.click("server-check-mode", cx);
+        win.render_frame(cx);
         win.click(("check-server", id as usize), cx);
     })
     .unwrap();
@@ -699,6 +701,8 @@ async fn server_list_selects_edits_and_opens_only_the_requested_channels(cx: &mu
             assert_eq!(panel.read(cx).store.read(cx).checked.len(), 2);
             win.click("server-clear-selection", cx);
         }
+        win.click("server-check-mode", cx);
+        win.render_frame(cx);
         win.click(("check-server", first), cx);
         win.click(("check-server", second), cx);
     })
@@ -804,6 +808,7 @@ async fn group_review_cancel_apply_and_independent_login_tabs(cx: &mut TestAppCo
         cx.run_until_parked();
     };
     for key in [
+        "server-check-mode",
         "group-check-Team",
         "server-batch",
         "change-port",
@@ -1026,4 +1031,58 @@ async fn s3_profile_round_trip_without_credentials(cx: &mut TestAppContext) {
         assert!(request.credentials.is_some());
     });
     assert_eq!(catalog::load(&path).unwrap(), saved);
+}
+
+#[test]
+fn forwarding_is_profile_only_and_batch_review_respects_the_field_mask() {
+    use itinavis_ssh::PortForward;
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    fs::write(&path, OLD).unwrap();
+    let baseline = catalog::load(&path).unwrap();
+    let mut next = baseline.clone();
+    let mut patch = baseline.profiles[0].clone();
+    let rule = PortForward {
+        enabled: true,
+        remote: false,
+        listen_port: 7040,
+        host: "example.test".into(),
+        port: 6600,
+    };
+    patch.prefs.forwards.push(rule.clone());
+    patch.prefs.keepalive_secs = Some(0);
+    patch.prefs.connect_timeout_secs = Some(5);
+    assert!(
+        Preferences::default()
+            .resolved(&patch.prefs)
+            .forwards
+            .is_empty()
+    );
+    let current = &mut next.profiles[0];
+    assert_eq!(
+        editor::apply_changes(current, &patch, &["server_keepalive"].into()).len(),
+        1
+    );
+    assert_eq!(current.prefs.keepalive_secs, Some(0));
+    assert!(current.prefs.forwards.is_empty());
+    let changes = editor::apply_changes(
+        current,
+        &patch,
+        &["server_timeout", "server_forwards"].into(),
+    );
+    assert_eq!(changes.len(), 2);
+    assert!(changes.iter().any(|s| s.contains("example.test:6600")));
+    assert_eq!(*current, patch);
+    let next = catalog::save(&path, &baseline, next).unwrap();
+    assert_eq!(catalog::load(&path).unwrap(), next);
+    let prefs = &mut patch.prefs;
+    prefs.forwards.push(rule);
+    assert_eq!(prefs.validate(), Err("server_forward_error"));
+    prefs.forwards[1].remote = true;
+    prefs.validate().unwrap();
+    prefs.connect_timeout_secs = Some(0);
+    assert_eq!(prefs.validate(), Err("server_timeout_error"));
+    prefs.connect_timeout_secs = None;
+    prefs.keepalive_secs = Some(3601);
+    assert_eq!(prefs.validate(), Err("server_keepalive_error"));
 }

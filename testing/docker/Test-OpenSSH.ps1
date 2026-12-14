@@ -11,6 +11,8 @@
 .EXAMPLE
     ./testing/docker/Test-OpenSSH.ps1 -WithUI
 .EXAMPLE
+    ./testing/docker/Test-OpenSSH.ps1 -WithSudo
+.EXAMPLE
     ./testing/docker/Test-OpenSSH.ps1 -CallbackOnly -Callback {
         param($Ssh)
         Write-Host "Testing SFTP on loopback port $($Ssh.Port)"
@@ -22,12 +24,16 @@ param(
     [scriptblock] $Callback,
     [switch] $CallbackOnly,
     [switch] $WithUI,
+    [switch] $WithSudo,
     [ValidateRange(5, 180)] [int] $StartupSeconds = 60
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ($CallbackOnly -and -not $Callback) {
     throw 'CallbackOnly requires a callback.'
+}
+if ($WithSudo -and $Callback) {
+    throw 'The separate sudo SFTP test cannot be combined with a callback.'
 }
 $Image = 'lscr.io/linuxserver/openssh-server@sha256:46f115de7c251558297e7e87566fc3fc08544b63e55502b5cf294454db5d29d1'
 $Manifest = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../Cargo.toml')).Path
@@ -131,11 +137,44 @@ try {
     }
     Write-Host "OpenSSH ready at $Binding with $(@($Records).Count) pinned host keys"
     if (-not $CallbackOnly) {
+        # The stock image disables TCP forwarding. Enable only the loopback
+        # ports used by this test, after the disposable daemon has started.
+        $ConfigureForwards = @'
+cfg=/config/sshd/sshd_config
+sed -i 's/^AllowTcpForwarding no$/AllowTcpForwarding yes\nPermitOpen 127.0.0.1:24073 127.0.0.1:2222\nPermitListen 127.0.0.1:24073/' "$cfg"
+pid=$(ps -eo pid,args | awk '/[s]shd.pam: .*\[listener\]/ {print $1; exit}')
+test -n "$pid"
+kill -HUP "$pid"
+'@
+        & $DockerCommand exec --user 0:0 $ContainerId /bin/sh -ec ($ConfigureForwards.Replace("`r", ""))
+        if ($LASTEXITCODE -ne 0) { throw 'Could not configure loopback-only forwarding in the OpenSSH fixture.' }
+        $Timer.Restart()
+        while (-not (Test-LocalSshReady -Port $SshPort)) {
+            if ($Timer.Elapsed.TotalSeconds -ge $StartupSeconds) { throw 'OpenSSH did not reload in time.' }
+            Start-Sleep -Milliseconds 250
+        }
         & cargo test --manifest-path $Manifest --locked --offline -p itinavis-ssh --lib openssh::live_openssh -- --ignored --exact --nocapture
         if ($LASTEXITCODE -ne 0) { throw 'The Itinavis OpenSSH test failed.' }
         if ($WithUI) {
             & cargo test --manifest-path $Manifest --locked --offline -p itinavis-ui --bin itinavis-ui remote::attempt::tests::live_ssh_channel_modes_and_folder -- --ignored --exact
             if ($LASTEXITCODE -ne 0) { throw 'The SSH channel and working folder test failed.' }
+        }
+        if ($WithSudo) {
+            # All policy and file changes are confined to this disposable, unmounted
+            # container. First verify refusal, then allow just that fixed executable.
+            & $DockerCommand exec --user 0:0 $ContainerId mkdir -m 700 /var/lib/itinavis-sftp-fixture
+            if ($LASTEXITCODE -ne 0) { throw 'Could not create the isolated SFTP test folder.' }
+            $TestEnv['ITINAVIS_TEST_SFTP_SUDO'] = [Environment]::GetEnvironmentVariable('ITINAVIS_TEST_SFTP_SUDO')
+            foreach ($Policy in @('denied', 'allowed')) {
+                if ($Policy -eq 'allowed') {
+                    $Setup = 'umask 0337; echo ''itinavis ALL=(root) NOPASSWD: /usr/lib/ssh/sftp-server ""'' > /etc/sudoers.d/itinavis-sftp-test && /usr/sbin/visudo -c -q'
+                    & $DockerCommand exec --user 0:0 $ContainerId /bin/sh -ec $Setup
+                    if ($LASTEXITCODE -ne 0) { throw 'Could not configure the isolated SFTP test policy.' }
+                }
+                [Environment]::SetEnvironmentVariable('ITINAVIS_TEST_SFTP_SUDO', $Policy)
+                & cargo test --manifest-path $Manifest --locked --offline -p itinavis-ssh --lib openssh::live_sudo_sftp -- --ignored --exact --nocapture
+                if ($LASTEXITCODE -ne 0) { throw "SFTP sudo test failed for policy $Policy." }
+            }
         }
     }
     if ($Callback) { & $Callback $Fixture }

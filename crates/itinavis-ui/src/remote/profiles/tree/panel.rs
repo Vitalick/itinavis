@@ -108,6 +108,7 @@ impl Manager {
             .upgrade()
             .is_some_and(|w| w.read(cx).server_view.right);
         let can_undo = store.can_undo_import;
+        let details = store.show_details;
         menu = Self::creation_items(menu, owner, "", disabled);
         if include_import && !disabled {
             let weak = owner.clone();
@@ -117,6 +118,16 @@ impl Manager {
         }
         menu = menu
             .separator()
+            .item(
+                action("server_show_details", true, |m, _, cx| {
+                    m.store.update(cx, |s, cx| {
+                        s.show_details = !s.show_details;
+                        s.save_tree(cx);
+                        cx.notify();
+                    });
+                })
+                .checked(details),
+            )
             .item(action("server_default_settings", !disabled, |m, w, cx| {
                 m.open_editor(None, Page::Defaults, w, cx);
             }))
@@ -351,13 +362,30 @@ impl Manager {
             .items_center()
             .gap_1()
             .child(
-                Checkbox::new("server-toggle-selection")
-                    .accessibility_label(label("server_select_all"))
-                    .checked(total > 0 && marked == total)
-                    .mixed(marked > 0 && marked < total)
-                    .disabled(store.busy || total == 0)
-                    .on_change(cx.listener(|m, on: &bool, _, cx| m.set_matching(*on, cx))),
+                Button::new("server-check-mode")
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::Check)
+                    .toggled(store.show_checks)
+                    .accessibility_label(label("server_marks"))
+                    .tooltip(label("server_marks"))
+                    .on_click(cx.listener(|m, _, _, cx| {
+                        m.store.update(cx, |s, cx| {
+                            s.show_checks = !s.show_checks;
+                            cx.notify();
+                        });
+                    })),
             )
+            .when(store.show_checks, |d| {
+                d.child(
+                    Checkbox::new("server-toggle-selection")
+                        .accessibility_label(label("server_select_all"))
+                        .checked(total > 0 && marked == total)
+                        .mixed(marked > 0 && marked < total)
+                        .disabled(store.busy || total == 0)
+                        .on_change(cx.listener(|m, on: &bool, _, cx| m.set_matching(*on, cx))),
+                )
+            })
             .child(
                 Button::new("server-select-all")
                     .ghost()

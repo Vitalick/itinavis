@@ -201,7 +201,7 @@ impl Preview {
         let detail = if let Some(reason) = row.reason {
             label(reason)
         } else {
-            row.profile
+            row.effective()
                 .as_ref()
                 .map(Profile::caption)
                 .unwrap_or_default()
@@ -225,7 +225,11 @@ impl Preview {
                     .flex_1()
                     .pl(rems(level.min(10) as f32 * 0.9 + 1.5))
                     .truncate()
-                    .child(row.name.clone()),
+                    .child(if row.report.omitted.is_empty() {
+                        row.name.clone()
+                    } else {
+                        format!("{} · −{}", row.name, row.report.omitted.len())
+                    }),
             )
             .child(
                 div()

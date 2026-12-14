@@ -179,6 +179,7 @@ struct Workspace {
     linked: Option<linked::Pair>,
     notice: Option<String>,
     connecting: bool,
+    sudo_opening: std::collections::HashSet<EntityId>,
     servers: Option<Entity<remote::Manager>>,
     server_store: remote::ServerStore,
     server_view: remote::ServerView,
@@ -240,6 +241,7 @@ impl Workspace {
             linked: None,
             notice: None,
             connecting: false,
+            sudo_opening: Default::default(),
             servers: None,
             server_store: Default::default(),
             server_view: Default::default(),
@@ -561,7 +563,12 @@ impl Workspace {
             .map(|s| s.title.as_str())
             .unwrap_or("SFTP");
         format!(
-            "{} · {}",
+            "{}{} · {}",
+            if folder.source.is_elevated() {
+                "SUDO · "
+            } else {
+                ""
+            },
             host,
             folder.path.to_string_lossy().replace('\\', "/")
         )
@@ -945,6 +952,7 @@ impl Render for Workspace {
 }
 
 fn bind_keys(cx: &mut App) {
+    terminal::bind_input_keys(cx);
     let context = Some(WORKSPACE_CONTEXT);
     cx.bind_keys([
         KeyBinding::new("f10", MainMenu, context),

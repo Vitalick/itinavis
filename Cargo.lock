@@ -4835,6 +4835,7 @@ dependencies = [
  "ring",
  "russh",
  "russh-sftp",
+ "serde",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

@@ -180,7 +180,11 @@ impl FilePane {
     /// Set the public display name of this SFTP connection. No local probes run for SFTP.
     pub fn set_server_name(&mut self, name: String, cx: &mut Context<Self>) {
         if self.drives.server.is_some() && !name.is_empty() {
-            self.drives.server = Some(name);
+            self.drives.server = Some(if self.folder.source.is_elevated() {
+                format!("SUDO · {name}")
+            } else {
+                name
+            });
             cx.notify();
         }
     }

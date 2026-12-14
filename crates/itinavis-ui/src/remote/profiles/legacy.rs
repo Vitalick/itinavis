@@ -2,6 +2,7 @@
 //! the source are executed. Account secrets and private keys stay out of JSON.
 use super::{Catalog, Manager, Profile, Storage, catalog};
 
+mod options;
 mod review;
 #[cfg(test)]
 mod tests;
@@ -72,6 +73,7 @@ struct Bucket {
 
 #[derive(Default)]
 struct Report {
+    omitted: BTreeSet<options::Part>,
     original_auth: Option<String>,
     inherited: bool,
     external_key: bool,
@@ -266,13 +268,15 @@ impl Plan {
     fn apply(&self, base: &Catalog) -> Result<Catalog, &'static str> {
         let mut next = base.clone();
         for row in self.rows.iter().filter(|row| row.checked) {
-            if let Some(p) = &row.profile {
-                p.validate()?;
+            if let Some(p) = row.effective() {
+                if let Some(reason) = row.reason.or_else(|| row.report.issue(&p)) {
+                    return Err(reason);
+                }
                 if next.profile(p.id).is_some() {
                     return Err("legacy_duplicate");
                 }
                 next.ensure_group(&p.group)?;
-                next.profiles.push(p.clone());
+                next.profiles.push(p);
             }
         }
         next.validate()?;
@@ -592,6 +596,13 @@ impl Render for Preview {
                     .text_xs()
                     .when(self.plan.xml, |d| {
                         d.child(
+                            Button::new("legacy-fields")
+                                .small()
+                                .label(label("legacy_fields"))
+                                .disabled(self.plan.rows.iter().all(|r| r.profile.is_none()))
+                                .on_click(cx.listener(|p, _, win, cx| p.options(None, win, cx))),
+                        )
+                        .child(
                             Button::new("legacy-report")
                                 .small()
                                 .label(label("legacy_overview"))
@@ -625,6 +636,17 @@ impl Render for Preview {
                     .gap_2()
                     .text_xs()
                     .child(selected)
+                    .when(self.plan.xml, |d| {
+                        let customized = self
+                            .plan
+                            .rows
+                            .iter()
+                            .filter(|r| r.checked && !r.report.omitted.is_empty())
+                            .count();
+                        d.when(customized > 0, |d| {
+                            d.child(format!("{} {customized}", label("legacy_customized")))
+                        })
+                    })
                     .child(div().text_color(cx.theme().muted_foreground).child(meta)),
             )
             .child(

@@ -259,6 +259,7 @@ impl Workspace {
                 continue;
             }
             lines.push(live.title.clone());
+            let mut elevated = Vec::new();
             for (&tab, other) in self.files.iter().filter(|(_, slot)| slot.belongs_to(live)) {
                 let state = label(if ids.contains(&tab) {
                     "tab_close"
@@ -267,6 +268,15 @@ impl Workspace {
                 });
                 let kind = if other.terminal_tab {
                     label("server_terminal")
+                } else if other.is_elevated(cx) {
+                    let folder = other.pane.read(cx).folder();
+                    if !elevated
+                        .iter()
+                        .any(|source| Arc::ptr_eq(source, &folder.source))
+                    {
+                        elevated.push(folder.source.clone());
+                    }
+                    self.describe(folder, cx)
                 } else {
                     other
                         .pane
@@ -281,8 +291,14 @@ impl Workspace {
                     self.display_name(tab, cx)
                 ));
             }
-            if let Some(location) = live.files.get() {
-                let transfers = self.transfers.active_for(&location.source);
+            for source in live
+                .files
+                .get()
+                .map(|location| &location.source)
+                .into_iter()
+                .chain(&elevated)
+            {
+                let transfers = self.transfers.active_for(source);
                 if !transfers.is_empty() {
                     lines.push(label("transfer_continues"));
                     lines.extend(transfers);

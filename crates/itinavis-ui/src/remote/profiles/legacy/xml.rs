@@ -6,7 +6,17 @@ use super::{Catalog, Choice, Plan, Session, catalog};
 use itinavis_terminal::{Emulation, Scheme};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod appearance;
+mod network;
+#[cfg(test)]
+mod tests_extended;
+
 type Users = BTreeMap<String, Option<String>>;
+
+struct References<'a> {
+    users: Users,
+    colors: appearance::Colors<'a>,
+}
 
 fn credentials(root: Node<'_, '_>) -> Users {
     let mut users = Users::new();
@@ -210,8 +220,11 @@ impl Plan {
                 plan.unknown_sections += 1;
             }
         }
-        let users = credentials(root);
-        plan.xml_folder(sessions, "", &mut base.clone(), 0, &users)?;
+        let references = References {
+            users: credentials(root),
+            colors: appearance::Colors::read(root),
+        };
+        plan.xml_folder(sessions, "", &mut base.clone(), 0, &references)?;
         if plan.rows.is_empty() {
             return Err(INVALID);
         }
@@ -224,7 +237,7 @@ impl Plan {
         group: &str,
         draft: &mut Catalog,
         depth: usize,
-        users: &Users,
+        references: &References<'_>,
     ) -> Result<(), &'static str> {
         if depth > 32 {
             return Err(INVALID);
@@ -248,7 +261,7 @@ impl Plan {
                 if !catalog::valid_group(&next) {
                     return Err("server_group_error");
                 }
-                self.xml_folder(node, &next, draft, depth + 1, users)?;
+                self.xml_folder(node, &next, draft, depth + 1, references)?;
                 continue;
             };
             if self.rows.len() >= 4096 {
@@ -261,7 +274,7 @@ impl Plan {
             let mut username = field(node, "string", "Username").unwrap_or("");
             if let Some(title) = field(node, "string", "Credential Title").filter(|s| !s.is_empty())
             {
-                match users.get(title).and_then(|u| u.as_deref()) {
+                match references.users.get(title).and_then(|u| u.as_deref()) {
                     Some(user) if username.is_empty() => {
                         username = user;
                         report.inherited = true;
@@ -342,11 +355,16 @@ impl Plan {
                     s3: None,
                 }
                 .profile(group, draft)?;
-                if let Some(path) =
-                    field(node, "string", "Sftp Tab Local Directory V2").and_then(local_directory)
-                {
-                    profile.prefs.local_dir = Some(path);
-                    report.review.remove("Sftp Tab Local Directory V2");
+                for key in [
+                    "Sftp Tab Local Directory V2",
+                    "Initial Local Directory V2",
+                    "Linux Initial Local Directory V2",
+                ] {
+                    if let Some(path) = field(node, "string", key).and_then(local_directory) {
+                        profile.prefs.local_dir = Some(path);
+                        report.review.remove(key);
+                        break;
+                    }
                 }
                 if !ftp {
                     let number =
@@ -382,10 +400,11 @@ impl Plan {
                             report.review.insert("Emulation".into());
                         }
                     }
-                    if let Some(color) = field(node, "string", "Color Scheme").and_then(scheme) {
-                        profile.prefs.terminal_scheme = Some(color.to_owned());
-                        report.review.remove("Color Scheme");
-                    }
+                    appearance::font(node, &mut profile.prefs, &mut report);
+                    references
+                        .colors
+                        .apply(node, &mut profile.prefs, &mut report);
+                    network::apply(node, &mut profile.prefs, &mut report);
                     if let Some(methods) = field(node, "string", "SSH2 Authentications V2") {
                         profile.agent = auth_method(methods).map(str::to_owned);
                         report.needs_method = !methods.is_empty() && profile.agent.is_none();
@@ -638,6 +657,18 @@ mod tests {
             }
         }
         eprintln!("validation={skipped:?}");
+        let prefs = || draft.profiles.iter().map(|p| &p.prefs);
+        assert!(prefs().flat_map(|p| &p.forwards).all(|rule| !rule.enabled));
+        eprintln!(
+            "fonts={} custom_colors={} ansi={} keepalive={} disabled_forwards={}",
+            prefs().filter(|p| p.font_family.is_some()).count(),
+            prefs()
+                .filter(|p| p.foreground.is_some() && p.background.is_some())
+                .count(),
+            prefs().filter(|p| p.ansi_colors.is_some()).count(),
+            prefs().filter(|p| p.keepalive_secs.is_some()).count(),
+            prefs().map(|p| p.forwards.len()).sum::<usize>(),
+        );
         eprintln!(
             "using_os_login={}",
             draft

@@ -9,9 +9,7 @@ use std::net::{Ipv4Addr, Shutdown, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-#[test]
-#[ignore = "Use testing/docker/Test-OpenSSH.ps1 to create an isolated server and known_hosts"]
-fn live_openssh() {
+fn fixture() -> (PathBuf, Options) {
     let workspace = PathBuf::from(std::env::var_os("ITINAVIS_WORKSPACE").unwrap());
     assert!(workspace.join("known_hosts").is_file());
     itinavis_config::set_workspace(workspace.clone()).unwrap();
@@ -30,6 +28,14 @@ fn live_openssh() {
     };
     assert_eq!(options.host, "127.0.0.1");
     assert!(!options.password.is_empty());
+    (workspace, options)
+}
+
+#[test]
+#[ignore = "Use testing/docker/Test-OpenSSH.ps1 to create an isolated server and known_hosts"]
+fn live_openssh() {
+    let (workspace, options) = fixture();
+    check_forwarding(&options);
     let connection = login_with_prompt(options.clone());
     let home = connection.files().unwrap();
     let folder = home.at(home
@@ -51,6 +57,160 @@ fn live_openssh() {
     eprintln!("OpenSSH exec preserved stdout, stderr and exit status");
     check_pty(&connection);
     assert!(home.source.transfer_info(&folder.path).unwrap().is_none());
+}
+
+#[test]
+#[ignore = "Use testing/docker/Test-OpenSSH.ps1 -WithSudo with the disposable server only"]
+fn live_sudo_sftp() {
+    let (_, options) = fixture();
+    let policy = std::env::var("ITINAVIS_TEST_SFTP_SUDO").unwrap();
+    assert!(matches!(policy.as_str(), "denied" | "allowed"));
+    let connection = login_with_prompt(options);
+    let ordinary = connection.files().unwrap();
+    let protected = Path::new("/var/lib/itinavis-sftp-fixture");
+    assert!(!ordinary.source.is_elevated());
+    assert!(ordinary.source.list(protected).is_err());
+    if policy == "denied" {
+        assert!(matches!(
+            connection.sudo_files(),
+            Err(super::ConnectError::SudoUnavailable)
+        ));
+        assert!(ordinary.source.list(&ordinary.path).is_ok());
+        eprintln!("Verified denial without a password prompt or fallback");
+        return;
+    }
+
+    let privileged = connection.sudo_files().unwrap();
+    assert!(privileged.source.is_elevated());
+    assert!(privileged.source.list(protected).unwrap().is_empty());
+    let probe = protected.join("probe");
+    privileged
+        .source
+        .write_new(&probe, &mut &b"fixture"[..])
+        .unwrap();
+    let info = privileged.source.transfer_info(&probe).unwrap().unwrap();
+    assert_eq!(info.metadata.uid, Some(0));
+    assert!(ordinary.source.open(&probe).is_err());
+    let second = connection.files().unwrap();
+    assert!(!second.source.is_elevated());
+    assert!(second.source.open(&probe).is_err());
+    privileged.source.remove(&probe, Kind::File).unwrap();
+    eprintln!(
+        "Verified one authorized SFTP channel, independent ordinary channels and root-owned fixture data"
+    );
+}
+
+fn check_forwarding(options: &Options) {
+    use super::{ConnectError, PortForward, Transport};
+    use std::{io::Write, net::TcpListener, time::Instant};
+
+    // Send through both directions on one SSH transport. Only the disposable
+    // container's loopback interface sees the intermediate port.
+    let target = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    target.set_nonblocking(true).unwrap();
+    let target_port = target.local_addr().unwrap().port();
+    let local_port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let local = PortForward {
+        enabled: true,
+        remote: false,
+        listen_port: local_port,
+        host: "127.0.0.1".into(),
+        port: 24073,
+    };
+    let remote = PortForward {
+        remote: true,
+        listen_port: local.port,
+        port: target_port,
+        ..local.clone()
+    };
+    let occupied = PortForward {
+        listen_port: target_port,
+        ..local.clone()
+    };
+    let open = |forwards: &[PortForward]| {
+        Connection::open_with_transport(
+            options.clone(),
+            None,
+            None,
+            Transport {
+                forwards,
+                keepalive_secs: Some(0),
+                connect_timeout_secs: Some(5),
+            },
+        )
+    };
+    assert!(matches!(
+        open(&[local.clone(), occupied.clone()]),
+        Err(ConnectError::LocalForward(p)) if p == target_port
+    ));
+    let ssh = open(&[
+        local,
+        remote,
+        PortForward {
+            enabled: false,
+            ..occupied
+        },
+    ])
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    for data in [b"ping", b"pong"] {
+        let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, local_port)).unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        client.write_all(data).unwrap();
+        let mut receiver = loop {
+            match target.accept() {
+                Ok((stream, _)) => break stream,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(e) => panic!("forwarded connection did not reach the fixture: {e}"),
+            }
+        };
+        receiver
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let mut bytes = [0; 4];
+        receiver.read_exact(&mut bytes).unwrap();
+        assert_eq!(&bytes, data);
+        receiver.write_all(b"echo").unwrap();
+        client.read_exact(&mut bytes).unwrap();
+        assert_eq!(&bytes, b"echo");
+    }
+
+    // End the transport while another channel still holds the runtime.
+    let _files = ssh.files().unwrap();
+    ssh.runtime
+        .block_on(
+            ssh.ssh
+                .disconnect(russh::Disconnect::ByApplication, "done", ""),
+        )
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !ssh.is_closed() {
+        assert!(Instant::now() < deadline, "SSH transport did not close");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    while TcpStream::connect_timeout(
+        &(Ipv4Addr::LOCALHOST, local_port).into(),
+        Duration::from_millis(100),
+    )
+    .is_ok()
+    {
+        assert!(
+            Instant::now() < deadline,
+            "local port still listening after disconnect"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    eprintln!(
+        "Verified local and remote forwarding, occupied port, disabled rule and disconnect cleanup"
+    );
 }
 
 fn login_with_prompt(mut options: Options) -> Connection {

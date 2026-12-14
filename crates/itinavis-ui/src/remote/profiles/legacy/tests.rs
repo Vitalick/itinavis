@@ -231,3 +231,60 @@ async fn import_tree_groups_scroll_and_resize_without_losing_selection(cx: &mut 
     });
     assert!(!path.exists());
 }
+
+#[gpui_kit::test]
+async fn field_scope_keeps_both_servers_and_can_restore_original_colors(cx: &mut TestAppContext) {
+    use options::Part;
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    let file = temp.path().join("profiles.xml");
+    std::fs::write(&file,r#"<VanDyke><key name="Sessions">
+        <key name="First"><string name="Protocol Name">SSH2</string><string name="Hostname">first.test</string><string name="Color Scheme">Solarized Light</string><dword name="Scrollback">800</dword></key>
+        <key name="Second"><string name="Protocol Name">SSH2</string><string name="Hostname">second.test</string><string name="Color Scheme">Dark</string><dword name="Scrollback">900</dword></key>
+    </key></VanDyke>"#).unwrap();
+    let base = Catalog::default();
+    let plan = Plan::read_xml(&file, &base).unwrap();
+    let original = plan.apply(&base).unwrap();
+    let (window, owner) = open_manager(cx, &path).await;
+    let preview = cx
+        .update_window(window, |_, win, cx| {
+            owner.update(cx, |_, cx| {
+                Preview::open(owner.downgrade(), base, plan, vec![], Source::Xml, win, cx)
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let click = |key: gpui_kit::ElementId, cx: &mut TestAppContext| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click(key, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    click("legacy-fields".into(), cx);
+    click(("legacy-target", 1usize).into(), cx);
+    click(("legacy-part", Part::Scheme as usize).into(), cx);
+    click("legacy-options-apply".into(), cx);
+    cx.update(|cx| {
+        let p = preview.read(cx);
+        let imported = p.plan.apply(&p.before).unwrap();
+        assert_eq!(imported.profiles.len(), 2);
+        assert!(imported.profiles[0].prefs.terminal_scheme.is_none());
+        assert_eq!(imported.profiles[0].prefs.scrollback, Some(800));
+        assert_eq!(imported.profiles[1], original.profiles[1]);
+        assert!(p.plan.rows.iter().all(|r| r.checked));
+    });
+    click("legacy-fields".into(), cx);
+    click("legacy_fill_none".into(), cx);
+    click("legacy-options-cancel".into(), cx);
+    click(("legacy-details", 0usize).into(), cx);
+    click("legacy-one-fields".into(), cx);
+    click("legacy_fill_all".into(), cx);
+    click("legacy-options-apply".into(), cx);
+    cx.update(|cx| {
+        let p = preview.read(cx);
+        assert_eq!(p.plan.apply(&p.before).unwrap(), original);
+    });
+    assert!(!path.exists());
+}

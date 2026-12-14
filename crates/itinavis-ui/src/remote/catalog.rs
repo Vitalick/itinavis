@@ -34,11 +34,27 @@ pub(super) enum FileView {
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Preferences {
     pub mode: Option<Mode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keepalive_secs: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub connect_timeout_secs: Option<u32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub forwards: Vec<itinavis_ssh::PortForward>,
     pub view: Option<FileView>,
     pub local_dir: Option<String>,
     pub remote_dir: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub terminal_scheme: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_family: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_size: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub foreground: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ansi_colors: Option<[u32; 16]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub emulation: Option<Emulation>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -85,8 +101,28 @@ impl Preferences {
     }
 
     pub fn resolved(&self, defaults: &Self) -> Self {
+        // Choosing a built-in scheme also replaces the defaults' custom palette.
+        let inherited = self.terminal_scheme.is_none().then_some(defaults);
         Self {
+            font_family: self
+                .font_family
+                .clone()
+                .or_else(|| defaults.font_family.clone()),
+            font_size: self.font_size.or(defaults.font_size),
+            foreground: self
+                .foreground
+                .or_else(|| inherited.and_then(|d| d.foreground)),
+            background: self
+                .background
+                .or_else(|| inherited.and_then(|d| d.background)),
+            ansi_colors: self
+                .ansi_colors
+                .or_else(|| inherited.and_then(|d| d.ansi_colors)),
             mode: self.mode.or(defaults.mode),
+            keepalive_secs: self.keepalive_secs.or(defaults.keepalive_secs),
+            connect_timeout_secs: self.connect_timeout_secs.or(defaults.connect_timeout_secs),
+            // Bindings are always an explicit property of one SSH profile.
+            forwards: self.forwards.clone(),
             last_identity: self.last_identity.clone(),
             emulation: self.emulation.or(defaults.emulation),
             cols: self.cols.or(defaults.cols),
@@ -109,6 +145,42 @@ impl Preferences {
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
+        if self
+            .font_family
+            .as_ref()
+            .is_some_and(|s| !valid_name(s) || s.chars().count() > 128)
+        {
+            return Err("server_font_error");
+        }
+        if self.font_size.is_some_and(|n| !(8..=96).contains(&n)) {
+            return Err("server_size_error");
+        }
+        if self
+            .foreground
+            .iter()
+            .chain(&self.background)
+            .chain(self.ansi_colors.iter().flatten())
+            .any(|&v| v > 0xffffff)
+        {
+            return Err("server_rgb_error");
+        }
+        if self.keepalive_secs.is_some_and(|n| n > 3600) {
+            return Err("server_keepalive_error");
+        }
+        if self
+            .connect_timeout_secs
+            .is_some_and(|n| !(1..=600).contains(&n))
+        {
+            return Err("server_timeout_error");
+        }
+        let mut active = BTreeSet::new();
+        if self
+            .forwards
+            .iter()
+            .any(|f| !f.validate() || (f.enabled && !active.insert((f.remote, f.listen_port))))
+        {
+            return Err("server_forward_error");
+        }
         if self.cols.is_some_and(|n| !Dimensions::COLS.contains(&n)) {
             return Err("server_cols_error");
         }

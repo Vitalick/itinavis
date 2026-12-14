@@ -40,6 +40,14 @@ pub struct Colors {
     background: u32,
 }
 
+/// Optional per-session replacements for the selected scheme, in 0xRRGGBB.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PaletteOverrides {
+    pub foreground: Option<u32>,
+    pub background: Option<u32>,
+    pub ansi: Option<[u32; 16]>,
+}
+
 const MIN_TEXT: f32 = 4.5;
 
 fn luminance(color: u32) -> f32 {
@@ -159,6 +167,17 @@ impl Scheme {
 
     /// Resolve the scheme against the application colors in 0xRRGGBB format.
     pub fn palette(self, foreground: u32, background: u32, dark: bool) -> Palette {
+        self.palette_with(foreground, background, dark, PaletteOverrides::default())
+    }
+
+    /// Apply session overrides before calculating contrast for every ANSI slot.
+    pub fn palette_with(
+        self,
+        foreground: u32,
+        background: u32,
+        dark: bool,
+        overrides: PaletteOverrides,
+    ) -> Palette {
         let (foreground, background, ansi) = match self {
             Self::Theme => (foreground, background, if dark { &DARK } else { &LIGHT }),
             Self::Light => (0x1b1c22, 0xffffff, &LIGHT),
@@ -177,18 +196,24 @@ impl Scheme {
                 },
             ),
         };
+        let foreground = overrides.foreground.unwrap_or(foreground);
+        let background = overrides.background.unwrap_or(background);
+        let ansi = overrides.ansi.unwrap_or(*ansi);
         // PSReadLine and ConPTY often send ANSI white (7 or 15) without a
         // background. Resolve those common single colors once per palette.
         let bg = luminance(background);
         let foreground = adjusted(foreground, bg, MIN_TEXT);
         let fg = luminance(foreground);
-        let mut ink = *ansi;
+        let mut ink = ansi;
         let mut on_fill = [foreground; 16];
         for (i, &color) in ansi.iter().enumerate() {
             let l = luminance(color);
             if contrast(l, bg) < MIN_TEXT {
                 let fallback = if bg > fg { LIGHT[i] } else { DARK[i] };
-                ink[i] = if contrast(luminance(fallback), bg) >= MIN_TEXT {
+                ink[i] = if overrides.ansi.is_some() {
+                    // A custom slot may use a different hue than its conventional color.
+                    adjusted(color, bg, MIN_TEXT)
+                } else if contrast(luminance(fallback), bg) >= MIN_TEXT {
                     fallback
                 } else if matches!(i, 0 | 7 | 8 | 15) {
                     foreground
@@ -231,7 +256,7 @@ const SOLARIZED: [u32; 16] = [
 /// Resolved screen colors, independent of the window and transport.
 pub struct Palette {
     plain: Style,
-    ansi: &'static [u32; 16],
+    ansi: [u32; 16],
     ink: [u32; 16],
     on_fill: [u32; 16],
 }
@@ -274,6 +299,11 @@ impl Style {
 }
 
 impl Palette {
+    /// Editable ANSI colors before per-cell contrast adjustment.
+    pub fn ansi_colors(&self) -> [u32; 16] {
+        self.ansi
+    }
+
     /// Style inherited by unformatted text and the empty screen.
     pub fn plain(&self) -> Style {
         self.plain

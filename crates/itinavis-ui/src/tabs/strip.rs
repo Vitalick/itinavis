@@ -236,6 +236,9 @@ impl Workspace {
             .item(action("local_terminal", |w, id, win, cx| {
                 w.local_terminal_dialog(id, win, cx)
             }))
+            .when(self.can_cd_here(id, cx), |menu| {
+                menu.item(action("terminal_cd_here_hint", Self::cd_here))
+            })
             .item(action("stream_session", |w, id, win, cx| {
                 w.stream_dialog(id, win, cx)
             }))
@@ -315,6 +318,13 @@ impl Workspace {
                 menu = menu.item(action("server_files", |w, id, win, cx| {
                     w.focus_files(id, win, cx)
                 }));
+            } else {
+                let key = if slot.is_elevated(cx) {
+                    "sudo_files_off"
+                } else {
+                    "sudo_files_open"
+                };
+                menu = menu.item(action(key, Self::toggle_sudo));
             }
         }
         if let Some(target) = peer {
@@ -350,6 +360,7 @@ impl Workspace {
         let stationary = (self.groups[&group].tabs.len() == 1).then_some(group);
         let name = self.display_name(id, cx);
         let full = self.describe(slot.pane.read(cx).folder(), cx);
+        let elevated = slot.is_elevated(cx);
         let owner = cx.weak_entity();
         let icon = if self.locked(id, cx) {
             assets::IconName::Lock
@@ -373,7 +384,11 @@ impl Workspace {
             .id(("tab", id))
             .test_support()
             .role(Role::Tab)
-            .aria_label(name.clone())
+            .aria_label(if elevated {
+                format!("SUDO · {name}")
+            } else {
+                name.clone()
+            })
             .aria_selected(selected)
             .flex()
             .items_center()
@@ -407,11 +422,14 @@ impl Workspace {
             .tooltip(move |win, cx| {
                 gpui_kit::component::tooltip::Tooltip::new(full.clone()).build(win, cx)
             })
-            .child(Icon::new(icon).small().text_color(if self.active == id {
-                cx.theme().link
-            } else {
-                cx.theme().muted_foreground
-            }))
+            .when(elevated, |d| d.child(Self::sudo_badge(id, cx)))
+            .when(!elevated, |d| {
+                d.child(Icon::new(icon).small().text_color(if self.active == id {
+                    cx.theme().link
+                } else {
+                    cx.theme().muted_foreground
+                }))
+            })
             .child(
                 div()
                     .min_w_0()
@@ -566,7 +584,10 @@ impl Workspace {
                 d.children(visible.iter().map(|&id| self.tab_button(group, id, cx)))
             })
             .when(!show, |d| {
-                d.child(
+                d.when(self.files[&id].is_elevated(cx), |d| {
+                    d.child(Self::sudo_badge(id, cx))
+                })
+                .child(
                     div()
                         .flex_1()
                         .truncate()
@@ -604,7 +625,10 @@ impl Workspace {
                             let mut menu = menu.scrollable(true);
                             for &t in &current.tabs {
                                 let owner = cx.weak_entity();
-                                let caption = w.display_name(t, cx);
+                                let mut caption = w.display_name(t, cx);
+                                if w.files[&t].is_elevated(cx) {
+                                    caption.insert_str(0, "SUDO · ");
+                                }
                                 menu = menu.item(
                                     PopupMenuItem::new(caption)
                                         .checked(current.active == t)
@@ -828,6 +852,9 @@ impl Workspace {
                         div()
                             .id(("body", group))
                             .test_support()
+                            .when(slot.is_elevated(cx), |d| {
+                                d.border_2().border_color(cx.theme().button_danger)
+                            })
                             .relative()
                             .flex_1()
                             .min_h_0()
@@ -879,15 +906,27 @@ impl Workspace {
                                 "server_new_terminal"
                             });
                             d.child(
-                                Button::new(("tab-terminal", id))
-                                    .small()
-                                    .ghost()
-                                    .icon(assets::IconName::SquareTerminal)
-                                    .label(title)
-                                    .tooltip(format!("{hint}  Ctrl+↓"))
-                                    .on_click(cx.listener(move |w, _, win, cx| {
-                                        w.linked_terminal(id, win, cx);
-                                    })),
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .flex_wrap()
+                                    .gap_1()
+                                    .child(
+                                        Button::new(("tab-terminal", id))
+                                            .small()
+                                            .ghost()
+                                            .icon(assets::IconName::SquareTerminal)
+                                            .label(title)
+                                            .tooltip(format!("{hint}  Ctrl+↓"))
+                                            .on_click(cx.listener(move |w, _, win, cx| {
+                                                w.linked_terminal(id, win, cx);
+                                            })),
+                                    )
+                                    .when(self.can_cd_here(id, cx), |row| {
+                                        row.child(self.cd_here_button(id, cx))
+                                    })
+                                    .child(self.sudo_button(id, cx)),
                             )
                         },
                     )

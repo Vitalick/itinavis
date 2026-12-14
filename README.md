@@ -102,7 +102,7 @@ Click a drive button or use the selector for more drives. The active drive shows
 
 | Control | Action |
 | --- | --- |
-| Ctrl+T / Ctrl+W | Duplicate a local folder or choose what to open from a terminal or remote tab. Ctrl+W or middle-click closes a tab. |
+| Ctrl+T / Ctrl+W | In file panes, duplicate a local tab or choose what to open from a remote tab, and close a tab. With terminal focus, Tab, Shift+Tab and Ctrl+letter go to the shell. Use Ctrl+Shift+T or the plus button for a new tab, and middle-click to close a tab. |
 | Ctrl+Tab / Ctrl+Shift+Tab | Switch to the next or previous tab in this pane. |
 | Ctrl+Alt+T | Reopen the last closed local folder. |
 | Ctrl+Shift+T / Ctrl+Shift+W | Split or close a pane. **Settings > Tabs and shortcuts** can swap these bindings with Ctrl+T and Ctrl+W. |
@@ -167,9 +167,9 @@ Local and SFTP files use temporary names. S3 uses conditional requests. A move c
 
 ## SSH profiles and bookmarks
 
-**Ctrl+N**, the left edge button and **Network > Server list** open the same list. Pin it to keep it beside the files. Unpinning leaves it open until you close it. Use the same button to bring it back. Search by name, group, host or username, open a saved profile or choose **Quick connection**. Verify an unfamiliar fingerprint before saving the host key to `~/.ssh/known_hosts`. A changed host key blocks the connection.
+**Ctrl+N**, the left edge button and **Network > Server list** open the same list. Pin it to keep it beside the files. Unpinning leaves it open until you close it. Use the same button to bring it back. Search by name, group, host or username, open a saved profile or choose **Quick connection**. Verify an unfamiliar fingerprint before saving the host key to `~/.ssh/known_hosts`. A changed host key pauses sign-in. Compare the old and new SHA-256 fingerprints. Verify the new one independently with the administrator or hosting console before confirming replacement. Cancel if you cannot verify it. Revoked keys and ambiguous records stay blocked.
 
-Click a server to select it. Right-click to edit settings. Click **SFTP** for files or **SSH** for a terminal. Double-click the server name to open both tabs. Select multiple servers using checkboxes, Ctrl or Shift and choose a group action. Storage-only profiles support the file action. These buttons leave the saved profile settings intact.
+Click a server to select it. Right-click to edit settings. Click **SFTP** for files or **SSH** for a terminal. Double-click the server name to open both tabs. Ctrl-click to toggle a server or Shift-click to extend the range. Click the checkmark above the list for separate checkboxes. **Manage > Show login and address** adds a second line to each profile. Use the cross in the search field to clear the filter. Storage-only profiles support the file action. These buttons leave the saved profile settings intact.
 
 Use **+** in the server list to add a server. The editor shows just one profile. **Save** returns to the list. **Connect** uses the form without saving its changes. To add a server to a group, right-click the group. The folder button creates a group. Right-click empty space in the list to add a server, create a group or import profiles. This menu also works when the list is empty.
 
@@ -182,7 +182,15 @@ Drag the divider to resize the sidebar. A double-click resets its width. The fil
 
 The connection tab shows the current step, prompts, cancellation and retry options. An explicit authentication method takes priority. Automatic sign-in can use the OpenSSH agent, configured or default keys, and an interactive password prompt when supported. Key passphrases and server passwords have separate prompts. By default each secret is used once. Select **Until app exit** or, on Windows, **Windows Credential Manager** before submitting to reuse it after successful sign-in. Passwords belong to the server profile and username. A passphrase applies to the same encrypted key across profiles, even if its file path changes. Replacing or re-encrypting the key requires entering the passphrase again.
 
-Select a file under **Import** to review its scrollable folder tree. Select sessions individually, by folder or all at once. The importer accepts unencrypted session XML in UTF-8 or UTF-16 with a byte order mark (32 MiB, 4,096 entries). **Details** shows terminal settings and source fields to review. A direct username takes precedence over a unique named credential. If neither supplies a username, the field stays empty and sign-in uses the current OS username. Edit the server profile to override it. Assign an agent or an Itinavis key to the checked SSH sessions or to one session. Applying the selection adds profiles without connecting. Passwords, private keys, scripts, trusted hosts, port forwards and global settings stay in the source.
+Select a file under **Import** to review its scrollable folder tree. Select sessions individually, by folder or all at once. The importer accepts unencrypted session XML in UTF-8 or UTF-16 with a byte order mark (32 MiB, 4,096 entries). **Details** shows terminal settings and source fields to review. A direct username takes precedence over a unique named credential. If neither supplies a username, the field stays empty and sign-in uses the current OS username. Edit the server profile to override it. Assign an agent or an Itinavis key to the checked SSH sessions or to one session. Applying the selection adds profiles without connecting. Passwords, private keys, scripts, trusted hosts and global application settings stay in the source.
+
+**Import settings** in the session preview lets you choose which fields to keep. Select all servers or a subset on the left. Changing this selection leaves the list of sessions to import intact. Turn off terminal colors to use your own defaults or adjust individual entries through **Details**. The summary distinguishes unsupported settings from fields you omitted.
+
+In each SSH profile, customize the font, text and background colors, and 16 ANSI colors. You can copy colors from another profile. Set connection timeouts and keepalive in seconds. Zero disables keepalive. For a group edit, mark only the fields to change and check the preview before saving.
+
+**Port forwarding** supports local and reverse TCP rules. Choose the listening side, enter the listening port and the destination host and port, then enable the rule. The listener requests 127.0.0.1. The other end must be able to reach the destination. Imported fixed rules start disabled. Rules take effect on the next connection.
+
+For administrative work, select **sudo** in an SFTP tab and confirm. This opens a separate **SUDO** tab with a red indicator. The server must already allow the account to start its system SFTP service as root through non-interactive sudo. Click **SUDO** to return to ordinary access. Itinavis does not restore elevated access on restart.
 
 **Itinavis keys** in **Manage** and in the editor stores up to 64 encrypted copies of selected OpenSSH private keys (64 KiB each) in `ssh-identities.vault`. Each copy has a master password of at least eight characters. Its name and public fingerprint remain visible. Keep the original file safe. Unlocking a copy with its master password is a separate step, even when the key passphrase is saved. Select **Use key** and save the profile. Remove references from saved profiles before deleting a copy. To keep the key outside the workspace, choose the system agent. Terminal settings allow an initial grid and a scrollback limit of 0 to 10,000 lines. The grid follows the pane size after opening.
 
@@ -210,7 +218,7 @@ Use the tab menu to open an independent terminal on the same SSH connection. Eac
 
 - **Expand terminal** (Ctrl+Shift+Enter in the terminal) and **Show both** switch views without restarting the shell.
 - **Show files here** (Ctrl+Shift+F) opens the shell’s folder in a linked file tab. Enable folder reporting in PowerShell options or use an OSC 7 prompt. Without a reported path, review the suggested command and send it only at an empty prompt in a compatible shell. **Show files next to the terminal** opens a file pane even when the path is unknown.
-- **Go to pane folder** asks you to review a directory change in the linked terminal. Check the target path and use an idle prompt.
+- In the file pane, use **cd here** or right-click the tab and choose **Go to this folder in the terminal**. Itinavis switches to the linked shell or opens an SSH terminal on the same SFTP connection. Review the command and send it only at an empty prompt. **Go to pane folder** in the terminal offers the same confirmation.
 - Ctrl+Shift+V pastes into the terminal. Ctrl+Shift+Up returns focus to files. While the terminal has focus it receives normal function keys.
 
 ## Viewers and analysis

@@ -87,6 +87,9 @@ impl FileSource for Snapshot {
     fn is_remote(&self) -> bool {
         true
     }
+    fn is_elevated(&self) -> bool {
+        self.original.source.is_elevated()
+    }
     fn is_link(&self, _: &Path) -> io::Result<bool> {
         Ok(false)
     }

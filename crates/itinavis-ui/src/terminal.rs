@@ -1,6 +1,6 @@
 use super::*;
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
-use itinavis_terminal::{Emulation, Palette, Scheme, Selection, Session};
+use itinavis_terminal::{Emulation, Palette, PaletteOverrides, Scheme, Selection, Session};
 use percent_encoding::percent_decode_str;
 use std::{path::Path, sync::LazyLock};
 
@@ -23,11 +23,83 @@ mod stream;
 use local::Launch;
 pub(crate) use local::network_path;
 
+const INPUT_CONTEXT: &str = "TerminalInput";
+
+pub(super) fn bind_input_keys(cx: &mut App) {
+    // GPUI resolves the window root's traversal and copy actions before raw
+    // key events. Suppress those actions only while a PTY owns keyboard input.
+    cx.bind_keys(
+        ["tab", "shift-tab", "ctrl-c"]
+            .map(|key| KeyBinding::new(key, NoAction, Some(INPUT_CONTEXT))),
+    );
+}
+
 const FONT: &str = if cfg!(windows) {
     "Consolas"
 } else {
     "monospace"
 };
+
+#[derive(Clone, Default)]
+pub(crate) struct Appearance {
+    family: Option<SharedString>,
+    size: Option<u16>,
+    colors: PaletteOverrides,
+}
+
+impl Appearance {
+    pub(crate) fn new(
+        family: Option<&str>,
+        size: Option<u16>,
+        colors: PaletteOverrides,
+        cx: &App,
+    ) -> Self {
+        // A missing font can resolve to the platform's proportional UI face.
+        // Keep the requested name in the profile and use a fixed grid locally.
+        let family = family
+            .filter(|s| s.chars().count() <= 128 && !s.contains(char::is_control))
+            .map(SharedString::from).filter(|name| {
+            let fonts = cx.text_system();
+            let id = fonts.resolve_font(&font(name.clone()));
+            let width = |ch| fonts.advance(id, px(32.), ch).map(|size| size.width);
+            matches!((width('i'), width('W'), width('0')), (Ok(a), Ok(b), Ok(c)) if a == b && b == c && a > px(0.))
+        });
+        Self {
+            family,
+            size: size.filter(|n| (8..=96).contains(n)),
+            colors,
+        }
+    }
+
+    pub(crate) fn uses_custom_font(&self) -> bool {
+        self.family.is_some()
+    }
+
+    fn family(&self) -> SharedString {
+        self.family.clone().unwrap_or_else(|| FONT.into())
+    }
+
+    // Both text drawing and pointer/PTY geometry must use the same cell size.
+    fn metrics(&self) -> (AbsoluteLength, AbsoluteLength) {
+        match self.size {
+            Some(size) => (
+                px(f32::from(size)).into(),
+                px((f32::from(size) * 1.4).ceil()).into(),
+            ),
+            None => (rems(0.875).into(), rems(1.25).into()),
+        }
+    }
+
+    pub(crate) fn palette(&self, scheme: Scheme, cx: &App) -> Palette {
+        let theme = cx.theme();
+        scheme.palette_with(
+            packed(theme.foreground),
+            packed(theme.background),
+            theme.is_dark(),
+            self.colors,
+        )
+    }
+}
 
 /// The first PTY request and the VT parser must agree before the first frame.
 /// The measured viewport replaces only the grid, never the history limit.
@@ -293,6 +365,7 @@ pub(super) struct Shell {
     parser: vt100::Parser<Directory>,
     scrollback: usize,
     scheme: Scheme,
+    appearance: Appearance,
     pub(crate) linked_files: Option<EntityId>,
     pub(crate) loading_files: bool,
     pub(crate) file_axis: SplitAxis,
@@ -406,6 +479,7 @@ impl Shell {
                 },
             ),
             scheme: Scheme::default(),
+            appearance: Appearance::default(),
             linked_files: None,
             loading_files: false,
             file_axis: SplitAxis::Rows,
@@ -461,10 +535,22 @@ impl Shell {
     }
 
     pub(super) fn set_scheme(&mut self, scheme: Scheme, cx: &mut Context<Self>) {
-        if self.scheme != scheme {
+        if self.scheme != scheme || self.appearance.colors != PaletteOverrides::default() {
             self.scheme = scheme;
+            self.appearance.colors = PaletteOverrides::default();
             cx.notify();
         }
+    }
+
+    pub(crate) fn set_appearance(
+        &mut self,
+        scheme: Scheme,
+        appearance: Appearance,
+        cx: &mut Context<Self>,
+    ) {
+        self.scheme = scheme;
+        self.appearance = appearance;
+        cx.notify();
     }
 
     fn send(&mut self, data: Vec<u8>, cx: &mut Context<Self>) {
@@ -591,6 +677,7 @@ impl Shell {
                 self.terminal.emulation(),
             )
         {
+            win.prevent_default();
             self.send(bytes, cx);
         }
         cx.stop_propagation();
@@ -603,18 +690,14 @@ fn clipboard_text(text: &str) -> String {
     text
 }
 
+pub(crate) fn packed(color: Hsla) -> u32 {
+    let c = color.to_rgb();
+    let [r, g, b] = [c.r, c.g, c.b].map(|v| (v * 255.).round() as u8);
+    u32::from_be_bytes([0, r, g, b])
+}
+
 fn palette(scheme: Scheme, cx: &App) -> Palette {
-    let theme = cx.theme();
-    let packed = |color: Hsla| {
-        let c = color.to_rgb();
-        let [r, g, b] = [c.r, c.g, c.b].map(|v| (v * 255.).round() as u8);
-        u32::from_be_bytes([0, r, g, b])
-    };
-    scheme.palette(
-        packed(theme.foreground),
-        packed(theme.background),
-        theme.is_dark(),
-    )
+    Appearance::default().palette(scheme, cx)
 }
 
 fn screen_text(
@@ -622,6 +705,7 @@ fn screen_text(
     connected: bool,
     palette: &Palette,
     selected: Option<Selection>,
+    appearance: &Appearance,
 ) -> Div {
     let (text, runs) = palette.render_selected(screen, connected, selected);
     let plain = palette.plain();
@@ -640,16 +724,21 @@ fn screen_text(
         };
         (range, highlight)
     });
+    let (size, height) = appearance.metrics();
     div()
         .overflow_hidden()
-        .font_family(FONT)
-        .text_sm()
-        .line_height(rems(1.25))
+        .font_family(appearance.family())
+        .text_size(size)
+        .line_height(height)
         .whitespace_nowrap()
         .child(StyledText::new(text).with_highlights(highlights))
 }
 
 pub(super) fn preview(scheme: Scheme, cx: &App) -> impl IntoElement + use<> {
+    preview_with(&Appearance::default(), &palette(scheme, cx), cx)
+}
+
+pub(crate) fn preview_with(appearance: &Appearance, palette: &Palette, cx: &App) -> Div {
     static SAMPLE: LazyLock<vt100::Parser> = LazyLock::new(|| {
         let mut parser = vt100::Parser::new(3, 32, 0);
         parser.process(
@@ -658,8 +747,7 @@ pub(super) fn preview(scheme: Scheme, cx: &App) -> impl IntoElement + use<> {
         );
         parser
     });
-    let palette = palette(scheme, cx);
-    screen_text(SAMPLE.screen(), true, &palette, None)
+    screen_text(SAMPLE.screen(), true, palette, None, appearance)
         .px_3()
         .py_2()
         .rounded(cx.theme().radius)
@@ -712,7 +800,7 @@ impl Render for Shell {
         let screen = self.parser.screen();
         let (rows, cols) = screen.size();
         let focused = self.focus.is_focused(window);
-        let palette = palette(self.scheme, cx);
+        let palette = self.appearance.palette(self.scheme, cx);
         let view = cx.weak_entity();
         let menu_owner = view.clone();
         let selected = self.pointer.selected.is_some();
@@ -726,18 +814,21 @@ impl Render for Shell {
         let can_follow = self.has_files();
         let auto_files = self.auto_files;
         let grid = self.pointer.grid.clone();
+        let family = self.appearance.family();
+        let (font_size, line_height) = self.appearance.metrics();
+        let font_size = font_size.to_pixels(window.rem_size());
+        let line_height = line_height.to_pixels(window.rem_size());
         let measure = canvas(
             move |bounds, window, _| {
-                let rem = f32::from(window.rem_size());
                 let fonts = window.text_system();
-                let id = fonts.resolve_font(&font(FONT));
+                let id = fonts.resolve_font(&font(family.clone()));
                 let width = fonts
-                    .ch_advance(id, px(rem * 0.875))
+                    .ch_advance(id, font_size)
                     .map(f32::from)
                     .ok()
                     .filter(|w| *w > 0.)
-                    .unwrap_or(rem * 0.55);
-                let height = rem * 1.25;
+                    .unwrap_or(f32::from(font_size) * 0.63);
+                let height = f32::from(line_height);
                 grid.set(pointer::Grid {
                     origin: bounds.origin,
                     width,
@@ -776,6 +867,7 @@ impl Render for Shell {
             .px_3()
             .py_1()
             .track_focus(&self.focus)
+            .key_context(INPUT_CONTEXT)
             .bg(rgb(palette.plain().background()))
             .text_color(rgb(palette.plain().foreground()))
             .border_l_2()
@@ -794,11 +886,17 @@ impl Render for Shell {
             .on_key_down(cx.listener(Self::key))
             .on_scroll(cx.listener(Self::scroll))
             .child(
-                screen_text(screen, !self.closed, &palette, self.pointer.selected)
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .child(measure),
+                screen_text(
+                    screen,
+                    !self.closed,
+                    &palette,
+                    self.pointer.selected,
+                    &self.appearance,
+                )
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .child(measure),
             )
             .when(recording, |d| {
                 d.child(

@@ -9,9 +9,11 @@ use gpui_kit::component::{
 use itinavis_terminal::Scheme;
 use std::collections::BTreeSet;
 
+mod appearance;
 mod editor;
 pub(super) mod keyring;
 mod legacy;
+mod network;
 mod rclone_picker;
 mod s3_picker;
 mod selection;
@@ -45,6 +47,8 @@ impl ServerStore {
 
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 struct TreeState {
+    #[serde(default)]
+    show_details: bool,
     expanded: BTreeSet<String>,
     alphabetic: bool,
 }
@@ -60,6 +64,8 @@ enum StoredTree {
 }
 
 pub(super) struct Store {
+    show_details: bool,
+    show_checks: bool,
     alphabetic: bool,
     can_undo_import: bool,
     // The tree cursor anchors range selections. It never supplies an editor's save target.
@@ -112,6 +118,7 @@ impl Store {
         let sequence = self.sequence;
         let revision = self.revision.clone();
         let view = TreeState {
+            show_details: self.show_details,
             expanded: self.expanded.clone(),
             alphabetic: self.alphabetic,
         };
@@ -144,6 +151,7 @@ impl Store {
                     let mut view = match settings::read_json(&path.with_extension("tree.json")) {
                         Ok(StoredTree::State(view)) => view,
                         legacy => TreeState {
+                            show_details: false,
                             expanded: match legacy {
                                 Ok(StoredTree::Folders(groups)) => groups,
                                 _ => BTreeSet::new(),
@@ -165,6 +173,7 @@ impl Store {
                             store.can_undo_import = can_undo;
                             store.expanded = view.expanded;
                             store.alphabetic = view.alphabetic;
+                            store.show_details = view.show_details;
                             store.path = Some(path);
                             store.data = data;
                         }
@@ -181,6 +190,8 @@ impl Store {
                 checked_groups: BTreeSet::new(),
                 expanded: BTreeSet::new(),
                 alphabetic: false,
+                show_details: false,
+                show_checks: false,
                 can_undo_import: false,
                 sequence: 0,
                 revision: Default::default(),
@@ -252,10 +263,14 @@ pub(crate) struct Manager {
     local: Field,
     remote: Field,
     scheme: Picker,
+    appearance: appearance::Form,
     emulation: Picker,
     cols: Field,
     rows: Field,
     scrollback: Field,
+    keepalive: Field,
+    timeout: Field,
+    forwards: Vec<network::Forward>,
     view: Picker,
     mode: Picker,
     target: Picker,
@@ -533,10 +548,14 @@ impl Manager {
             local: field(cx, win),
             remote: field(cx, win),
             scheme: picker(schemes, cx, win),
+            appearance: appearance::Form::new(win, cx),
             emulation: picker(emulations, cx, win),
             cols: field(cx, win),
             rows: field(cx, win),
             scrollback: field(cx, win),
+            keepalive: field(cx, win),
+            timeout: field(cx, win),
+            forwards: Vec::new(),
             mode: picker(
                 vec![
                     "server_inherit",
@@ -615,6 +634,8 @@ impl Manager {
             &manager.cols,
             &manager.rows,
             &manager.scrollback,
+            &manager.keepalive,
+            &manager.timeout,
             &manager.storage.endpoint,
             &manager.storage.bucket,
             &manager.storage.region,
@@ -679,10 +700,17 @@ impl Manager {
             },
         )
         .detach();
+        // Only a user confirmation replaces color overrides. Loading a profile
+        // sets the picker value silently and restores its own custom colors.
+        cx.subscribe_in(&manager.scheme, win, |m, _, _: &SelectEvent<_>, win, cx| {
+            m.appearance.load_colors(&Preferences::default(), win, cx);
+            m.error = None;
+            cx.notify();
+        })
+        .detach();
         for f in [
             &manager.storage.auth,
             &manager.mode,
-            &manager.scheme,
             &manager.emulation,
             &manager.view,
             &manager.target,

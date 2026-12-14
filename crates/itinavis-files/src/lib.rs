@@ -151,6 +151,10 @@ pub trait FileSource: Send + Sync {
     fn is_remote(&self) -> bool {
         false
     }
+    /// True only for a separately authorized, privileged file channel.
+    fn is_elevated(&self) -> bool {
+        false
+    }
     fn is_link(&self, _path: &Path) -> io::Result<bool> {
         Err(io::ErrorKind::Unsupported.into())
     }

@@ -2,6 +2,12 @@ use super::*;
 use itinavis_files_ui::Navigation;
 use std::io;
 
+enum ChannelRequest {
+    Files,
+    Terminal,
+    TerminalHere(PathBuf),
+}
+
 pub(super) trait Channels: Send + Sync {
     fn is_closed(&self) -> bool {
         false
@@ -11,6 +17,9 @@ pub(super) trait Channels: Send + Sync {
     }
     fn terminal(&self, prefs: &Preferences) -> Result<itinavis_ssh::Terminal, ConnectError>;
     fn files(&self) -> Result<Location, ConnectError>;
+    fn sudo_files(&self) -> Result<Location, ConnectError> {
+        Err(ConnectError::SudoUnavailable)
+    }
 }
 
 impl Channels for Connection {
@@ -31,6 +40,9 @@ impl Channels for Connection {
 
     fn files(&self) -> Result<Location, ConnectError> {
         Connection::files(self)
+    }
+    fn sudo_files(&self) -> Result<Location, ConnectError> {
+        Connection::sudo_files(self)
     }
 }
 
@@ -155,11 +167,12 @@ impl Workspace {
             )
         });
         let scheme = session.prefs.scheme().unwrap_or(self.settings.scheme);
-        shell.update(cx, |s, cx| s.set_scheme(scheme, cx));
+        let appearance = session.prefs.appearance(cx);
+        shell.update(cx, |s, cx| s.set_appearance(scheme, appearance, cx));
         shell
     }
 
-    fn bind_session(
+    pub(super) fn bind_session(
         &mut self,
         id: tabs::TabId,
         session: Arc<Live>,
@@ -246,6 +259,44 @@ impl Workspace {
         }
     }
 
+    pub(crate) fn can_cd_here(&self, id: PaneId, cx: &App) -> bool {
+        self.files.get(&id).is_some_and(|slot| {
+            !slot.terminal_tab
+                && slot.resume.is_none()
+                && slot.attempt.is_none()
+                && !slot.pane.read(cx).is_computer()
+                && match &slot.session {
+                    Some(session) => session.has_terminal() && !session.disconnected(),
+                    None => self.linked_shell(id, cx).is_some(),
+                }
+        })
+    }
+
+    pub(crate) fn cd_here_button(&self, id: PaneId, cx: &Context<Self>) -> Button {
+        Button::new(("tab-cd", id))
+            .small()
+            .ghost()
+            .label(label("terminal_cd_here"))
+            .tooltip(label("terminal_cd_here_hint"))
+            .on_click(cx.listener(move |w, _, win, cx| w.cd_here(id, win, cx)))
+    }
+
+    /// Only this explicit action may propose a command. Switching focus to a
+    /// terminal must never type into the prompt.
+    pub(crate) fn cd_here(&mut self, id: PaneId, win: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_cd_here(id, cx) {
+            return;
+        }
+        if let Some(target) = self.linked_shell(id, cx) {
+            self.select_tab(target, win, cx);
+            self.terminal_to_pane(target, win, cx);
+        } else {
+            self.activate(id, cx);
+            let path = self.files[&id].pane.read(cx).folder().path.clone();
+            self.request_channel(id, ChannelRequest::TerminalHere(path), None, win, cx);
+        }
+    }
+
     pub(crate) fn open_linked_files(
         &mut self,
         id: tabs::TabId,
@@ -326,6 +377,8 @@ impl Workspace {
         };
         if let Some(target) = self.terminal_target(id, cx)
             && !self.locked(target, cx)
+            // Only explicit user navigation may change a privileged file pane.
+            && !self.files[&target].is_elevated(cx)
             && !(self.files[&id].session.is_none() && terminal::network_path(&path))
             && self.groups[&self.group(target)].active == target
         {
@@ -461,6 +514,23 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let request = if terminal {
+            ChannelRequest::Terminal
+        } else {
+            ChannelRequest::Files
+        };
+        self.request_channel(id, request, split, win, cx);
+    }
+
+    fn request_channel(
+        &mut self,
+        id: tabs::TabId,
+        request: ChannelRequest,
+        split: Option<SplitAxis>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let terminal = !matches!(request, ChannelRequest::Files);
         if self.locked(id, cx) {
             return;
         }
@@ -517,6 +587,16 @@ impl Workspace {
                 {
                     return;
                 }
+                // A slow SSH channel must not prompt for a different pane,
+                // or for a folder visited while the request was in flight.
+                if let ChannelRequest::TerminalHere(path) = &request
+                    && (w.active != id
+                        || win.has_active_dialog(cx)
+                        || !w.can_cd_here(id, cx)
+                        || w.files[&id].pane.read(cx).folder().path != *path)
+                {
+                    return;
+                }
                 match result {
                     Ok((mut folder, shell)) => {
                         if !terminal
@@ -544,6 +624,9 @@ impl Workspace {
                                 view.update(cx, |s, _| s.linked_files = Some(source));
                             }
                             w.focus_command(win, cx);
+                            if matches!(request, ChannelRequest::TerminalHere(_)) {
+                                w.terminal_to_pane(w.active, win, cx);
+                            }
                         } else if let Some(view) = &origin {
                             let tab = w.active;
                             let files = w.files[&tab].pane.entity_id();
@@ -590,16 +673,14 @@ impl Workspace {
                     w.environment_dialog(view::Purpose::Startup, win, cx);
                 } else if key.key == "tab" {
                     w.cycle_tab(if key.modifiers.shift { -1 } else { 1 }, win, cx);
-                } else if key.key == "t" {
-                    w.choose_tab(
-                        id,
-                        (key.modifiers.shift != w.settings.legacy_pane_keys)
-                            .then_some(SplitAxis::Columns),
-                        win,
-                        cx,
-                    );
                 } else if key.modifiers.shift {
                     match key.key.as_str() {
+                        "t" => w.choose_tab(
+                            id,
+                            (!w.settings.legacy_pane_keys).then_some(SplitAxis::Columns),
+                            win,
+                            cx,
+                        ),
                         "p" => w.colors_dialog(win, cx),
                         "m" => w.send_dialog(win, cx),
                         "l" => w.environment_dialog(view::Purpose::Current, win, cx),
@@ -611,6 +692,7 @@ impl Workspace {
                 } else {
                     return;
                 }
+                win.prevent_default();
                 cx.stop_propagation();
             }))
             .child(

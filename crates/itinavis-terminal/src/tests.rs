@@ -2,6 +2,34 @@ use super::*;
 use vt100::Parser;
 
 #[test]
+fn session_colors_override_builtins_and_repair_low_contrast_without_mutating_the_palette() {
+    let mut ansi = DARK;
+    ansi[1] = 0xffae77;
+    ansi[9] = 0x121212;
+    let palette = Scheme::Light.palette_with(
+        0,
+        0,
+        false,
+        PaletteOverrides {
+            foreground: Some(0xabcdef),
+            background: Some(0x121212),
+            ansi: Some(ansi),
+        },
+    );
+    let mut parser = Parser::new(1, 8, 0);
+    parser.process(b"A\x1b[31mB\x1b[91mC\x1b[0;101mD");
+    let style = |col| palette.style(parser.screen().cell(0, col).unwrap(), false);
+    assert_eq!(style(0).foreground, 0xabcdef);
+    assert_eq!(style(0).background, 0x121212);
+    assert_eq!(style(1).foreground, ansi[1]);
+    assert_legible(style(2));
+    assert_eq!(style(3).background, ansi[9]);
+    assert_legible(style(3));
+    assert_eq!(palette.ansi_colors(), ansi);
+    assert_eq!(Scheme::Light.palette(0, 0, false).ansi_colors(), LIGHT);
+}
+
+#[test]
 fn psreadline_ansi_ink_and_default_text_on_ansi_fills_are_legible() {
     assert_eq!(Scheme::default(), Scheme::Dark);
     for scheme in Scheme::ALL.into_iter().chain([

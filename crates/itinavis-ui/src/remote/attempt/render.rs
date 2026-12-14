@@ -13,6 +13,7 @@ pub(in crate::remote) fn stage_name(stage: Stage) -> String {
         Stage::Password => "ssh_password_login",
         Stage::Interactive => "ssh_interactive",
         Stage::SecondFactor => "ssh_factor",
+        Stage::Forward(port) => return format!("{} {port}", label("ssh_forward_start")),
         Stage::Terminal => "ssh_terminal",
         Stage::Files => "ssh_files",
     })
@@ -74,6 +75,77 @@ impl Attempt {
                                     ),
                             )
                             .child(copy("ssh-copy-fingerprint", fingerprint.clone())),
+                    )
+                    .into_any_element();
+            }
+            Prompt::ReplaceHost {
+                previous,
+                algorithm,
+                fingerprint,
+            } => {
+                return section
+                    .child(
+                        div()
+                            .text_color(cx.theme().danger)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(label("ssh_rotation")),
+                    )
+                    .child(label("ssh_rotation_hint"))
+                    .child(
+                        div()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(label("ssh_previous_key")),
+                    )
+                    .child(previous.clone())
+                    .child(
+                        div()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(label("unknown_key")),
+                    )
+                    .child(
+                        div()
+                            .text_color(cx.theme().link)
+                            .child(format!("{algorithm} {fingerprint}")),
+                    )
+                    .child(copy("ssh-copy-fingerprint", fingerprint.clone()))
+                    .child(
+                        Checkbox::new("ssh-host-verified")
+                            .label(label("ssh_host_verified"))
+                            .checked(question.verified)
+                            .on_change(cx.listener(|a, verified, _, cx| {
+                                if let Some(q) = &mut a.pending {
+                                    q.verified = *verified;
+                                }
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("ssh-replace-host")
+                            .small()
+                            .danger()
+                            .label(label("ssh_replace_host"))
+                            .disabled(!question.verified)
+                            .on_click(cx.listener(|a, _, _, cx| {
+                                if let Some(Question {
+                                    prompt:
+                                        Prompt::ReplaceHost {
+                                            previous,
+                                            fingerprint,
+                                            ..
+                                        },
+                                    verified: true,
+                                    ..
+                                }) = a.question()
+                                {
+                                    a.reply(
+                                        Answer::ReplaceHost {
+                                            previous: previous.clone(),
+                                            fingerprint: fingerprint.clone(),
+                                        },
+                                        cx,
+                                    );
+                                }
+                            })),
                     )
                     .into_any_element();
             }
@@ -386,7 +458,7 @@ impl Render for Attempt {
         let ask = self.question().is_some();
         let trust = matches!(
             self.question().map(|p| &p.prompt),
-            Some(Prompt::Host { .. })
+            Some(Prompt::Host { .. } | Prompt::ReplaceHost { .. })
         );
         let blocked = matches!(problem, Some("changed_key" | "revoked_key"));
         let actions = problem.is_some() || ask && !trust;

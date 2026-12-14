@@ -2,7 +2,10 @@
 mod exec;
 pub use exec::{CommandOutput, public_key_fingerprint};
 mod files;
+mod forward;
+pub use forward::PortForward;
 mod login;
+mod rotation;
 pub use login::{
     Answer, AuthMethod, Candidate, Guide, LoginEvent, MANAGED_PREFIX, ManagedKey, Prompt, Stage,
     key_fingerprint,
@@ -71,6 +74,27 @@ impl Drop for Options {
     }
 }
 
+/// Optional profile overrides, borrowed until the login completes.
+#[derive(Clone, Copy, Default)]
+pub struct Transport<'a> {
+    /// Seconds to wait for DNS and the TCP connection, or the jump channel.
+    pub connect_timeout_secs: Option<u32>,
+    /// Zero disables SSH keepalive requests.
+    pub keepalive_secs: Option<u32>,
+    pub forwards: &'a [PortForward],
+}
+
+impl Transport<'_> {
+    fn timeout(self) -> Duration {
+        Duration::from_secs(self.connect_timeout_secs.unwrap_or(30).clamp(1, 600).into())
+    }
+
+    fn keepalive(self) -> Option<Duration> {
+        let secs = self.keepalive_secs.unwrap_or(30).min(3600);
+        (secs != 0).then(|| Duration::from_secs(secs.into()))
+    }
+}
+
 /// SFTP starts in the server's canonical login directory.
 pub struct Session {
     pub folder: Location,
@@ -107,6 +131,16 @@ pub enum ConnectError {
     KeyUnavailable,
     #[error("SSH request rejected: {0}")]
     Rejected(&'static str),
+    #[error(
+        "Elevated SFTP requires an installed OpenSSH sftp-server and permission to run it with non-interactive sudo"
+    )]
+    SudoUnavailable,
+    #[error("invalid or duplicate forwarding rule for port {0}")]
+    InvalidForward(u16),
+    #[error("could not listen on local port {0}")]
+    LocalForward(u16),
+    #[error("could not listen on remote port {0}")]
+    RemoteForward(u16),
     #[error(transparent)]
     Ssh(#[from] russh::Error),
     #[error(transparent)]
@@ -123,6 +157,7 @@ struct HostKey {
     path: PathBuf,
     confirmation: Option<String>,
     events: Option<async_channel::Sender<LoginEvent>>,
+    forwarding: Option<forward::Incoming>,
 }
 
 impl HostKey {
@@ -167,13 +202,45 @@ impl HostKey {
 impl client::Handler for HostKey {
     type Error = ConnectError;
 
+    async fn server_channel_open_forwarded_tcpip(
+        &mut self,
+        channel: ChannelHandle,
+        connected_address: &str,
+        connected_port: u32,
+        originator_address: &str,
+        _: u32,
+        reply: client::ChannelOpenHandle,
+        _: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        // Dropping the reply rejects an unsolicited or unrecognised channel.
+        if let Some(forwards) = &mut self.forwarding {
+            forwards.open(
+                connected_address,
+                connected_port,
+                originator_address,
+                channel,
+                reply,
+            );
+        }
+        Ok(())
+    }
+
     async fn check_server_key(&mut self, key: &PublicKey) -> Result<bool, Self::Error> {
         let progress = self.events.take();
         if let Some(tx) = &progress {
             login::stage(tx, Stage::HostKey).await?;
         }
-        if self.known(key)? {
-            return Ok(true);
+        static LEARN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        match self.known(key) {
+            Ok(true) => return Ok(true),
+            Err(ConnectError::ChangedKey(fp)) if self.confirmation.is_none() => {
+                let Some(tx) = progress else {
+                    return Err(ConnectError::ChangedKey(fp));
+                };
+                return self.replace_verified(key, fp, &tx, &LEARN).await;
+            }
+            Err(error) => return Err(error),
+            Ok(false) => {}
         }
         if self.confirmation.is_none() {
             let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
@@ -190,7 +257,6 @@ impl client::Handler for HostKey {
         }
         // A second tab can finish its trust decision during this prompt.
         // Re-evaluate the exact key after the user responds and serialize writes.
-        static LEARN: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _guard = LEARN.lock().unwrap_or_else(|e| e.into_inner());
         if !self.known(key)? {
             known_hosts::learn_known_hosts_path(&self.host, self.port, key, &self.path)?;
@@ -235,6 +301,17 @@ impl Connection {
         gateway: Option<&Self>,
         guide: Option<Guide>,
     ) -> Result<Self, ConnectError> {
+        Self::open_with_transport(options, gateway, guide, Transport::default())
+    }
+
+    /// Apply profile network settings to the final host. A jump connection keeps
+    /// its own settings. The login fails if an enabled listener cannot start.
+    pub fn open_with_transport(
+        options: Options,
+        gateway: Option<&Self>,
+        guide: Option<Guide>,
+        transport: Transport<'_>,
+    ) -> Result<Self, ConnectError> {
         let trust = match itinavis_config::workspace() {
             Some(root) => root.join("known_hosts"),
             None => std::env::home_dir()
@@ -243,31 +320,36 @@ impl Connection {
                 .join("known_hosts"),
         };
         if let Some(gateway) = gateway {
-            return gateway.jump_guided(options, trust, guide);
+            return gateway.jump_guided(options, trust, guide, transport);
         }
-        connect_guided(options, trust, guide, |config, handler| async move {
-            let addr = (handler.host.as_str(), handler.port);
-            let addresses = tokio::net::lookup_host(addr).await?.collect::<Vec<_>>();
-            if let Some(tx) = &handler.events {
-                login::stage(tx, Stage::Network).await?;
-            }
-            let stream = tokio::time::timeout(
-                Duration::from_secs(30),
-                tokio::net::TcpStream::connect(&addresses[..]),
-            )
-            .await
-            .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
-            stream.set_nodelay(config.nodelay)?;
-            if let Some(tx) = &handler.events {
-                login::stage(tx, Stage::Handshake).await?;
-            }
-            client::connect_stream(config, stream, handler).await
-        })
+        connect_guided(
+            options,
+            trust,
+            guide,
+            transport,
+            |config, handler| async move {
+                let stream = tokio::time::timeout(transport.timeout(), async {
+                    let addr = (handler.host.as_str(), handler.port);
+                    let addresses = tokio::net::lookup_host(addr).await?.collect::<Vec<_>>();
+                    if let Some(tx) = &handler.events {
+                        login::stage(tx, Stage::Network).await?;
+                    }
+                    Ok::<_, ConnectError>(tokio::net::TcpStream::connect(&addresses[..]).await?)
+                })
+                .await
+                .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+                stream.set_nodelay(config.nodelay)?;
+                if let Some(tx) = &handler.events {
+                    login::stage(tx, Stage::Handshake).await?;
+                }
+                client::connect_stream(config, stream, handler).await
+            },
+        )
     }
 
     #[cfg(test)]
     fn jump(&self, options: Options, trust: PathBuf) -> Result<Self, ConnectError> {
-        self.jump_guided(options, trust, None)
+        self.jump_guided(options, trust, None, Transport::default())
     }
 
     fn jump_guided(
@@ -275,6 +357,7 @@ impl Connection {
         options: Options,
         trust: PathBuf,
         guide: Option<Guide>,
+        transport: Transport<'_>,
     ) -> Result<Self, ConnectError> {
         let target = (options.host.to_ascii_lowercase(), options.port);
         for (depth, hop) in std::iter::successors(Some(self), |c| c.via.as_deref()).enumerate() {
@@ -282,24 +365,32 @@ impl Connection {
                 return Err(io::Error::from(io::ErrorKind::InvalidInput).into());
             }
         }
-        let mut connection = connect_guided(options, trust, guide, |config, handler| async move {
-            if let Some(tx) = &handler.events {
-                login::stage(tx, Stage::Gateway).await?;
-            }
-            let channel = self
-                .ssh
-                .channel_open_direct_tcpip(
-                    handler.host.clone(),
-                    handler.port.into(),
-                    "127.0.0.1",
-                    0,
+        let mut connection = connect_guided(
+            options,
+            trust,
+            guide,
+            transport,
+            |config, handler| async move {
+                if let Some(tx) = &handler.events {
+                    login::stage(tx, Stage::Gateway).await?;
+                }
+                let channel = tokio::time::timeout(
+                    transport.timeout(),
+                    self.ssh.channel_open_direct_tcpip(
+                        handler.host.clone(),
+                        handler.port.into(),
+                        "127.0.0.1",
+                        0,
+                    ),
                 )
-                .await?;
-            if let Some(tx) = &handler.events {
-                login::stage(tx, Stage::Handshake).await?;
-            }
-            client::connect_stream(config, channel.into_stream(), handler).await
-        })?;
+                .await
+                .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+                if let Some(tx) = &handler.events {
+                    login::stage(tx, Stage::Handshake).await?;
+                }
+                client::connect_stream(config, channel.into_stream(), handler).await
+            },
+        )?;
         connection.via = Some(Arc::new(self.clone()));
         Ok(connection)
     }
@@ -317,17 +408,35 @@ impl Connection {
 
     /// Open SFTP even on servers that disallow interactive shells.
     pub fn files(&self) -> Result<Location, ConnectError> {
+        self.open_sftp(false)
+    }
+
+    /// Explicit one-channel request. Never changes the transport's user,
+    /// sends a password or falls back to a normal SFTP channel on failure.
+    pub fn sudo_files(&self) -> Result<Location, ConnectError> {
+        self.open_sftp(true)
+    }
+
+    fn open_sftp(&self, elevated: bool) -> Result<Location, ConnectError> {
         let (sftp, path) = self.wait(async {
             let mut channel = self.ssh.channel_open_session().await?;
-            channel.request_subsystem(true, "sftp").await?;
-            accepted(&mut channel, "SFTP").await?;
-            let sftp = SftpSession::new(channel.into_stream()).await?;
+            let sftp = if elevated {
+                tokio::time::timeout(Duration::from_secs(10), files::sudo_sftp(channel))
+                    .await
+                    .map_err(|_| ConnectError::SudoUnavailable)?
+                    .map_err(|_| ConnectError::SudoUnavailable)?
+            } else {
+                channel.request_subsystem(true, "sftp").await?;
+                accepted(&mut channel, "SFTP").await?;
+                SftpSession::new(channel.into_stream()).await?
+            };
             let path = files::login_path(sftp.canonicalize(".").await?)?;
             Ok((sftp, path))
         })?;
         let source = Arc::new(files::Remote {
             _via: self.via.clone(),
             endpoint: self.endpoint.clone(),
+            elevated,
             sftp,
             runtime: self.runtime.clone(),
         });
@@ -398,36 +507,43 @@ fn connect_with<F>(
 where
     F: Future<Output = Result<client::Handle<HostKey>, ConnectError>>,
 {
-    connect_guided(options, path, None, dial)
+    connect_guided(options, path, None, Transport::default(), dial)
 }
 
 fn connect_guided<F>(
     mut options: Options,
     path: PathBuf,
     guide: Option<Guide>,
+    transport: Transport<'_>,
     dial: impl FnOnce(Arc<client::Config>, HostKey) -> F,
 ) -> Result<Connection, ConnectError>
 where
     F: Future<Output = Result<client::Handle<HostKey>, ConnectError>>,
 {
     let password = Zeroizing::new(std::mem::take(&mut options.password));
-    let timeout = if guide.is_some() || options.challenges.is_some() {
-        180
-    } else {
-        30
-    };
+    let timeout =
+        transport
+            .timeout()
+            .as_secs()
+            .max(if guide.is_some() || options.challenges.is_some() {
+                180
+            } else {
+                30
+            });
     let host = options.host.to_ascii_lowercase();
     // Never interpolate arbitrary text or patterns into a known_hosts record.
     if !valid_host(&host) || options.port == 0 || options.user.is_empty() {
         return Err(io::Error::from(io::ErrorKind::InvalidInput).into());
     }
     let endpoint = (host.clone(), options.port);
+    let (forwarding, listeners) = forward::prepare(transport.forwards);
     let handler = HostKey {
         host,
         port: options.port,
         path,
         confirmation: options.trusted_fingerprint.take(),
         events: guide.as_ref().map(|g| g.events.clone()),
+        forwarding,
     };
     let runtime = Arc::new(
         Builder::new_multi_thread()
@@ -437,7 +553,7 @@ where
     );
     let setup = async {
         let config = client::Config {
-            keepalive_interval: Some(Duration::from_secs(30)),
+            keepalive_interval: transport.keepalive(),
             nodelay: true,
             ..Default::default()
         };
@@ -446,17 +562,24 @@ where
             guide
                 .authenticate(&mut ssh, &options.user, &password)
                 .await?;
-            return Ok(ssh);
+        } else {
+            ssh = authenticate(
+                ssh,
+                &options.user,
+                &password,
+                options.private_key.as_deref(),
+                options.agent,
+                options.challenges.as_ref(),
+            )
+            .await?;
         }
-        authenticate(
-            ssh,
-            &options.user,
-            &password,
-            options.private_key.as_deref(),
-            options.agent,
-            options.challenges.as_ref(),
-        )
-        .await
+        let ssh = Arc::new(ssh);
+        if let Some(listeners) = listeners {
+            listeners
+                .start(&ssh, transport.forwards, guide.as_ref())
+                .await?;
+        }
+        Ok(ssh)
     };
     let ssh = runtime.block_on(async {
         let setup = async {
@@ -477,7 +600,7 @@ where
     Ok(Connection {
         via: None,
         endpoint,
-        ssh: Arc::new(ssh),
+        ssh,
         runtime,
     })
 }

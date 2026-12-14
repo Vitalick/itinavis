@@ -460,7 +460,8 @@ impl Workspace {
     ) -> AnyElement {
         let context = cx.weak_entity();
         let history = context.clone();
-        let terminal = label(if self.linked_shell(id, cx).is_some() {
+        let linked = self.can_cd_here(id, cx);
+        let terminal = label(if linked {
             "tab_terminal"
         } else {
             "terminal_here"
@@ -493,6 +494,7 @@ impl Workspace {
                     .tooltip(terminal)
                     .on_click(cx.listener(move |w, _, win, cx| w.linked_terminal(id, win, cx))),
             )
+            .when(linked, |bar| bar.child(self.cd_here_button(id, cx)))
             .child(
                 Button::new(("terminal-options", id))
                     .small()
@@ -694,9 +696,17 @@ impl Workspace {
                         .gap_2()
                         .text_sm()
                         .child(label("name_part"))
-                        .child(Input::new(&name).aria_label(label("name_part")))
+                        .child(
+                            Input::new(&name)
+                                .cleanable(true)
+                                .aria_label(label("name_part")),
+                        )
                         .child(label("min_bytes"))
-                        .child(Input::new(&min).aria_label(label("min_bytes")))
+                        .child(
+                            Input::new(&min)
+                                .cleanable(true)
+                                .aria_label(label("min_bytes")),
+                        )
                         .child(label("find_next")),
                 )
                 .on_ok(move |_, _, cx| {

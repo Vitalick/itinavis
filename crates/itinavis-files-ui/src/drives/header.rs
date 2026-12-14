@@ -183,7 +183,11 @@ impl FilePane {
                                     .min_w_0()
                                     .text_right()
                                     .text_xs()
-                                    .text_color(cx.theme().muted_foreground)
+                                    .text_color(if self.folder.source.is_elevated() {
+                                        cx.theme().danger
+                                    } else {
+                                        cx.theme().muted_foreground
+                                    })
                                     .truncate()
                                     .child(info)
                                     .tooltip(move |win, cx| {

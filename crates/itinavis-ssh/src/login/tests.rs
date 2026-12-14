@@ -24,6 +24,7 @@ fn stale_confirmation_cannot_supersede_another_tabs_host_key() {
         path: path.clone(),
         confirmation: None,
         events: Some(events),
+        forwarding: None,
     };
     Builder::new_current_thread()
         .enable_all()
@@ -164,6 +165,7 @@ fn attempt_with_keys(
         options,
         dir.join("known_hosts"),
         Some(guide),
+        Transport::default(),
         |client_config, handler| {
             let (server, client) = tokio::io::duplex(128 * 1024);
             tokio::spawn(async move {
@@ -315,9 +317,13 @@ fn closing_the_view_interrupts_pending_network_work() {
         challenges: None,
         trusted_fingerprint: None,
     };
-    let result = connect_guided(options, PathBuf::new(), Some(guide), |_, _| async {
-        panic!("cancelled before contact")
-    });
+    let result = connect_guided(
+        options,
+        PathBuf::new(),
+        Some(guide),
+        Transport::default(),
+        |_, _| async { panic!("cancelled before contact") },
+    );
     assert!(matches!(result, Err(ConnectError::Cancelled)));
 }
 

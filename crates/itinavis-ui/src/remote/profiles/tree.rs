@@ -143,7 +143,8 @@ impl Manager {
         } else {
             profile.name.clone()
         };
-        let selected = self.tree_cursor(cx) == Some(id);
+        let store = self.store.read(cx);
+        let selected = store.mark_count() == 0 && self.tree_cursor(cx) == Some(id);
         let checked = self.store.read(cx).checked.contains(&id);
         let unavailable = profile.unavailable();
         let storage = profile.storage.is_some();
@@ -151,6 +152,7 @@ impl Manager {
         let reorder = self.filter == Filter::All && !self.store.read(cx).alphabetic;
         div()
             .id(("server-row", id as usize))
+            .test_support()
             .on_key_down(cx.listener(move |m, event: &KeyDownEvent, win, cx| {
                 if event.keystroke.key == "delete" {
                     let target = (!m.store.read(cx).checked.contains(&id)).then_some(id);
@@ -165,29 +167,34 @@ impl Manager {
             .flex_shrink_0()
             .rounded_sm()
             .px_1()
-            .when(checked, |d| d.bg(cx.theme().accent))
-            .when(selected, |d| d.bg(cx.theme().list_active))
-            .child(
-                Checkbox::new(("check-server", id as usize))
-                    .accessibility_label(profile.name.clone())
-                    .disabled(unavailable)
-                    .checked(checked)
-                    .on_change(cx.listener(move |m, v, _, cx| {
-                        m.check(cx, |marked| {
-                            if *v {
-                                marked.insert(id);
-                            } else {
-                                marked.remove(&id);
-                            }
-                        });
-                    })),
-            )
+            .when(selected || checked, |d| d.bg(cx.theme().list_active))
+            .when(!(selected || checked), |d| {
+                d.hover(|s| s.bg(cx.theme().list_hover))
+            })
+            .when(store.show_checks, |d| {
+                d.child(
+                    Checkbox::new(("check-server", id as usize))
+                        .accessibility_label(profile.name.clone())
+                        .disabled(unavailable)
+                        .checked(checked)
+                        .on_change(cx.listener(move |m, v, _, cx| {
+                            m.check(cx, |marked| {
+                                if *v {
+                                    marked.insert(id);
+                                } else {
+                                    marked.remove(&id);
+                                }
+                            });
+                        })),
+                )
+            })
             .child(
                 div()
                     .id(("server", id as usize))
                     .test_support()
                     .role(Role::Button)
                     .aria_label(profile.name.clone())
+                    .aria_selected(selected || checked)
                     .focusable()
                     .tab_stop(true)
                     .cursor_pointer()
@@ -196,16 +203,19 @@ impl Manager {
                     .rounded_sm()
                     .pl(rems(0.25 + depth.min(6) as f32 * 0.55))
                     .py_0p5()
-                    .focus(|s| s.bg(cx.theme().list_active))
-                    .hover(|s| s.bg(cx.theme().list_hover))
+                    .focus(|s| s.underline())
                     .child(div().truncate().child(name))
-                    .child(
-                        div()
-                            .truncate()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(caption),
-                    )
+                    .when(store.show_details, |d| {
+                        d.child(
+                            div()
+                                .id(("server-caption", id as usize))
+                                .test_support()
+                                .truncate()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(caption),
+                        )
+                    })
                     .when_some(progress, |d, status| {
                         d.child(
                             div()
@@ -317,6 +327,10 @@ impl Manager {
         self.store.update(cx, |s, cx| {
             s.cursor = None;
             s.group_cursor = Some(path.to_owned());
+            if !s.show_checks {
+                s.checked.clear();
+                s.checked_groups.clear();
+            }
             if expandable {
                 if !s.expanded.remove(path) {
                     s.expanded.insert(path.to_owned());
@@ -339,7 +353,7 @@ impl Manager {
 
     fn group_row(&self, group: &str, depth: usize, query: &str, cx: &Context<Self>) -> AnyElement {
         let store = self.store.read(cx);
-        let selected = store.group_cursor.as_deref() == Some(group);
+        let selected = store.mark_count() == 0 && store.group_cursor.as_deref() == Some(group);
         let closed = query.is_empty() && !store.expanded.contains(group);
         let marks = Self::matching_branch(&store.data, query, Some(group));
         let (marked, total) = marks.state(store);
@@ -360,8 +374,10 @@ impl Manager {
             .px_1()
             .py_0p5()
             .rounded_sm()
-            .when(checked, |d| d.bg(cx.theme().accent))
-            .when(selected, |d| d.bg(cx.theme().list_active))
+            .when(selected || checked, |d| d.bg(cx.theme().list_active))
+            .when(!(selected || checked), |d| {
+                d.hover(|s| s.bg(cx.theme().list_hover))
+            })
             .on_key_down(cx.listener(move |m, event: &KeyDownEvent, win, cx| {
                 match event.keystroke.key.as_str() {
                     "delete" => {
@@ -381,14 +397,18 @@ impl Manager {
                 }
                 cx.stop_propagation();
             }))
-            .child(
-                Checkbox::new(SharedString::from(format!("group-check-{group}")))
-                    .accessibility_label(group.to_owned())
-                    .disabled(total == 0)
-                    .checked(checked)
-                    .mixed(marked > 0 && !checked)
-                    .on_change(cx.listener(move |m, v, _, cx| m.set_group_marks(&tick, *v, cx))),
-            )
+            .when(store.show_checks, |d| {
+                d.child(
+                    Checkbox::new(SharedString::from(format!("group-check-{group}")))
+                        .accessibility_label(group.to_owned())
+                        .disabled(total == 0)
+                        .checked(checked)
+                        .mixed(marked > 0 && !checked)
+                        .on_change(
+                            cx.listener(move |m, v, _, cx| m.set_group_marks(&tick, *v, cx)),
+                        ),
+                )
+            })
             .child(
                 div()
                     .id(SharedString::from(format!("server-group-{group}")))
@@ -400,8 +420,7 @@ impl Manager {
                     .aria_selected(selected || checked)
                     .focusable()
                     .tab_stop(true)
-                    .focus(|s| s.bg(cx.theme().list_active))
-                    .hover(|s| s.bg(cx.theme().list_hover))
+                    .focus(|s| s.underline())
                     .cursor_pointer()
                     .min_w_0()
                     .flex_1()
@@ -666,7 +685,7 @@ impl Manager {
         self.set_matching(true, cx);
     }
 
-    fn clear_marks(&self, cx: &mut Context<Self>) {
+    pub(super) fn clear_marks(&self, cx: &mut Context<Self>) {
         self.store.update(cx, |store, cx| {
             store.checked.clear();
             store.checked_groups.clear();
@@ -856,6 +875,7 @@ impl Manager {
             .child(
                 Input::new(&self.search)
                     .id("server-search")
+                    .cleanable(true)
                     .small()
                     .aria_label(label("server_search")),
             )

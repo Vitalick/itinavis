@@ -343,6 +343,10 @@ impl Manager {
             self.fill_editor(None, win, cx);
         }
         self.page = Page::Summary;
+        // In explicit checkbox mode the marked set is independent of the cursor.
+        if !self.store.read(cx).show_checks && self.store.read(cx).mark_count() != 0 {
+            self.clear_marks(cx);
+        }
         self.point_to(id, cx);
         self.error = None;
         cx.notify();

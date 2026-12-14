@@ -157,22 +157,48 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
     cx.update(|cx| assert_eq!(workspace.read(cx).active, shell));
     act(cx, &|win, cx| win.press("ctrl-shift-up", cx));
     check(cx, "/initial");
-    for shortcut in ["ctrl-t", "ctrl-shift-t"] {
-        act(cx, &|win, cx| win.press(shortcut, cx));
-        act(cx, &|win, cx| {
-            assert!(!win.has_active_dialog(cx));
-            assert!(win.find(("new_files", shell)).visible());
-            assert!(win.find(("new_ssh", shell)).visible());
-            assert!(win.find(("new_sftp", shell)).visible());
-            win.press("escape", cx);
-        });
-    }
+    let shell_input = |cx: &mut TestAppContext| {
+        for (shortcut, expected) in [
+            ("tab", b"\t".as_slice()),
+            ("shift-tab", b"\x1b[Z"),
+            ("ctrl-a", b"\x01"),
+            ("ctrl-c", b"\x03"),
+            ("ctrl-d", b"\x04"),
+            ("ctrl-f", b"\x06"),
+            ("ctrl-l", b"\x0c"),
+            ("ctrl-r", b"\x12"),
+            ("ctrl-t", b"\x14"),
+            ("ctrl-u", b"\x15"),
+            ("ctrl-w", b"\x17"),
+        ] {
+            act(cx, &|win, cx| win.press(shortcut, cx));
+            assert_eq!(received.try_recv().as_deref(), Ok(expected), "{shortcut}");
+            act(cx, &|win, cx| {
+                let w = workspace.read(cx);
+                assert_eq!(w.active, shell);
+                assert_eq!(w.files.len(), count);
+                assert!(w.shell().unwrap().read(cx).focus.is_focused(win));
+                assert!(w.tab_popup.is_none());
+                assert!(!win.has_active_dialog(cx));
+            });
+        }
+    };
+    shell_input(cx);
+    act(cx, &|win, cx| win.press("ctrl-shift-t", cx));
+    act(cx, &|win, cx| {
+        assert!(!win.has_active_dialog(cx));
+        assert!(win.find(("new_files", shell)).visible());
+        assert!(win.find(("new_ssh", shell)).visible());
+        assert!(win.find(("new_sftp", shell)).visible());
+        win.press("escape", cx);
+    });
     act(cx, &|win, cx| win.press("ctrl-shift-enter", cx));
     cx.update(|cx| assert!(workspace.read(cx).expanded));
+    shell_input(cx);
     for keyboard in [false, true] {
         act(cx, &|win, cx| {
             if keyboard {
-                win.press("ctrl-t", cx)
+                win.press("ctrl-shift-t", cx)
             } else {
                 win.click(("term-new", shell), cx)
             }
@@ -201,6 +227,24 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
     assert!(received.is_empty());
     act(cx, &|win, cx| win.click("ok", cx));
     assert_eq!(received.try_recv().unwrap(), b"cd '/initial/child'\r");
+
+    // The reverse direction is explicit, never a side effect of focusing
+    // files or the terminal. It must reuse this tab's shell.
+    for action in ["cancel", "ok"] {
+        act(cx, &|win, cx| win.press("ctrl-shift-up", cx));
+        act(cx, &|win, cx| win.click(("tab-cd", files), cx));
+        assert!(received.is_empty());
+        act(cx, &|win, cx| {
+            assert!(win.has_active_dialog(cx));
+            assert_eq!(workspace.read(cx).active, shell);
+            assert_eq!(workspace.read(cx).files.len(), count);
+            win.click(action, cx);
+        });
+        if action == "ok" {
+            assert_eq!(received.try_recv().unwrap(), b"cd '/initial/child'\r");
+        }
+        assert!(received.is_empty());
+    }
 
     for path in ["/tmp/one", "/tmp/one/deeper;name"] {
         act(cx, &|win, cx| win.press("enter", cx));
@@ -310,6 +354,11 @@ async fn folder_reports_reuse_the_original_files_tab_and_never_type_commands(
             w.read(cx).files[&original].pane.read(cx).folder().path,
             temp.path()
         );
+        win.press("tab", cx);
+        assert_eq!(received.try_recv().unwrap(), b"\t");
+        win.press("ctrl-c", cx);
+        assert_eq!(received.try_recv().unwrap(), b"\x03");
+        assert!(shell.read(cx).focus.is_focused(win));
         win.press("ctrl-shift-f", cx);
     })
     .unwrap();
@@ -533,18 +582,19 @@ async fn local_picker_and_session_dispatch_are_reachable(cx: &mut TestAppContext
     })
     .unwrap();
     cx.run_until_parked();
+    keys(cx, &["ctrl-shift-m", "#all", "#direct"]);
+    for (shortcut, expected) in [("tab", b"\t"), ("ctrl-c", b"\x03")] {
+        keys(cx, &[shortcut]);
+        assert_eq!(rx_a.try_recv().unwrap(), expected);
+        assert_eq!(rx_b.try_recv().unwrap(), expected);
+    }
+    keys(cx, &["#direct"]);
     second.try_send(vec![]).unwrap();
     let path = crate::settings::config_file("terminal-commands.json").unwrap();
     std::fs::write(path, r#"{"Tools/Echo":"echo 1"}"#).unwrap();
     keys(
         cx,
-        &[
-            "ctrl-shift-m",
-            "#all",
-            "#commands-library",
-            "#saved-command-0",
-            "#snippet_insert",
-        ],
+        &["#commands-library", "#saved-command-0", "#snippet_insert"],
     );
     cx.background_executor
         .advance_clock(std::time::Duration::from_millis(300));

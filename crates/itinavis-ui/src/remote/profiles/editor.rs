@@ -7,7 +7,13 @@ fn optional(field: &Field, cx: &App) -> Option<String> {
 }
 
 impl Manager {
-    pub(super) fn set_prefs(&self, p: &Preferences, win: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn set_prefs(&mut self, p: &Preferences, win: &mut Window, cx: &mut Context<Self>) {
+        self.appearance.load(p, win, cx);
+        self.forwards = p
+            .forwards
+            .iter()
+            .map(|f| network::Forward::load(f, win, cx))
+            .collect();
         for (f, s) in [(&self.local, &p.local_dir), (&self.remote, &p.remote_dir)] {
             f.update(cx, |f, cx| {
                 f.set_value(s.clone().unwrap_or_default(), win, cx)
@@ -17,6 +23,8 @@ impl Manager {
             (&self.cols, p.cols),
             (&self.rows, p.rows),
             (&self.scrollback, p.scrollback),
+            (&self.keepalive, p.keepalive_secs),
+            (&self.timeout, p.connect_timeout_secs),
         ] {
             let value = n.map(|n| n.to_string()).unwrap_or_default();
             field.update(cx, |f, cx| f.set_value(value, win, cx));
@@ -49,7 +57,6 @@ impl Manager {
     }
 
     fn prefs(&self, cx: &App) -> Preferences {
-        let scheme = value(&self.scheme, cx);
         // Only a blank field means inheritance. Malformed input must fail
         // profile validation instead of silently resetting a saved override.
         let number = |f| optional(f, cx).map(|v| v.parse().unwrap_or(u32::MAX));
@@ -63,7 +70,9 @@ impl Manager {
             cols: number(&self.cols),
             rows: number(&self.rows),
             scrollback: number(&self.scrollback),
-            terminal_scheme: (scheme != "server_inherit").then(|| scheme.to_owned()),
+            connect_timeout_secs: number(&self.timeout),
+            keepalive_secs: number(&self.keepalive),
+            forwards: self.forwards.iter().map(|f| f.draft(cx)).collect(),
             emulation: Emulation::ALL
                 .into_iter()
                 .find(|e| e.term() == value(&self.emulation, cx)),
@@ -80,6 +89,7 @@ impl Manager {
                 "nav_columns" => Some(FileView::Columns),
                 _ => None,
             },
+            ..self.appearance.draft(value(&self.scheme, cx), cx)
         }
     }
 
@@ -573,7 +583,29 @@ impl Manager {
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
                             .child(label("server_dimensions_hint")),
-                    );
+                    )
+                    .child(self.appearance_rows(row, busy, cx))
+                    .child(
+                        div()
+                            .pt_2()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(label("server_network")),
+                    )
+                    .child(row(
+                        "server_timeout",
+                        input("server_timeout", &self.timeout),
+                    ))
+                    .child(row(
+                        "server_keepalive",
+                        input("server_keepalive", &self.keepalive),
+                    ))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(label("server_network_hint")),
+                    )
+                    .when(!defaults, |d| d.child(self.forward_editor(batch, busy, cx)));
             }
             rows = rows
                 .child(row("server_view", picker("server_view", &self.view)))
@@ -727,7 +759,11 @@ pub(super) fn apply_changes(
     }
     let mut changes = Vec::new();
     let mut update = |key: &'static str, before: String, after: String| {
-        if fields.contains(key) && before != after {
+        // A selected base scheme resets overrides unless explicitly supplied.
+        // Show each such reset in the same preview that is committed.
+        let reset =
+            fields.contains("ssh_scheme") && matches!(key, "base_text" | "base_bg" | "server_ansi");
+        if (fields.contains(key) || reset) && before != after {
             changes.push(format!("{} · {} → {}", label(key), before, after));
             true
         } else {
@@ -747,6 +783,7 @@ pub(super) fn apply_changes(
     if update("port", p.port.to_string(), patch.port.to_string()) {
         p.port = patch.port;
     }
+    appearance::apply_changes(&mut p.prefs, &patch.prefs, fields, &mut update);
     for (key, current, new) in [
         (
             "server_local",
@@ -802,6 +839,16 @@ pub(super) fn apply_changes(
     }
     for (key, current, new) in [
         ("server_cols", &mut p.prefs.cols, patch.prefs.cols),
+        (
+            "server_keepalive",
+            &mut p.prefs.keepalive_secs,
+            patch.prefs.keepalive_secs,
+        ),
+        (
+            "server_timeout",
+            &mut p.prefs.connect_timeout_secs,
+            patch.prefs.connect_timeout_secs,
+        ),
         ("server_rows", &mut p.prefs.rows, patch.prefs.rows),
         (
             "server_scrollback",
@@ -813,6 +860,13 @@ pub(super) fn apply_changes(
         if update(key, display(*current), display(new)) {
             *current = new;
         }
+    }
+    if update(
+        "server_forwards",
+        network::summary(&p.prefs.forwards),
+        network::summary(&patch.prefs.forwards),
+    ) {
+        p.prefs.forwards.clone_from(&patch.prefs.forwards);
     }
     let view = |v| {
         label(match v {

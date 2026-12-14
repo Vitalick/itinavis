@@ -36,6 +36,10 @@ pub(crate) enum Resume {
 
 impl Resume {
     pub(crate) fn capture(slot: &FileSlot, cx: &App) -> Option<Self> {
+        // Never save a privileged tab or its path in automatic or named layouts.
+        if slot.is_elevated(cx) {
+            return None;
+        }
         if let Some(resume) = &slot.resume {
             return Some(resume.clone());
         }

@@ -4,6 +4,7 @@ use gpui_kit::{Div, InteractiveElement, StatefulInteractiveElement};
 impl Preview {
     pub(super) fn overview(&self, win: &mut Window, cx: &mut Context<Self>) {
         let mut totals = [0usize; 4];
+        let mut omitted = std::collections::BTreeMap::new();
         let mut fields = std::collections::BTreeMap::new();
         for row in &self.plan.rows {
             let group = match row.reason {
@@ -13,6 +14,11 @@ impl Preview {
                 _ => 3,
             };
             totals[group] += 1;
+            if row.checked {
+                for part in &row.report.omitted {
+                    *omitted.entry(part.key()).or_insert(0usize) += 1;
+                }
+            }
             for name in &row.report.review {
                 *fields.entry(name).or_insert(0usize) += 1;
             }
@@ -37,11 +43,47 @@ impl Preview {
             .map(|(name, n)| (name.clone(), n))
             .collect::<Vec<_>>();
         fields.sort_by_key(|(_, n)| *n);
-        win.open_dialog(cx, move |d, _, _| {
+        let omitted = omitted
+            .into_iter()
+            .map(|(key, n)| format!("{} ({n})", label(key)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let owner = cx.weak_entity();
+        win.open_dialog(cx, move |d, win, _| {
+            let edit = owner.clone();
             d.title(label("legacy_overview"))
-                .width(px(730.))
+                .width(px(820.).min(win.viewport_size().width * 0.94))
+                .margin_top(win.viewport_size().height * 0.06)
                 .child(status.clone())
-                .child(div().text_sm().child(label("legacy_manual")))
+                .child(
+                    div()
+                        .flex()
+                        .gap_1()
+                        .items_center()
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_1()
+                                .text_sm()
+                                .child(label("legacy_manual")),
+                        )
+                        .child(
+                            Button::new("legacy-summary-fields")
+                                .small()
+                                .label(label("legacy_fields"))
+                                .on_click(move |_, win, cx| {
+                                    win.close_dialog(cx);
+                                    let _ = edit.update(cx, |v, cx| v.options(None, win, cx));
+                                }),
+                        ),
+                )
+                .when(!omitted.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .text_sm()
+                            .child(format!("{} · {omitted}", label("legacy_omitted"))),
+                    )
+                })
                 .when(!excluded.is_empty(), |d| {
                     d.child(
                         div()
@@ -53,7 +95,9 @@ impl Preview {
                 .child(
                     div()
                         .id("legacy-unmapped")
-                        .max_h(px(284.))
+                        .max_h(
+                            (win.viewport_size().height * 0.88 - win.rem_size() * 18.).max(px(96.)),
+                        )
                         .overflow_y_scroll()
                         .text_xs()
                         .children(fields.iter().map(|(name, count)| {
@@ -190,7 +234,7 @@ impl Preview {
             applied.push(label(reason));
         }
         let mut source = None;
-        if let Some(profile) = &row.profile {
+        if let Some(profile) = &row.effective() {
             let prefs = &profile.prefs;
             if profile.storage.is_none() {
                 source = Some(self.source_name(profile));
@@ -206,7 +250,7 @@ impl Preview {
                     } else {
                         profile.user.clone()
                     },
-                    if report.inherited {
+                    if report.inherited && !profile.user.is_empty() {
                         format!(" ({})", label("legacy_inherited"))
                     } else {
                         String::new()
@@ -227,6 +271,33 @@ impl Preview {
                 if let Some(lines) = prefs.scrollback {
                     terminal.push(format!("{} {lines}", label("server_scrollback")));
                 }
+                if let Some(font) = &prefs.font_family {
+                    terminal.push(font.clone());
+                }
+                if let Some(size) = prefs.font_size {
+                    terminal.push(format!("{size} px"));
+                }
+                for (key, value) in [
+                    ("base_text", prefs.foreground),
+                    ("base_bg", prefs.background),
+                ] {
+                    if let Some(rgb) = value {
+                        terminal.push(format!("{} #{rgb:06X}", label(key)));
+                    }
+                }
+                if prefs.ansi_colors.is_some() {
+                    terminal.push(label("legacy_ansi"));
+                }
+                if let Some(n) = prefs.keepalive_secs {
+                    terminal.push(format!("{} {n}", label("server_keepalive")));
+                }
+                if let Some(n) = prefs.connect_timeout_secs {
+                    terminal.push(format!("{} {n}", label("server_timeout")));
+                }
+                if !prefs.forwards.is_empty() {
+                    applied.push(super::super::network::summary(&prefs.forwards));
+                    applied.push(label("legacy_forwards_hint"));
+                }
                 if !terminal.is_empty() {
                     applied.push(terminal.join(" · "));
                 }
@@ -235,16 +306,55 @@ impl Preview {
                 applied.push(path.clone());
             }
         }
+        if !report.omitted.is_empty() {
+            applied.push(format!(
+                "{} · {}",
+                label("legacy_omitted"),
+                report
+                    .omitted
+                    .iter()
+                    .map(|p| label(p.key()))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        let editable = row.profile.is_some();
         let warnings = report.review.iter().cloned().collect::<Vec<_>>().join(", ");
         let count = report.review.len() + report.unknown;
         let title = row.title.clone();
         let owner = cx.weak_entity();
-        win.open_dialog(cx, move |d, _, cx| {
+        win.open_dialog(cx, move |d, win, cx| {
+            let edit = owner.clone();
             let mut d = d
                 .title(label("legacy_review"))
-                .width(px(730.))
-                .child(div().text_sm().child(title.clone()))
-                .child(div().flex().flex_col().text_sm().children(applied.clone()));
+                .width(px(730.).min(win.viewport_size().width * 0.94))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(div().flex_1().truncate().text_sm().child(title.clone()))
+                        .when(editable, |d| {
+                            d.child(
+                                Button::new("legacy-one-fields")
+                                    .small()
+                                    .label(label("legacy_fields"))
+                                    .on_click(move |_, win, cx| {
+                                        win.close_dialog(cx);
+                                        let _ =
+                                            edit.update(cx, |v, cx| v.options(Some(i), win, cx));
+                                    }),
+                            )
+                        }),
+                )
+                .child(
+                    div()
+                        .id("legacy-current")
+                        .overflow_y_scroll()
+                        .max_h(win.viewport_size().height * 0.24)
+                        .text_sm()
+                        .children(applied.clone()),
+                );
             if let Some(title) = &source
                 && let Some(view) = owner.upgrade()
             {
@@ -266,7 +376,7 @@ impl Preview {
             .child(
                 div()
                     .id("unmapped-fields")
-                    .max_h(px(215.))
+                    .max_h(win.viewport_size().height * 0.24)
                     .overflow_y_scroll()
                     .text_xs()
                     .child(warnings.clone()),

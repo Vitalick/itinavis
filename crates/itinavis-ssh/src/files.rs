@@ -17,8 +17,37 @@ use tokio::{
 pub(super) struct Remote {
     pub _via: Option<Arc<super::Connection>>,
     pub endpoint: (String, u16),
+    pub elevated: bool,
     pub sftp: SftpSession,
     pub runtime: Arc<Runtime>,
+}
+
+// Only known system executables are eligible. No path, command, credential
+// or other data from a server profile is interpolated into the request.
+const SUDO_SFTP: &str = r#"/bin/sh -c '
+for server in /usr/lib/openssh/sftp-server /usr/libexec/openssh/sftp-server /usr/lib/ssh/sftp-server /usr/libexec/sftp-server; do
+    if [ -x "$server" ]; then
+        printf ITINAVIS-SFTP
+        exec /usr/bin/sudo -n -u root -- "$server"
+    fi
+done
+exit 127'"#;
+
+pub(super) async fn sudo_sftp(
+    mut channel: super::ChannelHandle,
+) -> Result<SftpSession, super::ConnectError> {
+    channel.exec(true, SUDO_SFTP.as_bytes()).await?;
+    super::accepted(&mut channel, "sudo SFTP").await?;
+    let mut stream = channel.into_stream();
+    // A forced internal-sftp command can silently ignore exec. In that case
+    // the server must not get an elevated badge for an ordinary session.
+    const MARKER: &[u8] = b"ITINAVIS-SFTP";
+    let mut prefix = [0; MARKER.len()];
+    stream.read_exact(&mut prefix).await?;
+    if prefix != MARKER {
+        return Err(super::ConnectError::SudoUnavailable);
+    }
+    Ok(SftpSession::new(stream).await?)
 }
 
 pub(super) fn login_path(path: String) -> io::Result<PathBuf> {
@@ -84,6 +113,10 @@ fn listed_entry(path: PathBuf, metadata: &FileAttributes) -> Entry {
 }
 
 impl FileSource for Remote {
+    fn is_elevated(&self) -> bool {
+        self.elevated
+    }
+
     fn transfer_endpoint(&self) -> Option<(&str, u16)> {
         Some((&self.endpoint.0, self.endpoint.1))
     }

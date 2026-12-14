@@ -1,6 +1,7 @@
 mod attempt;
 mod catalog;
 mod sidebar;
+mod sudo;
 pub(crate) use attempt::Attempt;
 use itinavis_ssh::{AuthMethod, Stage};
 pub(crate) use sidebar::ServerView;
