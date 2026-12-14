@@ -1,0 +1,12 @@
+gpui-fast-windows 0.1.23
+Copyright 2022 - 2025 Zed Industries, Inc.
+Copyright 2026 Longbridge.
+Distributed under the Apache License, Version 2.0. See LICENSE.
+
+Source: https://crates.io/crates/gpui-fast-windows/0.1.23
+Archive SHA-256: 990758fb623aff96f8d097d103cd41e6ad1c6538ae9399c8d3346b0b99a703ab
+
+Itinavis Windows frame scheduling patch
+The local changes in src/platform.rs and src/events.rs allow a window to
+request new frames after being shown or restored. Cargo.toml disables
+publication and omits the upstream README.

@@ -14,6 +14,9 @@ $notices = Get-Content -LiteralPath (Join-Path $source 'ThirdPartyNotices.txt') 
 if ($notices -notmatch 'Syntax definitions in two-face' -or $notices -notmatch 'bat-developers') {
     throw 'Missing embedded syntax acknowledgements'
 }
+if ($IsWindows -and ($notices -notmatch 'Itinavis Windows frame scheduling patch' -or $notices -notmatch 'Copyright 2026 Longbridge\.')) {
+    throw 'Missing patched GPUI Windows notices'
+}
 $setup = Join-Path $source 'Install-Itinavis.ps1'
 & $setup -NoShortcut -Destination $target
 $testData = Join-Path $target 'data'

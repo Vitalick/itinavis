@@ -40,7 +40,8 @@ try {
         $null = $notices.AppendLine([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'itinavis-icon.LICENSE')))
         $null = $notices.AppendLine()
     }
-    foreach ($dep in ($metadata.packages | Where-Object source | Sort-Object name, version)) {
+    # Cargo reports a null source for local patches as well as workspace members.
+    foreach ($dep in ($metadata.packages | Where-Object { $_.source -or $_.name -eq 'gpui-fast-windows' } | Sort-Object name, version)) {
         $null = $notices.AppendLine("$($dep.name) $($dep.version)  $($dep.license)")
         $null = $notices.AppendLine("https://crates.io/crates/$($dep.name)/$($dep.version)")
         if ($dep.name -eq 'two-face') {

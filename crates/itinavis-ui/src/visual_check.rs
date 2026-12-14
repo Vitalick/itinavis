@@ -1,4 +1,6 @@
-//! Manual Windows render check. Reads only the hidden window's D3D11 target.
+//! Manual Windows checks. The snapshot test reads a hidden D3D11 target.
+//! The input test opens one visible sample window and lets Windows paint it.
+mod input;
 mod strip;
 use crate::{Settings, Workspace, bind_keys, settings::Appearance};
 use gpui_kit::{
