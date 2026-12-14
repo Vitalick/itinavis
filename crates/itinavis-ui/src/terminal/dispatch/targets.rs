@@ -1,0 +1,254 @@
+use super::*;
+
+/// A tab ID alone is insufficient. A reconnect or a tab transferred to a
+/// different window must not inherit a previous session's confirmation.
+#[derive(Clone)]
+pub(super) struct Recipient {
+    pub(super) id: PaneId,
+    pub(super) group: PaneId,
+    pub(super) visible: bool,
+    pub(super) name: String,
+    pub(super) shell: WeakEntity<Shell>,
+    pub(super) epoch: u64,
+    pub(super) checked: bool,
+}
+
+impl Recipient {
+    pub(super) fn live(&self, workspace: &Workspace, cx: &App) -> Option<Entity<Shell>> {
+        let session = workspace.command_session(self.id, cx)?;
+        (session.entity_id() == self.shell.entity_id() && session.read(cx).epoch == self.epoch)
+            .then(|| session.clone())
+    }
+}
+
+impl Workspace {
+    fn command_session(&self, id: PaneId, cx: &App) -> Option<&Entity<Shell>> {
+        let slot = self.files.get(&id)?;
+        if slot.attempt.is_some() || slot.resume.is_some() {
+            return None;
+        }
+        slot.shell
+            .as_ref()
+            .filter(|s| s.read(cx).running() && !s.read(cx).locked())
+    }
+
+    pub(crate) fn has_command_targets(&self, cx: &App) -> bool {
+        self.files
+            .keys()
+            .any(|&id| self.command_session(id, cx).is_some())
+    }
+
+    pub(crate) fn sending_commands(&self, cx: &App) -> bool {
+        self.command_dispatch
+            .as_ref()
+            .is_some_and(|form| form.read(cx).sending())
+    }
+
+    /// A workspace or tab change can unmount the entire bar. Explicit
+    /// commands cannot keep running invisibly on the previous tab.
+    pub(crate) fn cancel_dispatch(&mut self, cx: &App) {
+        if self.sending_commands(cx) {
+            self.notice = Some(label("terminal_series_cancel"));
+        }
+        self.command_dispatch = None;
+    }
+
+    fn current_recipient(&self, cx: &App) -> Option<PaneId> {
+        if self.command_session(self.active, cx).is_some() {
+            Some(self.active)
+        } else {
+            self.linked_shell(self.active, cx)
+        }
+    }
+
+    fn recipients(&self, current: Option<PaneId>, cx: &App) -> Vec<Recipient> {
+        let mut targets = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        let current_shell = current.and_then(|id| self.command_session(id, cx));
+        for (&group, tabs) in &self.groups {
+            for &id in &tabs.tabs {
+                let Some(shell) = self.command_session(id, cx) else {
+                    continue;
+                };
+                if (current_shell == Some(shell) && current != Some(id))
+                    || !seen.insert(shell.entity_id())
+                {
+                    continue;
+                }
+                let visible = if self.expanded || self.solo {
+                    id == self.active
+                } else {
+                    tabs.active == id
+                };
+                targets.push(Recipient {
+                    id,
+                    group,
+                    visible,
+                    name: self.display_name(id, cx),
+                    shell: shell.downgrade(),
+                    epoch: shell.read(cx).epoch,
+                    checked: Some(id) == current,
+                });
+            }
+        }
+        targets
+    }
+
+    fn create_dispatch(
+        &self,
+        manual: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<Dispatch>> {
+        let current = self.current_recipient(cx);
+        let targets = self.recipients(current, cx);
+        if targets.is_empty() || (!manual && !targets.iter().any(|r| r.checked)) {
+            return None;
+        }
+        let shell = current.and_then(|id| self.command_session(id, cx));
+        let input = shell
+            .and_then(|s| s.read(cx).draft.clone())
+            .unwrap_or_else(|| {
+                let input = cx.new(|cx| TextareaState::new(win, cx).auto_grow(1, 4));
+                if let Some(s) = shell {
+                    s.update(cx, |s, _| s.draft = Some(input.clone()));
+                }
+                input
+            });
+        let owner = cx.weak_entity();
+        Some(cx.new(|cx: &mut Context<Dispatch>| {
+            let keys = cx.focus_handle();
+            cx.on_blur(&keys, win, |bar, _, cx| {
+                if bar.direct {
+                    bar.direct = false;
+                    bar.armed = false;
+                    cx.notify();
+                }
+            })
+            .detach();
+            Dispatch {
+                owner,
+                active: self.active,
+                current,
+                targets,
+                input,
+                manual,
+                picker: manual,
+                error: None,
+                switch_enter: false,
+                serial: false,
+                direct: false,
+                armed: false,
+                keys,
+                pending: VecDeque::new(),
+            }
+        }))
+    }
+
+    /// The menu and shortcut reveal the same bar as the terminal. An explicit
+    /// invocation may temporarily reveal it when the preference is turned off.
+    pub(crate) fn send_dialog(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if self.sending_commands(cx) {
+            return;
+        }
+        if let Some(form) = &self.command_dispatch
+            && form.read(cx).active == self.active
+        {
+            let form = form.clone();
+            let current = form.read(cx).current;
+            let targets = self.recipients(current, cx);
+            form.update(cx, |s, cx| {
+                s.refresh(targets);
+                s.picker = true;
+                s.focus(win, cx);
+                cx.notify();
+            });
+            return;
+        }
+        self.command_dispatch = self.create_dispatch(true, win, cx);
+        if let Some(form) = &self.command_dispatch {
+            form.update(cx, |s, cx| s.focus(win, cx));
+        } else {
+            self.notice = Some(label("terminal_missing"));
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn terminal_command_bar(
+        &mut self,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let slot = self.files.get(&self.active)?;
+        let blocked =
+            slot.attempt.is_some() || slot.resume.is_some() || self.locked(self.active, cx);
+        let terminal = slot.shell.is_some()
+            || slot.session.is_some() && self.linked_shell(self.active, cx).is_some();
+        if let Some(form) = &self.command_dispatch {
+            let bar = form.read(cx);
+            let stale = bar.active != self.active
+                || bar.current.is_some_and(|id| {
+                    !bar.targets
+                        .iter()
+                        .any(|r| r.id == id && r.live(self, cx).is_some())
+                });
+            if blocked || stale || (!self.settings.command && !bar.manual) {
+                self.cancel_dispatch(cx);
+            }
+        }
+        if !blocked && self.settings.command && self.command_dispatch.is_none() && terminal {
+            self.command_dispatch = self.create_dispatch(false, win, cx);
+        }
+        self.command_dispatch
+            .clone()
+            .map(|form| form.into_any_element())
+    }
+}
+
+impl Dispatch {
+    fn refresh(&mut self, mut targets: Vec<Recipient>) {
+        if self.sending() {
+            return;
+        }
+        for target in &mut targets {
+            target.checked = self.selected().any(|old| {
+                old.id == target.id
+                    && old.shell.entity_id() == target.shell.entity_id()
+                    && old.epoch == target.epoch
+            });
+        }
+        self.targets = targets;
+        self.armed = false;
+        self.direct = false;
+        self.error = None;
+    }
+
+    pub(super) fn toggle_picker(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if self.sending() {
+            return;
+        }
+        if !self.picker
+            && let Some(owner) = self.owner.upgrade()
+        {
+            self.refresh(owner.read(cx).recipients(self.current, cx));
+        }
+        self.picker = !self.picker;
+        self.focus(win, cx);
+        cx.notify();
+    }
+
+    pub(super) fn dismiss(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if self.sending() {
+            return;
+        }
+        let _ = self.owner.update(cx, |w, cx| {
+            w.command_dispatch = None;
+            if let Some(shell) = w.shell() {
+                win.focus(&shell.read(cx).focus.clone(), cx);
+            } else {
+                win.focus(&w.focus, cx);
+            }
+            cx.notify();
+        });
+    }
+}

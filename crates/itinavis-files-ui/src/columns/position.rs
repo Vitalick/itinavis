@@ -65,6 +65,12 @@ impl FilePane {
             };
             self.select(i, cx);
         }
+        if self.layout() != FileLayout::List {
+            // The number of tiles in a row depends on the new window width.
+            self.scroll_to_cursor();
+            cx.notify();
+            return;
+        }
         let left = point(-px(position.left as f32), px(0.));
         if self.brief() && position.brief_rows != 0 {
             self.table.brief_scroll.set_offset(left);

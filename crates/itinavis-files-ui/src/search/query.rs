@@ -367,13 +367,12 @@ impl Query {
 }
 
 impl Search {
-    pub(super) fn query(&self, cx: &App) -> Result<Query, &'static str> {
+    pub(super) fn query(&self, _root: &Location, cx: &App) -> Result<Query, &'static str> {
         let mut selection = HashSet::new();
         if self.rules.selected {
             let pane = self.pane.upgrade().ok_or("map_changed")?;
             let p = pane.read(cx);
-            if p.folder.path != self.root.path || !Arc::ptr_eq(&p.folder.source, &self.root.source)
-            {
+            if p.folder.path != self.root.path || !self.root.matches(&p.folder) {
                 return Err("map_changed");
             }
             selection.extend(p.selected_items().into_iter().map(|item| item.path));
@@ -384,7 +383,7 @@ impl Search {
             selection,
         )?;
         #[cfg(windows)]
-        let query = self.index.attach(query, &self.root)?;
+        let query = self.index.attach(query, _root)?;
         Ok(query)
     }
 

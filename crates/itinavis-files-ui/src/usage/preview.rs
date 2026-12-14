@@ -331,8 +331,16 @@ impl FilePane {
                         Button::new("folder-details")
                             .small()
                             .label(label("folder_details"))
-                            .on_click(move |_, _, cx| {
-                                let _ = owner.update(cx, |pane, cx| pane.open_measured(&path, cx));
+                            .on_click(move |_, win, cx| {
+                                let _ = owner.update(cx, |pane, cx| {
+                                    if pane.activities.in_tabs() {
+                                        if pane.current().is_some_and(|e| e.path == path) {
+                                            pane.open_analysis(true, win, cx);
+                                        }
+                                    } else {
+                                        pane.open_measured(&path, cx);
+                                    }
+                                });
                             }),
                     )
                 }),

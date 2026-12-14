@@ -1,8 +1,9 @@
 use super::*;
 use crate::controls::Checkbox;
+use crate::startup::FolderMode;
 use crate::{settings::Appearance, view::WorkMode};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
-use itinavis_files_ui::{DriveLabels, FolderSpace};
+use itinavis_files_ui::{DriveLabels, FileDesign, FileLayout, FolderSpace};
 use itinavis_files_ui::{Fill, Ink, Navigation, RowStyle, SelectionStyle, Weight};
 use itinavis_terminal::Scheme;
 
@@ -154,7 +155,8 @@ impl Preferences {
     ) -> Field {
         let vertical = matches!(
             key,
-            "navigation_question"
+            "startup_open"
+                | "navigation_question"
                 | "terminal_colors"
                 | "pane_navigation"
                 | "tab_double_click"
@@ -263,76 +265,74 @@ impl Preferences {
                     ),
                 ]
             }
-            Section::Startup => vec![
-                self.check(
-                    "pref_layout",
-                    draft.restore_layout,
-                    |p, v| {
-                        p.draft.restore_layout = v;
-                        if v {
-                            p.draft.ask_at_start = false;
-                        }
-                    },
-                    cx,
-                )
-                .hint("pref_layout_hint", cx),
-                self.check(
-                    "ask_at_start",
-                    draft.ask_at_start,
-                    |p, v| {
-                        p.draft.ask_at_start = v;
-                        if v {
-                            p.draft.startup_profile = None;
-                            p.draft.restore_layout = false;
-                        }
-                    },
-                    cx,
-                ),
-                self.profile_field(cx),
-                self.choice(
-                    "use_question",
-                    [
-                        ("mode_files", WorkMode::Files),
-                        ("mode_ssh", WorkMode::Ssh),
-                        ("mode_both", WorkMode::Both),
-                        ("mode_local", WorkMode::Local),
-                        ("mode_local_both", WorkMode::LocalBoth),
-                    ],
-                    draft.startup.mode,
-                    |p, v| {
-                        p.draft.startup.mode = v;
-                        p.draft.ask_at_start = false;
-                        if matches!(v, WorkMode::Local | WorkMode::LocalBoth | WorkMode::Files) {
-                            p.draft.startup_profile = None;
-                        }
-                    },
-                    cx,
-                ),
-                self.choice(
-                    "navigation_question",
-                    [
-                        ("nav_panels", Navigation::Panels),
-                        ("nav_tree", Navigation::Tree),
-                        ("nav_columns", Navigation::Columns),
-                    ],
-                    draft.startup.navigation,
-                    |p, v| p.draft.startup.navigation = v,
-                    cx,
-                ),
-                self.check(
-                    "two_panes",
-                    draft.startup.dual,
-                    |p, v| p.draft.startup.dual = v,
-                    cx,
-                )
-                .hint("next_launch_hint", cx),
-                self.check(
-                    "pref_reset_layout",
-                    self.reset_layout,
-                    |p, v| p.reset_layout = v,
-                    cx,
-                ),
-            ],
+            Section::Startup => {
+                let mut fields = self.opening_fields(cx);
+                if draft.opening() == Some(FolderMode::Current)
+                    || draft.ask_at_start
+                    || draft.startup_profile.is_some()
+                    || draft.startup.mode != WorkMode::Files
+                {
+                    fields.extend([
+                        self.check(
+                            "ask_at_start",
+                            draft.ask_at_start,
+                            |p, v| {
+                                p.draft.ask_at_start = v;
+                                if v {
+                                    p.draft.startup_profile = None;
+                                    p.draft.restore_layout = false;
+                                    p.draft.startup_folders.mode = FolderMode::Current;
+                                }
+                            },
+                            cx,
+                        ),
+                        self.profile_field(cx),
+                        self.choice(
+                            "use_question",
+                            [
+                                ("mode_files", WorkMode::Files),
+                                ("mode_ssh", WorkMode::Ssh),
+                                ("mode_both", WorkMode::Both),
+                                ("mode_local", WorkMode::Local),
+                                ("mode_local_both", WorkMode::LocalBoth),
+                            ],
+                            draft.startup.mode,
+                            |p, v| {
+                                p.draft.startup.mode = v;
+                                p.draft.ask_at_start = false;
+                                if matches!(
+                                    v,
+                                    WorkMode::Local | WorkMode::LocalBoth | WorkMode::Files
+                                ) {
+                                    p.draft.startup_profile = None;
+                                }
+                            },
+                            cx,
+                        ),
+                    ]);
+                }
+                fields.extend([
+                    self.choice(
+                        "navigation_question",
+                        [
+                            ("nav_panels", Navigation::Panels),
+                            ("nav_tree", Navigation::Tree),
+                            ("nav_columns", Navigation::Columns),
+                        ],
+                        draft.startup.navigation,
+                        |p, v| p.draft.startup.navigation = v,
+                        cx,
+                    )
+                    .hint("next_launch_hint", cx),
+                    self.check(
+                        "pref_reset_layout",
+                        self.reset_layout,
+                        |p, v| p.reset_layout = v,
+                        cx,
+                    ),
+                ]);
+                fields
+            }
             Section::Tabs => vec![
                 self.check(
                     "pref_show_tabs",
@@ -383,11 +383,32 @@ impl Preferences {
                 ),
             ],
             Section::Listing => {
+                let columns = self.columns().local;
                 let mut fields = vec![
                     self.pane_check("compact", |o| &mut o.compact, cx),
                     self.pane_check("exact", |o| &mut o.exact_bytes, cx),
                     self.pane_check("brackets", |o| &mut o.brackets, cx),
                     self.pane_check("suffix_dir", |o| &mut o.trailing_separator, cx),
+                    self.choice(
+                        "file_design",
+                        FileDesign::ALL.map(|design| (design.label_key(), design)),
+                        self.options().design,
+                        |p, v| p.edit(|o| o.design = v),
+                        cx,
+                    ),
+                    self.choice(
+                        "startup_listing",
+                        [
+                            ("menu_detailed", (FileLayout::List, false)),
+                            ("menu_brief", (FileLayout::List, true)),
+                            ("view_small_icons", (FileLayout::SmallIcons, false)),
+                            ("view_large_icons", (FileLayout::LargeIcons, false)),
+                            ("view_gallery", (FileLayout::Gallery, false)),
+                        ],
+                        (columns.layout, columns.brief),
+                        |p, (layout, brief)| p.set_listing(layout, brief),
+                        cx,
+                    ),
                     self.pane_check("hidden_badge", |o| &mut o.hidden_overlay, cx),
                     self.pane_check("show_hidden", |o| &mut o.show_hidden, cx),
                     self.pane_check("dim_hidden", |o| &mut o.selection.dim_hidden, cx),

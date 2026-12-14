@@ -80,17 +80,15 @@ impl Search {
         let result = self
             .pane
             .update(cx, |p, cx| {
-                if !p.ready()
-                    || !Arc::ptr_eq(&p.folder.source, &self.root.source)
-                    || self.reveal_from != p.folder.path
+                if !p.ready() || !self.root.matches(&p.folder) || self.reveal_from != p.folder.path
                 {
                     return Err("map_changed");
                 }
-                apply(p, cx)
+                apply(p, cx).map(|()| p.activities.clone())
             })
             .unwrap_or(Err("map_changed"));
         match result {
-            Ok(()) => win.close_dialog(cx),
+            Ok(jobs) => jobs.reveal_origin(win, cx),
             Err(key) => {
                 self.error = Some(label(key));
                 cx.notify();

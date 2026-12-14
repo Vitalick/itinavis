@@ -282,9 +282,10 @@ impl FilePane {
                         .min_w_0()
                         .capture_key_down(cx.listener(|pane, event: &KeyDownEvent, win, cx| {
                             let key = &event.keystroke;
-                            if key.key == "escape" || (key.modifiers.control && key.key == "f10") {
+                            let primary = key.modifiers.control || key.modifiers.secondary(cx);
+                            if key.key == "escape" || (primary && key.key == "f10") {
                                 pane.finish_filter(true, win, cx);
-                            } else if key.modifiers.control && key.key == "f12" {
+                            } else if primary && key.key == "f12" {
                                 pane.edit_filter(win, cx);
                             } else {
                                 return;
@@ -347,7 +348,11 @@ impl FilePane {
                         .small()
                         .icon(IconName::Close)
                         .accessibility_label(label("clear_filter"))
-                        .tooltip(format!("{}  Ctrl+F10", label("clear_filter")))
+                        .tooltip(format!(
+                            "{}  {}",
+                            label("clear_filter"),
+                            itinavis::shortcut("Ctrl+F10")
+                        ))
                         .on_click(
                             cx.listener(|pane, _, win, cx| pane.finish_filter(true, win, cx)),
                         ),

@@ -259,7 +259,7 @@ impl FilePane {
                                 .flex_shrink_0()
                                 .when(!matches!(row.state, Branch::Empty), |d| d.child(disclosure)),
                         )
-                        .child(self.options.icon(true, row.hidden, row.system, false, cx))
+                        .child(self.folder_glyph(row.hidden, row.system, cx))
                         .child(style.name(item, selected, false, row.hidden, cx))
                         .on_click(cx.listener(move |pane, _, _, cx| {
                             let Side::Tree(tree) = &pane.side else { return };

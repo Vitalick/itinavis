@@ -2,7 +2,128 @@ use crate::{Settings, Workspace, bind_keys, settings::config_file};
 use gpui_kit::{AppContext, TestAppContext, px, size, test::TestWindowExt};
 use itinavis::label;
 use itinavis_files::{LocalFiles, Location};
+use itinavis_files_ui::{FileDesign, FileLayout};
 use std::sync::Arc;
+
+#[gpui_kit::test]
+async fn compact_settings_keep_sections_listing_and_startup_controls_reachable(
+    cx: &mut TestAppContext,
+) {
+    use super::Section;
+    use gpui_kit::{App, ElementId, ScrollDelta, Window, point};
+
+    fn check_page(win: &mut Window, cx: &mut App, ids: Vec<ElementId>) {
+        let mut missing = ids.clone();
+        for _ in 0..12 {
+            win.render_frame(cx);
+            let frame = win.find("surface").bounds();
+            let mut anchor = None;
+            for id in &ids {
+                if let Some(control) = win.try_find(id.clone()).filter(|item| item.visible()) {
+                    let bounds = control.bounds();
+                    assert!(
+                        bounds.left() >= frame.left() && bounds.right() <= frame.right(),
+                        "{id:?} {bounds:?} outside {frame:?}"
+                    );
+                    missing.retain(|key| key != id);
+                    anchor = Some(id.clone());
+                }
+            }
+            if missing.is_empty() {
+                return;
+            }
+            let Some(anchor) = anchor else { break };
+            win.scroll(anchor, ScrollDelta::Pixels(point(px(0.), px(-95.))), cx);
+        }
+        panic!("Unreachable controls: {missing:?}");
+    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, _workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(760.), px(480.)));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| win.press("ctrl-,", cx))
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        for id in ["cancel", "apply", "ok", "reset-section", "settings-search"] {
+            assert!(win.find(id).visible(), "{id}");
+        }
+        win.click("file_list", cx);
+        win.render_frame(cx);
+        for id in ["compact", "exact", "brackets", "pref_current", "pref_all"] {
+            assert!(win.find(id).visible(), "{id}");
+        }
+        let mut controls: Vec<ElementId> = [
+            "compact",
+            "exact",
+            "brackets",
+            "suffix_dir",
+            "menu_detailed",
+            "menu_brief",
+            "view_small_icons",
+            "view_large_icons",
+            "view_gallery",
+            "hidden_badge",
+            "show_hidden",
+            "dim_hidden",
+        ]
+        .into_iter()
+        .map(ElementId::from)
+        .collect();
+        controls.extend(FileDesign::ALL.map(|design| ElementId::from(design.label_key())));
+        if cfg!(windows) {
+            controls.extend(["show_system", "dot_files"].map(ElementId::from));
+        }
+        check_page(win, cx, controls);
+        assert!(win.find("settings-search").visible());
+        win.click("startup_view", cx);
+        win.render_frame(cx);
+        win.click("startup_pair", cx);
+        let mut controls: Vec<ElementId> = [
+            "pref_layout",
+            "startup_here",
+            "startup_single",
+            "startup_pair",
+            "startup_home",
+            "nav_panels",
+            "nav_tree",
+            "nav_columns",
+            "pref_reset_layout",
+        ]
+        .into_iter()
+        .map(ElementId::from)
+        .collect();
+        for index in 0..2usize {
+            controls.push(("startup-browse", index).into());
+            controls.push(("startup-path", index).into());
+        }
+        check_page(win, cx, controls);
+        assert!(win.find("settings-search").visible());
+        let sections = Section::GROUPS
+            .into_iter()
+            .flat_map(|(_, sections)| sections)
+            .map(|section| ElementId::from(section.key()))
+            .collect();
+        check_page(win, cx, sections);
+    })
+    .unwrap();
+}
 
 #[gpui_kit::test]
 async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppContext) {
@@ -109,6 +230,32 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
         cx,
         &[
             "ctrl-,",
+            "file_list",
+            "design_finder",
+            "view_gallery",
+            "apply",
+            "pref_current",
+            "design_explorer",
+            "view_large_icons",
+            "ok",
+        ],
+    );
+    let saved = Settings::read();
+    assert_eq!(saved.options.design, FileDesign::Finder);
+    assert_eq!(saved.pane_options(0).design, FileDesign::Explorer);
+    assert_eq!(saved.columns.local.layout, FileLayout::Gallery);
+    assert_eq!(saved.columns_for(0).remote.layout, FileLayout::LargeIcons);
+    cx.update(|cx| {
+        let w = workspace.read(cx);
+        assert_eq!(w.active_pane(cx).design(), FileDesign::Explorer);
+        assert_eq!(w.files[&1].pane.read(cx).design(), FileDesign::Finder);
+        assert_eq!(w.active_pane(cx).layout(), FileLayout::LargeIcons);
+        assert_eq!(w.files[&1].pane.read(cx).layout(), FileLayout::Gallery);
+    });
+    actions(
+        cx,
+        &[
+            "ctrl-,",
             "selection",
             "pref_current",
             "mono_font",
@@ -119,6 +266,10 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
         ],
     );
     let saved = Settings::read();
+    assert_eq!(saved.pane_options(0).design, FileDesign::Classic);
+    assert_eq!(saved.pane_options(1).design, FileDesign::Finder);
+    assert_eq!(saved.columns_for(0).local.layout, FileLayout::List);
+    assert_eq!(saved.columns_for(1).local.layout, FileLayout::Gallery);
     assert!(saved.pane_options(0).show_hidden && saved.pane_options(0).selection.cursor.mono);
     assert!(!saved.pane_options(1).selection.cursor.mono);
     actions(
@@ -137,7 +288,7 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
             "pref_terminal",
             "terminal_amber",
             "startup_view",
-            "pref_layout",
+            "startup_here",
             "ok",
         ],
     );

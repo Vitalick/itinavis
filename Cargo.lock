@@ -4609,6 +4609,7 @@ dependencies = [
  "itinavis-analysis",
  "itinavis-config",
  "itinavis-files",
+ "itinavis-viewer-ui",
  "rand 0.10.4",
  "regex",
  "serde",

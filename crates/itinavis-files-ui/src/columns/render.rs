@@ -122,7 +122,7 @@ impl FileColors {
 }
 
 impl FilePane {
-    fn colors(&self, cx: &App) -> FileColors {
+    pub(super) fn colors(&self, cx: &App) -> FileColors {
         if cx.theme().is_dark() {
             self.columns.dark
         } else {
@@ -139,6 +139,7 @@ impl FilePane {
     fn animate_cursor(&self, cx: &App) -> bool {
         let colors = self.colors(cx);
         self.active
+            && self.layout() == FileLayout::List
             && !self.entries.is_empty()
             && !cx.reduce_motion()
             && colors.cursor.is_none()
@@ -147,15 +148,61 @@ impl FilePane {
             && colors.marked.is_none()
     }
 
-    pub(crate) fn file_style(&self, row: Div, selected: bool, marked: bool, cx: &App) -> Div {
+    pub(crate) fn file_style(&self, ix: usize, selected: bool, marked: bool, cx: &App) -> Div {
         let c = self.colors(cx);
         let (ink, background) = c.row_colors(selected, marked, cx);
-        let row = if selected && self.animate_cursor(cx) {
-            self.table
-                .cursor
-                .measure(row, self.options.selection, marked, cx)
+        let theme = cx.theme();
+        let design = self.design();
+        let radius = match design {
+            FileDesign::Classic => theme.radius_tokens().none,
+            FileDesign::Explorer => theme.radius_tokens().sm,
+            FileDesign::Finder | FileDesign::Places => theme.radius_tokens().md,
+        };
+        let role = self.options.selection.role(selected, marked);
+        let clear = Hsla::transparent_black();
+        let mut outline = if selected {
+            SelectionStyle::outline(self.active, cx)
         } else {
-            row
+            clear
+        };
+        // Preserve user-defined selection styles and imported foreground/fill
+        // pairs. Only the stock roles take on the file browser's accent.
+        let fill = if let Some(style) = role {
+            if design != FileDesign::Classic
+                && c == FileColors::default()
+                && role == SelectionStyle::default().role(selected, marked)
+            {
+                let accent = appearance::file_accent(cx);
+                let alpha = match (design, selected, marked) {
+                    (_, true, true) => 0.32,
+                    (_, false, true) => 0.19,
+                    (FileDesign::Finder, _, _) => 0.23,
+                    _ => 0.13,
+                };
+                if selected && self.active {
+                    outline = accent.opacity(if marked { 0.76 } else { 0.44 });
+                }
+                accent.opacity(if self.active { alpha } else { alpha * 0.56 })
+            } else {
+                SelectionStyle::surface(style, self.active, cx)
+            }
+        } else if design == FileDesign::Finder
+            && c.background.is_none()
+            && self.layout() == FileLayout::List
+            && !self.brief()
+            && ix % 2 == 1
+        {
+            theme
+                .foreground
+                .opacity(if theme.is_dark() { 0.055 } else { 0.045 })
+        } else {
+            clear
+        };
+        let row = div().border_1().rounded(radius).border_color(outline);
+        let row = if selected && self.animate_cursor(cx) {
+            self.table.cursor.measure(row, fill, outline, radius)
+        } else {
+            row.when(fill != clear, |d| d.bg(fill))
         };
         row.when_some(background, |d, b| {
             d.bg(if self.active { b } else { b.opacity(0.65) })
@@ -176,7 +223,6 @@ impl FilePane {
         cx: &App,
     ) -> Div {
         let style = self.options.selection;
-        let folder = entry.kind == Kind::Folder;
         let title = style
             .name(name, selected, marked, entry.hidden, cx)
             .when_some(self.ink(selected, marked, cx), |d, color| {
@@ -190,10 +236,7 @@ impl FilePane {
             .px_2()
             .items_center()
             .gap_1()
-            .child(
-                self.options
-                    .icon(folder, entry.hidden, entry.system, marked, cx),
-            )
+            .child(self.entry_icon(entry, selected, marked, cx))
             .child(title)
     }
 
@@ -305,9 +348,14 @@ impl FilePane {
                         .min_w_0()
                         .truncate()
                         .when(field.id == "size", |d| d.text_right())
-                        .when(missing && self.ink(selected, marked, cx).is_none(), |d| {
-                            d.text_color(cx.theme().muted_foreground)
-                        })
+                        .when(
+                            (missing && self.ink(selected, marked, cx).is_none())
+                                || (self.design() == FileDesign::Finder
+                                    && self.colors(cx) == FileColors::default()
+                                    && !selected
+                                    && !marked),
+                            |d| d.text_color(cx.theme().muted_foreground),
+                        )
                         .child(text.clone()),
                 )
                 .when(
@@ -333,15 +381,31 @@ impl FilePane {
         } else {
             None
         };
+        if self.layout() != FileLayout::List {
+            return self.render_tiles(size, window, message, cx);
+        }
         let finder = self.navigation() == Navigation::Columns;
         let brief = self.brief();
         let height = window.rem_size() * 2.;
         let header = self.options.column_header && size.height >= window.rem_size() * 6.5;
-        let width = size.width;
+        // Finder leaves a little space around the ends of rounded rows.
+        // Take it from the shared viewport so header and body stay aligned.
+        let inset = if self.design() == FileDesign::Finder && !brief {
+            window.rem_size() * 0.375
+        } else {
+            px(0.)
+        };
+        let width = (size.width - inset * 2.).max(px(0.));
         // The header starts at the same inset as the bordered file rows.
-        // Reserve two small icon buttons at its end, or just the row borders.
+        // The classic header keeps a separate list-mode button. Other
+        // designs expose the mode in their toolbar.
         let gutter = if header {
-            window.rem_size() * 3. + px(1.)
+            let controls = if self.design() == FileDesign::Classic {
+                3.
+            } else {
+                1.5
+            };
+            window.rem_size() * controls + px(1.)
         } else {
             px(2.)
         };
@@ -385,9 +449,14 @@ impl FilePane {
             .min_h_0()
             .overflow_hidden()
             .when_some(self.colors(cx).background, |d, color| d.bg(rgb(color)))
-            .when(header, |d| d.child(self.field_header(cx)))
+            .when(header, |d| d.child(self.field_header(inset, cx)))
             .when(message.is_some() && self.has_parent_row(), |d| {
-                d.child(self.parent_row(&self.folder.path, true, cx))
+                let parent = self.parent_row(&self.folder.path, true, cx);
+                if inset > px(0.) {
+                    d.child(div().px(inset).child(parent))
+                } else {
+                    d.child(parent)
+                }
             })
             .child(if let Some(message) = message {
                 div()
@@ -404,19 +473,20 @@ impl FilePane {
                 list.child(self.brief_view(count, width, body_height, row_height, window, cx))
                     .into_any_element()
             } else {
-                list.child(
-                    uniform_list(
-                        "files",
-                        count,
-                        cx.processor(|pane, range: Range<usize>, _, cx| {
-                            range.map(|ix| pane.item_row(ix, cx)).collect::<Vec<_>>()
-                        }),
+                list.px(inset)
+                    .child(
+                        uniform_list(
+                            "files",
+                            count,
+                            cx.processor(|pane, range: Range<usize>, _, cx| {
+                                range.map(|ix| pane.item_row(ix, cx)).collect::<Vec<_>>()
+                            }),
+                        )
+                        .track_scroll(&self.scroll)
+                        .size_full(),
                     )
-                    .track_scroll(&self.scroll)
-                    .size_full(),
-                )
-                .vertical_scrollbar(&self.scroll)
-                .into_any_element()
+                    .vertical_scrollbar(&self.scroll)
+                    .into_any_element()
             })
             .when(!brief && overflow > px(0.), |d| {
                 d.on_scroll(cx.listener(move |pane, event: &ScrollEvent, _, cx| {
@@ -449,7 +519,7 @@ impl FilePane {
                                 .overflow_x_scroll()
                                 .track_scroll(scroll)
                                 .size_full()
-                                .child(div().w(content).h_1()),
+                                .child(div().w(content + inset * 2.).h_1()),
                         )
                         .horizontal_scrollbar(scroll),
                 )
@@ -462,14 +532,21 @@ impl FilePane {
             .map_or(px(0.), |font| px(f32::from(font.clamp(8, 48)) * 1.45 + 4.))
     }
 
-    fn field_header(&self, cx: &Context<Self>) -> Div {
+    fn field_header(&self, inset: Pixels, cx: &Context<Self>) -> Div {
         let owner = cx.weak_entity();
         let simple = self.navigation() == Navigation::Columns;
         let theme = cx.theme();
         let edge = theme.table_row_border;
-        let fill = theme
-            .table_head
-            .blend(edge.opacity(if theme.is_dark() { 0.54 } else { 0.40 }));
+        let design = self.design();
+        let fill = match design {
+            FileDesign::Classic => theme
+                .table_head
+                .blend(edge.opacity(if theme.is_dark() { 0.54 } else { 0.40 }))
+                .opacity(0.84),
+            FileDesign::Explorer => theme.table.opacity(0.94),
+            FileDesign::Finder => theme.table_head.opacity(0.84),
+            FileDesign::Places => theme.group_box.opacity(0.72),
+        };
         div()
             .h_8()
             .flex_shrink_0()
@@ -478,11 +555,19 @@ impl FilePane {
             .items_center()
             .border_t_1()
             .border_b_1()
-            .border_color(edge.opacity(0.80))
-            .bg(fill.opacity(0.84))
+            .border_color(edge.opacity(if design == FileDesign::Classic {
+                0.80
+            } else {
+                0.60
+            }))
+            .bg(fill)
             .text_xs()
             .text_color(theme.table_head_foreground)
-            .when(!simple, |d| d.pl(px(1.)))
+            .when(design != FileDesign::Classic, |d| {
+                d.text_color(theme.muted_foreground)
+            })
+            .pl(if simple { inset } else { inset + px(1.) })
+            .pr(inset)
             .child(
                 div()
                     .flex_1()
@@ -508,7 +593,7 @@ impl FilePane {
                             .into_any_element()
                     }),
             )
-            .when(self.navigation() != Navigation::Columns, |d| {
+            .when(!simple && design == FileDesign::Classic, |d| {
                 d.child(
                     Button::new("list-mode")
                         .small()
@@ -524,9 +609,17 @@ impl FilePane {
                             "menu_brief"
                         }))
                         .tooltip(if self.brief() {
-                            format!("{} · Ctrl+F2", label("detail_mode"))
+                            format!(
+                                "{} · {}",
+                                label("detail_mode"),
+                                itinavis::shortcut("Ctrl+F2")
+                            )
                         } else {
-                            format!("{} · Ctrl+F1", label("menu_brief"))
+                            format!(
+                                "{} · {}",
+                                label("menu_brief"),
+                                itinavis::shortcut("Ctrl+F1")
+                            )
                         })
                         .on_click(cx.listener(|pane, _, _, cx| {
                             cx.emit(PaneEvent::Activate);

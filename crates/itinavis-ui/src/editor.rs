@@ -372,11 +372,14 @@ impl Render for Documents {
             .gap_2()
             .text_sm()
             .capture_key_down(cx.listener(|ed, ev: &KeyDownEvent, win, cx| {
-                if (ev.keystroke.modifiers.control || ev.keystroke.modifiers.platform)
+                let mods = ev.keystroke.modifiers;
+                if (mods.control || mods.secondary(cx))
+                    && !mods.alt
                     && ev.keystroke.key == "s"
                     && !win.has_active_dialog(cx)
                 {
-                    ed.save(ev.keystroke.modifiers.shift, win, cx);
+                    ed.save(mods.shift, win, cx);
+                    win.prevent_default();
                     cx.stop_propagation();
                 }
             }))
@@ -416,12 +419,13 @@ impl Render for Documents {
                         button("doc_save")
                             .primary()
                             .disabled(!writable || self.busy)
-                            .tooltip("Ctrl+S")
+                            .tooltip(itinavis::shortcut("Ctrl+S"))
                             .on_click(cx.listener(|ed, _, win, cx| ed.save(false, win, cx))),
                     )
                     .child(
                         button("doc_save_as")
                             .disabled(!writable || self.busy)
+                            .tooltip(itinavis::shortcut("Ctrl+Shift+S"))
                             .on_click(cx.listener(|ed, _, win, cx| ed.save(true, win, cx))),
                     )
                     .child(

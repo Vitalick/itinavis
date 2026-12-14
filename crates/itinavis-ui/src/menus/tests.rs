@@ -852,6 +852,117 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
 }
 
 #[gpui_kit::test]
+async fn file_design_menu_follows_the_tab_and_can_return_to_the_pane_default(
+    cx: &mut TestAppContext,
+) {
+    use itinavis_files_ui::{FileDesign, FileLayout};
+
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::open_workspace(folder, true, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1200.), px(750.)));
+    cx.update_window(window, |_, win, _| win.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+
+    let choose = |cx: &mut TestAppContext, down| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click("view-menu", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        for key in ["down", "enter"]
+            .into_iter()
+            .chain(std::iter::repeat_n("down", down))
+            .chain(["enter"])
+        {
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                win.press(key, cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+    };
+    choose(cx, 1);
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("popup-menu").is_none());
+        workspace.update(cx, |w, cx| {
+            assert!(w.focus.is_focused(win));
+            assert_eq!(
+                w.active_pane(cx).design_override(),
+                Some(FileDesign::Explorer)
+            );
+            w.update_pane(cx, |p, cx| p.set_layout(FileLayout::Gallery, cx));
+            w.create_tab(0, None, win, cx);
+            assert_eq!(w.active_pane(cx).design(), FileDesign::Explorer);
+            assert_eq!(w.active_pane(cx).layout(), FileLayout::Gallery);
+            w.close_tab(w.active, win, cx);
+            assert_eq!(w.active, 0);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for (shortcut, group_count) in [("ctrl-alt-t", 1), ("ctrl-shift-t", 2)] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.press(shortcut, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let w = workspace.read(cx);
+            assert_ne!(w.active, 0);
+            assert_eq!(w.groups.len(), group_count);
+            assert!(w.closed.is_empty());
+            assert_eq!(w.active_pane(cx).design(), FileDesign::Explorer);
+            assert_eq!(w.active_pane(cx).layout(), FileLayout::Gallery);
+        });
+    }
+    choose(cx, 2);
+    cx.update(|cx| {
+        let w = workspace.read(cx);
+        assert_eq!(w.active_pane(cx).design(), FileDesign::Finder);
+        assert_eq!(w.files[&0].pane.read(cx).design(), FileDesign::Explorer);
+        assert_eq!(w.settings.options.design, FileDesign::Classic);
+        assert!(w.reason(Item::ResetTab, cx).is_none());
+    });
+    choose(cx, FileDesign::ALL.len());
+    cx.update_window(window, |_, win, cx| {
+        workspace.update(cx, |w, cx| {
+            assert_eq!(w.active_pane(cx).design_override(), None);
+            let mut next = w.settings.clone();
+            next.edit_panes(None, |p| p.design = FileDesign::Finder);
+            w.publish_settings(next, cx);
+            assert_eq!(w.active_pane(cx).design(), FileDesign::Finder);
+            w.select_tab(0, win, cx);
+            assert_eq!(w.active_pane(cx).design(), FileDesign::Explorer);
+            w.perform(Item::ResetTab, win, cx);
+            assert_eq!(w.active_pane(cx).design(), FileDesign::Finder);
+            w.files.get_mut(&0).unwrap().terminal_tab = true;
+            assert_eq!(w.reason(Item::Design, cx), Some("needs_pane"));
+            w.files.get_mut(&0).unwrap().terminal_tab = false;
+        });
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn file_new_tab_submenu_opens_beside_file_in_the_last_active_pane(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let folder = Location {

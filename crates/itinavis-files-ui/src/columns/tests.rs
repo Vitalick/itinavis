@@ -395,6 +395,91 @@ async fn navigation_and_sort_headers_keep_separate_translucent_bands(cx: &mut Te
 }
 
 #[gpui_kit::test]
+async fn browser_designs_keep_columns_and_selected_rows_aligned(cx: &mut TestAppContext) {
+    use super::FileDesign;
+    use gpui_kit::component::{ActiveTheme, Theme, ThemeMode};
+
+    let source = Arc::new(Source::default());
+    let folder = Location {
+        source: source.clone(),
+        path: "/work".into(),
+    };
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1120.), px(480.)));
+    cx.run_until_parked();
+    let first = Arc::<Path>::from(Path::new("/work/отчёт-000.txt"));
+    let second = Arc::<Path>::from(Path::new("/work/отчёт-001.txt"));
+    let third = Arc::<Path>::from(Path::new("/work/отчёт-002.txt"));
+    pane.update(cx, |p, cx| {
+        p.set_active(true, cx);
+        p.select(0, cx);
+        p.mark(cx);
+        p.select(1, cx);
+    });
+    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+        for design in [
+            FileDesign::Explorer,
+            FileDesign::Finder,
+            FileDesign::Classic,
+        ] {
+            pane.update(cx, |p, cx| p.set_design(Some(design), cx));
+            cx.run_until_parked();
+            cx.update_window(window, |_, win, cx| {
+                Theme::change(mode, Some(win), cx);
+                win.render_frame(cx);
+                let classic = design == FileDesign::Classic;
+                assert_eq!(win.try_find("list-mode").is_some(), classic);
+                let fields = pane
+                    .read(cx)
+                    .set()
+                    .fields
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, f)| f.visible);
+                let mut end = None;
+                for (ix, _) in fields {
+                    let header = aligned_cell(win, &first, ix);
+                    assert_eq!(header, aligned_cell(win, &second, ix));
+                    end = Some(header.right());
+                }
+                let controls = win
+                    .find(if classic { "list-mode" } else { "columns-menu" })
+                    .bounds();
+                assert!((end.unwrap() - controls.left()).abs() <= px(1.));
+                let p = pane.read(cx);
+                assert_eq!(p.current().unwrap().path, second.as_ref());
+                assert_eq!(p.selected_items()[0].path, first.as_ref());
+                let stripe =
+                    cx.theme()
+                        .foreground
+                        .opacity(if cx.theme().is_dark() { 0.055 } else { 0.045 });
+                let center = win
+                    .find(third.clone())
+                    .bounds()
+                    .scale(win.scale_factor())
+                    .center();
+                let band = win.painted_quads().iter().any(|q| {
+                    q.bounds.contains(&center)
+                        && q.content_mask.bounds.contains(&center)
+                        && q.background.as_solid() == Some(stripe)
+                });
+                assert_eq!(band, design == FileDesign::Finder);
+            })
+            .unwrap();
+        }
+    }
+    assert_eq!(source.0.load(Ordering::Relaxed), 1);
+}
+
+#[gpui_kit::test]
 async fn detailed_columns_fill_the_pane_and_track_their_headers(cx: &mut TestAppContext) {
     let source = Arc::new(Source::default());
     let folder = Location {

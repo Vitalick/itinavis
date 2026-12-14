@@ -3,6 +3,7 @@ mod associations;
 mod extras;
 mod pages;
 mod samples;
+mod start_folders;
 mod transfers;
 mod viewers;
 use pages::Field;
@@ -116,6 +117,7 @@ struct Preferences {
     manual_appearance: settings::Appearance,
     patterns: BTreeMap<&'static str, Entity<InputState>>,
     profiles: BTreeMap<u64, String>,
+    startup_paths: [Entity<InputState>; 2],
     search: Entity<InputState>,
     section: Section,
     selected_bar: crate::menus::Bar,
@@ -142,6 +144,16 @@ impl Preferences {
             .edit_panes(self.current.then_some(self.pane), edit);
     }
 
+    fn set_listing(&mut self, layout: itinavis_files_ui::FileLayout, brief: bool) {
+        self.draft
+            .edit_columns(self.current.then_some(self.pane), |columns| {
+                for fields in [&mut columns.local, &mut columns.remote] {
+                    fields.layout = layout;
+                    fields.brief = brief;
+                }
+            });
+    }
+
     fn reset(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         let defaults = Settings::default();
         let options = defaults.options;
@@ -154,6 +166,10 @@ impl Preferences {
             Section::Appearance => self.draft.appearance = defaults.appearance,
             Section::Startup => {
                 self.draft.startup = defaults.startup;
+                self.draft.startup_folders = defaults.startup_folders;
+                for field in &self.startup_paths {
+                    field.update(cx, |input, cx| input.set_value("", win, cx));
+                }
                 self.draft.restore_layout = defaults.restore_layout;
                 self.draft.startup_profile = None;
                 self.draft.ask_at_start = false;
@@ -164,17 +180,21 @@ impl Preferences {
                 self.draft.tab_bar = defaults.tab_bar;
                 self.draft.legacy_pane_keys = defaults.legacy_pane_keys;
             }
-            Section::Listing => self.edit(|p| {
-                p.compact = options.compact;
-                p.brackets = options.brackets;
-                p.show_dots = options.show_dots;
-                p.trailing_separator = options.trailing_separator;
-                p.hidden_overlay = options.hidden_overlay;
-                p.show_hidden = options.show_hidden;
-                p.show_system = options.show_system;
-                p.selection.dim_hidden = options.selection.dim_hidden;
-                p.exact_bytes = options.exact_bytes;
-            }),
+            Section::Listing => {
+                self.set_listing(defaults.columns.local.layout, defaults.columns.local.brief);
+                self.edit(|p| {
+                    p.design = options.design;
+                    p.compact = options.compact;
+                    p.brackets = options.brackets;
+                    p.show_dots = options.show_dots;
+                    p.trailing_separator = options.trailing_separator;
+                    p.hidden_overlay = options.hidden_overlay;
+                    p.show_hidden = options.show_hidden;
+                    p.show_system = options.show_system;
+                    p.selection.dim_hidden = options.selection.dim_hidden;
+                    p.exact_bytes = options.exact_bytes;
+                });
+            }
             Section::Marking => self.edit(|p| {
                 p.right_button_marks = options.right_button_marks;
                 p.folder_space = options.folder_space;
@@ -244,7 +264,12 @@ impl Preferences {
             cx.notify();
             return false;
         }
-        if owner.read(cx).settings.startup != self.draft.startup {
+        if !self.save_startup_paths(cx) {
+            return false;
+        }
+        if owner.read(cx).settings.startup != self.draft.startup
+            || owner.read(cx).settings.opening() != self.draft.opening()
+        {
             self.draft.configured = true;
         }
         for rule in &mut self.draft.viewers.formats {
@@ -269,9 +294,11 @@ impl Preferences {
             if w.settings.appearance != self.draft.appearance {
                 self.draft.appearance.apply(win, cx);
             }
-            let save_layout = (self.reset_layout || !w.settings.restore_layout)
-                && self.draft.restore_layout
-                && w.settings.startup == self.draft.startup;
+            let save_layout =
+                (self.reset_layout || !w.settings.restore_layout) && self.draft.restore_layout;
+            if save_layout {
+                w.layout_startup = self.draft.startup;
+            }
             w.publish_settings(self.draft.clone(), cx);
             self.original = serde_json::to_vec(&self.draft).ok();
             w.schedule_transfers(win, cx);
@@ -280,7 +307,7 @@ impl Preferences {
             {
                 shell.update(cx, |s, cx| s.set_scheme(self.draft.scheme, cx));
             }
-            if self.reset_layout {
+            if self.reset_layout && !w.groups.is_empty() {
                 w.reset_layout(cx);
                 w.placement = None;
             }
@@ -424,7 +451,6 @@ impl Render for Preferences {
             .flex_shrink_0()
             .h_full()
             .w(rems(if narrow { 11.5 } else { 15. }))
-            .max_h((win.viewport_size().height - win.rem_size() * 13.).max(px(150.)))
             .border_r_1()
             .border_color(cx.theme().border)
             .gap_2()
@@ -578,6 +604,7 @@ impl Workspace {
         let mut columns = self.settings.columns_for(group);
         let previous = old.unwrap_or(&self.settings).columns_for(group);
         self.files[&id].pane.update(cx, |p, cx| {
+            self.setup_gallery(p);
             // Keep each tab's sort and format across unrelated edits, including SSH profile overrides.
             let live = p.columns();
             for (dst, src, before) in [
@@ -587,8 +614,9 @@ impl Workspace {
                 if dst.sort == before.sort {
                     dst.sort.clone_from(&src.sort);
                 }
-                if dst.brief == before.brief {
+                if dst.brief == before.brief && dst.layout == before.layout {
                     dst.brief = src.brief;
+                    dst.layout = src.layout;
                 }
             }
             if live != &columns {
@@ -613,6 +641,14 @@ impl Workspace {
 
     pub(super) fn appearance_settings(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings_page(Section::Appearance, window, cx);
+    }
+
+    pub(super) fn listing_settings(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings_page(Section::Listing, window, cx);
+    }
+
+    pub(crate) fn startup_settings(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings_page(Section::Startup, window, cx);
     }
 
     pub(super) fn customize(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -656,10 +692,15 @@ impl Workspace {
                 profiles: settings::config_file("ssh-profiles.json")
                     .and_then(|path| remote::profile_names(&path))
                     .unwrap_or_default(),
+                startup_paths: self.startup_fields(window, cx),
                 section,
                 selected_bar: crate::menus::Bar::Top,
                 role: Role::Cursor,
-                pane: self.group(self.active),
+                pane: if self.files.is_empty() {
+                    0
+                } else {
+                    self.group(self.active)
+                },
                 current: false,
                 reset_layout: false,
                 session: self.shell(),
@@ -669,6 +710,7 @@ impl Workspace {
         });
         window.open_dialog(cx, move |dialog, win, cx| {
             let form = form.clone();
+            let content = form.clone();
             let viewport = win.viewport_size();
             let rem = win.rem_size();
             dialog
@@ -677,7 +719,9 @@ impl Workspace {
                 .width((viewport.width - rem * 2.).min(rem * 84.))
                 .h((viewport.height - rem * 2.).min(rem * 57.))
                 .title(label("settings"))
-                .child(form.clone())
+                // Each column scrolls independently. The default dialog body
+                // adds another scrollbar that would move the sidebar too.
+                .content(move |body, _, _| body.min_h_0().overflow_hidden().child(content.clone()))
                 .footer(form.update(cx, |p, cx| p.footer(cx)))
                 .on_ok(move |_, win, cx| form.update(cx, |p, cx| p.apply(win, cx)))
         });

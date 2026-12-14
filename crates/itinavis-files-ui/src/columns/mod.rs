@@ -7,6 +7,8 @@ mod brief;
 mod cursor;
 mod editor;
 mod header;
+mod icons;
+mod tiles;
 pub use editor::edit_column_settings;
 mod position;
 mod render;
@@ -40,9 +42,22 @@ pub struct SortKey {
 pub struct ColumnSet {
     pub fields: Vec<Column>,
     pub brief: bool,
+    pub layout: FileLayout,
     pub brief_width: u16,
     pub pin_name: bool,
     pub sort: Vec<SortKey>,
+}
+
+/// File presentation, independent of the window chrome and of the file source.
+/// The legacy `brief` flag only applies to the list layout.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileLayout {
+    #[default]
+    List,
+    SmallIcons,
+    LargeIcons,
+    Gallery,
 }
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,7 +110,7 @@ impl Default for ColumnSet {
 }
 
 impl Column {
-    fn title(&self) -> String {
+    pub(crate) fn title(&self) -> String {
         match self.id.as_str() {
             "name" | "size" => label(&self.id),
             "extension" | "modified" | "attributes" | "permissions" | "owner" | "group" => {
@@ -148,6 +163,7 @@ impl ColumnSet {
         Self {
             fields,
             brief: false,
+            layout: FileLayout::List,
             brief_width: 175,
             pin_name: true,
             sort: vec![SortKey {
@@ -230,6 +246,7 @@ impl ColumnSet {
 
 #[derive(Default)]
 pub(super) struct Table {
+    tiles: tiles::Tiles,
     cursor: cursor::Cursor,
     detail_scroll: ScrollHandle,
     brief_scroll: ScrollHandle,
@@ -252,7 +269,7 @@ impl FilePane {
         &self.columns
     }
 
-    fn set(&self) -> &ColumnSet {
+    pub(crate) fn set(&self) -> &ColumnSet {
         if self.folder.source.is_remote() {
             &self.columns.remote
         } else {
@@ -292,14 +309,34 @@ impl FilePane {
     }
 
     pub fn brief(&self) -> bool {
-        self.set().brief && self.navigation() != Navigation::Columns
+        self.set().brief
+            && self.layout() == FileLayout::List
+            && self.navigation() != Navigation::Columns
     }
 
     pub fn set_brief(&mut self, brief: bool, cx: &mut Context<Self>) {
+        self.change_layout(FileLayout::List, brief, cx);
+    }
+
+    pub fn layout(&self) -> FileLayout {
+        if self.navigation() == Navigation::Columns {
+            FileLayout::List
+        } else {
+            self.set().layout
+        }
+    }
+
+    pub fn set_layout(&mut self, layout: FileLayout, cx: &mut Context<Self>) {
+        self.change_layout(layout, false, cx);
+    }
+
+    fn change_layout(&mut self, layout: FileLayout, brief: bool, cx: &mut Context<Self>) {
         if self.navigation() == Navigation::Columns {
             self.set_navigation(Navigation::Panels, cx);
         }
+        self.set_mut().layout = layout;
         self.set_mut().brief = brief;
+        self.reset_cursor_motion();
         self.commit_columns(cx);
     }
 
@@ -311,7 +348,7 @@ impl FilePane {
         self.sort_column(if by_size { "size" } else { "name" }, false, cx)
     }
 
-    fn sort_column(&mut self, id: &str, append: bool, cx: &mut Context<Self>) {
+    pub(crate) fn sort_column(&mut self, id: &str, append: bool, cx: &mut Context<Self>) {
         self.set_mut().change_sort(id, append);
         self.reorder(cx);
         self.commit_columns(cx);

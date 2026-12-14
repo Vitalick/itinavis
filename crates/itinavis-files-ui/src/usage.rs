@@ -118,7 +118,11 @@ impl PartialScan {
                 label("scan_skipped"),
                 self.report.progress.skipped
             ))
-            .tooltip(format!("{}  Ctrl+Shift+E", label("scan_details")))
+            .tooltip(format!(
+                "{}  {}",
+                label("scan_details"),
+                itinavis::shortcut("Ctrl+Shift+E")
+            ))
             .on_click(cx.listener(|pane, _, win, cx| pane.scan_details(win, cx)))
     }
 }

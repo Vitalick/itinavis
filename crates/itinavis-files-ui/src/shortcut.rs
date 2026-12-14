@@ -2,6 +2,8 @@ use super::*;
 
 /// A flexible title column keeps badges aligned even for disabled commands.
 pub fn menu_item(caption: String, key: &str, reason: Option<String>) -> PopupMenuItem {
+    let id = SharedString::from(format!("shortcut-{key}"));
+    let key = SharedString::from(itinavis::shortcut(key));
     let mut name = caption.clone();
     if !key.is_empty() {
         name.push_str(&format!(" ({key})"));
@@ -9,7 +11,6 @@ pub fn menu_item(caption: String, key: &str, reason: Option<String>) -> PopupMen
     if let Some(reason) = &reason {
         name.push_str(&format!(" · {reason}"));
     }
-    let key = SharedString::from(key.to_owned());
     let disabled = reason.is_some();
     PopupMenuItem::element(move |win, cx| {
         let theme = cx.theme();
@@ -30,7 +31,7 @@ pub fn menu_item(caption: String, key: &str, reason: Option<String>) -> PopupMen
             .when(!key.is_empty(), |d| {
                 d.child(
                     div()
-                        .id(SharedString::from(format!("shortcut-{key}")))
+                        .id(id.clone())
                         .test_support()
                         .flex_shrink_0()
                         .flex()

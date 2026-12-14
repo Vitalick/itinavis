@@ -22,6 +22,10 @@ Run `itinavis-ui --portable` or `Portable.cmd` to keep application data in the `
 
 On Windows, extract the ZIP to an empty folder. For per-user installation, run `.\Install-Itinavis.ps1` from the extracted folder in PowerShell. Close Itinavis before updating from a new archive. The installer checks the included SHA-256 manifest. Compare the archive hash against one you trust before installation. Run the installed script with `-Uninstall` to remove managed files and retain user data. On Unix, extract the native tar archive and run `./itinavis-ui`. **Help** includes the offline manuals and a diagnostic report limited to build and workspace information.
 
+On macOS, extract the archive and open `Itinavis.app`. Keep the helper programs inside the bundle. You can also run the command-line tools from the extracted directory. The Mac app uses the application icon in the Dock. This preview is unsigned.
+
+Use **⌘T** and **⌘W** for tabs, **⌘N** for a new window, **⌥⌘W** to detach a tab, **⌘1** through **⌘0** to select a tab, **⌘F** for search, **⌘Y** for quick view and **⌥⌘S** for servers. **⌘↑** opens the parent folder, **⌘[** goes back and **⌘]** goes forward. Press **⌘,** for settings. In the terminal, **⌘C** copies a selection and **⌘V** pastes. Control sequences such as **⌃C** and Tab go to the shell.
+
 ## Connect a storage service
 
 1. Press **Ctrl+N**, click **+** in the server list and choose **S3** as the connection type. Enter `s3://example-archive/reports/2026/` or a bucket and prefix separately. Enter the signing region, for example `eu-central-1`. Leave the endpoint empty for AWS. For another trusted service enter its HTTPS endpoint and use path-style addressing if required.
@@ -51,7 +55,9 @@ To migrate a previous profile tree, open **Import > Import sessions.toml** in th
 
 Press **Ctrl+Alt+P** in a local folder, choose an installed shell, and run a command such as `Get-Location` in PowerShell. Windows options include PowerShell, CMD and WSL when installed. Unix supports local PTYs. Xterm, Xterm-256color, VT100, VT220, Linux and ANSI are terminal profiles. Compatibility depends on the remote application. Direct Telnet over TLS, Telnet, raw TCP, serial ports and local pipes or sockets are separate connection types. Choose encrypted transports for sensitive work.
 
-**Ctrl+Alt+N** opens a window. **Ctrl+Alt+W** moves a tab to a new window. **Alt+1** through **Alt+0** select a tab. **Ctrl+Alt+K** locks terminal input and display. **Ctrl+Shift+M** opens the command sender. Check each recipient before sending. **Ctrl+Shift+H** searches terminal history. Logging is optional and may capture private data. Named layouts restore connections as inactive tabs for manual review.
+**Ctrl+Alt+N** opens a window. **Ctrl+Alt+W** moves a tab to a new window. **Alt+1** through **Alt+0** select a tab. **Ctrl+Alt+K** locks terminal input and display. **Ctrl+Shift+M** shows the recipients in the command bar. Check each recipient before sending. **Ctrl+Shift+H** searches terminal history. Logging is optional and may capture private data. Named layouts restore connections as inactive tabs for manual review.
+
+The command bar at the bottom follows the active tab. In a local folder it uses that folder as the working directory. In a terminal it sends the draft to the current session. Select individual sessions, a pane group, all visible sessions or all connected terminals in this window. Review the targets before confirming a broadcast. Send a line to all recipients at once or in order with a 150 ms delay between recipients. **Direct input** sends each keystroke as you type. Press **Esc** to leave that mode.
 
 Use the search button on a size map to filter the snapshot by name, path, extension, size or UTC date. Selecting a result locates it on the map. **Show in folder** checks the live location before moving the file cursor.
 
@@ -63,11 +69,15 @@ Itinavis generates a subtle gradient for the entire window at startup. The patte
 
 Drive tiles keep their order when you switch drives. The closed drive selector shows an icon and a short identifier such as `C` on Windows or `/sda1` on Unix. If the device is unknown, it uses the last part of the mount path. Remote shortcuts show `/`. Open the list to see full names. The root folder button takes you to the top of the drive. The up arrow goes up one level. Click a parent folder in the path to open it or click the current folder to edit the path.
 
-Itinavis opens local files on first launch. Under **Settings > Startup** choose whether to continue where you left off, ask for a view on launch, or open a saved server profile automatically. To start fresh in a folder or local terminal, turn off restoration and select the desired mode. Passing a folder on the command line takes priority. A previous SSH view alone never opens the connection dialog.
+A new profile starts with one local folder. Windows places the address bar above a separate row of commands. On Linux, **Places** puts the path and actions on one line next to a sidebar with system folders and mounted volumes. On macOS, the path is below the listing. Choose **View > File browser style** to change the current tab. **Set default appearance** changes the default for file panes. Choose **Use default** to remove a tab override. The style and the way files are arranged are independent.
+
+Under **Settings > Startup**, choose the previous workspace, the launch directory, a specific folder, two folders side by side or the home screen. The home screen offers favorites, system locations, drives and a terminal launcher. You can also set the default file view. A folder passed on the command line overrides the first folder. Existing profiles keep their settings.
 
 | View | How to navigate |
 | --- | --- |
 | Detailed list | Open a folder with Enter or a double-click. |
+| Small icons or large icons | Move between items with the arrow keys. Double-click a folder or press Enter to open it. |
+| Gallery | Select an item in the strip to preview it above the strip. |
 | Names in columns | Move down the list with Up and Down or between columns with Left and Right. |
 | Folder tree | Expand branches with the arrows and click a folder to open it in the list. |
 | Columns | Each level you enter stays on the left. The next column previews the selected folder. |
@@ -148,7 +158,9 @@ Click a drive button or use the selector for more drives. The active drive shows
 
 **Results and background tasks.** Stop a search to keep partial results. Sort or filter the results and use **Show in pane** to place a copy of the visible rows above the file list. Right-click a result to copy paths or remove the row without deleting its file. Opening a result clears the pane's name filter.
 
-Use the title bar to expand, switch or hide a search or size map. Hidden tasks keep running. Return through **Search > Find files** or **Tools > Size map** in the same window. Closing a task removes it from the list.
+**Ctrl+F** opens a search tab. Enter a file mask, text to find or both. **Advanced search** shows additional criteria. Switching back to the simple view keeps the criteria in effect. Use **Reset** to clear them. **Ctrl+Shift+S** offers a size map for the current or selected folder. From a measured folder's quick view, open the detailed report to reuse the existing scan.
+
+Each search and size map has its own tab. Select **Files and terminals** or press **Esc** to work while tasks run. A blank search closes on Esc. Use the tab strip to return, or reopen a task from **Search > Find files** or **Tools > Size map**. Expand a task to use the whole window. **Ctrl+W** closes the current task and removes it from the list.
 
 **Navigation.** When you enter a folder, the cursor starts on `[..]`. Press Enter or double-click that row to go up. The cursor returns to the folder you left if it is visible. At the root, the first available item is selected. The row stays first even in an empty or filtered list. It cannot be marked or used as a file operation target. Existing marks still apply. The `\` or `/` button jumps to the root, where you can optionally show a disabled `[..]` row. F7 creates folders in the current directory, including when the list is empty.
 

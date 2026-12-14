@@ -188,7 +188,11 @@ impl SpaceAnalysis {
                         return;
                     }
                 };
+                let job = cx.entity_id();
                 let result = view.pane.update(cx, |pane, cx| {
+                    if !pane.activities.showing(job) {
+                        return Err("map_changed");
+                    }
                     if !view.same_source(pane) || !pane.ready() || pane.folder.path != before {
                         return Err("map_changed");
                     }
@@ -199,10 +203,10 @@ impl SpaceAnalysis {
                     pane.accept_listing(visit, ix, entries, cx);
                     cx.emit(PaneEvent::Reveal);
                     cx.notify();
-                    Ok(())
+                    Ok(pane.activities.clone())
                 });
                 match result.unwrap_or(Err("space_source_closed")) {
-                    Ok(()) => win.close_dialog(cx),
+                    Ok(jobs) => jobs.reveal_origin(win, cx),
                     Err(key) => view.error = Some(label(key)),
                 }
             });
@@ -232,6 +236,7 @@ impl SpaceAnalysis {
             .role(Role::ListBoxOption)
             .aria_selected(selected)
             .aria_label(format!("{name} · {size} · {share}"))
+            .w_full()
             .h_7()
             .flex()
             .items_center()
@@ -245,15 +250,29 @@ impl SpaceAnalysis {
                 d.child(Icon::new(assets::IconName::TriangleAlert).small())
             })
             .child(
-                div().w(relative(0.16)).child(
+                div().w(relative(0.32)).flex_shrink_0().child(
                     Progress::new(("space-percent", i))
                         .xsmall()
                         .accessibility_label(label("map_parent"))
                         .value(percent as f32),
                 ),
             )
-            .child(div().w(rems(3.5)).text_right().text_xs().child(share))
-            .child(div().w_24().text_right().truncate().child(size))
+            .child(
+                div()
+                    .w(rems(3.5))
+                    .flex_shrink_0()
+                    .text_right()
+                    .text_xs()
+                    .child(share),
+            )
+            .child(
+                div()
+                    .w_24()
+                    .flex_shrink_0()
+                    .text_right()
+                    .truncate()
+                    .child(size),
+            )
             .on_click(cx.listener(move |view, event: &ClickEvent, win, cx| {
                 view.focus.focus(win, cx);
                 view.select_row(i);
@@ -466,7 +485,8 @@ impl Render for SpaceAnalysis {
             .flex_col()
             .capture_key_down(cx.listener(Self::key))
             .text_sm()
-            .h(height)
+            .when(self.in_tab, |d| d.size_full())
+            .when(!self.in_tab, |d| d.h(height))
             .min_w_0()
             .gap_1()
             .child(

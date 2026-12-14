@@ -1,4 +1,5 @@
-//! Jobs belong to one window. A dialog borrows a job until hidden or closed.
+//! Jobs belong to one window. The desktop workspace gives each job a tab.
+//! An embedded file pane without a workspace can present the same job in a dialog.
 //! Returning to a job never starts another walk.
 use super::*;
 use crate::{search::Search, usage::SpaceAnalysis};
@@ -8,6 +9,8 @@ use gpui_kit::component::{
     tooltip::Tooltip,
 };
 use std::{cell::RefCell, rc::Rc};
+
+mod tabs;
 
 #[cfg(test)]
 mod tests;
@@ -49,7 +52,7 @@ impl Status {
 }
 
 #[derive(Clone, Default)]
-pub struct Activities(Rc<RefCell<Vec<Job>>>);
+pub struct Activities(Rc<RefCell<Vec<Job>>>, Option<Rc<tabs::Deck>>);
 
 #[derive(Clone)]
 enum Job {
@@ -96,6 +99,10 @@ impl Job {
         win.refresh();
     }
     fn show(&self, jobs: &Activities, win: &mut Window, cx: &mut App) {
+        if jobs.in_tabs() {
+            jobs.activate(self, win, cx);
+            return;
+        }
         let job = self.clone();
         let jobs = jobs.clone();
         win.open_dialog(cx, move |dialog, win, cx| {
@@ -275,7 +282,7 @@ impl Activities {
                         win.defer(cx, move |win, cx| {
                             let next = list.0.borrow().iter().find(|job| job.id() == id).cloned();
                             if let Some(job) = next {
-                                if current.is_some() {
+                                if current.is_some() && !list.in_tabs() {
                                     win.close_dialog(cx);
                                 }
                                 job.show(&list, win, cx);
@@ -326,9 +333,7 @@ impl Activities {
                                     if child && !p.on_folder() {
                                         return;
                                     }
-                                    let owner = cx.weak_entity();
-                                    let view = cx.new(|cx| SpaceAnalysis::new(p, owner, child, cx));
-                                    p.activities.add(Job::Space(view), win, cx);
+                                    p.open_analysis(child, win, cx);
                                 }
                             }
                         });
@@ -350,6 +355,15 @@ impl Activities {
 }
 
 impl FilePane {
+    pub(crate) fn open_analysis(&self, selected: bool, win: &mut Window, cx: &mut Context<Self>) {
+        if !self.ready() || (selected && !self.on_folder()) {
+            return;
+        }
+        let owner = cx.weak_entity();
+        let view = cx.new(|cx| SpaceAnalysis::new(self, owner, selected, cx));
+        self.activities.add(Job::Space(view), win, cx);
+    }
+
     pub fn set_activities(&mut self, jobs: Activities) {
         self.activities = jobs;
     }

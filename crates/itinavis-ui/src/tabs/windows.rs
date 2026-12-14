@@ -295,6 +295,7 @@ impl Workspace {
                 tabs.insert(index.unwrap_or(tabs.len()), id);
             }
         }
+        self.activities.adopt_pane(&slot.pane, win, cx);
         slot._events = Self::subscribe_pane(id, &slot.pane, win, cx);
         slot.command = slot
             .command
@@ -324,8 +325,17 @@ impl Workspace {
         if key.key == "escape" && cx.stop_active_drag(win) {
             return true;
         }
-        if m.alt
-            && !m.control
+        let command = m.platform && cx.platform_info().is_mac() && !m.control;
+        if command && !m.alt && !m.shift && key.key == "n" {
+            self.new_window(None, win, cx);
+            return true;
+        }
+        let select_tab = if cx.platform_info().is_mac() {
+            command && !m.alt
+        } else {
+            m.alt && !m.platform && !m.control
+        };
+        if select_tab
             && !m.shift
             && key.key.len() == 1
             && let Ok(digit) = key.key.parse::<usize>()
@@ -336,9 +346,9 @@ impl Workspace {
             }
             return true;
         }
-        if m.control && m.alt && !m.shift {
+        if (m.control || command) && m.alt && !m.shift {
             match key.key.as_str() {
-                "n" => self.new_window(None, win, cx),
+                "n" if !command => self.new_window(None, win, cx),
                 "k" => self.lock_dialog(self.active, false, win, cx),
                 "w" => self.new_window(Some(self.active), win, cx),
                 "tab" => {

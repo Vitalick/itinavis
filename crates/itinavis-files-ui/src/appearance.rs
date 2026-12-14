@@ -45,6 +45,7 @@ impl Default for StatusFields {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PaneOptions {
+    pub design: FileDesign,
     pub navigation: Option<Navigation>,
     pub compact: bool,
     pub show_hidden: bool,
@@ -75,6 +76,7 @@ pub struct PaneOptions {
 impl Default for PaneOptions {
     fn default() -> Self {
         Self {
+            design: FileDesign::Classic,
             navigation: None,
             compact: false,
             show_hidden: false,
@@ -203,6 +205,67 @@ impl PaneOptions {
     }
 }
 
+/// Keep navigation glyphs and selection tints on the same blue scale.
+pub(crate) fn file_accent(cx: &App) -> Hsla {
+    use gpui_kit::component::{blue_400, blue_600};
+    let theme = cx.theme();
+    let blue = if theme.is_dark() {
+        blue_400()
+    } else {
+        blue_600()
+    };
+    theme.primary.blend(blue.opacity(0.75))
+}
+
+/// A folder tab and shaded front cover, drawn at the surrounding text scale.
+pub(crate) fn folder_icon(design: FileDesign, cx: &App) -> Div {
+    scaled_folder_icon(design, 1., cx)
+}
+
+pub(crate) fn scaled_folder_icon(design: FileDesign, edge: f32, cx: &App) -> Div {
+    use gpui_kit::component::{amber_300, amber_400, amber_500, sky_300, sky_400, sky_600};
+    let (tab, top, bottom) = match design {
+        FileDesign::Explorer => (amber_500(), amber_300(), amber_400()),
+        FileDesign::Finder => (sky_600(), sky_300(), sky_400()),
+        FileDesign::Places => (
+            rgb(0x487287).into(),
+            rgb(0x94bbca).into(),
+            rgb(0x6da2b6).into(),
+        ),
+        FileDesign::Classic => {
+            return div().child(
+                Icon::new(IconName::Folder)
+                    .size(rems(edge))
+                    .text_color(cx.theme().link),
+            );
+        }
+    };
+    let cover = linear_gradient(
+        180.,
+        linear_color_stop(top, 0.),
+        linear_color_stop(bottom, 1.),
+    );
+    div().size(rems(edge)).flex_none().child(
+        canvas(
+            |_, _, _| (),
+            move |bounds, _, win, _| {
+                let unit = bounds.size.width / 16.;
+                let part = |y: f32, w: f32, h: f32| {
+                    Bounds::new(
+                        point(bounds.left(), bounds.top() + unit * y),
+                        size(unit * w, unit * h),
+                    )
+                };
+                let radius = unit * 1.5;
+                win.paint_quad(fill(part(1., 7., 6.), tab).corner_radii(radius));
+                win.paint_quad(fill(part(3., 16., 11.), tab).corner_radii(radius));
+                win.paint_quad(fill(part(5., 16., 10.), cover).corner_radii(radius));
+            },
+        )
+        .size_full(),
+    )
+}
+
 impl FilePane {
     pub(super) fn entry_name(&self, path: &Path, folder: bool) -> SharedString {
         let options = self.options;
@@ -231,7 +294,7 @@ impl FilePane {
 }
 
 impl SelectionStyle {
-    fn role(self, selected: bool, marked: bool) -> Option<RowStyle> {
+    pub(super) fn role(self, selected: bool, marked: bool) -> Option<RowStyle> {
         match (selected, marked) {
             (true, true) => Some(self.both),
             (true, false) => Some(self.cursor),
@@ -283,7 +346,6 @@ impl SelectionStyle {
         hidden: bool,
         cx: &App,
     ) -> Div {
-        let theme = cx.theme();
         // Only a clipped filename needs a tooltip. Use the actual remaining
         // width after the icon, padding and any badges have taken their space.
         let name = div().flex_1().min_w_0().h_full().child(container_query(
@@ -310,6 +372,18 @@ impl SelectionStyle {
                     })
             },
         ));
+        self.style_name(name, selected, marked, hidden, cx)
+    }
+
+    pub(crate) fn style_name(
+        self,
+        name: Div,
+        selected: bool,
+        marked: bool,
+        hidden: bool,
+        cx: &App,
+    ) -> Div {
+        let theme = cx.theme();
         let Some(style) = self.role(selected, marked) else {
             return name.when(hidden && self.dim_hidden, |d| {
                 d.text_color(theme.muted_foreground)
@@ -361,17 +435,19 @@ impl PaneOptions {
             .flex_shrink_0()
             .child(Icon::new(icon).small().text_color(color))
             .when(self.hidden_overlay && (hidden || system), |d| {
-                d.child(
-                    div()
-                        .id("attribute-overlay")
-                        .test_support()
-                        .absolute()
-                        .bottom_0()
-                        .right_0()
-                        .size_1()
-                        .rounded_full()
-                        .bg(theme.muted_foreground),
-                )
+                d.child(attribute_overlay(cx))
             })
     }
+}
+
+pub(super) fn attribute_overlay(cx: &App) -> impl IntoElement + use<> {
+    div()
+        .id("attribute-overlay")
+        .test_support()
+        .absolute()
+        .bottom_0()
+        .right_0()
+        .size_1()
+        .rounded_full()
+        .bg(cx.theme().muted_foreground)
 }

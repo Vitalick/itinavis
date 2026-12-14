@@ -1182,5 +1182,19 @@ async fn inline_filter_previews_names_and_keeps_only_committed_masks(cx: &mut Te
         assert!(p.mask.is_empty());
         assert!(p.filter_bar.is_none());
     });
+    cx.set_platform_info(gpui_kit::PlatformInfo {
+        os: gpui_kit::OperatingSystem::Mac,
+        target: gpui_kit::PlatformTarget::Native,
+    });
+    pane.update(cx, |p, cx| p.set_filter("a*", cx));
+    act(cx, |win, cx| win.click("filter-mask", cx));
+    act(cx, |win, cx| win.press("cmd-f12", cx));
+    act(cx, |win, cx| win.input("c*", cx));
+    pane.update(cx, |p, _| assert_eq!(p.filter(), "c*"));
+    act(cx, |win, cx| win.press("cmd-f10", cx));
+    pane.update(cx, |p, _| {
+        assert!(p.filter().is_empty());
+        assert!(p.filter_bar.is_none());
+    });
     assert_eq!(source.0.load(Ordering::Relaxed), 1);
 }

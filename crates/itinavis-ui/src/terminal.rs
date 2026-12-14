@@ -6,6 +6,7 @@ use std::{path::Path, sync::LazyLock};
 
 mod colors;
 mod dispatch;
+pub(crate) use dispatch::Dispatch;
 mod frame;
 mod output;
 pub(super) use colors::custom_button;
@@ -27,15 +28,22 @@ mod stream;
 use local::Launch;
 pub(crate) use local::network_path;
 
-const INPUT_CONTEXT: &str = "TerminalInput";
+pub(super) const INPUT_CONTEXT: &str = "TerminalInput";
+const DISPATCH_CONTEXT: &str = "TerminalDispatchInput";
+
+fn shortcut_item(name: &str, key: &str) -> PopupMenuItem {
+    itinavis_files_ui::menu_item(label(name), key, None)
+}
 
 pub(super) fn bind_input_keys(cx: &mut App) {
     // GPUI resolves the window root's traversal and copy actions before raw
     // key events. Suppress those actions only while a PTY owns keyboard input.
-    cx.bind_keys(
-        ["tab", "shift-tab", "ctrl-c"]
-            .map(|key| KeyBinding::new(key, NoAction, Some(INPUT_CONTEXT))),
-    );
+    for context in [INPUT_CONTEXT, DISPATCH_CONTEXT] {
+        cx.bind_keys(
+            ["tab", "shift-tab", "ctrl-c", "cmd-c"]
+                .map(|key| KeyBinding::new(key, NoAction, Some(context))),
+        );
+    }
 }
 
 const FONT: &str = if cfg!(windows) {
@@ -294,6 +302,11 @@ fn change_dir(path: &Path) -> Option<Vec<u8>> {
 }
 
 fn key_bytes(key: &Keystroke, application: bool, emulation: Emulation) -> Option<Vec<u8>> {
+    // Platform shortcuts belong to the desktop, even when GPUI also reports a
+    // printable key_char. This encoder is shared with multi-session input.
+    if key.modifiers.platform {
+        return None;
+    }
     let name = key.key.as_str();
     if key.modifiers.control
         && key.modifiers.alt
@@ -307,6 +320,21 @@ fn key_bytes(key: &Keystroke, application: bool, emulation: Emulation) -> Option
     if key.modifiers.control && name.len() == 1 {
         let c = name.as_bytes()[0].to_ascii_uppercase();
         return (b'@'..=b'_').contains(&c).then(|| vec![c & 31]);
+    }
+    // macOS may also supply a composed character for Option+letter (e.g.
+    // Option+F produces ƒ). A Meta shortcut needs the letter after ESC.
+    if key.modifiers.alt
+        && let [letter] = name.as_bytes()
+        && letter.is_ascii_alphabetic()
+    {
+        return Some(vec![
+            27,
+            if key.modifiers.shift {
+                letter.to_ascii_uppercase()
+            } else {
+                *letter
+            },
+        ]);
     }
     let bytes = match name {
         "enter" => "\r",
@@ -541,7 +569,7 @@ impl Shell {
             let text = draft.read(cx).value();
             self.draft = Some(cx.new(|cx| {
                 gpui_kit::component::input::TextareaState::new(win, cx)
-                    .rows(4)
+                    .auto_grow(1, 4)
                     .default_value(text)
             }));
         }
@@ -672,16 +700,24 @@ impl Shell {
     fn key(&mut self, event: &KeyDownEvent, win: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
         let mods = key.modifiers;
-        if mods.control && mods.shift && key.key == "h" {
+        let command = mods.platform && cx.platform_info().is_mac() && !mods.control && !mods.alt;
+        let control = mods.control && !mods.platform && !mods.alt;
+        let shortcut = command || control;
+        let clipboard = command || (control && mods.shift);
+        if shortcut && mods.shift && key.key == "h" {
             self.find_dialog(win, cx);
-        } else if key.key == "f3" && mods.control {
+        } else if shortcut && key.key == "f3" {
             self.find_again(mods.shift, cx);
-        } else if mods.control && mods.shift && key.key == "b" && self.pointer.selected.is_some() {
+        } else if shortcut && mods.shift && key.key == "b" && self.pointer.selected.is_some() {
             self.copy(CopyMode::Block, cx);
-        } else if mods.control && ((mods.shift && key.key == "c") || key.key == "insert") {
+        } else if (clipboard && key.key == "c") || (control && key.key == "insert") {
             self.copy(CopyMode::Normal, cx);
-        } else if mods.shift && ((mods.control && key.key == "v") || key.key == "insert") {
+        } else if (clipboard && key.key == "v")
+            || (!mods.platform && mods.shift && key.key == "insert")
+        {
             self.paste(win, cx);
+        } else if mods.platform {
+            return;
         } else if mods.shift && matches!(key.key.as_str(), "pageup" | "pagedown") {
             let screen = self.parser.screen_mut();
             let offset = screen.scrollback();
@@ -700,9 +736,9 @@ impl Shell {
                 self.terminal.emulation(),
             )
         {
-            win.prevent_default();
             self.send(bytes, cx);
         }
+        win.prevent_default();
         cx.stop_propagation();
     }
 }
@@ -991,18 +1027,25 @@ impl Render for Shell {
                                 }),
                         )
                     })
-                    .item(PopupMenuItem::new(label("copy")).on_click(move |_, _, cx| {
-                        let _ = copy.update(cx, |s, cx| s.copy(CopyMode::Normal, cx));
-                    }))
                     .item(
-                        PopupMenuItem::new(format!(
-                            "{}    Ctrl+Shift+B",
-                            label("terminal_block_copy")
-                        ))
-                        .disabled(!selected)
+                        shortcut_item(
+                            "copy",
+                            if cfg!(target_os = "macos") {
+                                "Ctrl+C"
+                            } else {
+                                "Ctrl+Shift+C"
+                            },
+                        )
                         .on_click(move |_, _, cx| {
-                            let _ = block.update(cx, |s, cx| s.copy(CopyMode::Block, cx));
+                            let _ = copy.update(cx, |s, cx| s.copy(CopyMode::Normal, cx));
                         }),
+                    )
+                    .item(
+                        shortcut_item("terminal_block_copy", "Ctrl+Shift+B")
+                            .disabled(!selected)
+                            .on_click(move |_, _, cx| {
+                                let _ = block.update(cx, |s, cx| s.copy(CopyMode::Block, cx));
+                            }),
                     )
                     .item(PopupMenuItem::new(label("terminal_copy_rows")).on_click(
                         move |_, _, cx| {
@@ -1020,11 +1063,19 @@ impl Render for Shell {
                             });
                         }))
                     })
-                    .item(PopupMenuItem::new(label("terminal_paste")).on_click(
-                        move |_, win, cx| {
+                    .item(
+                        shortcut_item(
+                            "terminal_paste",
+                            if cfg!(target_os = "macos") {
+                                "Ctrl+V"
+                            } else {
+                                "Ctrl+Shift+V"
+                            },
+                        )
+                        .on_click(move |_, win, cx| {
                             let _ = paste.update(cx, |s, cx| s.paste(win, cx));
-                        },
-                    ));
+                        }),
+                    );
                 let menu = Self::history_menu(menu, &menu_owner, alternate);
                 Self::log_menu(menu, &menu_owner, closed, recording, selected)
             })
@@ -1071,12 +1122,54 @@ mod tests {
         for (name, profile, expected) in [
             ("ctrl-left", Xterm, b"\x1b[1;5D".as_slice()),
             ("shift-tab", Xterm256, b"\x1b[Z"),
+            ("ctrl-c", Xterm, b"\x03"),
+            ("ctrl-v", Xterm, b"\x16"),
+            ("alt-f", Xterm256, b"\x1bf"),
+            ("alt-left", Xterm256, b"\x1b[1;3D"),
             ("ctrl-space", Vt220, b"\0"),
             ("f3", Linux, b"\x1b[[C"),
             ("backspace", Vt100, b"\x08"),
         ] {
             let key = gpui_kit::Keystroke::parse(name).unwrap();
             assert_eq!(super::key_bytes(&key, false, profile).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn option_keeps_meta_shortcuts_and_altgr_keeps_text() {
+        for (binding, text, bytes) in [
+            ("alt-f", "ƒ", b"\x1bf".as_slice()),
+            ("alt-shift-b", "ı", b"\x1bB"),
+            ("ctrl-alt-q", "@", b"@"),
+        ] {
+            let mut key = gpui_kit::Keystroke::parse(binding).unwrap();
+            key.key_char = Some(text.into());
+            assert_eq!(
+                super::key_bytes(&key, false, super::Emulation::Xterm).unwrap(),
+                bytes
+            );
+        }
+    }
+
+    #[test]
+    fn desktop_shortcuts_are_never_encoded_even_if_the_platform_supplies_text() {
+        for chord in [
+            "cmd-c",
+            "cmd-v",
+            "cmd-t",
+            "cmd-w",
+            "cmd-n",
+            "cmd-enter",
+            "ctrl-cmd-space",
+            "cmd-alt-f",
+        ] {
+            let mut key = gpui_kit::Keystroke::parse(chord).unwrap();
+            key.key_char = Some("x".into());
+            assert_eq!(
+                super::key_bytes(&key, false, super::Emulation::Xterm),
+                None,
+                "{chord}"
+            );
         }
     }
 

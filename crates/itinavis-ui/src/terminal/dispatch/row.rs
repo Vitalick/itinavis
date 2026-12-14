@@ -1,0 +1,351 @@
+use super::*;
+use crate::controls::Checkbox;
+use gpui_kit::component::input::Textarea;
+
+impl Dispatch {
+    pub(super) fn order_label(&self) -> String {
+        label(if self.serial {
+            "terminal_series"
+        } else {
+            "terminal_simultaneous"
+        })
+    }
+
+    fn recipient_list(&self, cx: &Context<Self>) -> AnyElement {
+        let active = self.current;
+        let mut list = div()
+            .id("targets")
+            .max_h(rems(10.))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap_1();
+        let mut previous = None;
+        for (i, t) in self.targets.iter().enumerate() {
+            if previous != Some(t.group) {
+                let group = t.group;
+                previous = Some(group);
+                let mut members = self.targets.iter().filter(|r| r.group == group);
+                let all = members.clone().all(|r| r.checked);
+                let some = members.any(|r| r.checked);
+                list = list.child(
+                    Checkbox::new(("group", group))
+                        .label(format!("{} {}", label("terminal_group"), group + 1))
+                        .checked(all)
+                        .mixed(some && !all)
+                        .on_change(cx.listener(move |s, checked: &bool, _, cx| {
+                            s.choose(
+                                |r| {
+                                    if r.group == group {
+                                        *checked
+                                    } else {
+                                        r.checked
+                                    }
+                                },
+                                cx,
+                            );
+                        })),
+                );
+            }
+            list = list.child(
+                div().pl_4().child(
+                    Checkbox::new(("destination", i))
+                        .label(t.name.clone())
+                        .checked(t.checked)
+                        .on_change(cx.listener(move |s, checked: &bool, _, cx| {
+                            let id = s.targets[i].id;
+                            s.choose(|r| if r.id == id { *checked } else { r.checked }, cx);
+                        })),
+                ),
+            );
+        }
+        div()
+            .id("command-recipients")
+            .flex()
+            .flex_col()
+            .gap_1()
+            .py_1()
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .items_center()
+                    .child(label("terminal_recipients"))
+                    .child(
+                        Button::new("active")
+                            .small()
+                            .disabled(active.is_none())
+                            .label(label("terminal_active"))
+                            .on_click(cx.listener(move |s, _, _, cx| {
+                                s.choose(|r| Some(r.id) == active, cx)
+                            })),
+                    )
+                    .child(
+                        Button::new("visible")
+                            .small()
+                            .label(label("terminal_visible"))
+                            .on_click(cx.listener(|s, _, _, cx| s.choose(|r| r.visible, cx))),
+                    )
+                    .child(
+                        Button::new("all")
+                            .small()
+                            .label(label("terminal_all"))
+                            .on_click(cx.listener(|s, _, _, cx| s.choose(|_| true, cx))),
+                    )
+                    .child(
+                        Button::new("command-clear")
+                            .small()
+                            .label(label("terminal_none"))
+                            .on_click(cx.listener(|s, _, _, cx| s.choose(|_| false, cx))),
+                    )
+                    .child(
+                        Checkbox::new("switch-enter")
+                            .label(label("terminal_switch_enter"))
+                            .checked(self.switch_enter)
+                            .on_change(cx.listener(|s, value, _, cx| {
+                                s.switch_enter = *value;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(list)
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(label("terminal_no_secrets")),
+            )
+            .into_any_element()
+    }
+
+    fn editor(&self, cx: &Context<Self>) -> AnyElement {
+        if self.direct {
+            return div()
+                .id("command-live")
+                .track_focus(&self.keys)
+                .key_context(DISPATCH_CONTEXT)
+                .capture_key_down(cx.listener(Self::direct_key))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|s, _, win, cx| win.focus(&s.keys, cx)),
+                )
+                .flex()
+                .items_center()
+                .h_8()
+                .px_2()
+                .text_color(cx.theme().danger)
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .child(label("terminal_direct_active"))
+                .into_any_element();
+        }
+        div()
+            .id("terminal-command")
+            .test_support()
+            .capture_action(cx.listener(Self::prepared_key))
+            .capture_key_down(cx.listener(|s, event: &KeyDownEvent, win, cx| {
+                let key = &event.keystroke;
+                if key.key == "escape" && key.modifiers == Modifiers::default() {
+                    if s.picker {
+                        s.toggle_picker(win, cx);
+                    } else {
+                        s.dismiss(win, cx);
+                    }
+                } else if key.key == "m"
+                    && key.modifiers.shift
+                    && !key.modifiers.alt
+                    && (key.modifiers.control || key.modifiers.secondary(cx))
+                {
+                    s.toggle_picker(win, cx);
+                } else if cx.platform_info().is_mac()
+                    && key.key == "enter"
+                    && key.modifiers.control
+                    && !key.modifiers.platform
+                    && !key.modifiers.alt
+                {
+                    s.prepared_key(
+                        &Enter {
+                            secondary: true,
+                            shift: key.modifiers.shift,
+                        },
+                        win,
+                        cx,
+                    );
+                } else {
+                    return;
+                }
+                win.prevent_default();
+                cx.stop_propagation();
+            }))
+            .child(
+                Textarea::new(&self.input)
+                    .small()
+                    .aria_label(label("terminal_submit")),
+            )
+            .into_any_element()
+    }
+}
+
+impl Render for Dispatch {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let count = self.selected().count();
+        let names = self.recipients();
+        let summary = match count {
+            0 => label("terminal_recipients"),
+            1 => names.clone(),
+            _ => format!("{} · {count}", label("terminal_recipients")),
+        };
+        let mut short = summary.chars().take(24).collect::<String>();
+        if short.len() < summary.len() {
+            short.push('…');
+        }
+        let busy = self.sending();
+        let targets = format!(
+            "{}  {}\n{names}",
+            label("terminal_recipients"),
+            itinavis::shortcut("Ctrl+Shift+M")
+        );
+        let direct = label(if self.direct {
+            "terminal_line"
+        } else {
+            "terminal_direct"
+        });
+        div()
+            .id("terminal-command-bar")
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .min_w_0()
+            .text_sm()
+            .px_3()
+            .py_1()
+            .gap_1()
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .when(self.armed || self.direct, |bar| {
+                bar.bg(cx.theme().danger.opacity(0.08))
+            })
+            .when(self.picker, |bar| bar.child(self.recipient_list(cx)))
+            .when_some(self.error.clone(), |bar, error| {
+                bar.child(
+                    div()
+                        .id("command-error")
+                        .test_support()
+                        .text_color(cx.theme().danger)
+                        .child(error),
+                )
+            })
+            .when(count > 1, |bar| {
+                let status = label(if busy {
+                    "terminal_sending"
+                } else if self.armed {
+                    "terminal_armed"
+                } else {
+                    "terminal_selected"
+                });
+                bar.child(
+                    div()
+                        .id("command-audience")
+                        .test_support()
+                        .flex()
+                        .min_w_0()
+                        .gap_2()
+                        .text_xs()
+                        .text_color(if self.armed {
+                            cx.theme().danger
+                        } else {
+                            cx.theme().muted_foreground
+                        })
+                        .child(status)
+                        .child(div().flex_1().truncate().child(names)),
+                )
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .min_w_0()
+                    .child(
+                        Button::new("command-targets")
+                            .small()
+                            .ghost()
+                            .selected(self.picker)
+                            .icon(assets::IconName::Users)
+                            .label(short)
+                            .accessibility_label(targets.clone())
+                            .tooltip(targets)
+                            .disabled(self.direct || busy)
+                            .on_click(cx.listener(|s, _, win, cx| s.toggle_picker(win, cx))),
+                    )
+                    .child(div().flex_1().min_w_0().child(self.editor(cx)))
+                    .when(count > 1, |bar| {
+                        bar.child(
+                            Button::new("command-series")
+                                .small()
+                                .ghost()
+                                .selected(self.serial)
+                                .label(self.order_label())
+                                .disabled(self.direct || busy)
+                                .tooltip(label("terminal_series_hint"))
+                                .on_click(cx.listener(|s, _, _, cx| {
+                                    if s.sending() {
+                                        return;
+                                    }
+                                    s.serial = !s.serial;
+                                    s.armed = false;
+                                    cx.notify();
+                                })),
+                        )
+                    })
+                    .child(
+                        Button::new("commands-library")
+                            .small()
+                            .ghost()
+                            .disabled(self.direct)
+                            .icon(assets::IconName::BookOpen)
+                            .accessibility_label(label("snippet_library"))
+                            .tooltip(label("snippet_library"))
+                            .on_click(cx.listener(Self::library)),
+                    )
+                    .child(
+                        Button::new("direct")
+                            .small()
+                            .ghost()
+                            .selected(self.direct)
+                            .disabled(count == 0 || (busy && !self.direct))
+                            .icon(assets::IconName::Keyboard)
+                            .accessibility_label(direct.clone())
+                            .tooltip(direct)
+                            .on_click(cx.listener(|s, _, win, cx| s.toggle(win, cx))),
+                    )
+                    .when(!self.direct, |bar| {
+                        bar.child(
+                            Button::new("command-submit")
+                                .small()
+                                .ghost()
+                                .disabled(count == 0 || busy)
+                                .icon(assets::IconName::Send)
+                                .accessibility_label(label("terminal_submit"))
+                                .tooltip(label("terminal_submit"))
+                                .on_click(
+                                    cx.listener(|s, _, win, cx| s.request(Intent::Line, win, cx)),
+                                ),
+                        )
+                    })
+                    .when(self.manual, |bar| {
+                        bar.child(
+                            Button::new("command-close")
+                                .small()
+                                .ghost()
+                                .icon(IconName::Close)
+                                .disabled(busy)
+                                .accessibility_label(label("dismiss"))
+                                .tooltip(label("dismiss"))
+                                .on_click(cx.listener(|s, _, win, cx| s.dismiss(win, cx))),
+                        )
+                    }),
+            )
+    }
+}

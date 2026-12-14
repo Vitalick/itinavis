@@ -6,7 +6,7 @@ mod tests;
 use super::*;
 use crate::controls::{Radio, RadioGroup};
 use gpui_kit::component::{
-    input::{Editor, EditorState},
+    input::{Editor, EditorState, Enter},
     tooltip::Tooltip,
 };
 use query::{Failure, LIMITS, Stop, Table};
@@ -222,11 +222,23 @@ impl Render for Console {
             .p_3()
             .gap_2()
             .text_sm()
-            .capture_key_down(cx.listener(|s, event: &KeyDownEvent, _, cx| {
+            // Text editors translate the platform shortcut to Enter before
+            // raw key events. Keep Ctrl+Enter as an additional Mac binding.
+            .capture_action(cx.listener(|s, event: &Enter, _, cx| {
+                if event.secondary && !s.sql.read(cx).is_composing() {
+                    s.run(cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_key_down(cx.listener(|s, event: &KeyDownEvent, win, cx| {
+                let mods = event.keystroke.modifiers;
                 if event.keystroke.key == "enter"
-                    && (event.keystroke.modifiers.control || event.keystroke.modifiers.platform)
+                    && (mods.control || mods.secondary(cx))
+                    && !mods.alt
+                    && !s.sql.read(cx).is_composing()
                 {
                     s.run(cx);
+                    win.prevent_default();
                     cx.stop_propagation();
                 }
             }))
@@ -272,7 +284,7 @@ impl Render for Console {
                         Button::new("sql-run")
                             .primary()
                             .label(label("sql_run"))
-                            .tooltip("Ctrl+Enter")
+                            .tooltip(itinavis::shortcut("Ctrl+Enter"))
                             .disabled(self.path.is_none() || busy)
                             .on_click(cx.listener(|s, _, _, cx| s.run(cx))),
                     )

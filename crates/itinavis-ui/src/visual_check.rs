@@ -1,5 +1,6 @@
 //! Manual Windows checks. The snapshot test reads a hidden D3D11 target.
 //! The input test opens one visible sample window and lets Windows paint it.
+mod browser;
 mod input;
 mod strip;
 use crate::{Settings, Workspace, bind_keys, settings::Appearance};

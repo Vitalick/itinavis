@@ -1,0 +1,241 @@
+use super::{FileDesign, FolderMode, Settings, Workspace, config_file, initialize_profile};
+use gpui_kit::{AppContext, TestAppContext, px, size, test::TestWindowExt};
+use itinavis_files::{LocalFiles, Location};
+use std::{fs, path::Path, sync::Arc};
+
+#[test]
+fn profile_defaults_are_native_and_do_not_replace_existing_settings_or_sessions() {
+    let profile = config_file("appearance").unwrap();
+    let saved = config_file("workspace.json").unwrap();
+    fs::write(&saved, b"{}").unwrap();
+    initialize_profile().unwrap();
+    assert!(!profile.exists());
+    fs::remove_file(saved).unwrap();
+    initialize_profile().unwrap();
+    let mut defaults = Settings::read();
+    let expected = if cfg!(target_os = "macos") {
+        FileDesign::Finder
+    } else if cfg!(windows) {
+        FileDesign::Explorer
+    } else {
+        FileDesign::Places
+    };
+    assert_eq!(defaults.options.design, expected);
+    assert!(!defaults.startup.dual && defaults.restore_layout);
+    defaults.options.design = FileDesign::Classic;
+    defaults.select_opening(Some(FolderMode::Home));
+    defaults.save().unwrap();
+    let before = fs::read(&profile).unwrap();
+    initialize_profile().unwrap();
+    assert_eq!(fs::read(&profile).unwrap(), before);
+    assert_eq!(Settings::read().opening(), Some(FolderMode::Home));
+}
+
+fn local(path: &Path) -> Location {
+    Location {
+        source: Arc::new(LocalFiles),
+        path: path.into(),
+    }
+}
+
+#[gpui_kit::test]
+async fn home_opens_a_favorite_and_configures_both_start_folders(cx: &mut TestAppContext) {
+    use itinavis_config::bookmarks::{Owner, save};
+    let temp = tempfile::tempdir().unwrap();
+    let left = temp.path().join("Документы");
+    let right = temp.path().join("Архив");
+    for path in [&left, &right] {
+        fs::create_dir(path).unwrap();
+    }
+    save(
+        &config_file("bookmarks.json").unwrap(),
+        Owner::Local,
+        &[],
+        &[right.display().to_string()],
+    )
+    .unwrap();
+    let mut settings = Settings::read();
+    settings.select_opening(Some(FolderMode::Home));
+    settings.save().unwrap();
+    let base = local(temp.path());
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            crate::bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(base, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1200.), px(820.)));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find("start-page").visible());
+        assert!(win.find("start-browse").visible());
+        assert!(win.find(("start-favorite", 0usize)).visible());
+        assert!(workspace.read(cx).files.is_empty());
+        win.click("start-settings", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("startup_pair", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for (i, path) in [&left, &right].into_iter().enumerate() {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.find(("startup-browse", i)).visible());
+            win.click(("startup-browse", i), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert!(cx.did_prompt_for_paths());
+        cx.simulate_path_prompt_response(|options| {
+            assert!(options.directories && !options.files && !options.multiple);
+            Some(vec![path.clone()])
+        });
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert_eq!(win.find(("startup-path", i)).value(), path.to_str());
+        })
+        .unwrap();
+    }
+    cx.update_window(window, |_, win, cx| win.click("ok", cx))
+        .unwrap();
+    cx.run_until_parked();
+    cx.background_executor
+        .advance_clock(std::time::Duration::from_millis(300));
+    cx.run_until_parked();
+    let saved = Settings::read();
+    assert_eq!(saved.opening(), Some(FolderMode::Pair));
+    assert_eq!(saved.startup_folders.paths, [left, right.clone()]);
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click(("start-favorite", 0usize), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let w = workspace.read(cx);
+        assert!(w.start_page.is_none());
+        assert_eq!(w.files.len(), 1);
+        assert_eq!(w.active_pane(cx).folder().path, right);
+    });
+}
+
+#[gpui_kit::test]
+async fn unavailable_start_folder_can_be_retried_without_replacing_the_preset(
+    cx: &mut TestAppContext,
+) {
+    let temp = tempfile::tempdir().unwrap();
+    let missing = temp.path().join("unmounted");
+    initialize_profile().unwrap();
+    let mut settings = Settings::read();
+    settings.select_opening(Some(FolderMode::Single));
+    settings.startup_folders.paths[0] = missing.clone();
+    settings.save().unwrap();
+    let base = local(temp.path());
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(base, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1200.), px(820.)));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find("listing-error").visible());
+        assert!(win.find("retry-listing").visible());
+        fs::create_dir(&missing).unwrap();
+        win.click("retry-listing", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("listing-error").is_none());
+        assert_eq!(workspace.read(cx).active_pane(cx).folder().path, missing);
+        assert!(workspace.read(cx).active_pane(cx).ready());
+    })
+    .unwrap();
+    assert_eq!(Settings::read().startup_folders.paths[0], missing);
+}
+
+#[gpui_kit::test]
+async fn startup_opening_presets_and_explicit_paths(cx: &mut TestAppContext) {
+    use FolderMode::*;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let a = root.join("first");
+    let b = root.join("second");
+    fs::create_dir(&a).unwrap();
+    fs::create_dir(&b).unwrap();
+    initialize_profile().unwrap();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        cx.set_reduce_motion(true);
+    });
+    for (mode, expected) in [
+        (None, vec![root]),
+        (Some(Current), vec![root]),
+        (Some(Single), vec![a.as_path()]),
+        (Some(Pair), vec![a.as_path(), b.as_path()]),
+        (Some(Home), vec![]),
+    ] {
+        let mut settings = Settings::read();
+        settings.select_opening(mode);
+        settings.startup_folders.paths = [a.clone(), b.clone()];
+        settings.save().unwrap();
+        let start = local(root);
+        let (window, workspace) = cx
+            .update(|cx| {
+                gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                    cx.new(|cx| Workspace::new(start, win, cx))
+                })
+            })
+            .await
+            .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            workspace.update(cx, |w, cx| {
+                assert_eq!(w.files.len(), expected.len(), "{mode:?}");
+                assert_eq!(w.groups.len(), expected.len(), "{mode:?}");
+                assert_eq!(w.start_page.is_some(), mode == Some(Home));
+                for (id, path) in expected.iter().enumerate() {
+                    let pane = w.files[&id].pane.read(cx);
+                    assert_eq!(pane.folder().path, *path);
+                    assert_eq!(pane.design(), settings.options.design);
+                }
+                if mode.is_some() {
+                    w.files.clear();
+                    w.reset_empty_window(win, cx);
+                    w.groups.insert(0, crate::tabs::Group::new(0));
+                    w.open_startup_folders(true, win, cx);
+                    assert_eq!(w.active_pane(cx).folder().path, root);
+                    assert!(w.start_page.is_none());
+                    if mode == Some(Pair) {
+                        assert_eq!(w.files.len(), 2);
+                        assert_eq!(
+                            w.files.values().last().unwrap().pane.read(cx).folder().path,
+                            b
+                        );
+                    }
+                }
+            });
+            win.remove_window();
+        })
+        .unwrap();
+    }
+}

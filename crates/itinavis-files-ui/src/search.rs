@@ -1,7 +1,7 @@
 //! Explicit search rooted at one live pane. Never run a recursive listing during render.
 use super::*;
 use gpui_kit::component::{
-    Selectable, WindowExt,
+    Selectable,
     input::{Enter, Input, InputState, MoveDown, MoveUp},
     scroll::ScrollableElement,
 };
@@ -43,8 +43,12 @@ struct Batch {
 
 pub(crate) struct Search {
     pub(crate) expanded: bool,
-    pane: WeakEntity<FilePane>,
-    root: Location,
+    in_tab: bool,
+    advanced: bool,
+    pub(crate) pane: WeakEntity<FilePane>,
+    root: Scope,
+    _source_release: Subscription,
+    focus_handle: FocusHandle,
     reveal_from: PathBuf,
     options: PaneOptions,
     fields: [Entity<InputState>; FIELDS.len()],
@@ -63,6 +67,28 @@ pub(crate) struct Search {
     started: bool,
     stopped: bool,
     error: Option<String>,
+}
+
+// A completed search can outlive a file tab, but must never pin its SSH
+// connection. Only the worker holds a strong source while it is scanning.
+struct Scope {
+    path: PathBuf,
+    source: std::sync::Weak<dyn itinavis_files::FileSource>,
+    remote: bool,
+    title: String,
+}
+
+impl Scope {
+    fn matches(&self, location: &Location) -> bool {
+        self.source.ptr_eq(&Arc::downgrade(&location.source))
+    }
+
+    fn display_path(&self, path: &Path) -> String {
+        self.source.upgrade().map_or_else(
+            || path.to_string_lossy().into_owned(),
+            |source| source.display_path(path),
+        )
+    }
 }
 
 impl Drop for Search {
@@ -86,24 +112,28 @@ const FIELDS: [&str; 10] = [
 
 impl FilePane {
     pub fn search_files(&self, win: &mut Window, cx: &mut Context<Self>) {
-        let fields =
-            FIELDS.map(|key| cx.new(|cx| InputState::new(win, cx).placeholder(label(key))));
-        let pane = cx.weak_entity();
+        let owner = cx.entity();
+        let pane = owner.downgrade();
         let search = cx.new(|cx: &mut Context<Search>| {
-            for field in &fields {
-                cx.subscribe(field, |s, _, event, cx| {
-                    if matches!(event, gpui_kit::component::input::InputEvent::Change)
-                        && s.submitted.as_ref() != Some(&s.values(cx))
-                    {
-                        s.reset(cx);
-                    }
-                })
-                .detach();
-            }
+            let fields = Search::inputs(Default::default(), win, cx);
             Search {
                 expanded: false,
+                in_tab: self.activities.in_tabs(),
+                advanced: !self.activities.in_tabs(),
                 pane,
-                root: self.folder.clone(),
+                root: Scope {
+                    path: self.folder.path.clone(),
+                    source: Arc::downgrade(&self.folder.source),
+                    remote: self.folder.source.is_remote(),
+                    title: self.folder.source.display_path(&self.folder.path),
+                },
+                focus_handle: cx.focus_handle(),
+                _source_release: cx.observe_release(&owner, |s, _, cx| {
+                    s.scan.cancel();
+                    s.running = None;
+                    s.error = Some(label("search_source_closed"));
+                    cx.notify();
+                }),
                 reveal_from: self.folder.path.clone(),
                 options: self.options,
                 fields,
@@ -129,6 +159,40 @@ impl FilePane {
 }
 
 impl Search {
+    fn inputs(
+        values: [SharedString; FIELDS.len()],
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> [Entity<InputState>; FIELDS.len()] {
+        std::array::from_fn(|i| {
+            let field = cx.new(|cx| {
+                InputState::new(win, cx)
+                    .placeholder(label(FIELDS[i]))
+                    .default_value(values[i].clone())
+            });
+            cx.subscribe(&field, |s, _, event, cx| {
+                if matches!(event, gpui_kit::component::input::InputEvent::Change)
+                    && s.submitted.as_ref() != Some(&s.values(cx))
+                {
+                    s.reset(cx);
+                }
+            })
+            .detach();
+            field
+        })
+    }
+
+    pub(crate) fn rebind(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.fields = Self::inputs(self.values(cx), win, cx);
+        let name = self.presets.name.read(cx).value();
+        self.presets.name = cx.new(|cx| {
+            InputState::new(win, cx)
+                .placeholder(label("search_preset_name"))
+                .default_value(name)
+        });
+        self.rebind_filter(win, cx);
+    }
+
     pub(crate) fn focus(&mut self, win: &mut Window, cx: &mut App) {
         if let Some(pane) = self.pane.upgrade() {
             self.reveal_from.clone_from(&pane.read(cx).folder.path);
@@ -154,11 +218,7 @@ impl Search {
     pub(crate) fn summary(&self, cx: &App) -> String {
         let mask = self.fields[0].read(cx).value();
         let mask = if mask.is_empty() { "*" } else { mask.as_str() };
-        format!(
-            "{mask} · {} · {}",
-            self.results.hits.len(),
-            self.root.source.display_path(&self.root.path)
-        )
+        format!("{mask} · {} · {}", self.results.hits.len(), self.root.title)
     }
 
     fn values(&self, cx: &App) -> [SharedString; FIELDS.len()] {
@@ -179,11 +239,24 @@ impl Search {
         cx.notify();
     }
 
+    fn location(&self, cx: &App) -> Option<Location> {
+        let owner = self.pane.upgrade()?;
+        let folder = &owner.read(cx).folder;
+        self.root
+            .matches(folder)
+            .then(|| folder.at(self.root.path.clone()))
+    }
+
     fn start(&mut self, cx: &mut Context<Self>) {
+        let Some(root) = self.location(cx) else {
+            self.error = Some(label("search_source_closed"));
+            cx.notify();
+            return;
+        };
         let values = self.values(cx);
         self.reset(cx);
         self.submitted = Some(values.clone());
-        let query = match self.query(cx) {
+        let query = match self.query(&root, cx) {
             Ok(query) => query,
             Err(key) => {
                 self.error = Some(label(key));
@@ -194,7 +267,7 @@ impl Search {
         self.scan = Scan::default();
         self.started = true;
         let (tx, rx) = async_channel::bounded(4);
-        let (root, options, scan) = (self.root.clone(), self.options, self.scan.clone());
+        let (options, scan) = (self.options, self.scan.clone());
         let job = cx.background_spawn(async move {
             walk(root, options, query, scan, tx);
         });
@@ -271,6 +344,8 @@ impl Render for Search {
         }
         let results = self.result_list(win, cx);
         div()
+            .track_focus(&self.focus_handle)
+            .when(self.in_tab, |d| d.size_full())
             .flex()
             .flex_col()
             .gap_2()
@@ -297,7 +372,7 @@ impl Render for Search {
                     .text_ellipsis_middle()
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .child(self.root.source.display_path(&self.root.path)),
+                    .child(self.root.title.clone()),
             )
             .child(self.criteria(win, cx))
             .child(
@@ -308,6 +383,7 @@ impl Render for Search {
                     .child(
                         Button::new("search-go")
                             .small()
+                            .disabled(!busy && self.location(cx).is_none())
                             .primary()
                             .label(label(if busy { "search_stop" } else { "find" }))
                             .on_click(cx.listener(|s, _, _, cx| {
@@ -348,13 +424,16 @@ impl Render for Search {
             )
             .child(
                 div()
-                    .h({
-                        let available = (win.viewport_size().height - px(412.)).max(px(84.));
-                        if self.expanded {
-                            available
-                        } else {
-                            available.min(px(350.))
-                        }
+                    .when(self.in_tab, |d| d.flex_1().min_h_24())
+                    .when(!self.in_tab, |d| {
+                        d.h({
+                            let available = (win.viewport_size().height - px(412.)).max(px(84.));
+                            if self.expanded {
+                                available
+                            } else {
+                                available.min(px(350.))
+                            }
+                        })
                     })
                     .relative()
                     .border_1()
@@ -366,7 +445,7 @@ impl Render for Search {
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(label(if self.root.source.is_remote() {
+                    .child(label(if self.root.remote {
                         "search_remote_hint"
                     } else {
                         "search_hint"

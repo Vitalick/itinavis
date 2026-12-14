@@ -15,7 +15,7 @@ enum Plan {
 }
 
 pub(crate) struct SpaceAnalysis {
-    pane: WeakEntity<FilePane>,
+    pub(crate) pane: WeakEntity<FilePane>,
     source: Weak<dyn FileSource>,
     path: PathBuf,
     title: SharedString,
@@ -24,6 +24,7 @@ pub(crate) struct SpaceAnalysis {
     _release: Option<Subscription>,
     focus: FocusHandle,
     pub(crate) expanded: bool,
+    in_tab: bool,
     pending: Option<Pending>,
     started: Instant,
     elapsed: Duration,
@@ -43,6 +44,18 @@ impl Focusable for SpaceAnalysis {
 }
 
 impl SpaceAnalysis {
+    /// Dropping the window-bound resolver cancels navigation, not the scan.
+    pub(crate) fn cancel_reveal(&mut self, cx: &mut Context<Self>) {
+        if self
+            .map
+            .as_mut()
+            .and_then(|map| map.opening.take())
+            .is_some()
+        {
+            cx.notify();
+        }
+    }
+
     pub(crate) fn new(
         pane: &FilePane,
         owner: WeakEntity<FilePane>,
@@ -74,6 +87,7 @@ impl SpaceAnalysis {
             _release: release,
             focus: cx.focus_handle(),
             expanded: false,
+            in_tab: pane.activities.in_tabs(),
             pending: None,
             started: Instant::now(),
             elapsed: Duration::ZERO,
@@ -226,6 +240,12 @@ impl SpaceAnalysis {
             self.elapsed = Duration::ZERO;
             self.selected = None;
             self.counts = Arc::default();
+            // A forced recount must not join an older in-flight walk. Its
+            // existing consumers may finish, but cannot publish stale sizes.
+            owner.update(cx, |pane, cx| {
+                let changed = pane.folder.at(self.path.clone());
+                pane.invalidate_sizes(&changed, cx);
+            });
             self.begin(self.plan(owner.read(cx), true), cx);
         } else {
             self.error = Some(label("space_source_closed"));
@@ -297,6 +317,36 @@ mod tests {
     use gpui_kit::{AppContext, TestAppContext};
     use itinavis_files::{LocalFiles, Location};
     use std::{fs, sync::Arc};
+
+    #[gpui_kit::test]
+    fn forced_recount_does_not_borrow_a_previous_readers_walk(cx: &mut TestAppContext) {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("file");
+        fs::write(&file, b"old").unwrap();
+        let location = Location {
+            source: Arc::new(LocalFiles),
+            path: temp.path().into(),
+        };
+        let pane = cx.new(|cx| FilePane::new(location, PaneOptions::default(), cx));
+        cx.run_until_parked();
+        let (one, two) = pane.update(cx, |p, cx| {
+            let owner = cx.weak_entity();
+            let one = cx.new(|cx| SpaceAnalysis::new(p, owner.clone(), false, cx));
+            let two = cx.new(|cx| SpaceAnalysis::new(p, owner, false, cx));
+            (one, two)
+        });
+        cx.update(|cx| {
+            let run = two.read(cx).pending.as_ref().unwrap().run.clone();
+            assert_eq!(one.read(cx).pending.as_ref().unwrap().run, run);
+            one.update(cx, |view, cx| view.stop(cx));
+            fs::write(&file, b"changed").unwrap();
+            one.update(cx, |view, cx| view.restart(cx));
+            assert_ne!(one.read(cx).pending.as_ref().unwrap().run, run);
+            assert_eq!(two.read(cx).pending.as_ref().unwrap().run, run);
+        });
+        cx.run_until_parked();
+        cx.update(|cx| assert_eq!(one.read(cx).progress.bytes, 7));
+    }
 
     #[gpui_kit::test]
     fn stopping_one_view_keeps_another_alive_and_restart_is_explicit(cx: &mut TestAppContext) {

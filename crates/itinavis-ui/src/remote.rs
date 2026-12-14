@@ -402,6 +402,12 @@ impl Workspace {
             prefs: req.prefs,
             diagnostics: opened.diagnostics,
         });
+        let file_view = (!terminal_only
+            && matches!(
+                self.files[&id].resume,
+                Some(tabs::Resume::Server { files: true, .. })
+            ))
+        .then(|| tabs::FileTabView::capture(self.files[&id].pane.read(cx)));
         let restored = self.files[&id]
             .resume
             .is_some()
@@ -415,6 +421,9 @@ impl Workspace {
         }
         let pair = !terminal_only && opened.terminal.is_some();
         let focus = self.install_channels(id, session.clone(), bookmarks, opened.terminal, win, cx);
+        if let Some(view) = file_view {
+            self.files[&id].pane.update(cx, |p, cx| view.apply(p, cx));
+        }
         if active
             && let Some(path) = &session.prefs.local_dir
             && !terminal_only

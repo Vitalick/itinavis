@@ -136,7 +136,9 @@ impl FilePane {
     }
 
     pub fn page(&mut self, down: bool, extend: bool, cx: &mut Context<Self>) {
-        let rows = if self.brief() {
+        let rows = if self.layout() != FileLayout::List && !self.is_computer() {
+            self.tile_page()
+        } else if self.brief() {
             self.brief_page_size()
         } else {
             let scroll = self.scroll.0.borrow();

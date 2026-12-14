@@ -1,4 +1,136 @@
+use crate::{Settings, Workspace, settings::config_file, view::WorkMode};
+use itinavis_files_ui::FileDesign;
+use serde::{Deserialize, Serialize};
 use std::{ffi::OsString, io, path::PathBuf, sync::OnceLock};
+
+mod home;
+pub(crate) use home::StartPage;
+
+#[cfg(test)]
+mod tests;
+
+pub(crate) fn folder_prompt() -> gpui_kit::PathPromptOptions {
+    gpui_kit::PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: Some(itinavis::label("startup_choose_folder").into()),
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum FolderMode {
+    #[default]
+    Current,
+    Single,
+    Pair,
+    Home,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct Folders {
+    pub mode: FolderMode,
+    pub paths: [PathBuf; 2],
+}
+
+impl Folders {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Existing profiles and workspaces predate the platform-specific defaults.
+/// Only bootstrap a new profile after resolving --portable or --workspace.
+pub(crate) fn initialize_profile() -> io::Result<()> {
+    for name in [
+        "appearance",
+        "appearance.bak",
+        "workspace.json",
+        "workspace.json.bak",
+    ] {
+        if config_file(name)?.try_exists()? {
+            return Ok(());
+        }
+    }
+    let mut initial = Settings::default();
+    initial.options.design = if cfg!(target_os = "macos") {
+        FileDesign::Finder
+    } else if cfg!(windows) {
+        FileDesign::Explorer
+    } else {
+        FileDesign::Places
+    };
+    initial.configured = true;
+    initial.save()
+}
+
+impl Settings {
+    /// None means restore the last session. Keep the existing switch so older
+    /// profiles, saved servers and the layout writer all agree on this policy.
+    pub(crate) fn opening(&self) -> Option<FolderMode> {
+        (!self.restore_layout).then_some(self.startup_folders.mode)
+    }
+
+    pub(crate) fn select_opening(&mut self, choice: Option<FolderMode>) {
+        self.restore_layout = choice.is_none();
+        self.startup_folders.mode = choice.unwrap_or_default();
+        self.startup.dual = choice == Some(FolderMode::Pair);
+        self.startup.mode = WorkMode::Files;
+        self.ask_at_start = false;
+        self.startup_profile = None;
+    }
+}
+
+impl Workspace {
+    /// Restore takes precedence over presets. A path passed on the command
+    /// line replaces only the active folder, including in a two-pane preset.
+    pub(crate) fn open_startup_folders(
+        &mut self,
+        explicit: bool,
+        win: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        if matches!(self.mode, WorkMode::Ssh | WorkMode::Both)
+            || explicit
+            || self.settings.ask_at_start
+        {
+            self.mode = WorkMode::Files;
+            self.solo = false;
+        }
+        if self.restore_layout(explicit, win, cx) {
+            self.restored = true;
+            return;
+        }
+        let mode = self.settings.opening().unwrap_or_default();
+        if mode == FolderMode::Home && !explicit {
+            self.reset_empty_window(win, cx);
+            self.show_start_page(cx);
+            return;
+        }
+        let location = |index: usize| {
+            let path = &self.settings.startup_folders.paths[index];
+            if path.is_absolute()
+                && (index != 0 || !explicit)
+                && matches!(mode, FolderMode::Single | FolderMode::Pair)
+            {
+                self.local.at(path.clone())
+            } else {
+                self.local.clone()
+            }
+        };
+        let dual = self.mode == WorkMode::Files
+            && (mode == FolderMode::Pair
+                || mode == FolderMode::Current && self.settings.startup.dual);
+        let right = dual.then(|| location(1));
+        self.add_files(0, location(0), win, cx);
+        if let Some(right) = right {
+            let second = self.split_leaf(0, itinavis::Axis::Columns);
+            self.add_files(second, right, win, cx);
+        }
+    }
+}
 
 static EXPLICIT: OnceLock<bool> = OnceLock::new();
 

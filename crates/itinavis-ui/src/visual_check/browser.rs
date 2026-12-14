@@ -1,0 +1,300 @@
+//! Hidden D3D11 snapshots of one local file pane with synthetic data.
+use super::*;
+use itinavis_files::drives::{Drive, DriveKind, Space};
+use itinavis_files_ui::{FileDesign, FileLayout, FilePane};
+
+struct Magazine;
+
+impl FileSource for Magazine {
+    fn list(&self, path: &Path) -> io::Result<Vec<Entry>> {
+        if path.components().count() > 5 {
+            return Ok(vec![Entry::posix(
+                path.join("Север.tif"),
+                Kind::File,
+                Some(8_716_023),
+            )]);
+        }
+        let rows = [
+            ("Иллюстрации", None),
+            ("Исходники", None),
+            ("Макеты", None),
+            ("Фотографии", None),
+            ("Анонс.mp4", Some(37_631_004)),
+            ("Бюджет.xlsx", Some(45_291)),
+            ("Заметки редактора.md", Some(8_347)),
+            ("Карта маршрута.svg", Some(206_217)),
+            ("Медиакит.pdf", Some(2_825_135)),
+            ("Обложка.jpg", Some(4_072_897)),
+            ("Палитра.json", Some(1_397)),
+            ("План выпуска.docx", Some(18_716)),
+            ("Подкаст.mp3", Some(10_023_518)),
+            ("Публикации.csv", Some(4_317)),
+            ("Север · декабрь.pdf", Some(13_256_408)),
+            ("Файлы для печати.zip", Some(186_922_351)),
+        ];
+        Ok(rows
+            .into_iter()
+            .enumerate()
+            .map(|(i, (name, bytes))| {
+                let kind = if bytes.is_some() {
+                    Kind::File
+                } else {
+                    Kind::Folder
+                };
+                let mut item = Entry::posix(path.join(name), kind, bytes);
+                item.metadata.attributes = Some(if kind == Kind::Folder { 0x10 } else { 0x20 });
+                let offset = (i as u64 * 73_103) % 791_731;
+                item.metadata.modified =
+                    Some(UNIX_EPOCH + Duration::from_secs(1_797_000_000 + offset));
+                item
+            })
+            .collect())
+    }
+
+    fn is_link(&self, _: &Path) -> io::Result<bool> {
+        Ok(false)
+    }
+
+    fn open(&self, path: &Path) -> io::Result<Box<dyn Read + Send>> {
+        if path.ends_with("Палитра.json") {
+            let text = r##"{
+  "name": "Полярный день",
+  "colors": [
+    { "name": "Снег", "hex": "#EFF2F8" },
+    { "name": "Лёд", "hex": "#BCDADF" },
+    { "name": "Лес", "hex": "#31665B" },
+    { "name": "Северное море", "hex": "#1E3B58" }
+  ]
+}"##;
+            return Ok(Box::new(io::Cursor::new(text.as_bytes())));
+        }
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+fn places(cx: &mut gpui_kit::App) -> gpui_kit::AnyEntity {
+    let drives = [
+        (r"C:\", "Система", DriveKind::Local, 512u64, 189u64),
+        (r"D:\", "Проекты", DriveKind::Local, 1024, 463),
+        (r"E:\", "Архив", DriveKind::Removable, 256, 96),
+    ]
+    .into_iter()
+    .map(|(root, label, kind, total, available)| {
+        let mut drive = Drive::new(root, kind);
+        drive.label = label.into();
+        drive.space = Some(Space {
+            total: total << 30,
+            available: available << 30,
+        });
+        drive
+    })
+    .collect();
+    let places = [
+        ("place_home", r"C:\Студия"),
+        ("place_desktop", r"C:\Студия\Рабочий стол"),
+        ("place_downloads", r"C:\Студия\Загрузки"),
+        ("place_documents", r"C:\Студия\Документы"),
+        ("place_pictures", r"C:\Студия\Изображения"),
+        ("place_music", r"C:\Студия\Музыка"),
+        ("place_video", r"C:\Студия\Видео"),
+    ]
+    .into_iter()
+    .map(|(key, path)| (key, path.into()))
+    .collect();
+    FilePane::sample_places(
+        drives,
+        places,
+        vec![r"D:\Редакция".into(), r"D:\Фотобанк".into()],
+        cx,
+    )
+}
+
+#[test]
+#[ignore = "Run alone on a Windows desktop with D3D11"]
+fn browser_design_snapshots() {
+    let (send, receive) = mpsc::channel::<Result<(), String>>();
+    application().with_assets(assets::AllAssets).run(move |cx| {
+        gpui_kit::init(cx);
+        bind_keys(cx);
+        cx.set_reduce_motion(true);
+        let mut settings = Settings::read();
+        settings.language = "ru";
+        settings.appearance = Appearance::Light;
+        settings.configured = true;
+        settings.restore_layout = false;
+        settings.options.design = FileDesign::Explorer;
+        settings.save().unwrap();
+        let options = WindowOptions {
+            show: false,
+            focus: false,
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                point(px(0.), px(0.)),
+                size(px(1000.), px(680.)),
+            ))),
+            ..Default::default()
+        };
+        let opened = gpui_kit::open_window(options, cx, |win, cx| {
+            let _catalog = places(cx);
+            let folder = |path: &str| Location {
+                source: Arc::new(Magazine),
+                path: path.into(),
+            };
+            let issue = folder(r"D:\Редакция\Журнал Север\Декабрь");
+            let workspace = cx.new(|cx| Workspace::open_workspace(issue, true, win, cx));
+            workspace.update(cx, |w, cx| {
+                w.create_tab(0, Some(folder(r"D:\Фотобанк")), win, cx);
+                w.create_tab(0, Some(folder(r"D:\Редакция\Шаблоны")), win, cx);
+                w.select_tab(0, win, cx);
+            });
+            workspace
+        });
+        cx.spawn(async move |cx| {
+            let result = async {
+                let (window, workspace) = opened.await.map_err(|e| e.to_string())?;
+                cx.update_window(window, |_, win, _| win.resize(size(px(1160.), px(740.))))
+                    .map_err(|e| e.to_string())?;
+                for _ in 0..100 {
+                    if cx.update(|cx| workspace.read(cx).active_pane(cx).ready()) {
+                        break;
+                    }
+                    cx.background_executor()
+                        .timer(Duration::from_millis(20))
+                        .await;
+                }
+                workspace.update(cx, |w, cx| {
+                    w.update_pane(cx, |pane, cx| pane.step(8, cx));
+                });
+                let output =
+                    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/browser-design");
+                std::fs::create_dir_all(&output).map_err(|e| e.to_string())?;
+                for (theme, shade) in [(Appearance::Light, "light"), (Appearance::Dark, "dark")] {
+                    for (design, name, toolbar) in [
+                        (FileDesign::Explorer, "explorer", "explorer-toolbar"),
+                        (FileDesign::Places, "places", "places-toolbar"),
+                        (FileDesign::Finder, "finder", "finder-toolbar"),
+                    ] {
+                        cx.update_window(window, |_, win, cx| {
+                            workspace.update(cx, |w, cx| {
+                                w.settings.appearance = theme;
+                                theme.apply(win, cx);
+                                w.update_pane(cx, |pane, cx| pane.set_design(Some(design), cx));
+                                cx.notify();
+                            });
+                            win.render_frame(cx);
+                        })
+                        .map_err(|e| e.to_string())?;
+                        let mut ready = false;
+                        for _ in 0..100 {
+                            cx.background_executor()
+                                .timer(Duration::from_millis(60))
+                                .await;
+                            ready = cx
+                                .update_window(window, |_, win, cx| {
+                                    win.render_frame(cx);
+                                    let pane = workspace.read(cx).active_pane(cx);
+                                    let rows = win.find_all(("field-value", 0usize));
+                                    pane.ready()
+                                        && pane.current().is_some()
+                                        && rows.len() >= 10
+                                        && ["workspace-aura", "file-places", "place_home", toolbar]
+                                            .into_iter()
+                                            .all(|id| {
+                                                win.try_find(id).is_some_and(|el| el.visible())
+                                            })
+                                })
+                                .map_err(|e| e.to_string())?;
+                            if ready {
+                                break;
+                            }
+                        }
+                        if !ready {
+                            return Err(format!("Incomplete {name} {shade} layout"));
+                        }
+                        let frame = cx
+                            .update_window(window, |_, win, cx| {
+                                win.render_frame(cx);
+                                win.render_to_image()
+                            })
+                            .map_err(|e| e.to_string())?
+                            .map_err(|e| e.to_string())?;
+                        if frame.width() < 1000 || frame.height() < 600 {
+                            return Err(format!("Missing render target {:?}", frame.dimensions()));
+                        }
+                        frame
+                            .save(output.join(format!("{name}-{shade}.png")))
+                            .map_err(|e| e.to_string())?;
+                    }
+                }
+                for (name, marker) in [
+                    ("icons", "finder-toolbar"),
+                    ("gallery", "gallery-strip"),
+                    ("search", "search-go"),
+                    ("space", "space-map"),
+                ] {
+                    cx.update_window(window, |_, win, cx| {
+                        win.render_frame(cx);
+                        if name == "space" {
+                            win.click("job-hide", cx);
+                        }
+                        workspace.update(cx, |w, cx| {
+                            match name {
+                                "icons" => w.update_pane(cx, |pane, cx| {
+                                    pane.set_layout(FileLayout::LargeIcons, cx);
+                                }),
+                                "gallery" => w.update_pane(cx, |pane, cx| {
+                                    pane.step(3, cx);
+                                    pane.set_layout(FileLayout::Gallery, cx);
+                                }),
+                                "search" => {
+                                    w.update_pane(cx, |pane, cx| {
+                                        pane.set_layout(FileLayout::List, cx)
+                                    });
+                                    w.perform(crate::menus::Item::Search, win, cx);
+                                }
+                                _ => w.perform(crate::menus::Item::Map, win, cx),
+                            }
+                            cx.notify();
+                        });
+                    })
+                    .map_err(|e| e.to_string())?;
+                    cx.background_executor()
+                        .timer(Duration::from_millis(300))
+                        .await;
+                    cx.update_window(window, |_, win, cx| {
+                        win.render_frame(cx);
+                        if name == "space" {
+                            win.click("job_current", cx);
+                        } else if name == "search" {
+                            win.input("*.pdf", cx);
+                            win.click("search-go", cx);
+                        }
+                    })
+                    .map_err(|e| e.to_string())?;
+                    cx.background_executor()
+                        .timer(Duration::from_millis(340))
+                        .await;
+                    let frame = cx
+                        .update_window(window, |_, win, cx| {
+                            win.render_frame(cx);
+                            assert!(win.find(marker).visible(), "{name}");
+                            win.render_to_image()
+                        })
+                        .map_err(|e| e.to_string())?
+                        .map_err(|e| e.to_string())?;
+                    frame
+                        .save(output.join(format!("{name}.png")))
+                        .map_err(|e| e.to_string())?;
+                }
+                Ok(())
+            }
+            .await;
+            let _ = send.send(result);
+            cx.update(|cx| cx.quit());
+        })
+        .detach();
+    });
+    receive
+        .try_recv()
+        .expect("renderer exited unexpectedly")
+        .unwrap();
+}

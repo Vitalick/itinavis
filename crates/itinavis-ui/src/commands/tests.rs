@@ -50,17 +50,27 @@ async fn local_command_focus_history_and_drafts_follow_their_tab_and_folder(
     let lines = |cx: &mut TestAppContext, id: usize, expected: &str| {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            let left = win.find(("local-command", 0usize));
             let right = win.find(("local-command", id));
-            assert!(left.visible() && right.visible());
-            assert!(left.bounds().right() <= right.bounds().left());
-            assert_eq!(left.value(), Some("left draft"));
+            assert!(win.try_find(("local-command", 0usize)).is_none());
+            assert!(right.visible());
+            assert_eq!(
+                workspace.read(cx).files[&0]
+                    .command
+                    .as_ref()
+                    .unwrap()
+                    .input
+                    .read(cx)
+                    .value()
+                    .as_str(),
+                "left draft"
+            );
             assert_eq!(right.value(), Some(expected));
             assert_eq!(workspace.read(cx).active, id);
         })
         .unwrap();
     };
     keys(cx, &["ctrl-down", "=left draft"]);
+    keys(cx, &["escape", "tab"]);
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         win.click(("local-command", 1usize), cx);
@@ -113,17 +123,16 @@ async fn local_command_focus_history_and_drafts_follow_their_tab_and_folder(
     keys(cx, &["ctrl-tab"]);
     lines(cx, other, "second tab");
 
-    // Keyboard focus must activate an inactive pane even without a mouse down.
+    // The shared field follows the pane switched to by the keyboard.
+    keys(cx, &["escape", "tab", "ctrl-down"]);
     cx.update_window(window, |_, win, cx| {
-        let input = workspace.read(cx).files[&0]
-            .command
-            .as_ref()
-            .unwrap()
-            .input
-            .clone();
-        input.update(cx, |field, cx| field.focus(win, cx));
         win.render_frame(cx);
         assert_eq!(win.find(("local-command", 0usize)).focused(), Some(true));
+        assert_eq!(
+            win.find(("local-command", 0usize)).value(),
+            Some("left draft")
+        );
+        assert!(win.try_find(("local-command", other)).is_none());
     })
     .unwrap();
     cx.run_until_parked();

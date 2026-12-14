@@ -1,5 +1,6 @@
 use super::{Arc, LocalFiles, Location, Resume, Workspace, load, store};
 use gpui_kit::{AppContext, TestAppContext, test::TestWindowExt};
+use itinavis_files_ui::{FileDesign, FileLayout};
 
 #[gpui_kit::test]
 async fn named_layout_can_reopen_an_empty_window(cx: &mut TestAppContext) {
@@ -60,6 +61,10 @@ async fn mixed_snapshots_restore_disconnected_without_credentials_or_commands(
     let layout = cx
         .update_window(window, |_, win, cx| {
             w.update(cx, |w, cx| {
+                w.update_pane(cx, |p, cx| {
+                    p.set_design(Some(FileDesign::Finder), cx);
+                    p.set_layout(FileLayout::Gallery, cx);
+                });
                 w.create_tab(
                     0,
                     Some(crate::remote::channels::terminal_location()),
@@ -71,11 +76,17 @@ async fn mixed_snapshots_restore_disconnected_without_credentials_or_commands(
                 let slot = w.files.get_mut(&w.active).unwrap();
                 slot.session = Some(session);
                 slot.terminal_tab = false;
+                slot.pane.update(cx, |p, cx| {
+                    p.set_design(Some(FileDesign::Explorer), cx);
+                    p.set_layout(FileLayout::LargeIcons, cx);
+                });
                 let snapshot = w.capture_layout(true, cx);
                 assert_eq!(snapshot.groups[&0].selected, 1);
                 let automatic = w.snapshot(cx);
                 let group = &automatic.groups[&0];
                 assert_eq!(group.tabs.len(), 2);
+                assert_eq!(group.tabs[0].design, Some(FileDesign::Finder));
+                assert_eq!(group.tabs[1].design, Some(FileDesign::Explorer));
                 assert!(matches!(
                     group.tabs[1].resume,
                     Some(Resume::Server {
@@ -111,7 +122,11 @@ async fn mixed_snapshots_restore_disconnected_without_credentials_or_commands(
         assert!(w.secondary_window);
         assert_eq!(w.files.len(), 2);
         assert_eq!(w.files[&0].pane.read(cx).folder().path, folder.path);
+        assert_eq!(w.files[&0].pane.read(cx).design(), FileDesign::Finder);
+        assert_eq!(w.files[&0].pane.read(cx).layout(), FileLayout::Gallery);
         let slot = &w.files[&w.active];
+        assert_eq!(slot.pane.read(cx).design(), FileDesign::Explorer);
+        assert_eq!(slot.pane.read(cx).layout(), FileLayout::LargeIcons);
         assert!(matches!(
             slot.resume,
             Some(Resume::Server {

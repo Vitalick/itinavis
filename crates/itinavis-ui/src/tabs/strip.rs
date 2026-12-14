@@ -1247,12 +1247,6 @@ impl Workspace {
                             })
                             .when(dragging, |d| d.child(self.drop_areas(group, cx))),
                     )
-                    .when_some(
-                        slot.command
-                            .as_ref()
-                            .filter(|_| self.command_available(id, cx)),
-                        |d, cmd| d.child(self.command_bar(id, cmd, cx)),
-                    )
                     .when(
                         slot.attempt.is_none()
                             && slot.session.as_ref().is_some_and(|s| s.has_terminal())
@@ -1282,7 +1276,10 @@ impl Workspace {
                                             .ghost()
                                             .icon(assets::IconName::SquareTerminal)
                                             .label(title)
-                                            .tooltip(format!("{hint}  Ctrl+↓"))
+                                            .tooltip(format!(
+                                                "{hint}  {}",
+                                                itinavis::shortcut("Ctrl+↓")
+                                            ))
                                             .on_click(cx.listener(move |w, _, win, cx| {
                                                 w.linked_terminal(id, win, cx);
                                             })),

@@ -304,7 +304,11 @@ impl Operation {
                         .ghost()
                         .accessibility_label(details.clone())
                         .label(label("transfer_details"))
-                        .tooltip(format!("{}  Ctrl+J", label("operations")))
+                        .tooltip(format!(
+                            "{}  {}",
+                            label("operations"),
+                            itinavis::shortcut("Ctrl+J")
+                        ))
                         .on_click(move |_, window, cx| {
                             window.remove_notification1::<Operation>(id, cx);
                             let _ = owner.update(cx, |w, cx| {
@@ -744,12 +748,18 @@ impl Workspace {
             .selected(self.transfers.open)
             .toggled(self.transfers.open)
             .accessibility_label(label("operations"))
-            .tooltip(format!("{}  Ctrl+J", label("operations")))
+            .tooltip(format!(
+                "{}  {}",
+                label("operations"),
+                itinavis::shortcut("Ctrl+J")
+            ))
             .on_click(cx.listener(|w, _, _, cx| w.toggle_transfers(cx)));
         if running.clone().any(|j| j.progress.waiting()) {
-            return button
-                .label(format!("? {count}"))
-                .tooltip(format!("{}  Ctrl+J", label("tx_need_choice")));
+            return button.label(format!("? {count}")).tooltip(format!(
+                "{}  {}",
+                label("tx_need_choice"),
+                itinavis::shortcut("Ctrl+J")
+            ));
         }
         if self.transfers.busy() && paused {
             button

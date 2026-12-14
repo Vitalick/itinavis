@@ -316,10 +316,10 @@ impl Workspace {
             && let Some(text) = &mut tip
         {
             if !key.is_empty() {
-                text.push_str(&format!("  {key}"));
+                text.push_str(&format!("  {}", itinavis::shortcut(key)));
             }
             if item == Search {
-                text.push_str(" · Alt+F7");
+                text.push_str(&format!(" · {}", itinavis::shortcut("Alt+F7")));
             }
         }
         let detail = reason.map(label).or_else(|| {
@@ -408,8 +408,7 @@ impl Workspace {
             .accessibility_label(title.to_owned())
             .when_some(tip, |b, tip| b.tooltip(tip))
             .disabled(reason.is_some())
-            .selected(self.checked(item, cx))
-            .on_click(cx.listener(move |w, _, win, cx| w.perform(item, win, cx)));
+            .selected(self.checked(item, cx));
         if bar == Bar::Bottom {
             let disabled = reason.is_some();
             let theme = cx.theme();
@@ -466,7 +465,7 @@ impl Workspace {
                             .text_color(ink)
                             .text_xs()
                             .font_weight(FontWeight::MEDIUM)
-                            .child(key),
+                            .child(itinavis::shortcut(key)),
                     )
                 })
                 .when(!narrow || key.is_empty(), |b| {
@@ -514,6 +513,7 @@ impl Workspace {
                 Create => button.icon(assets::IconName::FolderPlus),
                 Delete => button.icon(assets::IconName::Trash),
                 Drive => button.icon(assets::IconName::HardDrive),
+                Design => button.icon(assets::IconName::PanelsTopLeft),
                 _ if bar == Bar::Side => button.label(title.chars().take(2).collect::<String>()),
                 _ => button.label(title.to_owned()),
             };
@@ -524,7 +524,14 @@ impl Workspace {
         {
             button = button.xsmall().label(direction);
         }
-        button.into_any_element()
+        if item == Design && reason.is_none() {
+            return button
+                .dropdown_menu(self.design_choices(None, cx))
+                .into_any_element();
+        }
+        button
+            .on_click(cx.listener(move |w, _, win, cx| w.perform(item, win, cx)))
+            .into_any_element()
     }
 
     pub(crate) fn toolbar(&self, bar: Bar, window: &Window, cx: &Context<Self>) -> AnyElement {

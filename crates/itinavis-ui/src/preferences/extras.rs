@@ -43,7 +43,7 @@ impl Render for MenuEditor {
                             .border_color(cx.theme().border)
                             .bg(cx.theme().sidebar)
                             .text_xs()
-                            .child(shortcut),
+                            .child(itinavis::shortcut(shortcut)),
                     )
                 })
                 .children(
@@ -261,7 +261,7 @@ impl Preferences {
         rows
     }
 
-    fn columns(&self) -> ColumnSettings {
+    pub(super) fn columns(&self) -> ColumnSettings {
         if self.current {
             self.draft.columns_for(self.pane)
         } else {

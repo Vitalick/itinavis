@@ -73,7 +73,8 @@ const ICONS: [(&str, assets::IconName); 5] = [
     ("drive_optical", assets::IconName::Disc),
 ];
 
-pub(super) fn system_places() -> Vec<(&'static str, PathBuf)> {
+/// Native folder shortcuts. Run this lookup on a background executor.
+pub fn system_places() -> Vec<(&'static str, PathBuf)> {
     let mut seen = HashSet::new();
     [
         ("place_home", dirs::home_dir()),

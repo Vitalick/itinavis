@@ -361,9 +361,16 @@ impl Workspace {
         if !self.can_focus_command(cx) {
             return;
         }
-        if self.settings.command
-            && let Some(line) = self.local_command(self.active, cx)
-        {
+        if self.command_available(self.active, cx) {
+            if self.sending_commands(cx) {
+                return;
+            }
+            if self.command_dispatch.take().is_some() {
+                cx.notify();
+            }
+            let Some(line) = self.local_command(self.active, cx) else {
+                return;
+            };
             line.input.update(cx, |field, cx| field.focus(window, cx));
         } else if let Some(shell) = self.shell() {
             window.focus(&shell.read(cx).focus.clone(), cx);
@@ -452,12 +459,23 @@ impl Workspace {
         menu
     }
 
-    pub(super) fn command_bar(
-        &self,
-        id: PaneId,
-        command: &CommandLine,
-        cx: &Context<Self>,
-    ) -> AnyElement {
+    pub(super) fn bottom_command_bar(
+        &mut self,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if let Some(dispatch) = self.terminal_command_bar(win, cx) {
+            return Some(dispatch);
+        }
+        let id = self.active;
+        if !self.settings.command {
+            return None;
+        }
+        let line = self.local_command(id, cx)?;
+        Some(self.command_bar(id, line, cx))
+    }
+
+    fn command_bar(&self, id: PaneId, command: &CommandLine, cx: &Context<Self>) -> AnyElement {
         let context = cx.weak_entity();
         let history = context.clone();
         let linked = self.can_cd_here(id, cx);
@@ -485,6 +503,23 @@ impl Workspace {
             .gap_2()
             .px_3()
             .py_1()
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .when(self.has_command_targets(cx), |bar| {
+                bar.child(
+                    Button::new("command-targets")
+                        .small()
+                        .ghost()
+                        .icon(assets::IconName::Users)
+                        .accessibility_label(label("terminal_recipients"))
+                        .tooltip(format!(
+                            "{}  {}",
+                            label("terminal_dispatch"),
+                            itinavis::shortcut("Ctrl+Shift+M")
+                        ))
+                        .on_click(cx.listener(|w, _, win, cx| w.send_dialog(win, cx))),
+                )
+            })
             .child(
                 Button::new(("local-terminal", id))
                     .small()
@@ -501,7 +536,11 @@ impl Workspace {
                     .ghost()
                     .icon(IconName::ChevronDown)
                     .accessibility_label(label("local_options"))
-                    .tooltip(format!("{}  Ctrl+Alt+P", label("local_options")))
+                    .tooltip(format!(
+                        "{}  {}",
+                        label("local_options"),
+                        itinavis::shortcut("Ctrl+Alt+P")
+                    ))
                     .on_click(
                         cx.listener(move |w, _, win, cx| w.local_terminal_dialog(id, win, cx)),
                     ),
@@ -542,6 +581,17 @@ impl Workspace {
                     .min_w_0()
                     .capture_key_down(cx.listener(move |w, e: &KeyDownEvent, win, cx| {
                         if w.active != id || !w.command_available(id, cx) {
+                            return;
+                        }
+                        let mods = e.keystroke.modifiers;
+                        if e.keystroke.key == "m"
+                            && mods.shift
+                            && !mods.alt
+                            && (mods.control || mods.secondary(cx))
+                        {
+                            w.send_dialog(win, cx);
+                            win.prevent_default();
+                            cx.stop_propagation();
                             return;
                         }
                         if e.keystroke.modifiers != Modifiers::default() {

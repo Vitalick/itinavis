@@ -42,6 +42,8 @@ struct SavedTab {
     pinned: bool,
     locked: bool,
     navigation: itinavis_files_ui::Navigation,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    design: Option<itinavis_files_ui::FileDesign>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     filter: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -61,6 +63,7 @@ impl SavedTab {
             pinned: false,
             locked: false,
             navigation,
+            design: None,
             filter: String::new(),
             columns: None,
             position: Default::default(),
@@ -96,7 +99,10 @@ impl SavedLayout {
     fn use_launch_folder(&mut self) {
         if let Some(group) = self.groups.get_mut(&self.active) {
             let tab = &mut group.tabs[group.selected];
-            *tab = SavedTab::local(tab.navigation);
+            *tab = SavedTab {
+                design: tab.design,
+                ..SavedTab::local(tab.navigation)
+            };
         } else {
             self.groups.insert(
                 self.active,
@@ -163,6 +169,14 @@ impl Workspace {
                     {
                         links.push((id, tabs.len(), target));
                     }
+                    let columns = match &resume {
+                        None => (pane.columns().local != defaults.local)
+                            .then(|| pane.columns().local.clone()),
+                        Some(Resume::Server { files: true, .. }) => (pane.columns().remote
+                            != defaults.remote)
+                            .then(|| pane.columns().remote.clone()),
+                        _ => None,
+                    };
                     tabs.push(SavedTab {
                         path: resume.is_none().then(|| folder.path.clone()),
                         position: if resume.is_none() {
@@ -178,14 +192,14 @@ impl Workspace {
                         pinned: slot.pinned,
                         locked: pane.path_locked(),
                         navigation: pane.navigation(),
+                        design: pane.design_override(),
                         filter: if resume.is_some() {
                             String::new()
                         } else {
                             pane.filter().to_owned()
                         },
                         resume,
-                        columns: (pane.columns().local != defaults.local)
-                            .then(|| pane.columns().local.clone()),
+                        columns,
                     });
                 }
                 if tabs.is_empty() {
@@ -279,6 +293,7 @@ impl Workspace {
     fn should_save_layout(&self) -> bool {
         !self.secondary_window
             && self.settings.restore_layout
+            && !(self.files.is_empty() && self.start_page.is_some())
             && self.settings.read_error.is_none()
             && self.files.is_empty() == self.groups.is_empty()
     }
@@ -347,7 +362,12 @@ impl Workspace {
         }
     }
 
-    pub(crate) fn restore_layout(&mut self, win: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn restore_layout(
+        &mut self,
+        explicit: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if !self.settings.restore_layout
             || self.settings.ask_at_start
             || self.settings.read_error.is_some()
@@ -360,7 +380,7 @@ impl Workspace {
         if saved.startup != self.settings.startup {
             return false;
         }
-        if crate::startup::explicit_folder() {
+        if explicit {
             saved.use_launch_folder();
         }
         self.mode = view::WorkMode::Files;
@@ -455,6 +475,17 @@ impl Workspace {
                 }
                 self.add_files(id, remote::channels::terminal_location(), win, cx);
                 let slot = self.files.get_mut(&id).unwrap();
+                slot.pane.update(cx, |p, cx| {
+                    p.set_design(tab.design, cx);
+                    if matches!(resume, Resume::Server { files: true, .. }) {
+                        p.set_navigation(tab.navigation, cx);
+                        if let Some(remote) = tab.columns {
+                            let mut columns = p.columns().clone();
+                            columns.remote = remote;
+                            p.set_columns(columns, cx);
+                        }
+                    }
+                });
                 slot.resume = Some(resume);
                 slot.title = tab.title;
                 slot.pinned = tab.pinned;
@@ -469,6 +500,7 @@ impl Workspace {
             slot.pinned = tab.pinned && restored;
             slot.pane.update(cx, |p, cx| {
                 p.set_navigation(tab.navigation, cx);
+                p.set_design(tab.design, cx);
                 if restored {
                     if let Some(local) = tab.columns {
                         let mut columns = p.columns().clone();

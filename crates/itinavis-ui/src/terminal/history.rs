@@ -165,11 +165,9 @@ impl Shell {
         let clear = owner.clone();
         menu.separator()
             .item(
-                PopupMenuItem::new(format!("{}    Ctrl+Shift+H", label("terminal_find"))).on_click(
-                    move |_, win, cx| {
-                        let _ = find.update(cx, |s, cx| s.find_dialog(win, cx));
-                    },
-                ),
+                shortcut_item("terminal_find", "Ctrl+Shift+H").on_click(move |_, win, cx| {
+                    let _ = find.update(cx, |s, cx| s.find_dialog(win, cx));
+                }),
             )
             .item(
                 PopupMenuItem::new(label("terminal_history_copy")).on_click(move |_, _, cx| {

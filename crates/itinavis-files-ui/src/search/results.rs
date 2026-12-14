@@ -130,8 +130,8 @@ impl Search {
         {
             // Only the archive belongs to the provider. Formatting the member
             // as a provider path can lose it on encoded storage backends.
-            let mut text = self.root.source.display_path(archive);
-            if self.root.source.is_remote() {
+            let mut text = self.root.display_path(archive);
+            if self.root.remote {
                 text.push('/');
                 text.push_str(&member.to_string_lossy().replace('\\', "/"));
             } else {
@@ -140,7 +140,7 @@ impl Search {
             }
             text
         } else {
-            self.root.source.display_path(path)
+            self.root.display_path(path)
         }
     }
 
@@ -251,16 +251,35 @@ impl Search {
             )
     }
 
+    fn result_filter(
+        value: SharedString,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Entity<InputState>, Subscription) {
+        let filter = cx.new(|cx| {
+            InputState::new(win, cx)
+                .placeholder(label("search_result_filter"))
+                .default_value(value)
+        });
+        let events = cx.subscribe(&filter, |s, _, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                s.update_results(cx);
+            }
+        });
+        (filter, events)
+    }
+
+    pub(super) fn rebind_filter(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if let Some(view) = &mut self.result_view {
+            (view.filter, view._events) =
+                Self::result_filter(view.filter.read(cx).value(), win, cx);
+        }
+    }
+
     pub(super) fn result_list(&mut self, win: &mut Window, cx: &mut Context<Self>) -> Div {
         // Keep the worker's append-only path cheap until the search ends.
         if self.running.is_none() && self.result_view.is_none() && !self.results.hits.is_empty() {
-            let filter =
-                cx.new(|cx| InputState::new(win, cx).placeholder(label("search_result_filter")));
-            let events = cx.subscribe(&filter, |s, _, event, cx| {
-                if matches!(event, InputEvent::Change) {
-                    s.update_results(cx);
-                }
-            });
+            let (filter, events) = Self::result_filter(SharedString::default(), win, cx);
             self.result_view = Some(View {
                 filter,
                 sort: None,

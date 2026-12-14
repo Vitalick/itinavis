@@ -312,6 +312,6 @@ fn shortcut_row(name: String, shortcut: &'static str, cx: &App) -> Div {
         .child(
             div()
                 .text_color(cx.theme().muted_foreground)
-                .child(shortcut),
+                .child(itinavis::shortcut(shortcut)),
         )
 }

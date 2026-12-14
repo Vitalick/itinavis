@@ -1,5 +1,6 @@
 use super::{Arc, Layout, LocalFiles, Location, SavedGroup, Workspace, windows};
 use gpui_kit::{AppContext, TestAppContext};
+use itinavis_files_ui::{FileDesign, FileLayout};
 
 async fn close_pair(cx: &mut TestAppContext, empty_first: bool) {
     let temp = tempfile::tempdir().unwrap();
@@ -25,6 +26,14 @@ async fn close_pair(cx: &mut TestAppContext, empty_first: bool) {
         .await
         .unwrap();
     cx.run_until_parked();
+    cx.update(|cx| {
+        real.update(cx, |w, cx| {
+            w.update_pane(cx, |p, cx| {
+                p.set_design(Some(FileDesign::Finder), cx);
+                p.set_layout(FileLayout::Gallery, cx);
+            });
+        });
+    });
     cx.update_window(main, |_, win, cx| {
         empty.update(cx, |w, cx| {
             w.close_group(0, win, cx);
@@ -75,6 +84,14 @@ async fn close_pair(cx: &mut TestAppContext, empty_first: bool) {
             assert_eq!(w.active, 0);
             let others = Workspace::other_workspaces(cx);
             assert_eq!(others.len(), 1);
+            assert_eq!(
+                others[0].read(cx).active_pane(cx).design_override(),
+                Some(FileDesign::Finder)
+            );
+            assert_eq!(
+                others[0].read(cx).active_pane(cx).layout(),
+                FileLayout::Gallery
+            );
             assert_eq!(others[0].read(cx).active_pane(cx).folder().path, child);
 
             // A launch folder populates the empty primary only. Do not mutate

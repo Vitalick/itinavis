@@ -111,6 +111,10 @@ fn long_statement_cancels_without_breaking_next_query() {
 #[gpui_kit::test]
 async fn query_window_executes_only_after_user_action(cx: &mut gpui_kit::TestAppContext) {
     use gpui_kit::{AppContext, test::TestWindowExt};
+    cx.set_platform_info(gpui_kit::PlatformInfo {
+        os: gpui_kit::OperatingSystem::Mac,
+        target: gpui_kit::PlatformTarget::Native,
+    });
     let (_temp, path) = database();
     cx.background_executor.allow_parking();
     let (window, view) = cx
@@ -141,4 +145,26 @@ async fn query_window_executes_only_after_user_action(cx: &mut gpui_kit::TestApp
         assert!(win.find(("sql-cell", 101usize)).visible());
     })
     .unwrap();
+    for key in ["cmd-enter", "ctrl-enter"] {
+        let query = format!("SELECT '{key}'");
+        cx.update_window(window, |_, win, cx| {
+            win.activate_window();
+            let input = view.read(cx).sql.clone();
+            input.update(cx, |i, cx| {
+                i.set_value(query.clone(), win, cx);
+                i.focus(win, cx);
+            });
+            win.press(key, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let console = view.read(cx);
+            assert_eq!(console.sql.read(cx).value().as_str(), query);
+            assert_eq!(
+                console.table.as_ref().expect("query result").rows[0][0],
+                key
+            );
+        });
+    }
 }

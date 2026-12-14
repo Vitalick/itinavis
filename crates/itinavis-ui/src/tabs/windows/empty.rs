@@ -12,6 +12,8 @@ enum Start {
 
 impl Workspace {
     pub(crate) fn reset_empty_window(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_dispatch(cx);
+        self.start_page = None;
         self.groups.clear();
         self.recent.clear();
         self.ratios.clear();
@@ -35,24 +37,22 @@ impl Workspace {
         let folder = match action {
             Start::Files | Start::Computer => self.local.clone(),
             Start::Reopen => {
-                let Some(path) = self.closed.pop_front() else {
+                let Some(tab) = self.closed.pop_front() else {
                     return;
                 };
-                self.local.at(path)
+                self.first_tab(self.local.at(tab.path), win, cx);
+                self.update_pane(cx, |p, cx| tab.view.apply(p, cx));
+                return;
             }
             Start::Terminal => remote::channels::terminal_location(),
         };
-        let id = self.next_id;
-        self.next_id += 1;
-        self.layout = Layout::Pane(id);
-        self.groups.insert(id, Group::new(id));
-        self.add_files(id, folder, win, cx);
-        self.select_tab(id, win, cx);
+        self.first_tab(folder, win, cx);
         match action {
             Start::Computer => self.update_pane(cx, FilePane::show_computer),
             Start::Terminal => {
                 // The normal local launcher replaces a waiting terminal slot
                 // in place, keeping the window at exactly one tab.
+                let id = self.active;
                 let slot = self.files.get_mut(&id).unwrap();
                 slot.resume = Some(Resume::Local {
                     program: label("new_shell"),
@@ -64,6 +64,19 @@ impl Workspace {
             }
             Start::Files | Start::Reopen => {}
         }
+    }
+
+    pub(crate) fn first_tab(&mut self, folder: Location, win: &mut Window, cx: &mut Context<Self>) {
+        if !self.files.is_empty() {
+            return;
+        }
+        self.start_page = None;
+        let id = self.next_id;
+        self.next_id += 1;
+        self.layout = Layout::Pane(id);
+        self.groups.insert(id, Group::new(id));
+        self.add_files(id, folder, win, cx);
+        self.select_tab(id, win, cx);
     }
 
     pub(crate) fn window_button(
@@ -85,7 +98,7 @@ impl Workspace {
             .icon(assets::IconName::CopyPlus)
             .when(!narrow, |b| b.label(title.clone()))
             .accessibility_label(title.clone())
-            .tooltip(format!("{title}  Ctrl+Alt+N"))
+            .tooltip(format!("{title}  {}", itinavis::shortcut("Ctrl+Alt+N")))
             .on_click(cx.listener(|w, _, win, cx| w.new_window(None, win, cx)))
     }
 
@@ -140,7 +153,7 @@ impl Workspace {
                             .border_color(cx.theme().border.opacity(0.58))
                             .bg(cx.theme().button_active.opacity(0.68))
                             .text_xs()
-                            .child(shortcut),
+                            .child(itinavis::shortcut(shortcut)),
                     )
                 })
                 .on_click(cx.listener(move |w, _, win, cx| w.start_tab(action, win, cx)))
@@ -165,19 +178,31 @@ impl Workspace {
                         .size_full(),
                 )
             })
+            .children(self.activities.tab_strip(win, cx))
             .on_key_down(cx.listener(|w, event: &KeyDownEvent, win, cx| {
                 let key = &event.keystroke;
                 let m = key.modifiers;
                 if win.has_active_dialog(cx) {
                     return;
                 }
-                match (key.key.as_str(), m.control, m.shift, m.alt, m.platform) {
+                let command = m.platform && cx.platform_info().is_mac() && !m.control;
+                let new_window = command && key.key == "n" && !m.shift && !m.alt;
+                match (
+                    key.key.as_str(),
+                    m.control || command,
+                    m.shift,
+                    m.alt,
+                    m.platform && !command,
+                ) {
                     ("escape", false, false, false, false) if w.dismiss_operations() => {
                         win.focus(&w.focus, cx);
                         cx.notify();
                     }
                     ("j", true, false, false, false) => w.toggle_transfers(cx),
-                    ("n", true, false, true, false) => w.new_window(None, win, cx),
+                    (",", true, false, false, false) => w.startup_settings(win, cx),
+                    ("o", true, false, false, false) => w.pick_start_folder(win, cx),
+                    ("n", true, false, true, false) if !command => w.new_window(None, win, cx),
+                    _ if new_window => w.new_window(None, win, cx),
                     ("t", true, false, false, false) => w.start_tab(Start::Files, win, cx),
                     ("t", true, true, false, false) | ("t", true, false, true, false) => {
                         w.start_tab(Start::Reopen, win, cx)
@@ -212,24 +237,15 @@ impl Workspace {
                     .test_support()
                     .aria_label(label("window_empty"))
                     .flex_1()
+                    .min_h_0()
                     .flex()
                     .flex_col()
                     .items_center()
                     .justify_center()
                     .gap_3()
                     .p_4()
-                    .child(
-                        Icon::new(assets::IconName::PanelsTopLeft)
-                            .large()
-                            .text_color(cx.theme().primary),
-                    )
-                    .child(
-                        div()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(label("window_drop_tab")),
-                    )
-                    .child(
-                        div()
+                    .map(|body| {
+                        let actions = div()
                             .w_full()
                             .max_w(rems(24.))
                             .flex()
@@ -238,10 +254,26 @@ impl Workspace {
                             .child(button(Start::Files))
                             .child(button(Start::Computer))
                             .child(button(Start::Terminal))
-                            .when_some(self.closed.front(), |d, path| {
-                                d.child(button(Start::Reopen).tooltip(path.display().to_string()))
-                            }),
-                    )
+                            .when_some(self.closed.front(), |d, tab| {
+                                d.child(
+                                    button(Start::Reopen).tooltip(tab.path.display().to_string()),
+                                )
+                            });
+                        if let Some(page) = &self.start_page {
+                            return body.child(self.start_content(page, actions, win, cx));
+                        }
+                        body.child(
+                            Icon::new(assets::IconName::PanelsTopLeft)
+                                .large()
+                                .text_color(cx.theme().primary),
+                        )
+                        .child(
+                            div()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(label("window_drop_tab")),
+                        )
+                        .child(actions)
+                    })
                     .when_some(self.notice.clone(), |d, message| {
                         d.child(
                             div()
@@ -260,6 +292,7 @@ impl Workspace {
 mod tests {
     use super::{Arc, LocalFiles, Location, Workspace, bind_keys};
     use gpui_kit::{AppContext, TestAppContext, test::TestWindowExt};
+    use itinavis_files_ui::{FileDesign, FileLayout};
 
     #[gpui_kit::test]
     async fn empty_window_starts_only_the_requested_tab_and_keeps_undo(cx: &mut TestAppContext) {
@@ -331,6 +364,18 @@ mod tests {
                     assert_eq!(w.files.len(), 1);
                     assert_eq!(w.active_pane(cx).folder().path, dir.path());
                     assert!(w.closed.is_empty());
+                    if index == 0 {
+                        w.update_pane(cx, |p, cx| {
+                            p.set_design(Some(FileDesign::Finder), cx);
+                            p.set_layout(FileLayout::LargeIcons, cx);
+                        });
+                    } else {
+                        assert_eq!(w.active_pane(cx).layout(), FileLayout::LargeIcons);
+                        assert_eq!(
+                            w.active_pane(cx).design_override(),
+                            Some(FileDesign::Finder)
+                        );
+                    }
                     w.close_tab(id, win, cx);
                     assert_eq!(w.next_id, id + 1);
                 });

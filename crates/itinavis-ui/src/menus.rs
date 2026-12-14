@@ -5,7 +5,7 @@ use gpui_kit::component::{
     button::ButtonCustomVariant,
     menu::{PopupMenu, PopupMenuItem},
 };
-use itinavis_files_ui::{ActivityKind, PaneCommand};
+use itinavis_files_ui::{ActivityKind, FileDesign, FileLayout, PaneCommand};
 use serde::{Deserialize, Serialize};
 mod bars;
 mod dialogs;
@@ -94,9 +94,13 @@ items! {
     Remember => ("remember_view",""),
     Startup => ("view_startup", "Ctrl+Alt+L"),
     Colors => ("view_colors", "Ctrl+Shift+P"),
+    Design => ("file_design", ""),
     List => ("list_columns", ""),
     Brief => ("menu_brief", "Ctrl+F1"),
     Detailed => ("menu_detailed", "Ctrl+F2"),
+    SmallIcons => ("view_small_icons", ""),
+    LargeIcons => ("view_large_icons", ""),
+    Gallery => ("view_gallery", ""),
     Hidden => ("show_hidden", ""),
     Brackets => ("brackets", ""),
     ResetTab => ("menu_inherit", ""),
@@ -129,6 +133,7 @@ items! {
 impl From<PaneCommand> for Item {
     fn from(cmd: PaneCommand) -> Self {
         match cmd {
+            PaneCommand::Quick => Self::Quick,
             PaneCommand::View => Self::View,
             PaneCommand::Edit => Self::Edit,
             PaneCommand::Copy => Self::CopyTo,
@@ -208,8 +213,13 @@ impl Workspace {
             Item::Brief => self.active_pane(cx).brief(),
             Item::Detailed => {
                 let pane = self.active_pane(cx);
-                !pane.brief() && pane.navigation() != itinavis_files_ui::Navigation::Columns
+                !pane.brief()
+                    && pane.layout() == FileLayout::List
+                    && pane.navigation() != itinavis_files_ui::Navigation::Columns
             }
+            Item::SmallIcons => self.active_pane(cx).layout() == FileLayout::SmallIcons,
+            Item::LargeIcons => self.active_pane(cx).layout() == FileLayout::LargeIcons,
+            Item::Gallery => self.active_pane(cx).layout() == FileLayout::Gallery,
             Item::Servers | Item::Sidebar => self.servers_visible(),
             Item::Quick => self
                 .preview
@@ -266,9 +276,13 @@ impl Workspace {
                 | Bookmarks
                 | Drive
                 | Quick
+                | Design
                 | List
                 | Brief
                 | Detailed
+                | SmallIcons
+                | LargeIcons
+                | Gallery
                 | Computer
                 | Brackets
                 | Hidden
@@ -284,7 +298,10 @@ impl Workspace {
         match cmd {
             _ if p.is_computer()
                 && file_actions
-                && !matches!(cmd, Open | Path | Refresh | Drive | Computer | Bookmarks) =>
+                && !matches!(
+                    cmd,
+                    Open | Path | Refresh | Drive | Computer | Bookmarks | Design
+                ) =>
             {
                 Some("needs_dir")
             }
@@ -331,6 +348,7 @@ impl Workspace {
             Swap if self.groups.len() < 2 => Some("needs_another"),
             ResetTab
                 if slot.temporary_options == Default::default()
+                    && p.design_override().is_none()
                     && p.columns() == &self.settings.columns_for(self.group(self.active)) =>
             {
                 Some("already_default")
@@ -414,8 +432,17 @@ impl Workspace {
             Remember => self.environment_dialog(view::Purpose::Remember, win, cx),
             Startup => self.environment_dialog(view::Purpose::Startup, win, cx),
             Colors => self.colors_dialog(win, cx),
+            Design => self.listing_settings(win, cx),
             List => self.update_pane(cx, |p, cx| p.edit_columns(win, cx)),
             Brief | Detailed => self.update_pane(cx, |p, cx| p.set_brief(cmd == Brief, cx)),
+            SmallIcons | LargeIcons | Gallery => self.update_pane(cx, |p, cx| {
+                let layout = match cmd {
+                    SmallIcons => FileLayout::SmallIcons,
+                    LargeIcons => FileLayout::LargeIcons,
+                    _ => FileLayout::Gallery,
+                };
+                p.set_layout(layout, cx)
+            }),
             Hidden | Brackets | ResetTab => {
                 let current = self.tab_options(self.active);
                 let local = &mut self.files.get_mut(&self.active).unwrap().temporary_options;
@@ -428,6 +455,7 @@ impl Workspace {
                 self.update_pane(cx, |p, cx| {
                     p.set_options(options, cx);
                     if cmd == ResetTab {
+                        p.set_design(None, cx);
                         p.set_columns(self.settings.columns_for(self.group(self.active)), cx);
                     }
                 });
@@ -472,6 +500,60 @@ impl Workspace {
         }
     }
 
+    // The tab can keep an explicit design even when it happens to match the
+    // pane default. Exactly one entry explains which policy is in effect.
+    fn design_choices(
+        &self,
+        previous: Option<FocusHandle>,
+        cx: &Context<Self>,
+    ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + use<> {
+        let owner = cx.weak_entity();
+        let tab = self.active;
+        let selected = self.active_pane(cx).design_override();
+        let default = self.tab_options(tab).design;
+        move |menu, win, _| {
+            let choice = |design: Option<FileDesign>| {
+                let owner = owner.clone();
+                let title = match design {
+                    Some(design) => label(design.label_key()),
+                    None => format!(
+                        "{} · {}",
+                        label("design_default"),
+                        label(default.label_key())
+                    ),
+                };
+                PopupMenuItem::new(title)
+                    .checked(design == selected)
+                    .on_click(move |_, win, cx| {
+                        let _ = owner.update(cx, |w, cx| {
+                            w.close_menu(win, cx);
+                            if w.active == tab && w.reason(Item::Design, cx).is_none() {
+                                w.update_pane(cx, |p, cx| p.set_design(design, cx));
+                                cx.notify();
+                            }
+                        });
+                    })
+            };
+            let mut menu = menu
+                .accessibility_label(label("file_design"))
+                .when_some(previous.clone(), |m, f| m.action_context(f))
+                .min_w((win.rem_size() * 20.).min(win.viewport_size().width - px(16.)))
+                .scrollable(true);
+            for design in FileDesign::ALL {
+                menu = menu.item(choice(Some(design)));
+            }
+            let owner = owner.clone();
+            menu.separator().item(choice(None)).item(
+                PopupMenuItem::new(label("design_preferences")).on_click(move |_, win, cx| {
+                    let _ = owner.update(cx, |w, cx| {
+                        w.close_menu(win, cx);
+                        w.perform(Item::Design, win, cx);
+                    });
+                }),
+            )
+        }
+    }
+
     fn open_menu(&mut self, index: usize, win: &mut Window, cx: &mut Context<Self>) {
         let animate = self.menus.popup.is_none();
         let previous = self
@@ -487,6 +569,10 @@ impl Workspace {
             let available = self.reason(cmd, cx).is_none();
             let submenu = match cmd {
                 Item::New => self.tab_choices(self.active, None, previous.clone(), win, cx),
+                Item::Design if available => {
+                    let choices = self.design_choices(previous.clone(), cx);
+                    Some(PopupMenu::build(win, cx, choices))
+                }
                 Item::Bookmarks if available => {
                     Some(self.bookmark_choices(previous.clone(), win, cx))
                 }

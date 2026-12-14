@@ -5,6 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 
+[features]
+test-support = []
+
 [dependencies]
 image = { version = "0.25.10", default-features = false }
 rand = "0.10"
@@ -22,6 +25,7 @@ zip = { version = "6", default-features = false, features = ["deflate"] }
 serde = { version = "1", features = ["derive"] }
 itinavis-analysis = { path = "../itinavis-analysis" }
 itinavis-files = { version = "0.2.0", path = "../itinavis-files" }
+itinavis-viewer-ui = { version = "0.2.0", path = "../itinavis-viewer-ui" }
 gpui-kit.workspace = true
 itinavis = { version = "0.2.0", path = "../itinavis" }
 

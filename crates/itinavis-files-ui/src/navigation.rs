@@ -212,7 +212,7 @@ impl FilePane {
 
     /// Left jumps to the first row or root in panels, and up a level in hierarchical views.
     pub fn navigate_side(&mut self, right: bool, cx: &mut Context<Self>) {
-        if self.is_computer() {
+        if self.is_computer() || self.layout() != FileLayout::List {
             self.step(if right { 1 } else { -1 }, cx);
             return;
         }
@@ -356,10 +356,7 @@ impl FilePane {
                         .px_2()
                         .gap_2()
                         .when(!selected, |d| d.hover(move |s| s.bg(hover)))
-                        .child(
-                            self.options
-                                .icon(directory, entry.hidden, entry.system, false, cx),
-                        )
+                        .child(self.entry_icon(entry, selected, false, cx))
                         .child(style.name(item, selected, false, entry.hidden, cx))
                         .when(directory, |d| {
                             d.child(Icon::new(assets::IconName::ChevronRight).small())

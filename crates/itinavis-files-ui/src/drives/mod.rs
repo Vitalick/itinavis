@@ -7,9 +7,10 @@ use std::collections::HashMap;
 mod catalog;
 mod computer;
 mod header;
-pub use computer::DriveStyle;
+pub use computer::{DriveStyle, system_places};
 #[cfg(windows)]
 mod pinned;
+mod places;
 #[cfg(windows)]
 mod shell;
 mod status;
@@ -35,6 +36,7 @@ pub(super) struct Drives {
     actions: Option<(HeaderMenu, Entity<PopupMenu>, Subscription)>,
     place: usize,
     place_scroll: UniformListScrollHandle,
+    sidebar_scroll: UniformListScrollHandle,
 }
 
 struct DriveMenu {
@@ -55,6 +57,7 @@ impl Drives {
             actions: None,
             place: 0,
             place_scroll: UniformListScrollHandle::default(),
+            sidebar_scroll: UniformListScrollHandle::default(),
         };
         if remote {
             state.items.push(Drive::new("/", DriveKind::Network));

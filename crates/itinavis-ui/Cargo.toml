@@ -53,3 +53,6 @@ ssh-key = { version = "0.7.0-rc.11", default-features = false, features = ["ed25
 rand = "0.10"
 tempfile = "3"
 gpui-kit = { workspace = true, features = ["test-support"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+itinavis-files-ui = { path = "../itinavis-files-ui", features = ["test-support"] }

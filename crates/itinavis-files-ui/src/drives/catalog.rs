@@ -4,6 +4,32 @@ use super::*;
 struct Shared(WeakEntity<Catalog>);
 impl Global for Shared {}
 
+#[cfg(feature = "test-support")]
+impl FilePane {
+    /// Install a fixed catalog before creating any local panes. Keep the handle
+    /// alive until the panes take ownership. No system or shell discovery runs.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn sample_places(
+        drives: Vec<Drive>,
+        places: Vec<(&'static str, PathBuf)>,
+        pinned: Vec<PathBuf>,
+        cx: &mut App,
+    ) -> AnyEntity {
+        let catalog = cx.new(|_| Catalog {
+            drives,
+            places,
+            pinned,
+            extras: HashMap::new(),
+            discovery: None,
+            probing: HashMap::new(),
+            _timer: Task::ready(()),
+        });
+        cx.set_global(Shared(catalog.downgrade()));
+        catalog.into_any()
+    }
+}
+
 // Drive letters start out as local on Windows. The probe can refine the
 // kind, but a different Unix device at the same path is a new mount.
 fn same_mount(a: &Drive, b: &Drive) -> bool {

@@ -33,6 +33,7 @@ impl FilePane {
         let title = field.title();
         let name = title.clone();
         let key = field.id.clone();
+        let classic = self.design() == FileDesign::Classic;
         let sort = self
             .set()
             .sort
@@ -40,12 +41,21 @@ impl FilePane {
             .enumerate()
             .find(|(_, s)| s.id == field.id);
         let arrow = sort.map(|(i, s)| {
+            if !classic && self.set().sort.len() == 1 {
+                let icon = if s.descending {
+                    assets::IconName::ChevronDown
+                } else {
+                    assets::IconName::ChevronUp
+                };
+                return Icon::new(icon).small().into_any_element();
+            }
             let arrow = if s.descending { "↓" } else { "↑" };
             if self.set().sort.len() > 1 {
                 format!("{arrow}{}", i + 1)
             } else {
                 arrow.to_owned()
             }
+            .into_any_element()
         });
         let owner = cx.weak_entity();
         let id = cx.entity_id();
@@ -72,9 +82,21 @@ impl FilePane {
                     .items_center()
                     .pl_1()
                     .truncate()
-                    .cursor_pointer()
+                    .when(classic, |d| d.cursor_pointer())
+                    .when(!classic && sort.is_some(), |d| {
+                        d.font_weight(FontWeight::MEDIUM)
+                            .text_color(cx.theme().foreground)
+                    })
+                    .when(!classic && field.id == "name", |d| d.pl_2())
                     .hover(move |d| d.bg(hover))
-                    .child(div().min_w_0().flex_1().truncate().child(title.clone()))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .truncate()
+                            .when(!classic && field.id == "size", |d| d.text_right())
+                            .child(title.clone()),
+                    )
                     .when_some(arrow, |d, s| d.child(s))
                     .tooltip(move |win, cx| {
                         Tooltip::new(format!("{title} · {}", label("field_sort_hint")))
@@ -110,7 +132,13 @@ impl FilePane {
                     .cursor_col_resize()
                     .flex()
                     .justify_center()
-                    .child(div().w(px(1.)).h_full().bg(cx.theme().border))
+                    .items_center()
+                    .child(
+                        div()
+                            .w(px(1.))
+                            .bg(cx.theme().border)
+                            .map(|line| if classic { line.h_full() } else { line.h_4() }),
+                    )
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |pane, e: &MouseDownEvent, win, cx| {

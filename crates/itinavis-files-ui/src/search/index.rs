@@ -34,7 +34,7 @@ impl Selection {
 
 impl Search {
     fn choose_index(&mut self, cx: &mut Context<Self>) {
-        if !available(&self.root) {
+        if !self.location(cx).as_ref().is_some_and(available) {
             return;
         }
         let picker = cx.prompt_for_paths(PathPromptOptions {

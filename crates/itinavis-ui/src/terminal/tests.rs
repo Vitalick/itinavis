@@ -8,6 +8,11 @@ use std::{io, sync::Arc};
 #[path = "tests/throughput.rs"]
 mod throughput;
 
+const MAC: gpui_kit::PlatformInfo = gpui_kit::PlatformInfo {
+    os: gpui_kit::OperatingSystem::Mac,
+    target: gpui_kit::PlatformTarget::Native,
+};
+
 struct Loopback {
     input: Sender<Vec<u8>>,
     output: Receiver<Vec<u8>>,
@@ -210,7 +215,9 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
             ("ctrl-r", b"\x12"),
             ("ctrl-t", b"\x14"),
             ("ctrl-u", b"\x15"),
+            ("ctrl-v", b"\x16"),
             ("ctrl-w", b"\x17"),
+            ("alt-f", b"\x1bf"),
         ] {
             act(cx, &|win, cx| win.press(shortcut, cx));
             assert_eq!(received.try_recv().as_deref(), Ok(expected), "{shortcut}");
@@ -260,6 +267,14 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
     }
     act(cx, &|win, cx| win.press("ctrl-shift-enter", cx));
     cx.update(|cx| assert!(!workspace.read(cx).expanded));
+    let host = cx.update(|cx| cx.platform_info());
+    cx.set_platform_info(MAC);
+    act(cx, &|win, cx| win.press("cmd-shift-enter", cx));
+    cx.update(|cx| assert!(workspace.read(cx).expanded));
+    shell_input(cx);
+    act(cx, &|win, cx| win.press("cmd-shift-enter", cx));
+    cx.update(|cx| assert!(!workspace.read(cx).expanded));
+    cx.set_platform_info(host);
     assert!(received.is_empty());
     tx.try_send(b"\x1b]7;file://server/initial/two%20words\x07".to_vec())
         .unwrap();
@@ -334,6 +349,11 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
     // Cancel and timeout must retain the working directory and unlock the button.
     act(cx, &|win, cx| win.press("enter", cx));
     assert_eq!(received.try_recv().unwrap(), b"\r");
+    cx.set_platform_info(MAC);
+    act(cx, &|win, cx| win.press("cmd-shift-f", cx));
+    act(cx, &|win, cx| win.click("cancel", cx));
+    cx.set_platform_info(host);
+    assert!(received.is_empty());
     act(cx, &|win, cx| win.press("ctrl-shift-f", cx));
     act(cx, &|win, cx| win.click("cancel", cx));
     assert!(received.is_empty());
@@ -508,6 +528,7 @@ async fn folder_reports_reuse_the_original_files_tab_and_never_type_commands(
 
 #[gpui_kit::test]
 async fn block_shortcut_and_hex_view_never_send_input(cx: &mut TestAppContext) {
+    cx.set_platform_info(MAC);
     let temp = tempfile::tempdir().unwrap();
     let folder = Location {
         source: Arc::new(LocalFiles),
@@ -550,21 +571,26 @@ async fn block_shortcut_and_hex_view_never_send_input(cx: &mut TestAppContext) {
             shell.pointer.selected = Some(super::Selection::new((0, 1), (1, 3), false));
             win.focus(&shell.focus, cx);
         });
-        win.press("ctrl-shift-b", cx);
-        assert_eq!(
-            cx.read_from_clipboard()
-                .and_then(|item| item.text())
-                .as_deref(),
-            Some("界x\nB  ")
-        );
-        win.press("ctrl-shift-c", cx);
-        assert_eq!(
-            cx.read_from_clipboard()
-                .and_then(|item| item.text())
-                .as_deref(),
-            Some("界xQ\nbB")
-        );
+        for (key, expected) in [
+            ("ctrl-shift-b", "界x\nB  "),
+            ("ctrl-shift-c", "界xQ\nbB"),
+            ("cmd-shift-b", "界x\nB  "),
+            ("cmd-c", "界xQ\nbB"),
+        ] {
+            win.press(key, cx);
+            assert_eq!(
+                cx.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some(expected),
+                "{key}"
+            );
+        }
+        win.press("cmd-r", cx);
         assert!(received.is_empty());
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("hello".into()));
+        win.press("cmd-v", cx);
+        assert_eq!(received.try_recv().unwrap(), b"hello");
         shell.update(cx, |s, cx| s.confirm_hex(win, cx));
         assert!(shell.read(cx).hex.is_none());
     })
@@ -600,7 +626,7 @@ async fn block_shortcut_and_hex_view_never_send_input(cx: &mut TestAppContext) {
     });
     cx.update_window(window, |_, win, cx| {
         win.focus(&shell.read(cx).focus.clone(), cx);
-        win.press("ctrl-shift-h", cx);
+        win.press("cmd-shift-h", cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -620,6 +646,7 @@ async fn block_shortcut_and_hex_view_never_send_input(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 async fn local_picker_and_session_dispatch_are_reachable(cx: &mut TestAppContext) {
+    use gpui_kit::component::WindowExt;
     let dir = tempfile::tempdir().unwrap();
     let folder = Location {
         source: Arc::new(LocalFiles),
@@ -694,6 +721,17 @@ async fn local_picker_and_session_dispatch_are_reachable(cx: &mut TestAppContext
     .unwrap();
     cx.run_until_parked();
     keys(cx, &["ctrl-shift-m", "#all", "#direct"]);
+    cx.update_window(window, |_, win, cx| {
+        assert!(win.has_active_dialog(cx));
+        assert!(rx_a.is_empty() && rx_b.is_empty());
+        win.click("ok", cx);
+    })
+    .unwrap();
+    cx.background_executor
+        .advance_clock(std::time::Duration::from_millis(300));
+    cx.run_until_parked();
+    keys(cx, &["cmd-c", "cmd-v", "cmd-r"]);
+    assert!(rx_a.is_empty() && rx_b.is_empty());
     for (shortcut, expected) in [("tab", b"\t"), ("ctrl-c", b"\x03")] {
         keys(cx, &[shortcut]);
         assert_eq!(rx_a.try_recv().unwrap(), expected);
@@ -719,13 +757,20 @@ async fn local_picker_and_session_dispatch_are_reachable(cx: &mut TestAppContext
     .unwrap();
     cx.run_until_parked();
     keys(cx, &["ctrl-enter", "=echo 2", "enter"]);
+    keys(cx, &["#ok"]);
+    cx.background_executor
+        .advance_clock(std::time::Duration::from_millis(300));
+    cx.run_until_parked();
     cx.update(|cx| {
         let draft = w.read(cx).shell().unwrap().read(cx).draft.clone().unwrap();
         assert_eq!(draft.read(cx).value().as_str(), "echo 1\necho 2");
     });
     assert!(rx_a.is_empty(), "no partial delivery if one queue is full");
     assert_eq!(rx_b.try_recv().unwrap(), Vec::<u8>::new());
-    keys(cx, &["enter"]);
+    keys(cx, &["enter", "#ok"]);
+    cx.background_executor
+        .advance_clock(std::time::Duration::from_millis(300));
+    cx.run_until_parked();
     assert_eq!(rx_a.try_recv().unwrap(), b"echo 1\recho 2\r");
     assert_eq!(rx_b.try_recv().unwrap(), b"echo 1\recho 2\r");
     cx.background_executor
@@ -766,6 +811,179 @@ async fn local_picker_and_session_dispatch_are_reachable(cx: &mut TestAppContext
     cx.run_until_parked();
     keys(cx, &["ctrl-alt-k", "#guard-password", "=temporary", "#ok"]);
     cx.update(|cx| assert!(!w.read(cx).locked(w.read(cx).active, cx)));
+}
+
+#[gpui_kit::test]
+async fn shared_command_bar_preserves_local_drafts_and_confirms_each_new_audience(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::component::WindowExt;
+    use std::time::Duration;
+    cx.set_platform_info(MAC);
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let mut settings = Settings::read();
+    settings.startup.dual = true;
+    settings.command = true;
+    settings.configured = true;
+    settings.save().unwrap();
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1080.), px(760.)));
+    let (first, rx_a) = async_channel::bounded(8);
+    let (second, rx_b) = async_channel::bounded(8);
+    let (_keep_open, output) = async_channel::bounded(1);
+    cx.update_window(window, |_, win, cx| {
+        win.activate_window();
+        workspace.update(cx, |w, cx| {
+            w.create_tab(1, None, win, cx);
+            for (id, input) in [(1, first), (w.active, second)] {
+                let session = Loopback {
+                    input,
+                    output: output.clone(),
+                };
+                let owner = cx.weak_entity();
+                let shell = cx.new(|cx| Shell::new(session, format!("test-{id}"), owner, cx));
+                let slot = w.files.get_mut(&id).unwrap();
+                slot.shell = Some(shell);
+                slot.terminal_tab = true;
+            }
+            w.select_tab(0, win, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let act = |cx: &mut TestAppContext,
+               action: &dyn Fn(&mut gpui_kit::Window, &mut gpui_kit::App)| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            action(win, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    act(cx, &|win, cx| {
+        win.click(("local-command", 0usize), cx);
+        win.input("local draft", cx);
+        win.click("command-targets", cx);
+    });
+    act(cx, &|win, cx| {
+        assert!(!win.has_active_dialog(cx));
+        assert!(win.try_find(("local-command", 0usize)).is_none());
+        win.click(("group", 1usize), cx);
+        win.render_frame(cx);
+        win.click("command-series", cx);
+        win.click("terminal-command", cx);
+        win.input("echo hi", cx);
+        win.press("enter", cx);
+    });
+    act(cx, &|win, cx| {
+        assert!(win.has_active_dialog(cx));
+        win.click("cancel", cx);
+    });
+    cx.background_executor
+        .advance_clock(Duration::from_millis(300));
+    cx.run_until_parked();
+    assert!(rx_a.is_empty() && rx_b.is_empty());
+    act(cx, &|win, cx| win.click("command-submit", cx));
+    act(cx, &|win, cx| win.click("ok", cx));
+    assert_eq!(rx_a.try_recv().unwrap(), b"echo hi\r");
+    // Pressing a shortcut or invoking the menu directly must not replace the
+    // recipients (or the entire bar) while the second packet is pending.
+    for key in ["ctrl-shift-m", "cmd-shift-m", "escape"] {
+        act(cx, &|win, cx| {
+            win.press(key, cx);
+            assert!(win.try_find("all").is_none());
+            assert!(win.find("command-audience").visible());
+        });
+    }
+    act(cx, &|win, cx| {
+        workspace.update(cx, |w, cx| {
+            assert!(w.sending_commands(cx));
+            w.send_dialog(win, cx);
+            w.focus_command(win, cx);
+            assert!(w.sending_commands(cx));
+        });
+        win.render_frame(cx);
+        assert!(win.try_find("all").is_none());
+        assert!(win.find("command-audience").visible());
+    });
+    cx.background_executor
+        .advance_clock(Duration::from_millis(149));
+    cx.run_until_parked();
+    assert!(rx_b.is_empty());
+    cx.background_executor
+        .advance_clock(Duration::from_millis(1));
+    cx.run_until_parked();
+    assert_eq!(rx_b.try_recv().unwrap(), b"echo hi\r");
+    act(cx, &|win, cx| win.click("command-close", cx));
+    act(cx, &|win, cx| {
+        assert_eq!(
+            win.find(("local-command", 0usize)).value(),
+            Some("local draft")
+        );
+        workspace.update(cx, |w, cx| w.select_tab(1, win, cx));
+    });
+    act(cx, &|win, cx| {
+        assert!(win.try_find(("local-command", 0usize)).is_none());
+        assert!(win.find("terminal-command").visible());
+        win.press("x", cx);
+    });
+    assert_eq!(rx_a.try_recv().unwrap(), b"x");
+    assert!(rx_b.is_empty());
+    act(cx, &|win, cx| win.click("command-targets", cx));
+    act(cx, &|win, cx| {
+        win.click(("destination", 1usize), cx);
+        win.click("direct", cx);
+    });
+    act(cx, &|win, cx| {
+        assert!(win.has_active_dialog(cx));
+        win.click("ok", cx);
+    });
+    act(cx, &|win, cx| win.press("z", cx));
+    assert_eq!(rx_a.try_recv().unwrap(), b"z");
+    assert_eq!(rx_b.try_recv().unwrap(), b"z");
+    act(cx, &|win, cx| {
+        workspace.update(cx, |w, cx| w.focus_command(win, cx))
+    });
+    act(cx, &|win, cx| win.press("f", cx));
+    assert_eq!(rx_a.try_recv().unwrap(), b"f");
+    assert!(rx_b.is_empty(), "ordinary PTY input must never broadcast");
+
+    // A real tab change can unmount the bar. It must cancel the remainder
+    // explicitly, including packets whose timers are already scheduled.
+    act(cx, &|win, cx| {
+        win.click("command-series", cx);
+        win.click("terminal-command", cx);
+        win.input("pwd", cx);
+        win.press("enter", cx);
+    });
+    act(cx, &|win, cx| win.click("ok", cx));
+    assert_eq!(rx_a.try_recv().unwrap(), b"pwd\r");
+    act(cx, &|win, cx| {
+        workspace.update(cx, |w, cx| w.select_tab(0, win, cx));
+        win.render_frame(cx);
+        assert_eq!(
+            workspace.read(cx).notice,
+            Some(itinavis::label("terminal_series_cancel"))
+        );
+    });
+    cx.background_executor
+        .advance_clock(Duration::from_millis(300));
+    cx.run_until_parked();
+    assert!(rx_b.is_empty());
 }
 
 #[gpui_kit::test]

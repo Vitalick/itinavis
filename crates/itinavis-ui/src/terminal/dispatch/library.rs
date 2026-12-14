@@ -1,5 +1,6 @@
 //! Command library. This dialog can edit a draft but never has a send action.
 use super::*;
+use gpui_kit::component::input::Textarea;
 mod store;
 use store::Entries;
 
@@ -78,7 +79,7 @@ impl Dispatch {
     fn valid_draft(&self, cx: &App) -> bool {
         self.targets
             .iter()
-            .find(|r| r.id == self.active)
+            .find(|r| Some(r.id) == self.current)
             .is_none_or(|r| {
                 r.shell
                     .upgrade()

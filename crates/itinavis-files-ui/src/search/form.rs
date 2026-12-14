@@ -32,9 +32,9 @@ impl Search {
             Section::Text => &self.fields[1],
             Section::Limits => &self.fields[2],
             Section::Presets => &self.presets.name,
-            Section::Attributes | Section::Duplicates => return,
+            Section::Attributes | Section::Duplicates => return win.focus(&self.focus_handle, cx),
             #[cfg(windows)]
-            Section::Index => return,
+            Section::Index => return win.focus(&self.focus_handle, cx),
         };
         field.update(cx, |field, cx| field.focus(win, cx));
     }
@@ -486,10 +486,81 @@ impl Search {
             .child(note("search_duplicate_hint", cx))
     }
 
+    fn extra_conditions(&self, cx: &App) -> bool {
+        #[cfg(windows)]
+        if self.index.enabled {
+            return true;
+        }
+        let visible = Rules {
+            current_only: self.rules.current_only,
+            case: self.rules.case,
+            ..Rules::default()
+        };
+        self.rules != visible
+            || self.fields[2..]
+                .iter()
+                .any(|field| !field.read(cx).value().is_empty())
+    }
+
+    pub(crate) fn blank(&self, cx: &App) -> bool {
+        !self.started
+            && !self.extra_conditions(cx)
+            && self.rules == Rules::default()
+            && self.fields[..2]
+                .iter()
+                .all(|field| field.read(cx).value().is_empty())
+    }
+
+    fn mode_button(&self, cx: &Context<Self>) -> Button {
+        let title = if self.advanced {
+            "search_simple"
+        } else if self.extra_conditions(cx) {
+            "search_more_active"
+        } else {
+            "search_more"
+        };
+        Button::new("search-mode")
+            .small()
+            .compact()
+            .label(label(title))
+            .icon(assets::IconName::Settings)
+            .on_click(cx.listener(|s, _, win, cx| {
+                s.advanced = !s.advanced;
+                s.section = Section::General;
+                s.focus_criteria(win, cx);
+                cx.notify();
+            }))
+    }
+
     pub(super) fn criteria(&self, win: &Window, cx: &Context<Self>) -> Div {
         use Section::*;
+        if !self.advanced {
+            return div()
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .child(row().child(self.input(0)).child(self.input(1)))
+                .child(
+                    row()
+                        .flex_wrap()
+                        .child(self.toggle(
+                            "search_subfolders",
+                            !self.rules.current_only,
+                            |r| r.current_only = !r.current_only,
+                            cx,
+                        ))
+                        .child(self.toggle(
+                            "search_case",
+                            self.rules.case,
+                            |r| r.case = !r.case,
+                            cx,
+                        ))
+                        .child(self.mode_button(cx)),
+                );
+        }
         let tabs = row()
             .flex_wrap()
+            .when(self.in_tab, |d| d.child(self.mode_button(cx)))
             .children(
                 [
                     (General, "search_general"),
@@ -504,7 +575,7 @@ impl Search {
                 .into_iter()
                 .filter_map(|(tab, key)| {
                     #[cfg(windows)]
-                    if tab == Index && !index::available(&self.root) {
+                    if tab == Index && !self.location(cx).as_ref().is_some_and(index::available) {
                         return None;
                     }
                     #[cfg(windows)]

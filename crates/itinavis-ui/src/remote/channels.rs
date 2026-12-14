@@ -200,6 +200,7 @@ impl Workspace {
                 // This profile's format must not change its neighboring tabs.
                 let mut columns = p.columns().clone();
                 columns.remote.brief = view == FileView::Brief;
+                columns.remote.layout = itinavis_files_ui::FileLayout::List;
                 p.set_columns(columns, cx);
             }
         });
@@ -669,16 +670,18 @@ impl Workspace {
             )
             .capture_key_down(cx.listener(move |w, e: &KeyDownEvent, win, cx| {
                 let key = &e.keystroke;
-                if !key.modifiers.control {
+                let mods = key.modifiers;
+                let command = mods.platform && cx.platform_info().is_mac() && !mods.control;
+                if !(command || (mods.control && !mods.platform)) {
                     return;
                 }
-                if key.modifiers.alt && key.key == "p" {
+                if mods.alt && key.key == "p" {
                     w.local_terminal_dialog(id, win, cx);
-                } else if key.modifiers.alt && key.key == "l" {
+                } else if mods.alt && key.key == "l" {
                     w.environment_dialog(view::Purpose::Startup, win, cx);
-                } else if key.key == "tab" {
-                    w.cycle_tab(if key.modifiers.shift { -1 } else { 1 }, win, cx);
-                } else if key.modifiers.shift {
+                } else if !command && key.key == "tab" {
+                    w.cycle_tab(if mods.shift { -1 } else { 1 }, win, cx);
+                } else if mods.shift && !mods.alt {
                     match key.key.as_str() {
                         "t" => w.choose_tab(
                             id,
@@ -728,7 +731,11 @@ impl Workspace {
                             .disabled(!files)
                             .small()
                             .ghost()
-                            .tooltip(format!("{}  Ctrl+Shift+F", label("shell_files_hint")))
+                            .tooltip(format!(
+                                "{}  {}",
+                                label("shell_files_hint"),
+                                itinavis::shortcut("Ctrl+Shift+F")
+                            ))
                             .label(label(if shell.read(cx).loading_files {
                                 "terminal_folder_loading"
                             } else {
@@ -784,8 +791,9 @@ impl Workspace {
                                 "maximize"
                             }))
                             .tooltip(format!(
-                                "{}  Ctrl+Shift+Enter",
-                                label(if self.expanded { "restore" } else { "maximize" })
+                                "{}  {}",
+                                label(if self.expanded { "restore" } else { "maximize" }),
+                                itinavis::shortcut("Ctrl+Shift+Enter")
                             ))
                             .on_click(cx.listener(move |w, _, win, cx| {
                                 w.activate(id, cx);

@@ -228,6 +228,61 @@ impl FileSource for Remote {
 }
 
 #[gpui_kit::test]
+async fn explorer_toolbar_copies_files_even_with_command_line_focus(cx: &mut TestAppContext) {
+    use gpui_kit::{px, size};
+    use itinavis_files_ui::FileDesign;
+
+    let temp = tempfile::tempdir().unwrap();
+    let from = folder(temp.path(), "from");
+    let to = folder(temp.path(), "to");
+    let file = from.path.join("readme.txt");
+    fs::write(&file, b"example").unwrap();
+    let (window, w) = workspace(cx, &from).await;
+    cx.simulate_window_resize(window, size(px(1100.), px(750.)));
+    let pane = cx
+        .update_window(window, |_, win, cx| {
+            win.activate_window();
+            let pane = w.read(cx).files[&0].pane.clone();
+            pane.update(cx, |p, cx| p.set_design(Some(FileDesign::Explorer), cx));
+            pane
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click(Arc::<Path>::from(file), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let toolbar = |cx: &mut TestAppContext, action: &'static str| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click(("local-command", 0usize), cx);
+            win.render_frame(cx);
+            win.click(action, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    toolbar(cx, "browser-copy");
+    cx.update(|cx| pane.update(cx, |p, cx| p.go_to(to.path.clone(), cx)));
+    cx.run_until_parked();
+    toolbar(cx, "browser-paste");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("tx-name").value(), Some("readme.txt"));
+        assert_eq!(win.find("tx-path").value(), to.path.to_str());
+        assert!(w.read(cx).transfers.jobs.is_empty());
+        win.press("enter", cx);
+    })
+    .unwrap();
+    wait_for(cx, &w, |w| {
+        w.transfers.jobs.len() == 1 && matches!(w.transfers.jobs[0].state, Status::Done)
+    });
+    assert_eq!(fs::read(to.path.join("readme.txt")).unwrap(), b"example");
+}
+
+#[gpui_kit::test]
 async fn clipboard_local_and_remote_respects_focus_cancel_and_replacement(cx: &mut TestAppContext) {
     let copy = if cfg!(target_os = "macos") {
         "cmd-c"

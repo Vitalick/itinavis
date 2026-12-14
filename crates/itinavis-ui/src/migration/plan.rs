@@ -272,7 +272,10 @@ impl Preview {
                     );
                     let mode = if let Change::View(_, brief) = &row.change {
                         draft.edit_panes(Some(group), |o| o.navigation = Some(Navigation::Panels));
-                        draft.edit_columns(Some(group), |c| c.local.brief = *brief);
+                        draft.edit_columns(Some(group), |c| {
+                            c.local.brief = *brief;
+                            c.local.layout = itinavis_files_ui::FileLayout::List;
+                        });
                         if *brief { "menu_brief" } else { "detail_mode" }
                     } else {
                         draft.edit_panes(Some(group), |o| o.navigation = Some(Navigation::Tree));

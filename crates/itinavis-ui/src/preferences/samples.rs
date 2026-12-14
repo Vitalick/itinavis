@@ -61,7 +61,7 @@ impl Preferences {
                                 .child(
                                     div()
                                         .text_color(cx.theme().muted_foreground)
-                                        .child(shortcut),
+                                        .child(itinavis::shortcut(shortcut)),
                                 )
                         }),
                     ),

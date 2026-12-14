@@ -62,7 +62,7 @@ impl Workspace {
             .aria_expanded(showing)
             .icon(assets::IconName::Plus)
             .accessibility_label(label("tab_new"))
-            .tooltip(format!("{}  {key}", label("tab_new")))
+            .tooltip(format!("{}  {}", label("tab_new"), itinavis::shortcut(key)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |w, _, win, cx| {

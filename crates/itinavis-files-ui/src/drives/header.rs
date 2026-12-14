@@ -1,4 +1,5 @@
 use super::*;
+mod browser;
 use gpui_kit::component::{Selectable, menu::DropdownMenu, tooltip::Tooltip};
 
 fn drive_button(id: impl Into<ElementId>, active: bool, cx: &App) -> Button {
@@ -296,11 +297,7 @@ impl FilePane {
         }
         let compact = width < 26.;
         let narrow = width < 18.;
-        let path = if self.is_computer() {
-            label("all_drives").into()
-        } else {
-            self.path_label(&self.folder.path)
-        };
+
         let owner = cx.weak_entity();
         let hidden = move |action| match action {
             Action::Back | Action::Forward | Action::Bookmarks => compact,
@@ -352,19 +349,7 @@ impl FilePane {
                         p.root(cx);
                     })),
             )
-            .child(
-                Button::new("parent")
-                    .ghost()
-                    .small()
-                    .icon(assets::IconName::ArrowUp)
-                    .tooltip(format!("{}  Backspace", label("up")))
-                    .accessibility_label(label("up"))
-                    .disabled(!self.is_computer() && !self.can_parent())
-                    .on_click(cx.listener(|p, _, _, cx| {
-                        cx.emit(PaneEvent::Activate);
-                        p.parent(cx);
-                    })),
-            )
+            .child(self.parent_button(cx))
             .when(!narrow, |d| {
                 d.child(
                     div()
@@ -375,23 +360,7 @@ impl FilePane {
                 )
             })
             .child(Action::Edit.button(self, cx))
-            .child(
-                div()
-                    .id("current-path")
-                    .test_support()
-                    .flex_1()
-                    .min_w_0()
-                    .h_7()
-                    .overflow_hidden()
-                    .cursor_text()
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(PaneEvent::OpenPath)))
-                    .tooltip(move |win, cx| Tooltip::new(path.clone()).build(win, cx))
-                    .child(container_query(cx.processor(
-                        |pane, size: Size<Pixels>, win, cx| {
-                            pane.breadcrumbs(size.width / win.rem_size(), cx)
-                        },
-                    ))),
-            )
+            .child(self.path_crumbs(cx))
             .children(buttons(&[
                 Action::Bookmarks, // quick access
                 Action::Filter,
@@ -451,6 +420,47 @@ impl FilePane {
                         }),
                 )
             })
+    }
+
+    fn parent_button(&self, cx: &Context<Self>) -> Button {
+        Button::new("parent")
+            .ghost()
+            .small()
+            .icon(assets::IconName::ArrowUp)
+            .tooltip(format!(
+                "{}  {}",
+                label("up"),
+                itinavis::shortcut("Backspace")
+            ))
+            .accessibility_label(label("up"))
+            .disabled(!self.is_computer() && !self.can_parent())
+            .on_click(cx.listener(|p, _, _, cx| {
+                cx.emit(PaneEvent::Activate);
+                p.parent(cx);
+            }))
+    }
+
+    fn path_crumbs(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let path = if self.is_computer() {
+            label("all_drives").into()
+        } else {
+            self.path_label(&self.folder.path)
+        };
+        div()
+            .id("current-path")
+            .test_support()
+            .flex_1()
+            .min_w_0()
+            .h_7()
+            .overflow_hidden()
+            .cursor_text()
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(PaneEvent::OpenPath)))
+            .tooltip(move |win, cx| Tooltip::new(path.clone()).build(win, cx))
+            .child(container_query(cx.processor(
+                |pane, size: Size<Pixels>, win, cx| {
+                    pane.breadcrumbs(size.width / win.rem_size(), cx)
+                },
+            )))
     }
 
     fn menu_host(&self, button: impl IntoElement) -> AnyElement {
@@ -697,6 +707,11 @@ impl Action {
 
     fn button(self, pane: &FilePane, cx: &Context<FilePane>) -> AnyElement {
         let (id, key, icon) = self.info();
+        let icon = match (self, pane.design()) {
+            (Self::Back, FileDesign::Finder) => assets::IconName::ChevronLeft,
+            (Self::Forward, FileDesign::Finder) => assets::IconName::ChevronRight,
+            _ => icon,
+        };
         let title = label(key);
         let shortcut = match self {
             Self::Back => "  Alt+←",
@@ -710,7 +725,7 @@ impl Action {
             .ghost()
             .small()
             .icon(icon)
-            .tooltip(format!("{title}{shortcut}"))
+            .tooltip(format!("{title}  {}", itinavis::shortcut(shortcut.trim())))
             .accessibility_label(title)
             .disabled(self.disabled(pane))
             .when(matches!(self, Self::Map), |b| b.toggled(pane.map_open()))

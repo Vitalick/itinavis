@@ -287,7 +287,7 @@ impl Workspace {
                                 .ghost()
                                 .icon(assets::IconName::MonitorDot)
                                 .accessibility_label(title.clone())
-                                .tooltip(format!("{title}  Ctrl+N"))
+                                .tooltip(format!("{title}  {}", itinavis::shortcut("Ctrl+N")))
                                 .toggled(shown)
                                 .on_click(cx.listener(|w, _, win, cx| w.toggle_servers(win, cx))),
                         ),

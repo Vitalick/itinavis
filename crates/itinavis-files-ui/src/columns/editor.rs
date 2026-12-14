@@ -388,6 +388,7 @@ impl Render for Editor {
                             .label(label("field_brief"))
                             .checked(set.brief)
                             .on_click(cx.listener(|editor, value: &bool, _, cx| {
+                                editor.set_mut().layout = FileLayout::List;
                                 editor.set_mut().brief = *value;
                                 cx.notify();
                             })),

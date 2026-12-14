@@ -17,6 +17,50 @@ pub(crate) use windows::WindowAreas;
 
 pub(super) type TabId = usize;
 
+pub(super) struct ClosedTab {
+    path: PathBuf,
+    view: FileTabView,
+}
+
+/// Keep the content format of the tab while inheriting widths, colors and
+/// fonts from the receiving pane.
+pub(crate) struct FileTabView {
+    design: Option<itinavis_files_ui::FileDesign>,
+    navigation: itinavis_files_ui::Navigation,
+    layout: itinavis_files_ui::FileLayout,
+    brief: bool,
+}
+
+impl FileTabView {
+    pub(crate) fn capture(pane: &FilePane) -> Self {
+        let fields = if pane.folder().source.is_remote() {
+            &pane.columns().remote
+        } else {
+            &pane.columns().local
+        };
+        Self {
+            design: pane.design_override(),
+            navigation: pane.navigation(),
+            layout: fields.layout,
+            brief: fields.brief,
+        }
+    }
+
+    pub(crate) fn apply(self, pane: &mut FilePane, cx: &mut Context<FilePane>) {
+        let mut columns = pane.columns().clone();
+        let fields = if pane.folder().source.is_remote() {
+            &mut columns.remote
+        } else {
+            &mut columns.local
+        };
+        fields.layout = self.layout;
+        fields.brief = self.brief;
+        pane.set_columns(columns, cx);
+        pane.set_navigation(self.navigation, cx);
+        pane.set_design(self.design, cx);
+    }
+}
+
 pub(super) struct Group {
     pub active: TabId,
     pub(super) tabs: Vec<TabId>,
@@ -181,10 +225,12 @@ impl Workspace {
             self.copy_session(from, id, cx);
             let source = self.files[&from].pane.read(cx);
             let mode = source.navigation();
+            let design = source.design_override();
             let columns = source.columns().clone();
             let filter = source.filter().to_owned();
             self.files[&id].pane.update(cx, |p, cx| {
                 p.set_navigation(mode, cx);
+                p.set_design(design, cx);
                 p.set_columns(columns, cx);
                 if !filter.is_empty() {
                     p.set_filter(&filter, cx);
@@ -236,16 +282,21 @@ impl Workspace {
     }
 
     pub(super) fn reopen_tab(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        if let Some(path) = self.closed.pop_front() {
-            self.create_tab(self.active, Some(self.local.at(path)), win, cx);
+        if let Some(tab) = self.closed.pop_front() {
+            self.create_tab(self.active, Some(self.local.at(tab.path)), win, cx);
+            self.update_pane(cx, |p, cx| tab.view.apply(p, cx));
         }
     }
 
     fn forget_tab(&mut self, id: TabId, cx: &App) {
         if let Some(slot) = self.files.remove(&id) {
-            let folder = slot.pane.read(cx).folder();
+            let pane = slot.pane.read(cx);
+            let folder = pane.folder();
             if !folder.source.is_remote() {
-                self.closed.push_front(folder.path.clone());
+                self.closed.push_front(ClosedTab {
+                    path: folder.path.clone(),
+                    view: FileTabView::capture(pane),
+                });
                 self.closed.truncate(20);
             }
         }

@@ -63,4 +63,33 @@ async fn document_window_reuses_tabs_and_guards_drafts(cx: &mut TestAppContext) 
                 .all(|t| !t.dirty(cx))
         )
     });
+    cx.set_platform_info(gpui_kit::PlatformInfo {
+        os: gpui_kit::OperatingSystem::Mac,
+        target: gpui_kit::PlatformTarget::Native,
+    });
+    for key in ["cmd-s", "ctrl-s"] {
+        cx.update_window(window, |_, win, cx| {
+            win.activate_window();
+            view.update(cx, |s, cx| {
+                s.select(1, win, cx);
+                s.tabs[1]
+                    .input
+                    .update(cx, |i, cx| i.set_value(key, win, cx));
+            })
+            .unwrap();
+            win.press(key, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert_eq!(
+            std::fs::read_to_string(temp.path().join("draft.txt")).unwrap(),
+            key
+        );
+    }
+    cx.update_window(window, |_, win, cx| {
+        win.press("cmd-shift-s", cx);
+        assert!(win.has_active_dialog(cx));
+        win.close_dialog(cx);
+    })
+    .unwrap();
 }

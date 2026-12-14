@@ -2,6 +2,8 @@ mod activity;
 pub use activity::{Activities, ActivityKind};
 mod address;
 mod appearance;
+mod design;
+pub use design::FileDesign;
 mod aura;
 pub use address::directory;
 pub use aura::workspace_background;
@@ -10,14 +12,15 @@ mod shortcut;
 pub use shortcut::menu_item;
 mod columns;
 pub use columns::{
-    Column, ColumnSet, ColumnSettings, FileColors, PanePosition, SortKey, edit_column_settings,
+    Column, ColumnSet, ColumnSettings, FileColors, FileLayout, PanePosition, SortKey,
+    edit_column_settings,
 };
 mod drives;
 pub use appearance::{
     DriveLabels, Fill, FolderSpace, Ink, PaneOptions, RowStyle, SelectionStyle, StatusFields,
     Weight,
 };
-pub use drives::DriveStyle;
+pub use drives::{DriveStyle, system_places};
 mod file_drag;
 mod filter;
 pub use file_drag::{DraggedFiles, DropSource, ExternalHover, FileDrag, FolderDrop};
@@ -58,6 +61,8 @@ pub enum PaneEvent {
     OpenServer(String),
     LocalTerminal(PathBuf),
     Bookmarks,
+    CopyToClipboard,
+    PasteFiles,
     Rename,
     ColumnsChanged,
     Command(PaneCommand),
@@ -66,6 +71,7 @@ pub enum PaneEvent {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PaneCommand {
     View,
+    Quick,
     Edit,
     Copy,
     Move,
@@ -84,6 +90,8 @@ pub struct FilePane {
     drives: drives::Drives,
     activities: Activities,
     side: navigation::Side,
+    design: Option<FileDesign>,
+    places_hidden: bool,
     entries: Vec<Entry>,
     hidden: Vec<Entry>,
     mask: SharedString,
@@ -172,6 +180,8 @@ impl FilePane {
             activities: Activities::default(),
             folder,
             side: navigation::Side::default(),
+            design: None,
+            places_hidden: false,
             entries: Vec::new(),
             hidden: Vec::new(),
             mask: SharedString::default(),
@@ -579,6 +589,7 @@ impl FilePane {
         }
         self.map = None;
         self.report = None;
+        self.invalidate_gallery();
         self.entries = entries;
         self.restore_sizes();
         self.hidden.clear();
@@ -783,9 +794,9 @@ impl FilePane {
         });
         let hover = cx.theme().list_hover;
         let style = self.options.selection;
+        let tile = listing && self.layout() != FileLayout::List;
         let folder = folder.to_owned();
-        let row = style.row(div(), selected, false, self.active, cx);
-        self.file_style(row, selected, false, cx)
+        self.file_style(0, selected, false, cx)
             .id("parent-row")
             .test_support()
             .role(Role::ListBoxOption)
@@ -801,20 +812,37 @@ impl FilePane {
             .w_full()
             .flex()
             .items_center()
-            .gap_2()
-            .px_3()
+            .map(|row| match self.design() {
+                FileDesign::Classic => row.gap_2().px_3(),
+                _ => row.gap_1().px_2(),
+            })
             .when(!enabled, |d| d.text_color(cx.theme().muted_foreground))
             .when(enabled && !selected, |d| d.hover(move |s| s.bg(hover)))
-            .child(Icon::new(IconName::ArrowUp).small())
-            .child(
-                style
-                    .name("[..]".into(), selected, false, false, cx)
-                    .when_some(self.ink(selected, false, cx), |d, color| {
-                        d.text_color(color)
-                    }),
-            )
-            .when(!enabled, |d| {
-                d.child(div().text_xs().truncate().child(label("already_root")))
+            .when(tile, |d| {
+                d.h_full().px_0().rounded_md().child(self.tile_content(
+                    None,
+                    "[..]".into(),
+                    selected,
+                    false,
+                    cx,
+                ))
+            })
+            .when(!tile, |d| {
+                d.child(if self.design() == FileDesign::Classic {
+                    Icon::new(IconName::ArrowUp).small()
+                } else {
+                    Icon::new(IconName::ArrowUp).size_4()
+                })
+                .child(
+                    style
+                        .name("[..]".into(), selected, false, false, cx)
+                        .when_some(self.ink(selected, false, cx), |d, color| {
+                            d.text_color(color)
+                        }),
+                )
+                .when(!enabled, |d| {
+                    d.child(div().text_xs().truncate().child(label("already_root")))
+                })
             })
             .when(enabled, |d| {
                 d.on_click(cx.listener(move |pane, event: &ClickEvent, _, cx| {
@@ -848,15 +876,13 @@ impl FilePane {
         let path = Arc::<Path>::from(entry.path.as_path());
         let selected = self.selected == Some(Row::Entry(i));
         let marked = self.marked.contains(&entry.path);
-        let style = self.options.selection;
         let context_path = path.clone();
         let owner = cx.weak_entity();
         let hover = cx.theme().list_hover;
         let name = self.entry_name(&path, entry.kind == Kind::Folder);
         let drag_path = path.clone();
         let drag_owner = owner.clone();
-        let row = style.row(div(), selected, marked, self.active, cx);
-        self.file_style(row, selected, marked, cx)
+        self.file_style(ix, selected, marked, cx)
             .id(path.clone())
             .test_support()
             .w_full()
@@ -875,7 +901,22 @@ impl FilePane {
             .flex()
             .items_center()
             .when(!selected && !marked, |d| d.hover(move |s| s.bg(hover)))
-            .child(self.row_cells(entry, name, selected, marked, cx))
+            .map(|d| {
+                if self.layout() == FileLayout::List {
+                    d.child(self.row_cells(entry, name, selected, marked, cx))
+                } else {
+                    d.h_full()
+                        .rounded_md()
+                        .tooltip({
+                            let name = name.clone();
+                            move |win, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(name.clone())
+                                    .build(win, cx)
+                            }
+                        })
+                        .child(self.tile_content(Some(entry), name, selected, marked, cx))
+                }
+            })
             .when(
                 entry.kind == Kind::Folder
                     && self.writable()
@@ -912,8 +953,10 @@ impl FilePane {
                     return;
                 }
                 cx.emit(PaneEvent::Activate);
+                let toggle = event.modifiers().control
+                    || (event.modifiers().platform && cx.platform_info().is_mac());
                 if event.modifiers().shift {
-                    if event.modifiers().control {
+                    if toggle {
                         pane.gestures.reset_range();
                     }
                     pane.extend_to(Row::Entry(i), cx);
@@ -921,7 +964,7 @@ impl FilePane {
                 }
                 pane.gestures = Default::default();
                 pane.select(i, cx);
-                if event.modifiers().control {
+                if toggle {
                     pane.mark(cx);
                 } else if event.click_count() == 2 {
                     pane.open(cx);
@@ -1008,7 +1051,9 @@ impl FilePane {
                     && self.has_single_selection()
                     && (self.marked.is_empty() || self.marked.contains(path))
             }
-            Some(PaneCommand::View) => self.selected_file_path().is_some() || self.on_folder(),
+            Some(PaneCommand::View | PaneCommand::Quick) => {
+                self.selected_file_path().is_some() || self.on_folder()
+            }
             Some(PaneCommand::Edit) => self.selected_file_path().is_some(),
             Some(PaneCommand::Create) => self.can_create(),
             Some(PaneCommand::Copy) => self.has_selection(),
@@ -1039,7 +1084,19 @@ impl FilePane {
         let panel_height = self.result_panel_height(size.height, window);
         let height = (size.height - panel_height) / window.rem_size() - 2. * alerts as f32;
         let compact = height < 12.;
+        let design = self.design();
+        let width = size.width / window.rem_size();
+        let finder = design == FileDesign::Finder;
+        let tall_sidebar = matches!(design, FileDesign::Finder | FileDesign::Places);
+        let places = design != FileDesign::Classic && self.places_available(width, compact);
+        let sidebar = places && !self.places_hidden;
         let mut options = self.options;
+        if design != FileDesign::Classic {
+            // The places list and the toolbar picker replace the classic drive strip.
+            // Keep its popup anchor for Alt+D and pane-specific drive shortcuts.
+            options.drive_selector = false;
+            options.drive_bar = false;
+        }
         if height < 4.5 {
             options.drive_selector = false;
             options.drive_bar = false;
@@ -1052,7 +1109,7 @@ impl FilePane {
         let status = (options.status_bar && !compact && !self.is_computer())
             .then(|| self.item_status())
             .flatten();
-        div()
+        let panel = div()
             .flex()
             .flex_col()
             .size_full()
@@ -1078,19 +1135,32 @@ impl FilePane {
                     .flex_shrink_0()
                     .min_w_0()
                     .when(!share, |d| d.flex_col())
-                    .child(
-                        self.drive_header(options, cx)
-                            .when(share, |d| d.max_w(relative(0.38))),
+                    .when(
+                        design == FileDesign::Classic
+                            || compact
+                            || !options.show_path
+                            || self.address.is_some(),
+                        |d| {
+                            d.child(
+                                self.drive_header(options, cx)
+                                    .when(share, |d| d.max_w(relative(0.38))),
+                            )
+                        },
                     )
-                    .when(options.show_path, |d| {
+                    .when(design == FileDesign::Classic && options.show_path, |d| {
                         d.child(self.navigation_header(cx).when(share, |d| d.h_8().flex_1()))
                     }),
             )
+            .when(design != FileDesign::Classic, |d| {
+                let available = width - if sidebar && tall_sidebar { 12.5 } else { 0. };
+                d.child(self.browser_header(available, places, compact, options.show_path, cx))
+            })
             .when_some(self.error.as_ref(), |d, error| {
                 let message = format!("{} · {error}", label("failed"));
                 d.child(
                     div()
                         .id("listing-error")
+                        .test_support()
                         .role(Role::Alert)
                         .aria_label(message.clone())
                         .px_3()
@@ -1123,12 +1193,12 @@ impl FilePane {
             .when_some(self.result_panel(panel_height, cx), |d, panel| {
                 d.child(panel)
             })
-            .child(if self.is_computer() {
-                self.computer_view(cx)
-            } else {
-                self.navigation_view(cx)
-            })
+            .child(self.content(sidebar && !tall_sidebar, cx))
             .when_some(self.map.as_ref(), |d, map| d.child(map.render(self, cx)))
+            .when(
+                finder && options.show_path && (!compact || self.address.is_some()),
+                |d| d.child(self.finder_path(cx)),
+            )
             .when(!self.is_computer() && (status.is_some() || progress), |d| {
                 d.child(
                     div()
@@ -1167,12 +1237,24 @@ impl FilePane {
                             d.child(div().flex_1().min_w_0().truncate().child(r))
                         }),
                 )
-            })
+            });
+        if tall_sidebar && sidebar {
+            div()
+                .size_full()
+                .flex()
+                .items_stretch()
+                .text_sm()
+                .child(self.places_sidebar(cx))
+                .child(panel.flex_1())
+        } else {
+            panel
+        }
     }
 }
 
 impl Render for FilePane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_gallery(cx);
         // A restored tab can already have a mask before the first frame.
         if !self.mask.is_empty() && self.filter_bar.is_none() && !self.is_computer() {
             self.init_filter(window, cx);

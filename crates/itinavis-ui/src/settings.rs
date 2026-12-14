@@ -121,6 +121,8 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pane_overrides: BTreeMap<PaneId, PaneOptions>,
     pub startup: Environment,
+    #[serde(default, skip_serializing_if = "crate::startup::Folders::is_default")]
+    pub startup_folders: crate::startup::Folders,
     pub configured: bool,
     #[serde(default)]
     pub ask_at_start: bool,
@@ -349,6 +351,7 @@ impl Settings {
             tab_bar: TabBar::default(),
             restore_layout: true,
             startup: Environment::default(),
+            startup_folders: Default::default(),
             configured: false,
             ask_at_start: false,
             startup_profile: None,

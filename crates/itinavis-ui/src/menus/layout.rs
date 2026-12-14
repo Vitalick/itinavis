@@ -66,7 +66,11 @@ pub(crate) const MENUS: &[Menu] = &[
         title: "view",
         id: "view-menu",
         sections: &[
-            Section(None, &[Brief, Detailed, List]),
+            Section(None, &[Design]),
+            Section(
+                None,
+                &[Brief, Detailed, SmallIcons, LargeIcons, Gallery, List],
+            ),
             Section(None, &[Hidden, Brackets]),
             Section(None, &[Quick, Refresh]),
             Section(None, &[ResetTab]),

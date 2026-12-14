@@ -158,7 +158,7 @@ struct Workspace {
     files: BTreeMap<tabs::TabId, FileSlot>,
     groups: BTreeMap<PaneId, tabs::Group>,
     ratios: BTreeMap<PaneId, f32>,
-    closed: std::collections::VecDeque<PathBuf>,
+    closed: std::collections::VecDeque<tabs::ClosedTab>,
     recent: Vec<tabs::TabId>,
     secondary_window: bool,
     window_areas: tabs::WindowAreas,
@@ -177,6 +177,7 @@ struct Workspace {
     layout_startup: view::Environment,
     menus: menus::MenuState,
     activities: itinavis_files_ui::Activities,
+    command_dispatch: Option<Entity<terminal::Dispatch>>,
     tab_popup: Option<tabs::TabPopup>,
     mode: view::WorkMode,
     solo: bool,
@@ -195,6 +196,7 @@ struct Workspace {
     server_queue: std::collections::VecDeque<remote::Request>,
     expanded: bool,
     local: Location,
+    start_page: Option<startup::StartPage>,
 }
 
 impl Workspace {
@@ -254,11 +256,12 @@ impl Workspace {
             next_id: 1,
             preview: None,
             viewer: Arc::new(Viewer::default()),
-            focus,
+            focus: focus.clone(),
             mode: settings.startup.mode,
             layout_startup: settings.startup,
             menus: Default::default(),
-            activities: Default::default(),
+            activities: itinavis_files_ui::Activities::tabbed(focus),
+            command_dispatch: None,
             tab_popup: None,
             solo: settings.startup.mode != view::WorkMode::Files && !settings.startup.dual,
             settings,
@@ -277,6 +280,7 @@ impl Workspace {
             server_queue: Default::default(),
             expanded: false,
             local: folder.clone(),
+            start_page: None,
         };
         Self::register_window(window, cx);
         cx.observe_window_bounds(window, |w, win, cx| {
@@ -299,24 +303,18 @@ impl Workspace {
             return workspace;
         }
         workspace.load_recovery(cx);
-        if matches!(workspace.mode, view::WorkMode::Ssh | view::WorkMode::Both)
-            || startup::explicit_folder()
-            || workspace.settings.ask_at_start
-        {
-            workspace.mode = view::WorkMode::Files;
-            workspace.solo = false;
-        }
-        if workspace.restore_layout(window, cx) {
-            workspace.restored = true;
-            return workspace;
-        }
-        workspace.add_files(0, folder.clone(), window, cx);
-        // In SSH views the incoming SFTP pane supplies the other side.
-        if workspace.settings.startup.dual && workspace.mode == view::WorkMode::Files {
-            let second = workspace.split_leaf(0, SplitAxis::Columns);
-            workspace.add_files(second, folder, window, cx);
-        }
+        workspace.open_startup_folders(startup::explicit_folder(), window, cx);
         workspace
+    }
+
+    fn setup_gallery(&self, pane: &mut FilePane) {
+        let viewer = self.viewer.clone();
+        let rules = self.settings.viewers.clone();
+        pane.set_gallery_factory(move || {
+            let mut view = PreviewPane::new(viewer.clone());
+            view.configure(rules.clone());
+            view
+        });
     }
 
     fn add_files(
@@ -328,6 +326,12 @@ impl Workspace {
     ) {
         let remote = folder.source.is_remote();
         let options = self.settings.pane_options(self.group(id));
+        // A restored server tab replaces its disconnected placeholder in
+        // place. Keep the tab's explicit design across that replacement.
+        let design = self
+            .files
+            .get(&id)
+            .and_then(|slot| slot.pane.read(cx).design_override());
         let pane = cx.new(|cx| FilePane::new(folder, options, cx));
         let mode = self
             .files
@@ -336,8 +340,10 @@ impl Workspace {
                 slot.pane.read(cx).navigation()
             });
         pane.update(cx, |p, cx| {
+            self.setup_gallery(p);
             p.set_activities(self.activities.clone());
             p.set_active(self.active == id, cx);
+            p.set_design(design, cx);
             p.set_columns(self.settings.columns_for(self.group(id)), cx);
             p.set_navigation(options.navigation.unwrap_or(mode), cx);
         });
@@ -395,6 +401,15 @@ impl Workspace {
                     workspace.activate(id, cx);
                     workspace.bookmark_menu(win, cx);
                 }
+                PaneEvent::CopyToClipboard | PaneEvent::PasteFiles => {
+                    workspace.activate(id, cx);
+                    win.focus(&workspace.focus, cx);
+                    if matches!(event, PaneEvent::CopyToClipboard) {
+                        workspace.copy_files_to_clipboard(win, cx);
+                    } else {
+                        workspace.paste_files(win, cx);
+                    }
+                }
                 PaneEvent::Rename => {
                     workspace.activate(id, cx);
                     workspace.perform(menus::Item::Rename, win, cx);
@@ -408,13 +423,14 @@ impl Workspace {
                     let old = workspace.settings.columns_for(group);
                     let mut saved = pane.read(cx).columns().clone();
                     // Headers and named layouts belong to the pane. Sort order and
-                    // brief mode live in the tab and are included in its snapshot.
+                    // listing mode live in the tab and are included in its snapshot.
                     for (dst, base) in [
                         (&mut saved.local, &old.local),
                         (&mut saved.remote, &old.remote),
                     ] {
                         dst.sort.clone_from(&base.sort);
                         dst.brief = base.brief;
+                        dst.layout = base.layout;
                     }
                     if saved != old {
                         workspace.settings.pane_columns.insert(group, saved);
@@ -550,10 +566,13 @@ impl Workspace {
         }
         self.dismiss_preview();
         self.solo = false;
-        let folder = self.files[&self.active].pane.read(cx).folder().clone();
+        let source = self.active_pane(cx);
+        let folder = source.folder().clone();
+        let view = tabs::FileTabView::capture(source);
         let id = self.split_leaf(self.active, axis);
         self.add_files(id, folder, window, cx);
         self.copy_session(self.active, id, cx);
+        self.files[&id].pane.update(cx, |p, cx| view.apply(p, cx));
         self.activate(id, cx);
         window.focus(&self.focus, cx);
         cx.notify();
@@ -655,22 +674,20 @@ impl Workspace {
                     .track_focus(&self.focus)
                     .key_context(WORKSPACE_CONTEXT),
             )
-            .on_action(
-                cx.listener(|w, _: &PreviousEntry, _, cx| {
-                    w.update_pane(cx, |p, cx| p.step(-1, cx))
-                }),
-            )
-            .on_action(
-                cx.listener(|w, _: &NextEntry, _, cx| w.update_pane(cx, |p, cx| p.step(1, cx))),
-            )
+            .on_action(cx.listener(|w, _: &PreviousEntry, _, cx| {
+                w.update_pane(cx, |p, cx| p.step_vertical(false, false, cx))
+            }))
+            .on_action(cx.listener(|w, _: &NextEntry, _, cx| {
+                w.update_pane(cx, |p, cx| p.step_vertical(true, false, cx))
+            }))
             .on_action(
                 cx.listener(|w, _: &MarkRange, _, cx| w.update_pane(cx, FilePane::mark_range)),
             )
             .on_action(cx.listener(|w, _: &ExtendUp, _, cx| {
-                w.update_pane(cx, |p, cx| p.extend_selection(-1, cx))
+                w.update_pane(cx, |p, cx| p.step_vertical(false, true, cx))
             }))
             .on_action(cx.listener(|w, _: &ExtendDown, _, cx| {
-                w.update_pane(cx, |p, cx| p.extend_selection(1, cx))
+                w.update_pane(cx, |p, cx| p.step_vertical(true, true, cx))
             }))
             .on_action(cx.listener(|w, _: &ExtendLeft, _, cx| {
                 w.update_pane(cx, |p, cx| p.extend_side(false, cx))
@@ -759,37 +776,6 @@ impl Workspace {
                     w.perform(menus::Item::Detailed, win, cx)
                 }),
             )
-            .on_action(cx.listener(|w, _: &NewTab, win, cx| {
-                w.keyboard_tab(
-                    menus::Item::New.for_layout(w.settings.legacy_pane_keys),
-                    win,
-                    cx,
-                )
-            }))
-            .on_action(cx.listener(|w, _: &SplitFiles, win, cx| {
-                w.keyboard_tab(
-                    menus::Item::Columns.for_layout(w.settings.legacy_pane_keys),
-                    win,
-                    cx,
-                )
-            }))
-            .on_action(cx.listener(|w, _: &CloseTab, win, cx| {
-                w.perform(
-                    menus::Item::CloseTab.for_layout(w.settings.legacy_pane_keys),
-                    win,
-                    cx,
-                )
-            }))
-            .on_action(cx.listener(|w, _: &CloseFiles, win, cx| {
-                w.perform(
-                    menus::Item::Close.for_layout(w.settings.legacy_pane_keys),
-                    win,
-                    cx,
-                )
-            }))
-            .on_action(cx.listener(|w, _: &NextTab, win, cx| w.cycle_tab(1, win, cx)))
-            .on_action(cx.listener(|w, _: &PreviousTab, win, cx| w.cycle_tab(-1, win, cx)))
-            .on_action(cx.listener(|w, _: &ReopenTab, win, cx| w.reopen_tab(win, cx)))
             .on_action(
                 cx.listener(|w, _: &SwapPanes, win, cx| w.perform(menus::Item::Swap, win, cx)),
             )
@@ -878,19 +864,6 @@ impl Workspace {
             .on_action(cx.listener(|w, _: &TerminalDispatch, win, cx| {
                 w.perform(menus::Item::SendCommand, win, cx)
             }))
-            .on_action(
-                cx.listener(|w, _: &Connect, win, cx| w.perform(menus::Item::Servers, win, cx)),
-            )
-            .on_action(
-                cx.listener(|w, _: &Operations, win, cx| {
-                    w.perform(menus::Item::Transfers, win, cx)
-                }),
-            )
-            .on_action(
-                cx.listener(|w, _: &Preferences, win, cx| {
-                    w.perform(menus::Item::Settings, win, cx)
-                }),
-            )
             .on_action(cx.listener(|w, _: &Dismiss, win, cx| w.dismiss(win, cx)))
             .child(if self.solo {
                 let mut visible = Layout::Pane(self.group(self.active));
@@ -921,6 +894,10 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let aura = itinavis_files_ui::workspace_background(window.viewport_size(), window, cx);
         self.window_areas.retain_groups(&self.groups);
+        if let Some(page) = self.activities.page(window, cx) {
+            self.cancel_dispatch(cx);
+            return page;
+        }
         if self.files.is_empty() {
             return self.empty_window(aura, window, cx);
         }
@@ -929,6 +906,7 @@ impl Render for Workspace {
         } else {
             self.file_area(aura.as_ref(), window, cx)
         };
+        let command_bar = self.bottom_command_bar(window, cx);
         div()
             .relative()
             .size_full()
@@ -949,6 +927,50 @@ impl Render for Workspace {
                 )
             })
             .on_modifiers_changed(cx.listener(Self::track_alt))
+            .on_action(cx.listener(|w, _: &NewTab, win, cx| {
+                w.keyboard_tab(
+                    menus::Item::New.for_layout(w.settings.legacy_pane_keys),
+                    win,
+                    cx,
+                )
+            }))
+            .on_action(cx.listener(|w, _: &SplitFiles, win, cx| {
+                w.keyboard_tab(
+                    menus::Item::Columns.for_layout(w.settings.legacy_pane_keys),
+                    win,
+                    cx,
+                )
+            }))
+            .on_action(cx.listener(|w, _: &CloseTab, win, cx| {
+                w.perform(
+                    menus::Item::CloseTab.for_layout(w.settings.legacy_pane_keys),
+                    win,
+                    cx,
+                )
+            }))
+            .on_action(cx.listener(|w, _: &CloseFiles, win, cx| {
+                w.perform(
+                    menus::Item::Close.for_layout(w.settings.legacy_pane_keys),
+                    win,
+                    cx,
+                )
+            }))
+            .on_action(cx.listener(|w, _: &NextTab, win, cx| w.cycle_tab(1, win, cx)))
+            .on_action(cx.listener(|w, _: &PreviousTab, win, cx| w.cycle_tab(-1, win, cx)))
+            .on_action(cx.listener(|w, _: &ReopenTab, win, cx| w.reopen_tab(win, cx)))
+            .on_action(
+                cx.listener(|w, _: &Connect, win, cx| w.perform(menus::Item::Servers, win, cx)),
+            )
+            .on_action(
+                cx.listener(|w, _: &Operations, win, cx| {
+                    w.perform(menus::Item::Transfers, win, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|w, _: &Preferences, win, cx| {
+                    w.perform(menus::Item::Settings, win, cx)
+                }),
+            )
             .on_action(cx.listener(Self::alt_menu))
             .capture_key_down(cx.listener(Self::menu_keys))
             .when(self.floating_servers(), |d| {
@@ -959,6 +981,7 @@ impl Render for Workspace {
                 }))
             })
             .child(self.menu_bar(window, cx))
+            .children(self.activities.tab_strip(window, cx))
             .when(!self.expanded && self.settings.bars.top, |d| {
                 d.child(self.toolbar(menus::Bar::Top, window, cx))
             })
@@ -1016,6 +1039,7 @@ impl Render for Workspace {
                         ),
                 )
             })
+            .children(command_bar)
             .when(!self.expanded && self.settings.buttons, |d| {
                 d.child(self.toolbar(menus::Bar::Bottom, window, cx))
             })
@@ -1046,81 +1070,112 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-f7", FindFiles, context),
         KeyBinding::new("left", NavigateLeft, context),
         KeyBinding::new("right", NavigateRight, context),
-        KeyBinding::new("ctrl-shift-l", ChangeView, context),
-        KeyBinding::new("ctrl-alt-l", StartupView, context),
-        KeyBinding::new("ctrl-shift-p", TerminalColors, context),
         KeyBinding::new("down", NextEntry, context),
         KeyBinding::new("home", FirstItem, context),
         KeyBinding::new("end", LastItem, context),
         KeyBinding::new("enter", OpenEntry, context),
         KeyBinding::new("backspace", ParentFolder, context),
-        KeyBinding::new("ctrl-r", RefreshFolder, context),
         KeyBinding::new("f2", RenameEntry, context),
         KeyBinding::new("f3", ViewFile, context),
         KeyBinding::new("alt-enter", EntryProperties, context),
         KeyBinding::new("f4", EditFile, context),
         KeyBinding::new("f5", CopyFile, context),
-        KeyBinding::new(
-            if cfg!(target_os = "macos") {
-                "cmd-c"
-            } else {
-                "ctrl-c"
-            },
-            CopyFilesToClipboard,
-            context,
-        ),
-        KeyBinding::new(
-            if cfg!(target_os = "macos") {
-                "cmd-v"
-            } else {
-                "ctrl-v"
-            },
-            PasteFiles,
-            context,
-        ),
         KeyBinding::new("f6", MoveFile, context),
         KeyBinding::new("shift-f6", RenameEntry, context),
         KeyBinding::new("f7", NewFolder, context),
         KeyBinding::new("f8", DeleteFile, context),
         KeyBinding::new("delete", DeleteFile, context),
-        KeyBinding::new("ctrl-q", TogglePreview, context),
-        KeyBinding::new("ctrl-f1", BriefList, context),
-        KeyBinding::new("ctrl-f2", DetailedList, context),
         KeyBinding::new("escape", Dismiss, context),
-        KeyBinding::new("ctrl-t", NewTab, context),
-        KeyBinding::new("ctrl-w", CloseTab, context),
-        KeyBinding::new("ctrl-shift-t", SplitFiles, context),
-        KeyBinding::new("ctrl-shift-w", CloseFiles, context),
-        KeyBinding::new("ctrl-tab", NextTab, context),
-        KeyBinding::new("ctrl-shift-tab", PreviousTab, context),
-        KeyBinding::new("ctrl-alt-t", ReopenTab, context),
-        KeyBinding::new("ctrl-u", SwapPanes, context),
         KeyBinding::new("alt-f1", LeftDrive, context),
         KeyBinding::new("alt-f2", RightDrive, context),
         KeyBinding::new("alt-d", ActiveDrive, context),
         KeyBinding::new("tab", NextPane, context),
         KeyBinding::new("insert", Mark, context),
-        KeyBinding::new("ctrl-a", MarkAll, context),
         KeyBinding::new("space", Measure, context),
-        KeyBinding::new("ctrl-shift-s", SizeMap, context),
-        KeyBinding::new("ctrl-shift-e", ScanDetails, context),
         KeyBinding::new("alt-left", GoBack, context),
         KeyBinding::new("alt-right", GoForward, context),
-        KeyBinding::new("ctrl-f6", SortSize, context),
-        KeyBinding::new("ctrl-f3", SortName, context),
-        KeyBinding::new("ctrl-l", OpenPath, context),
-        KeyBinding::new("ctrl-d", Bookmarks, context),
-        KeyBinding::new("ctrl-f12", FilterEntries, context),
-        KeyBinding::new("ctrl-f10", ClearFilter, context),
-        KeyBinding::new("ctrl-f", FindEntry, context),
-        KeyBinding::new("ctrl-g", FindNext, context),
-        KeyBinding::new("ctrl-n", Connect, context),
-        KeyBinding::new("ctrl-j", Operations, context),
-        KeyBinding::new("ctrl-,", Preferences, context),
-        KeyBinding::new("ctrl-down", FocusCommand, context),
-        KeyBinding::new("ctrl-alt-p", LocalTerminal, context),
-        KeyBinding::new("ctrl-shift-m", TerminalDispatch, context),
     ]);
+    // Keep Control bindings available for existing keyboard layouts. On Mac
+    // also bind the same translated shortcuts that the menus advertise.
+    let mac = cx.platform_info().is_mac();
+    let mut keys = Vec::new();
+    macro_rules! command {
+        ($key:literal, $action:expr) => {{
+            keys.push(KeyBinding::new($key, $action, context));
+            let mapped = itinavis::mac_binding($key);
+            if mac && mapped != $key {
+                keys.push(
+                    KeyBinding::load(
+                        &mapped,
+                        Box::new($action),
+                        Some(
+                            KeyBindingContextPredicate::parse(WORKSPACE_CONTEXT)
+                                .unwrap()
+                                .into(),
+                        ),
+                        false,
+                        None,
+                        cx,
+                    )
+                    .expect("valid command shortcut"),
+                );
+            }
+        }};
+    }
+    command!("ctrl-shift-l", ChangeView);
+    command!("ctrl-alt-l", StartupView);
+    command!("ctrl-shift-p", TerminalColors);
+    command!("ctrl-r", RefreshFolder);
+    command!("ctrl-c", CopyFilesToClipboard);
+    command!("ctrl-v", PasteFiles);
+    command!("ctrl-q", TogglePreview);
+    command!("ctrl-f1", BriefList);
+    command!("ctrl-f2", DetailedList);
+    command!("ctrl-t", NewTab);
+    command!("ctrl-w", CloseTab);
+    command!("ctrl-shift-t", SplitFiles);
+    command!("ctrl-shift-w", CloseFiles);
+    command!("ctrl-tab", NextTab);
+    command!("ctrl-shift-tab", PreviousTab);
+    command!("ctrl-alt-t", ReopenTab);
+    command!("ctrl-u", SwapPanes);
+    command!("ctrl-a", MarkAll);
+    command!("ctrl-shift-s", SizeMap);
+    command!("ctrl-shift-e", ScanDetails);
+    command!("ctrl-f6", SortSize);
+    command!("ctrl-f3", SortName);
+    command!("ctrl-l", OpenPath);
+    command!("ctrl-d", Bookmarks);
+    command!("ctrl-f12", FilterEntries);
+    command!("ctrl-f10", ClearFilter);
+    command!("ctrl-f", FindEntry);
+    command!("ctrl-g", FindNext);
+    command!("ctrl-n", Connect);
+    command!("ctrl-j", Operations);
+    command!("ctrl-,", Preferences);
+    command!("ctrl-down", FocusCommand);
+    command!("ctrl-alt-p", LocalTerminal);
+    command!("ctrl-shift-m", TerminalDispatch);
+    cx.bind_keys(keys);
+    if mac {
+        let shell = Some(terminal::INPUT_CONTEXT);
+        cx.bind_keys([
+            KeyBinding::new("cmd-[", GoBack, context),
+            KeyBinding::new("cmd-]", GoForward, context),
+            KeyBinding::new("cmd-up", ParentFolder, context),
+            KeyBinding::new("cmd-o", OpenEntry, context),
+            KeyBinding::new("cmd-i", EntryProperties, context),
+            KeyBinding::new("cmd-shift-n", NewFolder, context),
+            KeyBinding::new("cmd-backspace", DeleteFile, context),
+            KeyBinding::new("cmd-t", NewTab, shell),
+            KeyBinding::new("cmd-w", CloseTab, shell),
+            KeyBinding::new("cmd-shift-w", CloseFiles, shell),
+            KeyBinding::new("cmd-alt-t", ReopenTab, shell),
+            KeyBinding::new("cmd-alt-s", Connect, shell),
+            KeyBinding::new("cmd-,", Preferences, shell),
+            KeyBinding::new("cmd-j", Operations, shell),
+        ]);
+    }
 }
 fn main() {
     itinavis_viewer::run_plugin_host();
@@ -1128,6 +1183,7 @@ fn main() {
         eprintln!("Itinavis [--portable | --workspace DIR] [--] [FOLDER]\n{error}");
         std::process::exit(2)
     });
+    let initial_error = startup::initialize_profile().err().map(|e| e.to_string());
     application().with_assets(assets::AllAssets).run(move |cx| {
         gpui_kit::init(cx);
         bind_keys(cx);
@@ -1153,6 +1209,9 @@ fn main() {
             };
             cx.activate(true);
             let workspace = cx.new(|cx| Workspace::new(folder, window, cx));
+            if let Some(error) = initial_error {
+                workspace.update(cx, |w, _| w.settings_error = Some(error));
+            }
             let closing = workspace.downgrade();
             window.on_window_should_close(cx, move |win, cx| {
                 closing

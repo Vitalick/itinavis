@@ -153,6 +153,7 @@ impl Workspace {
             let mut columns = p.columns().clone();
             if let Some(brief) = tab.brief {
                 columns.local.brief = brief;
+                columns.local.layout = itinavis_files_ui::FileLayout::List;
             }
             if !tab.sort.is_empty() {
                 columns.local.sort = plan::sort_keys(&tab.sort);

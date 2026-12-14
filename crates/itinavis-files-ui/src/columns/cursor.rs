@@ -8,6 +8,8 @@ use std::rc::Rc;
 struct Target {
     bounds: Bounds<Pixels>,
     fill: Hsla,
+    outline: Hsla,
+    radius: Pixels,
 }
 
 #[derive(Default)]
@@ -24,10 +26,8 @@ struct Motion {
 }
 
 impl Cursor {
-    pub(super) fn measure(&self, row: Div, style: SelectionStyle, marked: bool, cx: &App) -> Div {
+    pub(super) fn measure(&self, row: Div, fill: Hsla, outline: Hsla, radius: Pixels) -> Div {
         let target = self.target.clone();
-        let fill =
-            SelectionStyle::surface(if marked { style.both } else { style.cursor }, true, cx);
         row.relative()
             .bg(Hsla::transparent_black())
             .border_color(Hsla::transparent_black())
@@ -38,6 +38,8 @@ impl Cursor {
                         target.set(Some(Target {
                             bounds: bounds.dilate(px(1.)),
                             fill,
+                            outline,
+                            radius,
                         }));
                     },
                     |_, _, _, _| {},
@@ -55,7 +57,13 @@ impl Cursor {
             move |_, _, _| clear.set(None),
             move |clip, _, win, cx| {
                 let mut state = motion.borrow_mut();
-                let Some(Target { mut bounds, fill }) = target.take() else {
+                let Some(Target {
+                    mut bounds,
+                    fill,
+                    outline,
+                    radius,
+                }) = target.take()
+                else {
                     *state = Motion::default();
                     return;
                 };
@@ -74,10 +82,10 @@ impl Cursor {
                 win.with_content_mask(Some(ContentMask { bounds: clip }), |win| {
                     win.paint_quad(quad(
                         bounds,
-                        px(0.),
+                        radius,
                         fill,
                         px(1.),
-                        SelectionStyle::outline(true, cx),
+                        outline,
                         BorderStyle::Solid,
                     ));
                 });
