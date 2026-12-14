@@ -139,7 +139,7 @@ async fn dock_feedback_moves_but_release_uses_the_live_zone(cx: &mut TestAppCont
     })
     .unwrap();
     cx.run_until_parked();
-    let (tab, left, right, bottom) = cx
+    let (tab, left, right, bottom, top, center, pane) = cx
         .update_window(window, |_, win, cx| {
             win.render_frame(cx);
             let body = win.find(("body", 0usize)).bounds();
@@ -148,6 +148,11 @@ async fn dock_feedback_moves_but_release_uses_the_live_zone(cx: &mut TestAppCont
                 point(body.left() + body.size.width * 0.1, body.center().y),
                 point(body.right() - body.size.width * 0.1, body.center().y),
                 point(body.center().x, body.bottom() - body.size.height * 0.1),
+                point(body.center().x, body.top() + body.size.height * 0.1),
+                body.center(),
+                win.find(("pane", 0usize))
+                    .bounds()
+                    .scale(win.scale_factor()),
             )
         })
         .unwrap();
@@ -196,6 +201,9 @@ async fn dock_feedback_moves_but_release_uses_the_live_zone(cx: &mut TestAppCont
     .unwrap();
     pressed(cx, left);
     let start = preview(cx).expect("left drop preview");
+    assert_eq!(start.left(), pane.left());
+    assert_eq!(start.right(), pane.center().x);
+    assert_eq!(start.size.height, pane.size.height);
     pressed(cx, right);
     cx.background_executor
         .advance_clock(Duration::from_millis(32));
@@ -204,10 +212,20 @@ async fn dock_feedback_moves_but_release_uses_the_live_zone(cx: &mut TestAppCont
     cx.update(|cx| cx.set_reduce_motion(true));
     let end = preview(cx).unwrap();
     assert!(moving.left() < end.left());
+    assert_eq!(end.left(), pane.center().x);
+    assert_eq!(end.right(), pane.right());
     pressed(cx, bottom);
     let snapped = preview(cx).unwrap();
-    assert!(snapped.top() > end.top());
-    assert!(snapped.size.width > end.size.width);
+    assert_eq!(snapped.top(), pane.center().y);
+    assert_eq!(snapped.bottom(), pane.bottom());
+    assert_eq!(snapped.size.width, pane.size.width);
+    pressed(cx, top);
+    let above = preview(cx).unwrap();
+    assert_eq!(above.top(), pane.top());
+    assert_eq!(above.bottom(), pane.center().y);
+    assert_eq!(above.size.width, pane.size.width);
+    pressed(cx, center);
+    assert_eq!(preview(cx), Some(pane));
     cx.update(|cx| cx.set_reduce_motion(false));
     pressed(cx, left);
     cx.update_window(window, |_, win, cx| {
@@ -230,6 +248,71 @@ async fn dock_feedback_moves_but_release_uses_the_live_zone(cx: &mut TestAppCont
         assert!(!cx.has_active_drag());
     });
     assert!(preview(cx).is_none());
+
+    // Drop back into the original strip, this time after the last tab.
+    // The marker must cross to the other edge when passing its midpoint.
+    let (other, target, scale) = cx
+        .update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let other = workspace.read(cx).groups[&0].active;
+            let target = win.find(("tab", other)).bounds();
+            let source = win.find(("tab", 0usize)).bounds().center();
+            win.simulate_mouse_move(source, cx);
+            win.render_frame(cx);
+            win.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button,
+                    position: source,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            win.render_frame(cx);
+            (other, target, win.scale_factor())
+        })
+        .unwrap();
+    let marker = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.painted_quads()
+                .into_iter()
+                .find(|q| {
+                    q.background.as_solid() == Some(cx.theme().link)
+                        && q.bounds.size.width.as_f32() == 2. * scale
+                        && q.bounds.size.height == target.scale(scale).size.height
+                })
+                .expect("inline tab placement arrow")
+                .bounds
+                .center()
+                .x
+        })
+        .unwrap()
+    };
+    pressed(cx, point(target.left() + px(5.), target.center().y));
+    assert_eq!(marker(cx), target.scale(scale).left());
+    let after = point(target.right() - px(5.), target.center().y);
+    pressed(cx, after);
+    assert_eq!(marker(cx), target.scale(scale).right());
+    cx.update_window(window, |_, win, cx| {
+        win.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                button,
+                position: after,
+                click_count: 1,
+                ..Default::default()
+            }),
+            cx,
+        );
+        win.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let w = workspace.read(cx);
+        assert_eq!(w.groups[&0].tabs, [other, 0]);
+        assert!(!cx.has_active_drag());
+    });
 }
 
 #[gpui_kit::test]

@@ -2,7 +2,10 @@ use super::*;
 use crate::settings::{DoubleClick, TabWidth};
 use gpui_kit::base::{Transition, transition};
 use gpui_kit::component::{Icon, menu::ContextMenuExt};
-use std::cell::Cell;
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 #[derive(Clone, Copy)]
 enum Drag {
@@ -12,21 +15,80 @@ enum Drag {
 
 struct Badge(String);
 
+#[derive(Clone, Copy)]
+enum Preview {
+    Region(Bounds<Pixels>),
+    Insertion(Bounds<Pixels>),
+}
+
+fn destination(mut pane: Bounds<Pixels>, place: Placement) -> Bounds<Pixels> {
+    if let Some((axis, before)) = place.edge() {
+        let (origin, extent) = match axis {
+            SplitAxis::Columns => (&mut pane.origin.x, &mut pane.size.width),
+            SplitAxis::Rows => (&mut pane.origin.y, &mut pane.size.height),
+        };
+        *extent *= 0.5;
+        if !before {
+            *origin += *extent;
+        }
+    }
+    pane
+}
+
+// Use the measured positions for both paint and release. A tab belongs to
+// the slot on the left through its midpoint and to the right past it.
+fn insertion(tabs: &[Bounds<Pixels>], x: Pixels) -> Option<(usize, Bounds<Pixels>)> {
+    let first = tabs.first()?;
+    let index = tabs.partition_point(|tab| tab.center().x < x);
+    let edge = match index {
+        0 => first.left(),
+        i if i == tabs.len() => tabs[i - 1].right(),
+        i => (tabs[i - 1].right() + tabs[i].left()) * 0.5,
+    };
+    Some((
+        index,
+        Bounds::new(
+            point(edge - px(1.), first.top()),
+            size(px(2.), first.size.height),
+        ),
+    ))
+}
+
+fn paint_insertion(line: Bounds<Pixels>, win: &mut Window, cx: &App) {
+    let color = cx.theme().link;
+    win.paint_quad(fill(line, color));
+    let x = line.center().x;
+    let radius = line.size.height * 0.18;
+    for (edge, delta) in [(line.top(), radius), (line.bottom(), -radius)] {
+        let mut arrow = PathBuilder::fill();
+        arrow.move_to(point(x - radius, edge));
+        arrow.line_to(point(x + radius, edge));
+        arrow.line_to(point(x, edge + delta));
+        arrow.close();
+        if let Ok(path) = arrow.build() {
+            win.paint_path(path, color);
+        }
+    }
+}
+
 struct DockDrag {
     badge: WeakEntity<Badge>,
+    source: Drag,
     stationary: Option<PaneId>,
-    // Drop regions report their real bounds during prepaint. The drag overlay
-    // consumes the one under the pointer after all panes have been laid out.
-    target: Cell<Option<Bounds<Pixels>>>,
+    // Measure the whole pane before its child hit regions are prepainted.
+    pane: Cell<Bounds<Pixels>>,
+    target: Cell<Option<Preview>>,
 }
 impl Global for DockDrag {}
 
 impl Badge {
-    fn start(name: &str, stationary: Option<PaneId>, cx: &mut App) -> Entity<Self> {
+    fn start(name: &str, source: Drag, stationary: Option<PaneId>, cx: &mut App) -> Entity<Self> {
         let badge = cx.new(|_| Self(name.to_owned()));
         cx.set_global(DockDrag {
             badge: badge.downgrade(),
+            source,
             stationary,
+            pane: Cell::default(),
             target: Cell::new(None),
         });
         badge
@@ -57,6 +119,9 @@ impl Render for Badge {
             .child(self.0.clone());
         div()
             .when_some(target, |d, target| {
+                let Preview::Region(target) = target else {
+                    return d;
+                };
                 // A single, pointer-transparent outline can move between panes
                 // without being clipped by a split. Hit boxes never move with it.
                 let motion = cx.theme().motion_tokens();
@@ -83,6 +148,23 @@ impl Render for Badge {
                 )
             })
             .child(title)
+            .when_some(target, |d, target| {
+                // Paint the arrow above the floating tab title, which can
+                // otherwise cover the right edge when the pointer is close.
+                let Preview::Insertion(line) = target else {
+                    return d;
+                };
+                d.child(
+                    canvas(
+                        |_, _, _| (),
+                        move |_, _, win, cx| {
+                            paint_insertion(line, win, cx);
+                        },
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
+            })
     }
 }
 
@@ -369,25 +451,11 @@ impl Workspace {
                 MouseButton::Middle,
                 cx.listener(move |w, _, win, cx| w.close_tab(id, win, cx)),
             )
-            .on_drag(Drag::Tab(id), move |_, _, win, cx| {
+            .on_drag(Drag::Tab(id), move |drag, _, win, cx| {
                 cx.stop_propagation();
                 win.refresh();
-                Badge::start(&name, stationary, cx)
+                Badge::start(&name, *drag, stationary, cx)
             })
-            .drag_over::<Drag>(|s, _, _, cx| {
-                s.bg(cx.theme().list_hover)
-                    .border_l_2()
-                    .border_color(cx.theme().link)
-            })
-            .on_drop(cx.listener(move |w, drag: &Drag, win, cx| {
-                cx.stop_propagation();
-                match *drag {
-                    Drag::Tab(from) => {
-                        w.move_tab(from, group, Some(id), Placement::Center, win, cx)
-                    }
-                    Drag::Group(from) => w.dock_group(from, group, Placement::Center, cx),
-                }
-            }))
             .context_menu(move |menu, _, cx| {
                 let Some(owner) = owner.upgrade() else {
                     return menu;
@@ -402,10 +470,10 @@ impl Workspace {
         let id = data.active;
         let name = self.display_name(id, cx);
         let owner = cx.weak_entity();
-        let drag_group = move |_: &Drag, _: Point<Pixels>, win: &mut Window, cx: &mut App| {
+        let drag_group = move |drag: &Drag, _: Point<Pixels>, win: &mut Window, cx: &mut App| {
             cx.stop_propagation();
             win.refresh();
-            Badge::start(&name, Some(group), cx)
+            Badge::start(&name, *drag, Some(group), cx)
         };
         let show =
             self.settings.show_tabs && (!self.settings.tab_bar.hide_single || data.tabs.len() > 1);
@@ -418,7 +486,42 @@ impl Workspace {
         let ix = data.tabs.iter().position(|&t| t == id).unwrap();
         let from = (ix / limit) * limit;
         let visible = &data.tabs[from..(from + limit).min(data.tabs.len())];
+        let count = if show { visible.len() } else { 1 };
+        let measured = Badge::active(group, cx).then(Rc::<RefCell<Vec<Bounds<Pixels>>>>::default);
         div()
+            .when_some(measured.clone(), |d, measured| {
+                d.on_children_prepainted(move |children, win, cx| {
+                    // The grip spans the strip height. Its next siblings are
+                    // the visible tabs, or one caption if tabs are hidden.
+                    let Some(tabs) = children.get(1..=count) else {
+                        return;
+                    };
+                    let mut bounds = measured.borrow_mut();
+                    bounds.clear();
+                    bounds.extend_from_slice(tabs);
+                    let drag = cx.global::<DockDrag>();
+                    let pointer = win.mouse_position();
+                    let grip = children[0];
+                    let pane = drag.pane.get();
+                    if !pane.contains(&pointer)
+                        || pointer.y < grip.top()
+                        || pointer.y > grip.bottom()
+                    {
+                        return;
+                    }
+                    match drag.source {
+                        Drag::Group(_) => drag.target.set(Some(Preview::Region(pane))),
+                        Drag::Tab(_) => {
+                            let x = if show { pointer.x } else { pane.right() };
+                            if let Some((_, mut line)) = insertion(tabs, x) {
+                                line.origin.y = grip.top();
+                                line.size.height = grip.size.height;
+                                drag.target.set(Some(Preview::Insertion(line)));
+                            }
+                        }
+                    }
+                })
+            })
             .id(("strip", group))
             .test_support()
             .h_8()
@@ -516,7 +619,16 @@ impl Workspace {
                     }),
             )
             .on_drop(cx.listener(move |w, drag: &Drag, win, cx| match *drag {
-                Drag::Tab(from) => w.move_tab(from, group, None, Placement::Center, win, cx),
+                Drag::Tab(id) => {
+                    let before = measured
+                        .as_ref()
+                        .filter(|_| show)
+                        .and_then(|tabs| insertion(&tabs.borrow(), win.mouse_position().x))
+                        .and_then(|(index, _)| {
+                            w.groups.get(&group)?.tabs.get(from + index).copied()
+                        });
+                    w.move_tab(id, group, before, Placement::Center, win, cx)
+                }
                 Drag::Group(from) => w.dock_group(from, group, Placement::Center, cx),
             }))
             .into_any_element()
@@ -541,12 +653,13 @@ impl Workspace {
                     .top(relative(y))
                     .w(relative(width))
                     .h(relative(height))
-                    .drag_over::<Drag>(|s, _, _, cx| s.bg(cx.theme().link.opacity(0.05)))
                     .child(
                         canvas(
-                            |bounds, win, cx| {
+                            move |bounds, win, cx| {
                                 if bounds.contains(&win.mouse_position()) {
-                                    cx.global::<DockDrag>().target.set(Some(bounds));
+                                    let drag = cx.global::<DockDrag>();
+                                    let area = destination(drag.pane.get(), place);
+                                    drag.target.set(Some(Preview::Region(area)));
                                 }
                             },
                             |_, _, _, _| {},
@@ -698,6 +811,16 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .overflow_hidden()
+                    .when(Badge::active(group, cx), |d| {
+                        d.relative().child(
+                            canvas(
+                                |bounds, _, cx| cx.global::<DockDrag>().pane.set(bounds),
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .inset_0(),
+                        )
+                    })
                     .when(!self.settings.tab_bar.bottom, |d| {
                         d.child(self.strip(group, area.width, cx))
                     })
