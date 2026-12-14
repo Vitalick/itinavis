@@ -1,4 +1,24 @@
 use super::*;
+use gpui_kit::component::button::ButtonGroup;
+
+fn hint(key: &'static str, cx: &App) -> Div {
+    div()
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(label(key))
+}
+
+fn section(cx: &App) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .flex_shrink_0()
+        .border_t_1()
+        .border_color(cx.theme().border)
+        .pt_3()
+        .gap_2()
+}
 
 pub(in crate::remote) fn stage_name(stage: Stage) -> String {
     label(match stage {
@@ -19,11 +39,9 @@ pub(in crate::remote) fn stage_name(stage: Stage) -> String {
     })
 }
 
-fn copy(id: &'static str, text: String) -> Button {
+fn copy(id: &'static str, caption: &'static str, text: String) -> Button {
     Button::new(id)
-        .xsmall()
-        .ghost()
-        .label(label("copy"))
+        .label(label(caption))
         .on_click(move |_, _, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
         })
@@ -43,8 +61,14 @@ impl Attempt {
         }
     }
 
+    fn can_store_password(&self) -> bool {
+        self.save
+            || (self.request.profile.is_some()
+                && self.request.options.user == self.request.original.effective_user())
+    }
+
     fn prompt(&self, question: &Question, cx: &Context<Self>) -> AnyElement {
-        let mut section = div().flex().flex_col().gap_2().flex_shrink_0().min_w_0();
+        let mut section = section(cx);
         let mut inputs = Vec::new();
         match &question.prompt {
             Prompt::Host {
@@ -74,7 +98,11 @@ impl Attempt {
                                         cx.listener(|a, _, _, cx| a.reply(Answer::Trust, cx)),
                                     ),
                             )
-                            .child(copy("ssh-copy-fingerprint", fingerprint.clone())),
+                            .child(
+                                copy("ssh-copy-fingerprint", "copy", fingerprint.clone())
+                                    .xsmall()
+                                    .ghost(),
+                            ),
                     )
                     .into_any_element();
             }
@@ -107,7 +135,11 @@ impl Attempt {
                             .text_color(cx.theme().link)
                             .child(format!("{algorithm} {fingerprint}")),
                     )
-                    .child(copy("ssh-copy-fingerprint", fingerprint.clone()))
+                    .child(
+                        copy("ssh-copy-fingerprint", "copy", fingerprint.clone())
+                            .xsmall()
+                            .ghost(),
+                    )
                     .child(
                         Checkbox::new("ssh-host-verified")
                             .label(label("ssh_host_verified"))
@@ -165,25 +197,23 @@ impl Attempt {
                             }
                             _ => "keyfile",
                         };
-                        div()
-                            .id(("ssh-choice", index))
-                            .test_support()
-                            .role(Role::Button)
-                            .cursor_pointer()
-                            .rounded_sm()
-                            .p_2()
-                            .bg(cx.theme().background)
-                            .hover(|s| s.bg(cx.theme().list_hover))
-                            .child(div().truncate().child(format!(
-                                "{} · {}",
-                                label(origin),
-                                candidate.name
-                            )))
-                            .children(
-                                candidate
-                                    .fingerprint
-                                    .clone()
-                                    .map(|fp| div().text_xs().child(fp)),
+                        let title = format!("{} · {}", label(origin), candidate.name);
+                        Button::new(("ssh-choice", index))
+                            .ghost()
+                            .h_auto()
+                            .py_1()
+                            .w_full()
+                            .accessibility_label(title.clone())
+                            .child(
+                                div()
+                                    .w_full()
+                                    .min_w_0()
+                                    .child(div().truncate().child(title))
+                                    .children(
+                                        candidate.fingerprint.clone().map(|fp| {
+                                            div().whitespace_normal().text_xs().child(fp)
+                                        }),
+                                    ),
                             )
                             .on_click(
                                 cx.listener(move |a, _, _, cx| a.reply(Answer::Choose(index), cx)),
@@ -223,7 +253,7 @@ impl Attempt {
                     label(if *second_factor {
                         "ssh_factor"
                     } else {
-                        "password"
+                        "ssh_password_name"
                     }),
                     self.request.options.user
                 ));
@@ -234,12 +264,22 @@ impl Attempt {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(format!("{} · {name}", label("keyring_title"))),
                 );
+                section = section.child(hint("ssh_unlock_hint", cx));
                 inputs.push(label("vault_master"));
             }
             Prompt::Passphrase { path, fingerprint } => {
+                let source = if path
+                    .to_str()
+                    .is_some_and(|id| id.starts_with(itinavis_ssh::MANAGED_PREFIX))
+                {
+                    label("keyring_title")
+                } else {
+                    path.to_string_lossy().into_owned()
+                };
                 section = section
-                    .child(div().truncate().child(path.to_string_lossy().to_string()))
+                    .child(div().truncate().child(source))
                     .children(fingerprint.clone().map(|fp| div().text_xs().child(fp)));
+                section = section.child(hint("ssh_passphrase_hint", cx));
                 inputs.push(label("ssh_passphrase"));
             }
             Prompt::Challenge {
@@ -252,7 +292,8 @@ impl Attempt {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(label("ssh_server_request")),
                     )
-                    .child(instructions.clone());
+                    .when(!instructions.is_empty(), |d| d.child(instructions.clone()))
+                    .child(hint("ssh_challenge_hint", cx));
                 inputs.clone_from(prompts);
             }
         }
@@ -262,7 +303,7 @@ impl Attempt {
                 .child(Input::new(field).id(("ssh-answer", index)).aria_label(name));
         }
         if matches!(question.prompt, Prompt::Passphrase { .. })
-            || ((self.request.profile.is_some() || self.save)
+            || (self.can_store_password()
                 && matches!(
                     question.prompt,
                     Prompt::Password {
@@ -272,6 +313,14 @@ impl Attempt {
                 ))
         {
             section = section.child(self.remember_scope(cx));
+        } else if matches!(
+            question.prompt,
+            Prompt::Password {
+                second_factor: false,
+                ..
+            }
+        ) {
+            section = section.child(hint("ssh_save_profile_hint", cx));
         }
         section
             .child(
@@ -353,75 +402,247 @@ impl Attempt {
             .into_any_element()
     }
 
-    fn change_method(&self, cx: &Context<Self>) -> AnyElement {
-        let password = !self.choices.known || self.choices.password;
-        let key = !self.choices.known || self.choices.key;
-        let interactive = !self.choices.known || self.choices.interactive;
-        div()
+    fn key_actions(&self, cx: &Context<Self>) -> Div {
+        let picker = Button::new("ssh-use-key")
+            .flex_shrink_1()
+            .min_w_0()
+            .label(label("ssh_pick_key"))
+            .on_click(cx.listener(|a, _, win, cx| a.pick_key(win, cx)));
+        let vault = Button::new("ssh-use-saved-key")
+            .flex_shrink_1()
+            .min_w_0()
+            .label(label("keyring_title"))
+            .selected(!matches!(self.saved_keys, SavedKeys::Closed))
+            .loading(matches!(self.saved_keys, SavedKeys::Loading { .. }))
+            .on_click(cx.listener(|a, _, _, cx| a.toggle_saved_keys(cx)));
+        let row = div()
             .flex()
             .flex_col()
             .gap_1()
-            .flex_shrink_0()
-            .child(label("ssh_change_user"))
             .child(
-                Input::new(&self.user)
-                    .id("ssh-new-user")
+                ButtonGroup::new("ssh-key-sources")
                     .small()
-                    .aria_label(label("user")),
+                    .child(picker)
+                    .child(vault),
             )
+            .child(hint("ssh_key_sources_hint", cx));
+        match &self.saved_keys {
+            SavedKeys::Closed | SavedKeys::Loading { .. } => row,
+            SavedKeys::Open(Err(key)) => {
+                row.child(div().text_color(cx.theme().danger).child(label(key)))
+            }
+            SavedKeys::Open(Ok(keys)) if keys.is_empty() => row.child(hint("ssh_empty_keys", cx)),
+            SavedKeys::Open(Ok(keys)) => row.child(
+                div()
+                    .id("ssh-saved-keys")
+                    .max_h(rems(12.))
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .children(keys.iter().map(|(path, name)| {
+                        let path = path.clone();
+                        Button::new(SharedString::from(path.to_string_lossy().into_owned()))
+                            .small()
+                            .label(name.clone())
+                            .on_click(cx.listener(move |a, _, win, cx| {
+                                a.retry(AuthMethod::Key(path.clone()), win, cx)
+                            }))
+                    })),
+            ),
+        }
+    }
+
+    fn change_method(&self, cx: &Context<Self>) -> Div {
+        let password = !self.choices.known || self.choices.password;
+        let key = !self.choices.known || self.choices.key;
+        let interactive = !self.choices.known || self.choices.interactive;
+        let method = |id: &'static str, title: &'static str, method: AuthMethod| {
+            Button::new(id)
+                .small()
+                .flex_shrink_1()
+                .min_w_0()
+                .label(label(title))
+                .on_click(cx.listener(move |a, _, win, cx| a.retry(method.clone(), win, cx)))
+        };
+        let row = || div().flex().flex_col().gap_1();
+        section(cx)
+            .gap_3()
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(label("ssh_switch_method")),
+            )
+            .child(
+                row()
+                    .child(label("ssh_change_user"))
+                    .child(
+                        Input::new(&self.user)
+                            .id("ssh-new-user")
+                            .small()
+                            .aria_label(label("ssh_change_user")),
+                    )
+                    .when_some(self.retry_error, |d, error| {
+                        d.child(
+                            div()
+                                .id("ssh-retry-error")
+                                .test_support()
+                                .text_color(cx.theme().danger)
+                                .child(label(error)),
+                        )
+                    }),
+            )
+            .when(key, |d| d.child(self.key_actions(cx)))
+            .when(password || interactive, |d| {
+                d.child(
+                    row()
+                        .child(
+                            ButtonGroup::new("ssh-dialogue")
+                                .small()
+                                .when(password, |g| {
+                                    g.child(method(
+                                        "ssh_only_password",
+                                        "ssh_password_name",
+                                        AuthMethod::Password,
+                                    ))
+                                })
+                                .when(interactive, |g| {
+                                    g.child(method(
+                                        "ssh_interactive",
+                                        "ssh_prompts_name",
+                                        AuthMethod::Interactive,
+                                    ))
+                                }),
+                        )
+                        .child(hint(
+                            if interactive {
+                                "ssh_retry_prompts_hint"
+                            } else {
+                                "ssh_retry_password_hint"
+                            },
+                            cx,
+                        )),
+                )
+            })
             .when(key, |d| {
                 d.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1()
+                    row()
                         .child(
-                            div().min_w_0().flex_1().child(
-                                Input::new(&self.key)
-                                    .id("ssh-new-key")
-                                    .small()
-                                    .aria_label(label("keyfile")),
-                            ),
-                        )
-                        .child(
-                            Button::new("ssh-use-key")
+                            ButtonGroup::new("ssh-agents")
                                 .small()
-                                .label(label("ssh_other_key"))
-                                .on_click(cx.listener(|a, _, win, cx| {
-                                    let path = a.key.read(cx).value().trim().to_owned();
-                                    if !path.is_empty() {
-                                        a.retry(AuthMethod::Key(path.into()), win, cx);
-                                    } else {
-                                        a.problem = Some("server_key_error");
-                                        cx.notify();
-                                    }
-                                })),
+                                .child(method(
+                                    "ssh_agent",
+                                    "ssh_agent",
+                                    AuthMethod::Agent(Agent::OpenSsh),
+                                ))
+                                .when(cfg!(windows), |g| {
+                                    g.child(method(
+                                        "ssh_pageant",
+                                        "ssh_pageant",
+                                        AuthMethod::Agent(Agent::Pageant),
+                                    ))
+                                }),
+                        )
+                        .child(hint("ssh_agent_hint", cx))
+                        .when(cfg!(windows), |r| r.child(hint("ssh_pageant_hint", cx))),
+                )
+            })
+            .child(
+                row()
+                    .child(
+                        div()
+                            .flex()
+                            .child(method("ssh_auto", "ssh_auto", AuthMethod::Auto)),
+                    )
+                    .child(hint("ssh_retry_auto_hint", cx)),
+            )
+    }
+
+    fn edit_button(cx: &Context<Self>) -> Button {
+        Button::new("ssh-edit")
+            .small()
+            .flex_shrink_1()
+            .min_w_0()
+            .label(label("ssh_edit"))
+            .on_click(cx.listener(|a, _, win, cx| a.edit(win, cx)))
+    }
+
+    fn error_actions(&self, report: String, cx: &Context<Self>) -> Div {
+        // A failed retry can end before it reaches authentication. Only offer
+        // to forget a credential matching the current key or server account.
+        let can_forget = self.previous.as_ref().is_some_and(|previous| {
+            if let Some(identity) = &self.identity {
+                return identity == previous;
+            }
+            self.request
+                .profile
+                .is_some_and(|id| LoginKey::new(id, &self.request.options, None, None) == *previous)
+        });
+        div()
+            .flex()
+            .gap_2()
+            .items_center()
+            .flex_wrap()
+            .when(self.request.storage.is_none(), |d| {
+                d.child(
+                    Button::new("ssh-retry")
+                        .small()
+                        .primary()
+                        .label(label("drive_retry"))
+                        .on_click(
+                            cx.listener(|a, _, win, cx| a.retry(a.request.method.clone(), win, cx)),
                         ),
                 )
             })
             .child(
-                div().flex().flex_wrap().gap_1().children(
-                    [
-                        (password, "ssh_only_password", AuthMethod::Password),
-                        (key, "ssh_agent", AuthMethod::Agent(Agent::OpenSsh)),
-                        (
-                            key && cfg!(windows),
-                            "ssh_pageant",
-                            AuthMethod::Agent(Agent::Pageant),
-                        ),
-                        (interactive, "ssh_interactive", AuthMethod::Interactive),
-                        (true, "ssh_auto", AuthMethod::Auto),
-                    ]
-                    .into_iter()
-                    .filter(|(show, _, _)| *show)
-                    .map(|(_, name, method)| {
-                        Button::new(name).small().label(label(name)).on_click(
-                            cx.listener(move |a, _, win, cx| a.retry(method.clone(), win, cx)),
-                        )
-                    }),
-                ),
+                ButtonGroup::new("ssh-error-tools")
+                    .small()
+                    .child(Self::edit_button(cx))
+                    .child(
+                        copy("ssh-copy-error", "ssh_copy_report", report)
+                            .min_w_0()
+                            .flex_shrink_1(),
+                    ),
             )
-            .into_any_element()
+            .when(can_forget, |d| {
+                d.child(
+                    Button::new("ssh-forget")
+                        .small()
+                        .ghost()
+                        .label(label(if self.identity.is_some() {
+                            "ssh_drop_passphrase"
+                        } else {
+                            "ssh_drop_password"
+                        }))
+                        .on_click(cx.listener(|a, _, win, cx| a.confirm_forget(win, cx))),
+                )
+            })
+    }
+
+    fn confirm_forget(&self, win: &mut Window, cx: &mut Context<Self>) {
+        let owner = cx.weak_entity();
+        let key = self.previous.clone();
+        let title = if self.identity.is_some() {
+            "ssh_forget_key"
+        } else {
+            "ssh_forget"
+        };
+        win.open_alert_dialog(cx, move |dialog, _, _| {
+            let owner = owner.clone();
+            let key = key.clone();
+            dialog
+                .confirm()
+                .title(label(title))
+                .button_props(buttons("vault_remove"))
+                .on_ok(move |_, _, cx| {
+                    let _ = owner.update(cx, |a, cx| {
+                        if a.previous == key {
+                            a.forget(cx);
+                        }
+                    });
+                    true
+                })
+        });
     }
 
     fn forget(&mut self, cx: &mut Context<Self>) {
@@ -430,7 +651,7 @@ impl Attempt {
             cx.spawn(async move |owner, cx| {
                 if job.await.is_err() {
                     let _ = owner.update(cx, |a, cx| {
-                        a.problem = Some("vault_error");
+                        a.retry_error = Some("vault_error");
                         cx.notify()
                     });
                 }
@@ -454,14 +675,12 @@ impl Render for Attempt {
         }
         let problem = self.problem;
         let stage = stage_name(self.stage);
-        let retry = self.request.method.clone();
         let ask = self.question().is_some();
         let trust = matches!(
             self.question().map(|p| &p.prompt),
             Some(Prompt::Host { .. } | Prompt::ReplaceHost { .. })
         );
         let blocked = matches!(problem, Some("changed_key" | "revoked_key"));
-        let actions = problem.is_some() || ask && !trust;
         let report = self
             .progress
             .iter()
@@ -530,6 +749,9 @@ impl Render for Attempt {
                                 .child(label(if storage { "ssh_storage_error" } else { key })),
                         )
                     })
+                    .when(problem.is_some(), |d| {
+                        d.child(self.error_actions(report, cx))
+                    })
                     .when_some(self.question(), |d, q| d.child(self.prompt(q, cx)))
                     .when(!storage && !blocked && !trust, |d| {
                         d.child(
@@ -544,53 +766,14 @@ impl Render for Attempt {
                     })
                     .when(
                         !ask && self.secret.is_some()
-                            && (self.request.profile.is_some()
-                                || self.save
-                                || self.identity.is_some()),
+                            && (self.can_store_password() || self.identity.is_some()),
                         |d| d.child(self.remember_scope(cx)),
                     )
-                    .when(problem.is_some(), |d| {
-                        d.child(
-                            div()
-                                .flex()
-                                .gap_1()
-                                .items_center()
-                                .flex_wrap()
-                                .child(
-                                    Button::new("ssh-retry")
-                                        .small()
-                                        .primary()
-                                        .label(label("drive_retry"))
-                                        .on_click(cx.listener(move |a, _, win, cx| {
-                                            if a.request.storage.is_some() {
-                                                a.edit(win, cx);
-                                            } else {
-                                                a.retry(retry.clone(), win, cx);
-                                            }
-                                        })),
-                                )
-                                .child(copy("ssh-copy-error", report))
-                                .when(self.previous.is_some(), |d| {
-                                    d.child(
-                                        Button::new("ssh-forget")
-                                            .small()
-                                            .label(label("vault_remove"))
-                                            .on_click(cx.listener(|a, _, _, cx| a.forget(cx))),
-                                    )
-                                }),
-                        )
-                    })
-                    .when(actions && !blocked && !storage, |d| {
+                    .when(self.can_change_method(), |d| {
                         d.child(self.change_method(cx))
                     })
-                    .when(actions, |d| {
-                        d.child(
-                            Button::new("ssh-edit")
-                                .small()
-                                .ghost()
-                                .label(label("ssh_edit"))
-                                .on_click(cx.listener(|a, _, win, cx| a.edit(win, cx))),
-                        )
+                    .when(ask && !trust, |d| {
+                        d.child(div().flex().child(Self::edit_button(cx)))
                     }),
             )
     }

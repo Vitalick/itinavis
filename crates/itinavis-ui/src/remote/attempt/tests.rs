@@ -460,6 +460,155 @@ async fn login_prompt_is_local_to_tab_and_does_not_expose_secret(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
+async fn retry_chooses_a_file_without_discarding_the_failed_login_on_cancel(
+    cx: &mut TestAppContext,
+) {
+    use super::AuthMethod;
+    let (temp, window, _w, attempt) = login_tab(cx).await;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    cx.update_window(window, |_, win, cx| {
+        attempt.update(cx, |a, cx| {
+            a.request.options.host = "127.0.0.1".into();
+            a.request.options.port = listener.local_addr().unwrap().port();
+            a.request.method = AuthMethod::Password;
+            a.problem = Some("ssh_rejected_password");
+            a.notify(cx);
+        });
+        win.render_frame(cx);
+        assert!(win.try_find("ssh-new-key").is_none());
+        assert!(win.find("ssh-use-saved-key").visible());
+        win.click("ssh-use-key", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(cx.did_prompt_for_paths());
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.files && !options.directories && !options.multiple);
+        None
+    });
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        let a = attempt.read(cx);
+        assert_eq!(a.problem, Some("ssh_rejected_password"));
+        assert_eq!(a.request.method, AuthMethod::Password);
+        assert!(a.worker.is_none());
+        win.click("ssh-use-key", cx);
+    })
+    .unwrap();
+    cx.simulate_path_prompt_response(|_| Some(vec![temp.path().join("id_ed25519.pub")]));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find("ssh-retry-error").visible());
+        let a = attempt.read(cx);
+        assert_eq!(a.problem, Some("ssh_rejected_password"));
+        assert_eq!(a.retry_error, Some("ssh_public_key_file"));
+        assert!(a.worker.is_none());
+        win.click("ssh-use-key", cx);
+    })
+    .unwrap();
+    let selected = temp.path().join("ключ для теста");
+    cx.simulate_path_prompt_response(|_| Some(vec![selected.clone()]));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        let a = attempt.read(cx);
+        assert_eq!(a.request.method, AuthMethod::Key(selected));
+        assert!(a.retry_error.is_none());
+        assert!(a.worker.is_some());
+        win.render_frame(cx);
+        win.click("ssh-cancel", cx);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn retry_groups_follow_server_methods_and_ignore_stale_file_choices(cx: &mut TestAppContext) {
+    let (temp, window, _w, attempt) = login_tab(cx).await;
+    cx.update_window(window, |_, win, cx| {
+        attempt.update(cx, |a, cx| {
+            a.problem = Some("ssh_rejected_password");
+            a.event(
+                LoginEvent::Methods {
+                    password: true,
+                    key: false,
+                    interactive: true,
+                },
+                false,
+                win,
+                cx,
+            );
+        });
+        win.render_frame(cx);
+        assert!(win.try_find("ssh-use-key").is_none());
+        assert!(win.try_find("ssh_agent").is_none());
+        assert!(win.find("ssh_only_password").visible());
+        assert!(win.find("ssh_interactive").visible());
+        attempt.update(cx, |a, cx| {
+            a.event(
+                LoginEvent::Methods {
+                    password: false,
+                    key: true,
+                    interactive: false,
+                },
+                false,
+                win,
+                cx,
+            );
+        });
+        win.render_frame(cx);
+        assert!(win.try_find("ssh_only_password").is_none());
+        assert!(win.try_find("ssh_interactive").is_none());
+        assert!(win.find("ssh_agent").visible());
+        assert_eq!(win.try_find("ssh_pageant").is_some(), cfg!(windows));
+        win.click("ssh-use-key", cx);
+        attempt.update(cx, |a, cx| {
+            a.problem = Some("changed_key");
+            a.notify(cx);
+        });
+    })
+    .unwrap();
+    cx.simulate_path_prompt_response(|_| Some(vec![temp.path().join("unused")]));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("ssh-use-key").is_none());
+        assert!(win.try_find("ssh-remember-method").is_none());
+        assert!(win.try_find("ssh_auto").is_none());
+        let a = attempt.read(cx);
+        assert!(a.worker.is_none());
+        assert_eq!(a.problem, Some("changed_key"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn saved_key_uses_its_opaque_identity_without_a_file_dialog(cx: &mut TestAppContext) {
+    use super::{AuthMethod, SavedKeys};
+    use gpui_kit::SharedString;
+    let (_temp, window, _w, attempt) = login_tab(cx).await;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let id = format!("{}SHA256:fixture", itinavis_ssh::MANAGED_PREFIX);
+    cx.update_window(window, |_, win, cx| {
+        attempt.update(cx, |a, cx| {
+            a.request.options.host = "127.0.0.1".into();
+            a.request.options.port = listener.local_addr().unwrap().port();
+            a.problem = Some("ssh_key_error");
+            a.saved_keys = SavedKeys::Open(Ok(vec![(id.clone().into(), "Test key".into())]));
+            a.notify(cx);
+        });
+        win.render_frame(cx);
+        win.click(SharedString::from(id.clone()), cx);
+        let a = attempt.read(cx);
+        assert_eq!(a.request.method, AuthMethod::Key(id.into()));
+        assert!(matches!(a.saved_keys, SavedKeys::Closed));
+        win.render_frame(cx);
+        win.click("ssh-cancel", cx);
+    })
+    .unwrap();
+    assert!(!cx.did_prompt_for_paths());
+}
+
+#[gpui_kit::test]
 async fn rotation_needs_separate_consent_bound_to_both_keys(cx: &mut TestAppContext) {
     let (_temp, window, _w, attempt) = login_tab(cx).await;
     let (send, recv) = async_channel::bounded(1);

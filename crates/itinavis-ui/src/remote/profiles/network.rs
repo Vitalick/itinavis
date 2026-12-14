@@ -163,27 +163,32 @@ impl Manager {
                                         cx.notify();
                                     })),
                             )
-                            .children([false, true].map(|remote| {
-                                Button::new((
-                                    if remote {
-                                        "forward-remote"
-                                    } else {
-                                        "forward-local"
-                                    },
+                            .child(
+                                gpui_kit::component::button::ButtonGroup::new((
+                                    "forward-direction",
                                     i,
                                 ))
                                 .xsmall()
-                                .ghost()
-                                .label(direction(remote))
-                                .toggled(f.remote == remote)
-                                .disabled(busy)
-                                .on_click(cx.listener(
-                                    move |m, _, _, cx| {
-                                        m.forwards[i].remote = remote;
-                                        cx.notify();
-                                    },
-                                ))
-                            }))
+                                .children([false, true].map(|remote| {
+                                    Button::new((
+                                        if remote {
+                                            "forward-remote"
+                                        } else {
+                                            "forward-local"
+                                        },
+                                        i,
+                                    ))
+                                    .label(direction(remote))
+                                    .selected(f.remote == remote)
+                                    .disabled(busy)
+                                    .on_click(cx.listener(
+                                        move |m, _, _, cx| {
+                                            m.forwards[i].remote = remote;
+                                            cx.notify();
+                                        },
+                                    ))
+                                })),
+                            )
                             .child(div().flex_1())
                             .child(
                                 Button::new(("forward-delete", i))

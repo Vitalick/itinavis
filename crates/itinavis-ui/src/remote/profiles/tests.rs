@@ -190,12 +190,16 @@ fn defaults_are_inherited_and_batch_changes_are_explicit() {
     let mut current = catalog::load(&path).unwrap().profiles.remove(0);
     let prefs = Preferences {
         mode: Some(Mode::Files),
+        double_click: Some(Mode::Both),
         view: Some(FileView::Brief),
         remote_dir: Some("/data".into()),
         ..Default::default()
     };
     let inherited = current.prefs.resolved(&prefs);
     assert_eq!(inherited.mode, Some(Mode::Files));
+    assert_eq!(inherited.double_click, Some(Mode::Both));
+    assert_eq!(current.list_action(&Preferences::default()), Mode::Terminal);
+    assert_eq!(current.list_action(&prefs), Mode::Both);
     assert_eq!(inherited.scheme(), Some(Scheme::Dark));
     assert_eq!(inherited.remote_dir.as_deref(), Some("/data"));
     let mut patch = current.clone();
@@ -204,11 +208,25 @@ fn defaults_are_inherited_and_batch_changes_are_explicit() {
     patch.private_key = "wrong".into();
     patch.port = 22;
     patch.prefs.mode = Some(Mode::Terminal);
+    patch.prefs.double_click = Some(Mode::Files);
     let before = current.clone();
     let changes = editor::apply_changes(&mut current, &patch, &["port", "server_mode"].into());
     assert_eq!(changes.len(), 2);
     assert_eq!(current.port, 22);
     assert_eq!(current.prefs.mode, Some(Mode::Terminal));
+    assert_eq!(current.list_action(&prefs), Mode::Both);
+    let fields = ["server_double_click"].into();
+    assert_eq!(
+        editor::apply_changes(&mut current, &patch, &fields).len(),
+        1
+    );
+    assert_eq!(current.list_action(&prefs), Mode::Files);
+    patch.prefs.double_click = None;
+    assert_eq!(
+        editor::apply_changes(&mut current, &patch, &fields).len(),
+        1
+    );
+    assert_eq!(current.list_action(&prefs), Mode::Both);
     assert_eq!(current.name, before.name);
     assert_eq!(current.host, before.host);
     assert_eq!(current.private_key, before.private_key);
@@ -568,8 +586,8 @@ async fn sort_preserves_selection_and_import_undo_and_does_not_rewrite_the_catal
         assert_eq!(m.visible_servers(cx), [id, before.profiles[0].id]);
         assert!(s.checked.contains(&id));
         assert_eq!(s.data, imported);
-        let ssh = win.find(("server-ssh", id as usize));
-        assert!(ssh.visible() && ssh.disabled() != Some(true));
+        let pair = win.find(("server-both", id as usize));
+        assert!(pair.visible() && pair.disabled() != Some(true));
         assert!(
             win.find("server-manage").bounds().right() <= win.find("server-list").bounds().right()
         );
@@ -617,6 +635,7 @@ async fn server_list_selects_edits_and_opens_only_the_requested_channels(cx: &mu
     second.name = "Second".into();
     second.host = "second.invalid".into();
     second.prefs.mode = Some(Mode::Terminal);
+    second.prefs.double_click = Some(Mode::Files);
     data.save_profile(second).unwrap();
     let data = catalog::save(&path, &old, data).unwrap();
     let first = data.profiles[0].id as usize;
@@ -658,9 +677,15 @@ async fn server_list_selects_edits_and_opens_only_the_requested_channels(cx: &mu
         let list = win.find("server-list").bounds();
         let name = win.find(("server", first)).bounds();
         let files = win.find(("server-files", first)).bounds();
-        let ssh = win.find(("server-ssh", first)).bounds();
+        let pair = win.find(("server-both", first)).bounds();
         assert!(name.size.width > px(32.) && name.right() <= files.left());
-        assert!(files.right() <= ssh.left() && ssh.right() <= list.right());
+        assert!(files.right() <= pair.left() && pair.right() <= list.right());
+        assert!(win.try_find(("server-ssh", first)).is_none());
+        assert!(win.try_find(("server-files", second)).is_none());
+        assert_eq!(
+            win.find(("server-both", second)).bounds().left(),
+            pair.left()
+        );
         win.click(("server", first), cx);
     })
     .unwrap();
@@ -670,15 +695,21 @@ async fn server_list_selects_edits_and_opens_only_the_requested_channels(cx: &mu
         assert_eq!(panel.read(cx).selected, Some(first as u64));
         assert!(win.try_find("host").is_none());
         assert!(workspace.read(cx).server_queue.is_empty());
-        win.click(("server-ssh", first), cx);
-        win.click(("server-files", second), cx);
+        win.click(("server-both", first), cx);
+        win.click(("server-ssh", second), cx);
+        win.double_click(("server", second), cx);
         win.double_click(("server", first), cx);
     })
     .unwrap();
     cx.run_until_parked();
     workspace.update(cx, |w, _| {
-        assert_eq!(w.server_queue.len(), 3);
-        for (index, mode) in [(0, Mode::Terminal), (1, Mode::Files), (0, Mode::Both)] {
+        assert_eq!(w.server_queue.len(), 4);
+        for (index, mode) in [
+            (0, Mode::Both),
+            (1, Mode::Terminal),
+            (1, Mode::Files),
+            (0, Mode::Terminal),
+        ] {
             let request = w.server_queue.pop_front().unwrap();
             assert_eq!(request.original, data.profiles[index]);
             assert_eq!(request.prefs.mode, Some(mode));
@@ -901,7 +932,7 @@ async fn group_review_cancel_apply_and_independent_login_tabs(cx: &mut TestAppCo
         win.render_frame(cx);
         win.click("server-group-Team", cx);
         win.render_frame(cx);
-        win.click(("server-ssh", expected.profiles[0].id as usize), cx);
+        win.double_click(("server", expected.profiles[0].id as usize), cx);
     })
     .unwrap();
     cx.run_until_parked();

@@ -1,5 +1,8 @@
 use super::*;
-use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
+use gpui_kit::component::{
+    menu::{ContextMenuExt, PopupMenuItem},
+    tooltip::Tooltip,
+};
 mod panel;
 
 enum Row<'a> {
@@ -148,6 +151,13 @@ impl Manager {
         let checked = self.store.read(cx).checked.contains(&id);
         let unavailable = profile.unavailable();
         let storage = profile.storage.is_some();
+        let primary = profile.list_action(&store.data.defaults);
+        let hint = format!(
+            "{} · {} / Enter - {}",
+            profile.name,
+            label("server_double_click"),
+            primary.list_label()
+        );
         let manager = cx.weak_entity();
         let reorder = self.filter == Filter::All && !self.store.read(cx).alphabetic;
         div()
@@ -193,7 +203,14 @@ impl Manager {
                     .id(("server", id as usize))
                     .test_support()
                     .role(Role::Button)
-                    .aria_label(profile.name.clone())
+                    .aria_label(if unavailable || storage {
+                        profile.name.clone()
+                    } else {
+                        hint.clone()
+                    })
+                    .when(!unavailable && !storage, |d| {
+                        d.tooltip(move |win, cx| Tooltip::new(hint.clone()).build(win, cx))
+                    })
                     .aria_selected(selected || checked)
                     .focusable()
                     .tab_stop(true)
@@ -230,8 +247,7 @@ impl Manager {
                     .on_key_down(cx.listener(move |m, event: &KeyDownEvent, win, cx| {
                         match event.keystroke.key.as_str() {
                             "enter" => {
-                                let mode = if storage { Mode::Files } else { Mode::Both };
-                                m.open_servers(Some(id), mode, win, cx);
+                                m.open_servers(Some(id), primary, win, cx);
                             }
                             "f2" if !unavailable => m.open_profile(Some(id), win, cx),
                             "space" if !unavailable => {
@@ -251,25 +267,10 @@ impl Manager {
                         cx.stop_propagation();
                     })),
             )
-            .when(!profile.unavailable(), |d| {
-                d.child(self.connect_button(
-                    ("server-files", id as usize),
-                    Some(id),
-                    Mode::Files,
-                    storage,
-                    cx,
-                ))
-                .when(!storage, |d| {
-                    d.child(self.connect_button(
-                        ("server-ssh", id as usize),
-                        Some(id),
-                        Mode::Terminal,
-                        false,
-                        cx,
-                    ))
-                })
+            .when(!unavailable, |d| {
+                d.child(self.launch_buttons(profile, primary, cx))
             })
-            .context_menu(move |menu, _, cx| {
+            .context_menu(move |menu, win, cx| {
                 let edit = manager.clone();
                 let mut menu = menu.item(
                     PopupMenuItem::new(label("ssh_edit"))
@@ -278,6 +279,14 @@ impl Manager {
                             let _ = edit.update(cx, |m, cx| m.open_profile(Some(id), win, cx));
                         }),
                 );
+                let Some(entity) = manager.upgrade() else {
+                    return menu;
+                };
+                let store = entity.read(cx).store.read(cx);
+                let busy = store.busy || store.path.is_none();
+                if !busy && !unavailable && !storage {
+                    menu = Self::launch_menu(menu, &manager, Some(id), win, cx);
+                }
                 if reorder {
                     for (up, key) in [(true, "bookmark_up"), (false, "bookmark_down")] {
                         let owner = manager.clone();
@@ -288,11 +297,7 @@ impl Manager {
                         ));
                     }
                 }
-                let Some(entity) = manager.upgrade() else {
-                    return menu;
-                };
                 let store = entity.read(cx).store.read(cx);
-                let busy = store.busy || store.path.is_none();
                 if let Some(profile) = store.data.profile(id) {
                     menu = Self::creation_items(menu.separator(), &manager, &profile.group, busy);
                 }

@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 mod appearance;
 mod editor;
 pub(super) mod keyring;
+mod launch;
 mod legacy;
 mod network;
 mod rclone_picker;
@@ -258,6 +259,7 @@ pub(crate) struct Manager {
     user: Field,
     port: Field,
     key: Field,
+    managed_key_name: Option<(String, String)>,
     password: Field,
     group: Field,
     local: Field,
@@ -273,6 +275,7 @@ pub(crate) struct Manager {
     forwards: Vec<network::Forward>,
     view: Picker,
     mode: Picker,
+    double_click: Option<Mode>,
     target: Picker,
     favorite: bool,
     authentication: Picker,
@@ -437,6 +440,7 @@ impl Manager {
             ] {
                 field.update(cx, |field, cx| field.set_value(value, win, cx));
             }
+            self.resolve_key_name(cx);
             self.storage.select(req.storage.as_ref(), win, cx);
             self.set_prefs(&req.prefs, win, cx);
             self.target.update(cx, |field, cx| {
@@ -541,7 +545,8 @@ impl Manager {
             name: cx.new(|cx| InputState::new(win, cx).placeholder(label("ssh_quick"))),
             host: field(cx, win),
             user: cx.new(|cx| InputState::new(win, cx).placeholder(system_user())),
-            key: field(cx, win),
+            key: cx.new(|cx| InputState::new(win, cx).placeholder(label("ssh_key_placeholder"))),
+            managed_key_name: None,
             port: cx.new(|cx| InputState::new(win, cx).default_value("22")),
             password: cx.new(|cx| InputState::new(win, cx).masked(true)),
             group: cx.new(|cx| InputState::new(win, cx).placeholder(label("server_ungrouped"))),
@@ -556,6 +561,7 @@ impl Manager {
             keepalive: field(cx, win),
             timeout: field(cx, win),
             forwards: Vec::new(),
+            double_click: None,
             mode: picker(
                 vec![
                     "server_inherit",
@@ -763,6 +769,7 @@ impl Manager {
         ] {
             field.update(cx, |f, cx| f.set_value(value.unwrap_or_default(), win, cx));
         }
+        self.resolve_key_name(cx);
         self.set_prefs(&profile.map(|p| p.prefs).unwrap_or_default(), win, cx);
     }
 

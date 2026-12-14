@@ -42,7 +42,7 @@ impl Part {
     pub(super) fn key(self) -> &'static str {
         match self {
             Self::Login => "user",
-            Self::Mode => "server_mode",
+            Self::Mode => "server_connect_mode",
             Self::Local => "server_local",
             Self::Remote => "server_remote",
             Self::Emulation => "terminal_emulation",

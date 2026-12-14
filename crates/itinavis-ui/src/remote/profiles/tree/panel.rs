@@ -128,6 +128,9 @@ impl Manager {
                 })
                 .checked(details),
             )
+            .when(!disabled, |menu| {
+                Self::launch_menu(menu, owner, None, win, cx)
+            })
             .item(action("server_default_settings", !disabled, |m, w, cx| {
                 m.open_editor(None, Page::Defaults, w, cx);
             }))
@@ -215,6 +218,7 @@ impl Manager {
             )
             .child(
                 icon("pin-servers", assets::IconName::Pin, pin)
+                    .selected(pinned)
                     .toggled(pinned)
                     .on_click(cx.listener(|m, _, win, cx| m.pin(win, cx))),
             )
@@ -366,6 +370,7 @@ impl Manager {
                     .ghost()
                     .xsmall()
                     .icon(IconName::Check)
+                    .selected(store.show_checks)
                     .toggled(store.show_checks)
                     .accessibility_label(label("server_marks"))
                     .tooltip(label("server_marks"))
@@ -387,21 +392,21 @@ impl Manager {
                 )
             })
             .child(
-                Button::new("server-select-all")
-                    .ghost()
+                gpui_kit::component::button::ButtonGroup::new("server-selection-actions")
                     .xsmall()
-                    .label(label("server_select_all"))
-                    .disabled(store.busy || marked == total)
-                    .on_click(cx.listener(|m, _, _, cx| m.check_matching(cx))),
-            )
-            .child(
-                Button::new("server-clear-selection")
-                    .ghost()
-                    .xsmall()
-                    .label(label("server_clear_all"))
-                    .disabled(store.mark_count() == 0)
-                    .tooltip(label("server_clear_selection"))
-                    .on_click(cx.listener(|m, _, _, cx| m.clear_marks(cx))),
+                    .child(
+                        Button::new("server-select-all")
+                            .label(label("server_select_all"))
+                            .disabled(store.busy || marked == total)
+                            .on_click(cx.listener(|m, _, _, cx| m.check_matching(cx))),
+                    )
+                    .child(
+                        Button::new("server-clear-selection")
+                            .label(label("server_clear_all"))
+                            .disabled(store.mark_count() == 0)
+                            .tooltip(label("server_clear_selection"))
+                            .on_click(cx.listener(|m, _, _, cx| m.clear_marks(cx))),
+                    ),
             );
         div()
             .flex()

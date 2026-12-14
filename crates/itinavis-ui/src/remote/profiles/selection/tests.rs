@@ -258,12 +258,13 @@ async fn sidebar_context_menu_belongs_to_the_list_and_yields_to_rows(cx: &mut Te
             assert_eq!(win.find_all("popup-menu").len(), 1, "{target}");
             let mut menu = win.within("popup-menu");
             let commands: &[&str] = match target {
-                "server" => &["ssh_edit"],
+                "server" => &["ssh_edit", "server_double_click"],
                 "group" => &["server_group_rename"],
                 _ => &[
                     "ssh_new",
                     "server_group_new",
                     "legacy_menu",
+                    "server_double_click",
                     "server_clear_catalog",
                 ],
             };
@@ -624,7 +625,8 @@ async fn compact_rows_select_without_checks_and_clear_search_in_place(cx: &mut T
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         let row = win.find(("server-row", 1usize)).bounds();
-        assert!(row.right() >= win.find(("server-ssh", 1usize)).bounds().right());
+        assert!(row.right() >= win.find(("server-both", 1usize)).bounds().right());
+        assert!(win.try_find(("server-ssh", 1usize)).is_none());
         assert!(win.try_find(("check-server", 1usize)).is_none());
         assert!(win.try_find(("server-caption", 1usize)).is_none());
         win.click(("server", 1usize), cx);
@@ -688,4 +690,155 @@ async fn compact_rows_select_without_checks_and_clear_search_in_place(cx: &mut T
         );
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+async fn double_click_follows_saved_defaults_and_profile_overrides(cx: &mut TestAppContext) {
+    use super::super::Mode;
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    let mut before = three_profiles();
+    before.profiles[0].prefs.mode = Some(Mode::Files);
+    catalog::save(&path, &Catalog::default(), before).unwrap();
+    let (window, panel) = open_sidebar(cx, &path).await;
+    let choose = |cx: &mut TestAppContext, profile: Option<usize>, button: &'static str| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            if let Some(id) = profile {
+                win.right_click(("server", id), cx);
+            } else {
+                win.click("server-manage", cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let mut menu = win.within("popup-menu");
+            let action = menu.find_by_label(&itinavis::label(if profile.is_some() {
+                "ssh_edit"
+            } else {
+                "server_default_settings"
+            }));
+            menu.click(action.path().last().unwrap().clone(), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        if profile.is_some() {
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                win.click("server_options", cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.find(button).visible());
+            assert_eq!(profile.is_some(), win.try_find("launch-inherit").is_some());
+            win.click(button, cx);
+            win.render_frame(cx);
+            win.click("ssh-save", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    choose(cx, None, "launch-server-both");
+    let data = catalog::load(&path).unwrap();
+    assert_eq!(data.defaults.double_click, Some(Mode::Both));
+    assert_eq!(data.profiles[0].prefs.double_click, None);
+    choose(cx, Some(1), "launch-server-files");
+    let data = catalog::load(&path).unwrap();
+    assert_eq!(data.profiles[0].prefs.double_click, Some(Mode::Files));
+    assert_eq!(data.profiles[1].list_action(&data.defaults), Mode::Both);
+    let workspace = cx.update(|cx| panel.read(cx).owner.upgrade().unwrap());
+    workspace.update(cx, |w, _| w.connecting = true);
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find(("server-ssh", 1usize)).visible());
+        assert!(win.find(("server-both", 1usize)).visible());
+        assert!(win.try_find(("server-files", 1usize)).is_none());
+        assert!(win.find(("server-ssh", 2usize)).visible());
+        assert!(win.find(("server-files", 2usize)).visible());
+        assert!(win.try_find(("server-both", 2usize)).is_none());
+        win.click(("server", 1usize), cx);
+        win.press("enter", cx);
+        win.double_click(("server", 2usize), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    workspace.update(cx, |w, _| {
+        assert_eq!(w.server_queue.len(), 2);
+        assert_eq!(
+            w.server_queue.pop_front().unwrap().prefs.mode,
+            Some(Mode::Files)
+        );
+        assert_eq!(
+            w.server_queue.pop_front().unwrap().prefs.mode,
+            Some(Mode::Both)
+        );
+    });
+    choose(cx, Some(1), "launch-inherit");
+    let data = catalog::load(&path).unwrap();
+    assert_eq!(data.profiles[0].prefs.double_click, None);
+    assert_eq!(data.profiles[0].prefs.mode, Some(Mode::Files));
+    assert_eq!(data.profiles[0].list_action(&data.defaults), Mode::Both);
+}
+
+#[gpui_kit::test]
+async fn launch_submenus_apply_immediately_without_losing_selection(cx: &mut TestAppContext) {
+    use super::super::Mode;
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    catalog::save(&path, &Catalog::default(), three_profiles()).unwrap();
+    let (window, panel) = open_sidebar(cx, &path).await;
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("server-select-all", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for (global, item, expected) in [
+        (true, 1, Mode::Files),
+        (false, 3, Mode::Both),
+        (false, 0, Mode::Files),
+    ] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            if global {
+                win.click("server-manage", cx);
+            } else {
+                win.right_click(("server", 1usize), cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let mut menu = win.within("popup-menu");
+            let action = menu.find_by_label(&itinavis::label("server_double_click"));
+            menu.click(action.path().last().unwrap().clone(), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert_eq!(win.find_all("popup-menu").len(), 2, "global={global}");
+            for _ in 0..item {
+                win.press("down", cx);
+            }
+            win.press("enter", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let data = catalog::load(&path).unwrap();
+        assert_eq!(data.defaults.double_click, Some(Mode::Files));
+        assert_eq!(data.profiles[0].list_action(&data.defaults), expected);
+        assert_eq!(data.profiles[1].prefs.double_click, None);
+        cx.update(|cx| assert_eq!(panel.read(cx).store.read(cx).checked.len(), 3));
+    }
+    assert_eq!(
+        catalog::load(&path).unwrap().profiles[0].prefs.double_click,
+        None
+    );
 }

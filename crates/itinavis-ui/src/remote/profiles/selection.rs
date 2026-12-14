@@ -1,5 +1,5 @@
 use super::*;
-use gpui_kit::component::button::ButtonVariant;
+use gpui_kit::component::button::{ButtonGroup, ButtonVariant};
 use std::rc::Rc;
 
 #[cfg(test)]
@@ -330,11 +330,7 @@ impl Manager {
             let Some(profile) = self.store.read(cx).data.profile(id) else {
                 return;
             };
-            let mode = if profile.storage.is_some() {
-                Mode::Files
-            } else {
-                Mode::Both
-            };
+            let mode = profile.list_action(&self.store.read(cx).data.defaults);
             self.open_servers(Some(id), mode, win, cx);
             return;
         }
@@ -418,9 +414,9 @@ impl Manager {
     ) -> Button {
         let (caption, hint) = match mode {
             Mode::Files if storage => (label("server_files"), "server_open_files"),
-            Mode::Files => ("SFTP".to_owned(), "server_open_sftp"),
-            Mode::Terminal => ("SSH".to_owned(), "server_open_ssh"),
-            Mode::Both => (label("server_pair"), "server_open_pair"),
+            Mode::Files => (mode.short_label(), "server_open_sftp"),
+            Mode::Terminal => (mode.short_label(), "server_open_ssh"),
+            Mode::Both => (mode.short_label(), "server_open_pair"),
         };
         let hint = label(hint);
         Button::new(key)
@@ -469,29 +465,34 @@ impl Manager {
                         .flex_wrap()
                         .gap_1()
                         .items_center()
-                        .child(self.connect_button(
-                            "server-open-files",
-                            None,
-                            Mode::Files,
-                            storage,
-                            cx,
-                        ))
-                        .when(!storage, |d| {
-                            d.child(self.connect_button(
-                                "server-open-ssh",
-                                None,
-                                Mode::Terminal,
-                                false,
-                                cx,
-                            ))
-                            .child(self.connect_button(
-                                "server-open-many",
-                                None,
-                                Mode::Both,
-                                false,
-                                cx,
-                            ))
-                        })
+                        .child(
+                            ButtonGroup::new("server-open-selected")
+                                .when(!storage, |g| {
+                                    g.child(self.connect_button(
+                                        "server-open-ssh",
+                                        None,
+                                        Mode::Terminal,
+                                        false,
+                                        cx,
+                                    ))
+                                })
+                                .child(self.connect_button(
+                                    "server-open-files",
+                                    None,
+                                    Mode::Files,
+                                    storage,
+                                    cx,
+                                ))
+                                .when(!storage, |g| {
+                                    g.child(self.connect_button(
+                                        "server-open-many",
+                                        None,
+                                        Mode::Both,
+                                        false,
+                                        cx,
+                                    ))
+                                }),
+                        )
                         .when(storage, |d| {
                             d.child(div().text_xs().child(label("server_files_only")))
                         }),

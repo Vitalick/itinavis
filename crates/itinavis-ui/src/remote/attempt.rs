@@ -61,6 +61,12 @@ struct Choices {
     known: bool,
 }
 
+enum SavedKeys {
+    Closed,
+    Loading { _task: Task<()> },
+    Open(Result<Vec<(PathBuf, String)>, &'static str>),
+}
+
 pub(crate) struct Attempt {
     owner: WeakEntity<Workspace>,
     id: PaneId,
@@ -73,7 +79,8 @@ pub(crate) struct Attempt {
     pending: Option<Question>,
     choices: Choices,
     user: Entity<InputState>,
-    key: Entity<InputState>,
+    saved_keys: SavedKeys,
+    retry_error: Option<&'static str>,
     scope: Lifetime,
     save: bool,
     secret: Option<Remember>,
@@ -109,11 +116,15 @@ impl Attempt {
     ) -> Self {
         let user =
             cx.new(|cx| InputState::new(win, cx).default_value(request.options.user.clone()));
-        let key = cx.new(|cx| {
-            InputState::new(win, cx)
-                .default_value(request.original.private_key.clone())
-                .placeholder(label("keyfile"))
-        });
+        cx.subscribe_in(&user, win, |a, _, event: &InputEvent, win, cx| {
+            if matches!(event, InputEvent::PressEnter { .. })
+                && a.problem.is_some()
+                && a.can_change_method()
+            {
+                a.retry(a.request.method.clone(), win, cx);
+            }
+        })
+        .detach();
         Self {
             owner,
             id,
@@ -126,7 +137,8 @@ impl Attempt {
             pending: None,
             choices: Choices::default(),
             user,
-            key,
+            saved_keys: SavedKeys::Closed,
+            retry_error: None,
             scope: Lifetime::Once,
             save: false,
             secret: None,
@@ -240,6 +252,8 @@ impl Attempt {
         self.stage = Stage::Resolve;
         self.progress = vec![Stage::Resolve];
         self.problem = None;
+        self.saved_keys = SavedKeys::Closed;
+        self.retry_error = None;
         self.choices = Choices::default();
     }
 
@@ -469,16 +483,74 @@ impl Attempt {
         self.notify(cx);
     }
 
+    fn can_change_method(&self) -> bool {
+        self.request.storage.is_none()
+            && !matches!(self.problem, Some("changed_key" | "revoked_key"))
+            && !matches!(
+                self.question().map(|q| &q.prompt),
+                Some(Prompt::Host { .. } | Prompt::ReplaceHost { .. })
+            )
+            && (self.problem.is_some() || self.question().is_some())
+    }
+
+    fn pick_key(&self, win: &mut Window, cx: &mut Context<Self>) {
+        // A late platform response must not restart a different login or a
+        // prompt that has since been answered, cancelled or superseded.
+        let started = self.started;
+        let problem = self.problem;
+        let pending = self.question().map(|question| question.reply.downgrade());
+        super::key_picker::pick(win, cx, move |a, result, win, cx| {
+            if a.started != started || a.problem != problem || !a.can_change_method() {
+                return;
+            }
+            if let Some(sender) = pending
+                && !sender.upgrade().is_some_and(|sender| {
+                    a.question().is_some_and(|q| q.reply.same_channel(&sender))
+                })
+            {
+                return;
+            }
+            match result {
+                Ok(path) => a.retry(AuthMethod::Key(path), win, cx),
+                Err(error) => {
+                    a.retry_error = Some(error);
+                    cx.notify();
+                }
+            }
+        });
+    }
+
+    fn toggle_saved_keys(&mut self, cx: &mut Context<Self>) {
+        self.saved_keys = if matches!(self.saved_keys, SavedKeys::Closed) {
+            let job = cx.background_spawn(async { profiles::keyring::choices() });
+            let task = cx.spawn(async move |owner, cx| {
+                let keys = job.await;
+                let _ = owner.update(cx, |a, cx| {
+                    a.saved_keys = SavedKeys::Open(keys);
+                    cx.notify();
+                });
+            });
+            SavedKeys::Loading { _task: task }
+        } else {
+            SavedKeys::Closed
+        };
+        cx.notify();
+    }
+
     fn retry(&mut self, method: AuthMethod, win: &mut Window, cx: &mut Context<Self>) {
         let user = self.user.read(cx).value().trim().to_string();
         if user.is_empty() || user.contains(char::is_control) {
-            self.problem = Some("ssh_invalid_user");
+            self.retry_error = Some("ssh_invalid_user");
+            self.user.update(cx, |field, cx| field.focus(win, cx));
             cx.notify();
             return;
         }
         if user != self.request.options.user {
             self.request.keys.clear();
             self.request.prefs.last_identity = None;
+        }
+        if self.request.method != method || user != self.request.options.user {
+            self.previous = None;
         }
         self.request.options.user = user;
         self.request.method = method;

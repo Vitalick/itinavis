@@ -309,6 +309,7 @@ impl Workspace {
         let host = cx.new(|cx| InputState::new(win, cx).placeholder(label("host")));
         let user = cx.new(|cx| InputState::new(win, cx).placeholder(profiles::system_user()));
         let port = cx.new(|cx| InputState::new(win, cx).default_value("22"));
+        let key = cx.new(|cx| InputState::new(win, cx).placeholder(label("ssh_auto")));
         let owner = cx.weak_entity();
         let anchor = self.active;
         host.update(cx, |f, cx| f.focus(win, cx));
@@ -323,8 +324,32 @@ impl Workspace {
                     .child(label(name))
                     .child(Input::new(field).id(name).aria_label(label(name)));
             }
-            let (host, user, port) = (host.clone(), user.clone(), port.clone());
+            let (host, user, port, key) = (host.clone(), user.clone(), port.clone(), key.clone());
+            let picker = key.clone();
             dialog
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            Button::new("pick-quick-key")
+                                .small()
+                                .label(label("ssh_pick_key"))
+                                .on_click(move |_, win, cx| {
+                                    key_picker::pick_for_input(&picker, win, cx);
+                                }),
+                        )
+                        .child(
+                            div().min_w_0().flex_1().child(
+                                Input::new(&key)
+                                    .id("quick-key")
+                                    .small()
+                                    .cleanable(true)
+                                    .aria_label(label("keyfile")),
+                            ),
+                        ),
+                )
                 .child(div().text_xs().child(label("ssh_auto_hint")))
                 .on_ok(move |_, win, cx| {
                     let host = host.read(cx).value().trim().to_owned();
@@ -343,7 +368,7 @@ impl Workspace {
                         host,
                         port: port.read(cx).value().parse().unwrap_or_default(),
                         user,
-                        private_key: String::new(),
+                        private_key: key.read(cx).value().trim().to_owned(),
                         agent: None,
                         prefs: Preferences::default(),
                     };

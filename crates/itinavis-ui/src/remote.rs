@@ -1,5 +1,6 @@
 mod attempt;
 mod catalog;
+mod key_picker;
 mod sidebar;
 mod sudo;
 pub(crate) use attempt::Attempt;

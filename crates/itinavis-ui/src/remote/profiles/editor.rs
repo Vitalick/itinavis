@@ -1,4 +1,5 @@
 use super::*;
+use gpui_kit::component::button::ButtonGroup;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 
 fn optional(field: &Field, cx: &App) -> Option<String> {
@@ -8,6 +9,7 @@ fn optional(field: &Field, cx: &App) -> Option<String> {
 
 impl Manager {
     pub(super) fn set_prefs(&mut self, p: &Preferences, win: &mut Window, cx: &mut Context<Self>) {
+        self.double_click = p.double_click;
         self.appearance.load(p, win, cx);
         self.forwards = p
             .forwards
@@ -61,10 +63,6 @@ impl Manager {
         // profile validation instead of silently resetting a saved override.
         let number = |f| optional(f, cx).map(|v| v.parse().unwrap_or(u32::MAX));
         Preferences {
-            last_identity: self
-                .selected
-                .and_then(|id| self.store.read(cx).data.profile(id))
-                .and_then(|p| p.prefs.last_identity.clone()),
             local_dir: optional(&self.local, cx),
             remote_dir: optional(&self.remote, cx),
             cols: number(&self.cols),
@@ -76,6 +74,7 @@ impl Manager {
             emulation: Emulation::ALL
                 .into_iter()
                 .find(|e| e.term() == value(&self.emulation, cx)),
+            double_click: self.double_click,
             mode: match value(&self.mode, cx) {
                 "server_files" => Some(Mode::Files),
                 "server_terminal" => Some(Mode::Terminal),
@@ -96,7 +95,7 @@ impl Manager {
     pub(super) fn profile(&self, cx: &App) -> Profile {
         let storage = self.storage.settings(cx);
         let ssh = storage.is_none();
-        Profile {
+        let mut profile = Profile {
             storage,
             id: self
                 .selected
@@ -131,7 +130,123 @@ impl Manager {
                 String::new()
             },
             prefs: self.prefs(cx),
+        };
+        if let Some(original) = self
+            .selected
+            .and_then(|id| self.store.read(cx).data.profile(id))
+            && profile.same_endpoint(original)
+            && original.agent == profile.agent
+            && original.private_key == profile.private_key
+        {
+            profile
+                .prefs
+                .last_identity
+                .clone_from(&original.prefs.last_identity);
         }
+        profile
+    }
+
+    pub(super) fn use_key(&mut self, key: String, win: &mut Window, cx: &mut Context<Self>) {
+        let method = if key.is_empty() {
+            "ssh_password_key"
+        } else {
+            "ssh_only_key"
+        };
+        self.managed_key_name = None;
+        self.key.update(cx, |f, cx| f.set_value(key, win, cx));
+        self.password.update(cx, |f, cx| f.set_value("", win, cx));
+        self.authentication
+            .update(cx, |f, cx| f.set_selected_value(&method, win, cx));
+        if self.page == Page::Batch {
+            self.changes.insert("keyfile");
+        }
+        self.unlocked = None;
+        self.error = None;
+        cx.notify();
+    }
+
+    fn pick_key(&self, win: &mut Window, cx: &mut Context<Self>) {
+        let target = (self.page, self.selected);
+        key_picker::pick(win, cx, move |m, result, win, cx| {
+            if target != (m.page, m.selected)
+                || m.store.read(cx).busy
+                || m.storage.settings(cx).is_some()
+            {
+                return;
+            }
+            match result {
+                Ok(path) => m.use_key(path.to_string_lossy().into_owned(), win, cx),
+                Err(error) => {
+                    m.error = Some(error);
+                    cx.notify();
+                }
+            }
+        });
+    }
+
+    fn key_field(&self, busy: bool, cx: &Context<Self>) -> AnyElement {
+        let id = text(&self.key, cx);
+        if let Some(fingerprint) = id.strip_prefix(itinavis_ssh::MANAGED_PREFIX) {
+            let name = self
+                .managed_key_name
+                .as_ref()
+                .filter(|(key, _)| *key == id)
+                .map_or_else(|| label("keyring_title"), |(_, name)| name.clone());
+            return div()
+                .id("ssh-assigned-key")
+                .test_support()
+                .flex()
+                .items_center()
+                .gap_1()
+                .w_full()
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .child(div().truncate().child(name))
+                        .child(
+                            div()
+                                .truncate()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(fingerprint.to_owned()),
+                        ),
+                )
+                .child(
+                    Button::new("ssh-unassign-key")
+                        .xsmall()
+                        .ghost()
+                        .label(label("keyring_detach"))
+                        .tooltip(label("keyring_detach_hint"))
+                        .disabled(busy)
+                        .on_click(cx.listener(|m, _, win, cx| m.use_key(String::new(), win, cx))),
+                )
+                .into_any_element();
+        }
+        Input::new(&self.key)
+            .id("keyfile")
+            .aria_label(label("keyfile"))
+            .small()
+            .cleanable(true)
+            .disabled(busy)
+            .into_any_element()
+    }
+
+    fn key_sources(&self, busy: bool, cx: &Context<Self>) -> ButtonGroup {
+        ButtonGroup::new("ssh-key-sources")
+            .small()
+            .outline()
+            .disabled(busy)
+            .child(
+                Button::new("pick-key-file")
+                    .label(label("ssh_pick_key"))
+                    .on_click(cx.listener(|m, _, win, cx| m.pick_key(win, cx))),
+            )
+            .child(
+                Button::new("pick-managed-key")
+                    .label(label("keyring_title"))
+                    .on_click(cx.listener(|m, _, win, cx| m.keyring(true, win, cx))),
+            )
     }
 
     fn save(&mut self, win: &mut Window, cx: &mut Context<Self>) {
@@ -473,54 +588,66 @@ impl Manager {
                 .child(row("port", input("port", &self.port)))
                 .child(row("user", input("user", &self.user)));
             let auth = value(&self.authentication, cx);
+            let key_input = batch || matches!(auth, "ssh_password_key" | "ssh_only_key");
+            let uses_key = auth == "ssh_only_key"
+                || (auth == "ssh_password_key" && !self.key.read(cx).value().trim().is_empty());
+            let hint = if batch {
+                "ssh_batch_key_hint"
+            } else {
+                rows = rows.child(row("ssh_auth", picker("ssh_auth", &self.authentication)));
+                match auth {
+                    "ssh_agent" => "ssh_agent_hint",
+                    "ssh_pageant" => "ssh_pageant_hint",
+                    "ssh_interactive" => "ssh_interactive_hint",
+                    "ssh_public_auto" => "ssh_public_auto_hint",
+                    "ssh_prompts_auto" => "ssh_prompts_auto_hint",
+                    "ssh_only_name" => "ssh_name_hint",
+                    "ssh_only_password" => "ssh_password_hint",
+                    _ if uses_key => "ssh_key_hint",
+                    _ => "ssh_autologin_hint",
+                }
+            };
+            rows = rows
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(label(hint)),
+                )
+                .child(row(
+                    "keyfile",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_start()
+                        .gap_1()
+                        .child(self.key_sources(busy, cx))
+                        .when(key_input, |d| d.child(self.key_field(busy, cx)))
+                        .into_any_element(),
+                ));
             if !batch
                 && matches!(
                     auth,
                     "ssh_password_key" | "ssh_only_key" | "ssh_only_password"
                 )
             {
-                let key = if auth == "ssh_only_key"
-                    || (auth == "ssh_password_key" && !text(&self.key, cx).is_empty())
-                {
+                let key = if uses_key {
                     "ssh_passphrase"
                 } else {
                     "password"
                 };
-                rows = rows.child(row(key, input("password", &self.password)));
-            }
-            if !batch && !matches!(auth, "ssh_password_key" | "ssh_only_key") {
                 rows = rows.child(row(
-                    "keyring_title",
-                    Button::new("pick-managed-key")
+                    key,
+                    Input::new(&self.password)
+                        .id("password")
+                        .aria_label(label(key))
                         .small()
-                        .label(label("keyring_use"))
                         .disabled(busy)
-                        .on_click(cx.listener(|m, _, win, cx| m.keyring(true, win, cx)))
-                        .into_any_element(),
-                ));
-            }
-            if batch || matches!(auth, "ssh_password_key" | "ssh_only_key") {
-                rows = rows.child(row(
-                    "keyfile",
-                    div()
-                        .flex()
-                        .min_w_0()
-                        .flex_1()
-                        .gap_1()
-                        .items_center()
-                        .child(div().min_w_0().flex_1().child(input("keyfile", &self.key)))
-                        .child(
-                            Button::new("pick-managed-key")
-                                .small()
-                                .label(label("keyring_title"))
-                                .disabled(busy)
-                                .on_click(cx.listener(|m, _, win, cx| m.keyring(true, win, cx))),
-                        )
                         .into_any_element(),
                 ));
             }
             if !batch {
-                rows = rows.child(row("ssh_auth", picker("ssh_auth", &self.authentication)));
                 if let Some(session) = self.gateway(cx) {
                     let weak = Arc::downgrade(&session);
                     let checked = self
@@ -552,6 +679,16 @@ impl Manager {
             rows = rows.child(self.vault_bar(busy, cx));
         }
         if self.page != Page::Account {
+            if !storage {
+                rows = rows
+                    .child(row("server_double_click", self.launch_picker(cx)))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(label("server_double_click_hint")),
+                    );
+            }
             if batch {
                 rows = rows
                     .child(row("server_group", input("server_group", &self.group)))
@@ -716,21 +853,26 @@ impl Manager {
             .text_xs()
             .when(!batch && !defaults, |d| {
                 d.child(
-                    div().flex().gap_1().flex_shrink_0().children(
-                        [
-                            (Page::Account, "server_account"),
-                            (Page::Options, "server_options"),
-                        ]
-                        .map(|(page, key)| {
-                            button(key).toggled(self.page == page).on_click(cx.listener(
-                                move |m, _, _, cx| {
-                                    m.page = page;
-                                    m.error = None;
-                                    cx.notify();
-                                },
-                            ))
-                        }),
-                    ),
+                    ButtonGroup::new("server-editor-pages")
+                        .small()
+                        .flex_shrink_0()
+                        .children(
+                            [
+                                (Page::Account, "server_account"),
+                                (Page::Options, "server_options"),
+                            ]
+                            .map(|(page, key)| {
+                                Button::new(key)
+                                    .label(label(key))
+                                    .disabled(busy)
+                                    .selected(self.page == page)
+                                    .on_click(cx.listener(move |m, _, _, cx| {
+                                        m.page = page;
+                                        m.error = None;
+                                        cx.notify();
+                                    }))
+                            }),
+                        ),
                 )
             })
             .when(batch, |d| d.child(label("server_batch_hint")))
@@ -759,10 +901,10 @@ pub(super) fn apply_changes(
     }
     let mut changes = Vec::new();
     let mut update = |key: &'static str, before: String, after: String| {
-        // A selected base scheme resets overrides unless explicitly supplied.
-        // Show each such reset in the same preview that is committed.
-        let reset =
-            fields.contains("ssh_scheme") && matches!(key, "base_text" | "base_bg" | "server_ansi");
+        // Show dependent changes in the same preview that is committed.
+        let reset = fields.contains("ssh_scheme")
+            && matches!(key, "base_text" | "base_bg" | "server_ansi")
+            || fields.contains("keyfile") && key == "ssh_auth";
         if (fields.contains(key) || reset) && before != after {
             changes.push(format!("{} · {} → {}", label(key), before, after));
             true
@@ -770,6 +912,25 @@ pub(super) fn apply_changes(
             false
         }
     };
+    if fields.contains("keyfile") {
+        // A path is ineffective when an existing server forces another
+        // authentication method. Include the method change in the preview.
+        let next = if !patch.private_key.is_empty() {
+            Some("ssh_only_key")
+        } else {
+            p.agent.as_deref().filter(|value| *value != "ssh_only_key")
+        };
+        if p.private_key != patch.private_key || p.agent.as_deref() != next {
+            p.prefs.last_identity = None;
+        }
+        if update(
+            "ssh_auth",
+            label(p.agent.as_deref().unwrap_or("ssh_password_key")),
+            label(next.unwrap_or("ssh_password_key")),
+        ) {
+            p.agent = next.map(str::to_owned);
+        }
+    }
     for (key, current, new) in [
         ("host", &mut p.host, &patch.host),
         ("user", &mut p.user, &patch.user),
@@ -778,10 +939,14 @@ pub(super) fn apply_changes(
     ] {
         if update(key, current.clone(), new.clone()) {
             current.clone_from(new);
+            if matches!(key, "host" | "user") {
+                p.prefs.last_identity = None;
+            }
         }
     }
     if update("port", p.port.to_string(), patch.port.to_string()) {
         p.port = patch.port;
+        p.prefs.last_identity = None;
     }
     appearance::apply_changes(&mut p.prefs, &patch.prefs, fields, &mut update);
     for (key, current, new) in [
@@ -827,6 +992,13 @@ pub(super) fn apply_changes(
     };
     if update("server_mode", mode(p.prefs.mode), mode(patch.prefs.mode)) {
         p.prefs.mode = patch.prefs.mode;
+    }
+    if update(
+        "server_double_click",
+        mode(p.prefs.double_click),
+        mode(patch.prefs.double_click),
+    ) {
+        p.prefs.double_click = patch.prefs.double_click;
     }
     let term =
         |e: Option<Emulation>| e.map_or_else(|| label("server_inherit"), |e| e.term().to_owned());

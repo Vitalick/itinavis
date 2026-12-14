@@ -60,6 +60,14 @@ fn read(path: &Path) -> Result<Vec<Entry>, &'static str> {
     Ok(list)
 }
 
+pub(in crate::remote) fn choices() -> Result<Vec<(PathBuf, String)>, &'static str> {
+    let path = file().map_err(|_| "vault_error")?;
+    Ok(read(&path)?
+        .into_iter()
+        .map(|entry| (entry.id().into(), entry.name))
+        .collect())
+}
+
 pub(in crate::remote) fn identities() -> Vec<ManagedKey> {
     file()
         .ok()
@@ -155,6 +163,30 @@ struct Ring {
 }
 
 impl Manager {
+    pub(super) fn resolve_key_name(&mut self, cx: &mut Context<Self>) {
+        self.managed_key_name = None;
+        let id = text(&self.key, cx);
+        if !id.starts_with(MANAGED_PREFIX) {
+            return;
+        }
+        let job = cx.background_spawn(async move {
+            let entries = read(&file().ok()?).ok()?;
+            let entry = entries.into_iter().find(|entry| entry.id() == id)?;
+            Some((id, entry.name))
+        });
+        cx.spawn(async move |owner, cx| {
+            if let Some((id, name)) = job.await {
+                let _ = owner.update(cx, |m, cx| {
+                    if text(&m.key, cx) == id {
+                        m.managed_key_name = Some((id, name));
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
     pub(super) fn keyring(&self, assign: bool, win: &mut Window, cx: &mut Context<Self>) {
         let owner = cx.weak_entity();
         let ring = cx.new(|cx| {
@@ -192,67 +224,64 @@ impl Ring {
     }
 
     fn import(&self, win: &mut Window, cx: &mut Context<Self>) {
-        let picker = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(label("keyring_add").into()),
-        });
-        cx.spawn_in(win, async move |owner, cx| {
-            let Ok(Ok(Some(mut files))) = picker.await else {
-                return;
+        key_picker::pick(win, cx, |ring, source, win, cx| {
+            let source = match source {
+                Ok(source) => source,
+                Err(error) => {
+                    ring.error = Some(error);
+                    cx.notify();
+                    return;
+                }
             };
-            let Some(source) = files.pop() else { return };
-            let _ = owner.update_in(cx, |_, win, cx| {
-                let owner = cx.weak_entity();
-                let name = cx.new(|cx| {
-                    InputState::new(win, cx).default_value(
-                        source
-                            .file_name()
-                            .unwrap_or_default()
-                            .to_string_lossy()
-                            .to_string(),
-                    )
-                });
-                let master = cx.new(|cx| InputState::new(win, cx).masked(true));
-                let repeat = cx.new(|cx| InputState::new(win, cx).masked(true));
-                win.open_alert_dialog(cx, move |d, _, _| {
-                    let (owner, source, name, master, repeat) = (
-                        owner.clone(),
-                        source.clone(),
-                        name.clone(),
-                        master.clone(),
-                        repeat.clone(),
-                    );
-                    d.confirm()
-                        .title(label("keyring_add"))
-                        .button_props(buttons("vault_store"))
-                        .child(label("keyring_require"))
-                        .child(label("keyring_name"))
-                        .child(Input::new(&name).aria_label(label("keyring_name")))
-                        .child(label("vault_master"))
-                        .child(Input::new(&master).aria_label(label("vault_master")))
-                        .child(label("vault_repeat"))
-                        .child(Input::new(&repeat).aria_label(label("vault_repeat")))
-                        .on_ok(move |_, _, cx| {
-                            let pass = Zeroizing::new(master.read(cx).value().to_string());
-                            let same = pass.as_str() == repeat.read(cx).value().as_ref();
-                            let name = name.read(cx).value().trim().to_owned();
-                            let source = source.clone();
-                            let _ = owner.update(cx, |ring, cx| {
-                                if !same {
-                                    ring.error = Some("keyring_mismatch");
-                                    cx.notify();
-                                    return;
-                                }
-                                ring.run(move |path| save(path, &source, name, &pass), cx);
-                            });
-                            true
-                        })
-                });
+            ring.error = None;
+            cx.notify();
+            let owner = cx.weak_entity();
+            let name = cx.new(|cx| {
+                InputState::new(win, cx).default_value(
+                    source
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_string(),
+                )
             });
-        })
-        .detach();
+            let master = cx.new(|cx| InputState::new(win, cx).masked(true));
+            let repeat = cx.new(|cx| InputState::new(win, cx).masked(true));
+            win.open_alert_dialog(cx, move |d, _, _| {
+                let (owner, source, name, master, repeat) = (
+                    owner.clone(),
+                    source.clone(),
+                    name.clone(),
+                    master.clone(),
+                    repeat.clone(),
+                );
+                d.confirm()
+                    .title(label("keyring_add"))
+                    .button_props(buttons("vault_store"))
+                    .child(label("keyring_require"))
+                    .child(label("keyring_name"))
+                    .child(Input::new(&name).aria_label(label("keyring_name")))
+                    .child(label("vault_master"))
+                    .child(Input::new(&master).aria_label(label("vault_master")))
+                    .child(label("vault_repeat"))
+                    .child(Input::new(&repeat).aria_label(label("vault_repeat")))
+                    .on_ok(move |_, _, cx| {
+                        let pass = Zeroizing::new(master.read(cx).value().to_string());
+                        let same = pass.as_str() == repeat.read(cx).value().as_ref();
+                        let name = name.read(cx).value().trim().to_owned();
+                        let source = source.clone();
+                        let _ = owner.update(cx, |ring, cx| {
+                            if !same {
+                                ring.error = Some("keyring_mismatch");
+                                cx.notify();
+                                return;
+                            }
+                            ring.run(move |path| save(path, &source, name, &pass), cx);
+                        });
+                        true
+                    })
+            });
+        });
     }
 
     fn run(
@@ -315,6 +344,7 @@ impl Render for Ring {
                                     .child(div().text_xs().child(entry.fingerprint.clone())),
                             )
                             .when(self.assign, |d| {
+                                let name = name.clone();
                                 d.child(
                                     Button::new(("key-use", i))
                                         .small()
@@ -322,16 +352,9 @@ impl Render for Ring {
                                         .disabled(self.busy)
                                         .on_click(cx.listener(move |v, _, win, cx| {
                                             let _ = v.owner.update(cx, |m, cx| {
-                                                m.key.update(cx, |f, cx| {
-                                                    f.set_value(id.clone(), win, cx)
-                                                });
-                                                m.password
-                                                    .update(cx, |f, cx| f.set_value("", win, cx));
-                                                m.authentication.update(cx, |f, cx| {
-                                                    f.set_selected_value(&"ssh_only_key", win, cx)
-                                                });
-                                                m.unlocked = None;
-                                                cx.notify();
+                                                m.use_key(id.clone(), win, cx);
+                                                m.managed_key_name =
+                                                    Some((id.clone(), name.clone()));
                                             });
                                             win.close_dialog(cx);
                                         })),

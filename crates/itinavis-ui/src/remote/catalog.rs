@@ -34,6 +34,9 @@ pub(super) enum FileView {
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Preferences {
     pub mode: Option<Mode>,
+    /// The server list has its own action, independent of imported connection modes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub double_click: Option<Mode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keepalive_secs: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -119,6 +122,7 @@ impl Preferences {
                 .ansi_colors
                 .or_else(|| inherited.and_then(|d| d.ansi_colors)),
             mode: self.mode.or(defaults.mode),
+            double_click: self.double_click.or(defaults.double_click),
             keepalive_secs: self.keepalive_secs.or(defaults.keepalive_secs),
             connect_timeout_secs: self.connect_timeout_secs.or(defaults.connect_timeout_secs),
             // Bindings are always an explicit property of one SSH profile.
@@ -242,6 +246,17 @@ pub(super) fn valid_group(group: &str) -> bool {
 }
 
 impl Profile {
+    pub fn list_action(&self, defaults: &Preferences) -> Mode {
+        if self.storage.is_some() {
+            Mode::Files
+        } else {
+            self.prefs
+                .double_click
+                .or(defaults.double_click)
+                .unwrap_or_default()
+        }
+    }
+
     pub fn connection_prefs(&self, defaults: &Preferences) -> Preferences {
         let mut prefs = self.prefs.resolved(defaults);
         if self.storage.is_some() {
