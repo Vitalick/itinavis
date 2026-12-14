@@ -85,7 +85,11 @@ impl Documents {
             dlg.confirm()
                 .title(label(key))
                 .button_props(commands::buttons(key))
-                .child(Input::new(&field).aria_label(label("doc_pattern")))
+                .child(
+                    Input::new(&field)
+                        .cleanable(true)
+                        .aria_label(label("doc_pattern")),
+                )
                 .when(replace, |d| {
                     d.child(Input::new(&other).aria_label(label("doc_literal")))
                         .child(label("doc_literal_hint"))

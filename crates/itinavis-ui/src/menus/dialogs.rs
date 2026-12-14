@@ -15,6 +15,7 @@ impl Workspace {
                 .button_props(commands::buttons("apply"))
                 .child(
                     Input::new(&mask)
+                        .cleanable(true)
                         .id("selection-mask")
                         .aria_label(label("filter")),
                 )

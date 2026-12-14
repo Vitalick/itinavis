@@ -59,6 +59,23 @@ async fn s3_picker_uses_explicit_region_and_confirms_custom_origin_before_query(
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
+        assert!(win.find_all("clear-command-filter").is_empty());
+        win.input(&"no-matching-bucket".repeat(12), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let bounds = win.find("command").bounds();
+        let clear = win.find("clear-command-filter").bounds();
+        assert!(clear.right() <= bounds.right() && clear.center().x > bounds.center().x);
+        win.click("clear-command-filter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find_all("clear-command-filter").is_empty());
         win.input("eu-west-2", cx);
     })
     .unwrap();

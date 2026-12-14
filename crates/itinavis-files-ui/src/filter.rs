@@ -294,6 +294,7 @@ impl FilePane {
                         }))
                         .child(
                             Input::new(&bar.field)
+                                .cleanable(true)
                                 .id("filter-mask")
                                 .small()
                                 .aria_label(label("filter"))

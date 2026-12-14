@@ -1,7 +1,7 @@
 //! List local remote names only after the user explicitly opens the picker.
 use super::*;
 use gpui_kit::component::{
-    command::{Command, CommandItem, CommandState},
+    command::{CommandItem, CommandState},
     menu::{DropdownMenu, PopupMenuItem},
 };
 use itinavis_rclone::Remote;
@@ -134,7 +134,7 @@ impl Render for RemoteList {
         }
         let entries = filtered(&self.entries, self.backend.as_deref());
         view = view.child(
-            Command::new(&self.command)
+            crate::controls::filter_command(&self.command)
                 .placeholder(label("rclone_find"))
                 .max_h(win.viewport_size().height * 0.4)
                 .items(entries.map(|r| {

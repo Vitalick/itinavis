@@ -42,6 +42,7 @@ impl Search {
     fn input(&self, index: usize) -> Div {
         div().min_w_0().flex_1().child(
             Input::new(&self.fields[index])
+                .cleanable(true)
                 .id(FIELDS[index])
                 .aria_label(label(FIELDS[index]))
                 .disabled(

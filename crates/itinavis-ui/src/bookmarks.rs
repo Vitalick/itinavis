@@ -1,7 +1,7 @@
 use super::*;
 use gpui_kit::component::{
     IndexPath,
-    command::{Command, CommandGroup, CommandItem, CommandState},
+    command::{CommandGroup, CommandItem, CommandState},
 };
 use itinavis_config::bookmarks::{Bookmark, Owner, load, load_bookmarks, save_bookmarks};
 
@@ -170,7 +170,7 @@ impl Render for BookmarkList {
         };
         let earlier = reorder(true);
         let later = reorder(false);
-        let mut command = Command::new(&self.command)
+        let mut command = crate::controls::filter_command(&self.command)
             .placeholder(label("bookmark_search"))
             .max_h((window.rem_size() * 18.).min(window.viewport_size().height * 0.39));
         for section in &entries.sections {

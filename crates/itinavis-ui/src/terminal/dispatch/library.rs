@@ -293,10 +293,11 @@ impl Render for Library {
                     .gap_1()
                     .items_center()
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Input::new(&self.filter).aria_label(label("snippet_search"))),
+                        div().flex_1().min_w_0().child(
+                            Input::new(&self.filter)
+                                .cleanable(true)
+                                .aria_label(label("snippet_search")),
+                        ),
                     )
                     .child(
                         Button::new("snippet-prev")

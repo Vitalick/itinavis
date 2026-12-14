@@ -1,9 +1,57 @@
-//! Itinavis indicators over the toolkit's keyboard and accessibility controls.
+//! Itinavis controls built on the toolkit's keyboard and accessibility behavior.
 use super::*;
-use gpui_kit::{base, component::Icon};
+use gpui_kit::{
+    base,
+    component::{
+        Icon,
+        command::{Command, CommandState},
+    },
+};
 use std::rc::Rc;
 
 type Change<T> = Rc<dyn Fn(&T, &mut Window, &mut App)>;
+
+/// Keep Command's search model, focus and keyboard handling. Its internal
+/// input has no suffix slot, so reserve a fixed gutter for a clear button.
+pub(crate) fn filter_command(state: &Entity<CommandState>) -> Command {
+    let owner = state.downgrade();
+    Command::new(state)
+        .relative()
+        .pr_6()
+        .footer(move |state, win, cx| {
+            let owner = owner.clone();
+            div()
+                .absolute()
+                .right_0()
+                .top_0()
+                .w_6()
+                // Continue the divider below the medium search field.
+                .h(win.rem_size() * 2. + px(1.))
+                .border_b_1()
+                .border_color(cx.theme().border)
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(!state.query(cx).is_empty() && !state.is_loading(), |d| {
+                    d.child(
+                        Button::new("clear-command-filter")
+                            .icon(IconName::Close)
+                            .text()
+                            .xsmall()
+                            .tab_stop(false)
+                            .accessibility_label(label("clear_filter"))
+                            .tooltip(label("clear_filter"))
+                            .on_click(move |_, win, cx| {
+                                cx.stop_propagation();
+                                let _ = owner.update(cx, |state, cx| {
+                                    state.set_query("", win, cx);
+                                    state.focus(win, cx);
+                                });
+                            }),
+                    )
+                })
+        })
+}
 
 fn indicator(checked: bool, radio: bool, cx: &App) -> Div {
     let t = cx.theme();

@@ -151,6 +151,7 @@ impl<T: TileHost> Render for Search<T> {
         let field = |i: usize| {
             div().flex_1().min_w_0().child(
                 Input::new(&self.fields[i])
+                    .cleanable(true)
                     .id(KEYS[i])
                     .aria_label(label(KEYS[i]))
                     .small(),

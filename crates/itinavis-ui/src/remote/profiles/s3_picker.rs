@@ -1,7 +1,7 @@
 //! Optional account queries. Merely opening the connection editor never reads
 //! credentials or sends a request. Manual bucket and region input remains valid.
 use super::*;
-use gpui_kit::component::command::{Command, CommandItem, CommandState};
+use gpui_kit::component::command::{CommandItem, CommandState};
 use itinavis_storage::{BucketBrowser, Credentials, S3Profile};
 use std::io;
 
@@ -318,7 +318,7 @@ impl Render for Browser {
         }
         if self.error.is_none() || !self.entries.is_empty() {
             view = view.child(
-                Command::new(&self.command)
+                crate::controls::filter_command(&self.command)
                     .placeholder(label("s3_match"))
                     .max_h(win.viewport_size().height * 0.4)
                     .items(self.entries.iter().map(|(name, region)| {

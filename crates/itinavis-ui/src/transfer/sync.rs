@@ -336,11 +336,13 @@ impl Render for Form {
                     .gap_2()
                     .child(
                         Input::new(&self.include)
+                            .cleanable(true)
                             .id("sync-include")
                             .aria_label(label("tx_include")),
                     )
                     .child(
                         Input::new(&self.exclude)
+                            .cleanable(true)
                             .id("sync-exclude")
                             .aria_label(label("tx_exclude")),
                     ),

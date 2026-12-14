@@ -218,11 +218,13 @@ impl Form {
                     .gap_3()
                     .child(
                         Input::new(&self.include)
+                            .cleanable(true)
                             .id("tx_include")
                             .aria_label(label("tx_include")),
                     )
                     .child(
                         Input::new(&self.exclude)
+                            .cleanable(true)
                             .id("tx_exclude")
                             .aria_label(label("tx_exclude")),
                     ),
