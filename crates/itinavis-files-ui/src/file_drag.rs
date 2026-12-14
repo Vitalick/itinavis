@@ -3,9 +3,10 @@ use std::cell::{OnceCell, RefCell};
 
 /// The pointer must cross the drag threshold before we snapshot any entries.
 /// A selection can be large, so never clone it for every rendered row.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct FileDrag(OnceCell<DraggedFiles>);
 
+#[derive(Clone)]
 pub struct DraggedFiles {
     pub pane: WeakEntity<FilePane>,
     pub folder: Location,
@@ -13,6 +14,101 @@ pub struct DraggedFiles {
     /// Keep a drop bound to the pane under the last pointer move. A tab
     /// closing under a stationary cursor must not redirect a file transfer.
     target: RefCell<Option<(EntityId, Location)>>,
+}
+
+pub enum DropSource {
+    Pane(DraggedFiles),
+    External(ExternalPaths),
+}
+
+pub struct FolderDrop {
+    pub folder: Location,
+    pub source: DropSource,
+}
+
+// GPUI dispatches a single native drag at a time. Remember the identity of
+// the last hovered target, without keeping a disconnected mount alive.
+pub struct ExternalHover {
+    pane: EntityId,
+    source: std::sync::Weak<dyn itinavis_files::FileSource>,
+    path: PathBuf,
+}
+
+impl Global for ExternalHover {}
+
+impl ExternalHover {
+    pub fn record(pane: EntityId, folder: &Location, cx: &mut App) {
+        cx.set_global(Self {
+            pane,
+            source: Arc::downgrade(&folder.source),
+            path: folder.path.clone(),
+        });
+    }
+
+    pub fn matches(pane: EntityId, folder: &Location, cx: &App) -> bool {
+        cx.try_global::<Self>().is_some_and(|last| {
+            last.pane == pane
+                && last.path == folder.path
+                && last
+                    .source
+                    .upgrade()
+                    .is_some_and(|s| Arc::ptr_eq(&s, &folder.source))
+        })
+    }
+}
+
+impl FilePane {
+    pub(super) fn folder_drop<E: InteractiveElement>(
+        &self,
+        row: E,
+        index: usize,
+        cx: &Context<Self>,
+    ) -> E {
+        let expected = self.entries[index].path.clone();
+        let path = expected.clone();
+        let target = self.folder.at(expected.clone());
+        let external = target.clone();
+        let id = cx.entity_id();
+        let tint = cx.theme().list_active;
+        row.drag_over::<FileDrag>(move |s, _, _, _| s.bg(tint))
+            .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(tint))
+            .on_drag_move(move |event: &DragMoveEvent<FileDrag>, _, cx| {
+                if event.bounds.contains(&event.event.position)
+                    && let Some(files) = event.drag(cx).files()
+                {
+                    files.hover(id, &target);
+                }
+            })
+            .on_drag_move(move |event: &DragMoveEvent<ExternalPaths>, _, cx| {
+                if event.bounds.contains(&event.event.position) {
+                    ExternalHover::record(id, &external, cx);
+                }
+            })
+            .on_drop(cx.listener(move |pane, drag: &FileDrag, _, cx| {
+                if let Some(files) = drag.files() {
+                    pane.drop_into(index, &path, DropSource::Pane(files.clone()), cx);
+                }
+            }))
+            .on_drop(cx.listener(move |pane, paths: &ExternalPaths, _, cx| {
+                pane.drop_into(index, &expected, DropSource::External(paths.clone()), cx);
+            }))
+    }
+
+    fn drop_into(&self, index: usize, path: &Path, source: DropSource, cx: &mut Context<Self>) {
+        if self.ready()
+            && self.writable()
+            && !self.nested_map_selection()
+            && self
+                .entries
+                .get(index)
+                .is_some_and(|e| e.kind == Kind::Folder && e.path == path)
+        {
+            cx.emit(PaneEvent::DropFiles(Box::new(FolderDrop {
+                folder: self.folder.at(path.to_owned()),
+                source,
+            })));
+        }
+    }
 }
 
 impl DraggedFiles {

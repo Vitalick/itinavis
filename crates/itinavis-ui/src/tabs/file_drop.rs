@@ -1,37 +1,33 @@
 use super::*;
-use itinavis_files::transfer::Action;
-use itinavis_files_ui::FileDrag;
+use itinavis_files::{Kind, transfer::Action};
+use itinavis_files_ui::{DraggedFiles, DropSource, ExternalHover, FileDrag, FolderDrop};
+use std::path::Path;
 
 impl Workspace {
-    fn accepts_file_drop(&self, id: TabId, drag: &FileDrag, cx: &App) -> bool {
-        let Some(files) = drag.files() else {
+    fn accepts_file_drop(
+        &self,
+        id: TabId,
+        files: &DraggedFiles,
+        child: Option<&Path>,
+        cx: &App,
+    ) -> bool {
+        let Some(folder) = self.file_target(id, cx) else {
             return false;
         };
-        let Some(slot) = self.files.get(&id) else {
-            return false;
-        };
-        let pane = slot.pane.read(cx);
-        if slot.terminal_tab
-            || slot.resume.is_some()
-            || slot.attempt.is_some()
-            || slot.session.as_ref().is_some_and(|s| s.disconnected())
-            || !pane.ready()
-            || !pane.writable()
-            || self
-                .preview
-                .as_ref()
-                .is_some_and(|p| p.target == self.group(id))
-            || slot.pane.entity_id() == files.pane.entity_id()
-        {
+        let target = child.map_or_else(|| folder.clone(), |p| folder.at(p.to_owned()));
+        if !files.matches_target(self.files[&id].pane.entity_id(), &target) {
             return false;
         }
-        let target = pane.folder();
-        if !files.matches_target(slot.pane.entity_id(), target) {
-            return false;
-        }
-        if files.folder.same_storage(target) && files.folder.storage_path() == target.storage_path()
-        {
-            return false;
+        if files.folder.same_storage(&target) {
+            let path = target.storage_path();
+            if files.folder.storage_path() == path
+                || files.entries.iter().any(|e| {
+                    e.kind == Kind::Folder
+                        && path.starts_with(files.folder.source.storage_path(&e.path))
+                })
+            {
+                return false;
+            }
         }
         // Never reinterpret a stale drag as the new active tab or selection.
         self.files.values().any(|source| {
@@ -52,6 +48,63 @@ impl Workspace {
         })
     }
 
+    fn drop_internal(
+        &self,
+        id: TabId,
+        directory: Option<PathBuf>,
+        files: &DraggedFiles,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if win.has_active_dialog(cx) || !self.accepts_file_drop(id, files, directory.as_deref(), cx)
+        {
+            return;
+        }
+        let Some((&origin, _)) = self
+            .files
+            .iter()
+            .find(|(_, s)| s.pane.entity_id() == files.pane.entity_id())
+        else {
+            return;
+        };
+        let source_name = self.transfer_source_name(origin, &files.folder, cx);
+        self.transfer_entries_to(
+            Action::Copy,
+            files.folder.clone(),
+            source_name,
+            files.entries.clone(),
+            Some(crate::transfer::TransferTarget::new(id, directory)),
+            win,
+            cx,
+        );
+    }
+
+    pub(crate) fn drop_on_folder(
+        &self,
+        id: TabId,
+        drop: &FolderDrop,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(base) = self.file_target(id, cx) else {
+            return;
+        };
+        if !Arc::ptr_eq(&base.source, &drop.folder.source)
+            || drop.folder.path.parent() != Some(base.path.as_path())
+        {
+            return;
+        }
+        let target = Some(drop.folder.path.clone());
+        match &drop.source {
+            DropSource::Pane(files) => self.drop_internal(id, target, files, win, cx),
+            DropSource::External(paths) => {
+                if ExternalHover::matches(self.files[&id].pane.entity_id(), &drop.folder, cx) {
+                    self.copy_external(id, target, paths, win, cx);
+                }
+            }
+        }
+    }
+
     pub(super) fn file_drop_target<E: InteractiveElement>(
         &self,
         element: E,
@@ -60,7 +113,24 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> E {
         let owner = cx.weak_entity();
+        let external = owner.clone();
         element
+            .on_drag_move(
+                cx.listener(move |w, event: &DragMoveEvent<ExternalPaths>, win, cx| {
+                    if event.bounds.contains(&event.event.position)
+                        && let Some(slot) = w.files.get(&id)
+                    {
+                        // GPUI translates native drag events *after* deciding
+                        // input modality. After a key (e.g. Esc) it suppresses
+                        // all drop hit tests until a real pointer move.
+                        if win.last_input_was_keyboard() {
+                            win.dispatch_event(PlatformInput::MouseMove(event.event.clone()), cx);
+                        }
+                        let folder = slot.pane.read(cx).folder().clone();
+                        ExternalHover::record(slot.pane.entity_id(), &folder, cx);
+                    }
+                }),
+            )
             .on_drag_move(
                 cx.listener(move |w, event: &DragMoveEvent<FileDrag>, _, cx| {
                     if event.bounds.contains(&event.event.position)
@@ -72,9 +142,25 @@ impl Workspace {
                 }),
             )
             .drag_over::<FileDrag>(move |style, drag, _, cx| {
-                if !owner
+                if !owner.upgrade().is_some_and(|w| {
+                    drag.files()
+                        .is_some_and(|files| w.read(cx).accepts_file_drop(id, files, None, cx))
+                }) {
+                    return style;
+                }
+                if header {
+                    style
+                        .bg(cx.theme().list_active)
+                        .border_b_2()
+                        .border_color(cx.theme().primary)
+                } else {
+                    style.border_2().border_color(cx.theme().primary)
+                }
+            })
+            .drag_over::<ExternalPaths>(move |style, _, _, cx| {
+                if external
                     .upgrade()
-                    .is_some_and(|w| w.read(cx).accepts_file_drop(id, drag, cx))
+                    .is_none_or(|w| w.read(cx).file_target(id, cx).is_none())
                 {
                     return style;
                 }
@@ -89,27 +175,21 @@ impl Workspace {
             })
             .on_drop(cx.listener(move |w, drag: &FileDrag, win, cx| {
                 cx.stop_propagation();
-                if win.has_active_dialog(cx) || !w.accepts_file_drop(id, drag, cx) {
-                    return;
+                if let Some(files) = drag.files() {
+                    w.drop_internal(id, None, files, win, cx);
                 }
-                let Some(files) = drag.files() else { return };
-                let Some((&origin, _)) = w
-                    .files
-                    .iter()
-                    .find(|(_, s)| s.pane.entity_id() == files.pane.entity_id())
-                else {
-                    return;
-                };
-                let source_name = w.transfer_source_name(origin, &files.folder, cx);
-                w.transfer_entries_to(
-                    Action::Copy,
-                    files.folder.clone(),
-                    source_name,
-                    files.entries.clone(),
-                    Some(id),
-                    win,
-                    cx,
-                );
+            }))
+            .on_drop(cx.listener(move |w, paths: &ExternalPaths, win, cx| {
+                cx.stop_propagation();
+                if let Some(slot) = w.files.get(&id)
+                    && ExternalHover::matches(
+                        slot.pane.entity_id(),
+                        slot.pane.read(cx).folder(),
+                        cx,
+                    )
+                {
+                    w.copy_external(id, None, paths, win, cx);
+                }
             }))
     }
 }

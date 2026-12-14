@@ -1,4 +1,5 @@
 mod drag;
+mod exchange;
 
 use super::{
     Collision, CopyProgress, Entry, LocalFiles, Location, Manifest, Options, Status, TaskAction,
@@ -703,7 +704,7 @@ async fn copy_keeps_the_chosen_connection_when_another_tab_has_the_same_path(
                 source,
                 from.path().display().to_string(),
                 entries,
-                Some(w.active),
+                Some(super::TransferTarget::new(w.active, None)),
                 win,
                 cx,
             );

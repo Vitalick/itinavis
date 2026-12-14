@@ -1,0 +1,230 @@
+//! Both Explorer drops and Paste enter the normal reviewed transfer queue.
+use super::*;
+use crate::tabs::TabId;
+use ring::rand::{SecureRandom, SystemRandom};
+
+#[cfg(windows)]
+mod windows;
+
+struct RemoteSelection {
+    token: String,
+    pane: WeakEntity<FilePane>,
+    session: Option<Weak<crate::remote::Live>>,
+    source: Weak<dyn FileSource>,
+    path: PathBuf,
+    name: String,
+    items: Vec<Entry>,
+}
+
+impl Global for RemoteSelection {}
+
+fn local_entries(paths: &[PathBuf]) -> io::Result<BTreeMap<PathBuf, Vec<Entry>>> {
+    let mut groups = BTreeMap::<PathBuf, Vec<Entry>>::new();
+    let mut seen = std::collections::HashSet::new();
+    for path in paths {
+        if !seen.insert(path) {
+            continue;
+        }
+        let parent = path
+            .parent()
+            .filter(|_| path.is_absolute())
+            .ok_or(io::ErrorKind::InvalidInput)?;
+        let item = LocalFiles
+            .transfer_info(path)?
+            .ok_or(io::ErrorKind::NotFound)?;
+        groups.entry(parent.to_owned()).or_default().push(item);
+    }
+    Ok(groups)
+}
+
+impl Workspace {
+    pub(crate) fn file_target(&self, id: TabId, cx: &App) -> Option<Location> {
+        let slot = self.files.get(&id)?;
+        let pane = slot.pane.read(cx);
+        if slot.terminal_tab
+            || slot.attempt.is_some()
+            || slot.resume.is_some()
+            || slot.session.as_ref().is_some_and(|s| s.disconnected())
+            || !pane.ready()
+            || !pane.writable()
+            || self
+                .preview
+                .as_ref()
+                .is_some_and(|p| p.target == self.group(id))
+        {
+            return None;
+        }
+        Some(pane.folder().clone())
+    }
+
+    pub(crate) fn copy_external(
+        &self,
+        id: TabId,
+        directory: Option<PathBuf>,
+        paths: &ExternalPaths,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if paths.paths().is_empty() || win.has_active_dialog(cx) {
+            return;
+        }
+        let Some(target) = self.file_target(id, cx) else {
+            return;
+        };
+        let pane = self.files[&id].pane.entity_id();
+        let paths = paths.clone();
+        let task = cx.background_spawn(async move { local_entries(paths.paths()) });
+        cx.spawn_in(win, async move |w, cx| {
+            let result = task.await;
+            let _ = w.update_in(cx, |w, win, cx| {
+                if win.has_active_dialog(cx)
+                    || w.file_target(id, cx).is_none_or(|now| {
+                        w.files[&id].pane.entity_id() != pane
+                            || !Arc::ptr_eq(&target.source, &now.source)
+                            || target.path != now.path
+                    })
+                {
+                    return;
+                }
+                let mut groups = match result {
+                    Ok(groups) => groups,
+                    Err(error) => {
+                        w.notice = Some(format!("{} · {error}", label("copy_error")));
+                        cx.notify();
+                        return;
+                    }
+                };
+                // A manifest has exactly one source root. Give each source
+                // folder its own review, even for Explorer search results.
+                if let Some((path, items)) = groups.pop_first() {
+                    let name = path.display().to_string();
+                    let source = Location {
+                        source: Arc::new(LocalFiles),
+                        path,
+                    };
+                    w.transfer_entries_to(
+                        TaskAction::Copy,
+                        source,
+                        name,
+                        items,
+                        Some(TransferTarget {
+                            tab: id,
+                            directory,
+                            more: groups,
+                        }),
+                        win,
+                        cx,
+                    );
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn copy_files_to_clipboard(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        let slot = &self.files[&self.active];
+        if !self.focus.is_focused(win)
+            || slot.terminal_tab
+            || slot.resume.is_some()
+            || slot.attempt.is_some()
+            || slot.session.as_ref().is_some_and(|s| s.disconnected())
+            || win.has_active_dialog(cx)
+        {
+            cx.propagate();
+            return;
+        }
+        let pane = slot.pane.read(cx);
+        let items = pane.selected_items();
+        if items.is_empty() || !pane.ready() || pane.is_computer() {
+            return;
+        }
+        let folder = pane.folder().clone();
+        if folder.source.local_staging() {
+            let paths = ExternalPaths(items.into_iter().map(|item| item.path).collect());
+            #[cfg(all(windows, not(test)))]
+            if let Err(error) = windows::write_paths(paths.paths()) {
+                self.notice = Some(format!("{} · {error}", label("copy_error")));
+                cx.notify();
+            }
+            #[cfg(any(not(windows), test))]
+            cx.write_to_clipboard(ClipboardItem::from(ClipboardEntry::ExternalPaths(paths)));
+            return;
+        }
+
+        // A virtual path must never be treated as a native path. Only this
+        // process can resolve the marker, and it keeps no session alive.
+        let mut nonce = [0; 16];
+        if SystemRandom::new().fill(&mut nonce).is_err() {
+            return;
+        }
+        let token = format!("itinavis-files-{}", uuid::Uuid::from_bytes(nonce));
+        let names = items
+            .iter()
+            .map(|e| folder.source.display_path(&e.path))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let name = self.transfer_source_name(self.active, &folder, cx);
+        cx.set_global(RemoteSelection {
+            token: token.clone(),
+            pane: slot.pane.downgrade(),
+            session: slot.session.as_ref().map(Arc::downgrade),
+            source: Arc::downgrade(&folder.source),
+            path: folder.path,
+            name,
+            items,
+        });
+        cx.write_to_clipboard(ClipboardItem::new_string_with_metadata(names, token));
+    }
+
+    pub(crate) fn paste_files(&self, win: &mut Window, cx: &mut Context<Self>) {
+        let id = self.active;
+        if !self.focus.is_focused(win)
+            || self.file_target(id, cx).is_none()
+            || win.has_active_dialog(cx)
+        {
+            cx.propagate();
+            return;
+        }
+        let Some(item) = cx.read_from_clipboard() else {
+            return;
+        };
+        for entry in item.entries() {
+            if let ClipboardEntry::ExternalPaths(paths) = entry {
+                self.copy_external(id, None, paths, win, cx);
+                return;
+            }
+        }
+        let Some(clip) = cx.try_global::<RemoteSelection>() else {
+            return;
+        };
+        if item.metadata() != Some(&clip.token)
+            || clip
+                .session
+                .as_ref()
+                .is_some_and(|session| session.upgrade().is_none_or(|live| live.disconnected()))
+        {
+            return;
+        }
+        let Some(source) = clip.source.upgrade() else {
+            return;
+        };
+        let Some(pane) = clip.pane.upgrade() else {
+            return;
+        };
+        if !Arc::ptr_eq(&pane.read(cx).folder().source, &source) {
+            return;
+        }
+        self.transfer_entries_to(
+            TaskAction::Copy,
+            Location {
+                source,
+                path: clip.path.clone(),
+            },
+            clip.name.clone(),
+            clip.items.clone(),
+            Some(TransferTarget::new(id, None)),
+            win,
+            cx,
+        );
+    }
+}

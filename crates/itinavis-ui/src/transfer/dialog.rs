@@ -21,6 +21,7 @@ struct Form {
     source: Location,
     source_name: String,
     items: Vec<Entry>,
+    more: BTreeMap<PathBuf, Vec<Entry>>,
     action: TaskAction,
     plan: Option<Arc<Manifest>>,
     dialog: Option<DialogId>,
@@ -88,7 +89,7 @@ impl Form {
                     Ok(plan) => {
                         form.plan = Some(Arc::new(plan));
                         if pending
-                            && let Some(id) = form.dialog.take()
+                            && let Some(id) = form.dialog
                             && form.submit(win, cx)
                         {
                             win.close_dialog_by_id(id, cx);
@@ -193,7 +194,8 @@ impl Form {
             };
             Some(folder)
         };
-        self.owner
+        let submitted = self
+            .owner
             .update(cx, |w, cx| {
                 if self.remember {
                     let mut settings = w.settings.clone();
@@ -218,7 +220,27 @@ impl Form {
                 );
                 true
             })
-            .unwrap_or(false)
+            .unwrap_or(false);
+        if submitted && let Some((path, items)) = self.more.pop_first() {
+            // Reuse the same modal and keep keyboard focus. Stacking several
+            // modal dialogs loses focus after the top one is confirmed.
+            self.source_name = path.display().to_string();
+            self.source.path = path;
+            self.items = items;
+            self.plan = None;
+            self.scan = Arc::default();
+            let name = self.items[0]
+                .path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            self.name
+                .update(cx, |input, cx| input.set_value(name, win, cx));
+            self.scan(win, cx);
+            return false;
+        }
+        submitted
     }
 
     fn check(
@@ -610,11 +632,18 @@ impl Workspace {
     ) -> String {
         let slot = &self.files[&id];
         let path = self.describe(source, cx);
-        if slot.session.is_some() || slot.title.is_some() {
-            format!("{} · {path}", self.display_name(id, cx))
-        } else {
-            path
+        let Some(mut name) = slot.connection_label().or_else(|| slot.title.clone()) else {
+            return path;
+        };
+        if let Some(marker) = slot.privilege_marker(cx)
+            && !path.starts_with(&format!("{marker} · "))
+        {
+            name = format!("{marker} · {name}");
         }
+        if path == name || path.starts_with(&format!("{name} · ")) {
+            return path;
+        }
+        format!("{name} · {path}")
     }
 
     fn transfer_dialog(&self, action: TaskAction, win: &mut Window, cx: &mut Context<Self>) {
@@ -641,7 +670,15 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let preferred = self.destination_tab(cx);
-        self.transfer_entries_to(action, source, source_name, items, preferred, win, cx);
+        self.transfer_entries_to(
+            action,
+            source,
+            source_name,
+            items,
+            preferred.map(|id| TransferTarget::new(id, None)),
+            win,
+            cx,
+        );
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -651,7 +688,7 @@ impl Workspace {
         source: Location,
         source_name: String,
         items: Vec<Entry>,
-        target_tab: Option<crate::tabs::TabId>,
+        target_tab: Option<TransferTarget>,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -678,13 +715,19 @@ impl Workspace {
                     continue;
                 }
                 let folder = pane.folder();
-                if target_tab == Some(id) {
+                if target_tab.as_ref().is_some_and(|target| target.tab == id) {
                     selected = Some(destinations.len());
                 }
-                let title = self.display_name(id, cx);
-                let name = self.describe(folder, cx);
+                let title = slot
+                    .connection_label()
+                    .unwrap_or_else(|| self.display_name(id, cx));
+                let name = self.transfer_source_name(id, folder, cx);
                 destinations.push(Destination {
-                    label: if title.is_empty() || title == name {
+                    label: if slot.session.is_some()
+                        || slot.title.is_some()
+                        || title.is_empty()
+                        || title == name
+                    {
                         name
                     } else {
                         format!("{title} · {name}")
@@ -738,7 +781,16 @@ impl Workspace {
             return;
         }
         let initial = selected
-            .map(|i| display(&destinations[i].folder))
+            .map(|i| {
+                let base = &destinations[i].folder;
+                match target_tab
+                    .as_ref()
+                    .and_then(|target| target.directory.clone())
+                {
+                    Some(path) => display(&base.at(path)),
+                    _ => display(base),
+                }
+            })
             .unwrap_or_default();
         let name = items
             .first()
@@ -773,6 +825,7 @@ impl Workspace {
                 source,
                 source_name,
                 items,
+                more: target_tab.map(|target| target.more).unwrap_or_default(),
                 action,
                 plan: None,
                 dialog: None,

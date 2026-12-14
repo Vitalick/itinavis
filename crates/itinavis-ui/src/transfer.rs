@@ -1,4 +1,5 @@
 use super::*;
+mod clipboard;
 mod decisions;
 mod dialog;
 mod exit;
@@ -20,6 +21,24 @@ use std::{
     sync::Weak,
     time::{Duration, Instant},
 };
+
+pub(crate) struct TransferTarget {
+    tab: crate::tabs::TabId,
+    directory: Option<PathBuf>,
+    // Explorer search results may contain objects from unrelated folders.
+    // A transfer manifest can only represent a single parent.
+    more: BTreeMap<PathBuf, Vec<Entry>>,
+}
+
+impl TransferTarget {
+    pub(crate) fn new(tab: crate::tabs::TabId, directory: Option<PathBuf>) -> Self {
+        Self {
+            tab,
+            directory,
+            more: BTreeMap::new(),
+        }
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Transfers {

@@ -30,7 +30,7 @@ pub(super) fn resume_name(restore: &Resume) -> String {
 }
 
 impl FileSlot {
-    fn connection_label(&self) -> Option<String> {
+    pub(crate) fn connection_label(&self) -> Option<String> {
         let session = self.session.as_ref()?;
         let base = self.title.as_deref().unwrap_or(&session.name);
         Some(numbered(base, self.connection_number))

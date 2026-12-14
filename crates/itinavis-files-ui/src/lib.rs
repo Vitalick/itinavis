@@ -19,7 +19,7 @@ pub use appearance::{
 pub use drives::DriveStyle;
 mod file_drag;
 mod filter;
-pub use file_drag::{DraggedFiles, FileDrag};
+pub use file_drag::{DraggedFiles, DropSource, ExternalHover, FileDrag, FolderDrop};
 mod navigation;
 mod selection;
 pub use navigation::Navigation;
@@ -48,6 +48,7 @@ use std::{
 };
 
 pub enum PaneEvent {
+    DropFiles(Box<FolderDrop>),
     Activate,
     Reveal,
     Selection,
@@ -872,6 +873,13 @@ impl FilePane {
             .items_center()
             .when(!selected && !marked, |d| d.hover(move |s| s.bg(hover)))
             .child(self.row_cells(entry, name, selected, marked, cx))
+            .when(
+                entry.kind == Kind::Folder
+                    && self.writable()
+                    && self.ready()
+                    && !self.nested_map_selection(),
+                |row| self.folder_drop(row, i, cx),
+            )
             .when(
                 entry.kind != Kind::Other && self.ready() && !self.nested_map_selection(),
                 |row| {

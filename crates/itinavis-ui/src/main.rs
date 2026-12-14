@@ -71,6 +71,8 @@ actions!(
         ParentFolder,
         RefreshFolder,
         CopyFile,
+        CopyFilesToClipboard,
+        PasteFiles,
         NextPane,
         TogglePreview,
         BriefList,
@@ -346,6 +348,7 @@ impl Workspace {
             pane,
             window,
             move |workspace, pane, event, win, cx| match event {
+                PaneEvent::DropFiles(drop) => workspace.drop_on_folder(id, drop, win, cx),
                 PaneEvent::Reveal => workspace.select_tab(id, win, cx),
                 PaneEvent::Activate => {
                     workspace.activate(id, cx);
@@ -777,6 +780,10 @@ impl Workspace {
             .on_action(
                 cx.listener(|w, _: &CopyFile, win, cx| w.perform(menus::Item::Copy, win, cx)),
             )
+            .on_action(cx.listener(|w, _: &CopyFilesToClipboard, win, cx| {
+                w.copy_files_to_clipboard(win, cx)
+            }))
+            .on_action(cx.listener(|w, _: &PasteFiles, win, cx| w.paste_files(win, cx)))
             .on_action(
                 cx.listener(|w, _: &MoveFile, win, cx| w.perform(menus::Item::Move, win, cx)),
             )
@@ -1002,6 +1009,24 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-enter", EntryProperties, context),
         KeyBinding::new("f4", EditFile, context),
         KeyBinding::new("f5", CopyFile, context),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-c"
+            } else {
+                "ctrl-c"
+            },
+            CopyFilesToClipboard,
+            context,
+        ),
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-v"
+            } else {
+                "ctrl-v"
+            },
+            PasteFiles,
+            context,
+        ),
         KeyBinding::new("f6", MoveFile, context),
         KeyBinding::new("shift-f6", RenameEntry, context),
         KeyBinding::new("f7", NewFolder, context),
