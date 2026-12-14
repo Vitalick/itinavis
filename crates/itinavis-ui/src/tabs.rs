@@ -5,6 +5,7 @@ use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
 mod create;
 mod file_drop;
 mod labels;
+mod lift;
 pub(crate) use create::{TabPopup, TabTrigger};
 mod persistence;
 pub(crate) use persistence::{LayoutWriter, Resume, SavedLayout, WindowPlacement, initial_bounds};
@@ -12,12 +13,14 @@ mod strip;
 #[cfg(test)]
 mod tests;
 mod windows;
+pub(crate) use windows::WindowAreas;
 
 pub(super) type TabId = usize;
 
 pub(super) struct Group {
     pub active: TabId,
     pub(super) tabs: Vec<TabId>,
+    lifts: std::cell::RefCell<lift::Lifts>,
 }
 
 impl Group {
@@ -25,6 +28,7 @@ impl Group {
         Self {
             active: id,
             tabs: vec![id],
+            lifts: Default::default(),
         }
     }
 
@@ -315,6 +319,7 @@ impl Workspace {
     }
 
     pub(super) fn close_tab(&mut self, id: TabId, win: &mut Window, cx: &mut Context<Self>) {
+        Self::cancel_tab_capture(win, cx);
         if self.locked(id, cx) {
             self.notice = Some(label("terminal_locked"));
             cx.notify();
@@ -445,6 +450,7 @@ impl Workspace {
     }
 
     pub(super) fn close_active(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        Self::cancel_tab_capture(win, cx);
         self.dismiss_preview();
         self.expanded = false;
         let group = self.group(self.active);
@@ -457,14 +463,6 @@ impl Workspace {
         if tabs.iter().any(|id| self.files[id].pinned) {
             self.notice = Some(label("unpin_first"));
             cx.notify();
-            return;
-        }
-        if self.groups.len() == 1
-            && tabs.len() == 1
-            && self.files[&self.active].session.is_none()
-            && self.files[&self.active].resume.is_none()
-            && self.shell().is_none()
-        {
             return;
         }
         if tabs.len() > 1
@@ -513,17 +511,10 @@ impl Workspace {
             }
             self.select_tab(self.groups[&next].active, win, cx);
         } else {
-            let keep = old.active;
             for tab in old.tabs {
-                if tab != keep {
-                    self.forget_tab(tab, cx);
-                }
+                self.forget_tab(tab, cx);
             }
-            self.groups.insert(group, Group::new(keep));
-            if self.files[&keep].pane.read(cx).folder().source.is_remote() {
-                self.add_files(keep, self.local.clone(), win, cx);
-            }
-            self.select_tab(keep, win, cx);
+            self.reset_empty_window(win, cx);
         }
         self.layout_epoch += 1;
         cx.notify();

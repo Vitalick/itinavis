@@ -17,10 +17,11 @@ struct Badge {
     title: String,
 }
 
+mod crossing;
 mod surface;
 use surface::TabFace;
 
-fn destination(mut pane: Bounds<Pixels>, place: Placement) -> Bounds<Pixels> {
+pub(super) fn destination(mut pane: Bounds<Pixels>, place: Placement) -> Bounds<Pixels> {
     if let Some((axis, before)) = place.edge() {
         let (origin, extent) = match axis {
             SplitAxis::Columns => (&mut pane.origin.x, &mut pane.size.width),
@@ -41,6 +42,8 @@ fn insertion(tabs: &[Bounds<Pixels>], x: Pixels) -> usize {
 }
 
 struct DockDrag {
+    origin: AnyWindowHandle,
+    foreign: Cell<Option<(AnyWindowHandle, Bounds<Pixels>)>>,
     badge: WeakEntity<Badge>,
     source: Drag,
     stationary: Option<PaneId>,
@@ -98,11 +101,31 @@ impl DockDrag {
 }
 
 impl Badge {
-    fn start(name: &str, source: Drag, stationary: Option<PaneId>, cx: &mut App) -> Entity<Self> {
-        let badge = cx.new(|_| Self {
-            title: name.to_owned(),
+    fn start(
+        name: &str,
+        source: Drag,
+        stationary: Option<PaneId>,
+        win: &Window,
+        cx: &mut App,
+    ) -> Entity<Self> {
+        let badge = cx.new(|cx| {
+            let id = cx.entity_id();
+            cx.on_release(move |_, cx| {
+                if cx
+                    .try_global::<DockDrag>()
+                    .is_some_and(|d| d.badge.entity_id() == id)
+                {
+                    DockDrag::show_target(None, cx);
+                }
+            })
+            .detach();
+            Self {
+                title: name.to_owned(),
+            }
         });
         cx.set_global(DockDrag {
+            origin: win.window_handle(),
+            foreign: Cell::new(None),
             badge: badge.downgrade(),
             source,
             stationary,
@@ -115,19 +138,30 @@ impl Badge {
         badge
     }
 
-    fn active(group: PaneId, cx: &App) -> bool {
+    fn active(group: PaneId, win: &Window, cx: &App) -> bool {
         // The drag preview is retained by GPUI exactly while its gesture is active.
         // Other drags, such as a file column header, must reach their own drop targets.
         cx.has_active_drag()
             && cx.try_global::<DockDrag>().is_some_and(|drag| {
-                drag.stationary != Some(group) && drag.badge.upgrade().is_some()
+                drag.origin == win.window_handle()
+                    && drag.stationary != Some(group)
+                    && drag.badge.upgrade().is_some()
             })
     }
 }
 
 impl Render for Badge {
     fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let target = cx.global::<DockDrag>().target.take();
+        let drag = cx.global::<DockDrag>();
+        let local = drag.origin == win.window_handle();
+        let target = if local {
+            drag.target.take()
+        } else {
+            drag.foreign
+                .get()
+                .filter(|(w, _)| *w == win.window_handle())
+                .map(|(_, rect)| rect)
+        };
         // Anchor to the pointer in window coordinates. GPUI measures the
         // actual caption before clamping it to the edge of the viewport.
         let pointer = win.mouse_position();
@@ -178,19 +212,24 @@ impl Render for Badge {
                     .inset_0(),
                 )
             })
-            .child(
-                anchored()
-                    .position(point(
-                        pointer.x + px(6.),
-                        pointer.y + if above { -px(12.) } else { px(12.) },
-                    ))
-                    .anchor(if above {
-                        Anchor::BottomLeft
-                    } else {
-                        Anchor::TopLeft
-                    })
-                    .snap_to_window_with_margin(px(5.))
-                    .child(title),
+            .when(
+                local && Bounds::new(Point::default(), viewport).contains(&pointer),
+                |d| {
+                    d.child(
+                        anchored()
+                            .position(point(
+                                pointer.x + px(6.),
+                                pointer.y + if above { -px(12.) } else { px(12.) },
+                            ))
+                            .anchor(if above {
+                                Anchor::BottomLeft
+                            } else {
+                                Anchor::TopLeft
+                            })
+                            .snap_to_window_with_margin(px(5.))
+                            .child(title),
+                    )
+                },
             )
     }
 }
@@ -317,14 +356,8 @@ impl Workspace {
                 .checked(slot.pane.read(cx).path_locked()),
             )
             .item(
-                action("tab_close", |w, id, win, cx| w.close_tab(id, win, cx)).disabled(
-                    slot.pinned
-                        || self.locked(id, cx)
-                        || (self.files.len() == 1
-                            && slot.session.is_none()
-                            && slot.resume.is_none()
-                            && slot.shell.is_none()),
-                ),
+                action("tab_close", |w, id, win, cx| w.close_tab(id, win, cx))
+                    .disabled(slot.pinned || self.locked(id, cx)),
             )
             .when(self.groups[&group].tabs.len() > 1, |m| {
                 m.item(action("tab_close_others", |w, id, win, cx| {
@@ -344,9 +377,7 @@ impl Workspace {
         for (caption, target) in Self::other_windows(cx) {
             let owner = cx.weak_entity();
             menu = menu.item(PopupMenuItem::new(caption).on_click(move |_, win, cx| {
-                let _ = owner.update(cx, |w, cx| {
-                    w.transfer_to_window(id, &target, false, win, cx)
-                });
+                let _ = owner.update(cx, |w, cx| w.transfer_to_window(id, &target, None, win, cx));
             }));
         }
         if slot.shell.is_some() {
@@ -548,13 +579,7 @@ impl Workspace {
         } else {
             assets::IconName::Folder
         };
-        let close = selected
-            && !self.locked(id, cx)
-            && !slot.pinned
-            && (self.files.len() > 1
-                || slot.session.is_some()
-                || slot.shell.is_some()
-                || slot.resume.is_some());
+        let close = selected && !self.locked(id, cx) && !slot.pinned;
         let tab = div()
             .id(if preview {
                 ("tab-gap", group)
@@ -689,7 +714,7 @@ impl Workspace {
             .on_drag(Drag::Tab(id), move |drag, _, win, cx| {
                 cx.stop_propagation();
                 win.refresh();
-                Badge::start(&name, *drag, stationary, cx)
+                Badge::start(&name, *drag, stationary, win, cx)
             })
             .context_menu(move |menu, _, cx| {
                 let Some(owner) = owner.upgrade() else {
@@ -715,7 +740,7 @@ impl Workspace {
         let drag_group = move |drag: &Drag, _: Point<Pixels>, win: &mut Window, cx: &mut App| {
             cx.stop_propagation();
             win.refresh();
-            Badge::start(&name, *drag, Some(group), cx)
+            Badge::start(&name, *drag, Some(group), win, cx)
         };
         let show =
             self.settings.show_tabs && (!self.settings.tab_bar.hide_single || data.tabs.len() > 1);
@@ -729,13 +754,16 @@ impl Workspace {
         let from = (ix / limit) * limit;
         let visible = &data.tabs[from..(from + limit).min(data.tabs.len())];
         let count = if show { visible.len() } else { 1 };
-        let measured = Badge::active(group, cx).then(Rc::<RefCell<Vec<Bounds<Pixels>>>>::default);
+        let measured =
+            Badge::active(group, win, cx).then(Rc::<RefCell<Vec<Bounds<Pixels>>>>::default);
         let mut order = visible.to_vec();
         let mut incoming = None;
         let mut shifts = vec![px(0.); visible.len()];
         if show && measured.is_some() {
             let drag = cx.global::<DockDrag>();
-            if let Drag::Tab(tab) = drag.source {
+            if let Drag::Tab(tab) = drag.source
+                && self.files.contains_key(&tab)
+            {
                 let over = drag
                     .over
                     .get()
@@ -755,39 +783,30 @@ impl Workspace {
         }
         let target = cx
             .try_global::<DockDrag>()
-            .filter(|drag| cx.has_active_drag() && drag.badge.upgrade().is_some())
+            .filter(|drag| {
+                drag.origin == win.window_handle()
+                    && cx.has_active_drag()
+                    && drag.badge.upgrade().is_some()
+            })
             .and_then(|drag| drag.over.get());
         let focused = target.map_or(self.active == id, |(dest, _)| dest == group);
-        let mut lifts = Vec::new();
+        let lifts =
+            data.lifts
+                .borrow_mut()
+                .sample(if show { &order } else { &[] }, id, incoming, win, cx);
         let mut tabs = Vec::new();
         if show {
             for (index, &tab) in order.iter().enumerate() {
                 let preview = incoming == Some(tab);
                 let selected = incoming.unwrap_or(id) == tab;
-                let lift = if preview {
-                    1.
-                } else {
-                    // Dropping a background tab in a different pane must
-                    // keep the height it had in the destination preview.
-                    win.with_id(("strip", group), |win| {
-                        transition(
-                            (tab, "tab-lift"),
-                            if selected { 1_f32 } else { 0. },
-                            Transition::new(std::time::Duration::from_millis(140)),
-                            win,
-                            cx,
-                        )
-                    })
-                };
                 let face = TabFace {
                     dx: shifts.get(index).copied().unwrap_or_default(),
                     preview,
                     selected,
                     focused: focused && selected,
-                    lift,
+                    lift: lifts[index],
                 };
                 tabs.push(self.tab_button(group, tab, face, win, cx));
-                lifts.push(lift);
             }
         }
         let geometry = Rc::<RefCell<Vec<Bounds<Pixels>>>>::default();
@@ -798,11 +817,20 @@ impl Workspace {
             aura.cloned(),
         );
         let drop_slots = measured.clone();
+        let areas = self.window_areas.clone();
         div()
             .on_children_prepainted(move |children, win, cx| {
                 // The background canvas and the grip precede the tab faces.
                 // Paint the live bounds, but hit test the original slots.
                 geometry.replace(children);
+                if drop_slots.is_none() {
+                    let bounds = geometry.borrow();
+                    areas.strip(
+                        group,
+                        if show { &order } else { &[] },
+                        bounds.get(2..2 + count).unwrap_or_default(),
+                    );
+                }
                 let Some(measured) = &drop_slots else { return };
                 let children = geometry.borrow();
                 let Some(tabs) = children.get(2..2 + count) else {
@@ -1134,6 +1162,8 @@ impl Workspace {
                 }
                 let id = self.groups[&group].active;
                 let slot = &self.files[&id];
+                let areas = self.window_areas.clone();
+                let dragging = Badge::active(group, win, cx);
                 div()
                     .id(("pane", group))
                     .test_support()
@@ -1166,16 +1196,20 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .overflow_hidden()
-                    .when(Badge::active(group, cx), |d| {
-                        d.relative().child(
-                            canvas(
-                                |bounds, _, cx| cx.global::<DockDrag>().pane.set(bounds),
-                                |_, _, _, _| {},
-                            )
-                            .absolute()
-                            .inset_0(),
+                    .relative()
+                    .child(
+                        canvas(
+                            move |bounds, _, cx| {
+                                areas.pane(group, bounds);
+                                if dragging {
+                                    cx.global::<DockDrag>().pane.set(bounds);
+                                }
+                            },
+                            |_, _, _, _| {},
                         )
-                    })
+                        .absolute()
+                        .inset_0(),
+                    )
                     .when(!self.settings.tab_bar.bottom, |d| {
                         d.child(self.strip(group, area.width, aura, win, cx))
                     })
@@ -1211,9 +1245,7 @@ impl Workspace {
                             } else {
                                 slot.pane.clone().into_any_element()
                             })
-                            .when(Badge::active(group, cx), |d| {
-                                d.child(self.drop_areas(group, cx))
-                            }),
+                            .when(dragging, |d| d.child(self.drop_areas(group, cx))),
                     )
                     .when_some(
                         slot.command

@@ -2,6 +2,41 @@ use super::{Arc, LocalFiles, Location, Resume, Workspace, load, store};
 use gpui_kit::{AppContext, TestAppContext, test::TestWindowExt};
 
 #[gpui_kit::test]
+async fn named_layout_can_reopen_an_empty_window(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (_, owner) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::init_workspace(folder, true, true, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    let path = temp.path().join("snapshots.json");
+    let empty = cx.update(|cx| owner.read(cx).capture_layout(true, cx));
+    store(&path, "empty".into(), vec![empty]).unwrap();
+    let mut library = load(&path, &temp.path().join("no-catalog.json")).unwrap();
+    let saved = library.remove("empty").unwrap();
+    cx.update(|cx| owner.update(cx, |w, cx| w.restore_named(saved, cx)));
+    cx.run_until_parked();
+    cx.update(|cx| {
+        owner.update(cx, |w, cx| {
+            assert!(w.files.is_empty());
+            let others = Workspace::other_workspaces(cx);
+            assert_eq!(others.len(), 1);
+            let restored = others[0].read(cx);
+            assert!(restored.secondary_window);
+            assert!(restored.groups.is_empty() && restored.files.is_empty());
+        });
+    });
+}
+
+#[gpui_kit::test]
 async fn mixed_snapshots_restore_disconnected_without_credentials_or_commands(
     cx: &mut TestAppContext,
 ) {

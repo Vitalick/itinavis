@@ -169,7 +169,7 @@ impl Render for ColorsForm {
 
 impl Workspace {
     pub(super) fn startup(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        if startup::explicit_folder() {
+        if startup::explicit_folder() || self.files.is_empty() {
             return;
         }
         if self.settings.ask_at_start {

@@ -223,7 +223,13 @@ impl Workspace {
 
     fn reason(&self, cmd: Item, cx: &App) -> Option<&'static str> {
         use Item::*;
-        let slot = &self.files[&self.active];
+        let Some(slot) = self.files.get(&self.active) else {
+            return (!matches!(
+                cmd,
+                NewWindow | Theme | Transfers | About | Shortcuts | Handbook | Diagnostics
+            ))
+            .then_some("window_empty");
+        };
         let p = slot.pane.read(cx);
         let file_actions = matches!(
             cmd,
@@ -322,14 +328,6 @@ impl Workspace {
                 Some("unpin_first")
             }
             CloseTab if slot.pinned => Some("unpin_first"),
-            Close | CloseTab
-                if self.files.len() == 1
-                    && slot.session.is_none()
-                    && slot.shell.is_none()
-                    && slot.resume.is_none() =>
-            {
-                Some("needs_another")
-            }
             Swap if self.groups.len() < 2 => Some("needs_another"),
             ResetTab
                 if slot.temporary_options == Default::default()
@@ -743,6 +741,8 @@ impl Workspace {
                         ))
                     })
             }))
+            .child(div().flex_1())
+            .child(self.window_button(narrow, cx))
             .into_any_element()
     }
 }

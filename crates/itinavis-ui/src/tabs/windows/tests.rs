@@ -67,7 +67,7 @@ async fn moving_to_a_new_window_and_back_preserves_the_pane_and_draft(cx: &mut T
                 win.find(("local-command", w.active)).value(),
                 Some("unfinished")
             );
-            w.transfer_to_window(w.active, &windows[0], false, win, cx);
+            w.transfer_to_window(w.active, &windows[0], None, win, cx);
         });
     })
     .unwrap();
@@ -75,7 +75,7 @@ async fn moving_to_a_new_window_and_back_preserves_the_pane_and_draft(cx: &mut T
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         let current = w.read(cx);
-        assert_eq!(current.files.len(), 2);
+        assert_eq!(current.files.len(), 1);
         assert_eq!(current.files[&current.active].pane.entity_id(), original);
         assert_eq!(
             win.find(("local-command", current.active)).value(),
@@ -86,9 +86,11 @@ async fn moving_to_a_new_window_and_back_preserves_the_pane_and_draft(cx: &mut T
     .unwrap();
     cx.run_until_parked();
     cx.update(|cx| {
-        assert_ne!(
+        assert_eq!(w.read(cx).files.len(), 1);
+        assert_eq!(
             w.read(cx).files[&w.read(cx).active].pane.entity_id(),
             original
-        )
+        );
+        assert!(target.read(cx).files.is_empty());
     });
 }

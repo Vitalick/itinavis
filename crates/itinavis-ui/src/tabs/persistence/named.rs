@@ -338,7 +338,7 @@ impl Workspace {
     fn restore_named(&self, windows: Vec<SavedLayout>, cx: &mut Context<Self>) {
         // Keep the initiating window and any active background operations alive.
         for saved in windows.into_iter().rev() {
-            let open = Self::workspace_window(self.local.clone(), cx);
+            let open = self.open_saved_window(&saved, cx);
             cx.spawn(async move |owner, cx| match open.await {
                 Ok((handle, w)) => {
                     let _ = handle.update(cx, |_, win, cx| {

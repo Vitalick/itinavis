@@ -48,7 +48,7 @@ impl WindowPlacement {
         }
     }
 
-    pub(super) fn bounds(&self, cx: &App) -> Option<WindowBounds> {
+    pub(super) fn bounds(&self, cx: &App) -> Option<(WindowBounds, DisplayId)> {
         let monitor = self
             .monitor
             .as_ref()
@@ -58,14 +58,14 @@ impl WindowPlacement {
                     .find(|screen| screen.uuid().is_ok_and(|uuid| uuid.to_string() == *id))
             })
             .or_else(|| cx.primary_display())?;
-        Some(self.clamp(monitor.visible_bounds()))
+        Some((self.clamp(monitor.visible_bounds()), monitor.id()))
     }
 }
 
 pub(crate) fn initial_bounds(cx: &App) -> WindowBounds {
     if Settings::read().restore_layout
         && let Some(place) = read_layout().and_then(|s| s.placement)
-        && let Some(bounds) = place.bounds(cx)
+        && let Some((bounds, _)) = place.bounds(cx)
     {
         return bounds;
     }

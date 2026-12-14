@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 mod named;
+#[cfg(test)]
+mod tests;
 mod windows;
 pub(crate) use named::Resume;
 pub(crate) use windows::{LayoutWriter, WindowPlacement, initial_bounds};
@@ -50,8 +52,30 @@ struct SavedTab {
     linked_files: Option<(PaneId, usize)>,
 }
 
+impl SavedTab {
+    fn local(navigation: itinavis_files_ui::Navigation) -> Self {
+        Self {
+            resume: None,
+            path: None,
+            title: None,
+            pinned: false,
+            locked: false,
+            navigation,
+            filter: String::new(),
+            columns: None,
+            position: Default::default(),
+            linked_files: None,
+        }
+    }
+}
+
 impl SavedLayout {
     fn valid(&self) -> bool {
+        // An empty window has no tab groups. An empty group inside a split
+        // still indicates a broken snapshot and must trigger backup recovery.
+        if self.groups.is_empty() {
+            return self.active == 0 && self.layout == Layout::Pane(0) && self.ratios.is_empty();
+        }
         let ids = self.layout.panes();
         let unique = ids.iter().copied().collect::<BTreeSet<_>>();
         self.groups.len() <= 256
@@ -67,6 +91,21 @@ impl SavedLayout {
                         .is_some_and(|group| group.selected < group.tabs.len())
             })
             && self.ratios.values().all(|v| (0.01..=0.99).contains(v))
+    }
+
+    fn use_launch_folder(&mut self) {
+        if let Some(group) = self.groups.get_mut(&self.active) {
+            let tab = &mut group.tabs[group.selected];
+            *tab = SavedTab::local(tab.navigation);
+        } else {
+            self.groups.insert(
+                self.active,
+                SavedGroup {
+                    selected: 0,
+                    tabs: vec![SavedTab::local(self.startup.navigation)],
+                },
+            );
+        }
     }
 }
 
@@ -150,18 +189,7 @@ impl Workspace {
                     });
                 }
                 if tabs.is_empty() {
-                    tabs.push(SavedTab {
-                        resume: None,
-                        path: None,
-                        title: None,
-                        pinned: false,
-                        locked: false,
-                        navigation: self.settings.startup.navigation,
-                        filter: String::new(),
-                        columns: None,
-                        position: Default::default(),
-                        linked_files: None,
-                    });
+                    tabs.push(SavedTab::local(self.settings.startup.navigation));
                 }
                 (id, SavedGroup { selected, tabs })
             })
@@ -175,7 +203,11 @@ impl Workspace {
             // A new startup preference must take precedence over this window on restart.
             startup: self.layout_startup,
             layout,
-            active: self.group(self.active),
+            active: if groups.is_empty() {
+                0
+            } else {
+                self.group(self.active)
+            },
             groups,
             ratios: self.ratios.clone(),
             servers_pinned: self.server_view.visible && self.server_view.pinned,
@@ -190,19 +222,21 @@ impl Workspace {
     }
 
     fn desktop_snapshot(&self, cx: &Context<Self>) -> SavedLayout {
-        let mut all = self
-            .closed_windows
-            .iter()
-            .cloned()
-            .chain(std::iter::once(self.snapshot(cx)))
-            .chain(
-                Self::other_workspaces(cx)
-                    .iter()
-                    .filter(|w| w.read(cx).secondary_window && !w.read(cx).files.is_empty())
-                    .map(|w| w.read(cx).snapshot(cx)),
-            )
-            .take(64)
-            .collect::<Vec<_>>();
+        let mut all = self.closed_windows.clone();
+        // Keep the empty window first so a launch folder can fill it without
+        // replacing a real tab in a window that was closed before it.
+        if self.files.is_empty() {
+            all.insert(0, self.snapshot(cx));
+        } else {
+            all.push(self.snapshot(cx));
+        }
+        all.extend(
+            Self::other_workspaces(cx)
+                .iter()
+                .filter(|w| w.read(cx).secondary_window)
+                .take(64_usize.saturating_sub(all.len()))
+                .map(|w| w.read(cx).snapshot(cx)),
+        );
         let mut saved = all.remove(0);
         saved.others = all;
         saved
@@ -212,10 +246,23 @@ impl Workspace {
     /// when the user then closes the rest of the desktop.
     pub(crate) fn finish_layout(&mut self, cx: &mut Context<Self>) {
         self.save_layout(cx);
-        if !self.secondary_window
-            && let Some(next) = Self::other_workspaces(cx)
-                .into_iter()
-                .find(|other| other.read(cx).secondary_window)
+        if self.secondary_window {
+            // The last real tab can have moved out of the primary window.
+            // Closing its destination first must not leave only a blank desktop.
+            if !self.files.is_empty()
+                && let Some(main) = Self::other_workspaces(cx).into_iter().find(|other| {
+                    let w = other.read(cx);
+                    w.should_save_layout() && w.files.is_empty() && w.closed_windows.len() < 63
+                })
+            {
+                let saved = self.snapshot(cx);
+                main.update(cx, |w, _| w.closed_windows.push(saved));
+            }
+            return;
+        }
+        if let Some(next) = Self::other_workspaces(cx)
+            .into_iter()
+            .find(|other| other.read(cx).secondary_window)
         {
             let mut closed = std::mem::take(&mut self.closed_windows);
             if self.should_save_layout() && closed.len() < 63 {
@@ -233,8 +280,7 @@ impl Workspace {
         !self.secondary_window
             && self.settings.restore_layout
             && self.settings.read_error.is_none()
-            && !self.files.is_empty()
-            && !self.groups.is_empty()
+            && self.files.is_empty() == self.groups.is_empty()
     }
 
     pub(crate) fn schedule_layout_save(&mut self, cx: &mut Context<Self>) {
@@ -314,14 +360,13 @@ impl Workspace {
         if saved.startup != self.settings.startup {
             return false;
         }
+        if crate::startup::explicit_folder() {
+            saved.use_launch_folder();
+        }
         self.mode = view::WorkMode::Files;
         self.solo = false;
         for extra in std::mem::take(&mut saved.others) {
-            let bounds = extra
-                .placement
-                .as_ref()
-                .and_then(|placement| placement.bounds(cx));
-            let open = Self::positioned_window(self.local.clone(), bounds, cx);
+            let open = self.open_saved_window(&extra, cx);
             cx.spawn(async move |owner, cx| match open.await {
                 Ok((handle, w)) => {
                     let _ = handle.update(cx, |_, win, cx| {
@@ -341,6 +386,17 @@ impl Workspace {
         true
     }
 
+    fn open_saved_window(
+        &self,
+        saved: &SavedLayout,
+        cx: &mut App,
+    ) -> Task<gpui_kit::Result<(AnyWindowHandle, Entity<Self>)>> {
+        let (bounds, display) = saved.placement.as_ref().and_then(|p| p.bounds(cx)).unzip();
+        // install_layout creates the saved panes. Never open a temporary
+        // directory first, especially when restoring an intentionally empty window.
+        Self::open_native_window(self.local.clone(), bounds, display, true, cx)
+    }
+
     fn install_layout(
         &mut self,
         saved: SavedLayout,
@@ -349,6 +405,11 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.files.clear();
+        if saved.groups.is_empty() {
+            self.reset_empty_window(win, cx);
+            self.restore_servers(saved.server_view, saved.servers_pinned, win, cx);
+            return;
+        }
         self.layout = saved.layout;
         self.ratios = saved.ratios;
         self.next_id = saved.groups.keys().max().copied().unwrap_or_default() + 1;
@@ -371,6 +432,7 @@ impl Workspace {
                 Group {
                     active: tabs[group.selected],
                     tabs,
+                    lifts: Default::default(),
                 },
             );
         }
@@ -381,11 +443,7 @@ impl Workspace {
             .and_then(|path| remote::profile_names(&path))
             .unwrap_or_default();
         for (id, tab) in sources {
-            let explicit = !named
-                && !self.secondary_window
-                && id == self.active
-                && crate::startup::explicit_folder();
-            if !explicit && let Some(mut resume) = tab.resume {
+            if let Some(mut resume) = tab.resume {
                 match &mut resume {
                     Resume::Server {
                         profile: Some(id),
@@ -402,7 +460,7 @@ impl Workspace {
                 slot.pinned = tab.pinned;
                 continue;
             }
-            let path = tab.path.filter(|p| !explicit && restorable(p));
+            let path = tab.path.filter(|p| restorable(p));
             let restored = path.is_some();
             let folder = path.map_or_else(|| self.local.clone(), |p| self.local.at(p));
             self.add_files(id, folder, win, cx);

@@ -1,15 +1,22 @@
 use super::*;
 
+mod empty;
+mod hit;
+pub(crate) use hit::WindowAreas;
+pub(super) use hit::{Landing, Release};
+
 #[derive(Clone)]
 pub(super) struct Target {
-    handle: AnyWindowHandle,
-    owner: WeakEntity<Workspace>,
+    pub(super) handle: AnyWindowHandle,
+    pub(super) owner: WeakEntity<Workspace>,
 }
 
 #[derive(Default)]
 struct Windows(Vec<Target>);
 impl Global for Windows {}
 
+#[cfg(all(test, windows))]
+mod native_test;
 #[cfg(test)]
 mod tests;
 
@@ -38,7 +45,11 @@ impl Workspace {
                     return None;
                 }
                 let w = owner.read(cx);
-                let name = w.display_name(w.active, cx);
+                let name = if w.files.is_empty() {
+                    label("window_empty").to_string()
+                } else {
+                    w.display_name(w.active, cx)
+                };
                 Some((
                     format!("{} {} · {name}", label("tab_to_window"), i + 1),
                     target.clone(),
@@ -60,14 +71,18 @@ impl Workspace {
         folder: Location,
         cx: &mut App,
     ) -> Task<gpui_kit::Result<(AnyWindowHandle, Entity<Self>)>> {
-        Self::positioned_window(folder, None, cx)
+        Self::open_native_window(folder, None, None, false, cx)
     }
-    pub(super) fn positioned_window(
+
+    pub(super) fn open_native_window(
         folder: Location,
         bounds: Option<WindowBounds>,
+        display_id: Option<DisplayId>,
+        empty: bool,
         cx: &mut App,
     ) -> Task<gpui_kit::Result<(AnyWindowHandle, Entity<Self>)>> {
         let options = WindowOptions {
+            display_id,
             window_min_size: Some(size(px(760.), px(480.))),
             titlebar: Some(TitlebarOptions {
                 title: Some("Itinavis".into()),
@@ -79,7 +94,7 @@ impl Workspace {
             ..Default::default()
         };
         gpui_kit::open_window(options, cx, move |win, cx| {
-            let workspace = cx.new(|cx| Self::open_workspace(folder, true, win, cx));
+            let workspace = cx.new(|cx| Self::init_workspace(folder, true, empty, win, cx));
             let closing = workspace.downgrade();
             win.on_window_should_close(cx, move |win, cx| {
                 closing
@@ -97,6 +112,16 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.new_window_at(move_id, None, win, cx)
+    }
+
+    pub(super) fn new_window_at(
+        &mut self,
+        move_id: Option<TabId>,
+        position: Option<(WindowBounds, DisplayId)>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(id) = move_id
             && !self.can_detach(id, cx)
         {
@@ -109,7 +134,31 @@ impl Workspace {
             .map(|s| s.pane.read(cx).folder().clone())
             .filter(|f| !f.source.is_remote())
             .unwrap_or_else(|| self.local.clone());
-        let open = Self::workspace_window(folder, cx);
+        // Keep a useful exposed strip when the user creates another window
+        // on the same display, even if the current one is already centered.
+        let position = position.or_else(|| {
+            let screen = win.display(cx)?;
+            let area = screen.visible_bounds();
+            let mut bounds = Bounds::centered(
+                Some(screen.id()),
+                size(
+                    px(1060.).min(area.size.width),
+                    px(700.).min(area.size.height),
+                ),
+                cx,
+            );
+            let offset = if win.bounds().left() >= bounds.left() {
+                -px(44.)
+            } else {
+                px(44.)
+            };
+            bounds.origin.x = (bounds.origin.x + offset)
+                .max(area.left())
+                .min((area.right() - bounds.size.width).max(area.left()));
+            Some((WindowBounds::Windowed(bounds), screen.id()))
+        });
+        let (bounds, display) = position.unzip();
+        let open = Self::open_native_window(folder, bounds, display, true, cx);
         cx.spawn_in(win, async move |owner, cx| {
             let result = open.await;
             let _ = owner.update_in(cx, |w, win, cx| match result {
@@ -121,7 +170,7 @@ impl Workspace {
                             handle,
                             owner: destination.downgrade(),
                         };
-                        w.transfer_to_window(id, &target, true, win, cx);
+                        w.transfer_to_window(id, &target, None, win, cx);
                     }
                 }
                 Err(error) => {
@@ -159,7 +208,7 @@ impl Workspace {
         &mut self,
         id: TabId,
         target: &Target,
-        replace: bool,
+        landing: Option<Landing>,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -169,59 +218,82 @@ impl Workspace {
         if destination.entity_id() == cx.entity_id() || !self.can_detach(id, cx) {
             return;
         }
+        // Check the target before touching the source. It may have been
+        // closed or opened a modal since the drag or menu was started.
+        let group = self.group(id);
+        let moved = target.handle.update(cx, |_, other, cx| {
+            if other.has_active_dialog(cx) {
+                return false;
+            }
+            let slot = self.files.remove(&id).unwrap();
+            destination.update(cx, |w, cx| {
+                w.attach_tab(slot, landing, other, cx);
+            });
+            true
+        });
+        if !moved.unwrap_or(false) {
+            return;
+        }
         self.dismiss_preview();
         self.expanded = false;
-        let group = self.group(id);
-        let mut pending = self.files.remove(&id);
         let next = if let Some(next) = self.groups.get_mut(&group).unwrap().remove(id) {
-            next
-        } else if let Some(neighbor) = self.layout.neighbor(group) {
-            self.layout.close(group);
-            self.groups.remove(&group);
-            self.groups[&neighbor].active
+            Some(next)
         } else {
-            let placeholder = self.next_id;
-            self.next_id += 1;
-            self.groups.insert(group, Group::new(placeholder));
-            self.add_files(placeholder, self.local.clone(), win, cx);
-            placeholder
+            self.groups.remove(&group);
+            let neighbor = self.layout.neighbor(group);
+            if neighbor.is_some() {
+                self.layout.close(group);
+            }
+            neighbor.map(|key| self.groups[&key].active)
         };
         if self.active == id {
-            self.select_tab(next, win, cx);
+            if let Some(next) = next {
+                self.select_tab(next, win, cx);
+            } else {
+                self.reset_empty_window(win, cx);
+            }
         }
         self.recent.retain(|&t| t != id);
         self.layout_epoch += 1;
-        let _ = target.handle.update(cx, |_, other, cx| {
-            if other.has_active_dialog(cx) {
-                return;
-            }
-            destination.update(cx, |w, cx| {
-                w.attach_tab(pending.take().unwrap(), replace, other, cx);
-                other.activate_window();
-            });
-        });
-        if let Some(slot) = pending {
-            // A destination can disappear while its menu is open.
-            self.attach_tab(slot, false, win, cx);
-        }
+        let _ = target
+            .handle
+            .update(cx, |_, other, _| other.activate_window());
         cx.notify();
     }
 
     fn attach_tab(
         &mut self,
         mut slot: FileSlot,
-        replace: bool,
+        landing: Option<Landing>,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let group = self.group(self.active);
+        self.dismiss_preview();
         let id = self.next_id;
         self.next_id += 1;
-        if replace && self.files.len() == 1 && self.active == 0 {
-            self.groups.insert(group, Group::new(id));
-            self.files.remove(&0);
+        if self.groups.is_empty() {
+            self.layout = Layout::Pane(id);
+            self.groups.insert(id, Group::new(id));
         } else {
-            self.groups.get_mut(&group).unwrap().tabs.push(id);
+            let Landing {
+                group,
+                before,
+                placement,
+            } = landing
+                .filter(|to| self.groups.contains_key(&to.group))
+                .unwrap_or_else(|| Landing::append(self.group(self.active)));
+            if let Some((axis, first)) = placement.edge() {
+                self.layout.split(group, id, axis);
+                if first {
+                    self.layout.dock(id, group, None);
+                }
+                self.groups.insert(id, Group::new(id));
+                self.solo = false;
+            } else {
+                let tabs = &mut self.groups.get_mut(&group).unwrap().tabs;
+                let index = before.and_then(|t| tabs.iter().position(|&n| n == t));
+                tabs.insert(index.unwrap_or(tabs.len()), id);
+            }
         }
         slot._events = Self::subscribe_pane(id, &slot.pane, win, cx);
         slot.command = slot
@@ -235,6 +307,7 @@ impl Workspace {
             }
         }
         self.files.insert(id, slot);
+        self.refresh_tab_columns(id, cx);
         self.number_connection_tab(id);
         self.select_tab(id, win, cx);
         self.layout_epoch += 1;

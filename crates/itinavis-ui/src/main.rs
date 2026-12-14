@@ -161,6 +161,7 @@ struct Workspace {
     closed: std::collections::VecDeque<PathBuf>,
     recent: Vec<tabs::TabId>,
     secondary_window: bool,
+    window_areas: tabs::WindowAreas,
     restored: bool,
     placement: Option<tabs::WindowPlacement>,
     pending_save: Option<Task<()>>,
@@ -207,6 +208,16 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        Self::init_workspace(folder, secondary_window, false, window, cx)
+    }
+
+    fn init_workspace(
+        folder: Location,
+        secondary_window: bool,
+        empty: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let settings = Settings::read();
         let settings_error = settings.read_error.clone();
         gpui_kit::component::set_locale(settings.language);
@@ -215,8 +226,13 @@ impl Workspace {
             workspace.settings.appearance.apply(window, cx);
         })
         .detach();
-        cx.observe_window_activation(window, |workspace, _, _| workspace.menus.cancel_alt())
-            .detach();
+        cx.observe_window_activation(window, |workspace, win, cx| {
+            workspace.menus.cancel_alt();
+            if !win.is_window_active() {
+                Self::cancel_tab_capture(win, cx);
+            }
+        })
+        .detach();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let mut workspace = Self {
@@ -227,6 +243,7 @@ impl Workspace {
             closed: Default::default(),
             recent: vec![0],
             secondary_window,
+            window_areas: Default::default(),
             restored: false,
             placement: tabs::WindowPlacement::capture(window, cx),
             pending_save: None,
@@ -273,7 +290,12 @@ impl Workspace {
         if secondary_window {
             workspace.mode = view::WorkMode::Files;
             workspace.solo = false;
-            workspace.add_files(0, folder, window, cx);
+            if empty {
+                workspace.groups.clear();
+                workspace.recent.clear();
+            } else {
+                workspace.add_files(0, folder, window, cx);
+            }
             return workspace;
         }
         workspace.load_recovery(cx);
@@ -556,7 +578,7 @@ impl Workspace {
         self.files[&self.active].pane.update(cx, f);
     }
     fn shell(&self) -> Option<Entity<Shell>> {
-        let slot = &self.files[&self.active];
+        let slot = self.files.get(&self.active)?;
         if slot.attempt.is_some() {
             return None;
         }
@@ -898,6 +920,10 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let aura = itinavis_files_ui::workspace_background(window.viewport_size(), window, cx);
+        self.window_areas.retain_groups(&self.groups);
+        if self.files.is_empty() {
+            return self.empty_window(aura, window, cx);
+        }
         let body = if self.expanded && self.shell().is_some() {
             self.terminal_tab_view(self.active, cx)
         } else {
@@ -910,6 +936,7 @@ impl Render for Workspace {
             .flex_col()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
+            .map(|root| self.window_tab_events(root, cx))
             .when_some(aura, |d, image| {
                 d.child(
                     img(image)

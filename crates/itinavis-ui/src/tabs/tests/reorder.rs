@@ -158,6 +158,101 @@ impl Strip {
 }
 
 #[gpui_kit::test]
+async fn releasing_outside_detaches_only_the_grabbed_tab_and_dropping_back_preserves_identity(
+    cx: &mut TestAppContext,
+) {
+    let strip = Strip::new(cx, 2).await;
+    let original = cx.update(|cx| strip.workspace.read(cx).files[&0].pane.entity_id());
+    let [first, _] = strip.tabs(cx, 0, [0, 1]);
+    let outside = point(px(-115.), px(140.));
+    strip.begin(cx, first.center());
+    strip.drag(cx, outside);
+    strip.release(cx, outside);
+    let detached = cx.update(|cx| {
+        strip.workspace.update(cx, |w, cx| {
+            assert_eq!(w.groups[&0].tabs, [1]);
+            let mut windows = Workspace::other_workspaces(cx);
+            assert_eq!(windows.len(), 1);
+            let other = windows.pop().unwrap();
+            let moved = other.read(cx);
+            assert_eq!(moved.files.len(), 1);
+            assert_eq!(moved.files[&moved.active].pane.entity_id(), original);
+            other
+        })
+    });
+    let handle = cx.update(|cx| {
+        cx.windows()
+            .into_iter()
+            .find(|h| *h != strip.window)
+            .unwrap()
+    });
+    let second = Strip {
+        window: handle,
+        workspace: detached,
+        _temp: tempfile::tempdir().unwrap(),
+    };
+    let moved_id = cx.update(|cx| second.workspace.read(cx).active);
+    let [tab] = second.tabs(cx, 0, [moved_id]);
+    let [destination] = strip.tabs(cx, 0, [1]);
+    let before = point(destination.left() + px(6.), destination.center().y);
+    second.begin(cx, tab.center());
+    second.drag(cx, tab.center() + point(px(12.), px(10.)));
+    strip.release(cx, before);
+    cx.update(|cx| {
+        let w = strip.workspace.read(cx);
+        assert_eq!(w.files.len(), 2);
+        assert_eq!(w.groups[&0].tabs, [w.active, 1]);
+        assert_eq!(w.files[&w.active].pane.entity_id(), original);
+        assert!(second.workspace.read(cx).files.is_empty());
+    });
+}
+
+#[gpui_kit::test]
+async fn closing_a_dragged_tab_cancels_the_pending_detach(cx: &mut TestAppContext) {
+    let strip = Strip::new(cx, 2).await;
+    let [tab] = strip.tabs(cx, 0, [0]);
+    strip.begin(cx, tab.center());
+    let outside = point(px(1800.), px(140.));
+    strip.drag(cx, outside);
+    strip.frame(cx, 0, |win, cx| {
+        strip.workspace.update(cx, |w, cx| w.close_tab(0, win, cx));
+        assert!(!cx.has_active_drag());
+    });
+    strip.release(cx, outside);
+    assert_eq!(strip.order(cx, 0), [1]);
+    cx.update(|cx| assert_eq!(cx.windows().len(), 1));
+}
+
+#[gpui_kit::test]
+async fn lost_capture_cannot_detach_a_tab_on_the_next_click(cx: &mut TestAppContext) {
+    let strip = Strip::new(cx, 1).await;
+    let [tab] = strip.tabs(cx, 0, [0]);
+    strip.begin(cx, tab.center());
+    let outside = point(px(1800.), px(140.));
+    strip.drag(cx, outside);
+    strip.frame(cx, 0, |win, cx| {
+        win.simulate_mouse_move(outside, cx);
+        assert!(!cx.has_active_drag());
+    });
+    strip.release(cx, outside);
+    assert_eq!(strip.order(cx, 0), [0]);
+    cx.update(|cx| assert_eq!(cx.windows().len(), 1));
+}
+
+#[gpui_kit::test]
+async fn escape_cancels_an_outside_drag_without_opening_a_window(cx: &mut TestAppContext) {
+    let strip = Strip::new(cx, 1).await;
+    let [tab] = strip.tabs(cx, 0, [0]);
+    strip.begin(cx, tab.center());
+    let outside = point(px(1800.), px(140.));
+    strip.drag(cx, outside);
+    strip.frame(cx, 0, |win, cx| win.press("escape", cx));
+    strip.release(cx, outside);
+    assert_eq!(strip.order(cx, 0), [0]);
+    cx.update(|cx| assert_eq!(cx.windows().len(), 1));
+}
+
+#[gpui_kit::test]
 async fn live_neighbors_slide_and_hold_until_the_pointer_crosses_a_midpoint(
     cx: &mut TestAppContext,
 ) {
@@ -541,5 +636,62 @@ async fn right_to_left_drag_previews_both_ends_of_unequal_strips_and_cancels_cle
                 assert_focused_surface(win, cx, right, win.find(("tab", active)).bounds());
             });
         }
+    }
+}
+
+#[gpui_kit::test]
+async fn lift_survives_drag_between_panes_and_switches_across_overflow_pages(
+    cx: &mut TestAppContext,
+) {
+    let strip = Strip::new(cx, 4).await;
+    let right = strip.frame(cx, 0, |win, cx| {
+        strip.workspace.update(cx, |w, cx| {
+            w.settings.tab_bar.width = TabWidth::Fixed;
+            w.move_tab(3, 0, None, Placement::Right, win, cx);
+            let right = w.group(3);
+            w.move_tab(2, right, None, Placement::Center, win, cx);
+            w.select_tab(0, win, cx);
+            right
+        })
+    });
+    cx.run_until_parked();
+    let [source, target] = strip.tabs(cx, 160, [0, 3]);
+    let before = point(target.left() + px(3.), target.center().y);
+    strip.begin(cx, source.center());
+    strip.drag(cx, before);
+    strip.release(cx, before);
+    assert_eq!(strip.order(cx, right), [0, 3, 2]);
+
+    let heights = |cx: &mut TestAppContext, ms| strip.tabs(cx, ms, [0, 3]).map(|b| b.size.height);
+    let [raised, rest] = heights(cx, 160);
+    assert!(raised > rest);
+    for (from, to) in [(0, 1), (1, 0)] {
+        strip.frame(cx, 0, |win, cx| win.click(("tab", [0usize, 3][to]), cx));
+        let start = heights(cx, 0);
+        let middle = heights(cx, 42);
+        let end = heights(cx, 120);
+        assert_eq!([start[from], start[to]], [raised, rest]);
+        assert_eq!([end[from], end[to]], [rest, raised]);
+        assert!(middle.iter().all(|&h| rest < h && h < raised), "{middle:?}");
+    }
+
+    // At one tab per page none of the next page's faces survived the
+    // previous render. Activation must still lift the incoming face.
+    cx.simulate_window_resize(strip.window, size(px(620.), px(600.)));
+    cx.run_until_parked();
+    for next in [3usize, 2, 0] {
+        strip.frame(cx, 0, |win, cx| {
+            assert!(win.try_find(("tab", next)).is_none());
+            win.press("ctrl-tab", cx);
+            assert_eq!(strip.workspace.read(cx).active, next);
+        });
+        let height = |cx: &mut TestAppContext, ms| strip.tabs(cx, ms, [next])[0].size.height;
+        assert_eq!(height(cx, 0), rest);
+        let moving = height(cx, 42);
+        assert!(
+            rest < moving && moving < raised,
+            "tab {next} snapped to {moving:?}"
+        );
+        assert_eq!(height(cx, 120), raised);
     }
 }
