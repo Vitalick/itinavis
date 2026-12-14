@@ -34,6 +34,50 @@ impl Session for Loopback {
 }
 
 #[gpui_kit::test]
+async fn parser_obeys_initial_grid_and_scrollback_after_resize_and_clear(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (_window, owner) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::open_workspace(folder, true, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    for limit in [0, 3] {
+        let (input, _received) = async_channel::bounded(4);
+        let (_tx, output) = async_channel::bounded(4);
+        let shell = cx.new(|cx| {
+            Shell::with_dimensions(
+                Loopback { input, output },
+                "test".into(),
+                owner.downgrade(),
+                super::Dimensions::new(132, 31, limit),
+                cx,
+            )
+        });
+        shell.update(cx, |s, cx| {
+            assert_eq!(s.parser.screen().size(), (31, 132));
+            s.parser.screen_mut().set_size(4, 80);
+            for _ in 0..2 {
+                s.parser.process(&b"test\r\n".repeat(12));
+                s.parser.screen_mut().set_scrollback(usize::MAX);
+                assert_eq!(s.parser.screen().scrollback(), limit as usize);
+                s.clear_history(cx);
+                assert_eq!(s.parser.screen().size(), (4, 80));
+                s.parser.screen_mut().set_scrollback(usize::MAX);
+                assert_eq!(s.parser.screen().scrollback(), 0);
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
 async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut TestAppContext) {
     use crate::remote::{Live, channels::terminal_location};
     use gpui_kit::{App, Window, component::WindowExt};

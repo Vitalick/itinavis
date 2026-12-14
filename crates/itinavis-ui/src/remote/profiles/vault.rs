@@ -229,7 +229,7 @@ fn key(master: &str, salt: &[u8]) -> io::Result<aead::LessSafeKey> {
         .map_err(|_| denied())
 }
 
-fn encrypt(id: &str, master: &str, mut bytes: Secret) -> io::Result<Vec<u8>> {
+pub(super) fn encrypt(id: &str, master: &str, mut bytes: Secret) -> io::Result<Vec<u8>> {
     if bytes.len() > MAX {
         return Err(denied());
     }
@@ -248,7 +248,7 @@ fn encrypt(id: &str, master: &str, mut bytes: Secret) -> io::Result<Vec<u8>> {
     Ok([MAGIC.as_slice(), &salt, &nonce, &bytes].concat())
 }
 
-fn decrypt(id: &str, master: &str, mut data: Secret) -> io::Result<Secret> {
+pub(super) fn decrypt(id: &str, master: &str, mut data: Secret) -> io::Result<Secret> {
     if !data.starts_with(MAGIC) || data.len() < 48 || data.len() > MAX + 48 {
         return Err(denied());
     }

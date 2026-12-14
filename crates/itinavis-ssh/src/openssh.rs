@@ -59,6 +59,7 @@ fn login_with_prompt(mut options: Options) -> Connection {
     let (events, rx) = async_channel::bounded(8);
     let password = zeroize::Zeroizing::new(std::mem::take(&mut options.password));
     let guide = Guide {
+        managed: Vec::new(),
         method: AuthMethod::Password,
         host: options.host.clone(),
         keys: Vec::new(),

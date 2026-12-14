@@ -160,8 +160,6 @@ fn ssh_sftp_and_pty_share_one_connection() {
     .unwrap();
     assert!(matches!(attempt(options), Err(ConnectError::ChangedKey(_))));
 
-    terminal.resize(97, 33).unwrap();
-    terminal.send(b"pwd\r".to_vec()).unwrap();
     let receive = || {
         runtime.block_on(async {
             tokio::time::timeout(Duration::from_secs(5), terminal.recv())
@@ -170,9 +168,25 @@ fn ssh_sftp_and_pty_share_one_connection() {
                 .unwrap()
         })
     };
+    terminal.send(b"initial-size\r".to_vec()).unwrap();
+    assert_eq!(receive(), b"xterm-256color 80x24");
+    terminal.resize(97, 33).unwrap();
+    terminal.send(b"pwd\r".to_vec()).unwrap();
     assert_eq!(receive(), b"97x33");
     assert_eq!(receive(), b"pwd\r");
-    let another = connection.terminal().unwrap();
+    let another = connection
+        .terminal_with_size(itinavis_terminal::Emulation::Vt220, 137, 42)
+        .unwrap();
+    another.send(b"initial-size\r".to_vec()).unwrap();
+    assert_eq!(
+        runtime.block_on(async {
+            tokio::time::timeout(Duration::from_secs(5), another.recv())
+                .await
+                .unwrap()
+                .unwrap()
+        }),
+        b"vt220 137x42"
+    );
     another.send(b"separate".to_vec()).unwrap();
     terminal.send(b"original".to_vec()).unwrap();
     assert_eq!(receive(), b"original");
@@ -566,6 +580,7 @@ struct Echo {
     deny_sftp: bool,
     channels: HashMap<ChannelId, Channel<server::Msg>>,
     shells: HashSet<ChannelId>,
+    initial_sizes: HashMap<ChannelId, String>,
 }
 
 impl server::Handler for Echo {
@@ -664,9 +679,9 @@ impl server::Handler for Echo {
     async fn pty_request(
         &mut self,
         id: ChannelId,
-        _: &str,
-        _: u32,
-        _: u32,
+        term: &str,
+        cols: u32,
+        rows: u32,
         _: u32,
         _: u32,
         _: &[(Pty, u32)],
@@ -675,6 +690,8 @@ impl server::Handler for Echo {
         if self.deny_pty {
             return session.channel_failure(id);
         }
+        self.initial_sizes
+            .insert(id, format!("{term} {cols}x{rows}"));
         session.channel_success(id)
     }
     async fn exec_request(
@@ -719,6 +736,9 @@ impl server::Handler for Echo {
         session: &mut ServerSession,
     ) -> Result<(), Self::Error> {
         if self.shells.contains(&id) {
+            if bytes == b"initial-size\r" {
+                return session.data(id, self.initial_sizes[&id].clone());
+            }
             if bytes == b"exit 23\r" {
                 session.eof(id)?;
                 session.exit_status_request(id, 23)?;

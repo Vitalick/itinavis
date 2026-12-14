@@ -9,6 +9,7 @@ use itinavis_terminal::Scheme;
 use std::collections::BTreeSet;
 
 mod editor;
+pub(super) mod keyring;
 mod legacy;
 mod rclone_picker;
 mod s3_picker;
@@ -123,6 +124,9 @@ pub(crate) struct Manager {
     remote: Field,
     scheme: Picker,
     emulation: Picker,
+    cols: Field,
+    rows: Field,
+    scrollback: Field,
     view: Picker,
     mode: Picker,
     target: Picker,
@@ -335,6 +339,9 @@ impl Manager {
             remote: field(cx, win),
             scheme: picker(schemes, cx, win),
             emulation: picker(emulations, cx, win),
+            cols: field(cx, win),
+            rows: field(cx, win),
+            scrollback: field(cx, win),
             mode: picker(
                 vec![
                     "server_inherit",
@@ -373,6 +380,8 @@ impl Manager {
             authentication: picker(
                 vec![
                     "ssh_password_key",
+                    "ssh_public_auto",
+                    "ssh_prompts_auto",
                     "ssh_only_name",
                     "ssh_only_key",
                     "ssh_only_password",
@@ -408,6 +417,9 @@ impl Manager {
             &manager.group,
             &manager.remote,
             &manager.local,
+            &manager.cols,
+            &manager.rows,
+            &manager.scrollback,
             &manager.storage.endpoint,
             &manager.storage.bucket,
             &manager.storage.region,
@@ -502,6 +514,8 @@ impl Manager {
             Some("ssh_pageant") => "ssh_pageant",
             Some("ssh_interactive") => "ssh_interactive",
             Some("ssh_agent") => "ssh_agent",
+            Some("ssh_public_auto") => "ssh_public_auto",
+            Some("ssh_prompts_auto") => "ssh_prompts_auto",
             Some("ssh_only_name") => "ssh_only_name",
             Some("ssh_only_key") => "ssh_only_key",
             Some("ssh_only_password") => "ssh_only_password",

@@ -136,6 +136,52 @@ fn interrupted_bookmark_migration_resumes_with_the_same_ids() {
 }
 
 #[test]
+fn pty_size_and_scrollback_inherit_validate_and_persist_independently() {
+    use crate::terminal::Dimensions;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ssh-profiles.json");
+    fs::write(&path, OLD).unwrap();
+    let old = catalog::load(&path).unwrap();
+    let mut next = old.clone();
+    let prefs = &mut next.profiles[0].prefs;
+    assert_eq!(prefs.dimensions(), Dimensions::new(80, 24, 4000));
+    next.defaults
+        .set_imported_dimensions(Some(100), Some(36), Some(8500));
+    prefs.set_imported_dimensions(Some(132), Some(0), Some(0));
+    let resolved = prefs.resolved(&next.defaults);
+    assert_eq!(resolved.dimensions(), Dimensions::new(132, 36, 0));
+    let mut imported = Preferences::default();
+    imported.set_imported_dimensions(Some(u32::MAX), Some(1), Some(u32::MAX));
+    assert_eq!(imported.cols, Some(600));
+    assert_eq!(imported.rows, Some(2));
+    assert_eq!(imported.scrollback, Some(10_000));
+    let mut patch = next.profiles[0].clone();
+    patch.prefs = imported;
+    let changed = editor::apply_changes(
+        &mut next.profiles[0],
+        &patch,
+        &["server_rows", "server_scrollback"].into(),
+    );
+    assert_eq!(changed.len(), 2);
+    assert_eq!(next.profiles[0].prefs.cols, Some(132));
+    catalog::save(&path, &old, next.clone()).unwrap();
+    assert_eq!(catalog::load(&path).unwrap(), next);
+    for (cols, rows, scrollback, key) in [
+        (0, 24, 1, "server_cols_error"),
+        (80, 301, 1, "server_rows_error"),
+        (80, 24, 10_001, "server_scrollback_error"),
+    ] {
+        let invalid = Preferences {
+            cols: Some(cols),
+            rows: Some(rows),
+            scrollback: Some(scrollback),
+            ..Default::default()
+        };
+        assert_eq!(invalid.validate(), Err(key));
+    }
+}
+
+#[test]
 fn defaults_are_inherited_and_batch_changes_are_explicit() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ssh-profiles.json");
@@ -247,6 +293,15 @@ async fn save_update_select_and_confirm_removal_without_reusing_passwords(cx: &m
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
+        form.update(cx, |m, cx| {
+            m.scrollback
+                .update(cx, |f, cx| f.set_value("oops", win, cx));
+            assert!(m.connection(cx).is_none());
+            assert_eq!(m.error, Some("server_scrollback_error"));
+            for (f, value) in [(&m.cols, "121"), (&m.rows, "39"), (&m.scrollback, "0")] {
+                f.update(cx, |f, cx| f.set_value(value, win, cx));
+            }
+        });
         win.click("ssh-save", cx);
     })
     .unwrap();
@@ -259,6 +314,9 @@ async fn save_update_select_and_confirm_removal_without_reusing_passwords(cx: &m
     assert_eq!(profile.group, "Team/A");
     assert_eq!(profile.private_key, "my key");
     assert_eq!(profile.prefs.scheme(), Some(Scheme::Light));
+    assert_eq!(profile.prefs.cols, Some(121));
+    assert_eq!(profile.prefs.rows, Some(39));
+    assert_eq!(profile.prefs.scrollback, Some(0));
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         win.click("ssh-new", cx);
@@ -277,6 +335,10 @@ async fn save_update_select_and_confirm_removal_without_reusing_passwords(cx: &m
         assert!(win.try_find("user").is_none());
         win.click("server-edit-settings", cx);
         win.render_frame(cx);
+        let current = form.read(cx);
+        assert_eq!(current.cols.read(cx).value().as_str(), "121");
+        assert_eq!(current.rows.read(cx).value().as_str(), "39");
+        assert_eq!(current.scrollback.read(cx).value().as_str(), "0");
         win.click("user", cx);
         win.press("end", cx);
         win.input("2", cx);

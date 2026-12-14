@@ -12,6 +12,14 @@ impl Manager {
                 f.set_value(s.clone().unwrap_or_default(), win, cx)
             });
         }
+        for (field, n) in [
+            (&self.cols, p.cols),
+            (&self.rows, p.rows),
+            (&self.scrollback, p.scrollback),
+        ] {
+            let value = n.map(|n| n.to_string()).unwrap_or_default();
+            field.update(cx, |f, cx| f.set_value(value, win, cx));
+        }
         let mode = match p.mode {
             Some(Mode::Files) => "server_files",
             Some(Mode::Terminal) => "server_terminal",
@@ -41,6 +49,9 @@ impl Manager {
 
     fn prefs(&self, cx: &App) -> Preferences {
         let scheme = value(&self.scheme, cx);
+        // Only a blank field means inheritance. Malformed input must fail
+        // profile validation instead of silently resetting a saved override.
+        let number = |f| optional(f, cx).map(|v| v.parse().unwrap_or(u32::MAX));
         Preferences {
             last_identity: self
                 .selected
@@ -48,6 +59,9 @@ impl Manager {
                 .and_then(|p| p.prefs.last_identity.clone()),
             local_dir: optional(&self.local, cx),
             remote_dir: optional(&self.remote, cx),
+            cols: number(&self.cols),
+            rows: number(&self.rows),
+            scrollback: number(&self.scrollback),
             terminal_scheme: (scheme != "server_inherit").then(|| scheme.to_owned()),
             emulation: Emulation::ALL
                 .into_iter()
@@ -447,8 +461,36 @@ impl Manager {
                 };
                 rows = rows.child(row(key, input("password", &self.password)));
             }
+            if !batch && !matches!(auth, "ssh_password_key" | "ssh_only_key") {
+                rows = rows.child(row(
+                    "keyring_title",
+                    Button::new("pick-managed-key")
+                        .small()
+                        .label(label("keyring_use"))
+                        .disabled(busy)
+                        .on_click(cx.listener(|m, _, win, cx| m.keyring(true, win, cx)))
+                        .into_any_element(),
+                ));
+            }
             if batch || matches!(auth, "ssh_password_key" | "ssh_only_key") {
-                rows = rows.child(row("keyfile", input("keyfile", &self.key)));
+                rows = rows.child(row(
+                    "keyfile",
+                    div()
+                        .flex()
+                        .min_w_0()
+                        .flex_1()
+                        .gap_1()
+                        .items_center()
+                        .child(div().min_w_0().flex_1().child(input("keyfile", &self.key)))
+                        .child(
+                            Button::new("pick-managed-key")
+                                .small()
+                                .label(label("keyring_title"))
+                                .disabled(busy)
+                                .on_click(cx.listener(|m, _, win, cx| m.keyring(true, win, cx))),
+                        )
+                        .into_any_element(),
+                ));
             }
             if !batch {
                 rows = rows.child(row("ssh_auth", picker("ssh_auth", &self.authentication)));
@@ -501,7 +543,20 @@ impl Manager {
                     .child(row(
                         "terminal_emulation",
                         picker("ssh-emulation", &self.emulation),
-                    ));
+                    ))
+                    .child(row("server_cols", input("server_cols", &self.cols)))
+                    .child(row("server_rows", input("server_rows", &self.rows)))
+                    .child(row(
+                        "server_scrollback",
+                        input("server_scrollback", &self.scrollback),
+                    ))
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(label("server_dimensions_hint")),
+                    );
             }
             rows = rows
                 .child(row("server_view", picker("server_view", &self.view)))
@@ -707,6 +762,20 @@ pub(super) fn apply_changes(
         term(patch.prefs.emulation),
     ) {
         p.prefs.emulation = patch.prefs.emulation;
+    }
+    for (key, current, new) in [
+        ("server_cols", &mut p.prefs.cols, patch.prefs.cols),
+        ("server_rows", &mut p.prefs.rows, patch.prefs.rows),
+        (
+            "server_scrollback",
+            &mut p.prefs.scrollback,
+            patch.prefs.scrollback,
+        ),
+    ] {
+        let display = |n: Option<u32>| n.map_or_else(|| label("server_inherit"), |n| n.to_string());
+        if update(key, display(*current), display(new)) {
+            *current = new;
+        }
     }
     let view = |v| {
         label(match v {

@@ -137,7 +137,7 @@ impl Shell {
         cx.write_to_clipboard(ClipboardItem::new_string(history.text()));
     }
 
-    fn clear_history(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn clear_history(&mut self, cx: &mut Context<Self>) {
         if self.locked() || self.parser.screen().alternate_screen() {
             return;
         }
@@ -146,7 +146,7 @@ impl Shell {
         let state = self.parser.screen().state_formatted();
         let (rows, cols) = self.parser.screen().size();
         let directory = std::mem::take(self.parser.callbacks_mut());
-        self.parser = vt100::Parser::new_with_callbacks(rows, cols, 4000, directory);
+        self.parser = vt100::Parser::new_with_callbacks(rows, cols, self.scrollback, directory);
         self.parser.process(&state);
         self.search = Search::default();
         self.pointer.selected = None;

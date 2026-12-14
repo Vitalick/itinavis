@@ -1,0 +1,311 @@
+use super::*;
+use gpui_kit::{Div, InteractiveElement, StatefulInteractiveElement};
+
+impl Preview {
+    pub(super) fn overview(&self, win: &mut Window, cx: &mut Context<Self>) {
+        let mut totals = [0usize; 4];
+        let mut fields = std::collections::BTreeMap::new();
+        for row in &self.plan.rows {
+            let group = match row.reason {
+                None => 0,
+                Some("legacy_duplicate") => 2,
+                Some(_) if row.profile.is_some() => 1,
+                _ => 3,
+            };
+            totals[group] += 1;
+            for name in &row.report.review {
+                *fields.entry(name).or_insert(0usize) += 1;
+            }
+        }
+        let status = [
+            "legacy_ready",
+            "legacy_attention",
+            "legacy_conflicts",
+            "legacy_skipped",
+        ]
+        .into_iter()
+        .zip(totals)
+        .map(|(key, count)| format!("{} {count}", label(key)))
+        .collect::<Vec<_>>()
+        .join(" · ");
+        let mut excluded = self.plan.excluded.join(", ");
+        if self.plan.unknown_sections > 0 {
+            excluded.push_str(&format!(" (+{})", self.plan.unknown_sections));
+        }
+        let mut fields = fields
+            .into_iter()
+            .map(|(name, n)| (name.clone(), n))
+            .collect::<Vec<_>>();
+        fields.sort_by_key(|(_, n)| *n);
+        win.open_dialog(cx, move |d, _, _| {
+            d.title(label("legacy_overview"))
+                .width(px(730.))
+                .child(status.clone())
+                .child(div().text_sm().child(label("legacy_manual")))
+                .when(!excluded.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .text_xs()
+                            .child(format!("{} · {excluded}", label("legacy_global"))),
+                    )
+                })
+                .child(div().text_sm().child(label("legacy_unmapped")))
+                .child(
+                    div()
+                        .id("legacy-unmapped")
+                        .max_h(px(284.))
+                        .overflow_y_scroll()
+                        .text_xs()
+                        .children(fields.iter().map(|(name, count)| {
+                            div()
+                                .flex()
+                                .justify_between()
+                                .child(name.clone())
+                                .child(count.to_string())
+                        })),
+                )
+        });
+    }
+
+    pub(super) fn set_source(&mut self, one: Option<usize>, value: &str) {
+        for (index, row) in self.plan.rows.iter_mut().enumerate() {
+            if one.map_or(!row.checked, |i| i != index) {
+                continue;
+            }
+            let Some(profile) = row.profile.as_mut().filter(|p| p.storage.is_none()) else {
+                continue;
+            };
+            profile.private_key.clear();
+            profile.agent = match value {
+                "" => row.report.original_auth.clone(),
+                "ssh_agent" | "ssh_pageant" | "ssh_only_password" | "ssh_interactive"
+                | "ssh_public_auto" | "ssh_prompts_auto" => Some(value.to_owned()),
+                _ => {
+                    profile.private_key = value.to_owned();
+                    Some("ssh_only_key".into())
+                }
+            };
+            let blocked = row.reason.is_some();
+            row.reason = row.report.issue(profile);
+            row.checked = row.reason.is_none() && (blocked || row.checked);
+        }
+    }
+
+    fn source_button(
+        &self,
+        one: Option<usize>,
+        title: String,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let mut sources = vec![
+            (label("legacy_auth_original"), String::new()),
+            (label("ssh_agent"), "ssh_agent".to_string()),
+        ];
+        if one.is_some() {
+            for method in [
+                "ssh_public_auto",
+                "ssh_prompts_auto",
+                "ssh_interactive",
+                "ssh_only_password",
+            ] {
+                sources.push((label(method), method.to_owned()));
+            }
+        }
+        if cfg!(windows) {
+            sources.push((label("ssh_pageant"), "ssh_pageant".to_string()));
+        }
+        sources.extend(
+            self.identities
+                .iter()
+                .map(|(name, id)| (format!("{} · {name}", label("keyring_title")), id.clone())),
+        );
+        let owner = cx.weak_entity();
+        Button::new(("import-source", one.unwrap_or(4096)))
+            .small()
+            .label(title)
+            .dropdown_menu(move |mut menu, _, _| {
+                for (name, key) in &sources {
+                    let owner = owner.clone();
+                    let key = key.clone();
+                    menu = menu.item(PopupMenuItem::new(name.clone()).on_click(
+                        move |_, win, cx| {
+                            let _ = owner.update(cx, |v, cx| {
+                                v.set_source(one, &key);
+                                cx.notify();
+                            });
+                            if one.is_some() {
+                                win.close_dialog(cx);
+                            }
+                        },
+                    ));
+                }
+                menu
+            })
+    }
+
+    pub(super) fn source_bar(&self, cx: &Context<Self>) -> Div {
+        let mut selected = self
+            .plan
+            .rows
+            .iter()
+            .filter(|r| r.checked)
+            .filter_map(|row| {
+                let profile = row.profile.as_ref().filter(|p| p.storage.is_none())?;
+                Some(
+                    if profile.agent == row.report.original_auth && profile.private_key.is_empty() {
+                        label("legacy_auth_original")
+                    } else {
+                        self.source_name(profile)
+                    },
+                )
+            });
+        let mut source = selected
+            .next()
+            .unwrap_or_else(|| label("legacy_auth_original"));
+        if selected.any(|s| s != source) {
+            source = label("legacy_mixed");
+        }
+        div()
+            .flex()
+            .gap_2()
+            .items_center()
+            .text_xs()
+            .child(label("legacy_sources"))
+            .child(self.source_button(None, source, cx))
+    }
+
+    fn source_name(&self, p: &Profile) -> String {
+        self.identities
+            .iter()
+            .find(|(_, id)| id == &p.private_key)
+            .map(|(name, _)| format!("{} · {name}", label("keyring_title")))
+            .unwrap_or_else(|| label(p.agent.as_deref().unwrap_or("ssh_password_key")))
+    }
+
+    pub(super) fn review(&self, i: usize, win: &mut Window, cx: &mut Context<Self>) {
+        let row = &self.plan.rows[i];
+        let report = &row.report;
+        let mut applied = vec![];
+        if let Some(reason) = row.reason {
+            applied.push(label(reason));
+        }
+        let mut source = None;
+        if let Some(profile) = &row.profile {
+            let prefs = &profile.prefs;
+            if profile.storage.is_none() {
+                source = Some(self.source_name(profile));
+                applied.push(format!(
+                    "{} · {}{}",
+                    label("user"),
+                    profile.user,
+                    if report.inherited {
+                        format!(" ({})", label("legacy_inherited"))
+                    } else {
+                        String::new()
+                    }
+                ));
+                let mut terminal = vec![];
+                if let Some(term) = prefs.emulation {
+                    terminal.push(term.term().to_string());
+                }
+                if let Some(colors) = prefs.scheme() {
+                    terminal.push(label(colors.key()));
+                }
+                if prefs.cols.is_some() || prefs.rows.is_some() {
+                    let axis =
+                        |n: Option<u32>| n.map_or_else(|| "·".to_string(), |n| n.to_string());
+                    terminal.push(format!("{}×{}", axis(prefs.cols), axis(prefs.rows)));
+                }
+                if let Some(lines) = prefs.scrollback {
+                    terminal.push(format!("{} {lines}", label("server_scrollback")));
+                }
+                if !terminal.is_empty() {
+                    applied.push(terminal.join(" · "));
+                }
+            }
+            for path in [&prefs.local_dir, &prefs.remote_dir].into_iter().flatten() {
+                applied.push(path.clone());
+            }
+        }
+        let warnings = report.review.iter().cloned().collect::<Vec<_>>().join(", ");
+        let count = report.review.len() + report.unknown;
+        let title = row.title.clone();
+        let owner = cx.weak_entity();
+        let user = row.needs_user.then(|| {
+            cx.new(|cx| {
+                InputState::new(win, cx).default_value(
+                    row.profile
+                        .as_ref()
+                        .map(|p| p.user.clone())
+                        .unwrap_or_default(),
+                )
+            })
+        });
+        win.open_dialog(cx, move |d, _, cx| {
+            let mut d = d
+                .title(label("legacy_review"))
+                .width(px(730.))
+                .child(div().text_sm().child(title.clone()))
+                .child(div().flex().flex_col().text_sm().children(applied.clone()));
+            if let Some(user) = &user {
+                let owner = owner.clone();
+                let user = user.clone();
+                d = d.child(
+                    div()
+                        .flex()
+                        .gap_1()
+                        .items_center()
+                        .child(Input::new(&user).small().aria_label(label("user")))
+                        .child(
+                            Button::new("legacy-one-login")
+                                .small()
+                                .label(label("legacy_set_user"))
+                                .on_click(move |_, win, cx| {
+                                    let value = user.read(cx).value().trim().to_owned();
+                                    let _ = owner.update(cx, |v, cx| {
+                                        let row = &mut v.plan.rows[i];
+                                        if let Some(p) = &mut row.profile {
+                                            p.user = value;
+                                            row.reason = row.report.issue(p);
+                                            row.checked = row.reason.is_none();
+                                            row.needs_user = row.reason == Some("ssh_invalid_user");
+                                            if !row.needs_user {
+                                                row.title = format!("{} · {}", row.title, p.user);
+                                            }
+                                            cx.notify();
+                                        }
+                                    });
+                                    win.close_dialog(cx);
+                                }),
+                        ),
+                );
+            }
+            if let Some(title) = &source
+                && let Some(view) = owner.upgrade()
+            {
+                let button = view.update(cx, |v, cx| v.source_button(Some(i), title.clone(), cx));
+                d = d.child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .items_center()
+                        .child(label("ssh_auth"))
+                        .child(button),
+                );
+            }
+            d.child(
+                div()
+                    .text_sm()
+                    .child(format!("{} ({count})", label("legacy_unmapped"))),
+            )
+            .child(
+                div()
+                    .id("unmapped-fields")
+                    .max_h(px(215.))
+                    .overflow_y_scroll()
+                    .text_xs()
+                    .child(warnings.clone()),
+            )
+        });
+    }
+}

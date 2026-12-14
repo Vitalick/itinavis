@@ -9,7 +9,7 @@ pub(super) trait Channels: Send + Sync {
     fn gateway(&self) -> Option<Connection> {
         None
     }
-    fn terminal(&self, emulation: Emulation) -> Result<itinavis_ssh::Terminal, ConnectError>;
+    fn terminal(&self, prefs: &Preferences) -> Result<itinavis_ssh::Terminal, ConnectError>;
     fn files(&self) -> Result<Location, ConnectError>;
 }
 
@@ -20,8 +20,13 @@ impl Channels for Connection {
     fn gateway(&self) -> Option<Connection> {
         Some(self.clone())
     }
-    fn terminal(&self, emulation: Emulation) -> Result<itinavis_ssh::Terminal, ConnectError> {
-        self.terminal_with_type(emulation)
+    fn terminal(&self, prefs: &Preferences) -> Result<itinavis_ssh::Terminal, ConnectError> {
+        let dimensions = prefs.dimensions();
+        self.terminal_with_size(
+            prefs.emulation.unwrap_or_default(),
+            dimensions.cols,
+            dimensions.rows,
+        )
     }
 
     fn files(&self) -> Result<Location, ConnectError> {
@@ -45,7 +50,7 @@ impl Live {
             fn is_closed(&self) -> bool {
                 self.0.load(std::sync::atomic::Ordering::Relaxed)
             }
-            fn terminal(&self, _: Emulation) -> Result<itinavis_ssh::Terminal, ConnectError> {
+            fn terminal(&self, _: &Preferences) -> Result<itinavis_ssh::Terminal, ConnectError> {
                 panic!("session navigation must not request a new terminal")
             }
             fn files(&self) -> Result<Location, ConnectError> {
@@ -140,7 +145,15 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Entity<Shell> {
         let parent = cx.weak_entity();
-        let shell = cx.new(|cx| Shell::new(terminal, session.title.clone(), parent, cx));
+        let shell = cx.new(|cx| {
+            Shell::with_dimensions(
+                terminal,
+                session.title.clone(),
+                parent,
+                session.prefs.dimensions(),
+                cx,
+            )
+        });
         let scheme = session.prefs.scheme().unwrap_or(self.settings.scheme);
         shell.update(cx, |s, cx| s.set_scheme(scheme, cx));
         shell
@@ -475,7 +488,7 @@ impl Workspace {
                     .connection
                     .as_ref()
                     .ok_or(ConnectError::Rejected("No terminal for this storage"))?
-                    .terminal(session.prefs.emulation.unwrap_or_default())
+                    .terminal(&session.prefs)
                     .map(|t| (terminal_location(), Some(t)));
             }
             if session.files.get().is_none() {

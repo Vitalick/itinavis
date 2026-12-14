@@ -45,7 +45,7 @@ For a jump host, select an active SSH tab and open the server manager. In the ac
 
 Select SSH password or key file, OpenSSH agent, Pageant on Windows, or keyboard-interactive prompts. Check the endpoint and fingerprint before answering a challenge. For a saved password or manual access keys, explicitly choose the master password vault or Windows Credential Manager. The vault is bound to the profile and endpoint. Unlock it when needed, clear fields to lock, and use **Forget** before deleting a profile. Back up encrypted files with their profile. A lost master password cannot be recovered.
 
-To migrate a previous profile tree, open **TOML** in the connection manager, select a copy of `sessions.toml`, review the addresses and choose profiles. Conflicting and unsupported entries are skipped. The importer leaves keys, commands and passwords behind. Imported S3 profiles require manual credentials and start read only. Undo is available until the imported catalog changes.
+To migrate a previous profile tree, open **Import > Import sessions.toml** in the connection manager, select a copy of `sessions.toml`, review the addresses and choose profiles. Conflicting and unsupported entries are skipped. The importer leaves keys, commands and passwords behind. Imported S3 profiles require manual credentials and start read only. Undo is available until the imported catalog changes.
 
 ## Terminals, windows and analysis
 
@@ -160,6 +160,10 @@ Local and SFTP files use temporary names. S3 uses conditional requests. A move c
 Click a server to select it. Right-click to edit settings. Click **SFTP** for files or **SSH** for a terminal. Double-click the server name to open both tabs. Select multiple servers using checkboxes, Ctrl or Shift and choose a group action. Storage-only profiles support the file action. These buttons leave the saved profile settings intact.
 
 The connection tab shows the current step, prompts, cancellation and retry options. An explicit authentication method takes priority. Automatic sign-in can use the OpenSSH agent, configured or default keys, and an interactive password prompt when supported. Key passphrases and server passwords have separate prompts. Saving credentials is optional.
+
+**Import** in the server manager accepts unencrypted session XML in UTF-8 or UTF-16 with a byte order mark (32 MiB, 4,096 entries). **Details** shows terminal settings and source fields to review. A direct username takes precedence over a unique named credential. Fill in missing names individually, with one shared value or with **Use OS username**. Assign an agent or an Itinavis key to the checked SSH sessions or to one session. Applying the selection adds profiles without connecting. Passwords, private keys, scripts, trusted hosts, port forwards and global settings stay in the source.
+
+**Itinavis keys** in **Import** and in the editor stores up to 64 encrypted copies of selected OpenSSH private keys (64 KiB each) in `ssh-identities.vault`. Each copy has a master password of at least eight characters. Its name and public fingerprint remain visible. Keep the original file safe. A key with a passphrase requires it after the copy is unlocked. Select **Use key** and save the profile. Remove references from saved profiles before deleting a copy. To keep the key outside the workspace, choose the system agent. Terminal settings allow an initial grid and a scrollback limit of 0 to 10,000 lines. The grid follows the pane size after opening.
 
 Use `/` to nest groups. Change a profile's group to move it. Names can repeat across groups. Choose manual or alphabetical order. Select multiple profiles to open them in tabs or preview changes to just the checked fields. Each connection requests its own credentials. Removing a saved profile leaves active connections open.
 

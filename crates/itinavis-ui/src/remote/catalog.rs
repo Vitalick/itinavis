@@ -1,5 +1,6 @@
 //! Only durable connection settings belong here. Credentials stay in the current request.
 use super::*;
+use crate::terminal::Dimensions;
 use itinavis_config::bookmarks::{self, Owner};
 use itinavis_terminal::Scheme;
 use serde::{Deserialize, Serialize};
@@ -41,10 +42,43 @@ pub(super) struct Preferences {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub emulation: Option<Emulation>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub cols: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rows: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scrollback: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub last_identity: Option<String>,
 }
 
 impl Preferences {
+    pub fn dimensions(&self) -> Dimensions {
+        let defaults = Dimensions::default();
+        Dimensions::new(
+            self.cols.unwrap_or(defaults.cols.into()),
+            self.rows.unwrap_or(defaults.rows.into()),
+            self.scrollback.unwrap_or(defaults.scrollback as u32),
+        )
+    }
+
+    pub fn set_imported_dimensions(
+        &mut self,
+        cols: Option<u32>,
+        rows: Option<u32>,
+        scrollback: Option<u32>,
+    ) {
+        // A zero grid is unspecified in a saved profile. Zero history is
+        // meaningful and must take precedence over a non-zero default.
+        let bounded = Dimensions::new(
+            cols.unwrap_or_default(),
+            rows.unwrap_or_default(),
+            scrollback.unwrap_or_default(),
+        );
+        self.cols = cols.filter(|&n| n != 0).map(|_| bounded.cols.into());
+        self.rows = rows.filter(|&n| n != 0).map(|_| bounded.rows.into());
+        self.scrollback = scrollback.map(|_| bounded.scrollback as u32);
+    }
+
     pub fn scheme(&self) -> Option<Scheme> {
         let key = self.terminal_scheme.as_deref()?;
         Scheme::ALL.into_iter().find(|s| s.key() == key)
@@ -55,6 +89,9 @@ impl Preferences {
             mode: self.mode.or(defaults.mode),
             last_identity: self.last_identity.clone(),
             emulation: self.emulation.or(defaults.emulation),
+            cols: self.cols.or(defaults.cols),
+            rows: self.rows.or(defaults.rows),
+            scrollback: self.scrollback.or(defaults.scrollback),
             view: self.view.or(defaults.view),
             local_dir: self
                 .local_dir
@@ -72,6 +109,18 @@ impl Preferences {
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
+        if self.cols.is_some_and(|n| !Dimensions::COLS.contains(&n)) {
+            return Err("server_cols_error");
+        }
+        if self.rows.is_some_and(|n| !Dimensions::ROWS.contains(&n)) {
+            return Err("server_rows_error");
+        }
+        if self
+            .scrollback
+            .is_some_and(|n| n > Dimensions::MAX_SCROLLBACK)
+        {
+            return Err("server_scrollback_error");
+        }
         if let Some(path) = self.remote_dir.as_deref()
             && (!path.starts_with('/')
                 || path.starts_with("//")
@@ -166,6 +215,8 @@ impl Profile {
             !matches!(
                 s,
                 "ssh_agent"
+                    | "ssh_public_auto"
+                    | "ssh_prompts_auto"
                     | "ssh_pageant"
                     | "ssh_interactive"
                     | "ssh_only_name"
@@ -203,6 +254,8 @@ impl Profile {
 
     pub fn method(&self, provided: bool) -> AuthMethod {
         match self.agent.as_deref() {
+            Some("ssh_public_auto") => AuthMethod::PublicKey,
+            Some("ssh_prompts_auto") => AuthMethod::PreferInteractive,
             Some("ssh_agent") => AuthMethod::Agent(itinavis_ssh::Agent::OpenSsh),
             Some("ssh_pageant") => AuthMethod::Agent(itinavis_ssh::Agent::Pageant),
             Some("ssh_interactive") => AuthMethod::Interactive,

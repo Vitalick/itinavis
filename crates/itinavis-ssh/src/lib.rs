@@ -3,7 +3,10 @@ mod exec;
 pub use exec::{CommandOutput, public_key_fingerprint};
 mod files;
 mod login;
-pub use login::{Answer, AuthMethod, Candidate, Guide, LoginEvent, Prompt, Stage};
+pub use login::{
+    Answer, AuthMethod, Candidate, Guide, LoginEvent, MANAGED_PREFIX, ManagedKey, Prompt, Stage,
+    key_fingerprint,
+};
 #[cfg(test)]
 mod openssh;
 mod terminal;
@@ -341,10 +344,29 @@ impl Connection {
         &self,
         emulation: itinavis_terminal::Emulation,
     ) -> Result<Terminal, ConnectError> {
+        self.terminal_with_size(emulation, 80, 24)
+    }
+
+    /// Send the initial character dimensions before starting the shell.
+    /// Subsequent viewport changes are sent through `Terminal::resize`.
+    pub fn terminal_with_size(
+        &self,
+        emulation: itinavis_terminal::Emulation,
+        cols: u16,
+        rows: u16,
+    ) -> Result<Terminal, ConnectError> {
         let shell = self.wait(async {
             let mut shell = self.ssh.channel_open_session().await?;
             shell
-                .request_pty(true, emulation.term(), 80, 24, 0, 0, &[])
+                .request_pty(
+                    true,
+                    emulation.term(),
+                    cols.max(1).into(),
+                    rows.max(1).into(),
+                    0,
+                    0,
+                    &[],
+                )
                 .await?;
             accepted(&mut shell, "PTY").await?;
             shell.request_shell(true).await?;

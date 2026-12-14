@@ -94,6 +94,16 @@ fn attempt(
     dir: &Path,
     user: &str,
     method: AuthMethod,
+    answer: impl FnMut(Prompt) -> Answer + Send + 'static,
+) -> Result<(), ConnectError> {
+    attempt_with_keys(dir, user, method, vec![], answer)
+}
+
+fn attempt_with_keys(
+    dir: &Path,
+    user: &str,
+    method: AuthMethod,
+    managed: Vec<ManagedKey>,
     mut answer: impl FnMut(Prompt) -> Answer + Send + 'static,
 ) -> Result<(), ConnectError> {
     let host = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
@@ -115,6 +125,7 @@ fn attempt(
     };
     let (events, rx) = async_channel::bounded(4);
     let guide = Guide {
+        managed,
         method,
         keys: Vec::new(),
         preferred: None,
@@ -215,6 +226,41 @@ fn password_follows_challenge_without_a_second_transport() {
 }
 
 #[test]
+fn application_identity_never_uses_a_temporary_file_or_sends_the_master_to_the_host() {
+    let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+    let fingerprint = key.public_key().fingerprint(HashAlg::Sha256).to_string();
+    let encoded = key
+        .encrypt(&mut rand::rng(), "source-key")
+        .unwrap()
+        .to_openssh(keys::ssh_key::LineEnding::LF)
+        .unwrap();
+    assert_eq!(key_fingerprint(&encoded), Some(fingerprint.clone()));
+    let id = PathBuf::from(format!("{MANAGED_PREFIX}{fingerprint}"));
+    let item = ManagedKey {
+        id: id.clone(),
+        name: "test-key".into(),
+        fingerprint: Some(fingerprint),
+        unlock: Box::new(move |password| (password == "vault-secret").then(|| encoded.clone())),
+    };
+    let temp = tempfile::tempdir().unwrap();
+    attempt_with_keys(
+        temp.path(),
+        "user",
+        AuthMethod::Key(id),
+        vec![item],
+        |prompt| match prompt {
+            Prompt::UnlockVault(name) => {
+                assert_eq!(name, "test-key");
+                Answer::Secret(Zeroizing::new("vault-secret".into()))
+            }
+            Prompt::Passphrase { .. } => Answer::Secret(Zeroizing::new("source-key".into())),
+            _ => panic!("unexpected remote password prompt"),
+        },
+    )
+    .unwrap();
+}
+
+#[test]
 fn encrypted_identity_distinguishes_local_unlock_and_remote_authentication() {
     let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
     let encrypted = key.encrypt(&mut rand::rng(), "unlock").unwrap();
@@ -245,6 +291,7 @@ fn encrypted_identity_distinguishes_local_unlock_and_remote_authentication() {
 fn closing_the_view_interrupts_pending_network_work() {
     let (events, rx) = async_channel::bounded(1);
     let guide = Guide {
+        managed: Vec::new(),
         method: AuthMethod::Auto,
         keys: Vec::new(),
         preferred: None,

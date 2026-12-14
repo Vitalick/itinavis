@@ -14,6 +14,10 @@ type Handle = client::Handle<HostKey>;
 pub enum AuthMethod {
     #[default]
     Auto,
+    /// Try the local agent and user-selected identities only.
+    PublicKey,
+    /// Public key, then interactive prompts, then a password.
+    PreferInteractive,
     Name,
     Agent(Agent),
     Key(PathBuf),
@@ -38,7 +42,20 @@ pub enum Stage {
     Files,
 }
 
+/// A local key protected by the application. The vault password stays
+/// separate from both the SSH passphrase and the remote password.
+pub type UnlockIdentity = Box<dyn Fn(&str) -> Option<Zeroizing<String>> + Send + Sync>;
+pub struct ManagedKey {
+    pub id: PathBuf,
+    pub name: String,
+    pub fingerprint: Option<String>,
+    pub unlock: UnlockIdentity,
+}
+
+pub const MANAGED_PREFIX: &str = "itinavis-key:";
+
 pub struct Guide {
+    pub managed: Vec<ManagedKey>,
     pub method: AuthMethod,
     pub host: String,
     /// User-selected keys for this endpoint only.
@@ -59,6 +76,7 @@ pub enum Prompt {
         fingerprint: String,
     },
     Choose(Vec<Candidate>),
+    UnlockVault(String),
     Passphrase {
         path: PathBuf,
         fingerprint: Option<String>,
@@ -129,7 +147,10 @@ impl Guide {
         let mut method = self.method.clone();
         let mut fingerprint = None;
         let result = match &method {
-            AuthMethod::Auto | AuthMethod::Name => {
+            AuthMethod::Auto
+            | AuthMethod::PreferInteractive
+            | AuthMethod::PublicKey
+            | AuthMethod::Name => {
                 stage(tx, Stage::Name).await?;
                 ssh.authenticate_none(user).await?
             }
@@ -153,7 +174,12 @@ impl Guide {
             }
         };
         let mut result = result;
-        if method == AuthMethod::Auto {
+        if matches!(
+            method,
+            AuthMethod::Auto | AuthMethod::PublicKey | AuthMethod::PreferInteractive
+        ) {
+            let key_only = method == AuthMethod::PublicKey;
+            let prefer_prompts = method == AuthMethod::PreferInteractive;
             method = AuthMethod::Name;
             if let AuthResult::Failure {
                 remaining_methods,
@@ -177,7 +203,22 @@ impl Guide {
                     }
                     if matches!(&result, AuthResult::Failure { remaining_methods, partial_success:false } if remaining_methods.contains(&MethodKind::PublicKey))
                     {
-                        let candidates = discover(&self.host, &self.keys, &seen);
+                        let mut candidates = discover(&self.host, &self.keys, &seen);
+                        for identity in &self.managed {
+                            if identity.fingerprint.as_ref().is_some_and(|fp| {
+                                seen.contains(fp)
+                                    || candidates
+                                        .iter()
+                                        .any(|c| c.fingerprint.as_ref() == Some(fp))
+                            }) {
+                                continue;
+                            }
+                            candidates.push(Candidate {
+                                name: identity.name.clone(),
+                                fingerprint: identity.fingerprint.clone(),
+                                method: AuthMethod::Key(identity.id.clone()),
+                            });
+                        }
                         if !candidates.is_empty()
                             && let Some(index) = self.choose(&candidates).await?
                             && let AuthMethod::Key(path) = &candidates[index].method
@@ -196,7 +237,21 @@ impl Guide {
                 } = &result
                 {
                     self.notify_methods(remaining_methods).await?;
-                    if remaining_methods.contains(&MethodKind::Password) {
+                    if key_only {
+                        return Err(ConnectError::Authentication);
+                    }
+                    if prefer_prompts
+                        && remaining_methods.contains(&MethodKind::KeyboardInteractive)
+                    {
+                        method = AuthMethod::Interactive;
+                        fingerprint = None;
+                        result = interactive(ssh, user, tx).await?;
+                        if matches!(&result,AuthResult::Failure{remaining_methods,partial_success:false} if remaining_methods.contains(&MethodKind::Password))
+                        {
+                            method = AuthMethod::Password;
+                            result = password(ssh, user, tx, "", rejected, false).await?;
+                        }
+                    } else if remaining_methods.contains(&MethodKind::Password) {
                         method = AuthMethod::Password;
                         fingerprint = None;
                         result = password(ssh, user, tx, "", rejected, false).await?;
@@ -309,7 +364,20 @@ impl Guide {
         secret: &str,
     ) -> Result<Option<(AuthResult, String)>, ConnectError> {
         stage(&self.events, Stage::Key).await?;
-        let bytes = key_text(path).ok_or(ConnectError::KeyUnavailable)?;
+        let bytes = if path.to_str().is_some_and(|s| s.starts_with(MANAGED_PREFIX)) {
+            let item = self
+                .managed
+                .iter()
+                .find(|k| k.id == path)
+                .ok_or(ConnectError::KeyUnavailable)?;
+            match ask(&self.events, Prompt::UnlockVault(item.name.clone())).await? {
+                Answer::Secret(pass) => (item.unlock)(&pass).ok_or(ConnectError::UnlockKey)?,
+                Answer::Skip => return Ok(None),
+                _ => return Err(ConnectError::Cancelled),
+            }
+        } else {
+            key_text(path).ok_or(ConnectError::KeyUnavailable)?
+        };
         let key = match keys::decode_secret_key(&bytes, None) {
             Ok(key) => key,
             Err(error)
@@ -443,7 +511,8 @@ fn key_text(path: &Path) -> Option<Zeroizing<String>> {
     (text.len() <= 1024 * 1024).then_some(text)
 }
 
-fn key_fingerprint(text: &str) -> Option<String> {
+/// Inspect a user-selected private key without authenticating or asking for its passphrase.
+pub fn key_fingerprint(text: &str) -> Option<String> {
     keys::PrivateKey::from_openssh(text)
         .or_else(|_| keys::decode_secret_key(text, None))
         .ok()
@@ -466,7 +535,7 @@ fn discover(host: &str, saved: &[PathBuf], seen: &BTreeSet<String>) -> Vec<Candi
     paths
         .into_iter()
         .filter_map(|path| {
-            if !path.is_file() {
+            if path.to_str().is_some_and(|s| s.starts_with(MANAGED_PREFIX)) || !path.is_file() {
                 return None;
             }
             let bytes = key_text(&path)?;

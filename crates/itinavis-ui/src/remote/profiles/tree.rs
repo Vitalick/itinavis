@@ -655,8 +655,9 @@ impl Manager {
                             .on_click(cx.listener(|m, _, win, cx| m.open_profile(None, win, cx))),
                     )
                     .child(div().flex_1())
+                    .child(self.legacy_menu(cx))
                     .when(!self.sidebar, |d| {
-                        d.child(self.legacy_menu(cx)).child(
+                        d.child(
                             short("server_group_new", assets::IconName::FolderPlus).on_click(
                                 cx.listener(|m, _, win, cx| m.group_dialog(None, false, win, cx)),
                             ),

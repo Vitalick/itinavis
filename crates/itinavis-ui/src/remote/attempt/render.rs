@@ -84,6 +84,13 @@ impl Attempt {
                         let origin = match &candidate.method {
                             AuthMethod::Agent(Agent::OpenSsh) => "ssh_agent",
                             AuthMethod::Agent(Agent::Pageant) => "ssh_pageant",
+                            AuthMethod::Key(path)
+                                if path.to_str().is_some_and(|s| {
+                                    s.starts_with(itinavis_ssh::MANAGED_PREFIX)
+                                }) =>
+                            {
+                                "keyring_title"
+                            }
                             _ => "keyfile",
                         };
                         div()
@@ -110,14 +117,22 @@ impl Attempt {
                                 cx.listener(move |a, _, _, cx| a.reply(Answer::Choose(index), cx)),
                             )
                     }))
-                    .when(self.request.method == AuthMethod::Auto, |d| {
-                        d.child(
-                            Button::new("ssh-skip")
-                                .small()
-                                .label(label("ssh_skip"))
-                                .on_click(cx.listener(|a, _, _, cx| a.reply(Answer::Skip, cx))),
-                        )
-                    })
+                    .when(
+                        matches!(
+                            self.request.method,
+                            AuthMethod::Auto
+                                | AuthMethod::PreferInteractive
+                                | AuthMethod::PublicKey
+                        ),
+                        |d| {
+                            d.child(
+                                Button::new("ssh-skip")
+                                    .small()
+                                    .label(label("ssh_skip"))
+                                    .on_click(cx.listener(|a, _, _, cx| a.reply(Answer::Skip, cx))),
+                            )
+                        },
+                    )
                     .into_any_element();
             }
             Prompt::Password {
@@ -140,6 +155,14 @@ impl Attempt {
                     }),
                     self.request.options.user
                 ));
+            }
+            Prompt::UnlockVault(name) => {
+                section = section.child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(format!("{} · {name}", label("keyring_title"))),
+                );
+                inputs.push(label("vault_master"));
             }
             Prompt::Passphrase { path, fingerprint } => {
                 section = section
@@ -192,8 +215,15 @@ impl Attempt {
                             .on_click(cx.listener(|a, _, _, cx| a.submit(cx))),
                     )
                     .when(
-                        matches!(question.prompt, Prompt::Passphrase { .. })
-                            && self.request.method == AuthMethod::Auto,
+                        matches!(
+                            question.prompt,
+                            Prompt::Passphrase { .. } | Prompt::UnlockVault(_)
+                        ) && matches!(
+                            self.request.method,
+                            AuthMethod::Auto
+                                | AuthMethod::PreferInteractive
+                                | AuthMethod::PublicKey
+                        ),
                         |d| {
                             d.child(
                                 Button::new("ssh-skip")

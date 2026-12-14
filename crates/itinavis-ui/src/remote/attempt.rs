@@ -274,7 +274,9 @@ impl Attempt {
                 }
                 let key = self.login_key(&prompt);
                 let count = match &prompt {
-                    Prompt::Password { .. } | Prompt::Passphrase { .. } => 1,
+                    Prompt::Password { .. }
+                    | Prompt::Passphrase { .. }
+                    | Prompt::UnlockVault(_) => 1,
                     Prompt::Challenge { prompts, .. } => prompts.len(),
                     _ => 0,
                 };
@@ -357,10 +359,11 @@ impl Attempt {
                 }
                 if !matches!(
                     question.prompt,
-                    Prompt::Password {
-                        second_factor: true,
-                        ..
-                    }
+                    Prompt::UnlockVault(_)
+                        | Prompt::Password {
+                            second_factor: true,
+                            ..
+                        }
                 ) {
                     self.secret = Some(Remember {
                         scope: self.scope,
@@ -528,7 +531,9 @@ impl Request {
         profile.private_key.clear();
         profile.agent = Some(
             match method {
-                AuthMethod::Auto => return Err("ssh_invalid_user"),
+                AuthMethod::Auto | AuthMethod::PublicKey | AuthMethod::PreferInteractive => {
+                    return Err("ssh_invalid_user");
+                }
                 AuthMethod::Agent(Agent::OpenSsh) => "ssh_agent",
                 AuthMethod::Agent(Agent::Pageant) => "ssh_pageant",
                 AuthMethod::Password => "ssh_only_password",
@@ -565,6 +570,7 @@ impl Opened {
             });
         }
         let guide = Guide {
+            managed: profiles::keyring::identities(),
             host: req.options.host.clone(),
             method: req.method.clone(),
             keys: std::mem::take(&mut req.keys),
@@ -578,7 +584,7 @@ impl Opened {
             events
                 .send_blocking(LoginEvent::Stage(Stage::Terminal))
                 .map_err(|_| ConnectError::Cancelled)?;
-            Some(connection.terminal_with_type(req.prefs.emulation.unwrap_or_default()))
+            Some(channels::Channels::terminal(&connection, &req.prefs))
         } else {
             None
         };

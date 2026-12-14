@@ -29,6 +29,35 @@ const FONT: &str = if cfg!(windows) {
     "monospace"
 };
 
+/// The first PTY request and the VT parser must agree before the first frame.
+/// The measured viewport replaces only the grid, never the history limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Dimensions {
+    pub cols: u16,
+    pub rows: u16,
+    pub scrollback: usize,
+}
+
+impl Dimensions {
+    pub const COLS: std::ops::RangeInclusive<u32> = 10..=600;
+    pub const ROWS: std::ops::RangeInclusive<u32> = 2..=300;
+    pub const MAX_SCROLLBACK: u32 = 10_000;
+
+    pub fn new(cols: u32, rows: u32, scrollback: u32) -> Self {
+        Self {
+            cols: cols.clamp(*Self::COLS.start(), *Self::COLS.end()) as u16,
+            rows: rows.clamp(*Self::ROWS.start(), *Self::ROWS.end()) as u16,
+            scrollback: scrollback.min(Self::MAX_SCROLLBACK) as usize,
+        }
+    }
+}
+
+impl Default for Dimensions {
+    fn default() -> Self {
+        Self::new(80, 24, 4000)
+    }
+}
+
 #[derive(Default)]
 struct Directory {
     path: Option<PathBuf>,
@@ -262,6 +291,7 @@ pub(super) struct Shell {
     local: Option<Launch>,
     stream: Option<itinavis_local::transport::Profile>,
     parser: vt100::Parser<Directory>,
+    scrollback: usize,
     scheme: Scheme,
     pub(crate) linked_files: Option<EntityId>,
     pub(crate) loading_files: bool,
@@ -284,6 +314,16 @@ impl Shell {
         terminal: impl Session,
         title: String,
         owner: WeakEntity<Workspace>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::with_dimensions(terminal, title, owner, Dimensions::default(), cx)
+    }
+
+    pub(crate) fn with_dimensions(
+        terminal: impl Session,
+        title: String,
+        owner: WeakEntity<Workspace>,
+        dimensions: Dimensions,
         cx: &mut Context<Self>,
     ) -> Self {
         let reader = terminal.output();
@@ -354,10 +394,11 @@ impl Shell {
             stream: None,
             title,
             focus: cx.focus_handle(),
+            scrollback: dimensions.scrollback,
             parser: vt100::Parser::new_with_callbacks(
-                24,
-                80,
-                4000,
+                dimensions.rows,
+                dimensions.cols,
+                dimensions.scrollback,
                 Directory {
                     emulation,
                     host,
@@ -702,8 +743,12 @@ impl Render for Shell {
                     width,
                     height,
                 });
-                let lines = (f32::from(bounds.size.height) / height).clamp(2., 300.) as u16;
-                let columns = (f32::from(bounds.size.width) / width).clamp(10., 600.) as u16;
+                let viewport = Dimensions::new(
+                    (f32::from(bounds.size.width) / width) as u32,
+                    (f32::from(bounds.size.height) / height) as u32,
+                    0,
+                );
+                let (lines, columns) = (viewport.rows, viewport.cols);
                 if (lines, columns) != (rows, cols) {
                     window.on_next_frame(move |_, cx| {
                         let _ = view.update(cx, |s, cx| {
