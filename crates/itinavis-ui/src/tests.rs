@@ -429,7 +429,8 @@ async fn startup_current_view_and_terminal_defaults_are_independent(cx: &mut Tes
     actions(cx, &["ctrl-shift-l", "mode_both", "ok"]);
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert!(win.find("host").visible());
+        assert!(win.find("server-search").visible());
+        assert!(win.try_find("host").is_none());
         assert_eq!(workspace.read(cx).mode, WorkMode::Both);
         win.press("escape", cx);
     })
@@ -517,7 +518,7 @@ async fn explicit_first_run_choice_is_preserved_without_prompting_for_ssh_on_reo
                         active_mode != WorkMode::Files && nav != Navigation::Panels
                     );
                     assert_eq!(
-                        win.try_find("host").is_some(),
+                        win.try_find("server-search").is_some(),
                         active_mode != WorkMode::Files
                     );
                     let local_pair = active_mode == WorkMode::Files && nav == Navigation::Panels;

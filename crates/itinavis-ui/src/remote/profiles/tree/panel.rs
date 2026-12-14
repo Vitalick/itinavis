@@ -1,0 +1,359 @@
+use super::*;
+use gpui_kit::component::menu::{DropdownMenu, PopupMenu};
+
+impl Filter {
+    fn caption(self) -> &'static str {
+        match self {
+            Self::All => "server_all",
+            Self::Recent => "server_recent",
+            Self::Favorites => "server_favorites",
+            Self::Live => "server_live",
+        }
+    }
+}
+
+impl Manager {
+    pub(super) fn open_editor(
+        &self,
+        profile: Option<u64>,
+        page: Page,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<Self>> {
+        let store = self.store.clone();
+        let target = self.destination(cx);
+        let chooser = self.dialog_id;
+        self.owner
+            .update(cx, |w, cx| {
+                let anchor = if self.sidebar { w.active } else { self.anchor };
+                let form = Self::dialog(store, anchor, page, profile, win, cx);
+                form.update(cx, |m, cx| {
+                    m.chooser_id = chooser;
+                    if let Destination::Split(axis) = target {
+                        m.set_split(axis, win, cx);
+                    }
+                });
+                form
+            })
+            .ok()
+    }
+
+    pub(super) fn open_profile_in(&self, group: String, win: &mut Window, cx: &mut Context<Self>) {
+        if let Some(editor) = self.open_editor(None, Page::Account, win, cx) {
+            editor
+                .read(cx)
+                .group
+                .clone()
+                .update(cx, |f, cx| f.set_value(group, win, cx));
+        }
+    }
+
+    pub(in crate::remote::profiles) fn open_batch(&self, win: &mut Window, cx: &mut Context<Self>) {
+        self.open_editor(None, Page::Batch, win, cx);
+    }
+
+    fn action_menu(mut menu: PopupMenu, owner: &WeakEntity<Self>, cx: &App) -> PopupMenu {
+        let Some(manager) = owner.upgrade() else {
+            return menu;
+        };
+        let m = manager.read(cx);
+        let store = m.store.read(cx);
+        let disabled = store.busy || store.path.is_none();
+        let empty = store.data.profiles.is_empty() && store.data.groups.is_empty();
+        let action =
+            |key, can_run: bool, callback: fn(&mut Self, &mut Window, &mut Context<Self>)| {
+                let weak = owner.clone();
+                PopupMenuItem::new(label(key))
+                    .disabled(!can_run)
+                    .on_click(move |_, win, cx| {
+                        let _ = weak.update(cx, |m, cx| callback(m, win, cx));
+                    })
+            };
+        menu = menu
+            .item(
+                action("ssh_new", !disabled, |m, w, cx| m.open_profile(None, w, cx))
+                    .icon(assets::IconName::Plus),
+            )
+            .item(
+                action("server_group_new", !disabled, |m, w, cx| {
+                    m.group_dialog(None, w, cx)
+                })
+                .icon(assets::IconName::FolderPlus),
+            )
+            .separator()
+            .item(action("server_default_settings", !disabled, |m, w, cx| {
+                m.open_editor(None, Page::Defaults, w, cx);
+            }))
+            .item(action("keyring_title", true, |m, w, cx| {
+                m.keyring(false, w, cx)
+            }));
+        if m.sidebar {
+            let right = m
+                .owner
+                .upgrade()
+                .is_some_and(|o| o.read(cx).server_view.right);
+            menu = menu
+                .separator()
+                .item(action(
+                    if right { "ssh_left" } else { "ssh_right" },
+                    true,
+                    |m, _, cx| {
+                        let _ = m.owner.update(cx, |w, cx| {
+                            w.server_view.right = !w.server_view.right;
+                            cx.notify();
+                        });
+                    },
+                ))
+                .item(action("ssh_window", true, |m, win, cx| {
+                    let _ = m.owner.update(cx, |w, cx| w.move_servers(win, cx));
+                }));
+        }
+        menu.separator().item(
+            action("server_clear_catalog", !disabled && !empty, |m, w, cx| {
+                m.clear_catalog(w, cx)
+            })
+            .icon(assets::IconName::Trash),
+        )
+    }
+
+    pub(super) fn heading(&self, cx: &Context<Self>) -> AnyElement {
+        let pinned = self
+            .owner
+            .upgrade()
+            .is_some_and(|w| w.read(cx).server_view.pinned);
+        let pin = if pinned { "ssh_unpin" } else { "ssh_sidebar" };
+        let owner = cx.weak_entity();
+        let store = self.store.read(cx);
+        let disabled = store.busy || store.path.is_none();
+        let icon = |id: &'static str, icon: assets::IconName, key: &'static str| {
+            Button::new(id)
+                .ghost()
+                .small()
+                .icon(icon)
+                .tooltip(label(key))
+                .accessibility_label(label(key))
+        };
+        div()
+            .id("server-heading")
+            .flex()
+            .items_center()
+            .gap_1()
+            .flex_shrink_0()
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .truncate()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(if self.sidebar {
+                        label("server_profiles")
+                    } else {
+                        format!(
+                            "{} · {}",
+                            label("server_profiles"),
+                            store.data.profiles.len()
+                        )
+                    }),
+            )
+            .child(
+                icon("ssh-new", assets::IconName::Plus, "ssh_new")
+                    .disabled(disabled)
+                    .on_click(cx.listener(|m, _, win, cx| m.open_profile(None, win, cx))),
+            )
+            .child(
+                icon(
+                    "server_group_new",
+                    assets::IconName::FolderPlus,
+                    "server_group_new",
+                )
+                .disabled(disabled)
+                .on_click(cx.listener(|m, _, win, cx| m.group_dialog(None, win, cx))),
+            )
+            .child(
+                icon("pin-servers", assets::IconName::Pin, pin)
+                    .toggled(pinned)
+                    .on_click(cx.listener(|m, _, win, cx| m.pin(win, cx))),
+            )
+            .when(self.sidebar, |d| {
+                d.child(
+                    Button::new("server-hide")
+                        .small()
+                        .ghost()
+                        .icon(IconName::Close)
+                        .tooltip(label("ssh_hide"))
+                        .accessibility_label(label("ssh_hide"))
+                        .on_click(cx.listener(|m, _, win, cx| {
+                            let _ = m.owner.update(cx, |w, cx| w.toggle_servers(win, cx));
+                        })),
+                )
+            })
+            .context_menu(move |menu, _, cx| Self::action_menu(menu, &owner, cx))
+            .into_any_element()
+    }
+
+    pub(super) fn list_actions(&self, cx: &Context<Self>) -> AnyElement {
+        let owner = cx.weak_entity();
+        div()
+            .flex()
+            .flex_shrink_0()
+            .flex_wrap()
+            .gap_1()
+            .pt_1()
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .child(self.legacy_menu(cx))
+            .child(div().flex_1())
+            .child(
+                Button::new("server-manage")
+                    .xsmall()
+                    .ghost()
+                    .label(label("server_manage"))
+                    .dropdown_caret(true)
+                    .dropdown_menu(move |menu, _, cx| Self::action_menu(menu, &owner, cx)),
+            )
+            .into_any_element()
+    }
+
+    fn set_filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
+        self.filter = filter;
+        self.error = None;
+        cx.notify();
+    }
+
+    fn order(&self, alphabetic: bool, cx: &mut Context<Self>) {
+        self.store.update(cx, |s, cx| {
+            if s.alphabetic == alphabetic || s.path.is_none() {
+                return;
+            }
+            s.alphabetic = alphabetic;
+            s.save_tree(cx);
+            cx.notify();
+        });
+    }
+
+    pub(super) fn view_options(&self, cx: &Context<Self>) -> AnyElement {
+        let filter = self.filter;
+        let owner = cx.weak_entity();
+        let order = cx.weak_entity();
+        let alphabetical = self.store.read(cx).alphabetic;
+        let order_label = |sorted| {
+            if sorted {
+                "server_by_name"
+            } else {
+                "server_manual"
+            }
+        };
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .flex_wrap()
+            .gap_1()
+            .child(
+                Button::new("server-filter")
+                    .xsmall()
+                    .ghost()
+                    .label(label(filter.caption()))
+                    .dropdown_caret(true)
+                    .accessibility_label(label("server_filter"))
+                    .dropdown_menu(move |mut menu, _, _| {
+                        for entry in [Filter::All, Filter::Favorites, Filter::Recent, Filter::Live]
+                        {
+                            let weak = owner.clone();
+                            menu = menu.item(
+                                PopupMenuItem::new(label(entry.caption()))
+                                    .checked(filter == entry)
+                                    .on_click(move |_, _, cx| {
+                                        let _ = weak.update(cx, |m, cx| m.set_filter(entry, cx));
+                                    }),
+                            );
+                        }
+                        menu
+                    }),
+            )
+            .child(div().flex_1())
+            .when(matches!(filter, Filter::All | Filter::Favorites), |d| {
+                d.child(
+                    Button::new("server_sort")
+                        .xsmall()
+                        .ghost()
+                        .label(label(order_label(alphabetical)))
+                        .dropdown_caret(true)
+                        .tooltip(label("server_sort"))
+                        .accessibility_label(label("server_sort"))
+                        .dropdown_menu(move |mut menu, _, _| {
+                            for sorted in [true, false] {
+                                let weak = order.clone();
+                                menu = menu.item(
+                                    PopupMenuItem::new(label(order_label(sorted)))
+                                        .checked(alphabetical == sorted)
+                                        .on_click(move |_, _, cx| {
+                                            let _ = weak.update(cx, |m, cx| m.order(sorted, cx));
+                                        }),
+                                );
+                            }
+                            menu
+                        }),
+                )
+            })
+            .into_any_element()
+    }
+
+    pub(super) fn selection_bar(&self, cx: &Context<Self>) -> AnyElement {
+        let store = self.store.read(cx);
+        let (marked, total) = self.matching_state(cx);
+        div()
+            .flex()
+            .flex_wrap()
+            .flex_shrink_0()
+            .items_center()
+            .gap_1()
+            .px_1()
+            .on_key_down(cx.listener(|m, event: &KeyDownEvent, win, cx| {
+                if event.keystroke.key == "delete" && m.store.read(cx).mark_count() > 0 {
+                    m.remove_current(win, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .child(
+                Checkbox::new("server-toggle-selection")
+                    .accessibility_label(label("server_select_all"))
+                    .checked(total > 0 && marked == total)
+                    .mixed(marked > 0 && marked < total)
+                    .disabled(store.busy || total == 0)
+                    .on_change(cx.listener(|m, on: &bool, _, cx| m.set_matching(*on, cx))),
+            )
+            .child(
+                Button::new("server-select-all")
+                    .ghost()
+                    .xsmall()
+                    .label(label("server_select_all"))
+                    .disabled(store.busy || marked == total)
+                    .on_click(cx.listener(|m, _, _, cx| m.check_matching(cx))),
+            )
+            .child(
+                Button::new("server-clear-selection")
+                    .ghost()
+                    .xsmall()
+                    .label(label("server_clear_all"))
+                    .disabled(store.mark_count() == 0)
+                    .tooltip(label("server_clear_selection"))
+                    .on_click(cx.listener(|m, _, _, cx| m.clear_marks(cx))),
+            )
+            .child(div().flex_1())
+            .when(store.mark_count() == 0, |d| {
+                d.child(
+                    Button::new("server-remove-current")
+                        .ghost()
+                        .xsmall()
+                        .icon(assets::IconName::Trash)
+                        .accessibility_label(label("server_remove_current"))
+                        .tooltip(label("server_remove_current"))
+                        .disabled(store.busy || !self.can_remove_current(cx))
+                        .on_click(cx.listener(|m, _, win, cx| m.remove_current(win, cx))),
+                )
+            })
+            .into_any_element()
+    }
+}

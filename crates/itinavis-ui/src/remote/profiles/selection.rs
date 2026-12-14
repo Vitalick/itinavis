@@ -5,58 +5,166 @@ use std::rc::Rc;
 #[cfg(test)]
 mod tests;
 
-/// Freeze the exact rows shown in the confirmation. One-row commands never
-/// implicitly expand to the current selection, even if it changes later.
+impl Store {
+    pub(super) fn mark_count(&self) -> usize {
+        self.checked.len() + self.checked_groups.len()
+    }
+
+    pub(super) fn prune_marks(&mut self) {
+        self.data
+            .retain_complete_groups(&self.checked, &mut self.checked_groups);
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum Target {
+    Profile(u64),
+    Group(String),
+    Selection,
+    All,
+}
+
+/// Freeze every affected row. Never widen a deletion to encompass an entry
+/// added after the confirmation opened, even in a collapsed subtree.
+#[derive(PartialEq, Eq)]
 struct Removal {
+    target: Target,
     ids: BTreeSet<u64>,
     profiles: Vec<Profile>,
-    from_selection: bool,
+    groups: BTreeSet<String>,
 }
 
 impl Removal {
-    fn new(data: &Catalog, checked: &BTreeSet<u64>, single: Option<u64>) -> Option<Self> {
-        let ids = single.map_or_else(|| checked.clone(), |id| BTreeSet::from([id]));
+    fn new(
+        data: &Catalog,
+        checked: &BTreeSet<u64>,
+        checked_groups: &BTreeSet<String>,
+        target: Target,
+    ) -> Option<Self> {
         let profiles: Vec<_> = data
             .profiles
             .iter()
-            .filter(|p| ids.contains(&p.id))
+            .filter(|p| match &target {
+                Target::Profile(id) => *id == p.id,
+                Target::Group(group) => tree::group_contains(group, &p.group),
+                Target::Selection => checked.contains(&p.id),
+                Target::All => true,
+            })
             .cloned()
             .collect();
-        (!ids.is_empty() && profiles.len() == ids.len()).then_some(Self {
+        let ids = profiles.iter().map(|p| p.id).collect::<BTreeSet<_>>();
+        let groups: BTreeSet<_> = data
+            .groups
+            .iter()
+            .filter(|name| match &target {
+                Target::Profile(_) => false,
+                Target::Group(group) => tree::group_contains(group, name),
+                Target::Selection => checked_groups.contains(*name),
+                Target::All => true,
+            })
+            .cloned()
+            .collect();
+        if ids.is_empty() && groups.is_empty()
+            || matches!(&target, Target::Group(group) if !groups.contains(group))
+            || target == Target::Selection && (ids != *checked || groups != *checked_groups)
+        {
+            return None;
+        }
+        Some(Self {
+            target,
             ids,
             profiles,
-            from_selection: single.is_none(),
+            groups,
         })
     }
 
-    fn apply(&self, data: &Catalog, checked: &BTreeSet<u64>) -> Result<Catalog, &'static str> {
-        if (self.from_selection && checked != &self.ids)
-            || !data
-                .profiles
-                .iter()
-                .filter(|p| self.ids.contains(&p.id))
-                .eq(&self.profiles)
-        {
+    fn apply(
+        &self,
+        data: &Catalog,
+        checked: &BTreeSet<u64>,
+        checked_groups: &BTreeSet<String>,
+    ) -> Result<Catalog, &'static str> {
+        if Self::new(data, checked, checked_groups, self.target.clone()).as_ref() != Some(self) {
             return Err("server_delete_changed");
         }
         let mut next = data.clone();
         next.remove(&self.ids);
+        next.groups.retain(|name| !self.groups.contains(name));
+        // A newly added child of a checked group must abort the deletion.
+        next.validate().map_err(|_| "server_delete_changed")?;
         Ok(next)
+    }
+
+    fn title(&self) -> String {
+        label(match &self.target {
+            Target::All => "server_clear_confirm",
+            _ if self.ids.is_empty() && self.groups.len() == 1 => "server_group_delete",
+            Target::Group(_) => "server_delete_subtree",
+            _ if !self.groups.is_empty() => "server_delete_items",
+            _ if self.ids.len() == 1 => "server_delete",
+            _ => "server_delete_many",
+        })
     }
 }
 
+fn counts(profiles: usize, groups: usize) -> String {
+    let mut parts = Vec::new();
+    if profiles > 0 {
+        parts.push(format!("{} · {profiles}", label("server_profiles")));
+    }
+    if groups > 0 {
+        parts.push(format!("{} · {groups}", label("server_groups")));
+    }
+    parts.join("   ")
+}
+
 impl Manager {
+    fn current_target(&self, cx: &App) -> Option<Target> {
+        let store = self.store.read(cx);
+        if store.busy || store.path.is_none() || self.filter == Filter::Live {
+            return None;
+        }
+        if store.mark_count() != 0 {
+            return Some(Target::Selection);
+        }
+        self.visible_target(cx)
+    }
+
+    pub(super) fn can_remove_current(&self, cx: &App) -> bool {
+        self.current_target(cx).is_some()
+    }
+
+    pub(super) fn remove_current(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if let Some(target) = self.current_target(cx) {
+            self.confirm_removal(target, win, cx);
+        }
+    }
+
+    pub(super) fn clear_catalog(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.confirm_removal(Target::All, win, cx);
+    }
+
+    pub(super) fn remove_group(&mut self, group: String, win: &mut Window, cx: &mut Context<Self>) {
+        self.confirm_removal(Target::Group(group), win, cx);
+    }
+
     pub(super) fn remove_profiles(
         &mut self,
         single: Option<u64>,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.confirm_removal(single.map_or(Target::Selection, Target::Profile), win, cx);
+    }
+
+    fn confirm_removal(&mut self, target: Target, win: &mut Window, cx: &mut Context<Self>) {
         let store = self.store.read(cx);
         if store.busy || store.path.is_none() {
             return;
         }
-        let Some(removal) = Removal::new(&store.data, &store.checked, single) else {
+        let Some(removal) =
+            Removal::new(&store.data, &store.checked, &store.checked_groups, target)
+        else {
             self.error = Some("server_delete_changed");
             cx.notify();
             return;
@@ -67,7 +175,7 @@ impl Manager {
         win.open_alert_dialog(cx, move |dialog, win, cx| {
             let owner = owner.clone();
             let removal = removal.clone();
-            let count = removal.profiles.len();
+            let all = removal.target == Target::All;
             let active = workspace.upgrade().map_or(0, |w| {
                 w.read(cx)
                     .files
@@ -80,22 +188,46 @@ impl Manager {
                     })
                     .count()
             });
-            let title = if count == 1 {
-                label("server_delete")
-            } else {
-                format!("{} · {count}", label("server_delete_many"))
-            };
             dialog
                 .confirm()
                 .width((win.viewport_size().width - px(32.)).min(win.rem_size() * 32.))
-                .title(title)
-                .button_props(buttons("menu_delete").ok_variant(ButtonVariant::Danger))
+                .title(removal.title())
+                .button_props(
+                    buttons(if all {
+                        "server_clear_confirm_button"
+                    } else {
+                        "menu_delete"
+                    })
+                    .ok_variant(ButtonVariant::Danger),
+                )
+                .when(all, |d| {
+                    d.child(
+                        div()
+                            .id("server-clear-scope")
+                            .test_support()
+                            .text_sm()
+                            .child(label("server_clear_scope")),
+                    )
+                })
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(counts(removal.ids.len(), removal.groups.len())),
+                )
                 .child(
                     div()
                         .id("server-remove-list")
                         .max_h((win.viewport_size().height * 0.4).min(win.rem_size() * 17.))
                         .overflow_y_scroll()
                         .text_sm()
+                        .children(removal.groups.iter().map(|path| {
+                            div()
+                                .id(SharedString::from(format!("server-remove-group-{path}")))
+                                .test_support()
+                                .py_1()
+                                .child(format!("{path}/"))
+                        }))
                         .children(removal.profiles.iter().map(|p| {
                             let name = if p.group.is_empty() {
                                 p.name.clone()
@@ -129,7 +261,8 @@ impl Manager {
                         let store = m.store.read(cx);
                         if !store.busy
                             && store.path.is_some()
-                            && let Ok(next) = removal.apply(&store.data, &store.checked)
+                            && let Ok(next) =
+                                removal.apply(&store.data, &store.checked, &store.checked_groups)
                         {
                             m.persist(next, None, win, cx);
                         } else {
@@ -161,11 +294,15 @@ impl Manager {
                 .iter()
                 .position(|&i| Some(i) == cursor)
                 .unwrap_or(end);
-            self.check(cx, |selected| {
+            self.store.update(cx, |store, cx| {
                 if !extend {
-                    selected.clear();
+                    store.checked.clear();
+                    store.checked_groups.clear();
                 }
-                selected.extend(&visible[start.min(end)..=start.max(end)]);
+                store
+                    .checked
+                    .extend(&visible[start.min(end)..=start.max(end)]);
+                cx.notify();
             });
             return;
         }
@@ -176,7 +313,7 @@ impl Manager {
             }
             let previous = self.tree_cursor(cx).filter(|&old| {
                 old != id
-                    && self.store.read(cx).checked.is_empty()
+                    && self.store.read(cx).mark_count() == 0
                     && self.visible_servers(cx).contains(&old)
             });
             self.check(cx, |selected| {
@@ -291,77 +428,6 @@ impl Manager {
             .on_click(cx.listener(move |m, _, win, cx| m.open_servers(single, mode, win, cx)))
     }
 
-    pub(super) fn summary(&self, cx: &Context<Self>) -> AnyElement {
-        let data = &self.store.read(cx).data;
-        let Some(p) = self.selected.and_then(|id| data.profile(id)) else {
-            return div().child(label("ssh_missing_profile")).into_any_element();
-        };
-        let id = p.id;
-        let storage = p.storage.is_some();
-        div()
-            .min_w_0()
-            .flex_1()
-            .flex()
-            .flex_col()
-            .items_start()
-            .gap_2()
-            .p_3()
-            .child(
-                div()
-                    .max_w_full()
-                    .truncate()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(p.name.clone()),
-            )
-            .child(div().max_w_full().truncate().child(p.caption()))
-            .when(!p.unavailable(), |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap_1()
-                        .child(self.connect_button(
-                            "server-summary-files",
-                            Some(id),
-                            Mode::Files,
-                            storage,
-                            cx,
-                        ))
-                        .when(!storage, |d| {
-                            d.child(self.connect_button(
-                                "server-summary-ssh",
-                                Some(id),
-                                Mode::Terminal,
-                                false,
-                                cx,
-                            ))
-                            .child(self.connect_button(
-                                "server-summary-pair",
-                                Some(id),
-                                Mode::Both,
-                                false,
-                                cx,
-                            ))
-                        }),
-                )
-                .when(!storage, |d| {
-                    d.child(
-                        div()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(label("server_double_click")),
-                    )
-                })
-                .child(
-                    Button::new("server-edit-settings")
-                        .small()
-                        .label(label("ssh_edit"))
-                        .on_click(cx.listener(move |m, _, win, cx| m.choose(Some(id), win, cx))),
-                )
-            })
-            .into_any_element()
-    }
-
     pub(super) fn selection_actions(&self, cx: &Context<Self>) -> AnyElement {
         let store = self.store.read(cx);
         let storage = store
@@ -379,40 +445,18 @@ impl Manager {
                     .flex()
                     .gap_1()
                     .items_center()
-                    .child(format!(
-                        "{} · {}",
-                        label("server_open_many"),
-                        store.checked.len()
-                    ))
+                    .flex_wrap()
+                    .child(counts(store.checked.len(), store.checked_groups.len()))
                     .child(div().flex_1())
-                    .when(!self.sidebar && !storage, |d| {
+                    .when(!storage && !store.checked.is_empty(), |d| {
                         d.child(
                             Button::new("server-batch")
                                 .xsmall()
                                 .label(label("server_edit_many"))
                                 .disabled(store.busy)
-                                .on_click(cx.listener(|m, _, win, cx| {
-                                    m.choose(None, win, cx);
-                                    m.page = Page::Batch;
-                                    cx.notify();
-                                })),
+                                .on_click(cx.listener(|m, _, win, cx| m.open_batch(win, cx))),
                         )
-                    })
-                    .child(
-                        Button::new("server-clear-selection")
-                            .xsmall()
-                            .ghost()
-                            .icon(IconName::Close)
-                            .tooltip(label("server_clear_selection"))
-                            .accessibility_label(label("server_clear_selection"))
-                            .on_click(cx.listener(|m, _, win, cx| {
-                                m.check(cx, BTreeSet::clear);
-                                if m.page == Page::Batch {
-                                    m.choose(None, win, cx);
-                                }
-                                cx.notify();
-                            })),
-                    ),
+                    }),
             )
             .child(
                 div()
@@ -420,8 +464,16 @@ impl Manager {
                     .flex_wrap()
                     .gap_1()
                     .items_center()
-                    .child(self.connect_button("server-open-files", None, Mode::Files, storage, cx))
-                    .when(!storage, |d| {
+                    .when(!store.checked.is_empty(), |d| {
+                        d.child(self.connect_button(
+                            "server-open-files",
+                            None,
+                            Mode::Files,
+                            storage,
+                            cx,
+                        ))
+                    })
+                    .when(!storage && !store.checked.is_empty(), |d| {
                         d.child(self.connect_button(
                             "server-open-ssh",
                             None,

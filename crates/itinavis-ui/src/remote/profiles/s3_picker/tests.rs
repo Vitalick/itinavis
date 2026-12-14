@@ -27,7 +27,7 @@ async fn s3_picker_uses_explicit_region_and_confirms_custom_origin_before_query(
         .update_window(window, |_, win, cx| {
             let store = Store::open(Ok(dir.path().join("profiles.json")), cx);
             w.update(cx, |w, cx| {
-                Manager::dialog(store, None, None, w.active, win, cx)
+                Manager::dialog(store, w.active, super::super::Page::Account, None, win, cx)
             })
         })
         .unwrap();

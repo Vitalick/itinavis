@@ -1,4 +1,4 @@
-use super::{Catalog, Manager, Profile, Removal, Store, catalog};
+use super::{Catalog, Manager, Profile, Removal, Store, Target, catalog};
 use crate::{Workspace, bind_keys, remote::Live};
 use gpui_kit::{AppContext, TestAppContext, component::WindowExt, px, size, test::TestWindowExt};
 use itinavis_files::{LocalFiles, Location};
@@ -30,21 +30,65 @@ fn three_profiles() -> Catalog {
 fn confirmation_is_bound_to_the_profiles_and_selection_that_were_shown() {
     let mut data = three_profiles();
     let checked = [1, 2].into();
-    let selection = Removal::new(&data, &checked, None).unwrap();
-    assert!(Removal::new(&data, &Default::default(), None).is_none());
-    assert!(Removal::new(&data, &[1, 99].into(), None).is_none());
-    assert!(selection.apply(&data, &[1, 3].into()).is_err());
-    let single = Removal::new(&data, &checked, Some(3)).unwrap();
-    assert_eq!(single.apply(&data, &checked).unwrap().recent, [2, 1]);
+    let groups = Default::default();
+    let selection = Removal::new(&data, &checked, &groups, Target::Selection).unwrap();
+    assert!(Removal::new(&data, &Default::default(), &groups, Target::Selection).is_none());
+    assert!(Removal::new(&data, &[1, 99].into(), &groups, Target::Selection).is_none());
+    assert!(selection.apply(&data, &[1, 3].into(), &groups).is_err());
+    let single = Removal::new(&data, &checked, &groups, Target::Profile(3)).unwrap();
+    assert_eq!(
+        single.apply(&data, &checked, &groups).unwrap().recent,
+        [2, 1]
+    );
     data.profiles[2].name = "Edited elsewhere".into();
-    assert!(single.apply(&data, &checked).is_err());
-    let after = selection.apply(&data, &checked).unwrap();
+    assert!(single.apply(&data, &checked, &groups).is_err());
+    let after = selection.apply(&data, &checked, &groups).unwrap();
     assert_eq!(after.recent, [3]);
     assert_eq!(after.profiles, [data.profiles[2].clone()]);
     data.profiles[1].port = 2222;
-    assert!(selection.apply(&data, &checked).is_err());
+    assert!(selection.apply(&data, &checked, &groups).is_err());
     data.remove(&[2].into());
-    assert!(selection.apply(&data, &checked).is_err());
+    assert!(selection.apply(&data, &checked, &groups).is_err());
+}
+
+#[test]
+fn deleting_a_branch_keeps_similar_prefixes_and_rejects_late_arrivals() {
+    let mut data = three_profiles();
+    data.ensure_group("A/Empty").unwrap();
+    data.ensure_group("AB").unwrap();
+    data.profiles[0].group = "A".into();
+    data.profiles[1].group = "AB".into();
+    let ids = Default::default();
+    let groups = Default::default();
+    let branch = Removal::new(&data, &ids, &groups, Target::Group("A".into())).unwrap();
+    let after = branch.apply(&data, &ids, &groups).unwrap();
+    assert_eq!(after.groups, ["AB"]);
+    assert_eq!(after.recent, [2, 3]);
+    assert_eq!(after.profiles, data.profiles[1..]);
+    let all = Removal::new(&data, &ids, &groups, Target::All).unwrap();
+    let after = all.apply(&data, &ids, &groups).unwrap();
+    assert!(after.groups.is_empty() && after.profiles.is_empty() && after.recent.is_empty());
+    assert_eq!(after.defaults, data.defaults);
+    let groups = ["A/Empty".to_owned()].into();
+    let checked = Removal::new(&data, &ids, &groups, Target::Selection).unwrap();
+    data.ensure_group("A/Empty/New").unwrap();
+    assert!(checked.apply(&data, &ids, &groups).is_err());
+    assert!(branch.apply(&data, &ids, &groups).is_err());
+    assert!(all.apply(&data, &ids, &groups).is_err());
+}
+
+#[test]
+fn partial_selection_never_removes_an_ancestor_of_an_unchecked_entry() {
+    let mut data = three_profiles();
+    data.ensure_group("A/Nested/Empty").unwrap();
+    data.ensure_group("B").unwrap();
+    data.profiles[1].group = "A/Nested".into();
+    let mut groups = data.groups.iter().cloned().collect();
+    data.retain_complete_groups(&[1, 3].into(), &mut groups);
+    assert_eq!(groups, ["A/Nested/Empty".to_owned(), "B".to_owned()].into());
+    let mut groups = ["A".to_owned(), "A/Nested".to_owned()].into();
+    data.retain_complete_groups(&[1, 2, 3].into(), &mut groups);
+    assert!(groups.is_empty());
 }
 
 #[gpui_kit::test]
@@ -126,6 +170,143 @@ async fn bulk_removal_can_be_cancelled_and_keeps_connected_tabs_open(cx: &mut Te
 }
 
 #[gpui_kit::test]
+async fn sidebar_can_remove_empty_groups_and_review_the_full_catalogue(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    let mut before = three_profiles();
+    before.ensure_group("Empty/Nested").unwrap();
+    before.ensure_group("Other").unwrap();
+    before.ensure_group("Kept").unwrap();
+    before.profiles[2].group = "Kept".into();
+    before.profiles[2].storage = Some(crate::remote::Storage::Unavailable(
+        serde_json::json!({"type": "future-provider"}),
+    ));
+    crate::settings::write_json(&path, &before).unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, w) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1260.), px(860.)));
+    let panel = cx
+        .update_window(window, |_, win, cx| {
+            let store = Store::open(Ok(path.clone()), cx);
+            w.update(cx, |v, cx| {
+                let panel = Manager::sidebar(v, Some(store), win, cx);
+                v.servers = Some(panel.clone());
+                v.server_view.visible = true;
+                v.server_view.pinned = true;
+                v.server_view.width = 20;
+                cx.notify();
+                panel
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let action = |cx: &mut TestAppContext, key: &'static str| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            match key {
+                "context" => win.right_click("server-group-Other", cx),
+                "up" | "enter" | "delete" => win.press(key, cx),
+                "server_clear_catalog" => {
+                    let mut menu = win.within("popup-menu");
+                    let action = menu.find_by_label(&itinavis::label(key));
+                    menu.click(action.path().last().unwrap().clone(), cx);
+                }
+                "selection" => {
+                    assert!(win.find("server-remove-group-Empty").visible());
+                    assert!(win.find("server-remove-group-Empty/Nested").visible());
+                    assert!(win.find("server-remove-group-Other").visible());
+                    assert!(win.try_find("server-remove-group-Kept").is_none());
+                    assert!(win.try_find(("server-remove-item", 3usize)).is_none());
+                }
+                "all-eligible" => {
+                    assert_eq!(win.find("server-select-all").disabled(), Some(true));
+                    let state = panel.read(cx).store.read(cx);
+                    assert_eq!(state.checked, [1, 2].into());
+                    assert!(state.checked_groups.is_empty());
+                }
+                "filtered" => {
+                    win.click("server-search", cx);
+                    win.input("Server 1", cx);
+                }
+                "clear" => {
+                    assert!(win.find("server-clear-scope").visible());
+                    assert!(win.find("server-remove-group-Kept").visible());
+                    assert!(win.find(("server-remove-item", 3usize)).visible());
+                }
+                _ => win.click(key, cx),
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    for key in [
+        "context",
+        "up",
+        "enter",
+        "cancel",
+        "server-group-Other",
+        "server-remove-current",
+        "cancel",
+        "group-check-Empty",
+        "group-check-Other",
+    ] {
+        action(cx, key);
+    }
+    cx.update(|cx| {
+        let store = panel.read(cx).store.read(cx);
+        assert!(store.checked.is_empty());
+        assert_eq!(store.checked_groups.len(), 3);
+    });
+    for key in ["delete", "selection", "cancel"] {
+        action(cx, key);
+    }
+    assert_eq!(catalog::load(&path).unwrap(), before);
+    for key in ["server-remove-checked", "selection", "ok"] {
+        action(cx, key);
+    }
+    let after = catalog::load(&path).unwrap();
+    assert_eq!(after.groups, ["Kept"]);
+    assert_eq!(after.profiles, before.profiles);
+    for key in [
+        "server-select-all",
+        "all-eligible",
+        "server-clear-selection",
+        "filtered",
+        "server-select-all",
+    ] {
+        action(cx, key);
+    }
+    cx.update(|cx| {
+        let store = panel.read(cx).store.read(cx);
+        assert_eq!(store.checked, [1].into());
+        assert!(store.checked_groups.is_empty());
+    });
+    for key in ["server-manage", "server_clear_catalog", "clear", "cancel"] {
+        action(cx, key);
+    }
+    assert_eq!(catalog::load(&path).unwrap(), after);
+    for key in ["server-manage", "server_clear_catalog", "clear", "ok"] {
+        action(cx, key);
+    }
+    let empty = catalog::load(&path).unwrap();
+    assert!(empty.groups.is_empty() && empty.profiles.is_empty() && empty.recent.is_empty());
+    cx.update(|cx| assert_eq!(panel.read(cx).store.read(cx).mark_count(), 0));
+}
+
+#[gpui_kit::test]
 async fn manager_and_sidebar_share_marks_and_expansions_but_only_folders_reopen(
     cx: &mut TestAppContext,
 ) {
@@ -204,7 +385,7 @@ async fn manager_and_sidebar_share_marks_and_expansions_but_only_folders_reopen(
     verify(cx, &[3]);
     click(cx, "server-select-all");
     verify(cx, &[1, 2, 3]);
-    click(cx, "server-clear-all");
+    click(cx, "server-clear-selection");
     verify(cx, &[]);
     click(cx, "server-toggle-selection");
     verify(cx, &[1, 2, 3]);
@@ -215,6 +396,8 @@ async fn manager_and_sidebar_share_marks_and_expansions_but_only_folders_reopen(
     click(cx, "server-group-Team/Operations");
     cx.update(|cx| assert_eq!(panel.read(cx).visible_servers(cx), [2, 1, 3]));
     cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click(("server", 3usize), cx);
         win.render_frame(cx);
         let x = win.find("group-check-Team").bounds().left();
         assert_eq!(x, win.find("group-check-Team/Operations").bounds().left());
@@ -278,12 +461,16 @@ async fn manager_and_sidebar_share_marks_and_expansions_but_only_folders_reopen(
     .unwrap();
     cx.run_until_parked();
     cx.update(|cx| {
-        assert_eq!(panel.read(cx).selected, Some(2));
+        assert_eq!(panel.read(cx).selected, None);
+        assert_eq!(
+            panel.read(cx).store.read(cx).group_cursor.as_deref(),
+            Some("Team/Operations")
+        );
         assert_eq!(panel.read(cx).store.read(cx).checked, [2, 3].into());
         assert_eq!(panel.read(cx).visible_servers(cx), [1, 3]);
     });
     // A previous cursor in a closed group must not join a fresh Ctrl selection.
-    click(cx, "server-clear-all");
+    click(cx, "server-clear-selection");
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         win.click_with_modifiers(
@@ -299,8 +486,10 @@ async fn manager_and_sidebar_share_marks_and_expansions_but_only_folders_reopen(
     cx.run_until_parked();
     cx.update(|cx| assert_eq!(panel.read(cx).store.read(cx).checked, [1].into()));
     assert_eq!(
-        crate::settings::read_json::<Vec<String>>(&tree).unwrap(),
-        ["Team"]
+        crate::settings::read_json::<super::super::TreeState>(&tree)
+            .unwrap()
+            .expanded,
+        ["Team".to_owned()].into()
     );
     let reopened = create_sidebar(cx);
     cx.update(|cx| {
@@ -309,8 +498,9 @@ async fn manager_and_sidebar_share_marks_and_expansions_but_only_folders_reopen(
     });
     click(cx, "server-group-Team");
     assert!(
-        crate::settings::read_json::<Vec<String>>(&tree)
+        crate::settings::read_json::<super::super::TreeState>(&tree)
             .unwrap()
+            .expanded
             .is_empty()
     );
     let closed = create_sidebar(cx);

@@ -3,6 +3,7 @@ use crate::controls::Checkbox;
 use catalog::{Catalog, Profile};
 use gpui_kit::component::{
     IndexPath,
+    dialog::DialogId,
     select::{Select, SelectEvent, SelectItem, SelectState},
 };
 use itinavis_terminal::Scheme;
@@ -42,10 +43,30 @@ impl ServerStore {
     }
 }
 
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct TreeState {
+    expanded: BTreeSet<String>,
+    alphabetic: bool,
+}
+
+// Previous releases stored only the list of open folders.
+#[derive(Default, serde::Deserialize)]
+#[serde(untagged)]
+enum StoredTree {
+    State(TreeState),
+    Folders(BTreeSet<String>),
+    #[default]
+    Empty,
+}
+
 pub(super) struct Store {
+    alphabetic: bool,
+    can_undo_import: bool,
     // The tree cursor anchors range selections. It never supplies an editor's save target.
     cursor: Option<u64>,
+    group_cursor: Option<String>,
     checked: BTreeSet<u64>,
+    checked_groups: BTreeSet<String>,
     expanded: BTreeSet<String>,
     revision: Arc<std::sync::Mutex<u64>>,
     sequence: u64,
@@ -60,6 +81,7 @@ impl Store {
         let valid: BTreeSet<_> = data.profiles.iter().map(|p| p.id).collect();
         self.cursor = self.cursor.filter(|id| valid.contains(id));
         self.checked.retain(|id| valid.contains(id));
+        self.group_cursor = self.group_cursor.take().filter(|g| data.groups.contains(g));
         let previous = self.expanded.clone();
         // Renaming a folder keeps its catalogue slot. A deletion never transfers
         // an expansion to the unrelated folder which slides into that slot.
@@ -76,6 +98,7 @@ impl Store {
         }
         self.expanded.retain(|path| data.groups.contains(path));
         self.data = data;
+        self.prune_marks();
         if previous != self.expanded {
             self.save_tree(cx);
         }
@@ -88,14 +111,17 @@ impl Store {
         self.sequence += 1;
         let sequence = self.sequence;
         let revision = self.revision.clone();
-        let groups = self.expanded.clone();
+        let view = TreeState {
+            expanded: self.expanded.clone(),
+            alphabetic: self.alphabetic,
+        };
         let write = cx.background_spawn(async move {
             let mut last = revision.lock().unwrap_or_else(|e| e.into_inner());
             if *last >= sequence {
                 return Ok(());
             }
             *last = sequence;
-            settings::write_json(&path, &groups)
+            settings::write_json(&path, &view)
         });
         cx.spawn(async move |store, cx| {
             if write.await.is_err() {
@@ -115,10 +141,19 @@ impl Store {
             let job = cx.background_spawn(async move {
                 path.and_then(|path| {
                     let data = catalog::load(&path)?;
-                    let mut expanded: BTreeSet<String> =
-                        settings::read_json(&path.with_extension("tree.json")).unwrap_or_default();
-                    expanded.retain(|group| data.groups.contains(group));
-                    Ok((path, data, expanded))
+                    let mut view = match settings::read_json(&path.with_extension("tree.json")) {
+                        Ok(StoredTree::State(view)) => view,
+                        legacy => TreeState {
+                            expanded: match legacy {
+                                Ok(StoredTree::Folders(groups)) => groups,
+                                _ => BTreeSet::new(),
+                            },
+                            alphabetic: data.alphabetic,
+                        },
+                    };
+                    view.expanded.retain(|group| data.groups.contains(group));
+                    let can_undo = catalog::before_import(&path, &data).is_ok();
+                    Ok((path, data, view, can_undo))
                 })
             });
             cx.spawn(async move |store: WeakEntity<Self>, cx| {
@@ -126,8 +161,10 @@ impl Store {
                 let _ = store.update(cx, |store, cx| {
                     store.busy = false;
                     match result {
-                        Ok((path, data, expanded)) => {
-                            store.expanded = expanded;
+                        Ok((path, data, view, can_undo)) => {
+                            store.can_undo_import = can_undo;
+                            store.expanded = view.expanded;
+                            store.alphabetic = view.alphabetic;
                             store.path = Some(path);
                             store.data = data;
                         }
@@ -139,8 +176,12 @@ impl Store {
             .detach();
             Self {
                 cursor: None,
+                group_cursor: None,
                 checked: BTreeSet::new(),
+                checked_groups: BTreeSet::new(),
                 expanded: BTreeSet::new(),
+                alphabetic: false,
+                can_undo_import: false,
                 sequence: 0,
                 revision: Default::default(),
                 path: None,
@@ -195,6 +236,8 @@ pub(crate) struct Manager {
     store: Entity<Store>,
     anchor: tabs::TabId,
     sidebar: bool,
+    dialog_id: Option<DialogId>,
+    chooser_id: Option<DialogId>,
     filter: Filter,
     page: Page,
     search: Field,
@@ -234,6 +277,7 @@ impl Manager {
         if self.store.read(cx).cursor != Some(id) {
             self.store.update(cx, |store, cx| {
                 store.cursor = Some(id);
+                store.group_cursor = None;
                 cx.notify();
             });
         }
@@ -242,6 +286,7 @@ impl Manager {
     fn check(&self, cx: &mut Context<Self>, apply: impl FnOnce(&mut BTreeSet<u64>)) {
         self.store.update(cx, |store, cx| {
             apply(&mut store.checked);
+            store.prune_marks();
             cx.notify();
         });
         cx.notify();
@@ -259,55 +304,91 @@ impl Manager {
             .as_ref()
             .map(|m| m.read(cx).store.clone())
             .unwrap_or_else(|| w.server_store.get(cx));
-        Self::dialog(store, tab, selected, w.active, win, cx)
+        Self::dialog(
+            store,
+            tab.unwrap_or(w.active),
+            Page::Summary,
+            selected,
+            win,
+            cx,
+        )
     }
 
     fn dialog(
         store: Entity<Store>,
-        tab: Option<tabs::TabId>,
+        anchor: tabs::TabId,
+        page: Page,
         selected: Option<u64>,
-        active: tabs::TabId,
         win: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Entity<Self> {
         let owner = cx.weak_entity();
-        let anchor = tab.unwrap_or(active);
-        let form = cx.new(|cx| Self::new(owner.clone(), store, anchor, false, win, cx));
-        if selected.is_some() {
-            form.update(cx, |f, cx| f.choose(selected, win, cx));
-        }
-        let dialog_form = form.clone();
-        win.open_alert_dialog(cx, move |dialog, win, _| {
-            let owner = owner.clone();
-            let form = dialog_form.clone();
-            let width = (win.viewport_size().width - px(32.)).min(win.rem_size() * 68.);
-            dialog
-                .confirm()
-                .width(width)
-                .title(label("ssh_manager"))
-                .button_props(buttons("login"))
-                .child(form.clone())
-                .on_ok(move |_, win, cx| {
-                    let Some(request) = form.update(cx, |f, cx| f.connection(cx)) else {
-                        return false;
-                    };
-                    let owner = owner.clone();
-                    let store = form.read(cx).store.clone();
-                    win.defer(cx, move |win, cx| {
-                        Self::queue_profiles(owner, store, vec![request], win, cx);
-                    });
-                    true
-                })
+        let form = cx.new(|cx| Self::new(owner, store, anchor, false, win, cx));
+        form.update(cx, |m, cx| {
+            if selected.is_some() {
+                m.choose(selected, win, cx);
+            }
+            if page == Page::Defaults {
+                let defaults = m.store.read(cx).data.defaults.clone();
+                m.set_prefs(&defaults, win, cx);
+            }
+            m.page = page;
         });
-        let field = if form.read(cx).storage.settings(cx).is_some() {
-            form.read(cx).storage.bucket.clone()
-        } else if selected.is_some() {
-            form.read(cx).password.clone()
-        } else {
-            form.read(cx).host.clone()
-        };
-        win.on_next_frame(move |win, cx| field.update(cx, |f, cx| f.focus(win, cx)));
+        let content = form.clone();
+        let id = win.open_dialog(cx, move |dialog, win, cx| {
+            let m = content.read(cx);
+            let title = match m.page {
+                Page::Summary => "ssh_servers",
+                Page::Batch => "server_batch_title",
+                Page::Defaults => "server_default_settings",
+                _ if m.selected.is_some() => "ssh_edit",
+                _ => "ssh_new",
+            };
+            let width = if m.page == Page::Summary { 33. } else { 46. };
+            dialog
+                .title(label(title))
+                .width((win.viewport_size().width - px(32.)).min(win.rem_size() * width))
+                .margin_top((win.viewport_size().height * 0.055).min(px(52.)))
+                .overlay_closable(m.page == Page::Summary)
+                .child(content.clone())
+        });
+        form.update(cx, |m, _| m.dialog_id = Some(id));
+        let weak = form.downgrade();
+        win.on_next_frame(move |win, cx| {
+            let _ = weak.update(cx, |m, cx| {
+                let field = match m.page {
+                    Page::Summary => &m.search,
+                    Page::Defaults => &m.local,
+                    _ if m.storage.settings(cx).is_some() => &m.storage.bucket,
+                    _ if m.selected.is_some() => &m.name,
+                    _ => &m.host,
+                };
+                field.update(cx, |f, cx| f.focus(win, cx));
+            });
+        });
         form
+    }
+
+    fn connect_form(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        let Some(request) = self.connection(cx) else {
+            return;
+        };
+        let owner = self.owner.clone();
+        let store = self.store.clone();
+        self.close_form(win, cx);
+        if let Some(id) = self.chooser_id.take() {
+            win.close_dialog_by_id(id, cx);
+        }
+        win.defer(cx, move |win, cx| {
+            Self::queue_profiles(owner, store, vec![request], win, cx)
+        });
+    }
+
+    fn close_form(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.lock_fields(win, cx);
+        if let Some(id) = self.dialog_id.take() {
+            win.close_dialog_by_id(id, cx);
+        }
     }
 
     pub(super) fn edit_request(
@@ -317,6 +398,7 @@ impl Manager {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.page = Page::Account;
         let key = match mode {
             Mode::Files => "server_files",
             Mode::Terminal => "server_terminal",
@@ -356,6 +438,7 @@ impl Manager {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.page = Page::Account;
         let apply = move |m: &mut Self, win: &mut Window, cx: &mut Context<Self>| {
             m.choose(profile, win, cx);
             if let Some(folder) = &folder
@@ -430,8 +513,14 @@ impl Manager {
             store,
             anchor,
             sidebar,
+            dialog_id: None,
+            chooser_id: None,
             filter: Filter::All,
-            page: Page::Account,
+            page: if sidebar {
+                Page::Summary
+            } else {
+                Page::Account
+            },
             search: cx.new(|cx| InputState::new(win, cx).placeholder(label("server_search"))),
             selected,
             name: cx.new(|cx| InputState::new(win, cx).placeholder(label("ssh_quick"))),
@@ -440,7 +529,7 @@ impl Manager {
             key: field(cx, win),
             port: cx.new(|cx| InputState::new(win, cx).default_value("22")),
             password: cx.new(|cx| InputState::new(win, cx).masked(true)),
-            group: field(cx, win),
+            group: cx.new(|cx| InputState::new(win, cx).placeholder(label("server_ungrouped"))),
             local: field(cx, win),
             remote: field(cx, win),
             scheme: picker(schemes, cx, win),
@@ -503,9 +592,7 @@ impl Manager {
         };
         cx.observe(&manager.store, |m, store, cx| {
             let state = store.read(cx);
-            if m.page == Page::Batch && state.checked.is_empty() {
-                m.page = Page::Summary;
-            }
+
             if m.sidebar || m.page == Page::Summary {
                 m.selected = state.cursor;
             }
@@ -853,7 +940,7 @@ impl Manager {
             return;
         }
         let before = store.data.clone();
-        let removed = next.profiles.len() < before.profiles.len();
+        let close_after_save = !self.sidebar && self.page != Page::Summary;
         let store = self.store.clone();
         self.error = None;
         store.update(cx, |s, cx| {
@@ -877,7 +964,9 @@ impl Manager {
                     Ok(data) => {
                         if batch.as_ref() == Some(&s.checked) {
                             s.checked.clear();
+                            s.checked_groups.clear();
                         }
+                        s.can_undo_import = importing;
                         s.replace_data(data, cx);
                     }
                     Err(error) => s.error = Some(error),
@@ -886,12 +975,13 @@ impl Manager {
             });
             if success {
                 let _ = m.update_in(cx, |m, win, cx| {
-                    // Deleting another row must not discard this editor's draft.
-                    let edited_missing = m
-                        .selected
-                        .is_some_and(|id| store.read(cx).data.profile(id).is_none());
-                    if !m.sidebar && m.page != Page::Summary && (!removed || edited_missing) {
-                        m.choose(select, win, cx);
+                    if close_after_save {
+                        if let Some(id) = select
+                            && m.page != Page::Defaults
+                        {
+                            m.point_to(id, cx);
+                        }
+                        m.close_form(win, cx);
                     }
                     cx.notify();
                 });
@@ -984,13 +1074,11 @@ impl Render for Manager {
             })
             .when(self.page != Page::Credentials, |d| {
                 d.when(!self.sidebar, |d| d.h(height)).child(
-                    div()
-                        .min_h_0()
-                        .flex_1()
-                        .flex()
-                        .gap_3()
-                        .child(self.tree(cx))
-                        .when(!self.sidebar, |d| d.child(self.editor(cx))),
+                    if self.sidebar || self.page == Page::Summary {
+                        self.tree(cx)
+                    } else {
+                        self.editor(cx)
+                    },
                 )
             })
             .when_some(error, |d, k| {

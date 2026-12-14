@@ -1,5 +1,15 @@
 use super::*;
+use gpui_kit::component::{
+    resizable::{HandleEdge, resize_handle},
+    tooltip::Tooltip,
+};
 use serde::{Deserialize, Serialize};
+
+#[cfg(test)]
+mod tests;
+
+const MIN_WIDTH: u8 = 14;
+const DEFAULT_WIDTH: u8 = 18;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -7,7 +17,10 @@ pub(crate) struct ServerView {
     pub visible: bool,
     pub pinned: bool,
     pub(super) right: bool,
+    // Keep the whole rems readable by older workspaces. The fractional
+    // byte allows pixel-precise drags and follows the current UI scale.
     pub(super) width: u8,
+    width_fraction: u8,
 }
 
 impl Default for ServerView {
@@ -16,8 +29,17 @@ impl Default for ServerView {
             visible: false,
             pinned: false,
             right: false,
-            width: 18,
+            width: DEFAULT_WIDTH,
+            width_fraction: 0,
         }
+    }
+}
+
+struct ResizeServerList;
+
+impl Render for ResizeServerList {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        Empty
     }
 }
 
@@ -37,7 +59,7 @@ impl Workspace {
             state.pinned = true;
             state.visible = true;
         }
-        state.width = state.width.clamp(16, 30);
+        state.width = state.width.max(MIN_WIDTH);
         self.server_view = state;
         if state.visible && self.servers.is_none() {
             self.servers = Some(Manager::sidebar(self, None, win, cx));
@@ -68,9 +90,100 @@ impl Workspace {
         true
     }
 
+    fn max_server_width(&self, window: &Window) -> Pixels {
+        let rem = window.rem_size();
+        let rail = if self.settings.bars.vertical && !self.divider_toolbar() {
+            rem * 4.5
+        } else {
+            rem * 2.
+        };
+        let available = (window.viewport_size().width - rail).max(px(0.));
+        if self.server_view.pinned {
+            // Leave a strip of the file pane accessible in compact windows.
+            let reserved = (rem * 12.).min(available * 0.25);
+            (available - reserved)
+                .max(rem * f32::from(MIN_WIDTH))
+                .min(available)
+        } else {
+            available
+        }
+    }
+
     fn panel_width(&self, window: &Window) -> Pixels {
-        (window.rem_size() * f32::from(self.server_view.width))
-            .min(window.viewport_size().width * 0.48)
+        let width =
+            f32::from(self.server_view.width) + f32::from(self.server_view.width_fraction) / 256.;
+        (window.rem_size() * width).min(self.max_server_width(window))
+    }
+
+    fn resize_servers(&mut self, requested: Pixels, win: &Window, cx: &mut Context<Self>) {
+        let width =
+            (requested.min(self.max_server_width(win)) / win.rem_size()).max(f32::from(MIN_WIDTH));
+        let parts = ((width * 256.).round() as u16).to_be_bytes();
+        if [self.server_view.width, self.server_view.width_fraction] != parts {
+            [self.server_view.width, self.server_view.width_fraction] = parts;
+            cx.notify();
+        }
+    }
+
+    fn server_resize_handle(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let focus = window
+            .use_keyed_state("server-resize-focus", cx, |_, cx| cx.focus_handle())
+            .read(cx)
+            .clone();
+        let (edge, direction) = if self.server_view.right {
+            (HandleEdge::Leading, -1.)
+        } else {
+            (HandleEdge::Trailing, 1.)
+        };
+        // Use the rendered width belonging to this event's bounds. Multiple
+        // mouse moves can arrive before GPUI draws the next frame.
+        let width = self.panel_width(window);
+        let maximum = f64::from(self.max_server_width(window) / window.rem_size());
+        resize_handle("server-resize", Axis::Horizontal)
+            .inside(edge)
+            .track_focus(&focus)
+            .tab_stop(true)
+            .role(Role::Splitter)
+            .aria_label(label("ssh_servers"))
+            .aria_description(label("ssh_resize"))
+            .aria_orientation(Orientation::Vertical)
+            .aria_numeric_value(f64::from(width / window.rem_size()))
+            .aria_numeric_value_step(1.)
+            .aria_min_numeric_value(maximum.min(f64::from(MIN_WIDTH)))
+            .aria_max_numeric_value(maximum)
+            .tooltip(|win, cx| Tooltip::new(label("ssh_resize")).build(win, cx))
+            .focus_visible(|s| s.bg(cx.theme().primary))
+            .on_key_down(cx.listener(move |w, event: &KeyDownEvent, win, cx| {
+                let delta = match event.keystroke.key.as_str() {
+                    "left" => -win.rem_size(),
+                    "right" => win.rem_size(),
+                    _ => return,
+                };
+                w.resize_servers(w.panel_width(win) + delta * direction, win, cx);
+                win.prevent_default();
+                cx.stop_propagation();
+            }))
+            .on_click(cx.listener(move |w, event: &ClickEvent, win, cx| {
+                // A drag leaves keyboard focus in the current pane. A click
+                // explicitly targets the divider for keyboard adjustment.
+                win.focus(&focus, cx);
+                if event.click_count() == 2 {
+                    w.server_view.width = DEFAULT_WIDTH;
+                    w.server_view.width_fraction = 0;
+                    cx.notify();
+                }
+            }))
+            .on_drag(ResizeServerList, |_, _, _, cx| cx.new(|_| ResizeServerList))
+            .on_drag_move(cx.listener(
+                move |w, event: &DragMoveEvent<ResizeServerList>, win, cx| {
+                    let delta = event.event.position.x - event.bounds.center().x;
+                    w.resize_servers(width + delta * direction, win, cx);
+                },
+            ))
     }
 
     pub(crate) fn server_width(&self, window: &Window) -> Pixels {
@@ -85,21 +198,19 @@ impl Workspace {
     pub(crate) fn with_servers(
         &self,
         body: AnyElement,
-        window: &Window,
-        cx: &Context<Self>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         let shown = self.servers_visible() && !self.expanded;
-        let panel = || {
+        let panel = |window: &mut Window, cx: &mut Context<Self>| {
             div()
                 .id("server-list")
                 .test_support()
+                .relative()
                 .flex_shrink_0()
                 .h_full()
                 .w(self.panel_width(window))
                 .bg(cx.theme().sidebar)
-                .border_color(cx.theme().border)
-                .when(self.server_view.right, |d| d.border_l_1())
-                .when(!self.server_view.right, |d| d.border_r_1())
                 .occlude()
                 .capture_key_down(cx.listener(|w, event: &KeyDownEvent, win, cx| {
                     if event.keystroke.key == "escape" && w.dismiss_servers(win, cx) {
@@ -107,6 +218,7 @@ impl Workspace {
                     }
                 }))
                 .children(self.servers.clone())
+                .child(self.server_resize_handle(window, cx))
         };
         let pinned = shown && self.server_view.pinned;
         let side = self.server_view.right;
@@ -150,12 +262,12 @@ impl Workspace {
                     .min_h_0()
                     .flex_1()
                     .h_full()
-                    .when(pinned && !side, |d| d.child(panel()))
+                    .when(pinned && !side, |d| d.child(panel(window, cx)))
                     .child(div().min_h_0().min_w_0().flex_1().h_full().child(body))
-                    .when(pinned && side, |d| d.child(panel()))
+                    .when(pinned && side, |d| d.child(panel(window, cx)))
                     .when(shown && !pinned, |d| {
                         d.child(
-                            panel()
+                            panel(window, cx)
                                 .absolute()
                                 .top_0()
                                 .shadow_lg()

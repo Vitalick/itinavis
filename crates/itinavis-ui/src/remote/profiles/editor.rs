@@ -1,4 +1,5 @@
 use super::*;
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 
 fn optional(field: &Field, cx: &App) -> Option<String> {
     let path = text(field, cx);
@@ -232,10 +233,38 @@ impl Manager {
         });
     }
 
+    fn group_picker(&self, cx: &Context<Self>) -> impl IntoElement {
+        let field = self.group.clone();
+        let store = self.store.clone();
+        Button::new("pick-server-group")
+            .small()
+            .label(label("server_choose_group"))
+            .dropdown_caret(true)
+            .disabled(self.store.read(cx).busy)
+            .dropdown_menu(move |mut menu, _, cx| {
+                let mut groups = store.read(cx).data.groups.clone();
+                groups.sort_by_cached_key(|g| g.to_lowercase());
+                let selected = text(&field, cx);
+                for name in std::iter::once(String::new()).chain(groups) {
+                    let field = field.clone();
+                    let caption = if name.is_empty() {
+                        label("server_ungrouped")
+                    } else {
+                        name.clone()
+                    };
+                    menu = menu.item(
+                        PopupMenuItem::new(caption)
+                            .checked(selected == name)
+                            .on_click(move |_, win, cx| {
+                                field.update(cx, |v, cx| v.set_value(name.clone(), win, cx))
+                            }),
+                    );
+                }
+                menu
+            })
+    }
+
     pub(super) fn editor(&self, cx: &Context<Self>) -> AnyElement {
-        if self.page == Page::Summary {
-            return self.summary(cx);
-        }
         if self.unavailable(cx) {
             return div()
                 .flex_1()
@@ -317,6 +346,23 @@ impl Manager {
         if self.page == Page::Account {
             rows = rows
                 .child(row("ssh_name", input("ssh_name", &self.name)))
+                .child(row(
+                    "server_group",
+                    div()
+                        .flex()
+                        .gap_1()
+                        .items_center()
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_1()
+                                .child(input("server_group", &self.group)),
+                        )
+                        .when(!store.data.groups.is_empty(), |d| {
+                            d.child(self.group_picker(cx))
+                        })
+                        .into_any_element(),
+                ))
                 .child(row("storage_type", picker("storage_type", &form.kind)));
         }
         if self.page == Page::Account && storage {
@@ -496,7 +542,7 @@ impl Manager {
             rows = rows.child(self.vault_bar(busy, cx));
         }
         if self.page != Page::Account {
-            if !defaults {
+            if batch {
                 rows = rows
                     .child(row("server_group", input("server_group", &self.group)))
                     .child(
@@ -546,6 +592,7 @@ impl Manager {
         }
         let actions = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap_1()
             .flex_shrink_0()
@@ -597,8 +644,26 @@ impl Manager {
             })
             .child(div().flex_1())
             .child(
+                Button::new("cancel")
+                    .small()
+                    .ghost()
+                    .label(label("cancel"))
+                    .on_click(cx.listener(|m, _, win, cx| m.close_form(win, cx))),
+            )
+            .when(!batch && !defaults, |d| {
+                d.child(
+                    Button::new("ok")
+                        .small()
+                        .label(label("login"))
+                        .disabled(busy)
+                        .tooltip(label("server_connect_unsaved"))
+                        .on_click(cx.listener(|m, _, win, cx| m.connect_form(win, cx))),
+                )
+            })
+            .child(
                 Button::new("ssh-save")
                     .small()
+                    .primary()
                     .label(label(if batch {
                         "server_preview"
                     } else if selected && !defaults {
@@ -612,44 +677,41 @@ impl Manager {
         div()
             .flex_1()
             .min_w_0()
+            .min_h_0()
             .flex()
             .flex_col()
             .gap_1()
             .text_xs()
-            .child(
-                div().flex().gap_1().flex_shrink_0().children(
-                    [
-                        (Page::Account, "server_account"),
-                        (Page::Options, "server_options"),
-                        (Page::Defaults, "server_defaults"),
-                    ]
-                    .map(|(page, key)| {
-                        button(key).toggled(self.page == page).on_click(cx.listener(
-                            move |m, _, win, cx| {
-                                if matches!(m.page, Page::Batch | Page::Defaults) {
-                                    m.choose(m.selected, win, cx);
-                                }
-                                if page == Page::Defaults {
-                                    let prefs = m.store.read(cx).data.defaults.clone();
-                                    m.set_prefs(&prefs, win, cx);
-                                }
-                                m.page = page;
-                                m.error = None;
-                                cx.notify();
-                            },
-                        ))
-                    }),
-                ),
-            )
+            .when(!batch && !defaults, |d| {
+                d.child(
+                    div().flex().gap_1().flex_shrink_0().children(
+                        [
+                            (Page::Account, "server_account"),
+                            (Page::Options, "server_options"),
+                        ]
+                        .map(|(page, key)| {
+                            button(key).toggled(self.page == page).on_click(cx.listener(
+                                move |m, _, _, cx| {
+                                    m.page = page;
+                                    m.error = None;
+                                    cx.notify();
+                                },
+                            ))
+                        }),
+                    ),
+                )
+            })
             .when(batch, |d| d.child(label("server_batch_hint")))
             .child(rows)
+            .when(!batch && !defaults, |d| {
+                d.child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(label("ssh_no_secrets")),
+                )
+            })
             .child(actions)
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(label("ssh_no_secrets")),
-            )
             .into_any_element()
     }
 }

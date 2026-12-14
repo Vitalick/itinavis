@@ -29,7 +29,7 @@ async fn open_manager(
         .update_window(window, |_, win, cx| {
             let store = Store::open(Ok(path.into()), cx);
             w.update(cx, |v, cx| {
-                Manager::dialog(store, None, None, v.active, win, cx)
+                Manager::dialog(store, v.active, super::super::Page::Account, None, win, cx)
             })
         })
         .unwrap();

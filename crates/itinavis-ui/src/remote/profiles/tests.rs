@@ -246,7 +246,7 @@ async fn save_update_select_and_confirm_removal_without_reusing_passwords(cx: &m
         .update_window(window, |_, win, cx| {
             let store = Store::open(Ok(path.clone()), cx);
             workspace.update(cx, |w, cx| {
-                Manager::dialog(store, None, None, w.active, win, cx)
+                Manager::dialog(store, w.active, super::Page::Account, None, win, cx)
             })
         })
         .unwrap();
@@ -265,6 +265,7 @@ async fn save_update_select_and_confirm_removal_without_reusing_passwords(cx: &m
         assert_eq!(form.read(cx).error, Some("ssh_invalid_host"));
         for (field, value) in [
             ("ssh_name", "Работа"),
+            ("server_group", "Team/A"),
             ("host", "host.test"),
             ("user", "me"),
         ] {
@@ -301,8 +302,7 @@ async fn save_update_select_and_confirm_removal_without_reusing_passwords(cx: &m
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        win.click("server_group", cx);
-        win.input("Team/A", cx);
+
         win.click("ssh-scheme", cx);
     })
     .unwrap();
@@ -340,11 +340,49 @@ async fn save_update_select_and_confirm_removal_without_reusing_passwords(cx: &m
     assert_eq!(profile.prefs.cols, Some(121));
     assert_eq!(profile.prefs.rows, Some(39));
     assert_eq!(profile.prefs.scrollback, Some(0));
+    let panel = cx
+        .update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.try_find("host").is_none());
+            assert!(form.read(cx).password.read(cx).value().is_empty());
+            let store = form.read(cx).store.clone();
+            workspace.update(cx, |w, cx| {
+                let panel = Manager::sidebar(w, Some(store), win, cx);
+                w.servers = Some(panel.clone());
+                w.server_view.visible = true;
+                w.server_view.pinned = true;
+                cx.notify();
+                panel
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         win.click("ssh-new", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find_all("ssh-profiles").len(), 1);
+        assert!(win.find("host").visible());
+        assert!(win.try_find("ssh-remove").is_none());
+        assert!(win.find("pick-server-group").visible());
+        win.scroll(
+            "server-fields",
+            ScrollDelta::Pixels(point(px(0.), px(-155.))),
+            cx,
+        );
+        win.render_frame(cx);
         win.click("password", cx);
         win.input("other-secret", cx);
+        win.click("cancel", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
         assert!(win.try_find(("server", profile.id as usize)).is_none());
         for group in ["Team", "Team/A"] {
             win.click(
@@ -354,19 +392,34 @@ async fn save_update_select_and_confirm_removal_without_reusing_passwords(cx: &m
             win.render_frame(cx);
         }
         win.click(("server", profile.id as usize), cx);
+        win.render_frame(cx);
+        assert!(win.try_find("host").is_none());
+        let req = panel.update(cx, |m, cx| m.connection(cx)).unwrap();
+        assert_eq!(req.profile, Some(profile.id));
+        assert!(req.options.trusted_fingerprint.is_none() && req.options.password.is_empty());
     })
     .unwrap();
+    let form = cx
+        .update_window(window, |_, win, cx| {
+            let store = panel.read(cx).store.clone();
+            workspace.update(cx, |w, cx| {
+                Manager::dialog(
+                    store,
+                    w.active,
+                    super::Page::Account,
+                    Some(profile.id),
+                    win,
+                    cx,
+                )
+            })
+        })
+        .unwrap();
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert!(form.read(cx).password.read(cx).value().is_empty());
-        let req = form.update(cx, |m, cx| m.connection(cx)).unwrap();
-        assert_eq!(req.profile, Some(profile.id));
-        assert!(req.options.trusted_fingerprint.is_none() && req.options.password.is_empty());
-        assert!(win.try_find("user").is_none());
-        win.click("server-edit-settings", cx);
-        win.render_frame(cx);
+        assert_eq!(win.find_all("ssh-profiles").len(), 1);
         let current = form.read(cx);
+        assert!(current.password.read(cx).value().is_empty());
         assert_eq!(current.cols.read(cx).value().as_str(), "121");
         assert_eq!(current.rows.read(cx).value().as_str(), "39");
         assert_eq!(current.scrollback.read(cx).value().as_str(), "0");
@@ -384,26 +437,19 @@ async fn save_update_select_and_confirm_removal_without_reusing_passwords(cx: &m
     assert_eq!(catalog::load(&path).unwrap().profiles[0].user, "me2");
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        win.click("ssh-remove", cx);
+        win.click("server-remove-current", cx);
     })
     .unwrap();
     cx.run_until_parked();
     assert_eq!(catalog::load(&path).unwrap().profiles.len(), 1);
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        win.within(("dialog-instance", 1usize)).click("ok", cx);
+        win.click("ok", cx);
     })
     .unwrap();
     cx.run_until_parked();
     assert!(catalog::load(&path).unwrap().profiles.is_empty());
-    cx.update_window(window, |_, win, cx| {
-        win.render_frame(cx);
-        win.click("pin-servers", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
     workspace.update(cx, |w, _| assert!(w.servers_visible()));
-    let panel = cx.update(|cx| workspace.read(cx).servers.clone().unwrap());
     for (button, visible, pinned) in [
         ("server-hide", false, true),
         ("server-button", true, true),
@@ -431,6 +477,128 @@ async fn save_update_select_and_confirm_removal_without_reusing_passwords(cx: &m
     .unwrap();
     cx.run_until_parked();
     cx.update(|cx| assert!(!workspace.read(cx).servers_visible()));
+}
+
+#[gpui_kit::test]
+async fn sort_preserves_selection_and_import_undo_and_does_not_rewrite_the_catalog(
+    cx: &mut TestAppContext,
+) {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    fs::write(&path, OLD).unwrap();
+    let before = catalog::load(&path).unwrap();
+    let mut imported = before.clone();
+    let mut extra = imported.profiles[0].clone();
+    let id = imported.new_id();
+    extra.id = id;
+    extra.name = "A".into();
+    extra.host = "a.invalid".into();
+    imported.save_profile(extra).unwrap();
+    imported.ensure_group("One").unwrap();
+    let imported = catalog::save_change(&path, &before, imported, true).unwrap();
+    let tree = path.with_extension("tree.json");
+    crate::settings::write_json(&tree, &vec!["One"]).unwrap();
+    let raw = fs::read(&path).unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, w) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    let panel = cx
+        .update_window(window, |_, win, cx| {
+            let store = Store::open(Ok(path.clone()), cx);
+            w.update(cx, |w, cx| {
+                let panel = Manager::sidebar(w, Some(store), win, cx);
+                w.servers = Some(panel.clone());
+                w.server_view.visible = true;
+                w.server_view.pinned = true;
+                w.server_view.width = 14;
+                cx.notify();
+                panel
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let store = panel.read(cx).store.read(cx);
+        assert!(store.can_undo_import && store.expanded.contains("One"));
+        assert_eq!(
+            panel.read(cx).visible_servers(cx),
+            [before.profiles[0].id, id]
+        );
+        win.click(("check-server", id as usize), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let click = |key: &'static str, cx: &mut TestAppContext| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            match key {
+                "server_by_name" | "legacy_undo" | "server_default_settings" => {
+                    let mut menu = win.within("popup-menu");
+                    let action = menu.find_by_label(&itinavis::label(key));
+                    menu.click(action.path().last().unwrap().clone(), cx);
+                }
+                _ => win.click(key, cx),
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    click("server_sort", cx);
+    click("server_by_name", cx);
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let m = panel.read(cx);
+        let s = m.store.read(cx);
+        assert!(s.alphabetic && !s.busy && s.can_undo_import);
+        assert_eq!(m.visible_servers(cx), [id, before.profiles[0].id]);
+        assert!(s.checked.contains(&id));
+        assert_eq!(s.data, imported);
+        let ssh = win.find(("server-ssh", id as usize));
+        assert!(ssh.visible() && ssh.disabled() != Some(true));
+        assert!(
+            win.find("server-manage").bounds().right() <= win.find("server-list").bounds().right()
+        );
+    })
+    .unwrap();
+    assert_eq!(raw, fs::read(&path).unwrap());
+    assert!(
+        crate::settings::read_json::<super::TreeState>(&tree)
+            .unwrap()
+            .alphabetic
+    );
+    click("server-clear-selection", cx);
+    click("legacy-menu", cx);
+    click("legacy_undo", cx);
+    click("cancel", cx);
+    assert_eq!(raw, fs::read(&path).unwrap());
+    click("legacy-menu", cx);
+    click("legacy_undo", cx);
+    click("ok", cx);
+    assert_eq!(catalog::load(&path).unwrap(), before);
+    cx.update(|cx| assert!(!panel.read(cx).store.read(cx).can_undo_import));
+    click("server-manage", cx);
+    click("server_default_settings", cx);
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("host").is_none());
+        assert!(win.find("ssh-save").visible());
+        assert_eq!(win.find_all("ssh-profiles").len(), 1);
+        win.click("cancel", cx);
+    })
+    .unwrap();
 }
 
 #[gpui_kit::test]
@@ -617,7 +785,7 @@ async fn group_review_cancel_apply_and_independent_login_tabs(cx: &mut TestAppCo
         .update_window(window, |_, win, cx| {
             let store = Store::open(Ok(path.clone()), cx);
             w.update(cx, |w, cx| {
-                Manager::dialog(store, None, None, w.active, win, cx)
+                Manager::dialog(store, w.active, super::Page::Summary, None, win, cx)
             })
         })
         .unwrap();
@@ -626,7 +794,7 @@ async fn group_review_cancel_apply_and_independent_login_tabs(cx: &mut TestAppCo
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             if matches!(key, "ok" | "cancel") {
-                let instance = if key == "cancel" { 1usize } else { 2usize };
+                let instance = if key == "cancel" { 2usize } else { 3usize };
                 win.within(("dialog-instance", instance)).click(key, cx);
             } else {
                 win.click(key, cx);
@@ -772,7 +940,7 @@ async fn s3_profile_round_trip_without_credentials(cx: &mut TestAppContext) {
         .update_window(window, |_, win, cx| {
             let store = Store::open(Ok(path.clone()), cx);
             workspace.update(cx, |w, cx| {
-                Manager::dialog(store, None, None, w.active, win, cx)
+                Manager::dialog(store, w.active, super::Page::Account, None, win, cx)
             })
         })
         .unwrap();
@@ -823,7 +991,15 @@ async fn s3_profile_round_trip_without_credentials(cx: &mut TestAppContext) {
             assert!(m.connection(cx).is_none());
             assert_eq!(m.error, Some("s3_keys_needed"));
         });
-        workspace.update(cx, |w, _| w.connecting = true);
+        let store = form.read(cx).store.clone();
+        workspace.update(cx, |w, cx| {
+            w.connecting = true;
+            Manager::dialog(store, w.active, super::Page::Summary, None, win, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         let id = saved.profiles[0].id as usize;
         assert!(win.try_find(("server-ssh", id)).is_none());

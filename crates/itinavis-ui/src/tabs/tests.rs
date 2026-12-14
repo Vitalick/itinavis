@@ -67,7 +67,14 @@ async fn close_and_switch_use_the_live_session_even_for_the_same_saved_profile(
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        win.click("server_live", cx);
+        win.click("server-filter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.press("up", cx);
+        win.press("enter", cx);
     })
     .unwrap();
     cx.run_until_parked();

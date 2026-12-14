@@ -388,6 +388,34 @@ impl Catalog {
         self.validate()
     }
 
+    /// A folder can only be removed when every child was in the selection.
+    /// Walk up from excluded rows so a missing leaf protects all its parents.
+    pub fn retain_complete_groups(&self, ids: &BTreeSet<u64>, groups: &mut BTreeSet<String>) {
+        if groups.is_empty() {
+            return;
+        }
+        let paths: HashSet<_> = self.groups.iter().map(String::as_str).collect();
+        groups.retain(|group| paths.contains(group.as_str()));
+        fn protect(groups: &mut BTreeSet<String>, mut group: &str) {
+            while !group.is_empty() {
+                groups.remove(group);
+                group = group.rsplit_once('/').map_or("", |(parent, _)| parent);
+            }
+        }
+        for profile in &self.profiles {
+            if !ids.contains(&profile.id) {
+                protect(groups, &profile.group);
+            }
+        }
+        for path in &self.groups {
+            if !groups.contains(path)
+                && let Some((parent, _)) = path.rsplit_once('/')
+            {
+                protect(groups, parent);
+            }
+        }
+    }
+
     pub fn remove(&mut self, ids: &BTreeSet<u64>) {
         self.profiles.retain(|p| !ids.contains(&p.id));
         self.recent.retain(|id| !ids.contains(id));

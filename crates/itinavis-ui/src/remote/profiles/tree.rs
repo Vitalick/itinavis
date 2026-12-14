@@ -1,5 +1,6 @@
 use super::*;
-use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
+mod panel;
 
 enum Row<'a> {
     Group(&'a str, usize),
@@ -7,64 +8,69 @@ enum Row<'a> {
 }
 
 fn matches_query(profile: &Profile, query: &str) -> bool {
-    [
-        &profile.name,
-        &profile.host,
-        &profile.user,
-        &profile.group,
-        &profile.caption(),
-    ]
-    .into_iter()
-    .any(|field| field.to_lowercase().contains(query))
+    query.is_empty()
+        || [
+            &profile.name,
+            &profile.host,
+            &profile.user,
+            &profile.group,
+            &profile.caption(),
+        ]
+        .into_iter()
+        .any(|field| field.to_lowercase().contains(query))
 }
 
-fn group_contains(group: &str, path: &str) -> bool {
+pub(super) fn group_contains(group: &str, path: &str) -> bool {
     path == group
         || path
             .strip_prefix(group)
             .is_some_and(|tail| tail.starts_with('/'))
 }
 
+struct Marks {
+    ids: Vec<u64>,
+    groups: Vec<String>,
+}
+
+impl Marks {
+    fn state(&self, store: &Store) -> (usize, usize) {
+        let profiles = self
+            .ids
+            .iter()
+            .filter(|id| store.checked.contains(id))
+            .count();
+        let groups = self
+            .groups
+            .iter()
+            .filter(|g| store.checked_groups.contains(*g))
+            .count();
+        (profiles + groups, self.ids.len() + self.groups.len())
+    }
+}
+
 impl Manager {
     fn open_profile(&mut self, profile: Option<u64>, win: &mut Window, cx: &mut Context<Self>) {
-        if self.sidebar {
-            let _ = self.owner.update(cx, |w, cx| {
-                // Pass the same store directly. The sidebar is borrowed by this event.
-                Self::dialog(
-                    self.store.clone(),
-                    Some(w.active),
-                    profile,
-                    w.active,
-                    win,
-                    cx,
-                );
-            });
+        if profile.is_none()
+            && self.filter == Filter::All
+            && let Some(selection::Target::Group(path)) = self.visible_target(cx)
+        {
+            self.open_profile_in(path, win, cx);
         } else {
-            self.choose(profile, win, cx);
+            self.open_editor(profile, Page::Account, win, cx);
         }
     }
 
-    fn group_dialog(
-        &self,
-        group: Option<String>,
-        remove: bool,
-        win: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn group_dialog(&mut self, group: Option<String>, win: &mut Window, cx: &mut Context<Self>) {
         let field =
             cx.new(|cx| InputState::new(win, cx).default_value(group.clone().unwrap_or_default()));
         let owner = cx.weak_entity();
-        let title = if remove {
-            "server_group_delete"
-        } else if group.is_some() {
+        let title = if group.is_some() {
             "server_group_rename"
         } else {
             "server_group_new"
         };
-        if !remove {
-            let focus = field.clone();
-            win.on_next_frame(move |win, cx| focus.update(cx, |f, cx| f.focus(win, cx)));
-        }
+        let focus = field.clone();
+        win.on_next_frame(move |win, cx| focus.update(cx, |f, cx| f.focus(win, cx)));
         win.open_alert_dialog(cx, move |dialog, _, _| {
             let field = field.clone();
             let owner = owner.clone();
@@ -72,32 +78,15 @@ impl Manager {
             dialog
                 .confirm()
                 .title(label(title))
-                .button_props(buttons(if remove { "ssh_remove" } else { "apply" }))
-                .when(remove, |d| d.description(group.clone().unwrap_or_default()))
-                .when(!remove, |d| {
-                    d.child(label("server_group_hint"))
-                        .child(Input::new(&field).id("server-group-name"))
-                })
+                .button_props(buttons("apply"))
+                .child(label("server_group_hint"))
+                .child(Input::new(&field).id("server-group-name"))
                 .on_ok(move |_, win, cx| {
                     let name = text(&field, cx);
                     let _ = owner.update(cx, |m, cx| {
                         let mut next = m.store.read(cx).data.clone();
                         let result = if let Some(old) = &group {
-                            if remove {
-                                if next.profiles.iter().any(|p| group_contains(old, &p.group))
-                                    || next
-                                        .groups
-                                        .iter()
-                                        .any(|p| p != old && group_contains(old, p))
-                                {
-                                    Err("server_group_not_empty")
-                                } else {
-                                    next.groups.retain(|p| p != old);
-                                    Ok(())
-                                }
-                            } else {
-                                next.rename_group(old, &name)
-                            }
+                            next.rename_group(old, &name)
                         } else if name.is_empty() || next.groups.contains(&name) {
                             Err("server_group_error")
                         } else {
@@ -129,7 +118,6 @@ impl Manager {
         };
         if let Some(other) = other {
             next.profiles.swap(ix, other);
-            next.alphabetic = false;
             self.persist(next, Some(id), win, cx);
         }
     }
@@ -160,8 +148,16 @@ impl Manager {
         let unavailable = profile.unavailable();
         let storage = profile.storage.is_some();
         let manager = cx.weak_entity();
-        let reorder = self.filter == Filter::All && !self.store.read(cx).data.alphabetic;
+        let reorder = self.filter == Filter::All && !self.store.read(cx).alphabetic;
         div()
+            .id(("server-row", id as usize))
+            .on_key_down(cx.listener(move |m, event: &KeyDownEvent, win, cx| {
+                if event.keystroke.key == "delete" {
+                    let target = (!m.store.read(cx).checked.contains(&id)).then_some(id);
+                    m.remove_profiles(target, win, cx);
+                    cx.stop_propagation();
+                }
+            }))
             .flex()
             .gap_1()
             .items_center()
@@ -229,11 +225,6 @@ impl Manager {
                                 m.open_servers(Some(id), mode, win, cx);
                             }
                             "f2" if !unavailable => m.open_profile(Some(id), win, cx),
-                            "delete" => {
-                                let target =
-                                    (!m.store.read(cx).checked.contains(&id)).then_some(id);
-                                m.remove_profiles(target, win, cx);
-                            }
                             "space" if !unavailable => {
                                 m.check(cx, |marked| {
                                     if !marked.remove(&id) {
@@ -286,13 +277,10 @@ impl Manager {
                                         .update(cx, |m, cx| m.remove_profiles(Some(id), win, cx));
                                 }),
                         );
-                        if store.checked.contains(&id) && store.checked.len() > 1 {
+                        if store.checked.contains(&id) && store.mark_count() > 1 {
                             let owner = manager.clone();
-                            let caption = format!(
-                                "{} ({})",
-                                label("server_remove_many"),
-                                store.checked.len()
-                            );
+                            let caption =
+                                format!("{} ({})", label("server_remove_many"), store.mark_count());
                             menu = menu.item(PopupMenuItem::new(caption).disabled(busy).on_click(
                                 move |_, win, cx| {
                                     let _ =
@@ -324,26 +312,47 @@ impl Manager {
             .into_any_element()
     }
 
+    fn access_group(&mut self, path: &str, cx: &mut Context<Self>) {
+        let expandable = text(&self.search, cx).is_empty();
+        self.selected = None;
+        self.store.update(cx, |s, cx| {
+            s.cursor = None;
+            s.group_cursor = Some(path.to_owned());
+            if expandable {
+                if !s.expanded.remove(path) {
+                    s.expanded.insert(path.to_owned());
+                }
+                s.save_tree(cx);
+            }
+            cx.notify();
+        });
+        cx.notify();
+    }
+
+    fn set_group_marks(&self, path: &str, on: bool, cx: &mut Context<Self>) {
+        let marks = Self::matching_branch(
+            &self.store.read(cx).data,
+            &text(&self.search, cx).to_lowercase(),
+            Some(path),
+        );
+        self.set_marks(marks, on, cx);
+    }
+
     fn group_row(&self, group: &str, depth: usize, query: &str, cx: &Context<Self>) -> AnyElement {
-        let key = group.to_string();
-        let edit = key.clone();
-        let closed = query.is_empty() && !self.store.read(cx).expanded.contains(group);
+        let store = self.store.read(cx);
+        let selected = store.group_cursor.as_deref() == Some(group);
+        let closed = query.is_empty() && !store.expanded.contains(group);
+        let marks = Self::matching_branch(&store.data, query, Some(group));
+        let (marked, total) = marks.state(store);
+        let checked = marked > 0 && marked == total;
+        let name = group.rsplit('/').next().unwrap_or(group);
         let owner = cx.weak_entity();
-        let members = self
-            .store
-            .read(cx)
-            .data
-            .profiles
-            .iter()
-            .filter(|p| {
-                !p.unavailable() && group_contains(group, &p.group) && matches_query(p, query)
-            })
-            .map(|p| p.id)
-            .collect::<Vec<_>>();
-        let name = group.rsplit('/').next().unwrap();
-        let checked = &self.store.read(cx).checked;
-        let marked = members.iter().filter(|i| checked.contains(i)).count();
+        let path = SharedString::from(group.to_owned());
+        let tick = path.clone();
+        let click = path.clone();
+        let key = path.clone();
         div()
+            .id(SharedString::from(format!("server-group-row-{group}")))
             .flex()
             .items_center()
             .gap_1()
@@ -352,87 +361,141 @@ impl Manager {
             .px_1()
             .py_0p5()
             .rounded_sm()
-            .when(marked > 0 && marked == members.len(), |d| {
-                d.bg(cx.theme().accent)
-            })
+            .when(checked, |d| d.bg(cx.theme().accent))
+            .when(selected, |d| d.bg(cx.theme().list_active))
+            .on_key_down(cx.listener(move |m, event: &KeyDownEvent, win, cx| {
+                match event.keystroke.key.as_str() {
+                    "delete" => {
+                        if m.store.read(cx).mark_count() > 0 {
+                            m.remove_profiles(None, win, cx);
+                        } else {
+                            m.remove_group(key.to_string(), win, cx);
+                        }
+                    }
+                    "f2" => m.group_dialog(Some(key.to_string()), win, cx),
+                    "a" if event.keystroke.modifiers.control
+                        || event.keystroke.modifiers.platform =>
+                    {
+                        m.check_matching(cx)
+                    }
+                    _ => return,
+                }
+                cx.stop_propagation();
+            }))
             .child(
                 Checkbox::new(SharedString::from(format!("group-check-{group}")))
                     .accessibility_label(group.to_owned())
-                    .disabled(members.is_empty())
-                    .checked(!members.is_empty() && marked == members.len())
-                    .mixed(marked > 0 && marked < members.len())
-                    .on_change(cx.listener(move |m, v, _, cx| {
-                        m.check(cx, |checked| {
-                            for id in &members {
-                                if *v {
-                                    checked.insert(*id);
-                                } else {
-                                    checked.remove(id);
-                                }
-                            }
-                        });
-                    })),
+                    .disabled(total == 0)
+                    .checked(checked)
+                    .mixed(marked > 0 && !checked)
+                    .on_change(cx.listener(move |m, v, _, cx| m.set_group_marks(&tick, *v, cx))),
             )
             .child(
                 div()
                     .id(SharedString::from(format!("server-group-{group}")))
                     .pl(rems(0.25 + depth.min(6) as f32 * 0.55))
                     .test_support()
+                    .role(Role::TreeItem)
+                    .aria_label(group.to_owned())
+                    .aria_expanded(!closed)
+                    .aria_selected(selected || checked)
+                    .focusable()
+                    .tab_stop(true)
+                    .focus(|s| s.bg(cx.theme().list_active))
+                    .hover(|s| s.bg(cx.theme().list_hover))
                     .cursor_pointer()
                     .min_w_0()
                     .flex_1()
                     .truncate()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(format!("{} {name}", if closed { "▸" } else { "▾" }))
-                    .on_click(cx.listener(move |m, _, _, cx| {
-                        if !text(&m.search, cx).is_empty() {
-                            return;
-                        }
-                        m.store.update(cx, |s, cx| {
-                            if !s.expanded.remove(&key) {
-                                s.expanded.insert(key.clone());
+                    .on_key_down(cx.listener({
+                        let key = path.clone();
+                        move |m, event: &KeyDownEvent, _, cx| {
+                            match event.keystroke.key.as_str() {
+                                "enter" => m.access_group(&key, cx),
+                                "space" => m.set_group_marks(&key, !checked, cx),
+                                _ => return,
                             }
-                            s.save_tree(cx);
-                            cx.notify();
-                        });
-                        cx.notify();
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .on_click(cx.listener(move |m, event: &ClickEvent, _, cx| {
+                        let modifiers = event.modifiers();
+                        if modifiers.control || modifiers.platform {
+                            m.set_group_marks(&click, !checked, cx);
+                        } else {
+                            m.access_group(&click, cx);
+                        }
                     })),
             )
-            .when(!self.sidebar, |d| {
-                d.child(
-                    Button::new(SharedString::from(format!("group-menu-{group}")))
-                        .xsmall()
-                        .ghost()
-                        .label("…")
-                        .tooltip(label("server_group"))
-                        .dropdown_menu(move |menu, _, _| {
-                            let mut menu = menu;
-                            for k in ["ssh_new", "server_group_rename", "server_group_delete"] {
-                                let owner = owner.clone();
-                                let group = edit.clone();
-                                menu = menu.item(PopupMenuItem::new(label(k)).on_click(
-                                    move |_, win, cx| {
-                                        let _ = owner.update(cx, |m, cx| {
-                                            if k == "ssh_new" {
-                                                m.choose(None, win, cx);
-                                                m.group.update(cx, |f, cx| {
-                                                    f.set_value(group.clone(), win, cx)
-                                                });
-                                            } else {
-                                                m.group_dialog(
-                                                    Some(group.clone()),
-                                                    k == "server_group_delete",
-                                                    win,
-                                                    cx,
-                                                );
-                                            }
-                                        });
-                                    },
-                                ));
-                            }
-                            menu
+            .context_menu(move |menu, _, cx| {
+                let Some(manager) = owner.upgrade() else {
+                    return menu;
+                };
+                let store = manager.read(cx).store.read(cx);
+                let busy = store.busy || store.path.is_none();
+                let has_contents = store
+                    .data
+                    .profiles
+                    .iter()
+                    .any(|p| group_contains(&path, &p.group))
+                    || store
+                        .data
+                        .groups
+                        .iter()
+                        .any(|g| g != path.as_ref() && group_contains(&path, g));
+                let add = owner.clone();
+                let group = path.clone();
+                let menu = menu.item(
+                    PopupMenuItem::new(label("ssh_new"))
+                        .disabled(busy)
+                        .on_click(move |_, win, cx| {
+                            let _ = add
+                                .update(cx, |m, cx| m.open_profile_in(group.to_string(), win, cx));
                         }),
-                )
+                );
+                let rename = owner.clone();
+                let group = path.clone();
+                let menu = menu.item(
+                    PopupMenuItem::new(label("server_group_rename"))
+                        .disabled(busy)
+                        .on_click(move |_, win, cx| {
+                            let _ = rename.update(cx, |m, cx| {
+                                m.group_dialog(Some(group.to_string()), win, cx)
+                            });
+                        }),
+                );
+                let remove = owner.clone();
+                let group = path.clone();
+                let mut menu = menu.separator().item(
+                    PopupMenuItem::new(label(if has_contents {
+                        "server_remove_subtree"
+                    } else {
+                        "server_remove_group"
+                    }))
+                    .icon(assets::IconName::Trash)
+                    .disabled(busy)
+                    .on_click(move |_, win, cx| {
+                        let _ =
+                            remove.update(cx, |m, cx| m.remove_group(group.to_string(), win, cx));
+                    }),
+                );
+                if store.checked_groups.contains(path.as_ref()) && store.mark_count() > 1 {
+                    let owner = owner.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(format!(
+                            "{} ({})",
+                            label("server_remove_many"),
+                            store.mark_count()
+                        ))
+                        .disabled(busy)
+                        .on_click(move |_, win, cx| {
+                            let _ = owner.update(cx, |m, cx| m.remove_profiles(None, win, cx));
+                        }),
+                    );
+                }
+                menu
             })
             .into_any_element()
     }
@@ -442,19 +505,23 @@ impl Manager {
         depth: usize,
         query: &str,
         rows: &mut Vec<Row<'a>>,
-        data: &'a Catalog,
-        expanded: &BTreeSet<String>,
+        store: &'a Store,
     ) {
+        let data = &store.data;
         let mut groups = data
             .groups
             .iter()
             .filter(|g| g.rsplit_once('/').map_or("", |(parent, _)| parent) == group)
             .collect::<Vec<_>>();
-        if data.alphabetic {
+        if store.alphabetic {
             groups.sort_by_cached_key(|g| g.to_lowercase());
         }
         for path in groups {
             if !query.is_empty()
+                && !data
+                    .groups
+                    .iter()
+                    .any(|g| group_contains(path, g) && g.to_lowercase().contains(query))
                 && !data
                     .profiles
                     .iter()
@@ -463,8 +530,8 @@ impl Manager {
                 continue;
             }
             rows.push(Row::Group(path, depth));
-            if !query.is_empty() || expanded.contains(path) {
-                Self::branches(path, depth + 1, query, rows, data, expanded);
+            if !query.is_empty() || store.expanded.contains(path) {
+                Self::branches(path, depth + 1, query, rows, store);
             }
         }
         let mut profiles = data
@@ -472,28 +539,24 @@ impl Manager {
             .iter()
             .filter(|p| p.group == group && matches_query(p, query))
             .collect::<Vec<_>>();
-        if data.alphabetic {
+        if store.alphabetic {
             profiles.sort_by_cached_key(|p| p.name.to_lowercase());
         }
         rows.extend(profiles.into_iter().map(|p| Row::Server(p, depth)));
     }
 
-    fn catalog_rows<'a>(
-        &self,
-        query: &str,
-        data: &'a Catalog,
-        expanded: &BTreeSet<String>,
-    ) -> Vec<Row<'a>> {
+    fn catalog_rows<'a>(&self, query: &str, store: &'a Store) -> Vec<Row<'a>> {
+        let data = &store.data;
         let mut rows = Vec::new();
         match self.filter {
-            Filter::All => Self::branches("", 0, query, &mut rows, data, expanded),
+            Filter::All => Self::branches("", 0, query, &mut rows, store),
             Filter::Favorites => {
                 let mut favorites = data
                     .profiles
                     .iter()
                     .filter(|p| p.favorite && matches_query(p, query))
                     .collect::<Vec<_>>();
-                if data.alphabetic {
+                if store.alphabetic {
                     favorites.sort_by_cached_key(|p| p.name.to_lowercase());
                 }
                 rows.extend(favorites.into_iter().map(|p| Row::Server(p, 0)));
@@ -512,37 +575,114 @@ impl Manager {
 
     pub(super) fn visible_servers(&self, cx: &App) -> Vec<u64> {
         let query = text(&self.search, cx).to_lowercase();
-        self.catalog_rows(
-            &query,
-            &self.store.read(cx).data,
-            &self.store.read(cx).expanded,
-        )
-        .into_iter()
-        .filter_map(|row| match row {
-            Row::Server(p, _) if !p.unavailable() => Some(p.id),
-            _ => None,
-        })
-        .collect()
-    }
-
-    // Select all matching profiles, including descendants of closed groups.
-    fn matching(&self, cx: &App) -> Vec<u64> {
-        if self.filter != Filter::All {
-            return self.visible_servers(cx);
-        }
-        let query = text(&self.search, cx).to_lowercase();
-        self.store
-            .read(cx)
-            .data
-            .profiles
-            .iter()
-            .filter(|p| !p.unavailable() && matches_query(p, &query))
-            .map(|p| p.id)
+        self.catalog_rows(&query, self.store.read(cx))
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Server(p, _) if !p.unavailable() => Some(p.id),
+                _ => None,
+            })
             .collect()
     }
+
+    pub(super) fn visible_target(&self, cx: &App) -> Option<selection::Target> {
+        let store = self.store.read(cx);
+        if store.cursor.is_none() && store.group_cursor.is_none() {
+            return None;
+        }
+        let query = text(&self.search, cx).to_lowercase();
+        self.catalog_rows(&query, store)
+            .into_iter()
+            .find_map(|row| match row {
+                Row::Group(path, _) if store.group_cursor.as_deref() == Some(path) => {
+                    Some(selection::Target::Group(path.to_owned()))
+                }
+                Row::Server(profile, _) if store.cursor == Some(profile.id) => {
+                    Some(selection::Target::Profile(profile.id))
+                }
+                _ => None,
+            })
+    }
+
+    // Only a matching folder name can select the folder itself. A matching
+    // profile alone never implies deletion of its parent or its siblings.
+    fn matching_branch(data: &Catalog, query: &str, branch: Option<&str>) -> Marks {
+        let includes = |path: &str| branch.is_none_or(|parent| group_contains(parent, path));
+        let mut ids = Vec::new();
+        let mut protected = BTreeSet::new();
+        for profile in data.profiles.iter().filter(|p| includes(&p.group)) {
+            if profile.unavailable() {
+                // Disabled profiles cannot be marked. Their parents cannot be
+                // removed via Select all, so exclude them from the count too.
+                let mut path = profile.group.as_str();
+                while !path.is_empty() && protected.insert(path) {
+                    path = path.rsplit_once('/').map_or("", |(parent, _)| parent);
+                }
+            } else if matches_query(profile, query) {
+                ids.push(profile.id);
+            }
+        }
+        let groups = data
+            .groups
+            .iter()
+            .filter(|g| {
+                includes(g)
+                    && !protected.contains(g.as_str())
+                    && (query.is_empty() || g.to_lowercase().contains(query))
+            })
+            .cloned()
+            .collect();
+        Marks { ids, groups }
+    }
+
+    fn matching(&self, cx: &App) -> Marks {
+        if self.filter != Filter::All {
+            return Marks {
+                ids: self.visible_servers(cx),
+                groups: Vec::new(),
+            };
+        }
+        let query = text(&self.search, cx).to_lowercase();
+        Self::matching_branch(&self.store.read(cx).data, &query, None)
+    }
+
+    fn matching_state(&self, cx: &App) -> (usize, usize) {
+        self.matching(cx).state(self.store.read(cx))
+    }
+
+    fn set_marks(&self, marks: Marks, on: bool, cx: &mut Context<Self>) {
+        self.store.update(cx, |store, cx| {
+            if on {
+                store.checked.extend(marks.ids);
+                store.checked_groups.extend(marks.groups);
+            } else {
+                for id in marks.ids {
+                    store.checked.remove(&id);
+                }
+                for group in marks.groups {
+                    store.checked_groups.remove(&group);
+                }
+            }
+            store.prune_marks();
+            cx.notify();
+        });
+        cx.notify();
+    }
+
+    fn set_matching(&self, on: bool, cx: &mut Context<Self>) {
+        self.set_marks(self.matching(cx), on, cx);
+    }
+
     fn check_matching(&self, cx: &mut Context<Self>) {
-        let matching = self.matching(cx);
-        self.check(cx, |checked| checked.extend(matching));
+        self.set_matching(true, cx);
+    }
+
+    fn clear_marks(&self, cx: &mut Context<Self>) {
+        self.store.update(cx, |store, cx| {
+            store.checked.clear();
+            store.checked_groups.clear();
+            cx.notify();
+        });
+        cx.notify();
     }
 
     fn rows(&self, cx: &Context<Self>) -> Vec<AnyElement> {
@@ -552,7 +692,7 @@ impl Manager {
         match self.filter {
             Filter::All | Filter::Favorites | Filter::Recent => {
                 rows.extend(
-                    self.catalog_rows(&query, data, &self.store.read(cx).expanded)
+                    self.catalog_rows(&query, self.store.read(cx))
                         .into_iter()
                         .map(|row| match row {
                             Row::Group(path, depth) => self.group_row(path, depth, &query, cx),
@@ -700,209 +840,40 @@ impl Manager {
     pub(super) fn tree(&self, cx: &Context<Self>) -> AnyElement {
         let rows = self.rows(cx);
         let store = self.store.read(cx);
-        let short = |id: &'static str, icon: assets::IconName| {
-            Button::new(id)
-                .ghost()
-                .xsmall()
-                .icon(icon)
-                .tooltip(label(id))
-                .accessibility_label(label(id))
+        let live = self.filter == Filter::Live;
+        let empty = if store.path.is_none() && store.busy {
+            "loading"
+        } else if !text(&self.search, cx).is_empty() {
+            "server_empty"
+        } else {
+            match self.filter {
+                Filter::All => "server_first",
+                Filter::Favorites => "server_no_favorites",
+                Filter::Recent => "server_no_recent",
+                Filter::Live => "server_no_live",
+            }
         };
-        let pinned = self
-            .owner
-            .upgrade()
-            .is_some_and(|w| w.read(cx).server_view.pinned);
-        let pin_label = label(if pinned { "ssh_unpin" } else { "ssh_sidebar" });
-        let owner = self.owner.clone();
-        let right = owner
-            .upgrade()
-            .is_some_and(|w| w.read(cx).server_view.right);
         div()
             .min_w_0()
+            .min_h_0()
             .flex()
+            .flex_1()
             .flex_col()
             .gap_1()
             .text_xs()
-            .when(!self.sidebar, |d| d.w(relative(0.38)))
-            .when(self.sidebar, |d| d.flex_1())
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .flex_shrink_0()
-                    .child(
-                        Button::new("ssh-new")
-                            .small()
-                            .ghost()
-                            .label(label("ssh_new"))
-                            .on_click(cx.listener(|m, _, win, cx| m.open_profile(None, win, cx))),
-                    )
-                    .child(div().flex_1())
-                    .child(self.legacy_menu(cx))
-                    .when(!self.sidebar, |d| {
-                        d.child(
-                            short("server_group_new", assets::IconName::FolderPlus).on_click(
-                                cx.listener(|m, _, win, cx| m.group_dialog(None, false, win, cx)),
-                            ),
-                        )
-                    })
-                    .child(
-                        Button::new("pin-servers")
-                            .small()
-                            .ghost()
-                            .icon(assets::IconName::Pin)
-                            .toggled(pinned)
-                            .tooltip(pin_label.clone())
-                            .accessibility_label(pin_label)
-                            .on_click(cx.listener(|m, _, win, cx| m.pin(win, cx))),
-                    )
-                    .when(self.sidebar, |d| {
-                        d.child(
-                            Button::new("server-placement")
-                                .ghost()
-                                .xsmall()
-                                .label("⋯")
-                                .tooltip(label("ssh_panel_options"))
-                                .accessibility_label(label("ssh_panel_options"))
-                                .dropdown_menu(move |mut menu, _, _| {
-                                    for action in [
-                                        if right { "ssh_left" } else { "ssh_right" },
-                                        "ssh_wider",
-                                        "ssh_narrower",
-                                        "ssh_window",
-                                    ] {
-                                        let owner = owner.clone();
-                                        menu =
-                                            menu.item(PopupMenuItem::new(label(action)).on_click(
-                                                move |_, win, cx| {
-                                                    let _ = owner.update(cx, |w, cx| {
-                                                        let state = &mut w.server_view;
-                                                        match action {
-                                                            "ssh_wider" => {
-                                                                state.width =
-                                                                    (state.width + 2).min(30)
-                                                            }
-                                                            "ssh_narrower" => {
-                                                                state.width =
-                                                                    (state.width - 2).max(16)
-                                                            }
-                                                            "ssh_window" => w.move_servers(win, cx),
-                                                            _ => state.right = !state.right,
-                                                        }
-                                                        cx.notify();
-                                                    });
-                                                },
-                                            ));
-                                    }
-                                    menu
-                                }),
-                        )
-                        .child(
-                            Button::new("server-hide")
-                                .ghost()
-                                .xsmall()
-                                .icon(IconName::Close)
-                                .accessibility_label(label("ssh_hide"))
-                                .tooltip(label("ssh_hide"))
-                                .on_click(cx.listener(|m, _, win, cx| {
-                                    let _ = m.owner.update(cx, |w, cx| w.toggle_servers(win, cx));
-                                })),
-                        )
-                    }),
-            )
+            .child(self.heading(cx))
             .child(
                 Input::new(&self.search)
                     .id("server-search")
                     .small()
                     .aria_label(label("server_search")),
             )
-            .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .flex_shrink_0()
-                    .children(
-                        [
-                            (Filter::All, "server_all", assets::IconName::ListTree),
-                            (Filter::Favorites, "server_favorite", assets::IconName::Star),
-                            (Filter::Recent, "server_recent", assets::IconName::Clock),
-                            (Filter::Live, "server_live", assets::IconName::MonitorDot),
-                        ]
-                        .map(|(filter, key, icon)| {
-                            short(key, icon)
-                                .toggled(self.filter == filter)
-                                .on_click(cx.listener(move |m, _, _, cx| {
-                                    m.filter = filter;
-                                    cx.notify();
-                                }))
-                        }),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        short("server_sort", assets::IconName::ArrowDownAZ)
-                            .toggled(store.data.alphabetic)
-                            .disabled(store.busy)
-                            .on_click(cx.listener(|m, _, win, cx| {
-                                let mut next = m.store.read(cx).data.clone();
-                                next.alphabetic = !next.alphabetic;
-                                m.persist(next, m.selected, win, cx);
-                            })),
-                    ),
-            )
-            .when(self.filter != Filter::Live, |d| {
-                let matching = self.matching(cx);
-                let total = matching.len();
-                let marked = matching
-                    .iter()
-                    .filter(|i| store.checked.contains(i))
-                    .count();
-                d.child(
-                    div()
-                        .flex()
-                        .flex_shrink_0()
-                        .items_center()
-                        .gap_1()
-                        .px_1()
-                        .child(
-                            Checkbox::new("server-toggle-selection")
-                                .accessibility_label(label("server_select_all"))
-                                .checked(!matching.is_empty() && marked == matching.len())
-                                .mixed(marked > 0 && marked < matching.len())
-                                .disabled(store.busy || matching.is_empty())
-                                .on_change(cx.listener(move |m, on, _, cx| {
-                                    m.check(cx, |checked| {
-                                        for id in &matching {
-                                            if *on {
-                                                checked.insert(*id);
-                                            } else {
-                                                checked.remove(id);
-                                            }
-                                        }
-                                    })
-                                })),
-                        )
-                        .child(
-                            Button::new("server-select-all")
-                                .ghost()
-                                .xsmall()
-                                .label(label("server_select_all"))
-                                .disabled(store.busy || marked == total)
-                                .on_click(cx.listener(|m, _, _, cx| m.check_matching(cx))),
-                        )
-                        .child(
-                            Button::new("server-clear-all")
-                                .ghost()
-                                .xsmall()
-                                .label(label("server_clear_all"))
-                                .disabled(store.checked.is_empty())
-                                .on_click(cx.listener(|m, _, _, cx| m.check(cx, BTreeSet::clear))),
-                        ),
-                )
-            })
+            .child(self.view_options(cx))
+            .when(!live, |d| d.child(self.selection_bar(cx)))
             .child(
                 div()
                     .id("ssh-profiles")
+                    .test_support()
                     .min_h_0()
                     .flex_1()
                     .overflow_y_scroll()
@@ -913,19 +884,17 @@ impl Manager {
                         d.child(
                             div()
                                 .py_2()
+                                .px_1()
                                 .text_color(cx.theme().muted_foreground)
-                                .child(label(if store.busy {
-                                    "loading"
-                                } else {
-                                    "server_empty"
-                                })),
+                                .child(label(empty)),
                         )
                     })
                     .children(rows),
             )
-            .when(!store.checked.is_empty(), |d| {
+            .when(!live && store.mark_count() > 0, |d| {
                 d.child(self.selection_actions(cx))
             })
+            .child(self.list_actions(cx))
             .into_any_element()
     }
 }

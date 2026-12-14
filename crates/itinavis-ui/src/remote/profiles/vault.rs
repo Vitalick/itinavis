@@ -409,7 +409,7 @@ impl Manager {
             .is_none_or(|key| *key == binding(&self.profile(cx)))
     }
 
-    fn lock_fields(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn lock_fields(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         for field in [
             &self.password,
             &self.storage.web_password,

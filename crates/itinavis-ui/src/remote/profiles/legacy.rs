@@ -359,6 +359,7 @@ s3={bucket="archive",region="us-east-1",use_env_credentials=true}
 impl Manager {
     pub(super) fn legacy_menu(&self, cx: &Context<Self>) -> impl IntoElement {
         let weak = cx.weak_entity();
+        let can_undo = self.store.read(cx).can_undo_import;
         Button::new("legacy-menu")
             .ghost()
             .xsmall()
@@ -367,15 +368,10 @@ impl Manager {
             .accessibility_label(label("legacy_menu"))
             .disabled(self.store.read(cx).busy || self.store.read(cx).path.is_none())
             .dropdown_menu(move |mut menu, _, _| {
-                let ring = weak.clone();
-                menu = menu
-                    .item(
-                        PopupMenuItem::new(label("keyring_title")).on_click(move |_, win, cx| {
-                            let _ = ring.update(cx, |m, cx| m.keyring(false, win, cx));
-                        }),
-                    )
-                    .separator();
-                for source in [Source::Xml, Source::Toml, Source::Undo] {
+                for source in [Source::Xml, Source::Toml]
+                    .into_iter()
+                    .chain(can_undo.then_some(Source::Undo))
+                {
                     let owner = weak.clone();
                     if matches!(source, Source::Undo) {
                         menu = menu.separator();
@@ -449,12 +445,21 @@ impl Manager {
                         Preview::open(weak, before, plan, identities, source, win, cx);
                     }
                     Ok(Err(restore)) => {
+                        let explanation = format!(
+                            "{}\n\n{} · {}     {} · {}",
+                            label("legacy_undo_description"),
+                            label("server_profiles"),
+                            before.profiles.len().saturating_sub(restore.profiles.len()),
+                            label("server_groups"),
+                            before.groups.len().saturating_sub(restore.groups.len())
+                        );
                         win.open_alert_dialog(cx, move |d, _, _| {
                             let (weak, before, restore) =
                                 (weak.clone(), before.clone(), restore.clone());
                             d.confirm()
-                                .title(label("legacy_undo"))
-                                .button_props(buttons("legacy_undo"))
+                                .title(label("legacy_undo_title"))
+                                .description(explanation.clone())
+                                .button_props(buttons("legacy_undo_button"))
                                 .on_ok(move |_, win, cx| {
                                     let _ = weak.update(cx, |m, cx| {
                                         m.commit_legacy(&before, restore.clone(), false, win, cx)

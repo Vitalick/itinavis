@@ -1,0 +1,118 @@
+use super::{ServerView, Workspace};
+use crate::bind_keys;
+use gpui_kit::{AppContext, TestAppContext, point, px, size, test::TestWindowExt};
+use itinavis_files::{LocalFiles, Location};
+use std::sync::Arc;
+
+#[gpui_kit::test]
+async fn resize_server_list_from_either_side_and_restore_its_width(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1300.), px(820.)));
+    let saved: ServerView =
+        serde_json::from_str(r#"{"visible":true,"pinned":true,"width":18}"#).unwrap();
+    let restore = |state: ServerView, cx: &mut TestAppContext| {
+        cx.update_window(window, |_, win, cx| {
+            workspace.update(cx, |w, cx| {
+                w.restore_servers(state, false, win, cx);
+                cx.notify();
+            })
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    for (right, pinned) in [(false, true), (true, false)] {
+        restore(
+            ServerView {
+                right,
+                pinned,
+                ..saved
+            },
+            cx,
+        );
+        let (width, snapshot) = cx
+            .update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                let before = win.find("server-list").bounds();
+                let edge = win.find("server-resize").bounds();
+                if right {
+                    assert_eq!(edge.left(), before.left());
+                } else {
+                    assert_eq!(edge.right(), before.right());
+                }
+                let start = edge.center();
+                let offset = if right { -83. } else { 83. };
+                win.drag(start, point(start.x + px(offset), start.y), cx);
+                win.render_frame(cx);
+                let width = win.find("server-list").bounds().size.width;
+                assert!((width - before.size.width - px(83.)).abs() <= px(1.));
+                let saved = serde_json::to_string(&workspace.read(cx).server_view).unwrap();
+                (width, saved)
+            })
+            .unwrap();
+        restore(saved, cx);
+        restore(serde_json::from_str(&snapshot).unwrap(), cx);
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert_eq!(win.find("server-list").bounds().size.width, width);
+            win.click("server-resize", cx);
+            win.press(if right { "right" } else { "left" }, cx);
+            win.render_frame(cx);
+            assert!(win.find("server-list").bounds().size.width < width);
+            win.double_click("server-resize", cx);
+            win.render_frame(cx);
+            assert_eq!(
+                win.find("server-list").bounds().size.width,
+                win.rem_size() * 18.
+            );
+        })
+        .unwrap();
+    }
+
+    // Narrowing the window constrains the displayed width without overwriting
+    // the user's preference. Widening restores it with no further interaction.
+    restore(ServerView { width: 40, ..saved }, cx);
+    let resize_window = |width, cx: &mut TestAppContext| {
+        cx.simulate_window_resize(window, size(px(width), px(720.)));
+        cx.run_until_parked();
+    };
+    resize_window(560., cx);
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find("server-list").bounds().right() < px(560.));
+    })
+    .unwrap();
+    resize_window(1300., cx);
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(
+            win.find("server-list").bounds().size.width,
+            win.rem_size() * 40.
+        );
+    })
+    .unwrap();
+    resize_window(560., cx);
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let panel = win.find("server-list").bounds();
+        let edge = win.find("server-resize").bounds().center();
+        win.drag(edge, point(edge.x - px(30.), edge.y), cx);
+        win.render_frame(cx);
+        assert!(win.find("server-list").bounds().size.width < panel.size.width);
+    })
+    .unwrap();
+}
