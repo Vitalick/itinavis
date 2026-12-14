@@ -101,6 +101,18 @@ struct Choice {
     checked: bool,
 }
 
+impl Choice {
+    // Unknown authentication can be fixed in the preview. Keep the selection
+    // independent of readiness, so a bulk edit never selects an excluded row.
+    fn selectable(&self) -> bool {
+        self.profile.is_some() && matches!(self.reason, None | Some("legacy_method_required"))
+    }
+
+    fn in_scope(&self, issues_only: bool) -> bool {
+        self.selectable() && (!issues_only || self.reason.is_some())
+    }
+}
+
 #[derive(Default)]
 struct Plan {
     rows: Vec<Choice>,
@@ -533,8 +545,13 @@ impl Preview {
     }
 
     fn set_all(&mut self, checked: bool, cx: &mut Context<Self>) {
-        for row in &mut self.plan.rows {
-            row.checked = checked && row.profile.is_some() && row.reason.is_none();
+        for row in self
+            .plan
+            .rows
+            .iter_mut()
+            .filter(|r| r.in_scope(self.issues_only))
+        {
+            row.checked = checked;
         }
         cx.notify();
     }
@@ -544,6 +561,17 @@ impl Render for Preview {
     fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let problems = self.plan.rows.iter().filter(|r| r.reason.is_some()).count();
         let count = self.plan.rows.iter().filter(|r| r.checked).count();
+        let pending = self
+            .plan
+            .rows
+            .iter()
+            .any(|r| r.checked && r.reason.is_some());
+        let can_select = |on: bool| {
+            self.plan
+                .rows
+                .iter()
+                .any(|r| r.in_scope(self.issues_only) && r.checked != on)
+        };
         let selected = format!(
             "{} {count}/{}",
             label("legacy_selected"),
@@ -553,12 +581,16 @@ impl Render for Preview {
             format!(
                 "{} {} · {} {}",
                 label("legacy_inherited"),
-                self.plan.rows.iter().filter(|r| r.report.inherited).count(),
+                self.plan
+                    .rows
+                    .iter()
+                    .filter(|r| r.checked && r.report.inherited)
+                    .count(),
                 label("legacy_keys"),
                 self.plan
                     .rows
                     .iter()
-                    .filter(|r| r.report.external_key)
+                    .filter(|r| r.checked && r.report.external_key)
                     .count()
             )
         } else {
@@ -636,6 +668,13 @@ impl Render for Preview {
                     .gap_2()
                     .text_xs()
                     .child(selected)
+                    .when(pending, |d| {
+                        d.child(
+                            div()
+                                .text_color(cx.theme().danger)
+                                .child(label("legacy_method_required")),
+                        )
+                    })
                     .when(self.plan.xml, |d| {
                         let customized = self
                             .plan
@@ -659,14 +698,14 @@ impl Render for Preview {
                         Button::new("legacy-select")
                             .small()
                             .label(label("legacy_select_all"))
-                            .disabled(count + problems == self.plan.rows.len())
+                            .disabled(!can_select(true))
                             .on_click(cx.listener(|v, _, _, cx| v.set_all(true, cx))),
                     )
                     .child(
                         Button::new("legacy-clear")
                             .small()
                             .label(label("legacy_clear"))
-                            .disabled(count == 0)
+                            .disabled(!can_select(false))
                             .on_click(cx.listener(|v, _, _, cx| v.set_all(false, cx))),
                     )
                     .child(div().flex_1())
@@ -674,7 +713,7 @@ impl Render for Preview {
                         Button::new("legacy-apply")
                             .primary()
                             .label(label("legacy_import"))
-                            .disabled(count == 0)
+                            .disabled(count == 0 || pending)
                             .on_click(cx.listener(|p, _, win, cx| {
                                 let _ = p.owner.update(cx, |m, cx| match p.plan.apply(&p.before) {
                                     Ok(next) => m.commit_legacy(&p.before, next, true, win, cx),

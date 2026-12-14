@@ -604,7 +604,7 @@ impl Attempt {
                             .flex_shrink_1(),
                     ),
             )
-            .when(can_forget, |d| {
+            .when(can_forget && self.can_change_method(), |d| {
                 d.child(
                     Button::new("ssh-forget")
                         .small()
@@ -680,13 +680,32 @@ impl Render for Attempt {
             self.question().map(|p| &p.prompt),
             Some(Prompt::Host { .. } | Prompt::ReplaceHost { .. })
         );
-        let blocked = matches!(problem, Some("changed_key" | "revoked_key"));
+        let change_method = self.can_change_method();
+        let entering = !storage
+            && !trust
+            && problem.is_none()
+            && matches!(
+                self.stage,
+                Stage::Name
+                    | Stage::Agent
+                    | Stage::Key
+                    | Stage::Password
+                    | Stage::Interactive
+                    | Stage::SecondFactor
+            );
         let report = self
             .progress
             .iter()
             .copied()
             .map(stage_name)
             .chain(problem.map(label))
+            .chain(self.blocked_key.iter().flat_map(|key| {
+                [
+                    label(key.reason),
+                    key.fingerprint.clone(),
+                    label(key.guidance),
+                ]
+            }))
             .collect::<Vec<_>>()
             .join(" → ");
         let mut title = self.request.title();
@@ -749,11 +768,34 @@ impl Render for Attempt {
                                 .child(label(if storage { "ssh_storage_error" } else { key })),
                         )
                     })
+                    .when_some(self.blocked_key.as_ref(), |d, key| {
+                        d.child(
+                            div()
+                                .id("ssh-host-block")
+                                .test_support()
+                                .flex()
+                                .flex_col()
+                                .items_start()
+                                .gap_2()
+                                .child(label(key.reason))
+                                .child(label("ssh_presented_key"))
+                                .child(
+                                    div()
+                                        .text_color(cx.theme().link)
+                                        .child(key.fingerprint.clone()),
+                                )
+                                .child(
+                                    copy("ssh-copy-fingerprint", "copy", key.fingerprint.clone())
+                                        .xsmall(),
+                                )
+                                .child(label(key.guidance)),
+                        )
+                    })
                     .when(problem.is_some(), |d| {
                         d.child(self.error_actions(report, cx))
                     })
                     .when_some(self.question(), |d, q| d.child(self.prompt(q, cx)))
-                    .when(!storage && !blocked && !trust, |d| {
+                    .when(change_method || entering, |d| {
                         d.child(
                             Checkbox::new("ssh-remember-method")
                                 .checked(self.save)
@@ -765,13 +807,13 @@ impl Render for Attempt {
                         )
                     })
                     .when(
-                        !ask && self.secret.is_some()
+                        entering
+                            && !ask
+                            && self.secret.is_some()
                             && (self.can_store_password() || self.identity.is_some()),
                         |d| d.child(self.remember_scope(cx)),
                     )
-                    .when(self.can_change_method(), |d| {
-                        d.child(self.change_method(cx))
-                    })
+                    .when(change_method, |d| d.child(self.change_method(cx)))
                     .when(ask && !trust, |d| {
                         d.child(div().flex().child(Self::edit_button(cx)))
                     }),

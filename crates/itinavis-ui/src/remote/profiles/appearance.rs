@@ -1,10 +1,14 @@
 //! The profile, defaults and bulk editors share the same color and font controls.
 use super::*;
+use crate::terminal::{Face, Keymap, Logging};
 use gpui_kit::component::color_picker::{
     ColorPicker, ColorPickerEvent, ColorPickerState, ColorSelect,
 };
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use itinavis_terminal::PaletteOverrides;
+
+pub(super) mod extras;
+mod library;
 
 type Color = Entity<ColorPickerState>;
 
@@ -13,6 +17,7 @@ impl Preferences {
         terminal::Appearance::new(
             self.font_family.as_deref(),
             self.font_size,
+            self.face,
             PaletteOverrides {
                 foreground: self.foreground,
                 background: self.background,
@@ -26,6 +31,13 @@ impl Preferences {
 pub(super) struct Form {
     font: Field,
     size: Field,
+    face: Option<Face>,
+    logging: Option<Logging>,
+    keymap: Option<Keymap>,
+    nodelay: Option<bool>,
+    compression: Option<bool>,
+    address_family: Option<u8>,
+    keepalive_max: Field,
     foreground: Color,
     background: Color,
     // Allocate the sixteen pickers only for profiles with a custom palette.
@@ -76,6 +88,13 @@ impl Form {
         Self {
             font: field(),
             size: field(),
+            keepalive_max: field(),
+            face: None,
+            logging: None,
+            keymap: None,
+            nodelay: None,
+            compression: None,
+            address_family: None,
             foreground: color(None, win, cx),
             background: color(None, win, cx),
             ansi: None,
@@ -83,6 +102,19 @@ impl Form {
     }
 
     pub(super) fn load(&mut self, p: &Preferences, win: &mut Window, cx: &mut Context<Manager>) {
+        self.face = p.face;
+        self.logging = p.logging;
+        self.keymap.clone_from(&p.keymap);
+        self.compression = p.compression;
+        self.nodelay = p.nodelay;
+        self.address_family = p.address_family;
+        self.keepalive_max.update(cx, |f, cx| {
+            f.set_value(
+                p.keepalive_max.map(|v| v.to_string()).unwrap_or_default(),
+                win,
+                cx,
+            )
+        });
         self.font.update(cx, |f, cx| {
             f.set_value(p.font_family.clone().unwrap_or_default(), win, cx)
         });
@@ -119,11 +151,19 @@ impl Form {
     pub(super) fn draft(&self, scheme: &str, cx: &App) -> Preferences {
         let family = text(&self.font, cx);
         let size = text(&self.size, cx);
+        let retries = text(&self.keepalive_max, cx);
         let read = |f: &Color| f.read(cx).value().map(terminal::packed);
         Preferences {
             terminal_scheme: (scheme != "server_inherit").then(|| scheme.to_owned()),
             font_family: (!family.is_empty()).then_some(family),
             font_size: (!size.is_empty()).then(|| size.parse().unwrap_or(0)),
+            face: self.face,
+            logging: self.logging,
+            keymap: self.keymap.clone(),
+            nodelay: self.nodelay,
+            compression: self.compression,
+            address_family: self.address_family,
+            keepalive_max: (!retries.is_empty()).then(|| retries.parse().unwrap_or(u32::MAX)),
             foreground: read(&self.foreground),
             background: read(&self.background),
             ansi_colors: self
@@ -147,10 +187,14 @@ impl Manager {
             ansi_colors: p.prefs.ansi_colors,
             ..Default::default()
         };
+        self.apply_colors(&colors, win, cx);
+    }
+
+    fn apply_colors(&mut self, colors: &Preferences, win: &mut Window, cx: &mut Context<Self>) {
         let scheme = colors.scheme().map_or("server_inherit", Scheme::key);
         self.scheme
             .update(cx, |f, cx| f.set_selected_value(&scheme, win, cx));
-        self.appearance.load_colors(&colors, win, cx);
+        self.appearance.load_colors(colors, win, cx);
         if self.page == Page::Batch {
             self.changes
                 .extend(["ssh_scheme", "base_text", "base_bg", "server_ansi"]);
@@ -229,6 +273,7 @@ impl Manager {
                     .into_any_element(),
             ));
         }
+        rows = rows.child(row("server_face", self.face_editor(busy, cx)));
         if let Err(key) = prefs.validate() {
             rows = rows.child(
                 div()
@@ -316,6 +361,7 @@ impl Manager {
                 .child(self.copy_colors_menu(cx)),
         );
         rows.child(row("server_ansi", ansi.into_any_element()))
+            .child(self.palette_library(scheme, &palette, busy, cx))
             .child(
                 div()
                     .text_xs()
@@ -345,6 +391,7 @@ pub(super) fn apply_changes(
     if update("server_font_size", size(p.font_size), size(patch.font_size)) {
         p.font_size = patch.font_size;
     }
+    extras::apply_changes(p, patch, update);
     let hex = |v: Option<u32>| v.map_or_else(inherited, |v| format!("#{v:06X}"));
     for (key, current, next) in [
         ("base_text", &mut p.foreground, patch.foreground),
@@ -368,7 +415,7 @@ pub(super) fn apply_changes(
 mod tests {
     use super::{Manager, Page, Preferences, Scheme, Store, apply_changes, editor};
     use crate::{Workspace, bind_keys};
-    use gpui_kit::{AppContext, TestAppContext, WindowOptions, test::TestWindowExt};
+    use gpui_kit::{AppContext, TestAppContext, WindowOptions, px, size, test::TestWindowExt};
     use itinavis_files::{LocalFiles, Location};
     use std::sync::Arc;
 
@@ -424,6 +471,219 @@ mod tests {
         assert_eq!(current.validate(), Err("server_rgb_error"));
         current.font_family = Some("name\nline".into());
         assert_eq!(current.validate(), Err("server_font_error"));
+    }
+
+    async fn test_window(
+        cx: &mut TestAppContext,
+        path: &std::path::Path,
+    ) -> (gpui_kit::AnyWindowHandle, gpui_kit::Entity<Workspace>) {
+        let folder = Location {
+            source: Arc::new(LocalFiles),
+            path: path.into(),
+        };
+        let (window, workspace) = cx
+            .update(|cx| {
+                gpui_kit::init(cx);
+                bind_keys(cx);
+                cx.set_reduce_motion(true);
+                gpui_kit::open_window(WindowOptions::default(), cx, move |win, cx| {
+                    cx.new(|cx| Workspace::new(folder, win, cx))
+                })
+            })
+            .await
+            .unwrap();
+        cx.simulate_window_resize(window, size(px(1450.), px(2050.)));
+        (window, workspace)
+    }
+
+    #[gpui_kit::test]
+    async fn edit_terminal_and_transport_in_a_v1_profile_without_new_fields(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::terminal::{Face, Logging};
+        use gpui_kit::{ScrollDelta, point};
+        use itinavis::label;
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("profiles.json");
+        let original = r#"{"version":1,"profiles":[{"id":123,"name":"Old","group":"Lab","favorite":true,
+            "host":"old.test","port":2222,"user":"me","private_key":"","prefs":{"scrollback":42}}],
+            "groups":["Lab"],"defaults":{},"recent":[123],"alphabetic":false}"#;
+        std::fs::write(&path, original).unwrap();
+        let before = super::catalog::load(&path).unwrap();
+        assert!(before.palettes.is_empty());
+        let old = &before.profiles[0].prefs;
+        assert_eq!(
+            old,
+            &Preferences {
+                scrollback: Some(42),
+                ..Default::default()
+            }
+        );
+        let (window, workspace) = test_window(cx, temp.path()).await;
+        let store = cx.update(|cx| Store::open(Ok(path.clone()), cx));
+        cx.run_until_parked();
+        let form = cx
+            .update_window(window, |_, win, cx| {
+                workspace.update(cx, |w, cx| {
+                    Manager::dialog(store, w.active, Page::Account, Some(123), win, cx)
+                })
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| assert_eq!(&form.read(cx).profile(cx).prefs, old));
+        let click = |cx: &mut TestAppContext, id: &'static str| {
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                assert!(win.find(id).visible(), "{id}");
+                win.click(id, cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        };
+        let choose = |cx: &mut TestAppContext, id, item: &str| {
+            click(cx, id);
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                let mut menu = win.within("popup-menu");
+                let action = menu.find_by_label(item);
+                menu.click(action.path().last().unwrap().clone(), cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        };
+        click(cx, "server_options");
+        choose(cx, "server-face-weight", &label("server_face_bold"));
+        click(cx, "server_face_italic");
+        click(cx, "server_face_strike");
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.scroll(
+                "server-fields",
+                ScrollDelta::Pixels(point(px(0.), px(-1300.))),
+                cx,
+            );
+        })
+        .unwrap();
+        cx.run_until_parked();
+        click(cx, "server-add-key");
+        choose(cx, "server-key-target-backspace", "HOME");
+        choose(cx, "server_logging", &label("terminal_log_text"));
+        click(cx, "server_keepalive_max");
+        cx.update_window(window, |_, win, cx| win.input("8", cx))
+            .unwrap();
+        cx.run_until_parked();
+        choose(cx, "server_ip_family", "IPv4");
+        choose(cx, "server_nodelay", &label("server_option_off"));
+        choose(cx, "server_compression", &label("server_option_on"));
+        let mut expected = before.clone();
+        let p = &mut expected.profiles[0].prefs;
+        p.face = Some(Face {
+            weight: 700,
+            italic: true,
+            strike: true,
+            underline: false,
+        });
+        p.logging = Some(Logging::Text);
+        p.keymap
+            .get_or_insert_default()
+            .bindings
+            .insert("backspace".into(), "home".into());
+        p.keepalive_max = Some(8);
+        p.address_family = Some(4);
+        p.nodelay = Some(false);
+        p.compression = Some(true);
+        cx.update(|cx| assert_eq!(&form.read(cx).profile(cx).prefs, p));
+        click(cx, "ssh-save");
+        assert_eq!(super::catalog::load(&path).unwrap(), expected);
+    }
+
+    #[gpui_kit::test]
+    async fn save_and_use_a_named_palette_across_editor_restarts(cx: &mut TestAppContext) {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("profiles.json");
+        let (window, workspace) = test_window(cx, temp.path()).await;
+        let open = |cx: &mut TestAppContext| {
+            let form = cx
+                .update_window(window, |_, win, cx| {
+                    let store = Store::open(Ok(path.clone()), cx);
+                    workspace.update(cx, |w, cx| {
+                        Manager::dialog(store, w.active, Page::Options, None, win, cx)
+                    })
+                })
+                .unwrap();
+            cx.run_until_parked();
+            form
+        };
+        let click = |cx: &mut TestAppContext, id: &'static str| {
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                match id {
+                    "save-palette" => win.within(("dialog-instance", 1usize)).click("ok", cx),
+                    "delete-palette" => win.within(("dialog-instance", 3usize)).click("ok", cx),
+                    id => win.click(id, cx),
+                }
+            })
+            .unwrap();
+            cx.run_until_parked();
+        };
+        let form = open(cx);
+        cx.update_window(window, |_, win, cx| {
+            form.update(cx, |m, cx| {
+                m.set_prefs(&custom(), win, cx);
+                cx.notify();
+            })
+        })
+        .unwrap();
+        cx.run_until_parked();
+        click(cx, "server-palette-save");
+        click(cx, "server-palette-name");
+        cx.update_window(window, |_, win, cx| win.input("Indigo", cx))
+            .unwrap();
+        cx.run_until_parked();
+        click(cx, "save-palette");
+        let catalog = super::catalog::load(&path).unwrap();
+        assert_eq!(
+            catalog.palettes["Indigo"].ansi,
+            custom().ansi_colors.unwrap()
+        );
+        assert!(catalog.profiles.is_empty());
+        cx.update_window(window, |_, win, cx| {
+            form.update(cx, |m, cx| {
+                assert_eq!(m.profile(cx).prefs, custom());
+                m.close_form(win, cx);
+            })
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let form = open(cx);
+        click(cx, "server-palettes");
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.press("down", cx);
+            win.press("enter", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            form.update(cx, |m, cx| {
+                let p = m.profile(cx).prefs;
+                let palette = p.appearance(cx).palette(p.scheme().unwrap(), cx);
+                assert_eq!(palette.ansi_colors(), custom().ansi_colors.unwrap());
+                assert_eq!(palette.plain().background(), custom().background.unwrap());
+                assert!(p.font_size.is_none());
+                m.edit_palette(Some("Indigo".to_owned()), None, win, cx);
+            })
+        })
+        .unwrap();
+        cx.run_until_parked();
+        click(cx, "delete-palette");
+        assert!(super::catalog::load(&path).unwrap().palettes.is_empty());
+        cx.update(|cx| {
+            assert_eq!(
+                form.read(cx).profile(cx).prefs.ansi_colors,
+                custom().ansi_colors
+            )
+        });
     }
 
     #[gpui_kit::test]

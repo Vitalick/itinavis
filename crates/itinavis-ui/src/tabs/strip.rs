@@ -318,7 +318,7 @@ impl Workspace {
                 menu = menu.item(action("server_files", |w, id, win, cx| {
                     w.focus_files(id, win, cx)
                 }));
-            } else {
+            } else if !slot.direct_root() {
                 let key = if slot.is_elevated(cx) {
                     "sudo_files_off"
                 } else {
@@ -360,7 +360,7 @@ impl Workspace {
         let stationary = (self.groups[&group].tabs.len() == 1).then_some(group);
         let name = self.display_name(id, cx);
         let full = self.describe(slot.pane.read(cx).folder(), cx);
-        let elevated = slot.is_elevated(cx);
+        let privilege = slot.privilege_marker(cx);
         let owner = cx.weak_entity();
         let icon = if self.locked(id, cx) {
             assets::IconName::Lock
@@ -384,8 +384,8 @@ impl Workspace {
             .id(("tab", id))
             .test_support()
             .role(Role::Tab)
-            .aria_label(if elevated {
-                format!("SUDO · {name}")
+            .aria_label(if let Some(marker) = privilege {
+                format!("{marker} · {name}")
             } else {
                 name.clone()
             })
@@ -422,8 +422,10 @@ impl Workspace {
             .tooltip(move |win, cx| {
                 gpui_kit::component::tooltip::Tooltip::new(full.clone()).build(win, cx)
             })
-            .when(elevated, |d| d.child(Self::sudo_badge(id, cx)))
-            .when(!elevated, |d| {
+            .when_some(privilege, |d, marker| {
+                d.child(Self::privilege_badge(id, marker, cx))
+            })
+            .when(privilege.is_none(), |d| {
                 d.child(Icon::new(icon).small().text_color(if self.active == id {
                     cx.theme().link
                 } else {
@@ -584,8 +586,8 @@ impl Workspace {
                 d.children(visible.iter().map(|&id| self.tab_button(group, id, cx)))
             })
             .when(!show, |d| {
-                d.when(self.files[&id].is_elevated(cx), |d| {
-                    d.child(Self::sudo_badge(id, cx))
+                d.when_some(self.files[&id].privilege_marker(cx), |d, marker| {
+                    d.child(Self::privilege_badge(id, marker, cx))
                 })
                 .child(
                     div()
@@ -626,8 +628,8 @@ impl Workspace {
                             for &t in &current.tabs {
                                 let owner = cx.weak_entity();
                                 let mut caption = w.display_name(t, cx);
-                                if w.files[&t].is_elevated(cx) {
-                                    caption.insert_str(0, "SUDO · ");
+                                if let Some(marker) = w.files[&t].privilege_marker(cx) {
+                                    caption = format!("{marker} · {caption}");
                                 }
                                 menu = menu.item(
                                     PopupMenuItem::new(caption)
@@ -794,10 +796,31 @@ impl Workspace {
                                 ),
                         )
                         .child(
-                            div().min_h_0().flex_1().child(
-                                FilePane::folder_preview(&self.files[&link.source].pane, cx)
-                                    .unwrap_or_else(|| link.pane.clone().into_any_element()),
-                            ),
+                            div()
+                                .min_h_0()
+                                .flex_1()
+                                .capture_key_down(cx.listener(|w, e: &KeyDownEvent, win, cx| {
+                                    if e.keystroke.key != "escape"
+                                        || e.keystroke.modifiers != Modifiers::default()
+                                        || win.has_active_dialog(cx)
+                                    {
+                                        return;
+                                    }
+                                    if let Some(link) = &w.preview {
+                                        if !link
+                                            .pane
+                                            .update(cx, |pane, cx| pane.clear_tree_filter(win, cx))
+                                        {
+                                            w.dismiss(win, cx);
+                                        }
+                                        win.prevent_default();
+                                        cx.stop_propagation();
+                                    }
+                                }))
+                                .child(
+                                    FilePane::folder_preview(&self.files[&link.source].pane, cx)
+                                        .unwrap_or_else(|| link.pane.clone().into_any_element()),
+                                ),
                         )
                         .into_any_element();
                 }
@@ -852,7 +875,7 @@ impl Workspace {
                         div()
                             .id(("body", group))
                             .test_support()
-                            .when(slot.is_elevated(cx), |d| {
+                            .when(slot.privilege_marker(cx).is_some(), |d| {
                                 d.border_2().border_color(cx.theme().button_danger)
                             })
                             .relative()
@@ -926,7 +949,9 @@ impl Workspace {
                                     .when(self.can_cd_here(id, cx), |row| {
                                         row.child(self.cd_here_button(id, cx))
                                     })
-                                    .child(self.sudo_button(id, cx)),
+                                    .when(!slot.direct_root(), |row| {
+                                        row.child(self.sudo_button(id, cx))
+                                    }),
                             )
                         },
                     )

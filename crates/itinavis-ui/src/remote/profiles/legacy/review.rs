@@ -1,47 +1,66 @@
 use super::*;
 use gpui_kit::{Div, InteractiveElement, StatefulInteractiveElement};
 
-impl Preview {
-    pub(super) fn overview(&self, win: &mut Window, cx: &mut Context<Self>) {
-        let mut totals = [0usize; 4];
-        let mut omitted = std::collections::BTreeMap::new();
-        let mut fields = std::collections::BTreeMap::new();
-        for row in &self.plan.rows {
-            let group = match row.reason {
-                None => 0,
-                Some("legacy_duplicate") => 2,
-                Some(_) if row.profile.is_some() => 1,
-                _ => 3,
-            };
-            totals[group] += 1;
-            if row.checked {
-                for part in &row.report.omitted {
-                    *omitted.entry(part.key()).or_insert(0usize) += 1;
-                }
+#[derive(Default)]
+pub(super) struct Summary<'a> {
+    pub ready: usize,
+    pub attention: usize,
+    pub unknown: usize,
+    pub omitted: std::collections::BTreeMap<&'static str, usize>,
+    pub fields: std::collections::BTreeMap<&'a str, usize>,
+}
+
+impl Plan {
+    pub(super) fn summary(&self) -> Summary<'_> {
+        let mut summary = Summary::default();
+        for row in self.rows.iter().filter(|r| r.checked) {
+            if row.reason.is_none() {
+                summary.ready += 1;
+            } else {
+                summary.attention += 1;
             }
+            for part in &row.report.omitted {
+                *summary.omitted.entry(part.key()).or_default() += 1;
+            }
+            summary.unknown += row.report.unknown;
             for name in &row.report.review {
-                *fields.entry(name).or_insert(0usize) += 1;
+                *summary.fields.entry(name).or_default() += 1;
             }
         }
-        let status = [
-            "legacy_ready",
-            "legacy_attention",
-            "legacy_conflicts",
-            "legacy_skipped",
-        ]
-        .into_iter()
-        .zip(totals)
-        .map(|(key, count)| format!("{} {count}", label(key)))
-        .collect::<Vec<_>>()
-        .join(" · ");
+        summary
+    }
+}
+
+impl Preview {
+    pub(super) fn overview(&self, win: &mut Window, cx: &mut Context<Self>) {
+        let Summary {
+            ready,
+            attention,
+            unknown,
+            omitted,
+            fields,
+        } = self.plan.summary();
+        let status = format!(
+            "{} {}/{} · {} {} · {} {}",
+            label("legacy_selected"),
+            ready + attention,
+            self.plan.rows.len(),
+            label("legacy_ready"),
+            ready,
+            label("legacy_attention"),
+            attention
+        );
         let mut excluded = self.plan.excluded.join(", ");
         if self.plan.unknown_sections > 0 {
             excluded.push_str(&format!(" (+{})", self.plan.unknown_sections));
         }
         let mut fields = fields
             .into_iter()
-            .map(|(name, n)| (name.clone(), n))
+            .map(|(name, n)| (name.to_owned(), n))
             .collect::<Vec<_>>();
+        if unknown > 0 {
+            fields.push((label("legacy_unknown_names"), unknown));
+        }
         fields.sort_by_key(|(_, n)| *n);
         let omitted = omitted
             .into_iter()
@@ -113,7 +132,9 @@ impl Preview {
 
     pub(super) fn set_source(&mut self, one: Option<usize>, value: &str) {
         for (index, row) in self.plan.rows.iter_mut().enumerate() {
-            if one.map_or(!row.checked, |i| i != index) {
+            if one.map_or(!row.checked || !row.in_scope(self.issues_only), |i| {
+                i != index
+            }) {
                 continue;
             }
             let Some(profile) = row.profile.as_mut().filter(|p| p.storage.is_none()) else {
@@ -123,15 +144,15 @@ impl Preview {
             profile.agent = match value {
                 "" => row.report.original_auth.clone(),
                 "ssh_agent" | "ssh_pageant" | "ssh_only_password" | "ssh_interactive"
-                | "ssh_public_auto" | "ssh_prompts_auto" => Some(value.to_owned()),
+                | "ssh_public_auto" | "ssh_prompts_auto" | "ssh_only_name" => {
+                    Some(value.to_owned())
+                }
                 _ => {
                     profile.private_key = value.to_owned();
                     Some("ssh_only_key".into())
                 }
             };
-            let blocked = row.reason.is_some();
             row.reason = row.report.issue(profile);
-            row.checked = row.reason.is_none() && (blocked || row.checked);
         }
     }
 
@@ -145,15 +166,14 @@ impl Preview {
             (label("legacy_auth_original"), String::new()),
             (label("ssh_agent"), "ssh_agent".to_string()),
         ];
-        if one.is_some() {
-            for method in [
-                "ssh_public_auto",
-                "ssh_prompts_auto",
-                "ssh_interactive",
-                "ssh_only_password",
-            ] {
-                sources.push((label(method), method.to_owned()));
-            }
+        for method in [
+            "ssh_public_auto",
+            "ssh_prompts_auto",
+            "ssh_interactive",
+            "ssh_only_password",
+            "ssh_only_name",
+        ] {
+            sources.push((label(method), method.to_owned()));
         }
         if cfg!(windows) {
             sources.push((label("ssh_pageant"), "ssh_pageant".to_string()));
@@ -167,6 +187,15 @@ impl Preview {
         Button::new(("import-source", one.unwrap_or(4096)))
             .small()
             .label(title)
+            .disabled(
+                one.is_none()
+                    && !self.plan.rows.iter().any(|r| {
+                        r.checked
+                            && r.in_scope(self.issues_only)
+                            && r.profile.as_ref().is_some_and(|p| p.storage.is_none())
+                    }),
+            )
+            .dropdown_caret(true)
             .dropdown_menu(move |mut menu, _, _| {
                 for (name, key) in &sources {
                     let owner = owner.clone();
@@ -192,7 +221,7 @@ impl Preview {
             .plan
             .rows
             .iter()
-            .filter(|r| r.checked)
+            .filter(|r| r.checked && r.in_scope(self.issues_only))
             .filter_map(|row| {
                 let profile = row.profile.as_ref().filter(|p| p.storage.is_none())?;
                 Some(
@@ -214,7 +243,11 @@ impl Preview {
             .gap_2()
             .items_center()
             .text_xs()
-            .child(label("legacy_sources"))
+            .child(label(if self.issues_only {
+                "legacy_sources_filtered"
+            } else {
+                "legacy_sources"
+            }))
             .child(self.source_button(None, source, cx))
     }
 
@@ -276,6 +309,50 @@ impl Preview {
                 }
                 if let Some(size) = prefs.font_size {
                     terminal.push(format!("{size} px"));
+                }
+                use super::super::appearance::extras::{face_text, keymap_text};
+                if prefs.face.is_some() {
+                    terminal.push(face_text(prefs.face));
+                }
+                if let Some(keys) = &prefs.keymap {
+                    terminal.push(format!(
+                        "{} · {}",
+                        label("server_keymap"),
+                        keymap_text(Some(keys))
+                    ));
+                }
+                if let Some(mode) = prefs.logging {
+                    terminal.push(format!(
+                        "{} · {}",
+                        label("server_logging"),
+                        label(mode.label())
+                    ));
+                }
+                if let Some(retries) = prefs.keepalive_max {
+                    terminal.push(format!("{} {retries}", label("server_keepalive_max")));
+                }
+                if let Some(family) = prefs.address_family {
+                    terminal.push(if family == 0 {
+                        label("server_ip_auto")
+                    } else {
+                        format!("IPv{family}")
+                    });
+                }
+                for (key, enabled) in [
+                    ("server_nodelay", prefs.nodelay),
+                    ("server_compression", prefs.compression),
+                ] {
+                    if let Some(value) = enabled {
+                        terminal.push(format!(
+                            "{} · {}",
+                            label(key),
+                            label(if value {
+                                "server_option_on"
+                            } else {
+                                "server_option_off"
+                            })
+                        ));
+                    }
                 }
                 for (key, value) in [
                     ("base_text", prefs.foreground),

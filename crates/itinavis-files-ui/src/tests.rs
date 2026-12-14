@@ -1040,9 +1040,15 @@ async fn inline_filter_previews_names_and_keeps_only_committed_masks(cx: &mut Te
         assert!(p.entries.is_empty());
         assert!(p.masks.is_empty());
     });
+    act(cx, |win, cx| win.within("filter-mask").click("clean", cx));
+    pane.update(cx, |p, _| {
+        assert!(p.filter().is_empty());
+        assert_eq!(p.entries.len(), 4);
+    });
     act(cx, |win, cx| {
+        assert_eq!(win.find("filter-mask").value(), Some(""));
         assert_eq!(win.find("filter-mask").focused(), Some(true));
-        win.input("Т*?.txt", cx);
+        win.input("ОТ*?.txt", cx);
     });
     pane.update(cx, |p, _| {
         assert_eq!(p.entries.len(), 1);

@@ -123,6 +123,42 @@ fn record(path: PathBuf, mode: Mode, reader: async_channel::Receiver<Vec<u8>>) -
 }
 
 impl Shell {
+    // Neither an imported profile nor a remote process may choose a path or
+    // silently start recording. Offer this only inside the relevant tab.
+    pub(super) fn logging_offer(&self, mode: Logging, cx: &Context<Self>) -> Div {
+        div()
+            .flex()
+            .flex_wrap()
+            .gap_1()
+            .items_center()
+            .child(
+                Button::new("term-profile-log")
+                    .small()
+                    .label(label(mode.label()))
+                    .on_click(cx.listener(move |s, _, win, cx| {
+                        s.confirm_log(
+                            if mode == Logging::Raw {
+                                Mode::Raw
+                            } else {
+                                Mode::Plain
+                            },
+                            win,
+                            cx,
+                        );
+                    })),
+            )
+            .child(
+                Button::new("term-profile-log-dismiss")
+                    .small()
+                    .ghost()
+                    .label(label("dismiss"))
+                    .on_click(cx.listener(|s, _, _, cx| {
+                        s.log_offer = None;
+                        cx.notify();
+                    })),
+            )
+    }
+
     pub(super) fn record_output(&mut self, bytes: &[u8]) {
         if let Some(queue) = &self.recording
             && queue.try_send(bytes.to_vec()).is_err()
@@ -150,6 +186,7 @@ impl Shell {
         }
         self.log_id += 1;
         let id = self.log_id;
+        self.log_offer = None;
         self.recording = Some(input);
         self.error = None;
         cx.notify();

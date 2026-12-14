@@ -7,6 +7,7 @@ use itinavis_terminal::{Emulation, Scheme};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod appearance;
+mod behavior;
 mod network;
 #[cfg(test)]
 mod tests_extended;
@@ -99,7 +100,7 @@ impl Report {
                 self.unknown += 1;
                 continue;
             }
-            if child.text().is_none_or(|v| v.trim().is_empty() || v == "0")
+            if child.text().is_none_or(|v| v.trim().is_empty())
                 && !child.children().any(|n| n.is_element())
             {
                 continue;
@@ -401,6 +402,7 @@ impl Plan {
                         }
                     }
                     appearance::font(node, &mut profile.prefs, &mut report);
+                    behavior::apply(node, &mut profile.prefs, &mut report);
                     references
                         .colors
                         .apply(node, &mut profile.prefs, &mut report);
@@ -446,7 +448,7 @@ impl Plan {
                 } else {
                     protocol.to_owned()
                 },
-                checked: reason.is_none(),
+                checked: reason.is_none() || reason == Some("legacy_method_required"),
                 reason,
                 profile: result.ok(),
             });
@@ -658,6 +660,17 @@ mod tests {
         }
         eprintln!("validation={skipped:?}");
         let prefs = || draft.profiles.iter().map(|p| &p.prefs);
+        let summary = plan.summary();
+        eprintln!(
+            "selected={} unresolved={} unmapped_fields={} styles={} keyboard={} logging={} compression={}",
+            summary.ready + summary.attention,
+            summary.attention,
+            summary.fields.len(),
+            prefs().filter(|p| p.face.is_some()).count(),
+            prefs().filter(|p| p.keymap.is_some()).count(),
+            prefs().filter(|p| p.logging.is_some()).count(),
+            prefs().filter(|p| p.compression.is_some()).count(),
+        );
         assert!(prefs().flat_map(|p| &p.forwards).all(|rule| !rule.enabled));
         eprintln!(
             "fonts={} custom_colors={} ansi={} keepalive={} disabled_forwards={}",

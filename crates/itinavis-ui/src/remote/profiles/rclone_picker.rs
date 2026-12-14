@@ -162,7 +162,31 @@ impl Render for RemoteList {
 
 #[cfg(test)]
 mod tests {
-    use super::{Remote, filtered};
+    use super::{Remote, RemoteList, filtered};
+
+    #[gpui_kit::test]
+    async fn clear_remote_filter_restores_named_remotes(cx: &mut gpui_kit::TestAppContext) {
+        super::super::tests::check_storage_filter(
+            cx,
+            |command| RemoteList {
+                owner: gpui_kit::WeakEntity::new_invalid(),
+                generation: 0,
+                command,
+                current: String::new(),
+                entries: ["alpha", "beta"]
+                    .map(|name| Remote {
+                        name: name.into(),
+                        backend: "s3".into(),
+                    })
+                    .into(),
+                backend: None,
+                loading: false,
+                error: None,
+            },
+            |list| &list.command,
+        )
+        .await;
+    }
 
     #[test]
     fn exact_backend_filter_returns_the_selected_named_remote() {

@@ -92,6 +92,7 @@ pub(super) struct Live {
 
 #[derive(Default)]
 struct Diagnostics {
+    root_login: bool,
     steps: Vec<Stage>,
     unavailable: Option<&'static str>,
     credential: Option<profiles::vault::LoginKey>,
@@ -377,6 +378,9 @@ impl Workspace {
             .files
             .clone()
             .unwrap_or_else(channels::terminal_location);
+        // Use the effective SSH login after any retry, never a profile title
+        // or a host name that happens to contain "root".
+        opened.diagnostics.root_login = opened.connection.is_some() && req.options.user == "root";
         let session = Arc::new(Live {
             title,
             profile: req.profile,

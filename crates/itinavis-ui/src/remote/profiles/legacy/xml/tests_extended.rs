@@ -1,4 +1,6 @@
+use super::super::options::Part;
 use super::{Catalog, Plan};
+use crate::terminal::{Face, Logging};
 
 fn read(global: &str, session: &str) -> Plan {
     let source = format!(
@@ -21,6 +23,8 @@ fn hex(data: &[u8]) -> String {
 fn normal_font_and_named_palette_are_resolved_without_changing_shared_defaults() {
     let mut font = [0; 96];
     font[..4].copy_from_slice(&(-17_i32).to_le_bytes());
+    font[16..20].copy_from_slice(&700_i32.to_le_bytes());
+    font[20..23].copy_from_slice(&[1, 1, 1]);
     for (slot, unit) in font[28..]
         .as_chunks_mut::<2>()
         .0
@@ -47,6 +51,15 @@ fn normal_font_and_named_palette_are_resolved_without_changing_shared_defaults()
     assert_eq!(p.font_family.as_deref(), Some("Моно"));
     assert_eq!(p.font_size, Some(17));
     assert_eq!(
+        p.face,
+        Some(Face {
+            weight: 700,
+            italic: true,
+            underline: true,
+            strike: true
+        })
+    );
+    assert_eq!(
         (p.foreground, p.background),
         (Some(0x004567), Some(0x084567))
     );
@@ -57,6 +70,89 @@ fn normal_font_and_named_palette_are_resolved_without_changing_shared_defaults()
     let row = &duplicate.rows[0];
     assert!(row.report.review.contains("Color Scheme"));
     assert!(row.profile.as_ref().unwrap().prefs.foreground.is_none());
+}
+
+#[test]
+fn selected_summary_counts_unknown_zero_and_omissions_only_for_checked_rows() {
+    let mut plan = Plan::xml(r#"<VanDyke><key name="Sessions">
+        <key name="One"><string name="Protocol Name">SSH2</string><string name="Hostname">one.test</string>
+            <dword name="Unknown switching flag">0</dword><dword name="Scrollback">800</dword></key>
+        <key name="Two"><string name="Protocol Name">SSH2</string><string name="Hostname">two.test</string>
+            <dword name="Different flag">1</dword><dword name="Scrollback">900</dword></key>
+        </key></VanDyke>"#, &Catalog::default()).unwrap();
+    assert_eq!(plan.summary().fields.len(), 2);
+    for row in &mut plan.rows {
+        row.report.omitted.insert(Part::Scrollback);
+    }
+    plan.rows[1].checked = false;
+    let summary = plan.summary();
+    assert_eq!((summary.ready, summary.attention), (1, 0));
+    assert_eq!(summary.fields, [("Unknown switching flag", 1)].into());
+    assert_eq!(summary.omitted, [(Part::Scrollback.key(), 1)].into());
+    plan.rows[0].checked = false;
+    assert!(plan.summary().fields.is_empty());
+    assert!(plan.summary().omitted.is_empty());
+}
+
+#[test]
+fn keyboard_table_accepts_named_actions_without_sending_strings_or_losing_modifiers() {
+    let plan = read(
+        "",
+        r#"<array name="Keymap v5">
+        <string>N&#9;VK_F2&#9;VT_CURSOR_LEFT</string>
+        <string>N VK_BACK "\010"</string>
+        <string>N VK_DELETE "\177"</string>
+        <string>N VK_NEXT VT_PF4</string>
+        <string>C VK_TAB VT_PF1</string>
+        <string>N VK_F4 "PRIVATE"</string>
+        <string>N VK_F5 MENU_CMD</string></array>"#,
+    );
+    let profile = plan.rows[0].profile.as_ref().unwrap();
+    let keys = &profile.prefs.keymap.as_ref().unwrap().bindings;
+    assert_eq!(keys.len(), 4);
+    assert_eq!(keys["f2"], "left");
+    assert_eq!(keys["backspace"], "BS");
+    assert_eq!(keys["delete"], "DEL");
+    assert_eq!(keys["pagedown"], "f4");
+    assert!(plan.summary().fields.contains_key("Keymap v5"));
+}
+
+#[test]
+fn unsupported_bindings_and_invalid_transport_stay_in_review_without_values() {
+    let plan = read(
+        "",
+        r#"<array name="Keymap v5"><string>VK_F2=VK_HOME</string><string>VK_F3=PRIVATE</string></array>
+        <string name="Log Filename V2">PRIVATE</string><dword name="Start Log Upon Connect">1</dword>
+        <dword name="TCP No Delay">5</dword><string name="IP Version">5</string>
+        <dword name="ServerAliveCountMax">256</dword><string name="Compression List">zlib,none</string>"#,
+    );
+    let summary = plan.summary();
+    for field in [
+        "Keymap v5",
+        "Log Filename V2",
+        "TCP No Delay",
+        "IP Version",
+        "ServerAliveCountMax",
+        "Compression List",
+    ] {
+        assert!(summary.fields.contains_key(field), "{field}");
+    }
+    let catalog = plan.apply(&Catalog::default()).unwrap();
+    assert!(!serde_json::to_string(&catalog).unwrap().contains("PRIVATE"));
+    let prefs = &catalog.profiles[0].prefs;
+    assert_eq!(prefs.logging, Some(Logging::Text));
+    let keys = prefs.keymap.as_ref().unwrap();
+    assert_eq!(keys.bindings["f2"], "home");
+    assert_eq!(keys.bindings.len(), 1);
+    assert_eq!(
+        (
+            prefs.keepalive_max,
+            prefs.nodelay,
+            prefs.address_family,
+            prefs.compression
+        ),
+        (None, None, None, None)
+    );
 }
 
 #[test]
@@ -84,7 +180,7 @@ fn invalid_options_remain_visible_and_valid_local_colors_take_precedence() {
 }
 
 #[test]
-fn tables_import_only_disabled_fixed_targets_and_do_not_consume_commands() {
+fn tables_import_disabled_fixed_and_dynamic_rules_without_commands() {
     let plan = read(
         "",
         r#"<array name="Port Forward Table V3">
@@ -100,7 +196,7 @@ fn tables_import_only_disabled_fixed_targets_and_do_not_consume_commands() {
     );
     let row = &plan.rows[0];
     let p = &row.profile.as_ref().unwrap().prefs;
-    assert_eq!(p.forwards.len(), 2);
+    assert_eq!(p.forwards.len(), 3);
     assert!(p.forwards.iter().all(|r| !r.enabled));
     let local = &p.forwards[0];
     assert!(!local.remote);
@@ -108,7 +204,9 @@ fn tables_import_only_disabled_fixed_targets_and_do_not_consume_commands() {
         (local.listen_port, local.host.as_str(), local.port),
         (4000, "one.example", 4001)
     );
-    assert!(p.forwards[1].remote);
+    assert!(p.forwards[1].dynamic);
+    assert_eq!(p.forwards[1].listen_port, 4002);
+    assert!(p.forwards[2].remote);
     assert_eq!(
         (p.keepalive_secs, p.connect_timeout_secs),
         (Some(120), Some(10))

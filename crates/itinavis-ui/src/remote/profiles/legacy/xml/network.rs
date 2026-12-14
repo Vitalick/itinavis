@@ -1,4 +1,4 @@
-//! Import only fixed destinations. Every imported rule starts disabled and
+//! Every imported rule starts disabled and
 //! listeners are restricted to loopback, even for an original wildcard bind.
 use super::{Node, Report, catalog::Preferences, field};
 use itinavis_ssh::PortForward;
@@ -16,15 +16,24 @@ fn rule(value: &str, remote: bool, v3: bool) -> Option<(PortForward, bool)> {
         "0.0.0.0" | "*" => true,
         _ => return None,
     };
-    if fields.next()? != "1" {
-        return None;
-    }
+    let dynamic = match fields.next()? {
+        "1" => false,
+        "0" if !remote => true,
+        _ => return None,
+    };
+    let host = fields.next()?;
+    let destination = fields.next()?;
     let rule = PortForward {
         enabled: false,
         remote,
+        dynamic,
         listen_port: port.parse().ok()?,
-        host: fields.next()?.to_owned(),
-        port: fields.next()?.parse().ok()?,
+        host: host.to_owned(),
+        port: if dynamic && destination.is_empty() {
+            0
+        } else {
+            destination.parse().ok()?
+        },
     };
     if fields.any(|field| !field.is_empty()) || !rule.validate() {
         return None;
@@ -33,6 +42,58 @@ fn rule(value: &str, remote: bool, v3: bool) -> Option<(PortForward, bool)> {
 }
 
 pub(super) fn apply(node: Node<'_, '_>, prefs: &mut Preferences, report: &mut Report) {
+    for name in ["TCP No Delay", "TCP_NODELAY"] {
+        if let Some(value) = field(node, "dword", name)
+            && matches!(value, "0" | "1")
+        {
+            prefs.nodelay = Some(value == "1");
+            report.review.remove(name);
+            break;
+        }
+    }
+    for name in ["IP Version", "Address Family"] {
+        if let Some(value) = field(node, "dword", name).or_else(|| field(node, "string", name)) {
+            prefs.address_family = match value.to_ascii_lowercase().as_str() {
+                "0" | "any" | "auto" => Some(0),
+                "4" | "ipv4" => Some(4),
+                "6" | "ipv6" => Some(6),
+                _ => continue,
+            };
+            report.review.remove(name);
+            break;
+        }
+    }
+    for name in [
+        "Keep Alive Count Max",
+        "ServerAliveCountMax",
+        "Idle NO-OP Count Max",
+    ] {
+        if let Some(value) = field(node, "dword", name).and_then(|v| v.parse::<u8>().ok()) {
+            prefs.keepalive_max = Some(u32::from(value));
+            report.review.remove(name);
+            break;
+        }
+    }
+    if let Some(value) = field(node, "string", "Compression List") {
+        prefs.compression = match value
+            .to_ascii_lowercase()
+            .split(',')
+            .map(str::trim)
+            .collect::<Vec<_>>()
+            .as_slice()
+        {
+            ["none"] => Some(false),
+            ["zlib@openssh.com", "none"] => Some(true),
+            _ => None,
+        };
+        if let Some(compress) = prefs.compression {
+            report.review.remove("Compression List");
+            if !compress {
+                // The level has no effect while compression is disabled.
+                report.review.remove("Compression Level");
+            }
+        }
+    }
     // NO-OP is transport traffic. Never import or send an "Idle String".
     prefs.keepalive_secs = match field(node, "dword", "Idle NO-OP Check") {
         Some("0") => Some(0),

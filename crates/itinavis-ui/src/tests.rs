@@ -801,6 +801,49 @@ async fn rich_preview_switches_views_and_preserves_input(cx: &mut TestAppContext
         assert!(!w.read(cx).active_pane(cx).brief());
         win.press("ctrl-q", cx);
         assert!(w.read(cx).preview.is_some());
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("doc_rich", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find(("fold", 0usize)).visible());
+        win.click("tree-query", cx);
+        win.input("no-such-field", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find(("fold", 0usize)).is_none());
+        win.within("tree-query").click("clean", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("tree-query").value(), Some(""));
+        assert!(win.find(("fold", 0usize)).visible());
+        win.click("tree-query", cx);
+        win.input("no-such-field", cx);
+        win.press("escape", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(w.read(cx).preview.is_some());
+        assert_eq!(win.find("tree-query").value(), Some(""));
+        win.press("escape", cx);
+        assert!(w.read(cx).preview.is_none());
+        assert!(w.read(cx).focus.is_focused(win));
+        win.press("ctrl-q", cx);
+        assert!(w.read(cx).preview.is_some());
         w.update(cx, |w, cx| w.perform(super::menus::Item::Computer, win, cx));
     })
     .unwrap();

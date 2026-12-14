@@ -19,6 +19,8 @@ mod location;
 pub(crate) use location::assert_posix_directories;
 mod lock;
 mod pointer;
+mod profile;
+pub(crate) use profile::{Face, Keymap, Logging};
 mod stream;
 use local::Launch;
 pub(crate) use local::network_path;
@@ -43,30 +45,43 @@ const FONT: &str = if cfg!(windows) {
 #[derive(Clone, Default)]
 pub(crate) struct Appearance {
     family: Option<SharedString>,
+    face: Face,
     size: Option<u16>,
     colors: PaletteOverrides,
 }
 
 impl Appearance {
+    fn styled_font(family: SharedString, face: Face) -> Font {
+        let mut f = font(family);
+        f.weight = FontWeight(f32::from(face.weight));
+        if face.italic {
+            f.style = FontStyle::Italic;
+        }
+        f
+    }
+
     pub(crate) fn new(
         family: Option<&str>,
         size: Option<u16>,
+        face: Option<Face>,
         colors: PaletteOverrides,
         cx: &App,
     ) -> Self {
         // A missing font can resolve to the platform's proportional UI face.
         // Keep the requested name in the profile and use a fixed grid locally.
+        let face = face.unwrap_or_default();
         let family = family
             .filter(|s| s.chars().count() <= 128 && !s.contains(char::is_control))
             .map(SharedString::from).filter(|name| {
             let fonts = cx.text_system();
-            let id = fonts.resolve_font(&font(name.clone()));
+            let id = fonts.resolve_font(&Self::styled_font(name.clone(), face));
             let width = |ch| fonts.advance(id, px(32.), ch).map(|size| size.width);
             matches!((width('i'), width('W'), width('0')), (Ok(a), Ok(b), Ok(c)) if a == b && b == c && a > px(0.))
         });
         Self {
             family,
             size: size.filter(|n| (8..=96).contains(n)),
+            face,
             colors,
         }
     }
@@ -75,8 +90,11 @@ impl Appearance {
         self.family.is_some()
     }
 
-    fn family(&self) -> SharedString {
-        self.family.clone().unwrap_or_else(|| FONT.into())
+    fn font(&self) -> Font {
+        Self::styled_font(
+            self.family.clone().unwrap_or_else(|| FONT.into()),
+            self.face,
+        )
     }
 
     // Both text drawing and pointer/PTY geometry must use the same cell size.
@@ -375,6 +393,8 @@ pub(super) struct Shell {
     pointer: pointer::Pointer,
     search: history::Search,
     recording: Option<async_channel::Sender<Vec<u8>>>,
+    keymap: Keymap,
+    log_offer: Option<Logging>,
     hex: Option<Entity<hex::Inspector>>,
     log_id: u64,
     draft: Option<Entity<gpui_kit::component::input::TextareaState>>,
@@ -489,6 +509,8 @@ impl Shell {
             pointer: pointer::Pointer::default(),
             search: history::Search::default(),
             recording: None,
+            keymap: Keymap::default(),
+            log_offer: None,
             hex: None,
             log_id: 0,
             draft: None,
@@ -551,6 +573,11 @@ impl Shell {
         self.scheme = scheme;
         self.appearance = appearance;
         cx.notify();
+    }
+
+    pub(crate) fn set_terminal_options(&mut self, keys: Option<Keymap>, logging: Option<Logging>) {
+        self.keymap = keys.unwrap_or_default();
+        self.log_offer = logging.filter(|mode| *mode != Logging::Off);
     }
 
     fn send(&mut self, data: Vec<u8>, cx: &mut Context<Self>) {
@@ -671,7 +698,7 @@ impl Shell {
             self.pointer.selected = None;
             cx.notify();
         } else if !self.closed
-            && let Some(bytes) = key_bytes(
+            && let Some(bytes) = self.keymap.encode(
                 key,
                 self.parser.screen().application_cursor(),
                 self.terminal.emulation(),
@@ -727,7 +754,9 @@ fn screen_text(
     let (size, height) = appearance.metrics();
     div()
         .overflow_hidden()
-        .font_family(appearance.family())
+        .font(appearance.font())
+        .when(appearance.face.underline, |d| d.underline())
+        .when(appearance.face.strike, |d| d.line_through())
         .text_size(size)
         .line_height(height)
         .whitespace_nowrap()
@@ -814,14 +843,14 @@ impl Render for Shell {
         let can_follow = self.has_files();
         let auto_files = self.auto_files;
         let grid = self.pointer.grid.clone();
-        let family = self.appearance.family();
+        let terminal_font = self.appearance.font();
         let (font_size, line_height) = self.appearance.metrics();
         let font_size = font_size.to_pixels(window.rem_size());
         let line_height = line_height.to_pixels(window.rem_size());
         let measure = canvas(
             move |bounds, window, _| {
                 let fonts = window.text_system();
-                let id = fonts.resolve_font(&font(family.clone()));
+                let id = fonts.resolve_font(&terminal_font);
                 let width = fonts
                     .ch_advance(id, font_size)
                     .map(f32::from)
@@ -897,6 +926,10 @@ impl Render for Shell {
                 .flex_1()
                 .min_h_0()
                 .child(measure),
+            )
+            .when_some(
+                self.log_offer.filter(|_| !recording && !self.closed),
+                |d, mode| d.child(self.logging_offer(mode, cx)),
             )
             .when(recording, |d| {
                 d.child(

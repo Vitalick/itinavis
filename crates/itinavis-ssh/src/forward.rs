@@ -1,4 +1,4 @@
-//! Fixed-destination TCP forwarding. The authenticated transport owns the
+//! Fixed TCP forwards and local SOCKS5. The authenticated transport owns the
 //! listeners and streams. A disconnected transport must release local ports
 //! even when a file pane still holds its SFTP runtime.
 use super::{ChannelHandle, ConnectError, Guide, HostKey, Stage, client, login};
@@ -15,19 +15,21 @@ use tokio::{
     task::JoinSet,
     time::timeout,
 };
+mod socks;
 
 const LOOPBACK: &str = "127.0.0.1";
 const DIAL_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_STREAMS: usize = 64;
 
 /// Bind IPv4 loopback on the client (local) or SSH server (remote).
-/// Only explicitly enabled rules start listeners. There is no wildcard bind
-/// or dynamic destination supplied by the connecting application.
+/// Only explicitly enabled rules start listeners. Dynamic rules are local only.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct PortForward {
     pub enabled: bool,
     pub remote: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub dynamic: bool,
     pub listen_port: u16,
     pub host: String,
     pub port: u16,
@@ -35,7 +37,12 @@ pub struct PortForward {
 
 impl PortForward {
     pub fn validate(&self) -> bool {
-        self.listen_port != 0 && self.port != 0 && valid_destination(&self.host)
+        self.listen_port != 0
+            && if self.dynamic {
+                !self.remote && self.port == 0 && self.host.is_empty()
+            } else {
+                self.port != 0 && valid_destination(&self.host)
+            }
     }
 }
 
@@ -149,15 +156,26 @@ async fn serve(
                 let ssh = ssh.clone();
                 let target = rule.host.clone();
                 streams.spawn(async move {
+                    let (target, port) = if rule.dynamic {
+                        match timeout(DIAL_TIMEOUT, socks::request(&mut stream)).await {
+                            Ok(Ok(destination)) => destination,
+                            _ => return,
+                        }
+                    } else { (target, rule.port) };
                     let channel = ssh.channel_open_direct_tcpip(
                         target,
-                        rule.port.into(),
+                        port.into(),
                         source.ip().to_string(),
                         source.port().into(),
                     );
-                    if let Ok(Ok(channel)) = timeout(DIAL_TIMEOUT, channel).await {
-                        let _ = copy_bidirectional(&mut stream, &mut channel.into_stream()).await;
-                    }
+                    let Ok(Ok(channel)) = timeout(DIAL_TIMEOUT, channel).await else {
+                        if rule.dynamic {
+                            let _ = socks::reply(&mut stream, 1).await;
+                        }
+                        return;
+                    };
+                    if rule.dynamic && socks::reply(&mut stream, 0).await.is_err() { return; }
+                    let _ = copy_bidirectional(&mut stream, &mut channel.into_stream()).await;
                 });
             }
         }
@@ -241,6 +259,7 @@ mod tests {
         let rule = PortForward {
             enabled: true,
             remote: true,
+            dynamic: false,
             host: LOOPBACK.into(),
             port: 8080,
             listen_port: 8081,

@@ -56,6 +56,11 @@ async fn favorites_drag_rename_group_and_open_by_name(cx: &mut TestAppContext) {
                     win.click(key, cx)
                 }
                 "Project" | "Work" => win.input(key, cx),
+                "clear-command-filter" => {
+                    assert!(win.find(("bookmark-drag", 0usize)).visible());
+                    assert!(win.try_find(("bookmark-drag", 1usize)).is_none());
+                    win.click(key, cx);
+                }
                 _ => win.press(key, cx),
             }
         })
@@ -94,8 +99,17 @@ async fn favorites_drag_rename_group_and_open_by_name(cx: &mut TestAppContext) {
     assert_eq!(saved[0].name, "Project");
     assert_eq!(saved[0].group, "Work");
     assert!(first.is_dir() && second.is_dir());
-    for key in ["ctrl-d", "bookmark-manage", "Work", "enter"] {
+    for key in ["ctrl-d", "bookmark-manage", "Work", "clear-command-filter"] {
         action(cx, key);
     }
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("clear-command-filter").is_none());
+        assert!(win.find(("bookmark-drag", 0usize)).visible());
+        assert!(win.find(("bookmark-drag", 1usize)).visible());
+    })
+    .unwrap();
+    action(cx, "Work");
+    action(cx, "enter");
     cx.update(|cx| assert_eq!(w.read(cx).active_pane(cx).folder().path, second));
 }

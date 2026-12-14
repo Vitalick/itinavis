@@ -100,35 +100,30 @@ impl Preview {
     fn branch_row(&self, id: usize, level: usize, cx: &Context<Self>) -> Stateful<Div> {
         let group = &self.tree.0[id];
         let open = group.open(self.issues_only);
-        let count = group.descendants.len();
-        let ready = group
+        let visible = group
             .descendants
             .iter()
-            .filter(|&&i| self.plan.rows[i].reason.is_none())
-            .count();
-        let selected = group
-            .descendants
-            .iter()
-            .filter(|&&i| self.plan.rows[i].checked)
-            .count();
-        let summary = if self.issues_only {
-            (count - ready).to_string()
-        } else {
-            format!("{selected}/{count}")
-        };
+            .map(|&i| &self.plan.rows[i])
+            .filter(|row| !self.issues_only || row.reason.is_some());
+        let count = visible.clone().count();
+        let selectable = visible.clone().filter(|row| row.selectable()).count();
+        let selected = visible.filter(|row| row.checked).count();
+        let summary = format!("{selected}/{count}");
         self.line(("legacy-folder", id), level, cx)
             .aria_label(group.name.clone())
             .aria_expanded(open)
             .child(
                 Checkbox::new(("legacy-check-group", id))
                     .accessibility_label(group.name.clone())
-                    .disabled(self.issues_only || ready == 0)
-                    .mixed(!self.issues_only && selected > 0 && selected < ready)
-                    .checked(!self.issues_only && ready > 0 && selected == ready)
+                    .disabled(selectable == 0)
+                    .mixed(selected > 0 && selected < selectable)
+                    .checked(selectable > 0 && selected == selectable)
                     .on_change(cx.listener(move |v, on, _, cx| {
                         for &idx in &v.tree.0[id].descendants {
                             let row = &mut v.plan.rows[idx];
-                            row.checked = *on && row.reason.is_none() && row.profile.is_some();
+                            if row.in_scope(v.issues_only) {
+                                row.checked = *on;
+                            }
                         }
                         cx.notify();
                     })),
@@ -212,7 +207,7 @@ impl Preview {
             .child(
                 Checkbox::new(("legacy", i))
                     .accessibility_label(row.title.clone())
-                    .disabled(row.reason.is_some())
+                    .disabled(!row.selectable())
                     .checked(row.checked)
                     .on_change(cx.listener(move |p, on, _, cx| {
                         p.plan.rows[i].checked = *on;

@@ -293,9 +293,19 @@ impl Manager {
         let mut lines = Vec::new();
         for p in &mut next.profiles {
             if self.store.read(cx).checked.contains(&p.id) && !p.unavailable() {
-                let changes = apply_changes(p, &patch, &self.changes);
+                let changes = apply_named_changes(p, &patch, &self.changes, |id| {
+                    self.managed_key_name
+                        .as_ref()
+                        .filter(|(key, _)| key == id)
+                        .map(|(_, name)| name)
+                        .or_else(|| self.batch_key_names.get(std::path::Path::new(id)))
+                        .cloned()
+                });
                 if !changes.is_empty() {
-                    lines.push(format!("{} · {}\n{}", p.name, p.host, changes.join("\n")));
+                    lines.push((
+                        p.id,
+                        format!("{} · {}\n{}", p.name, p.host, changes.join("\n")),
+                    ));
                 }
             }
         }
@@ -334,7 +344,15 @@ impl Manager {
                         .max_h(rems(14.))
                         .overflow_y_scroll()
                         .text_sm()
-                        .children(lines.iter().map(|line| div().py_1().child(line.clone()))),
+                        .children(lines.iter().map(|(id, line)| {
+                            div()
+                                .id(("batch-change", *id as usize))
+                                .test_support()
+                                .role(Role::ListItem)
+                                .aria_label(line.clone())
+                                .py_1()
+                                .child(line.clone())
+                        })),
                 )
                 .on_ok(move |_, win, cx| {
                     let _ = owner.update(cx, |m, cx| {
@@ -347,8 +365,7 @@ impl Manager {
                         m.commit_catalog(
                             next.clone(),
                             m.selected,
-                            false,
-                            Some(checked.clone()),
+                            CatalogChange::Batch(checked.clone()),
                             win,
                             cx,
                         );
@@ -722,6 +739,7 @@ impl Manager {
                             .child(label("server_dimensions_hint")),
                     )
                     .child(self.appearance_rows(row, busy, cx))
+                    .child(self.terminal_rows(row, busy, cx))
                     .child(
                         div()
                             .pt_2()
@@ -736,6 +754,7 @@ impl Manager {
                         "server_keepalive",
                         input("server_keepalive", &self.keepalive),
                     ))
+                    .child(self.transport_rows(row, busy, cx))
                     .child(
                         div()
                             .text_xs()
@@ -890,11 +909,21 @@ impl Manager {
     }
 }
 
-// One function produces both the preview and the exact records committed on confirmation.
+#[cfg(test)]
 pub(super) fn apply_changes(
     p: &mut Profile,
     patch: &Profile,
     fields: &BTreeSet<&str>,
+) -> Vec<String> {
+    apply_named_changes(p, patch, fields, |_| None)
+}
+
+// Keep opaque vault references in saved profiles, never in the preview.
+pub(super) fn apply_named_changes(
+    p: &mut Profile,
+    patch: &Profile,
+    fields: &BTreeSet<&str>,
+    key_name: impl Fn(&str) -> Option<String>,
 ) -> Vec<String> {
     if p.storage.is_some() {
         return Vec::new();
@@ -906,7 +935,21 @@ pub(super) fn apply_changes(
             && matches!(key, "base_text" | "base_bg" | "server_ansi")
             || fields.contains("keyfile") && key == "ssh_auth";
         if (fields.contains(key) || reset) && before != after {
-            changes.push(format!("{} · {} → {}", label(key), before, after));
+            let display = |value: String| {
+                if key == "keyfile"
+                    && let Some(fingerprint) = value.strip_prefix(itinavis_ssh::MANAGED_PREFIX)
+                {
+                    let name = key_name(&value).unwrap_or_else(|| label("keyring_title"));
+                    return format!("{name} ({fingerprint})");
+                }
+                value
+            };
+            changes.push(format!(
+                "{} · {} → {}",
+                label(key),
+                display(before),
+                display(after)
+            ));
             true
         } else {
             false

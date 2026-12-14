@@ -31,6 +31,18 @@ pub(super) struct State {
 }
 
 impl PreviewPane {
+    /// Escape clears the tree filter first. Once empty, the parent can close the preview.
+    pub fn clear_tree_filter(&mut self, win: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(field) = &self.text.search else {
+            return false;
+        };
+        if !field.focus_handle(cx).is_focused(win) || field.read(cx).value().is_empty() {
+            return false;
+        }
+        field.update(cx, |input, cx| input.set_value("", win, cx));
+        true
+    }
+
     // Track logical buffer lines, including when a long line wraps in the narrower pane.
     fn source_changed(&mut self, editor: Entity<EditorState>, cx: &mut Context<Self>) {
         let Content::Ready {

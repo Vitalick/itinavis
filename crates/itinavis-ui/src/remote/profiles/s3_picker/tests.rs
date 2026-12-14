@@ -1,8 +1,31 @@
-use super::{FieldKind, Manager, S3Profile, Storage, Store, text};
+use super::{Browser, FieldKind, Manager, S3Profile, Storage, Store, text};
 use crate::{Workspace, bind_keys};
 use gpui_kit::{AppContext, TestAppContext, test::TestWindowExt};
 use itinavis_files::{LocalFiles, Location};
 use std::sync::Arc;
+
+#[gpui_kit::test]
+async fn clear_s3_filter_restores_buckets(cx: &mut TestAppContext) {
+    super::super::tests::check_storage_filter(
+        cx,
+        |command| Browser {
+            owner: gpui_kit::WeakEntity::new_invalid(),
+            generation: 0,
+            command,
+            kind: FieldKind::Bucket,
+            current: String::new(),
+            account: None,
+            client: None,
+            entries: vec![("alpha".into(), None), ("beta".into(), None)],
+            next: None,
+            seen: Default::default(),
+            error: None,
+            loading: false,
+        },
+        |list| &list.command,
+    )
+    .await;
+}
 
 #[gpui_kit::test]
 async fn s3_picker_uses_explicit_region_and_confirms_custom_origin_before_query(

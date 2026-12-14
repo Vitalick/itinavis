@@ -14,15 +14,24 @@ pub(super) enum Part {
     Scrollback,
     Font,
     Size,
+    Face,
+    Keymap,
+    Logging,
     Scheme,
     Ansi,
     Timeout,
     Keepalive,
+    KeepaliveMax,
+    Delay,
+    Compression,
+    AddressFamily,
     Forwards,
 }
 
 impl Part {
-    const ALL: [Self; 14] = [
+    const APPEARANCE: [Self; 5] = [Self::Font, Self::Size, Self::Face, Self::Scheme, Self::Ansi];
+
+    const ALL: [Self; 21] = [
         Self::Login,
         Self::Mode,
         Self::Local,
@@ -32,10 +41,17 @@ impl Part {
         Self::Scrollback,
         Self::Font,
         Self::Size,
+        Self::Face,
+        Self::Keymap,
+        Self::Logging,
         Self::Scheme,
         Self::Ansi,
         Self::Timeout,
         Self::Keepalive,
+        Self::KeepaliveMax,
+        Self::Delay,
+        Self::Compression,
+        Self::AddressFamily,
         Self::Forwards,
     ];
 
@@ -50,10 +66,17 @@ impl Part {
             Self::Scrollback => "server_scrollback",
             Self::Font => "server_font",
             Self::Size => "server_font_size",
+            Self::Face => "server_face",
+            Self::Keymap => "server_keymap",
+            Self::Logging => "server_logging",
             Self::Scheme => "ssh_scheme",
             Self::Ansi => "legacy_ansi",
             Self::Timeout => "server_timeout",
             Self::Keepalive => "server_keepalive",
+            Self::KeepaliveMax => "server_keepalive_max",
+            Self::Delay => "server_nodelay",
+            Self::Compression => "server_compression",
+            Self::AddressFamily => "server_ip_family",
             Self::Forwards => "server_forwards",
         }
     }
@@ -73,6 +96,9 @@ impl Part {
             Self::Scrollback => p.scrollback.is_some(),
             Self::Font => p.font_family.is_some(),
             Self::Size => p.font_size.is_some(),
+            Self::Face => p.face.is_some(),
+            Self::Keymap => p.keymap.is_some(),
+            Self::Logging => p.logging.is_some(),
             Self::Scheme => {
                 p.terminal_scheme.is_some()
                     || p.background.is_some()
@@ -82,6 +108,10 @@ impl Part {
             Self::Ansi => p.ansi_colors.is_some(),
             Self::Timeout => p.connect_timeout_secs.is_some(),
             Self::Keepalive => p.keepalive_secs.is_some(),
+            Self::KeepaliveMax => p.keepalive_max.is_some(),
+            Self::Delay => p.nodelay.is_some(),
+            Self::Compression => p.compression.is_some(),
+            Self::AddressFamily => p.address_family.is_some(),
             Self::Forwards => !p.forwards.is_empty(),
         }
     }
@@ -108,6 +138,9 @@ impl Part {
             Self::Scrollback => p.scrollback = None,
             Self::Font => p.font_family = None,
             Self::Size => p.font_size = None,
+            Self::Face => p.face = None,
+            Self::Keymap => p.keymap = None,
+            Self::Logging => p.logging = None,
             Self::Scheme => {
                 p.terminal_scheme = None;
                 p.foreground = None;
@@ -116,6 +149,10 @@ impl Part {
             Self::Ansi => p.ansi_colors = None,
             Self::Timeout => p.connect_timeout_secs = None,
             Self::Keepalive => p.keepalive_secs = None,
+            Self::KeepaliveMax => p.keepalive_max = None,
+            Self::Delay => p.nodelay = None,
+            Self::Compression => p.compression = None,
+            Self::AddressFamily => p.address_family = None,
             Self::Forwards => p.forwards.clear(),
         }
     }
@@ -147,6 +184,19 @@ struct Options {
 }
 
 impl Options {
+    fn appearance(&self) -> Option<(bool, bool)> {
+        let mut present = 0;
+        let mut yes = 0;
+        let mut total = 0;
+        for field in Part::APPEARANCE {
+            let (enabled, count) = self.state(field);
+            present += usize::from(count > 0);
+            yes += enabled;
+            total += count;
+        }
+        (present > 1).then_some((yes == total, yes > 0 && yes < total))
+    }
+
     fn choose(&mut self, part: Option<Part>, on: bool) {
         for row in self.rows.iter_mut().filter(|r| r.target) {
             for &p in row.parts.iter().filter(|&&p| {
@@ -311,6 +361,20 @@ impl Render for Options {
                         }))
                 }),
             ))
+            .when_some(self.appearance(), |d, (all, mixed)| {
+                d.child(
+                    Checkbox::new("legacy-appearance")
+                        .label(label("legacy_appearance"))
+                        .checked(all)
+                        .mixed(mixed)
+                        .on_change(cx.listener(|v, on, _, cx| {
+                            for field in Part::APPEARANCE {
+                                v.choose(Some(field), *on);
+                            }
+                            cx.notify();
+                        })),
+                )
+            })
             .child(
                 div()
                     .id("legacy-parts")

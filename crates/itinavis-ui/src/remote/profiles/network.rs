@@ -4,6 +4,7 @@ use itinavis_ssh::PortForward;
 pub(super) struct Forward {
     enabled: bool,
     remote: bool,
+    dynamic: bool,
     listen: Field,
     host: Field,
     port: Field,
@@ -22,6 +23,7 @@ impl Forward {
         Self {
             enabled: rule.enabled,
             remote: rule.remote,
+            dynamic: rule.dynamic,
             listen: input("forward_listen", port(rule.listen_port)),
             host: input("forward_target", rule.host.clone()),
             port: input("forward_port", port(rule.port)),
@@ -32,15 +34,26 @@ impl Forward {
         PortForward {
             enabled: self.enabled,
             remote: self.remote,
+            dynamic: self.dynamic,
             listen_port: text(&self.listen, cx).parse().unwrap_or_default(),
-            host: text(&self.host, cx),
-            port: text(&self.port, cx).parse().unwrap_or_default(),
+            host: if self.dynamic {
+                String::new()
+            } else {
+                text(&self.host, cx)
+            },
+            port: if self.dynamic {
+                0
+            } else {
+                text(&self.port, cx).parse().unwrap_or_default()
+            },
         }
     }
 }
 
-fn direction(remote: bool) -> String {
-    label(if remote {
+fn direction(remote: bool, dynamic: bool) -> String {
+    label(if dynamic {
+        "forward_dynamic"
+    } else if remote {
         "forward_remote"
     } else {
         "forward_local"
@@ -55,16 +68,19 @@ pub(super) fn summary(rules: &[PortForward]) -> String {
         .iter()
         .map(|r| {
             format!(
-                "{} · {} {} → {}:{}",
+                "{} · {} {}{}",
                 label(if r.enabled {
                     "forward_enabled"
                 } else {
                     "forward_disabled"
                 }),
-                direction(r.remote),
+                direction(r.remote, r.dynamic),
                 r.listen_port,
-                r.host,
-                r.port
+                if r.dynamic {
+                    String::new()
+                } else {
+                    format!(" → {}:{}", r.host, r.port)
+                }
             )
         })
         .collect::<Vec<_>>()
@@ -169,25 +185,32 @@ impl Manager {
                                     i,
                                 ))
                                 .xsmall()
-                                .children([false, true].map(|remote| {
-                                    Button::new((
-                                        if remote {
-                                            "forward-remote"
-                                        } else {
-                                            "forward-local"
+                                .children(
+                                    [(false, false), (true, false), (false, true)].map(
+                                        |(remote, dynamic)| {
+                                            Button::new((
+                                                if dynamic {
+                                                    "forward-dynamic"
+                                                } else if remote {
+                                                    "forward-remote"
+                                                } else {
+                                                    "forward-local"
+                                                },
+                                                i,
+                                            ))
+                                            .label(direction(remote, dynamic))
+                                            .selected(f.remote == remote && f.dynamic == dynamic)
+                                            .disabled(busy)
+                                            .on_click(
+                                                cx.listener(move |m, _, _, cx| {
+                                                    m.forwards[i].remote = remote;
+                                                    m.forwards[i].dynamic = dynamic;
+                                                    cx.notify();
+                                                }),
+                                            )
                                         },
-                                        i,
-                                    ))
-                                    .label(direction(remote))
-                                    .selected(f.remote == remote)
-                                    .disabled(busy)
-                                    .on_click(cx.listener(
-                                        move |m, _, _, cx| {
-                                            m.forwards[i].remote = remote;
-                                            cx.notify();
-                                        },
-                                    ))
-                                })),
+                                    ),
+                                ),
                             )
                             .child(div().flex_1())
                             .child(
@@ -210,14 +233,24 @@ impl Manager {
                             .items_center()
                             .gap_1()
                             .child(div().w(rems(7.)).child(input("forward_listen", &f.listen)))
-                            .child("→")
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .flex_1()
-                                    .child(input("forward_target", &f.host)),
-                            )
-                            .child(div().w(rems(8.)).child(input("forward_port", &f.port))),
+                            .when(f.dynamic, |d| {
+                                d.child(
+                                    div()
+                                        .flex_1()
+                                        .text_xs()
+                                        .child(label("forward_dynamic_hint")),
+                                )
+                            })
+                            .when(!f.dynamic, |d| {
+                                d.child("→")
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .flex_1()
+                                            .child(input("forward_target", &f.host)),
+                                    )
+                                    .child(div().w(rems(8.)).child(input("forward_port", &f.port)))
+                            }),
                     )
             }))
     }

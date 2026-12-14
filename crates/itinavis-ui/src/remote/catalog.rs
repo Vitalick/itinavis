@@ -41,6 +41,14 @@ pub(super) struct Preferences {
     pub keepalive_secs: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub connect_timeout_secs: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keepalive_max: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nodelay: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compression: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address_family: Option<u8>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub forwards: Vec<itinavis_ssh::PortForward>,
     pub view: Option<FileView>,
@@ -52,6 +60,12 @@ pub(super) struct Preferences {
     pub font_family: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_size: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub face: Option<terminal::Face>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keymap: Option<terminal::Keymap>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logging: Option<terminal::Logging>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub foreground: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -112,6 +126,9 @@ impl Preferences {
                 .clone()
                 .or_else(|| defaults.font_family.clone()),
             font_size: self.font_size.or(defaults.font_size),
+            face: self.face.or(defaults.face),
+            keymap: self.keymap.clone().or_else(|| defaults.keymap.clone()),
+            logging: self.logging.or(defaults.logging),
             foreground: self
                 .foreground
                 .or_else(|| inherited.and_then(|d| d.foreground)),
@@ -125,6 +142,10 @@ impl Preferences {
             double_click: self.double_click.or(defaults.double_click),
             keepalive_secs: self.keepalive_secs.or(defaults.keepalive_secs),
             connect_timeout_secs: self.connect_timeout_secs.or(defaults.connect_timeout_secs),
+            nodelay: self.nodelay.or(defaults.nodelay),
+            compression: self.compression.or(defaults.compression),
+            address_family: self.address_family.or(defaults.address_family),
+            keepalive_max: self.keepalive_max.or(defaults.keepalive_max),
             // Bindings are always an explicit property of one SSH profile.
             forwards: self.forwards.clone(),
             last_identity: self.last_identity.clone(),
@@ -149,6 +170,18 @@ impl Preferences {
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
+        if self.keepalive_max.is_some_and(|v| v > 255) {
+            return Err("server_keepalive_max_error");
+        }
+        if !matches!(self.address_family, None | Some(0 | 4 | 6)) {
+            return Err("server_ip_family");
+        }
+        if self.face.is_some_and(|f| !(1..=1000).contains(&f.weight)) {
+            return Err("server_face_error");
+        }
+        if self.keymap.as_ref().is_some_and(|map| !map.valid()) {
+            return Err("server_map_error");
+        }
         if self
             .font_family
             .as_ref()
@@ -376,11 +409,34 @@ struct Legacy {
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct ColorPreset {
+    pub scheme: String,
+    pub foreground: u32,
+    pub background: u32,
+    pub ansi: [u32; 16],
+}
+
+impl ColorPreset {
+    pub fn preferences(&self) -> Preferences {
+        Preferences {
+            terminal_scheme: Some(self.scheme.clone()),
+            foreground: Some(self.foreground),
+            background: Some(self.background),
+            ansi_colors: Some(self.ansi),
+            ..Default::default()
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Catalog {
     version: u8,
     pub profiles: Vec<Profile>,
     pub groups: Vec<String>,
     pub defaults: Preferences,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub palettes: BTreeMap<String, ColorPreset>,
     pub recent: Vec<u64>,
     pub alphabetic: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -394,6 +450,7 @@ impl Default for Catalog {
             profiles: Vec::new(),
             groups: Vec::new(),
             defaults: Default::default(),
+            palettes: Default::default(),
             recent: Vec::new(),
             alphabetic: false,
             migrating: false,
@@ -513,6 +570,13 @@ impl Catalog {
             return Err("ssh_read_error");
         }
         self.defaults.validate()?;
+        for (name, preset) in &self.palettes {
+            let p = preset.preferences();
+            if !valid_name(name) || name.chars().count() > 80 || p.scheme().is_none() {
+                return Err("server_palette_error");
+            }
+            p.validate()?;
+        }
         let mut ids = HashSet::new();
         let mut names = HashSet::new();
         let groups: HashSet<_> = self.groups.iter().map(String::as_str).collect();

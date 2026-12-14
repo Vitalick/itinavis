@@ -5,6 +5,52 @@ use gpui_kit::{TestAppContext, size, test::TestWindowExt};
 use itinavis_files::{LocalFiles, Location};
 use std::sync::Arc;
 
+fn normal_font_xml() -> String {
+    let mut font = [0; 96];
+    font[..4].copy_from_slice(&(-17_i32).to_le_bytes());
+    font[16..20].copy_from_slice(&700_i32.to_le_bytes());
+    font[20..23].copy_from_slice(&[1, 1, 1]);
+    font[28..30].copy_from_slice(&[b'X', 0]);
+    let font = font.iter().map(|b| format!("{b:02x} ")).collect::<String>();
+    format!(r#"<binary name="Normal Font v2">{font}</binary>"#)
+}
+
+impl crate::remote::Live {
+    /// Exercise the same parser, import plan and save/reopen path as the editor.
+    pub(crate) fn for_test_export(
+        title: &str,
+        folder: Location,
+        dir: &std::path::Path,
+    ) -> Arc<Self> {
+        let xml = dir.join("profile.xml");
+        let file = dir.join("profile.json");
+        let font = normal_font_xml();
+        std::fs::write(
+            &xml,
+            format!(
+                r#"<VanDyke><key name="Sessions"><key name="One">
+            <string name="Protocol Name">SSH2</string><string name="Hostname">one.test</string>
+            {font}
+            <array name="Keymap v5"><string>VK_F2=VK_HOME</string></array>
+            <dword name="Start Log Upon Connect">1</dword><dword name="Raw Log">1</dword>
+            <string name="Log Filename V2">untrusted.log</string>
+        </key></key></VanDyke>"#
+            ),
+        )
+        .unwrap();
+        let before = Catalog::default();
+        let data = Plan::read_xml(&xml, &before)
+            .unwrap()
+            .apply(&before)
+            .unwrap();
+        catalog::save(&file, &before, data).unwrap();
+        let mut session = Self::for_test(title, folder);
+        Arc::get_mut(&mut session).unwrap().prefs =
+            catalog::load(&file).unwrap().profiles.remove(0).prefs;
+        session
+    }
+}
+
 async fn open_manager(
     cx: &mut TestAppContext,
     path: &std::path::Path,
@@ -101,10 +147,29 @@ async fn inspect_xml_before_choosing_an_identity_and_saving(cx: &mut TestAppCont
         assert!(win.find(("import-source", 1usize)).visible());
         win.close_dialog(cx);
         preview.update(cx, |v, cx| {
+            assert!(v.plan.rows[1].checked);
+            assert_eq!(
+                v.plan.apply(&v.before).unwrap_err(),
+                "legacy_method_required"
+            );
+            v.set_all(false, cx);
             v.set_source(None, "ssh_agent");
-            assert!(!v.plan.rows[1].checked);
-            v.set_source(Some(1), "ssh_agent");
+            assert_eq!(v.plan.apply(&v.before).unwrap().profiles.len(), 1);
+            assert!(v.plan.rows[1].reason.is_some());
+            v.set_all(true, cx);
+            v.set_source(None, "ssh_agent");
+            assert!(v.plan.rows[1].reason.is_none());
+            assert_eq!(
+                v.plan.rows[0].profile.as_ref().unwrap().agent.as_deref(),
+                Some("ssh_public_auto")
+            );
             assert!(v.plan.rows.iter().all(|r| r.checked));
+            v.issues_only = false;
+            v.set_source(Some(1), "");
+            assert!(v.plan.rows[1].checked);
+            assert!(v.plan.rows[1].reason.is_some());
+            v.set_source(None, "ssh_agent");
+            assert!(v.plan.rows.iter().all(|r| r.reason.is_none()));
             v.set_source(Some(0), "");
             cx.notify();
         });
@@ -238,13 +303,31 @@ async fn field_scope_keeps_both_servers_and_can_restore_original_colors(cx: &mut
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("profiles.json");
     let file = temp.path().join("profiles.xml");
-    std::fs::write(&file,r#"<VanDyke><key name="Sessions">
-        <key name="First"><string name="Protocol Name">SSH2</string><string name="Hostname">first.test</string><string name="Color Scheme">Solarized Light</string><dword name="Scrollback">800</dword></key>
-        <key name="Second"><string name="Protocol Name">SSH2</string><string name="Hostname">second.test</string><string name="Color Scheme">Dark</string><dword name="Scrollback">900</dword></key>
-    </key></VanDyke>"#).unwrap();
+    let extra = r#"<string name="Keymap Name">xterm</string><array name="Keymap v5"><string>VK_F2=VK_HOME</string></array>
+        <dword name="Start Log Upon Connect">1</dword><dword name="Raw Log">1</dword>
+        <dword name="TCP No Delay">0</dword><dword name="ServerAliveCountMax">4</dword>
+        <string name="Compression List">zlib@openssh.com,none</string><dword name="IP Version">6</dword>"#;
+    let extra = format!("{extra}{}", normal_font_xml());
+    std::fs::write(&file,format!(r#"<VanDyke><key name="Sessions">
+        <key name="First"><string name="Protocol Name">SSH2</string><string name="Hostname">first.test</string><string name="Color Scheme">Solarized Light</string><dword name="Scrollback">800</dword>{extra}</key>
+        <key name="Second"><string name="Protocol Name">SSH2</string><string name="Hostname">second.test</string><string name="Color Scheme">Dark</string><dword name="Scrollback">900</dword>{extra}</key>
+    </key></VanDyke>"#)).unwrap();
     let base = Catalog::default();
     let plan = Plan::read_xml(&file, &base).unwrap();
     let original = plan.apply(&base).unwrap();
+    let prefs = &original.profiles[0].prefs;
+    assert_eq!(prefs.face.unwrap().weight, 700);
+    assert_eq!(prefs.logging, Some(crate::terminal::Logging::Raw));
+    assert_eq!(prefs.keymap.as_ref().unwrap().bindings["f2"], "home");
+    assert_eq!(
+        (
+            prefs.keepalive_max,
+            prefs.nodelay,
+            prefs.address_family,
+            prefs.compression
+        ),
+        (Some(4), Some(false), Some(6), Some(true))
+    );
     let (window, owner) = open_manager(cx, &path).await;
     let preview = cx
         .update_window(window, |_, win, cx| {
@@ -263,8 +346,35 @@ async fn field_scope_keeps_both_servers_and_can_restore_original_colors(cx: &mut
         cx.run_until_parked();
     };
     click("legacy-fields".into(), cx);
+    click("legacy_fill_none".into(), cx);
+    click("legacy-options-apply".into(), cx);
+    cx.update(|cx| {
+        let report = preview.read(cx).plan.summary();
+        for field in [
+            Part::Keymap,
+            Part::Logging,
+            Part::KeepaliveMax,
+            Part::Delay,
+            Part::AddressFamily,
+            Part::Compression,
+        ] {
+            assert_eq!(report.omitted[field.key()], 2);
+        }
+    });
+    click("legacy-fields".into(), cx);
+    click("legacy_fill_all".into(), cx);
     click(("legacy-target", 1usize).into(), cx);
-    click(("legacy-part", Part::Scheme as usize).into(), cx);
+    click("legacy-appearance".into(), cx);
+    for part in [
+        Part::Keymap,
+        Part::Logging,
+        Part::KeepaliveMax,
+        Part::Delay,
+        Part::AddressFamily,
+        Part::Compression,
+    ] {
+        click(("legacy-part", part as usize).into(), cx);
+    }
     click("legacy-options-apply".into(), cx);
     cx.update(|cx| {
         let p = preview.read(cx);
@@ -272,6 +382,18 @@ async fn field_scope_keeps_both_servers_and_can_restore_original_colors(cx: &mut
         assert_eq!(imported.profiles.len(), 2);
         assert!(imported.profiles[0].prefs.terminal_scheme.is_none());
         assert_eq!(imported.profiles[0].prefs.scrollback, Some(800));
+        let prefs = &imported.profiles[0].prefs;
+        assert!(prefs.font_family.is_none() && prefs.font_size.is_none() && prefs.face.is_none());
+        assert!(prefs.logging.is_none() && prefs.keymap.is_none());
+        assert_eq!(
+            (
+                prefs.keepalive_max,
+                prefs.nodelay,
+                prefs.address_family,
+                prefs.compression
+            ),
+            (None, None, None, None)
+        );
         assert_eq!(imported.profiles[1], original.profiles[1]);
         assert!(p.plan.rows.iter().all(|r| r.checked));
     });
@@ -287,4 +409,9 @@ async fn field_scope_keeps_both_servers_and_can_restore_original_colors(cx: &mut
         assert_eq!(p.plan.apply(&p.before).unwrap(), original);
     });
     assert!(!path.exists());
+    cx.update_window(window, |_, win, cx| win.close_dialog(cx))
+        .unwrap();
+    cx.run_until_parked();
+    click("legacy-apply".into(), cx);
+    assert_eq!(catalog::load(&path).unwrap(), original);
 }

@@ -165,9 +165,10 @@ kill -HUP "$pid"
             & $DockerCommand exec --user 0:0 $ContainerId mkdir -m 700 /var/lib/itinavis-sftp-fixture
             if ($LASTEXITCODE -ne 0) { throw 'Could not create the isolated SFTP test folder.' }
             $TestEnv['ITINAVIS_TEST_SFTP_SUDO'] = [Environment]::GetEnvironmentVariable('ITINAVIS_TEST_SFTP_SUDO')
-            foreach ($Policy in @('denied', 'allowed')) {
-                if ($Policy -eq 'allowed') {
-                    $Setup = 'umask 0337; echo ''itinavis ALL=(root) NOPASSWD: /usr/lib/ssh/sftp-server ""'' > /etc/sudoers.d/itinavis-sftp-test && /usr/sbin/visudo -c -q'
+            foreach ($Policy in @('denied', 'password', 'allowed')) {
+                if ($Policy -ne 'denied') {
+                    $Tag = if ($Policy -eq 'password') { 'PASSWD' } else { 'NOPASSWD' }
+                    $Setup = 'umask 0337; echo ''itinavis ALL=(root) {0}: /usr/lib/ssh/sftp-server ""'' > /etc/sudoers.d/itinavis-sftp-test && /usr/sbin/visudo -c -q' -f $Tag
                     & $DockerCommand exec --user 0:0 $ContainerId /bin/sh -ec $Setup
                     if ($LASTEXITCODE -ne 0) { throw 'Could not configure the isolated SFTP test policy.' }
                 }

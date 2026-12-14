@@ -79,8 +79,17 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
         assert!(win.find("show_hidden").visible());
         assert!(win.try_find("compact").is_none());
         assert!(win.try_find("selection").is_none());
+        win.within("settings-search").click("clean", cx);
     })
     .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("settings-search").value(), Some(""));
+        assert!(win.find("selection").visible());
+    })
+    .unwrap();
+    actions(cx, &["settings-search", "find-hidden"]);
     actions(cx, &["pref_current", "show_hidden", "apply"]);
     let saved = Settings::read();
     assert!(saved.options.show_hidden && saved.pane_options(1).show_hidden);

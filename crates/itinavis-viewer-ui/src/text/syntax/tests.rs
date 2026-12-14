@@ -12,6 +12,7 @@ fn language_follows_names_paths_and_interpreters() {
         ("test.PY", "", "python"),
         ("util.hpp", "", "cpp"),
         ("styles.scss", "", "scss"),
+        ("styles.css", "", "css"),
         ("deploy.ps1", "", "powershell"),
         ("/home/test/.bashrc", "", "bash"),
         ("deploy", "#!/usr/bin/env bash", "bash"),
@@ -59,6 +60,7 @@ async fn source_editor_uses_the_bundled_grammars_and_keeps_its_selection(cx: &mu
         ("demo.py", "python", "data = {\n    'sample': 42,\n}\n"),
         (".bashrc", "bash", "hello() {\n    echo test\n}\n"),
         ("style.scss", "scss", "body {\n    color: blue;\n}\n"),
+        ("style.css", "css", "body {\n    color: blue;\n}\n"),
         ("~/.ssh/config", "ssh_config", "Host test\n   Port 22\n"),
         ("authorized_keys", "ssh_keys", "ssh-ed25519 AAAA test\n"),
     ] {

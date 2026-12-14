@@ -1,6 +1,7 @@
 //! Resolve only the requested display settings. Named tables stay in the
 //! preview document and are never installed globally.
 use super::{Node, Report, catalog::Preferences, field, scheme};
+use crate::terminal::Face;
 use std::collections::BTreeMap;
 
 fn bytes(value: &str) -> Option<Vec<u8>> {
@@ -20,7 +21,7 @@ fn bytes(value: &str) -> Option<Vec<u8>> {
 
 // The v2 structure stores a LOGFONT with 32 UTF-16 (Windows) or UTF-32
 // (Linux) code units starting at offset 28, optionally followed by point size.
-fn normal_font(value: &str, wide: bool) -> Option<(String, u16)> {
+fn normal_font(value: &str, wide: bool) -> Option<(String, u16, Option<Face>)> {
     let buf = bytes(value)?;
     let height = i32::from_le_bytes(buf.get(..4)?.try_into().ok()?);
     if !(-96..=-8).contains(&height) {
@@ -56,16 +57,27 @@ fn normal_font(value: &str, wide: bool) -> Option<(String, u16)> {
     if family.is_empty() || family.contains(char::is_control) {
         return None;
     }
-    Some((family.to_owned(), (-height) as u16))
+    let weight = i32::from_le_bytes(buf[16..20].try_into().ok()?);
+    let face = (0..=1000).contains(&weight).then(|| Face {
+        weight: if weight == 0 { 400 } else { weight as u16 },
+        italic: buf[20] != 0,
+        underline: buf[21] != 0,
+        strike: buf[22] != 0,
+    });
+    Some((family.to_owned(), (-height) as u16, face))
 }
 
 pub(super) fn font(node: Node<'_, '_>, prefs: &mut Preferences, report: &mut Report) {
     for (name, wide) in [("Normal Font v2", false), ("Linux Normal Font v2", true)] {
-        if let Some((family, size)) = field(node, "binary", name).and_then(|v| normal_font(v, wide))
+        if let Some((family, size, face)) =
+            field(node, "binary", name).and_then(|v| normal_font(v, wide))
         {
             prefs.font_family = Some(family);
             prefs.font_size = Some(size);
-            report.review.remove(name);
+            prefs.face = face;
+            if face.is_some() {
+                report.review.remove(name);
+            }
             break;
         }
     }

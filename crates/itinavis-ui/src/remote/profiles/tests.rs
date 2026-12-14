@@ -5,13 +5,58 @@ use super::{
 };
 use crate::{Workspace, bind_keys};
 use gpui_kit::{
-    AppContext, Bounds, ScrollDelta, TestAppContext, WindowBounds, WindowOptions, point, px, size,
-    test::TestWindowExt,
+    AppContext, Bounds, Entity, Render, ScrollDelta, TestAppContext, WindowBounds, WindowOptions,
+    component::command::CommandState, point, px, size, test::TestWindowExt,
 };
 use itinavis_config::bookmarks::{self, Owner};
 use itinavis_files::{LocalFiles, Location};
 use itinavis_terminal::Scheme;
 use std::{fs, sync::Arc};
+
+pub(super) async fn check_storage_filter<T: Render>(
+    cx: &mut TestAppContext,
+    picker: fn(Entity<CommandState>) -> T,
+    command: fn(&T) -> &Entity<CommandState>,
+) {
+    let (window, list) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                let search = cx.new(|cx| CommandState::new(win, cx));
+                cx.new(|_| picker(search))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let search = command(list.read(cx)).clone();
+        assert_eq!(search.read(cx).matched_count(), 2);
+        search.update(cx, |state, cx| state.focus(win, cx));
+        win.input("alpha", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let search = command(list.read(cx)).read(cx);
+        assert_eq!(search.query(cx).as_ref(), "alpha");
+        assert_eq!(search.matched_count(), 1);
+        win.click("clear-command-filter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let search = command(list.read(cx)).read(cx);
+        assert!(search.query(cx).is_empty());
+        assert_eq!(search.matched_count(), 2);
+        assert!(win.try_find("clear-command-filter").is_none());
+    })
+    .unwrap();
+}
 
 const OLD: &str = r#"{"Server":{"host":"host.test","port":2222,"user":"me","private_key":"key","terminal_scheme":"terminal_dark"}}"#;
 
@@ -1076,6 +1121,7 @@ fn forwarding_is_profile_only_and_batch_review_respects_the_field_mask() {
     let rule = PortForward {
         enabled: true,
         remote: false,
+        dynamic: false,
         listen_port: 7040,
         host: "example.test".into(),
         port: 6600,
@@ -1116,4 +1162,93 @@ fn forwarding_is_profile_only_and_batch_review_respects_the_field_mask() {
     prefs.connect_timeout_secs = None;
     prefs.keepalive_secs = Some(3601);
     assert_eq!(prefs.validate(), Err("server_keepalive_error"));
+}
+
+#[gpui_kit::test]
+async fn dynamic_forward_editor_saves_only_a_local_listening_port(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    let baseline = Catalog::default();
+    let mut next = baseline.clone();
+    next.save_profile(Profile {
+        id: 1,
+        name: "Test".into(),
+        host: "test.invalid".into(),
+        user: "test".into(),
+        port: 22,
+        storage: None,
+        private_key: String::new(),
+        agent: None,
+        favorite: false,
+        group: String::new(),
+        prefs: Preferences::default(),
+    })
+    .unwrap();
+    catalog::save(&path, &baseline, next).unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(WindowOptions::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1250.), px(1050.)));
+    let store = cx.update(|cx| Store::open(Ok(path.clone()), cx));
+    cx.run_until_parked();
+    let form = cx
+        .update_window(window, |_, win, cx| {
+            workspace.update(cx, |w, cx| {
+                Manager::dialog(store, w.active, super::Page::Options, Some(1), win, cx)
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.scroll(
+            "server-fields",
+            ScrollDelta::Pixels(point(px(0.), px(-5000.))),
+            cx,
+        );
+        win.render_frame(cx);
+        win.click("forward-add", cx);
+        win.render_frame(cx);
+        win.scroll(
+            "server-fields",
+            ScrollDelta::Pixels(point(px(0.), px(-5000.))),
+            cx,
+        );
+        win.render_frame(cx);
+        win.click(("forward-dynamic", 0usize), cx);
+        win.click(("forward_listen", 0usize), cx);
+        win.input("1080", cx);
+        win.click(("forward-enabled", 0usize), cx);
+        win.render_frame(cx);
+        assert!(win.try_find(("forward_target", 0usize)).is_none());
+        assert!(win.try_find(("forward_port", 0usize)).is_none());
+        assert!(form.read(cx).profile(cx).prefs.forwards[0].dynamic);
+        win.click("ssh-save", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let saved = catalog::load(&path).unwrap();
+    let rules = &saved.profile(1).unwrap().prefs.forwards;
+    assert_eq!(
+        rules,
+        &[itinavis_ssh::PortForward {
+            dynamic: true,
+            listen_port: 1080,
+            enabled: true,
+            ..Default::default()
+        }]
+    );
+    assert!(super::network::summary(rules).contains("SOCKS5"));
 }

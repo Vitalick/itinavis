@@ -2,6 +2,7 @@
 mod exec;
 pub use exec::{CommandOutput, public_key_fingerprint};
 mod files;
+pub use files::{SudoAccess, SudoPassword};
 mod forward;
 pub use forward::PortForward;
 mod login;
@@ -10,6 +11,7 @@ pub use login::{
     Answer, AuthMethod, Candidate, Guide, LoginEvent, MANAGED_PREFIX, ManagedKey, Prompt, Stage,
     key_fingerprint,
 };
+pub use rotation::RotationBlock;
 #[cfg(test)]
 mod openssh;
 mod terminal;
@@ -81,10 +83,27 @@ pub struct Transport<'a> {
     pub connect_timeout_secs: Option<u32>,
     /// Zero disables SSH keepalive requests.
     pub keepalive_secs: Option<u32>,
+    /// Number of unanswered keepalives before disconnecting. Zero disables the limit.
+    pub keepalive_max: Option<u8>,
+    /// Override TCP_NODELAY for a direct connection.
+    pub nodelay: Option<bool>,
+    /// Prefer delayed compression, negotiated only after authentication.
+    pub compression: Option<bool>,
+    /// Restrict local name resolution to IPv4 (4) or IPv6 (6).
+    pub address_family: Option<u8>,
     pub forwards: &'a [PortForward],
 }
 
 impl Transport<'_> {
+    fn accepts(self, address: &std::net::SocketAddr) -> bool {
+        match self.address_family {
+            None | Some(0) => true,
+            Some(4) => address.is_ipv4(),
+            Some(6) => address.is_ipv6(),
+            _ => false,
+        }
+    }
+
     fn timeout(self) -> Duration {
         Duration::from_secs(self.connect_timeout_secs.unwrap_or(30).clamp(1, 600).into())
     }
@@ -110,13 +129,18 @@ pub struct Connection {
     via: Option<Arc<Self>>,
 }
 
-/// Unknown keys can be confirmed. A changed key always aborts the connection.
+/// A changed key requires a separate, verified rotation in an interactive login.
 #[derive(Debug, Error)]
 pub enum ConnectError {
     #[error("Unknown SSH host key ({0})")]
     UnknownKey(String),
     #[error("SSH host key changed ({0})")]
     ChangedKey(String),
+    #[error("SSH host key changed ({fingerprint}). Cannot replace it: {reason}")]
+    BlockedRotation {
+        fingerprint: String,
+        reason: RotationBlock,
+    },
     #[error("Revoked SSH host key ({0})")]
     RevokedKey(String),
     #[error("SSH authentication rejected")]
@@ -131,10 +155,10 @@ pub enum ConnectError {
     KeyUnavailable,
     #[error("SSH request rejected: {0}")]
     Rejected(&'static str),
-    #[error(
-        "Elevated SFTP requires an installed OpenSSH sftp-server and permission to run it with non-interactive sudo"
-    )]
+    #[error("Elevated SFTP requires the system OpenSSH sftp-server and sudo authorization")]
     SudoUnavailable,
+    #[error("Sudo did not authorize the SFTP service")]
+    SudoDenied,
     #[error("invalid or duplicate forwarding rule for port {0}")]
     InvalidForward(u16),
     #[error("could not listen on local port {0}")]
@@ -330,7 +354,13 @@ impl Connection {
             |config, handler| async move {
                 let stream = tokio::time::timeout(transport.timeout(), async {
                     let addr = (handler.host.as_str(), handler.port);
-                    let addresses = tokio::net::lookup_host(addr).await?.collect::<Vec<_>>();
+                    let addresses = tokio::net::lookup_host(addr)
+                        .await?
+                        .filter(|addr| transport.accepts(addr))
+                        .collect::<Vec<_>>();
+                    if addresses.is_empty() {
+                        return Err(io::Error::from(io::ErrorKind::AddrNotAvailable).into());
+                    }
                     if let Some(tx) = &handler.events {
                         login::stage(tx, Stage::Network).await?;
                     }
@@ -417,6 +447,16 @@ impl Connection {
         self.open_sftp(true)
     }
 
+    /// Try passwordless access first. Only an explicit sudo password prompt
+    /// can yield a single-use challenge on a separate, authenticated channel.
+    pub fn request_sudo_files(&self) -> Result<SudoAccess, ConnectError> {
+        match self.sudo_files() {
+            Ok(location) => Ok(SudoAccess::Ready(location)),
+            Err(ConnectError::SudoUnavailable) => files::sudo_challenge(self),
+            Err(error) => Err(error),
+        }
+    }
+
     fn open_sftp(&self, elevated: bool) -> Result<Location, ConnectError> {
         let (sftp, path) = self.wait(async {
             let mut channel = self.ssh.channel_open_session().await?;
@@ -433,6 +473,10 @@ impl Connection {
             let path = files::login_path(sftp.canonicalize(".").await?)?;
             Ok((sftp, path))
         })?;
+        Ok(self.sftp_location(sftp, path, elevated))
+    }
+
+    fn sftp_location(&self, sftp: SftpSession, path: PathBuf, elevated: bool) -> Location {
         let source = Arc::new(files::Remote {
             _via: self.via.clone(),
             endpoint: self.endpoint.clone(),
@@ -440,7 +484,7 @@ impl Connection {
             sftp,
             runtime: self.runtime.clone(),
         });
-        Ok(Location { source, path })
+        Location { source, path }
     }
 
     /// Each request has a separate PTY, input queue and output stream.
@@ -552,11 +596,23 @@ where
             .build()?,
     );
     let setup = async {
-        let config = client::Config {
+        let mut config = client::Config {
             keepalive_interval: transport.keepalive(),
-            nodelay: true,
+            nodelay: transport.nodelay.unwrap_or(true),
             ..Default::default()
         };
+        if let Some(max) = transport.keepalive_max {
+            config.keepalive_max = usize::from(max);
+        }
+        // Enabling flate2 in russh also makes pre-auth zlib available. Never
+        // offer that algorithm, including when a profile inherits defaults.
+        use russh::compression::{NONE, ZLIB_LEGACY};
+        config.preferred.compression =
+            std::borrow::Cow::Borrowed(if transport.compression == Some(true) {
+                &[ZLIB_LEGACY, NONE]
+            } else {
+                &[NONE]
+            });
         let mut ssh = dial(Arc::new(config), handler).await?;
         if let Some(guide) = &guide {
             guide

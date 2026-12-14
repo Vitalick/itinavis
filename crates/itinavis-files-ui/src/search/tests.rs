@@ -417,7 +417,7 @@ async fn result_sort_filter_copy_and_remove_keep_the_source_intact(cx: &mut Test
         win.click("result-filter", cx);
         win.input("sub/res", cx);
     });
-    frame(cx, window, |win, _| {
+    frame(cx, window, |win, cx| {
         assert!(win.try_find(("search-result", 1usize)).is_none());
         assert!(
             win.find(("search-result", 0usize))
@@ -425,6 +425,17 @@ async fn result_sort_filter_copy_and_remove_keep_the_source_intact(cx: &mut Test
                 .unwrap()
                 .ends_with("result.TXT")
         );
+        win.within("result-filter").click("clean", cx);
+    });
+    frame(cx, window, |win, cx| {
+        assert_eq!(win.find("result-filter").value(), Some(""));
+        assert_eq!(
+            win.find(("search-result", 0usize)).label(),
+            Some("root.txt")
+        );
+        assert!(win.find(("search-result", 1usize)).visible());
+        win.click("result-filter", cx);
+        win.input("sub/res", cx);
     });
     menu_action(cx, 0usize, "search_result_remove");
     frame(cx, window, |win, cx| {

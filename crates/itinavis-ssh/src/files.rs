@@ -13,6 +13,9 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     runtime::Runtime,
 };
+mod sudo;
+pub(super) use sudo::sudo_challenge;
+pub use sudo::{SudoAccess, SudoPassword};
 
 pub(super) struct Remote {
     pub _via: Option<Arc<super::Connection>>,
@@ -24,27 +27,36 @@ pub(super) struct Remote {
 
 // Only known system executables are eligible. No path, command, credential
 // or other data from a server profile is interpolated into the request.
-const SUDO_SFTP: &str = r#"/bin/sh -c '
+const SUDO_MARKER: &[u8] = b"ITINAVIS-SFTP";
+
+fn sudo_command(token: Option<&str>) -> String {
+    let options = match token {
+        Some(token) => format!("-k -S -p {token}"),
+        None => "-n".to_owned(),
+    };
+    format!(
+        r#"/bin/sh -c '
 for server in /usr/lib/openssh/sftp-server /usr/libexec/openssh/sftp-server /usr/lib/ssh/sftp-server /usr/libexec/sftp-server; do
     if [ -x "$server" ]; then
         printf ITINAVIS-SFTP
-        exec /usr/bin/sudo -n -u root -- "$server"
+        exec /usr/bin/sudo {options} -u root -- "$server"
     fi
 done
-exit 127'"#;
+exit 127'"#
+    )
+}
 
 pub(super) async fn sudo_sftp(
     mut channel: super::ChannelHandle,
 ) -> Result<SftpSession, super::ConnectError> {
-    channel.exec(true, SUDO_SFTP.as_bytes()).await?;
+    channel.exec(true, sudo_command(None).as_bytes()).await?;
     super::accepted(&mut channel, "sudo SFTP").await?;
     let mut stream = channel.into_stream();
     // A forced internal-sftp command can silently ignore exec. In that case
     // the server must not get an elevated badge for an ordinary session.
-    const MARKER: &[u8] = b"ITINAVIS-SFTP";
-    let mut prefix = [0; MARKER.len()];
+    let mut prefix = [0; SUDO_MARKER.len()];
     stream.read_exact(&mut prefix).await?;
-    if prefix != MARKER {
+    if prefix != SUDO_MARKER {
         return Err(super::ConnectError::SudoUnavailable);
     }
     Ok(SftpSession::new(stream).await?)

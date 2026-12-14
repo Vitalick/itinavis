@@ -7,6 +7,96 @@ use itinavis_ssh::AuthMethod;
 use std::sync::Arc;
 
 #[gpui_kit::test]
+async fn batch_preview_names_both_keys_and_saves_only_the_reference(cx: &mut TestAppContext) {
+    use super::super::catalog::{self, Catalog, Profile};
+    use super::Entry;
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    let entries = ["Old", "New"].map(|name| Entry {
+        name: name.into(),
+        fingerprint: format!("SHA256:{name}"),
+        sealed: vec![],
+    });
+    super::persist(&super::file().unwrap(), &entries).unwrap();
+    let mut before = Catalog::default();
+    for id in 1..=3 {
+        before
+            .save_profile(Profile {
+                id,
+                host: format!("server-{id}.test"),
+                name: format!("Server {id}"),
+                group: String::new(),
+                user: "test".into(),
+                port: 22,
+                private_key: entries[0].id(),
+                agent: None,
+                storage: None,
+                favorite: false,
+                prefs: Default::default(),
+            })
+            .unwrap();
+    }
+    catalog::save(&path, &Catalog::default(), before).unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1260.), px(900.)));
+    let store = cx.update(|cx| Store::open(Ok(path.clone()), cx));
+    cx.run_until_parked();
+    store.update(cx, |s, _| s.checked = [1, 3].into());
+    cx.update_window(window, |_, win, cx| {
+        workspace.update(cx, |w, cx| {
+            Manager::dialog(store, w.active, Page::Batch, None, win, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for id in ["pick-managed-key", "key-use", "ssh-save", "ok"] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            match id {
+                "key-use" => win.click(("key-use", 1usize), cx),
+                "ok" => {
+                    for server in [1usize, 3] {
+                        let row = win.find(("batch-change", server));
+                        let line = row.label().unwrap();
+                        assert!(
+                            line.contains("Old (SHA256:Old)") && line.contains("New (SHA256:New)"),
+                            "{line}"
+                        );
+                        assert!(!line.contains(itinavis_ssh::MANAGED_PREFIX));
+                    }
+                    assert!(win.try_find(("batch-change", 2usize)).is_none());
+                    win.click(id, cx);
+                }
+                _ => win.click(id, cx),
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    let after = catalog::load(&path).unwrap();
+    for id in 1..=3 {
+        assert_eq!(
+            after.profile(id).unwrap().private_key,
+            entries[usize::from(id != 2)].id()
+        );
+    }
+}
+
+#[gpui_kit::test]
 async fn file_picker_replaces_the_login_only_after_a_private_key_is_chosen(
     cx: &mut TestAppContext,
 ) {
@@ -90,6 +180,16 @@ async fn file_picker_replaces_the_login_only_after_a_private_key_is_chosen(
         let changes = editor::apply_changes(&mut server, &patch, &["keyfile"].into());
         assert_eq!(changes.len(), 2);
         assert_eq!(server, patch);
+        let mut next = patch.clone();
+        server.private_key = format!("{}SHA256:old", itinavis_ssh::MANAGED_PREFIX);
+        next.private_key = format!("{}SHA256:new", itinavis_ssh::MANAGED_PREFIX);
+        let changes = editor::apply_named_changes(&mut server, &next, &["keyfile"].into(), |id| {
+            (id == next.private_key).then(|| "Work key".to_owned())
+        })
+        .join("\n");
+        assert!(changes.contains("Work key (SHA256:new)") && changes.contains("SHA256:old"));
+        assert!(!changes.contains(itinavis_ssh::MANAGED_PREFIX));
+        assert_eq!(server.private_key, next.private_key);
     });
     cx.update_window(window, |_, win, cx| {
         form.update(cx, |m, cx| {

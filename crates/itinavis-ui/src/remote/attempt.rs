@@ -2,7 +2,7 @@
 //! cancelling drops its receiver, which interrupts the SSH transport.
 use super::*;
 use crate::controls::Checkbox;
-use itinavis_ssh::{Agent, Answer, Guide, LoginEvent, Prompt};
+use itinavis_ssh::{Agent, Answer, Guide, LoginEvent, Prompt, RotationBlock};
 use profiles::vault::{Lifetime, LoginKey};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
@@ -67,6 +67,12 @@ enum SavedKeys {
     Open(Result<Vec<(PathBuf, String)>, &'static str>),
 }
 
+struct BlockedKey {
+    fingerprint: String,
+    reason: &'static str,
+    guidance: &'static str,
+}
+
 pub(crate) struct Attempt {
     owner: WeakEntity<Workspace>,
     id: PaneId,
@@ -76,6 +82,7 @@ pub(crate) struct Attempt {
     started: Instant,
     progress: Vec<Stage>,
     problem: Option<&'static str>,
+    blocked_key: Option<BlockedKey>,
     pending: Option<Question>,
     choices: Choices,
     user: Entity<InputState>,
@@ -134,6 +141,7 @@ impl Attempt {
             started: Instant::now(),
             progress: Vec::new(),
             problem: None,
+            blocked_key: None,
             pending: None,
             choices: Choices::default(),
             user,
@@ -186,6 +194,7 @@ impl Attempt {
             });
         if thread.is_err() {
             self.problem = Some("connection_error");
+            self.secret = None;
             self.signal_failure(cx);
             cx.notify();
             return;
@@ -216,7 +225,7 @@ impl Attempt {
                 match response {
                     Ok(opened) => attempt.finish(opened, win, cx),
                     Err(error) => {
-                        attempt.problem = Some(problem(&error, attempt.stage));
+                        attempt.set_problem(&error);
                         if !matches!(error, ConnectError::Cancelled) {
                             attempt.signal_failure(cx);
                         }
@@ -252,9 +261,43 @@ impl Attempt {
         self.stage = Stage::Resolve;
         self.progress = vec![Stage::Resolve];
         self.problem = None;
+        self.blocked_key = None;
         self.saved_keys = SavedKeys::Closed;
         self.retry_error = None;
         self.choices = Choices::default();
+    }
+
+    fn set_problem(&mut self, error: &ConnectError) {
+        self.problem = Some(problem(error, self.stage));
+        self.blocked_key = match error {
+            ConnectError::BlockedRotation {
+                fingerprint,
+                reason,
+            } => Some(BlockedKey {
+                fingerprint: fingerprint.clone(),
+                reason: match reason {
+                    RotationBlock::Hashed => "ssh_rotation_hashed",
+                    RotationBlock::Aliases => "ssh_rotation_aliases",
+                    RotationBlock::Ambiguous => "ssh_rotation_ambiguous",
+                    RotationBlock::NonRegular => "ssh_rotation_file",
+                    RotationBlock::FileChanged => "ssh_rotation_changed",
+                    RotationBlock::StaleConfirmation => "ssh_rotation_stale",
+                    RotationBlock::Storage => "ssh_rotation_storage",
+                },
+                guidance: "ssh_rotation_help",
+            }),
+            ConnectError::ChangedKey(fingerprint) => Some(BlockedKey {
+                fingerprint: fingerprint.clone(),
+                reason: "ssh_rotation_stale",
+                guidance: "ssh_rotation_help",
+            }),
+            ConnectError::RevokedKey(fingerprint) => Some(BlockedKey {
+                fingerprint: fingerprint.clone(),
+                reason: "ssh_revoked_reason",
+                guidance: "ssh_revoked_help",
+            }),
+            _ => None,
+        };
     }
 
     fn login_key(&self, prompt: &Prompt) -> Option<LoginKey> {
@@ -484,13 +527,26 @@ impl Attempt {
     }
 
     fn can_change_method(&self) -> bool {
-        self.request.storage.is_none()
-            && !matches!(self.problem, Some("changed_key" | "revoked_key"))
-            && !matches!(
-                self.question().map(|q| &q.prompt),
-                Some(Prompt::Host { .. } | Prompt::ReplaceHost { .. })
-            )
-            && (self.problem.is_some() || self.question().is_some())
+        if self.request.storage.is_some() {
+            return false;
+        }
+        // A dropped transport can interrupt any stage, even a password prompt.
+        // Offer alternate credentials only for actual authentication failures.
+        match self.problem {
+            Some(key) => matches!(
+                key,
+                "ssh_no_keys"
+                    | "ssh_unlock_error"
+                    | "ssh_key_error"
+                    | "ssh_rejected_key"
+                    | "ssh_rejected_password"
+                    | "ssh_factor_error"
+                    | "auth_failed"
+            ),
+            None => self.question().is_some_and(|q| {
+                !matches!(q.prompt, Prompt::Host { .. } | Prompt::ReplaceHost { .. })
+            }),
+        }
     }
 
     fn pick_key(&self, win: &mut Window, cx: &mut Context<Self>) {
@@ -727,6 +783,10 @@ impl Opened {
         let transport = itinavis_ssh::Transport {
             connect_timeout_secs: req.prefs.connect_timeout_secs,
             keepalive_secs: req.prefs.keepalive_secs,
+            keepalive_max: req.prefs.keepalive_max.and_then(|n| u8::try_from(n).ok()),
+            nodelay: req.prefs.nodelay,
+            compression: req.prefs.compression,
+            address_family: req.prefs.address_family,
             forwards: &req.prefs.forwards,
         };
         let connection = Connection::open_with_transport(
@@ -771,12 +831,14 @@ impl Opened {
 
 fn problem(error: &ConnectError, stage: Stage) -> &'static str {
     match error {
-        ConnectError::ChangedKey(_) => "changed_key",
+        ConnectError::ChangedKey(_) | ConnectError::BlockedRotation { .. } => "changed_key",
         ConnectError::RevokedKey(_) => "revoked_key",
         ConnectError::Cancelled => "ssh_cancelled",
         ConnectError::NoIdentity => "ssh_no_keys",
         ConnectError::UnlockKey => "ssh_unlock_error",
-        ConnectError::KeyUnavailable | ConnectError::Keys(_) => "ssh_key_error",
+        ConnectError::Keys(_) if stage == Stage::HostKey => "ssh_host_error",
+        ConnectError::KeyUnavailable => "ssh_key_error",
+        ConnectError::Keys(_) if matches!(stage, Stage::Key | Stage::Agent) => "ssh_key_error",
         ConnectError::Authentication => match stage {
             Stage::Key | Stage::Agent => "ssh_rejected_key",
             Stage::Password => "ssh_rejected_password",
@@ -794,6 +856,7 @@ fn problem(error: &ConnectError, stage: Stage) -> &'static str {
         _ => match stage {
             Stage::Gateway => "ssh_gateway_error",
             Stage::Resolve => "ssh_dns_error",
+            Stage::Network => "ssh_network_error",
             Stage::Handshake => "ssh_handshake_error",
             Stage::HostKey => "ssh_host_error",
             Stage::Terminal => "ssh_shell_error",

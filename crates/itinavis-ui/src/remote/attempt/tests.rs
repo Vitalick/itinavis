@@ -42,6 +42,7 @@ fn live_ssh_channel_modes_and_folder() {
             req.prefs.forwards.push(itinavis_ssh::PortForward {
                 enabled: true,
                 remote: false,
+                dynamic: false,
                 listen_port: port,
                 host: "127.0.0.1".into(),
                 port: 2222,
@@ -606,6 +607,114 @@ async fn saved_key_uses_its_opaque_identity_without_a_file_dialog(cx: &mut TestA
     })
     .unwrap();
     assert!(!cx.did_prompt_for_paths());
+}
+
+#[gpui_kit::test]
+async fn transport_failures_only_offer_endpoint_actions(cx: &mut TestAppContext) {
+    let (_temp, window, _w, attempt) = login_tab(cx).await;
+    for (stage, error) in [
+        (
+            Stage::Resolve,
+            ConnectError::Io(std::io::ErrorKind::NotFound.into()),
+        ),
+        (
+            Stage::Network,
+            ConnectError::Io(std::io::ErrorKind::ConnectionRefused.into()),
+        ),
+        (
+            Stage::Gateway,
+            ConnectError::Io(std::io::ErrorKind::TimedOut.into()),
+        ),
+        (
+            Stage::Handshake,
+            ConnectError::Io(std::io::ErrorKind::UnexpectedEof.into()),
+        ),
+        (
+            Stage::HostKey,
+            ConnectError::Io(std::io::ErrorKind::PermissionDenied.into()),
+        ),
+        // A transport failure can also occur after the server offered password login.
+        (
+            Stage::Password,
+            ConnectError::Io(std::io::ErrorKind::ConnectionReset.into()),
+        ),
+        (Stage::Forward(8080), ConnectError::LocalForward(8080)),
+        (Stage::Terminal, ConnectError::Rejected("PTY")),
+        (Stage::Files, ConnectError::Rejected("SFTP")),
+    ] {
+        cx.update_window(window, |_, win, cx| {
+            attempt.update(cx, |a, cx| {
+                a.stage = stage;
+                a.previous = Some(super::LoginKey::new(7, &a.request.options, None, None));
+                a.set_problem(&error);
+                a.notify(cx);
+            });
+            win.render_frame(cx);
+            for id in ["ssh-error", "ssh-retry", "ssh-edit", "ssh-copy-error"] {
+                assert!(win.find(id).visible(), "{stage:?} {id}");
+            }
+            for id in [
+                "ssh-new-user",
+                "ssh_agent",
+                "ssh_only_password",
+                "ssh-use-key",
+                "ssh-remember-method",
+                "ssh_auto",
+                "ssh-forget",
+            ] {
+                assert!(win.try_find(id).is_none(), "{stage:?} {id}");
+            }
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+async fn unsafe_host_rotation_explains_the_block_but_cannot_be_approved(cx: &mut TestAppContext) {
+    use itinavis_ssh::RotationBlock;
+    let (_temp, window, _w, attempt) = login_tab(cx).await;
+    for reason in [
+        RotationBlock::Hashed,
+        RotationBlock::Aliases,
+        RotationBlock::Ambiguous,
+        RotationBlock::NonRegular,
+        RotationBlock::FileChanged,
+        RotationBlock::StaleConfirmation,
+        RotationBlock::Storage,
+    ] {
+        cx.update_window(window, |_, win, cx| {
+            attempt.update(cx, |a, cx| {
+                a.stage = Stage::HostKey;
+                a.set_problem(&ConnectError::BlockedRotation {
+                    fingerprint: "SHA256:fixture".into(),
+                    reason,
+                });
+                a.notify(cx);
+            });
+            win.render_frame(cx);
+            assert!(win.find("ssh-host-block").visible());
+            assert!(win.find("ssh-copy-fingerprint").visible());
+            for id in [
+                "ssh-trust",
+                "ssh-replace-host",
+                "ssh-use-key",
+                "ssh-remember-method",
+            ] {
+                assert!(win.try_find(id).is_none(), "{reason:?} {id}");
+            }
+            win.click("ssh-copy-error", cx);
+            let report = cx.read_from_clipboard().unwrap().text().unwrap();
+            assert!(report.contains("SHA256:fixture"));
+            assert!(report.contains(&itinavis::label(
+                attempt.read(cx).blocked_key.as_ref().unwrap().reason
+            )));
+            attempt.update(cx, |a, _| {
+                a.phase_reset();
+                assert!(a.blocked_key.is_none());
+            });
+        })
+        .unwrap();
+    }
 }
 
 #[gpui_kit::test]

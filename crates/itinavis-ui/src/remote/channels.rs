@@ -17,7 +17,7 @@ pub(super) trait Channels: Send + Sync {
     }
     fn terminal(&self, prefs: &Preferences) -> Result<itinavis_ssh::Terminal, ConnectError>;
     fn files(&self) -> Result<Location, ConnectError>;
-    fn sudo_files(&self) -> Result<Location, ConnectError> {
+    fn sudo_files(&self) -> Result<itinavis_ssh::SudoAccess, ConnectError> {
         Err(ConnectError::SudoUnavailable)
     }
 }
@@ -41,8 +41,8 @@ impl Channels for Connection {
     fn files(&self) -> Result<Location, ConnectError> {
         Connection::files(self)
     }
-    fn sudo_files(&self) -> Result<Location, ConnectError> {
-        Connection::sudo_files(self)
+    fn sudo_files(&self) -> Result<itinavis_ssh::SudoAccess, ConnectError> {
+        self.request_sudo_files()
     }
 }
 
@@ -168,7 +168,10 @@ impl Workspace {
         });
         let scheme = session.prefs.scheme().unwrap_or(self.settings.scheme);
         let appearance = session.prefs.appearance(cx);
-        shell.update(cx, |s, cx| s.set_appearance(scheme, appearance, cx));
+        shell.update(cx, |s, cx| {
+            s.set_terminal_options(session.prefs.keymap.clone(), session.prefs.logging);
+            s.set_appearance(scheme, appearance, cx);
+        });
         shell
     }
 
@@ -703,6 +706,9 @@ impl Workspace {
                     .gap_1()
                     .px_1()
                     .flex_shrink_0()
+                    .when(self.expanded && self.files[&id].direct_root(), |bar| {
+                        bar.child(Self::privilege_badge(id, "ROOT", cx))
+                    })
                     .child(
                         div()
                             .flex_1()

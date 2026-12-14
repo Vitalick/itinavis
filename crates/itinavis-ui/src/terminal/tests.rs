@@ -105,7 +105,7 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
             win.activate_window();
             workspace.update(cx, |w, cx| {
                 let folder = terminal_location().at("/initial".into());
-                let session = Live::for_test("user@server:22", folder.clone());
+                let session = Live::for_test_export("user@server:22", folder.clone(), temp.path());
                 w.create_tab(w.active, Some(folder), win, cx);
                 let files = w.active;
                 let scope = w.files[&files].bookmarks.clone();
@@ -146,6 +146,39 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
         cx.update(|cx| assert_eq!(workspace.read(cx).active, shell));
     };
     // The panel action is available without a working-directory handshake.
+    cx.update(|cx| {
+        let workspace = workspace.read(cx);
+        let entity = workspace.shell().unwrap();
+        let shell = entity.read(cx);
+        assert_eq!(shell.appearance.size, Some(17));
+        assert_eq!(shell.appearance.font().weight, super::FontWeight(700.));
+        assert_eq!(shell.appearance.font().style, super::FontStyle::Italic);
+        assert!(shell.appearance.face.strike && shell.appearance.face.underline);
+        assert_eq!(shell.log_offer, Some(super::Logging::Raw));
+        assert!(shell.recording.is_none());
+    });
+    assert!(!cx.did_prompt_for_new_path());
+    let path = temp.path().join("chosen.log");
+    act(cx, &|win, cx| win.click("term-profile-log", cx));
+    assert!(!cx.did_prompt_for_new_path());
+    act(cx, &|win, cx| win.click("ok", cx));
+    assert!(cx.did_prompt_for_new_path());
+    // The recorder writes on a dedicated OS thread, outside GPUI's executor.
+    cx.background_executor.allow_parking();
+    cx.simulate_new_path_selection(|_| Some(path.clone()));
+    cx.run_until_parked();
+    tx.try_send(b"recorded\r\n".to_vec()).unwrap();
+    cx.run_until_parked();
+    act(cx, &|win, cx| win.click("term-stop-log", cx));
+    tx.try_send(b"after stop".to_vec()).unwrap();
+    cx.run_until_parked();
+    for _ in 0..100 {
+        if std::fs::read(&path).is_ok_and(|bytes| !bytes.is_empty()) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), b"recorded\r\n");
     act(cx, &|win, cx| win.click(("term-both", shell), cx));
     cx.update(|cx| assert_eq!(workspace.read(cx).active, files));
     act(cx, &|win, cx| win.press("ctrl-alt-p", cx));
@@ -160,6 +193,7 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
     let shell_input = |cx: &mut TestAppContext| {
         for (shortcut, expected) in [
             ("tab", b"\t".as_slice()),
+            ("f2", b"\x1b[H"),
             ("shift-tab", b"\x1b[Z"),
             ("ctrl-a", b"\x01"),
             ("ctrl-c", b"\x03"),
@@ -505,6 +539,24 @@ async fn block_shortcut_and_hex_view_never_send_input(cx: &mut TestAppContext) {
         assert!(shell.read(cx).hex.is_none());
         assert!(received.is_empty());
     });
+    cx.update_window(window, |_, win, cx| {
+        win.focus(&shell.read(cx).focus.clone(), cx);
+        win.press("ctrl-shift-h", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("history-query", cx);
+        win.input("example", cx);
+        win.render_frame(cx);
+        assert_eq!(win.find("history-query").value(), Some("example"));
+        win.within("history-query").click("clean", cx);
+        win.render_frame(cx);
+        assert_eq!(win.find("history-query").value(), Some(""));
+        assert!(received.is_empty());
+    })
+    .unwrap();
 }
 
 #[gpui_kit::test]

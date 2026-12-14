@@ -1,20 +1,64 @@
 //! Privilege belongs to one SFTP source, never to the shared SSH transport.
 use super::*;
 use gpui_kit::component::button::ButtonVariant;
+use itinavis_ssh::{SudoAccess, SudoPassword};
+use zeroize::Zeroizing;
 
 #[cfg(test)]
 mod tests;
+
+#[derive(Clone)]
+struct SudoTarget {
+    id: PaneId,
+    source: EntityId,
+    session: Arc<Live>,
+    path: PathBuf,
+}
+
+impl SudoTarget {
+    fn matches(&self, slot: &FileSlot) -> bool {
+        slot.pane.entity_id() == self.source
+            && slot.belongs_to(&self.session)
+            && !slot.terminal_tab
+            && !slot.direct_root()
+            && slot.attempt.is_none()
+            && slot.resume.is_none()
+    }
+}
 
 impl FileSlot {
     pub(crate) fn is_elevated(&self, cx: &App) -> bool {
         !self.terminal_tab && self.pane.read(cx).folder().source.is_elevated()
     }
+
+    pub(crate) fn direct_root(&self) -> bool {
+        self.session
+            .as_ref()
+            .is_some_and(|s| s.diagnostics.root_login)
+    }
+
+    pub(crate) fn privilege_marker(&self, cx: &App) -> Option<&'static str> {
+        if self.is_elevated(cx) {
+            Some("SUDO")
+        } else {
+            self.direct_root().then_some("ROOT")
+        }
+    }
 }
 
 impl Workspace {
-    pub(crate) fn sudo_badge(id: PaneId, cx: &App) -> impl IntoElement + use<> {
+    pub(crate) fn privilege_badge(
+        id: PaneId,
+        name: &'static str,
+        cx: &App,
+    ) -> impl IntoElement + use<> {
+        let badge = if name == "ROOT" {
+            "root-badge"
+        } else {
+            "sudo-badge"
+        };
         div()
-            .id(("sudo-badge", id))
+            .id((badge, id))
             .test_support()
             .flex_shrink_0()
             .text_xs()
@@ -22,7 +66,7 @@ impl Workspace {
             .rounded(cx.theme().radius)
             .bg(cx.theme().button_danger)
             .text_color(cx.theme().button_danger_foreground)
-            .child("SUDO")
+            .child(name)
     }
 
     pub(crate) fn sudo_button(&self, id: PaneId, cx: &Context<Self>) -> AnyElement {
@@ -55,6 +99,7 @@ impl Workspace {
         };
         let source = slot.pane.entity_id();
         if slot.terminal_tab
+            || slot.direct_root()
             || slot.attempt.is_some()
             || slot.resume.is_some()
             || !session.has_terminal()
@@ -76,25 +121,28 @@ impl Workspace {
             return;
         }
         let owner = cx.weak_entity();
-        let title = session.title.clone();
-        let path = folder.path.clone();
+        let target = SudoTarget {
+            id,
+            source,
+            session: session.clone(),
+            path: folder.path.clone(),
+        };
         self.activate(id, cx);
         win.open_alert_dialog(cx, move |dialog, _, _| {
             let owner = owner.clone();
-            let path = path.clone();
+            let target = target.clone();
             dialog
                 .confirm()
                 .title(label("sudo_files_question"))
                 .description(format!(
                     "{} · {}\n{}",
-                    title,
-                    path.display(),
+                    target.session.title,
+                    target.path.display(),
                     label("sudo_files_warning")
                 ))
                 .button_props(buttons("sudo_files_confirm").ok_variant(ButtonVariant::Danger))
                 .on_ok(move |_, win, cx| {
-                    let _ =
-                        owner.update(cx, |w, cx| w.start_sudo(id, source, path.clone(), win, cx));
+                    let _ = owner.update(cx, |w, cx| w.start_sudo(target.clone(), None, win, cx));
                     true
                 })
         });
@@ -102,29 +150,28 @@ impl Workspace {
 
     fn start_sudo(
         &mut self,
-        id: PaneId,
-        source: EntityId,
-        path: PathBuf,
+        target: SudoTarget,
+        answer: Option<(SudoPassword, Zeroizing<String>)>,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let id = target.id;
         let Some(slot) = self.files.get(&id) else {
             return;
         };
-        let Some(session) = slot.session.clone() else {
-            return;
-        };
-        if slot.pane.entity_id() != source
+        if !target.matches(slot)
             || slot.is_elevated(cx)
-            || slot.terminal_tab
-            || slot.attempt.is_some()
-            || !self.sudo_opening.insert(source)
+            || target.session.disconnected()
+            || !self.sudo_opening.insert(target.source)
         {
             return;
         }
-        let live = session.clone();
+        let live = target.session.clone();
         self.notice = None;
         let job = cx.background_spawn(async move {
+            if let Some((send, password)) = answer {
+                return send(&password).map(SudoAccess::Ready);
+            }
             live.connection
                 .as_ref()
                 .ok_or(ConnectError::SudoUnavailable)?
@@ -133,34 +180,39 @@ impl Workspace {
         cx.spawn_in(win, async move |w, cx| {
             let result = job.await;
             let _ = w.update_in(cx, |w, win, cx| {
-                w.sudo_opening.remove(&source);
+                w.sudo_opening.remove(&target.source);
                 cx.notify();
                 let Some(slot) = w.files.get(&id) else { return };
-                if slot.pane.entity_id() != source
-                    || !slot.belongs_to(&session)
-                    || slot.attempt.is_some()
-                {
+                if !target.matches(slot) {
                     return;
                 }
-                let Ok(mut folder) = result else {
-                    w.notice = Some(format!(
-                        "{} · {}",
-                        session.title,
-                        label("sudo_files_failed")
-                    ));
-                    return;
+                let mut folder = match result {
+                    Ok(SudoAccess::Ready(folder)) => folder,
+                    Ok(SudoAccess::Password(send)) => {
+                        w.sudo_password(target, send, win, cx);
+                        return;
+                    }
+                    Err(error) => {
+                        let key = if matches!(error, ConnectError::SudoDenied) {
+                            "sudo_files_denied"
+                        } else {
+                            "sudo_files_failed"
+                        };
+                        w.notice = Some(format!("{} · {}", target.session.title, label(key)));
+                        return;
+                    }
                 };
-                if !folder.source.is_elevated() || session.disconnected() {
+                if !folder.source.is_elevated() || target.session.disconnected() {
                     w.notice = Some(label("sudo_files_failed"));
                     return;
                 }
                 let bookmarks = slot.bookmarks.clone();
                 // Preserve the exact path confirmed by the user. Do not cache
                 // this source in Live.files, including when duplicating the tab.
-                folder.path = path;
+                folder.path = target.path;
                 let active = w.active;
                 w.create_tab(id, Some(folder), win, cx);
-                w.bind_session(w.active, session, bookmarks, None, cx);
+                w.bind_session(w.active, target.session, bookmarks, None, cx);
                 if active != id {
                     w.select_tab(active, win, cx);
                 }
@@ -168,6 +220,59 @@ impl Workspace {
         })
         .detach();
         cx.notify();
+    }
+
+    fn sudo_password(
+        &self,
+        target: SudoTarget,
+        send: SudoPassword,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let owner = cx.weak_entity();
+        let challenge = std::rc::Rc::new(std::cell::Cell::new(Some(send)));
+        let field = cx.new(|cx| InputState::new(win, cx).masked(true));
+        let focus = field.clone();
+        win.on_next_frame(move |win, cx| focus.update(cx, |input, cx| input.focus(win, cx)));
+        win.open_alert_dialog(cx, move |dialog, _, _| {
+            let owner = owner.clone();
+            let target = target.clone();
+            let password = field.clone();
+            let clear = field.clone();
+            let send = challenge.clone();
+            let cancel = challenge.clone();
+            dialog
+                .confirm()
+                .title(label("sudo_password"))
+                .description(format!(
+                    "{}\n{}",
+                    target.session.title,
+                    label("sudo_password_hint")
+                ))
+                .child(
+                    Input::new(&field)
+                        .id("sudo-password")
+                        .aria_label(label("sudo_password")),
+                )
+                .button_props(buttons("sudo_files_confirm").ok_variant(ButtonVariant::Danger))
+                .on_ok(move |_, win, cx| {
+                    let secret = Zeroizing::new(password.read(cx).value().to_string());
+                    if secret.is_empty() {
+                        password.update(cx, |input, cx| input.focus(win, cx));
+                        return false;
+                    }
+                    if let Some(send) = send.take() {
+                        let _ = owner.update(cx, |w, cx| {
+                            w.start_sudo(target.clone(), Some((send, secret)), win, cx)
+                        });
+                    }
+                    true
+                })
+                .on_close(move |_, win, cx| {
+                    drop(cancel.take());
+                    clear.update(cx, |input, cx| input.set_value("", win, cx));
+                })
+        });
     }
 
     fn leave_sudo(

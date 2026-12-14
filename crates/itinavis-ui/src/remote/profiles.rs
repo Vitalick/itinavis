@@ -213,6 +213,13 @@ enum Filter {
     Live,
 }
 
+enum CatalogChange {
+    Save,
+    Import,
+    Batch(BTreeSet<u64>),
+    Palette,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Summary,
@@ -260,6 +267,7 @@ pub(crate) struct Manager {
     port: Field,
     key: Field,
     managed_key_name: Option<(String, String)>,
+    batch_key_names: BTreeMap<PathBuf, String>,
     password: Field,
     group: Field,
     local: Field,
@@ -349,6 +357,24 @@ impl Manager {
             if page == Page::Defaults {
                 let defaults = m.store.read(cx).data.defaults.clone();
                 m.set_prefs(&defaults, win, cx);
+            }
+            if page == Page::Batch
+                && m.store
+                    .read(cx)
+                    .data
+                    .profiles
+                    .iter()
+                    .any(|p| p.private_key.starts_with(itinavis_ssh::MANAGED_PREFIX))
+            {
+                let job = cx.background_spawn(async { keyring::choices() });
+                cx.spawn(async move |owner, cx| {
+                    if let Ok(names) = job.await {
+                        let _ = owner.update(cx, |m, _| {
+                            m.batch_key_names = names.into_iter().collect();
+                        });
+                    }
+                })
+                .detach();
             }
             m.page = page;
         });
@@ -547,6 +573,7 @@ impl Manager {
             user: cx.new(|cx| InputState::new(win, cx).placeholder(system_user())),
             key: cx.new(|cx| InputState::new(win, cx).placeholder(label("ssh_key_placeholder"))),
             managed_key_name: None,
+            batch_key_names: BTreeMap::new(),
             port: cx.new(|cx| InputState::new(win, cx).default_value("22")),
             password: cx.new(|cx| InputState::new(win, cx).masked(true)),
             group: cx.new(|cx| InputState::new(win, cx).placeholder(label("server_ungrouped"))),
@@ -953,15 +980,24 @@ impl Manager {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.commit_catalog(next, select, importing, None, win, cx);
+        self.commit_catalog(
+            next,
+            select,
+            if importing {
+                CatalogChange::Import
+            } else {
+                CatalogChange::Save
+            },
+            win,
+            cx,
+        );
     }
 
     fn commit_catalog(
         &mut self,
         next: Catalog,
         select: Option<u64>,
-        importing: bool,
-        batch: Option<BTreeSet<u64>>,
+        change: CatalogChange,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -975,7 +1011,10 @@ impl Manager {
             return;
         }
         let before = store.data.clone();
-        let close_after_save = !self.sidebar && self.page != Page::Summary;
+        let close_after_save = !self.sidebar
+            && self.page != Page::Summary
+            && !matches!(change, CatalogChange::Palette);
+        let importing = matches!(change, CatalogChange::Import);
         let store = self.store.clone();
         self.error = None;
         store.update(cx, |s, cx| {
@@ -997,7 +1036,7 @@ impl Manager {
                 s.busy = false;
                 match result {
                     Ok(data) => {
-                        if batch.as_ref() == Some(&s.checked) {
+                        if matches!(&change, CatalogChange::Batch(ids) if ids == &s.checked) {
                             s.checked.clear();
                             s.checked_groups.clear();
                         }

@@ -25,6 +25,7 @@ impl Render for Form {
             .child(
                 Input::new(&self.input)
                     .id("history-query")
+                    .cleanable(true)
                     .aria_label(label("terminal_find")),
             )
             .child(

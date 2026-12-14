@@ -64,7 +64,8 @@ fn live_openssh() {
 fn live_sudo_sftp() {
     let (_, options) = fixture();
     let policy = std::env::var("ITINAVIS_TEST_SFTP_SUDO").unwrap();
-    assert!(matches!(policy.as_str(), "denied" | "allowed"));
+    assert!(matches!(policy.as_str(), "denied" | "allowed" | "password"));
+    let password = zeroize::Zeroizing::new(options.password.clone());
     let connection = login_with_prompt(options);
     let ordinary = connection.files().unwrap();
     let protected = Path::new("/var/lib/itinavis-sftp-fixture");
@@ -80,7 +81,30 @@ fn live_sudo_sftp() {
         return;
     }
 
-    let privileged = connection.sudo_files().unwrap();
+    let privileged = if policy == "password" {
+        let ask = || match connection.request_sudo_files().unwrap() {
+            super::SudoAccess::Password(answer) => answer,
+            super::SudoAccess::Ready(_) => panic!("missing sudo password challenge"),
+        };
+        drop(ask());
+        assert!(ordinary.source.list(&ordinary.path).is_ok());
+        assert!(matches!(
+            ask()("wrong"),
+            Err(super::ConnectError::SudoDenied)
+        ));
+        assert!(ordinary.source.list(protected).is_err());
+        let privileged = ask()(&password).unwrap();
+        assert!(connection.sudo_files().is_err());
+        eprintln!(
+            "Verified cancellation, refusal, password authentication and isolated sudo scope"
+        );
+        privileged
+    } else {
+        match connection.request_sudo_files().unwrap() {
+            super::SudoAccess::Ready(folder) => folder,
+            super::SudoAccess::Password(_) => panic!("unexpected sudo password challenge"),
+        }
+    };
     assert!(privileged.source.is_elevated());
     assert!(privileged.source.list(protected).unwrap().is_empty());
     let probe = protected.join("probe");
@@ -117,6 +141,7 @@ fn check_forwarding(options: &Options) {
     let local = PortForward {
         enabled: true,
         remote: false,
+        dynamic: false,
         listen_port: local_port,
         host: "127.0.0.1".into(),
         port: 24073,
@@ -140,6 +165,10 @@ fn check_forwarding(options: &Options) {
                 forwards,
                 keepalive_secs: Some(0),
                 connect_timeout_secs: Some(5),
+                nodelay: Some(false),
+                keepalive_max: Some(2),
+                address_family: Some(4),
+                compression: Some(true),
             },
         )
     };
@@ -147,7 +176,18 @@ fn check_forwarding(options: &Options) {
         open(&[local.clone(), occupied.clone()]),
         Err(ConnectError::LocalForward(p)) if p == target_port
     ));
+    let dynamic_port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
     let ssh = open(&[
+        PortForward {
+            enabled: true,
+            dynamic: true,
+            listen_port: dynamic_port,
+            ..Default::default()
+        },
         local,
         remote,
         PortForward {
@@ -157,11 +197,24 @@ fn check_forwarding(options: &Options) {
     ])
     .unwrap();
     let deadline = Instant::now() + Duration::from_secs(8);
-    for data in [b"ping", b"pong"] {
-        let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, local_port)).unwrap();
+    for (port, data) in [
+        (local_port, b"ping"),
+        (local_port, b"pong"),
+        (dynamic_port, b"test"),
+    ] {
+        let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
         client
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
+        if port == dynamic_port {
+            client
+                .write_all(&[5, 1, 0, 5, 1, 0, 1, 127, 0, 0, 1])
+                .unwrap();
+            client.write_all(&24073u16.to_be_bytes()).unwrap();
+            let mut reply = [0; 12];
+            client.read_exact(&mut reply).unwrap();
+            assert_eq!(&reply[..4], &[5, 0, 5, 0]);
+        }
         client.write_all(data).unwrap();
         let mut receiver = loop {
             match target.accept() {
@@ -196,20 +249,22 @@ fn check_forwarding(options: &Options) {
         assert!(Instant::now() < deadline, "SSH transport did not close");
         std::thread::sleep(Duration::from_millis(10));
     }
-    while TcpStream::connect_timeout(
-        &(Ipv4Addr::LOCALHOST, local_port).into(),
-        Duration::from_millis(100),
-    )
-    .is_ok()
-    {
-        assert!(
-            Instant::now() < deadline,
-            "local port still listening after disconnect"
-        );
-        std::thread::sleep(Duration::from_millis(10));
+    for port in [local_port, dynamic_port] {
+        while TcpStream::connect_timeout(
+            &(Ipv4Addr::LOCALHOST, port).into(),
+            Duration::from_millis(100),
+        )
+        .is_ok()
+        {
+            assert!(
+                Instant::now() < deadline,
+                "local port still listening after disconnect"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
     eprintln!(
-        "Verified local and remote forwarding, occupied port, disabled rule and disconnect cleanup"
+        "Verified local, remote and SOCKS5 forwarding, occupied port, disabled rule and disconnect cleanup"
     );
 }
 
