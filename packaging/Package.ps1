@@ -22,9 +22,12 @@ try {
         Copy-Item -LiteralPath $Path -Destination $target
         $names.Add($Name)
     }
-    foreach ($binary in 'itinavis-ui','itinavis-cli','itinavis-outline','itinavis-table') {
-        if ($IsWindows) { $binary += '.exe' }
-        Add-ItinavisPackageFile (Join-Path $metadata.target_directory "release/$binary") $binary
+    $binaries = 'itinavis-ui','itinavis-cli','itinavis-outline','itinavis-table'
+    if (!$IsMacOS) {
+        foreach ($binary in $binaries) {
+            if ($IsWindows) { $binary += '.exe' }
+            Add-ItinavisPackageFile (Join-Path $metadata.target_directory "release/$binary") $binary
+        }
     }
     foreach ($path in 'README.md', 'README.ru.md', 'crates/itinavis-cli/README.md', 'crates/itinavis-cli/README.ru.md') {
         Add-ItinavisPackageFile $path $path
@@ -35,7 +38,7 @@ try {
         }
     }
     $notices = [System.Text.StringBuilder]::new()
-    if ($IsWindows) {
+    if ($IsWindows -or $IsMacOS) {
         $null = $notices.AppendLine('Itinavis application icon')
         $null = $notices.AppendLine([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'itinavis-icon.LICENSE')))
         $null = $notices.AppendLine()
@@ -59,6 +62,12 @@ try {
     }
     [System.IO.File]::WriteAllText((Join-Path $stage 'ThirdPartyNotices.txt'),$notices.ToString())
     $names.Add('ThirdPartyNotices.txt')
+    if ($IsMacOS) {
+        . (Join-Path $PSScriptRoot 'MacBundle.ps1')
+        $release = Join-Path $metadata.target_directory 'release'
+        $macFiles = New-ItinavisMacBundle -Stage $stage -Release $release -Version $version -Binaries $binaries
+        $names.AddRange([string[]]$macFiles)
+    }
     $sums = foreach ($name in $names) {
         $hash = (Get-FileHash -LiteralPath (Join-Path $stage $name) -Algorithm SHA256).Hash
         "$hash  $name"
@@ -79,6 +88,9 @@ try {
         $entries = tar -tzf $artifact
     }
     if (Compare-Object @($names) @($entries)) { throw 'Unexpected archive contents.' }
+    if ($IsMacOS) {
+        Test-ItinavisMacArchive -Archive $artifact -Scratch "$stage-check" -Binaries $binaries
+    }
     $sha = (Get-FileHash -LiteralPath $artifact -Algorithm SHA256).Hash
     Set-Content -LiteralPath "$artifact.sha256" -Value "$sha  $(Split-Path -Leaf $artifact)" -Encoding ascii
     Write-Output $artifact
