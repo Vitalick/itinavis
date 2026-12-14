@@ -11,10 +11,13 @@ use gpui_kit::{
 use itinavis_viewer::document::{Row, Style};
 use std::collections::BTreeSet;
 
+mod syntax;
+
 #[derive(Default)]
 pub(super) struct State {
     pub mode: Mode,
     editor: Option<Entity<EditorState>>,
+    syntax: Option<syntax::Language>,
     splits: [Option<Entity<ResizableState>>; 2],
     source_cursor: usize,
     source_top: usize,
@@ -200,16 +203,27 @@ impl PreviewPane {
         else {
             unreachable!()
         };
+        if self.text.editor.is_none() {
+            self.text.syntax = self
+                .file
+                .as_ref()
+                .and_then(|file| syntax::detect(&file.path, body));
+        }
+        let syntax = self.text.syntax;
         let editor = self
             .text
             .editor
             .get_or_insert_with(|| {
                 let editor = cx.new(|cx| {
-                    EditorState::new(win, cx)
+                    let mut state = EditorState::new(win, cx)
                         .line_number(true)
                         .searchable(true)
                         .soft_wrap(true)
-                        .default_value(body.clone())
+                        .default_value(body.clone());
+                    if let Some(language) = syntax {
+                        language.enable(&mut state, cx);
+                    }
+                    state
                 });
                 if matches!(document, Some(Ok(_))) {
                     cx.observe(&editor, Self::source_changed).detach();
@@ -255,6 +269,36 @@ impl PreviewPane {
             .bg(cx.theme().background);
         if *fallback {
             header = header.child(label("preview_fallback"));
+        }
+        if let Some(language) = syntax
+            && (self.text.mode != Mode::Formatted || !matches!(document, Some(Ok(_))))
+        {
+            let enabled = editor.read(cx).language_name().as_ref() == language.token;
+            let hint = label(if enabled {
+                "doc_highlight_off"
+            } else {
+                "doc_highlight_on"
+            });
+            header = header.child(
+                Button::new("preview-highlight")
+                    .xsmall()
+                    .ghost()
+                    .selected(enabled)
+                    .label(language.title())
+                    .accessibility_label(format!("{} · {hint}", language.title()))
+                    .tooltip(hint)
+                    .on_click(cx.listener(move |pane, _, _, cx| {
+                        if let Some(editor) = &pane.text.editor {
+                            editor.update(cx, |ed, cx| {
+                                ed.set_highlighter(
+                                    if enabled { "text" } else { language.token },
+                                    cx,
+                                );
+                            });
+                            cx.notify();
+                        }
+                    })),
+            );
         }
         if *truncated {
             header = header.child(label("limit"));

@@ -43,6 +43,12 @@ try {
     foreach ($dep in ($metadata.packages | Where-Object source | Sort-Object name, version)) {
         $null = $notices.AppendLine("$($dep.name) $($dep.version)  $($dep.license)")
         $null = $notices.AppendLine("https://crates.io/crates/$($dep.name)/$($dep.version)")
+        if ($dep.name -eq 'two-face') {
+            # Include the upstream bat notice and all embedded syntax licenses
+            # from two_face::acknowledgement::listing().for_syntaxes().
+            $syntaxNotices = Join-Path $PSScriptRoot "two-face-$($dep.version).NOTICE"
+            $null = $notices.AppendLine([System.IO.File]::ReadAllText($syntaxNotices))
+        }
         $directory = Split-Path -Parent $dep.manifest_path
         $texts = Get-ChildItem -LiteralPath $directory -File | Where-Object { $_.Name -match '^(LICENSE|LICENCE|COPYING|NOTICE|COPYRIGHT)([-._].*)?$' }
         foreach ($file in $texts) {

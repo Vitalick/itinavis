@@ -215,6 +215,8 @@ Use the tab menu to open an independent terminal on the same SSH connection. Eac
 
 ## Viewers and analysis
 
+The text preview detects source code by file name, path and script header. Examples include C++, Go, Python, CSS, shell startup files such as `.bashrc`, SSH keys and `.ssh/config`. Click the language button to toggle highlighting without changing the file.
+
 Up to four SDK preview helpers can run at once. Moving the cursor cancels the previous helper. If it fails or exceeds its limits, the pane shows the built-in preview using the bytes already read. To update a plugin, close its preview, install the new executable, update the path in `viewers.conf` and retry F3. To remove it, delete the association and then its executable.
 
 Ctrl+Q opens a preview beside the file list and follows the cursor. F3 uses this same pane when there is no matching viewer in `viewers.conf`. Esc restores the adjacent folder and selection. With one pane, the preview opens temporarily beside it. Moving through the list never launches an external program.

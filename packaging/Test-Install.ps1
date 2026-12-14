@@ -10,6 +10,10 @@ $base = Join-Path (Split-Path -Parent $PSScriptRoot) 'target/release/install-tes
 $source = Join-Path $base 'extracted'
 $target = Join-Path $base 'installation'
 Expand-Archive -LiteralPath $Archive -DestinationPath $source
+$notices = Get-Content -LiteralPath (Join-Path $source 'ThirdPartyNotices.txt') -Raw
+if ($notices -notmatch 'Syntax definitions in two-face' -or $notices -notmatch 'bat-developers') {
+    throw 'Missing embedded syntax acknowledgements'
+}
 $setup = Join-Path $source 'Install-Itinavis.ps1'
 & $setup -NoShortcut -Destination $target
 $testData = Join-Path $target 'data'
