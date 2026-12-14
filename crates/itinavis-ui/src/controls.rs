@@ -46,6 +46,7 @@ pub(crate) struct Checkbox {
     name: SharedString,
     accessibility_label: Option<SharedString>,
     checked: bool,
+    mixed: bool,
     disabled: bool,
     change: Option<Change<bool>>,
 }
@@ -57,6 +58,7 @@ impl Checkbox {
             name: SharedString::default(),
             accessibility_label: None,
             checked: false,
+            mixed: false,
             disabled: false,
             change: None,
         }
@@ -67,6 +69,10 @@ impl Checkbox {
     }
     pub(crate) fn accessibility_label(mut self, name: impl Into<SharedString>) -> Self {
         self.accessibility_label = Some(name.into());
+        self
+    }
+    pub(crate) fn mixed(mut self, value: bool) -> Self {
+        self.mixed = value;
         self
     }
     pub(crate) fn checked(mut self, value: bool) -> Self {
@@ -93,7 +99,9 @@ impl RenderOnce for Checkbox {
             .read(cx)
             .clone();
         base::Checkbox::new(self.id)
-            .state(if self.checked {
+            .state(if self.mixed {
+                base::CheckboxState::Indeterminate
+            } else if self.checked {
                 base::CheckboxState::Checked
             } else {
                 base::CheckboxState::Unchecked
@@ -119,7 +127,13 @@ impl RenderOnce for Checkbox {
             .when(focus.is_focused(win), |c| {
                 c.rounded_sm().bg(cx.theme().accent)
             })
-            .child(indicator(self.checked, false, cx))
+            .child(if self.mixed {
+                indicator(false, false, cx)
+                    .border_color(cx.theme().primary)
+                    .child(div().w(rems(0.55)).h(px(2.)).bg(cx.theme().primary))
+            } else {
+                indicator(self.checked, false, cx)
+            })
             .child(self.name)
     }
 }

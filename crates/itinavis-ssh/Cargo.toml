@@ -10,6 +10,7 @@ itinavis-files = { path = "../itinavis-files" }
 itinavis-terminal = { path = "../itinavis-terminal" }
 async-channel = "2"
 rand = "0.10"
+ring = "0.17"
 russh = { version = "0.62", default-features = false, features = ["ring", "rsa"] }
 russh-sftp = "3.0.1"
 thiserror = "2"

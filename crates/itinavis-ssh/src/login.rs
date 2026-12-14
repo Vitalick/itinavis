@@ -101,6 +101,8 @@ pub enum Answer {
 
 pub enum LoginEvent {
     Stage(Stage),
+    /// Hash of the encrypted local key file. It is never sent over SSH.
+    EncryptedKey([u8; 32]),
     Methods {
         password: bool,
         key: bool,
@@ -385,6 +387,11 @@ impl Guide {
                     || bytes.contains("ENCRYPTED")
                     || bytes.contains("Encryption: aes") =>
             {
+                send(
+                    &self.events,
+                    LoginEvent::EncryptedKey(encrypted_key_id(&bytes)),
+                )
+                .await?;
                 let pass = if secret.is_empty() {
                     let question = Prompt::Passphrase {
                         path: path.to_owned(),
@@ -498,6 +505,17 @@ async fn interactive(
         }
     }
     Err(ConnectError::Authentication)
+}
+
+fn encrypted_key_id(bytes: &str) -> [u8; 32] {
+    // A copy in the application vault and a file with different line endings
+    // are the same identity. Re-encrypting the key invalidates the old answer.
+    let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
+    for line in bytes.trim().lines() {
+        hash.update(line.as_bytes());
+        hash.update(b"\n");
+    }
+    hash.finish().as_ref().try_into().expect("SHA256 length")
 }
 
 fn key_text(path: &Path) -> Option<Zeroizing<String>> {

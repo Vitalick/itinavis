@@ -5,6 +5,12 @@ use russh::server::{self, Auth};
 struct Demo;
 
 #[test]
+fn encrypted_identity_is_portable_but_rotated_material_is_distinct() {
+    assert_eq!(encrypted_key_id("a\nb\n"), encrypted_key_id("a\r\nb"));
+    assert_ne!(encrypted_key_id("a\nb"), encrypted_key_id("a\nc"));
+}
+
+#[test]
 fn stale_confirmation_cannot_supersede_another_tabs_host_key() {
     use russh::client::Handler;
     let dir = tempfile::tempdir().unwrap();

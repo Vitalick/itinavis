@@ -197,7 +197,15 @@ impl Preview {
                 applied.push(format!(
                     "{} · {}{}",
                     label("user"),
-                    profile.user,
+                    if profile.user.is_empty() {
+                        format!(
+                            "{} · {}",
+                            label("legacy_os_login"),
+                            profile.effective_user()
+                        )
+                    } else {
+                        profile.user.clone()
+                    },
                     if report.inherited {
                         format!(" ({})", label("legacy_inherited"))
                     } else {
@@ -231,55 +239,12 @@ impl Preview {
         let count = report.review.len() + report.unknown;
         let title = row.title.clone();
         let owner = cx.weak_entity();
-        let user = row.needs_user.then(|| {
-            cx.new(|cx| {
-                InputState::new(win, cx).default_value(
-                    row.profile
-                        .as_ref()
-                        .map(|p| p.user.clone())
-                        .unwrap_or_default(),
-                )
-            })
-        });
         win.open_dialog(cx, move |d, _, cx| {
             let mut d = d
                 .title(label("legacy_review"))
                 .width(px(730.))
                 .child(div().text_sm().child(title.clone()))
                 .child(div().flex().flex_col().text_sm().children(applied.clone()));
-            if let Some(user) = &user {
-                let owner = owner.clone();
-                let user = user.clone();
-                d = d.child(
-                    div()
-                        .flex()
-                        .gap_1()
-                        .items_center()
-                        .child(Input::new(&user).small().aria_label(label("user")))
-                        .child(
-                            Button::new("legacy-one-login")
-                                .small()
-                                .label(label("legacy_set_user"))
-                                .on_click(move |_, win, cx| {
-                                    let value = user.read(cx).value().trim().to_owned();
-                                    let _ = owner.update(cx, |v, cx| {
-                                        let row = &mut v.plan.rows[i];
-                                        if let Some(p) = &mut row.profile {
-                                            p.user = value;
-                                            row.reason = row.report.issue(p);
-                                            row.checked = row.reason.is_none();
-                                            row.needs_user = row.reason == Some("ssh_invalid_user");
-                                            if !row.needs_user {
-                                                row.title = format!("{} · {}", row.title, p.user);
-                                            }
-                                            cx.notify();
-                                        }
-                                    });
-                                    win.close_dialog(cx);
-                                }),
-                        ),
-                );
-            }
             if let Some(title) = &source
                 && let Some(view) = owner.upgrade()
             {

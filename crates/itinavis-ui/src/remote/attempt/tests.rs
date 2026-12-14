@@ -248,8 +248,14 @@ fn login_errors_remain_distinguishable() {
     );
 }
 
-#[gpui_kit::test]
-async fn login_prompt_is_local_to_tab_and_does_not_expose_secret(cx: &mut TestAppContext) {
+async fn login_tab(
+    cx: &mut TestAppContext,
+) -> (
+    tempfile::TempDir,
+    gpui_kit::AnyWindowHandle,
+    gpui_kit::Entity<Workspace>,
+    gpui_kit::Entity<Attempt>,
+) {
     let temp = tempfile::tempdir().unwrap();
     let (window, w) = cx
         .update(|cx| {
@@ -290,6 +296,88 @@ async fn login_prompt_is_local_to_tab_and_does_not_expose_secret(cx: &mut TestAp
             })
         })
         .unwrap();
+    (temp, window, w, attempt)
+}
+
+#[gpui_kit::test]
+async fn shared_key_scope_survives_a_different_host_user_and_path(cx: &mut TestAppContext) {
+    use super::{AuthMethod, Lifetime, LoginKey};
+    let (_temp, window, _workspace, attempt) = login_tab(cx).await;
+    let ask = |id: [u8; 32], path: &str, cx: &mut TestAppContext| {
+        let (send, recv) = async_channel::bounded(1);
+        cx.update_window(window, |_, win, cx| {
+            attempt.update(cx, |a, cx| {
+                a.event(LoginEvent::EncryptedKey(id), true, win, cx);
+                a.event(
+                    LoginEvent::Prompt(
+                        Prompt::Passphrase {
+                            path: path.into(),
+                            fingerprint: Some("SHA256:test".into()),
+                        },
+                        send,
+                    ),
+                    true,
+                    win,
+                    cx,
+                );
+                assert!(a.question().is_none());
+            })
+        })
+        .unwrap();
+        cx.run_until_parked();
+        recv
+    };
+    let id = [34; 32];
+    let first = ask(id, "first", cx);
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(attempt.read(cx).scope == Lifetime::Once);
+        #[cfg(windows)]
+        {
+            win.click("ssh_protected", cx);
+            assert!(attempt.read(cx).scope == Lifetime::Protected);
+        }
+        win.click("ssh_once", cx);
+        assert!(attempt.read(cx).scope == Lifetime::Once);
+        win.click("ssh_process", cx);
+        assert!(attempt.read(cx).scope == Lifetime::Process);
+        win.input("test passphrase", cx);
+        win.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(matches!(first.try_recv(),Ok(Answer::Secret(s)) if *s=="test passphrase"));
+    let binding = cx.update(|cx| {
+        attempt.update(cx, |a, _| {
+            let verified = a.secret.take().unwrap();
+            assert!(verified.scope == Lifetime::Process);
+            assert!(LoginKey::identity(id).load().is_none());
+            let binding = verified
+                .persist(
+                    &a.request,
+                    &AuthMethod::Key("first".into()),
+                    a.identity.take(),
+                    None,
+                )
+                .unwrap();
+            a.request.profile = Some(8);
+            a.request.options.host = "second.invalid".into();
+            a.request.options.user = "other".into();
+            binding
+        })
+    });
+    let second = ask(id, "copy", cx);
+    assert!(matches!(second.try_recv(),Ok(Answer::Secret(s)) if *s=="test passphrase"));
+    let rotated = ask([35; 32], "copy", cx);
+    assert!(rotated.is_empty());
+    cx.update(|cx| assert!(attempt.read(cx).question().is_some()));
+    binding.forget().unwrap();
+    assert!(binding.load().is_none());
+}
+
+#[gpui_kit::test]
+async fn login_prompt_is_local_to_tab_and_does_not_expose_secret(cx: &mut TestAppContext) {
+    let (_temp, window, w, attempt) = login_tab(cx).await;
     let (send, recv) = async_channel::bounded(1);
     cx.update_window(window, |_, win, cx| {
         attempt.update(cx, |a, cx| {

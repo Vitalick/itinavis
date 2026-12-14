@@ -1,6 +1,147 @@
 use super::*;
+use gpui_kit::component::button::ButtonVariant;
+use std::rc::Rc;
+
+#[cfg(test)]
+mod tests;
+
+/// Freeze the exact rows shown in the confirmation. One-row commands never
+/// implicitly expand to the current selection, even if it changes later.
+struct Removal {
+    ids: BTreeSet<u64>,
+    profiles: Vec<Profile>,
+    from_selection: bool,
+}
+
+impl Removal {
+    fn new(data: &Catalog, checked: &BTreeSet<u64>, single: Option<u64>) -> Option<Self> {
+        let ids = single.map_or_else(|| checked.clone(), |id| BTreeSet::from([id]));
+        let profiles: Vec<_> = data
+            .profiles
+            .iter()
+            .filter(|p| ids.contains(&p.id))
+            .cloned()
+            .collect();
+        (!ids.is_empty() && profiles.len() == ids.len()).then_some(Self {
+            ids,
+            profiles,
+            from_selection: single.is_none(),
+        })
+    }
+
+    fn apply(&self, data: &Catalog, checked: &BTreeSet<u64>) -> Result<Catalog, &'static str> {
+        if (self.from_selection && checked != &self.ids)
+            || !data
+                .profiles
+                .iter()
+                .filter(|p| self.ids.contains(&p.id))
+                .eq(&self.profiles)
+        {
+            return Err("server_delete_changed");
+        }
+        let mut next = data.clone();
+        next.remove(&self.ids);
+        Ok(next)
+    }
+}
 
 impl Manager {
+    pub(super) fn remove_profiles(
+        &mut self,
+        single: Option<u64>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let store = self.store.read(cx);
+        if store.busy || store.path.is_none() {
+            return;
+        }
+        let Some(removal) = Removal::new(&store.data, &store.checked, single) else {
+            self.error = Some("server_delete_changed");
+            cx.notify();
+            return;
+        };
+        let owner = cx.weak_entity();
+        let workspace = self.owner.clone();
+        let removal = Rc::new(removal);
+        win.open_alert_dialog(cx, move |dialog, win, cx| {
+            let owner = owner.clone();
+            let removal = removal.clone();
+            let count = removal.profiles.len();
+            let active = workspace.upgrade().map_or(0, |w| {
+                w.read(cx)
+                    .files
+                    .values()
+                    .filter(|tab| {
+                        tab.session
+                            .as_ref()
+                            .and_then(|s| s.profile)
+                            .is_some_and(|id| removal.ids.contains(&id))
+                    })
+                    .count()
+            });
+            let title = if count == 1 {
+                label("server_delete")
+            } else {
+                format!("{} · {count}", label("server_delete_many"))
+            };
+            dialog
+                .confirm()
+                .width((win.viewport_size().width - px(32.)).min(win.rem_size() * 32.))
+                .title(title)
+                .button_props(buttons("menu_delete").ok_variant(ButtonVariant::Danger))
+                .child(
+                    div()
+                        .id("server-remove-list")
+                        .max_h((win.viewport_size().height * 0.4).min(win.rem_size() * 17.))
+                        .overflow_y_scroll()
+                        .text_sm()
+                        .children(removal.profiles.iter().map(|p| {
+                            let name = if p.group.is_empty() {
+                                p.name.clone()
+                            } else {
+                                format!("{}/{}", p.group, p.name)
+                            };
+                            div()
+                                .id(("server-remove-item", p.id as usize))
+                                .test_support()
+                                .py_1()
+                                .child(div().child(name))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(p.caption()),
+                                )
+                        })),
+                )
+                .when(active != 0, |dialog| {
+                    dialog.child(
+                        div()
+                            .id("server-remove-live")
+                            .test_support()
+                            .text_sm()
+                            .child(format!("{} · {active}", label("server_delete_live"))),
+                    )
+                })
+                .on_ok(move |_, win, cx| {
+                    let _ = owner.update(cx, |m, cx| {
+                        let store = m.store.read(cx);
+                        if !store.busy
+                            && store.path.is_some()
+                            && let Ok(next) = removal.apply(&store.data, &store.checked)
+                        {
+                            m.persist(next, None, win, cx);
+                        } else {
+                            m.error = Some("server_delete_changed");
+                            cx.notify();
+                        }
+                    });
+                    true
+                })
+        });
+    }
+
     pub(super) fn select_server(
         &mut self,
         id: u64,
@@ -15,16 +156,17 @@ impl Manager {
             let Some(end) = visible.iter().position(|&i| i == id) else {
                 return;
             };
+            let cursor = self.tree_cursor(cx);
             let start = visible
                 .iter()
-                .position(|&i| Some(i) == self.selected)
+                .position(|&i| Some(i) == cursor)
                 .unwrap_or(end);
-            if !extend {
-                self.checked.clear();
-            }
-            self.checked
-                .extend(&visible[start.min(end)..=start.max(end)]);
-            cx.notify();
+            self.check(cx, |selected| {
+                if !extend {
+                    selected.clear();
+                }
+                selected.extend(&visible[start.min(end)..=start.max(end)]);
+            });
             return;
         }
         if extend {
@@ -32,17 +174,19 @@ impl Manager {
             if data.profile(id).is_none_or(Profile::unavailable) {
                 return;
             }
-            if self.checked.is_empty()
-                && let Some(previous) = self.selected
-                && previous != id
-                && data.profile(previous).is_some_and(|p| !p.unavailable())
-            {
-                self.checked.insert(previous);
-            }
-            if !self.checked.remove(&id) {
-                self.checked.insert(id);
-            }
-            cx.notify();
+            let previous = self.tree_cursor(cx).filter(|&old| {
+                old != id
+                    && self.store.read(cx).checked.is_empty()
+                    && self.visible_servers(cx).contains(&old)
+            });
+            self.check(cx, |selected| {
+                if selected.is_empty() {
+                    selected.extend(previous);
+                }
+                if !selected.remove(&id) {
+                    selected.insert(id);
+                }
+            });
             return;
         }
         if event.click_count() == 2 {
@@ -62,7 +206,7 @@ impl Manager {
             self.fill_editor(None, win, cx);
         }
         self.page = Page::Summary;
-        self.selected = Some(id);
+        self.point_to(id, cx);
         self.error = None;
         cx.notify();
     }
@@ -88,7 +232,10 @@ impl Manager {
         }
         let mut requests = Vec::new();
         for profile in &store.data.profiles {
-            if !single.map_or_else(|| self.checked.contains(&profile.id), |id| id == profile.id) {
+            if !single.map_or_else(
+                || store.checked.contains(&profile.id),
+                |id| id == profile.id,
+            ) {
                 continue;
             }
             if profile.unavailable() {
@@ -221,7 +368,7 @@ impl Manager {
             .data
             .profiles
             .iter()
-            .any(|p| self.checked.contains(&p.id) && p.storage.is_some());
+            .any(|p| store.checked.contains(&p.id) && p.storage.is_some());
         div()
             .flex()
             .flex_col()
@@ -235,7 +382,7 @@ impl Manager {
                     .child(format!(
                         "{} · {}",
                         label("server_open_many"),
-                        self.checked.len()
+                        store.checked.len()
                     ))
                     .child(div().flex_1())
                     .when(!self.sidebar && !storage, |d| {
@@ -259,7 +406,7 @@ impl Manager {
                             .tooltip(label("server_clear_selection"))
                             .accessibility_label(label("server_clear_selection"))
                             .on_click(cx.listener(|m, _, win, cx| {
-                                m.checked.clear();
+                                m.check(cx, BTreeSet::clear);
                                 if m.page == Page::Batch {
                                     m.choose(None, win, cx);
                                 }
@@ -292,7 +439,19 @@ impl Manager {
                     })
                     .when(storage, |d| {
                         d.child(div().text_xs().child(label("server_files_only")))
-                    }),
+                    })
+                    .child(
+                        Button::new("server-remove-checked")
+                            .xsmall()
+                            .ghost()
+                            .icon(assets::IconName::Trash)
+                            .label(label("menu_delete"))
+                            .accessibility_label(label("server_remove_many"))
+                            .disabled(store.busy || store.path.is_none())
+                            .on_click(
+                                cx.listener(|m, _, win, cx| m.remove_profiles(None, win, cx)),
+                            ),
+                    ),
             )
             .into_any_element()
     }

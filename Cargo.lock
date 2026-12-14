@@ -4793,6 +4793,7 @@ dependencies = [
  "itinavis-files",
  "itinavis-terminal",
  "rand 0.10.4",
+ "ring",
  "russh",
  "russh-sftp",
  "tempfile",

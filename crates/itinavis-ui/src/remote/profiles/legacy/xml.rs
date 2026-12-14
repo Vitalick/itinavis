@@ -218,18 +218,6 @@ impl Plan {
         Ok(plan)
     }
 
-    pub(super) fn complete_users(&mut self, user: &str) {
-        for row in self.rows.iter_mut().filter(|row| row.needs_user) {
-            let Some(profile) = row.profile.as_mut() else {
-                continue;
-            };
-            let was_disabled = row.reason.is_some();
-            profile.user = user.to_owned();
-            row.reason = row.report.issue(profile);
-            row.checked = row.reason.is_none() && (row.checked || was_disabled);
-        }
-    }
-
     fn xml_folder(
         &mut self,
         folder: Node<'_, '_>,
@@ -353,7 +341,7 @@ impl Plan {
                     initial_directory,
                     s3: None,
                 }
-                .profile(group, draft, true)?;
+                .profile(group, draft)?;
                 if let Some(path) =
                     field(node, "string", "Sftp Tab Local Directory V2").and_then(local_directory)
                 {
@@ -422,16 +410,8 @@ impl Plan {
             } else {
                 format!("{group}/{name}")
             };
-            let needs_user = result
-                .as_ref()
-                .is_ok_and(|p| p.storage.is_none() && p.user.is_empty());
             if let Ok(p) = &result {
-                let address = if needs_user {
-                    format!("{}:{}", p.host, p.port)
-                } else {
-                    p.caption()
-                };
-                title.push_str(&format!(" · {protocol} · {address}"));
+                title.push_str(&format!(" · {protocol} · {}", p.caption()));
             }
             let reason = match &result {
                 Ok(profile) => report.issue(profile),
@@ -440,7 +420,13 @@ impl Plan {
             self.rows.push(Choice {
                 report,
                 title,
-                needs_user,
+                name: name.to_owned(),
+                group: group.to_owned(),
+                protocol: if protocol.is_empty() {
+                    terminal.to_owned()
+                } else {
+                    protocol.to_owned()
+                },
                 checked: reason.is_none(),
                 reason,
                 profile: result.ok(),
@@ -497,19 +483,19 @@ mod tests {
     }
 
     #[test]
-    fn missing_login_needs_an_explicit_value_and_never_replaces_known_users() {
+    fn missing_login_keeps_a_portable_profile_and_resolves_os_user_at_connection() {
         let base = Catalog::default();
-        let mut plan = Plan::xml(&EXPORT.replace(">test</string>", "></string>"), &base).unwrap();
-        assert_eq!(plan.apply(&base).unwrap().profiles.len(), 1);
-        plan.complete_users("fallback");
+        let plan = Plan::xml(&EXPORT.replace(">test</string>", "></string>"), &base).unwrap();
         let draft = plan.apply(&base).unwrap();
-        assert_eq!(draft.profiles[0].user, "fallback");
+        assert_eq!(draft.profiles.len(), 2);
+        let first = &draft.profiles[0];
+        assert!(first.user.is_empty());
+        assert_eq!(
+            first.options(String::new()).user,
+            crate::remote::profiles::system_user()
+        );
         assert_eq!(draft.profiles[1].user, "user");
-        plan.rows[0].checked = false;
-        plan.complete_users("revised");
-        assert_eq!(plan.apply(&base).unwrap().profiles.len(), 1);
-        plan.complete_users("");
-        assert_eq!(plan.rows[0].reason, Some("ssh_invalid_user"));
+        assert_eq!(draft.profiles[1].options(String::new()).user, "user");
     }
 
     #[test]
@@ -552,7 +538,14 @@ mod tests {
             "<key name=\"42\">",
             r#"<key name="Work"><string name="Username">wrong</string></key><key name="42">"#,
         );
-        assert!(Plan::xml(&ambiguous, &catalog).unwrap().rows[0].needs_user);
+        assert!(
+            Plan::xml(&ambiguous, &catalog).unwrap().rows[0]
+                .profile
+                .as_ref()
+                .unwrap()
+                .user
+                .is_empty()
+        );
         let explicit = text.replace(
             "<key name=\"Demo\">",
             r#"<key name="Demo"><string name="Username">override</string>"#,
@@ -595,15 +588,20 @@ mod tests {
                 .collect::<Vec<_>>();
             std::fs::write(&file, bytes).unwrap();
             let base = Catalog::default();
-            let mut plan = Plan::read_xml(&file, &base).unwrap();
+            let plan = Plan::read_xml(&file, &base).unwrap();
             assert_eq!(plan.rows.len(), 78);
             assert_eq!(plan.rows.iter().filter(|r| r.report.inherited).count(), 3);
-            assert_eq!(plan.rows.iter().filter(|r| r.needs_user).count(), 2);
-            assert_eq!(plan.rows.iter().filter(|r| r.checked).count(), 73);
+            assert_eq!(
+                plan.rows
+                    .iter()
+                    .filter(|r| r.profile.as_ref().is_some_and(|p| p.user.is_empty()))
+                    .count(),
+                2
+            );
+            assert_eq!(plan.rows.iter().filter(|r| r.checked).count(), 75);
             assert!(plan.rows[0].report.review.contains("Scrollback"));
             assert!(plan.rows[0].report.review.contains("Cols"));
             assert_eq!(plan.rows[77].reason, Some("ssh_invalid_host"));
-            plan.complete_users("fallback");
             let applied = plan.apply(&base).unwrap();
             assert_eq!(applied.profiles.len(), 75);
             assert_eq!(applied.profiles[0].group, "Отдел");
@@ -621,7 +619,7 @@ mod tests {
     fn preview_external_xml() {
         let file = std::env::var_os("ITINAVIS_TEST_SESSION_EXPORT").unwrap();
         let base = Catalog::default();
-        let mut plan = Plan::read_xml(Path::new(&file), &base).unwrap();
+        let plan = Plan::read_xml(Path::new(&file), &base).unwrap();
         let draft = plan.apply(&base).unwrap();
         assert!(draft.profiles.iter().all(|p| p.private_key.is_empty()));
         assert!(!draft.profiles.is_empty());
@@ -640,8 +638,13 @@ mod tests {
             }
         }
         eprintln!("validation={skipped:?}");
-        plan.complete_users("test-user");
-        let filled = plan.apply(&base).unwrap();
-        eprintln!("with_explicit_user={}", filled.profiles.len());
+        eprintln!(
+            "using_os_login={}",
+            draft
+                .profiles
+                .iter()
+                .filter(|p| p.storage.is_none() && p.user.is_empty())
+                .count()
+        );
     }
 }

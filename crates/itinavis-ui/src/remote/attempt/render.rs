@@ -35,7 +35,7 @@ impl Attempt {
     pub(in crate::remote) fn status(&self) -> String {
         if self.problem.is_some() {
             format!("! {}", label("connection_error"))
-        } else if self.pending.is_some() {
+        } else if self.question().is_some() {
             format!("? {}", label("ssh_needs_reply"))
         } else {
             format!("… {}", stage_name(self.stage))
@@ -189,15 +189,15 @@ impl Attempt {
                 .child(name.clone())
                 .child(Input::new(field).id(("ssh-answer", index)).aria_label(name));
         }
-        if (self.request.profile.is_some() || self.save)
-            && matches!(
-                question.prompt,
-                Prompt::Passphrase { .. }
-                    | Prompt::Password {
+        if matches!(question.prompt, Prompt::Passphrase { .. })
+            || ((self.request.profile.is_some() || self.save)
+                && matches!(
+                    question.prompt,
+                    Prompt::Password {
                         second_factor: false,
                         ..
                     }
-            )
+                ))
         {
             section = section.child(self.remember_scope(cx));
         }
@@ -238,32 +238,45 @@ impl Attempt {
     }
 
     fn remember_scope(&self, cx: &Context<Self>) -> AnyElement {
+        use crate::controls::{Radio, RadioGroup};
+        let scopes = [
+            (Lifetime::Once, "ssh_once"),
+            (Lifetime::Process, "ssh_process"),
+            (Lifetime::Protected, "ssh_protected"),
+        ];
+        let key = self.identity.is_some() || matches!(self.request.method, AuthMethod::Key(_));
         div()
             .flex()
-            .flex_wrap()
+            .flex_col()
             .gap_1()
-            .items_center()
-            .children(
-                [
-                    (Lifetime::Once, "ssh_once"),
-                    (Lifetime::Process, "ssh_process"),
-                    (Lifetime::Protected, "ssh_protected"),
-                ]
-                .into_iter()
-                .filter(|(scope, _)| *scope != Lifetime::Protected || cfg!(windows))
-                .map(|(scope, key)| {
-                    Button::new(key)
-                        .xsmall()
-                        .toggled(self.scope == scope)
-                        .label(label(key))
-                        .on_click(cx.listener(move |a, _, _, cx| {
-                            a.scope = scope;
-                            if let Some(secret) = &mut a.secret {
-                                secret.scope = scope;
-                            }
-                            cx.notify();
-                        }))
-                }),
+            .py_1()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(label(if key {
+                        "ssh_remember_key"
+                    } else {
+                        "ssh_remember_password"
+                    })),
+            )
+            .child(
+                RadioGroup::horizontal("ssh-save-scope")
+                    .selected_index(scopes.iter().position(|(scope, _)| *scope == self.scope))
+                    .children(
+                        scopes
+                            .into_iter()
+                            .filter(|(scope, _)| *scope != Lifetime::Protected || cfg!(windows))
+                            .map(|(_, key)| Radio::new(key).label(label(key))),
+                    )
+                    .on_change(cx.listener(move |a, i: &usize, win, cx| {
+                        a.scope = scopes[*i].0;
+                        if let Some(secret) = &mut a.secret {
+                            secret.scope = a.scope;
+                        }
+                        a.focus_question(win, cx);
+                        cx.notify();
+                    })),
             )
             .into_any_element()
     }
@@ -370,9 +383,9 @@ impl Render for Attempt {
         let problem = self.problem;
         let stage = stage_name(self.stage);
         let retry = self.request.method.clone();
-        let ask = self.pending.is_some();
+        let ask = self.question().is_some();
         let trust = matches!(
-            self.pending.as_ref().map(|p| &p.prompt),
+            self.question().map(|p| &p.prompt),
             Some(Prompt::Host { .. })
         );
         let blocked = matches!(problem, Some("changed_key" | "revoked_key"));
@@ -445,7 +458,7 @@ impl Render for Attempt {
                                 .child(label(if storage { "ssh_storage_error" } else { key })),
                         )
                     })
-                    .when_some(self.pending.as_ref(), |d, q| d.child(self.prompt(q, cx)))
+                    .when_some(self.question(), |d, q| d.child(self.prompt(q, cx)))
                     .when(!storage && !blocked && !trust, |d| {
                         d.child(
                             Checkbox::new("ssh-remember-method")
@@ -459,7 +472,9 @@ impl Render for Attempt {
                     })
                     .when(
                         !ask && self.secret.is_some()
-                            && (self.request.profile.is_some() || self.save),
+                            && (self.request.profile.is_some()
+                                || self.save
+                                || self.identity.is_some()),
                         |d| d.child(self.remember_scope(cx)),
                     )
                     .when(problem.is_some(), |d| {

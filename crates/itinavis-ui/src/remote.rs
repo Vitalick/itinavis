@@ -16,7 +16,7 @@ use itinavis_ssh::{ConnectError, Connection, Options};
 use itinavis_terminal::Emulation;
 use std::sync::OnceLock;
 
-pub(super) use profiles::Manager;
+pub(super) use profiles::{Manager, ServerStore};
 
 /// Only canonical POSIX paths belong in session snapshots. In particular a
 /// storage URL or an alternate transport's display string must never be saved.

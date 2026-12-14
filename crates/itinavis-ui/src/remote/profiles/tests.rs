@@ -5,7 +5,8 @@ use super::{
 };
 use crate::{Workspace, bind_keys};
 use gpui_kit::{
-    AppContext, Bounds, TestAppContext, WindowBounds, WindowOptions, px, size, test::TestWindowExt,
+    AppContext, Bounds, ScrollDelta, TestAppContext, WindowBounds, WindowOptions, point, px, size,
+    test::TestWindowExt,
 };
 use itinavis_config::bookmarks::{self, Owner};
 use itinavis_files::{LocalFiles, Location};
@@ -105,7 +106,7 @@ fn migration_preserves_scheme_and_paths_across_moves_but_not_across_accounts() {
     catalog::connected(&path, id).unwrap();
     assert_eq!(catalog::load(&path).unwrap().recent, [id]);
     let mut removed = saved.clone();
-    removed.remove(id);
+    removed.remove(&[id].into());
     assert!(
         catalog::save(&path, &saved, removed)
             .unwrap()
@@ -266,12 +267,34 @@ async fn save_update_select_and_confirm_removal_without_reusing_passwords(cx: &m
             ("ssh_name", "Работа"),
             ("host", "host.test"),
             ("user", "me"),
-            ("keyfile", "my key"),
-            ("password", "never-save"),
         ] {
             win.click(field, cx);
             win.input(value, cx);
         }
+        // On a short window the last rows sit below the fold.
+        win.render_frame(cx);
+        win.scroll(
+            "server-fields",
+            ScrollDelta::Pixels(point(px(0.), px(-180.))),
+            cx,
+        );
+        win.render_frame(cx);
+        for (field, value) in [("keyfile", "my key"), ("password", "never-save")] {
+            assert!(win.find(field).visible());
+            win.click(field, cx);
+            win.input(value, cx);
+        }
+        assert_eq!(form.read(cx).key.read(cx).value().as_str(), "my key");
+        assert_eq!(
+            form.read(cx).password.read(cx).value().as_str(),
+            "never-save"
+        );
+        win.scroll(
+            "server-fields",
+            ScrollDelta::Pixels(point(px(0.), px(180.))),
+            cx,
+        );
+        win.render_frame(cx);
         win.click("server_options", cx);
     })
     .unwrap();
@@ -322,6 +345,14 @@ async fn save_update_select_and_confirm_removal_without_reusing_passwords(cx: &m
         win.click("ssh-new", cx);
         win.click("password", cx);
         win.input("other-secret", cx);
+        assert!(win.try_find(("server", profile.id as usize)).is_none());
+        for group in ["Team", "Team/A"] {
+            win.click(
+                gpui_kit::SharedString::from(format!("server-group-{group}")),
+                cx,
+            );
+            win.render_frame(cx);
+        }
         win.click(("server", profile.id as usize), cx);
     })
     .unwrap();
@@ -497,7 +528,7 @@ async fn server_list_selects_edits_and_opens_only_the_requested_channels(cx: &mu
             },
         ] {
             win.click_with_modifiers(("server", second), modifiers, cx);
-            assert_eq!(panel.read(cx).checked.len(), 2);
+            assert_eq!(panel.read(cx).store.read(cx).checked.len(), 2);
             win.click("server-clear-selection", cx);
         }
         win.click(("check-server", first), cx);
@@ -529,7 +560,7 @@ async fn server_list_selects_edits_and_opens_only_the_requested_channels(cx: &mu
     cx.update_window(window, |_, win, cx| {
         win.click("server-clear-selection", cx);
         win.render_frame(cx);
-        assert!(panel.read(cx).checked.is_empty());
+        assert!(panel.read(cx).store.read(cx).checked.is_empty());
         win.right_click(("server", second), cx);
     })
     .unwrap();
@@ -694,6 +725,8 @@ async fn group_review_cancel_apply_and_independent_login_tabs(cx: &mut TestAppCo
     .unwrap();
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("server-group-Team", cx);
         win.render_frame(cx);
         win.click(("server-ssh", expected.profiles[0].id as usize), cx);
     })

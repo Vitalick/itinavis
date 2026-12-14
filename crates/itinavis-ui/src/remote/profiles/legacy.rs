@@ -5,6 +5,7 @@ use super::{Catalog, Manager, Profile, Storage, catalog};
 mod review;
 #[cfg(test)]
 mod tests;
+mod tree;
 mod xml;
 
 #[derive(Clone, Copy)]
@@ -26,16 +27,16 @@ impl Source {
 use crate::commands::buttons;
 use crate::controls::Checkbox;
 use gpui_kit::{
-    AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, WeakEntity, Window,
+    AppContext, Context, Entity, IntoElement, ParentElement, Render, ScrollStrategy, Styled,
+    UniformListScrollHandle, WeakEntity, Window,
     component::{
-        Disableable, Sizable, WindowExt,
+        ActiveTheme, Disableable, Sizable, WindowExt,
         button::{Button, ButtonVariants},
-        input::{Input, InputEvent, InputState},
         menu::{DropdownMenu, PopupMenuItem},
     },
     div,
     prelude::FluentBuilder,
-    px,
+    px, rems,
 };
 use itinavis::label;
 use serde::Deserialize;
@@ -90,7 +91,9 @@ impl Report {
 struct Choice {
     report: Report,
     title: String,
-    needs_user: bool,
+    group: String,
+    name: String,
+    protocol: String,
     profile: Option<Profile>,
     reason: Option<&'static str>,
     checked: bool,
@@ -107,12 +110,7 @@ struct Plan {
 }
 
 impl Session {
-    fn profile(
-        self,
-        group: &str,
-        catalog: &Catalog,
-        allow_missing_user: bool,
-    ) -> Result<Profile, &'static str> {
+    fn profile(self, group: &str, catalog: &Catalog) -> Result<Profile, &'static str> {
         let mut p = Profile {
             id: catalog.new_id(),
             name: self.name.trim().to_owned(),
@@ -174,11 +172,7 @@ impl Session {
             }
             _ => return Err("legacy_unsupported"),
         }
-        if let Err(reason) = p.validate()
-            && !(allow_missing_user && p.user.is_empty() && reason == "ssh_invalid_user")
-        {
-            return Err(reason);
-        }
+        p.validate()?;
         if p.name.is_empty() || p.name.contains(char::is_control) {
             return Err("ssh_invalid_name");
         }
@@ -217,13 +211,15 @@ impl Plan {
             if self.rows.len() >= 4096 {
                 return Err("legacy_invalid");
             }
+            let name = session.name.clone();
+            let protocol = session.protocol.clone();
             let title = format!("{group}/{} · {}", session.name, session.protocol);
             let result = (|| {
                 let id = uuid::Uuid::parse_str(&session.id).map_err(|_| "legacy_invalid")?;
                 if !self.ids.insert(id) {
                     return Err("legacy_duplicate");
                 }
-                let p = session.profile(group, draft, false)?;
+                let p = session.profile(group, draft)?;
                 if draft.profiles.iter().any(|other| {
                     p.group == other.group && p.name.to_lowercase() == other.name.to_lowercase()
                 }) {
@@ -241,7 +237,9 @@ impl Plan {
             };
             self.rows.push(Choice {
                 title,
-                needs_user: false,
+                name,
+                protocol,
+                group: group.to_owned(),
                 report: Report::default(),
                 checked: result.is_ok(),
                 profile: result.ok(),
@@ -286,9 +284,9 @@ struct Preview {
     owner: WeakEntity<Manager>,
     before: Catalog,
     plan: Plan,
-    fallback: Option<Entity<InputState>>,
+    tree: tree::Tree,
     identities: Vec<(String, String)>,
-    page: usize,
+    scroll: UniformListScrollHandle,
     issues_only: bool,
 }
 
@@ -364,12 +362,9 @@ impl Manager {
         Button::new("legacy-menu")
             .ghost()
             .xsmall()
-            .when(!self.sidebar, |b| b.label(label("legacy_menu")))
-            .when(self.sidebar, |b| {
-                b.label("↓")
-                    .tooltip(label("legacy_menu"))
-                    .accessibility_label(label("legacy_menu"))
-            })
+            .label(label("legacy_menu"))
+            .dropdown_caret(true)
+            .accessibility_label(label("legacy_menu"))
             .disabled(self.store.read(cx).busy || self.store.read(cx).path.is_none())
             .dropdown_menu(move |mut menu, _, _| {
                 let ring = weak.clone();
@@ -451,35 +446,7 @@ impl Manager {
                         cx.notify()
                     }
                     Ok(Ok(plan)) => {
-                        let preview = cx.new(|cx: &mut Context<Preview>| {
-                            let fallback = plan.rows.iter().any(|r| r.needs_user).then(|| {
-                                let field = cx.new(|cx| {
-                                    InputState::new(win, cx).placeholder(label("legacy_login"))
-                                });
-                                cx.subscribe(&field, |preview, field, event, cx| {
-                                    if matches!(event, InputEvent::Change) {
-                                        preview.plan.complete_users(field.read(cx).value().trim());
-                                        cx.notify();
-                                    }
-                                })
-                                .detach();
-                                field
-                            });
-                            Preview {
-                                owner: weak,
-                                before,
-                                plan,
-                                fallback,
-                                page: 0,
-                                issues_only: false,
-                                identities,
-                            }
-                        });
-                        win.open_dialog(cx, move |d, _, _| {
-                            d.title(label(source.title()))
-                                .width(px(810.))
-                                .child(preview.clone())
-                        });
+                        Preview::open(weak, before, plan, identities, source, win, cx);
                     }
                     Ok(Err(restore)) => {
                         win.open_alert_dialog(cx, move |d, _, _| {
@@ -520,206 +487,156 @@ impl Manager {
     }
 }
 
+impl Preview {
+    fn open(
+        owner: WeakEntity<Manager>,
+        before: Catalog,
+        plan: Plan,
+        identities: Vec<(String, String)>,
+        source: Source,
+        win: &mut Window,
+        cx: &mut Context<Manager>,
+    ) -> Entity<Self> {
+        let view = cx.new(|_| Self {
+            owner,
+            before,
+            tree: tree::Tree::new(&plan.rows),
+            plan,
+            identities,
+            scroll: UniformListScrollHandle::default(),
+            issues_only: false,
+        });
+        let content = view.clone();
+        win.open_dialog(cx, move |d, win, _| {
+            let width = (win.viewport_size().width * 0.93).min(win.rem_size() * 76.);
+            d.title(label(source.title()))
+                .width(width)
+                .margin_top(win.viewport_size().height * 0.035)
+                .child(content.clone())
+        });
+        view
+    }
+
+    fn set_all(&mut self, checked: bool, cx: &mut Context<Self>) {
+        for row in &mut self.plan.rows {
+            row.checked = checked && row.profile.is_some() && row.reason.is_none();
+        }
+        cx.notify();
+    }
+}
+
 impl Render for Preview {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let problems = self.plan.rows.iter().filter(|r| r.reason.is_some()).count();
-        let indices: Vec<_> = self
-            .plan
-            .rows
-            .iter()
-            .enumerate()
-            .filter(|(_, r)| !self.issues_only || r.reason.is_some())
-            .collect();
-        let pages = indices.len().div_ceil(6).max(1);
-        self.page = self.page.min(pages - 1);
         let count = self.plan.rows.iter().filter(|r| r.checked).count();
+        let selected = format!(
+            "{} {count}/{}",
+            label("legacy_selected"),
+            self.plan.rows.len()
+        );
+        let meta = if self.plan.xml {
+            format!(
+                "{} {} · {} {}",
+                label("legacy_inherited"),
+                self.plan.rows.iter().filter(|r| r.report.inherited).count(),
+                label("legacy_keys"),
+                self.plan
+                    .rows
+                    .iter()
+                    .filter(|r| r.report.external_key)
+                    .count()
+            )
+        } else {
+            format!(
+                "{} {}",
+                label("legacy_commands"),
+                self.plan.skipped_commands
+            )
+        };
+        let height =
+            (win.viewport_size().height * 0.93 - win.rem_size() * 6.5).max(win.rem_size() * 11.);
         div()
             .flex()
             .flex_col()
+            .h(height)
+            .min_w_0()
             .gap_2()
             .text_sm()
-            .child(label(if self.plan.xml {
-                "legacy_xml_hint"
-            } else {
-                "legacy_explain"
-            }))
-            .child(if self.plan.xml {
-                format!(
-                    "{} {count}/{} · {} {} · {} {}",
-                    label("legacy_selected"),
-                    self.plan.rows.len(),
-                    label("legacy_inherited"),
-                    self.plan.rows.iter().filter(|r| r.report.inherited).count(),
-                    label("legacy_keys"),
-                    self.plan
-                        .rows
-                        .iter()
-                        .filter(|r| r.report.external_key)
-                        .count()
-                )
-            } else {
-                format!(
-                    "{} {} · {count}/{}",
-                    label("legacy_commands"),
-                    self.plan.skipped_commands,
-                    self.plan.rows.len()
-                )
-            })
-            .when(self.plan.xml, |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .gap_1()
-                        .items_center()
-                        .child(
-                            Button::new("legacy-report")
-                                .xsmall()
-                                .label(label("legacy_overview"))
-                                .on_click(cx.listener(|p, _, win, cx| p.overview(win, cx))),
-                        )
-                        .child(
-                            Button::new("legacy-issues")
-                                .xsmall()
-                                .label(if self.issues_only {
-                                    label("legacy_all_rows")
-                                } else {
-                                    format!("{} ({problems})", label("legacy_issues"))
-                                })
-                                .disabled(problems == 0 && !self.issues_only)
-                                .on_click(cx.listener(|p, _, _, cx| {
-                                    p.issues_only = !p.issues_only;
-                                    p.page = 0;
-                                    cx.notify();
-                                })),
-                        )
-                        .child(self.source_bar(cx)),
-                )
-            })
-            .when_some(
-                self.fallback
-                    .as_ref()
-                    .filter(|_| self.plan.rows.iter().any(|r| r.needs_user)),
-                |d, field| {
-                    let caption = format!(
-                        "{} · {}",
-                        label("legacy_login"),
-                        self.plan.rows.iter().filter(|r| r.needs_user).count()
-                    );
-                    d.child(
-                        div()
-                            .flex()
-                            .gap_2()
-                            .items_center()
-                            .text_xs()
-                            .child(caption.clone())
-                            .child(
-                                div().min_w_0().flex_1().child(
-                                    Input::new(field)
-                                        .id("import-username")
-                                        .small()
-                                        .aria_label(caption),
-                                ),
-                            )
-                            .child(
-                                Button::new("legacy-os-login")
-                                    .small()
-                                    .label(label("legacy_os_login"))
-                                    .on_click(cx.listener(|p, _, win, cx| {
-                                        if let Some(field) = &p.fallback {
-                                            let user = super::system_user();
-                                            field.update(cx, |v, cx| {
-                                                v.set_value(user.clone(), win, cx)
-                                            });
-                                            p.plan.complete_users(user.trim());
-                                            cx.notify();
-                                        }
-                                    })),
-                            ),
-                    )
-                },
-            )
-            .children(
-                indices
-                    .into_iter()
-                    .skip(self.page * 6)
-                    .take(6)
-                    .map(|(i, row)| {
-                        let mut text = row.title.clone();
-                        if row.needs_user
-                            && let Some(p) = &row.profile
-                            && !p.user.is_empty()
-                        {
-                            text.push_str(&format!(" · {}", p.user));
-                        }
-                        if let Some(reason) = row.reason {
-                            text.push_str(&format!(" · {}", label(reason)))
-                        }
-                        let select = Checkbox::new(("legacy", i))
-                            .label(text)
-                            .disabled(row.reason.is_some())
-                            .checked(row.checked)
-                            .on_change(cx.listener(move |p, v, _, cx| {
-                                p.plan.rows[i].checked = *v;
-                                cx.notify()
-                            }));
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .child(div().min_w_0().flex_1().child(select))
-                            .when(self.plan.xml, |d| {
-                                d.child(
-                                    Button::new(("legacy-details", i))
-                                        .xsmall()
-                                        .ghost()
-                                        .label(label("legacy_review"))
-                                        .on_click(
-                                            cx.listener(move |v, _, win, cx| v.review(i, win, cx)),
-                                        ),
-                                )
-                            })
-                    }),
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(label(if self.plan.xml {
+                        "legacy_xml_hint"
+                    } else {
+                        "legacy_explain"
+                    })),
             )
             .child(
                 div()
                     .flex()
-                    .gap_1()
+                    .flex_wrap()
+                    .gap_2()
                     .items_center()
+                    .text_xs()
+                    .when(self.plan.xml, |d| {
+                        d.child(
+                            Button::new("legacy-report")
+                                .small()
+                                .label(label("legacy_overview"))
+                                .on_click(cx.listener(|p, _, win, cx| p.overview(win, cx))),
+                        )
+                    })
                     .child(
-                        Button::new("prev")
-                            .label("‹")
-                            .disabled(self.page == 0)
-                            .on_click(cx.listener(|p, _, _, cx| {
-                                p.page = p.page.saturating_sub(1);
-                                cx.notify()
-                            })),
-                    )
-                    .child(format!("{}/{pages}", self.page + 1))
-                    .child(
-                        Button::new("next")
-                            .label("›")
-                            .disabled(self.page + 1 >= pages)
-                            .on_click(cx.listener(move |p, _, _, cx| {
-                                p.page = (p.page + 1).min(pages - 1);
-                                cx.notify()
-                            })),
-                    )
-                    .child(
-                        Button::new("legacy-select")
+                        Button::new("legacy-issues")
                             .small()
-                            .label(label(if count == 0 {
-                                "legacy_select_all"
+                            .label(if self.issues_only {
+                                label("legacy_all_rows")
                             } else {
-                                "legacy_clear"
-                            }))
-                            .on_click(cx.listener(move |p, _, _, cx| {
-                                for row in &mut p.plan.rows {
-                                    row.checked =
-                                        count == 0 && row.profile.is_some() && row.reason.is_none();
-                                }
+                                format!("{} ({problems})", label("legacy_issues"))
+                            })
+                            .disabled(problems == 0 && !self.issues_only)
+                            .on_click(cx.listener(|p, _, _, cx| {
+                                p.issues_only = !p.issues_only;
+                                p.scroll.scroll_to_item(0, ScrollStrategy::Top);
                                 cx.notify();
                             })),
                     )
+                    .child(div().flex_1().min_w_0())
+                    .when(self.plan.xml, |d| d.child(self.source_bar(cx))),
+            )
+            .child(self.tree_view(cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .text_xs()
+                    .child(selected)
+                    .child(div().text_color(cx.theme().muted_foreground).child(meta)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        Button::new("legacy-select")
+                            .small()
+                            .label(label("legacy_select_all"))
+                            .disabled(count + problems == self.plan.rows.len())
+                            .on_click(cx.listener(|v, _, _, cx| v.set_all(true, cx))),
+                    )
+                    .child(
+                        Button::new("legacy-clear")
+                            .small()
+                            .label(label("legacy_clear"))
+                            .disabled(count == 0)
+                            .on_click(cx.listener(|v, _, _, cx| v.set_all(false, cx))),
+                    )
+                    .child(div().flex_1())
                     .child(
                         Button::new("legacy-apply")
                             .primary()

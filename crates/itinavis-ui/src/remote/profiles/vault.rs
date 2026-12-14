@@ -1,4 +1,4 @@
-//! Credentials are explicitly bound to a saved endpoint. Neither the master
+//! Passwords are endpoint-specific. Passphrases belong to encrypted identities. Neither the master
 //! password nor plaintext values are persisted in the profile catalogue.
 use super::{Field, Manager, Profile, Storage, buttons, settings};
 use crate::{
@@ -43,6 +43,26 @@ fn process_secret_is_bound_to_login_and_key() {
     assert_eq!(&**key.load().unwrap(), "demo");
     PROCESS.lock().unwrap().remove(&key);
 }
+#[cfg(windows)]
+#[test]
+#[ignore = "Use a disposable credential in the Windows vault"]
+fn windows_identity_roundtrip() {
+    let mut id = [0; 32];
+    SystemRandom::new().fill(&mut id).unwrap();
+    let key = LoginKey::identity(id);
+    key.clone()
+        .store(
+            Lifetime::Protected,
+            Zeroizing::new("temporary test value".into()),
+        )
+        .unwrap();
+    PROCESS.lock().unwrap().remove(&key);
+    let read = key.load_scoped();
+    key.forget().unwrap();
+    assert!(matches!(read,Some((Lifetime::Protected, value)) if *value=="temporary test value"));
+    assert!(key.load().is_none());
+}
+
 type Secret = Zeroizing<Vec<u8>>;
 
 /// Store only verified SSH credentials. This namespace is disjoint from the
@@ -62,6 +82,14 @@ use std::{collections::BTreeMap, sync::Mutex};
 static PROCESS: Mutex<BTreeMap<LoginKey, Zeroizing<String>>> = Mutex::new(BTreeMap::new());
 
 impl LoginKey {
+    pub(in crate::remote) fn identity(id: [u8; 32]) -> Self {
+        let hex: String = id.iter().map(|b| format!("{b:02x}")).collect();
+        Self(format!("key-{hex}"))
+    }
+
+    fn is_identity(&self) -> bool {
+        self.0.starts_with("key-")
+    }
     pub(in crate::remote) fn new(
         profile: u64,
         options: &itinavis_ssh::Options,
@@ -87,14 +115,21 @@ impl LoginKey {
     }
 
     pub(in crate::remote) fn load(&self) -> Option<Zeroizing<String>> {
+        self.load_scoped().map(|(_, value)| value)
+    }
+
+    pub(in crate::remote) fn load_scoped(&self) -> Option<(Lifetime, Zeroizing<String>)> {
         if let Some(value) = PROCESS.lock().ok()?.get(self) {
-            return Some(value.clone());
+            return Some((Lifetime::Process, value.clone()));
         }
         #[cfg(windows)]
         if let Some(bytes) =
             windows::run(Action::Load, &self.path().ok()?, Secret::default()).ok()?
         {
-            return Some(Zeroizing::new(std::str::from_utf8(&bytes).ok()?.to_owned()));
+            return Some((
+                Lifetime::Protected,
+                Zeroizing::new(std::str::from_utf8(&bytes).ok()?.to_owned()),
+            ));
         }
         None
     }
@@ -195,7 +230,7 @@ fn binding(p: &Profile) -> String {
         p.id,
         &p.host,
         p.port,
-        &p.user,
+        p.effective_user(),
         &p.private_key,
         &p.storage,
         &p.agent,
@@ -322,7 +357,11 @@ impl Manager {
             let key = key.clone();
             dialog
                 .confirm()
-                .title(label("ssh_forget"))
+                .title(label(if key.is_identity() {
+                    "ssh_forget_key"
+                } else {
+                    "ssh_forget"
+                }))
                 .button_props(buttons("vault_remove"))
                 .on_ok(move |_, _, cx| {
                     let _ = owner.update(cx, |_, cx| {

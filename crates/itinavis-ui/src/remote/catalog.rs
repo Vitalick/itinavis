@@ -5,7 +5,7 @@ use itinavis_config::bookmarks::{self, Owner};
 use itinavis_terminal::Scheme;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{HashSet, hash_map::RandomState},
+    collections::{BTreeSet, HashSet, hash_map::RandomState},
     hash::BuildHasher,
     io,
     path::Path,
@@ -181,9 +181,18 @@ impl Profile {
     pub fn unavailable(&self) -> bool {
         matches!(self.storage, Some(Storage::Unavailable(_)))
     }
+    /// Leaving the name empty keeps the profile portable between OS accounts.
+    pub fn effective_user(&self) -> String {
+        if self.storage.is_none() && self.user.is_empty() {
+            profiles::system_user()
+        } else {
+            self.user.clone()
+        }
+    }
+
     pub fn caption(&self) -> String {
         self.storage.as_ref().map_or_else(
-            || format!("{}@{}:{}", self.user, self.host, self.port),
+            || format!("{}@{}:{}", self.effective_user(), self.host, self.port),
             Storage::title,
         )
     }
@@ -208,7 +217,7 @@ impl Profile {
         if self.port == 0 {
             return Err("ssh_invalid_port");
         }
-        if !valid_name(&self.user) {
+        if !self.user.is_empty() && !valid_name(&self.user) {
             return Err("ssh_invalid_user");
         }
         if self.agent.as_deref().is_some_and(|s| {
@@ -239,7 +248,7 @@ impl Profile {
         Options {
             host: self.host.clone(),
             port: self.port,
-            user: self.user.clone(),
+            user: self.effective_user(),
             password,
             private_key: (!self.private_key.is_empty()).then(|| self.private_key.clone().into()),
             agent: match self.agent.as_deref() {
@@ -379,9 +388,9 @@ impl Catalog {
         self.validate()
     }
 
-    pub fn remove(&mut self, id: u64) {
-        self.profiles.retain(|p| p.id != id);
-        self.recent.retain(|i| *i != id);
+    pub fn remove(&mut self, ids: &BTreeSet<u64>) {
+        self.profiles.retain(|p| !ids.contains(&p.id));
+        self.recent.retain(|id| !ids.contains(id));
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {

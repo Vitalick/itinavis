@@ -16,12 +16,40 @@ struct Question {
     prompt: Prompt,
     reply: async_channel::Sender<Answer>,
     inputs: Vec<Entity<InputState>>,
-    key: Option<LoginKey>,
+    checking: bool,
 }
 
 struct Remember {
     scope: Lifetime,
     secret: Zeroizing<String>,
+}
+
+impl Remember {
+    // Called only for the method that actually completed authentication.
+    fn persist(
+        self,
+        request: &Request,
+        method: &AuthMethod,
+        identity: Option<LoginKey>,
+        migrating: Option<LoginKey>,
+    ) -> Result<LoginKey, &'static str> {
+        let binding = match method {
+            AuthMethod::Key(_) => identity,
+            AuthMethod::Password => request
+                .profile
+                .map(|id| LoginKey::new(id, &request.options, None, None)),
+            _ => None,
+        }
+        .ok_or("ssh_store_error")?;
+        binding
+            .clone()
+            .store(self.scope, self.secret)
+            .map_err(|_| "ssh_store_error")?;
+        if let Some(old) = migrating {
+            old.forget().map_err(|_| "vault_error")?;
+        }
+        Ok(binding)
+    }
 }
 
 #[derive(Default)]
@@ -49,6 +77,8 @@ pub(crate) struct Attempt {
     save: bool,
     secret: Option<Remember>,
     previous: Option<LoginKey>,
+    identity: Option<LoginKey>,
+    migrating: Option<LoginKey>,
     accepted: Option<(AuthMethod, Option<String>)>,
     worker: Option<Task<()>>,
     tick: Option<Task<()>>,
@@ -100,6 +130,8 @@ impl Attempt {
             save: false,
             secret: None,
             previous: None,
+            identity: None,
+            migrating: None,
             accepted: None,
             worker: None,
             tick: None,
@@ -115,6 +147,9 @@ impl Attempt {
         self.tick.take();
         self.pending = None;
         self.accepted = None;
+        self.scope = Lifetime::Once;
+        self.identity = None;
+        self.migrating = None;
         self.secret = None;
         self.phase_reset();
         let mut req = self.request.clone();
@@ -208,19 +243,17 @@ impl Attempt {
     }
 
     fn login_key(&self, prompt: &Prompt) -> Option<LoginKey> {
-        let profile = self.request.profile?;
-        let options = &self.request.options;
         match prompt {
-            Prompt::Passphrase { path, fingerprint } => Some(LoginKey::new(
-                profile,
-                options,
-                Some(path),
-                fingerprint.as_deref(),
-            )),
+            Prompt::Passphrase { .. } => self.identity.clone(),
             Prompt::Password {
                 second_factor: false,
                 ..
-            } => Some(LoginKey::new(profile, options, None, None)),
+            } => Some(LoginKey::new(
+                self.request.profile?,
+                &self.request.options,
+                None,
+                None,
+            )),
             _ => None,
         }
     }
@@ -238,6 +271,9 @@ impl Attempt {
         cx: &mut Context<Self>,
     ) {
         match event {
+            LoginEvent::EncryptedKey(id) => {
+                self.identity = Some(LoginKey::identity(id));
+            }
             LoginEvent::Stage(stage) => {
                 self.stage = stage;
                 self.progress.push(stage);
@@ -257,6 +293,7 @@ impl Attempt {
             LoginEvent::Accepted(method, fingerprint) => {
                 if !matches!(method, AuthMethod::Password | AuthMethod::Key(_)) {
                     self.secret = None;
+                    self.previous = None;
                 }
                 self.accepted = Some((method, fingerprint));
             }
@@ -270,6 +307,10 @@ impl Attempt {
                 ) {
                     // A rejected key must never be saved as the successful password.
                     self.secret = None;
+                    self.migrating = None;
+                    if matches!(prompt, Prompt::Password { .. }) && self.identity.take().is_some() {
+                        self.previous = None;
+                    }
                     self.scope = Lifetime::Once;
                 }
                 let key = self.login_key(&prompt);
@@ -298,33 +339,56 @@ impl Attempt {
                     })
                     .detach();
                 }
-                if let Some(field) = inputs.first()
-                    && self
-                        .owner
-                        .upgrade()
-                        .is_some_and(|w| w.read(cx).active == self.id)
-                    && !win.has_active_dialog(cx)
-                {
-                    field.update(cx, |f, cx| f.focus(win, cx));
-                }
-                if initial && let Some(lookup) = key.clone() {
-                    let task = cx.background_spawn(async move { lookup.load() });
-                    let sender = reply.clone();
-                    cx.spawn(async move |owner, cx| {
-                        if let Some(secret) = task.await {
-                            let _ = owner.update(cx, |a, cx| {
-                                if let Some(question) = &a.pending
-                                    && question.reply.same_channel(&sender)
-                                    && question
-                                        .inputs
-                                        .iter()
-                                        .all(|f| f.read(cx).value().is_empty())
-                                {
-                                    a.previous = question.key.clone();
-                                    a.reply(Answer::Secret(secret), cx);
-                                }
-                            });
+                let lookup = key.filter(|k| {
+                    initial || self.identity.is_some() && self.previous.as_ref() != Some(k)
+                });
+                let checking = lookup.is_some();
+                if let Some(lookup) = lookup {
+                    // Older builds stored key passphrases under the profile and path.
+                    // Only look up that exact record; migrate after verified sign-in.
+                    let old = match &prompt {
+                        Prompt::Passphrase {
+                            path,
+                            fingerprint: Some(fp),
+                        } => self.request.profile.map(|id| {
+                            LoginKey::new(id, &self.request.options, Some(path), Some(fp))
+                        }),
+                        _ => None,
+                    };
+                    let task = cx.background_spawn(async move {
+                        if let Some(value) = lookup.load() {
+                            return Some((lookup, value, None));
                         }
+                        let legacy = old?;
+                        let (scope, value) = legacy.load_scoped()?;
+                        Some((lookup, value, Some((legacy, scope))))
+                    });
+                    let sender = reply.clone();
+                    cx.spawn_in(win, async move |owner, cx| {
+                        let found = task.await;
+                        let _ = owner.update_in(cx, |a, win, cx| {
+                            let Some(question) = &mut a.pending else {
+                                return;
+                            };
+                            if !question.reply.same_channel(&sender) {
+                                return;
+                            }
+                            question.checking = false;
+                            if let Some((lookup, secret, legacy)) = found {
+                                a.previous = Some(lookup);
+                                if let Some((old, scope)) = legacy {
+                                    a.migrating = Some(old);
+                                    a.secret = Some(Remember {
+                                        scope,
+                                        secret: secret.clone(),
+                                    });
+                                }
+                                a.reply(Answer::Secret(secret), cx);
+                            } else {
+                                a.focus_question(win, cx);
+                                a.notify(cx);
+                            }
+                        });
                     })
                     .detach();
                 }
@@ -332,15 +396,34 @@ impl Attempt {
                     prompt,
                     reply,
                     inputs,
-                    key,
+                    checking,
                 });
+                self.focus_question(win, cx);
             }
         }
         self.notify(cx);
     }
 
+    // Never flash a password dialog or steal keyboard focus while checking
+    // the local credential store. Only a cache miss needs an answer.
+    fn question(&self) -> Option<&Question> {
+        self.pending.as_ref().filter(|q| !q.checking)
+    }
+
+    fn focus_question(&self, win: &mut Window, cx: &mut Context<Self>) {
+        if let Some(field) = self.question().and_then(|q| q.inputs.first())
+            && self
+                .owner
+                .upgrade()
+                .is_some_and(|w| w.read(cx).active == self.id)
+            && !win.has_active_dialog(cx)
+        {
+            field.update(cx, |f, cx| f.focus(win, cx));
+        }
+    }
+
     fn submit(&mut self, cx: &mut Context<Self>) {
-        let Some(question) = &self.pending else {
+        let Some(question) = self.question() else {
             return;
         };
         let answer = match question.prompt {
@@ -365,6 +448,7 @@ impl Attempt {
                             ..
                         }
                 ) {
+                    self.previous = None;
                     self.secret = Some(Remember {
                         scope: self.scope,
                         secret: secret.clone(),
@@ -437,6 +521,8 @@ impl Attempt {
         let mut req = self.request.clone();
         let save = self.save;
         let accepted = self.accepted.take();
+        let identity = self.identity.take();
+        let migrating = self.migrating.take();
         let secret = self.secret.take();
         // Keep disk and OS credential writes off the UI thread. A successful
         // connection remains usable even if persisting its preferences fails.
@@ -449,29 +535,16 @@ impl Attempt {
                         Err(error) => warning = Some(error),
                     }
                 }
-                if req.original.user != req.options.user && (!save || warning.is_some()) {
+                if req.original.effective_user() != req.options.user && (!save || warning.is_some())
+                {
                     req.profile = None;
                 }
                 if let Some(secret) = secret
                     && secret.scope != Lifetime::Once
                 {
-                    let binding = req.profile.and_then(|id| match &method {
-                        AuthMethod::Key(path) => Some(LoginKey::new(
-                            id,
-                            &req.options,
-                            Some(path),
-                            fingerprint.as_deref(),
-                        )),
-                        AuthMethod::Password => Some(LoginKey::new(id, &req.options, None, None)),
-                        _ => None,
-                    });
-                    if binding
-                        .clone()
-                        .is_none_or(|key| key.store(secret.scope, secret.secret).is_err())
-                    {
-                        warning = Some("ssh_store_error");
-                    } else {
-                        opened.diagnostics.credential = binding;
+                    match secret.persist(&req, &method, identity, migrating) {
+                        Ok(binding) => opened.diagnostics.credential = Some(binding),
+                        Err(error) => warning = Some(error),
                     }
                 }
             }

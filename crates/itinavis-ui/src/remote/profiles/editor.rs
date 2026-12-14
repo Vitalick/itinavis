@@ -104,7 +104,7 @@ impl Manager {
                 0
             },
             user: if ssh {
-                optional(&self.user, cx).unwrap_or_else(system_user)
+                text(&self.user, cx)
             } else {
                 String::new()
             },
@@ -160,52 +160,13 @@ impl Manager {
         self.persist(next, selection, win, cx);
     }
 
-    fn remove(&self, win: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.selected else {
-            return;
-        };
-        let store = self.store.read(cx);
-        let Some(profile) = store.data.profile(id) else {
-            return;
-        };
-        let mut description = format!("{} · {}", profile.name, profile.caption());
-        if let Some(w) = self.owner.upgrade() {
-            let count = w
-                .read(cx)
-                .files
-                .values()
-                .filter(|s| s.session.as_ref().is_some_and(|s| s.profile == Some(id)))
-                .count();
-            if count != 0 {
-                description.push_str(&format!("\n{} · {count}", label("server_delete_live")));
-            }
-        }
-        let owner = cx.weak_entity();
-        win.open_alert_dialog(cx, move |dialog, _, _| {
-            let owner = owner.clone();
-            dialog
-                .confirm()
-                .title(label("server_delete"))
-                .description(description.clone())
-                .button_props(buttons("ssh_remove"))
-                .on_ok(move |_, win, cx| {
-                    let _ = owner.update(cx, |m, cx| {
-                        let mut next = m.store.read(cx).data.clone();
-                        next.remove(id);
-                        m.persist(next, None, win, cx);
-                    });
-                    true
-                })
-        });
-    }
-
     fn preview(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         let before = &self.store.read(cx).data;
         let mut next = before.clone();
         let patch = self.profile(cx);
         let mut lines = Vec::new();
         for p in &mut next.profiles {
-            if self.checked.contains(&p.id) && !p.unavailable() {
+            if self.store.read(cx).checked.contains(&p.id) && !p.unavailable() {
                 let changes = apply_changes(p, &patch, &self.changes);
                 if !changes.is_empty() {
                     lines.push(format!("{} · {}\n{}", p.name, p.host, changes.join("\n")));
@@ -231,10 +192,12 @@ impl Manager {
         }
         let owner = cx.weak_entity();
         let previous = before.clone();
+        let checked = self.store.read(cx).checked.clone();
         win.open_alert_dialog(cx, move |dialog, _, _| {
             let owner = owner.clone();
             let next = next.clone();
             let previous = previous.clone();
+            let checked = checked.clone();
             dialog
                 .confirm()
                 .title(label("server_preview"))
@@ -249,13 +212,20 @@ impl Manager {
                 )
                 .on_ok(move |_, win, cx| {
                     let _ = owner.update(cx, |m, cx| {
-                        if previous != m.store.read(cx).data {
+                        let store = m.store.read(cx);
+                        if store.busy || previous != store.data || checked != store.checked {
                             m.error = Some("ssh_conflict");
                             cx.notify();
                             return;
                         }
-                        m.checked.clear();
-                        m.persist(next.clone(), m.selected, win, cx);
+                        m.commit_catalog(
+                            next.clone(),
+                            m.selected,
+                            false,
+                            Some(checked.clone()),
+                            win,
+                            cx,
+                        );
                     });
                     true
                 })
@@ -333,6 +303,7 @@ impl Manager {
         };
         let mut rows = div()
             .id("server-fields")
+            .test_support()
             .flex()
             .flex_col()
             .min_h_0()
@@ -617,7 +588,11 @@ impl Manager {
                         .xsmall()
                         .label(label("ssh_remove"))
                         .disabled(busy)
-                        .on_click(cx.listener(|m, _, win, cx| m.remove(win, cx))),
+                        .on_click(cx.listener(|m, _, win, cx| {
+                            if let Some(id) = m.selected {
+                                m.remove_profiles(Some(id), win, cx);
+                            }
+                        })),
                 )
             })
             .child(div().flex_1())

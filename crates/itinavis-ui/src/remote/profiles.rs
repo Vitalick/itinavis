@@ -22,11 +22,33 @@ pub(super) mod vault;
 
 pub(super) fn system_user() -> String {
     std::env::var("USERNAME")
-        .or_else(|_| std::env::var("USER"))
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| std::env::var("USER").ok())
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.contains(char::is_control))
         .unwrap_or_default()
 }
 
+/// One catalogue and selection per workspace window, independent of the lifetime
+/// of the editor and sidebar. The editor's uncommitted fields stay private.
+#[derive(Default)]
+pub(crate) struct ServerStore(std::cell::OnceCell<Entity<Store>>);
+impl ServerStore {
+    fn get(&self, cx: &mut App) -> Entity<Store> {
+        self.0
+            .get_or_init(|| Store::open(settings::config_file("ssh-profiles.json"), cx))
+            .clone()
+    }
+}
+
 pub(super) struct Store {
+    // The tree cursor anchors range selections. It never supplies an editor's save target.
+    cursor: Option<u64>,
+    checked: BTreeSet<u64>,
+    expanded: BTreeSet<String>,
+    revision: Arc<std::sync::Mutex<u64>>,
+    sequence: u64,
     path: Option<PathBuf>,
     data: Catalog,
     busy: bool,
@@ -34,17 +56,78 @@ pub(super) struct Store {
 }
 
 impl Store {
+    fn replace_data(&mut self, data: Catalog, cx: &mut Context<Self>) {
+        let valid: BTreeSet<_> = data.profiles.iter().map(|p| p.id).collect();
+        self.cursor = self.cursor.filter(|id| valid.contains(id));
+        self.checked.retain(|id| valid.contains(id));
+        let previous = self.expanded.clone();
+        // Renaming a folder keeps its catalogue slot. A deletion never transfers
+        // an expansion to the unrelated folder which slides into that slot.
+        if data.groups.len() >= self.data.groups.len() {
+            for (old, new) in self.data.groups.iter().zip(&data.groups) {
+                if old != new
+                    && previous.contains(old)
+                    && !data.groups.contains(old)
+                    && !self.data.groups.contains(new)
+                {
+                    self.expanded.insert(new.clone());
+                }
+            }
+        }
+        self.expanded.retain(|path| data.groups.contains(path));
+        self.data = data;
+        if previous != self.expanded {
+            self.save_tree(cx);
+        }
+    }
+
+    fn save_tree(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.path.as_ref().map(|p| p.with_extension("tree.json")) else {
+            return;
+        };
+        self.sequence += 1;
+        let sequence = self.sequence;
+        let revision = self.revision.clone();
+        let groups = self.expanded.clone();
+        let write = cx.background_spawn(async move {
+            let mut last = revision.lock().unwrap_or_else(|e| e.into_inner());
+            if *last >= sequence {
+                return Ok(());
+            }
+            *last = sequence;
+            settings::write_json(&path, &groups)
+        });
+        cx.spawn(async move |store, cx| {
+            if write.await.is_err() {
+                let _ = store.update(cx, |v, cx| {
+                    if v.sequence == sequence {
+                        v.error = Some("ssh_write_error");
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
     fn open(path: std::io::Result<PathBuf>, cx: &mut App) -> Entity<Self> {
         cx.new(|cx| {
             let job = cx.background_spawn(async move {
-                path.and_then(|path| catalog::load(&path).map(|data| (path, data)))
+                path.and_then(|path| {
+                    let data = catalog::load(&path)?;
+                    let mut expanded: BTreeSet<String> =
+                        settings::read_json(&path.with_extension("tree.json")).unwrap_or_default();
+                    expanded.retain(|group| data.groups.contains(group));
+                    Ok((path, data, expanded))
+                })
             });
             cx.spawn(async move |store: WeakEntity<Self>, cx| {
                 let result = job.await;
                 let _ = store.update(cx, |store, cx| {
                     store.busy = false;
                     match result {
-                        Ok((path, data)) => {
+                        Ok((path, data, expanded)) => {
+                            store.expanded = expanded;
                             store.path = Some(path);
                             store.data = data;
                         }
@@ -55,6 +138,11 @@ impl Store {
             })
             .detach();
             Self {
+                cursor: None,
+                checked: BTreeSet::new(),
+                expanded: BTreeSet::new(),
+                sequence: 0,
+                revision: Default::default(),
                 path: None,
                 data: Catalog::default(),
                 busy: true,
@@ -110,8 +198,6 @@ pub(crate) struct Manager {
     filter: Filter,
     page: Page,
     search: Field,
-    collapsed: BTreeSet<String>,
-    checked: BTreeSet<u64>,
     selected: Option<u64>,
     name: Field,
     host: Field,
@@ -139,6 +225,28 @@ pub(crate) struct Manager {
 }
 
 impl Manager {
+    fn tree_cursor(&self, cx: &App) -> Option<u64> {
+        self.selected.or(self.store.read(cx).cursor)
+    }
+
+    fn point_to(&mut self, id: u64, cx: &mut Context<Self>) {
+        self.selected = Some(id);
+        if self.store.read(cx).cursor != Some(id) {
+            self.store.update(cx, |store, cx| {
+                store.cursor = Some(id);
+                cx.notify();
+            });
+        }
+    }
+
+    fn check(&self, cx: &mut Context<Self>, apply: impl FnOnce(&mut BTreeSet<u64>)) {
+        self.store.update(cx, |store, cx| {
+            apply(&mut store.checked);
+            cx.notify();
+        });
+        cx.notify();
+    }
+
     pub(super) fn open(
         w: &Workspace,
         tab: Option<tabs::TabId>,
@@ -150,7 +258,7 @@ impl Manager {
             .servers
             .as_ref()
             .map(|m| m.read(cx).store.clone())
-            .unwrap_or_else(|| Store::open(settings::config_file("ssh-profiles.json"), cx));
+            .unwrap_or_else(|| w.server_store.get(cx));
         Self::dialog(store, tab, selected, w.active, win, cx)
     }
 
@@ -172,7 +280,7 @@ impl Manager {
         win.open_alert_dialog(cx, move |dialog, win, _| {
             let owner = owner.clone();
             let form = dialog_form.clone();
-            let width = (win.viewport_size().width - px(32.)).min(win.rem_size() * 54.);
+            let width = (win.viewport_size().width - px(32.)).min(win.rem_size() * 68.);
             dialog
                 .confirm()
                 .width(width)
@@ -286,8 +394,7 @@ impl Manager {
         win: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Entity<Self> {
-        let store =
-            store.unwrap_or_else(|| Store::open(settings::config_file("ssh-profiles.json"), cx));
+        let store = store.unwrap_or_else(|| w.server_store.get(cx));
         let owner = cx.weak_entity();
         cx.new(|cx| Self::new(owner, store, w.active, true, win, cx))
     }
@@ -316,6 +423,7 @@ impl Manager {
         schemes.extend(Scheme::ALL.map(|s| s.key()));
         let mut emulations = vec!["server_inherit"];
         emulations.extend(Emulation::ALL.map(Emulation::term));
+        let selected = if sidebar { store.read(cx).cursor } else { None };
         let manager = Self {
             storage: storage_form::StorageForm::new(win, cx),
             owner,
@@ -325,9 +433,7 @@ impl Manager {
             filter: Filter::All,
             page: Page::Account,
             search: cx.new(|cx| InputState::new(win, cx).placeholder(label("server_search"))),
-            collapsed: BTreeSet::new(),
-            checked: BTreeSet::new(),
-            selected: None,
+            selected,
             name: cx.new(|cx| InputState::new(win, cx).placeholder(label("ssh_quick"))),
             host: field(cx, win),
             user: cx.new(|cx| InputState::new(win, cx).placeholder(system_user())),
@@ -396,10 +502,12 @@ impl Manager {
             error: None,
         };
         cx.observe(&manager.store, |m, store, cx| {
-            let data = &store.read(cx).data;
-            m.checked.retain(|id| data.profile(*id).is_some());
+            let state = store.read(cx);
+            if m.page == Page::Batch && state.checked.is_empty() {
+                m.page = Page::Summary;
+            }
             if m.sidebar || m.page == Page::Summary {
-                m.selected = m.selected.filter(|id| data.profile(*id).is_some());
+                m.selected = state.cursor;
             }
             cx.notify();
         })
@@ -545,6 +653,9 @@ impl Manager {
 
     fn choose(&mut self, id: Option<u64>, win: &mut Window, cx: &mut Context<Self>) {
         self.fill_editor(id, win, cx);
+        if let Some(id) = self.selected {
+            self.point_to(id, cx);
+        }
         let focus = if self.storage.settings(cx).is_some() {
             &self.storage.bucket
         } else if self.selected.is_some() {
@@ -720,6 +831,18 @@ impl Manager {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.commit_catalog(next, select, importing, None, win, cx);
+    }
+
+    fn commit_catalog(
+        &mut self,
+        next: Catalog,
+        select: Option<u64>,
+        importing: bool,
+        batch: Option<BTreeSet<u64>>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let store = self.store.read(cx);
         let Some(path) = store.path.clone().filter(|_| !store.busy) else {
             return;
@@ -730,6 +853,7 @@ impl Manager {
             return;
         }
         let before = store.data.clone();
+        let removed = next.profiles.len() < before.profiles.len();
         let store = self.store.clone();
         self.error = None;
         store.update(cx, |s, cx| {
@@ -750,14 +874,23 @@ impl Manager {
             store.update(cx, |s, cx| {
                 s.busy = false;
                 match result {
-                    Ok(data) => s.data = data,
+                    Ok(data) => {
+                        if batch.as_ref() == Some(&s.checked) {
+                            s.checked.clear();
+                        }
+                        s.replace_data(data, cx);
+                    }
                     Err(error) => s.error = Some(error),
                 }
                 cx.notify();
             });
             if success {
                 let _ = m.update_in(cx, |m, win, cx| {
-                    if !m.sidebar && m.page != Page::Summary {
+                    // Deleting another row must not discard this editor's draft.
+                    let edited_missing = m
+                        .selected
+                        .is_some_and(|id| store.read(cx).data.profile(id).is_none());
+                    if !m.sidebar && m.page != Page::Summary && (!removed || edited_missing) {
                         m.choose(select, win, cx);
                     }
                     cx.notify();
@@ -812,11 +945,15 @@ impl Workspace {
             let _ = w.update(cx, |w, cx| {
                 match result {
                     Ok(data) => {
-                        if let Some(manager) = &w.servers {
-                            let store = manager.read(cx).store.clone();
+                        if let Some(store) = w
+                            .servers
+                            .as_ref()
+                            .map(|manager| manager.read(cx).store.clone())
+                            .or_else(|| w.server_store.0.get().cloned())
+                        {
                             store.update(cx, |s, cx| {
                                 if !s.busy {
-                                    s.data = data;
+                                    s.replace_data(data, cx);
                                     cx.notify();
                                 }
                             });
@@ -833,7 +970,7 @@ impl Workspace {
 
 impl Render for Manager {
     fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let height = (win.viewport_size().height - px(154.)).clamp(px(240.), px(464.));
+        let height = (win.viewport_size().height - px(165.)).clamp(px(205.), win.rem_size() * 54.);
         let error = self.error.or(self.store.read(cx).error);
         div()
             .flex()
