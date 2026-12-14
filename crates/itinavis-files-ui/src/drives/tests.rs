@@ -146,6 +146,103 @@ async fn computer_is_read_only_supports_history_and_shows_all_drives(cx: &mut Te
 }
 
 #[gpui_kit::test]
+async fn local_drive_picker_and_search_keep_custom_system_and_fallback_icons(
+    cx: &mut TestAppContext,
+) {
+    use super::computer::{DriveImage, Volume};
+    use gpui_kit::assets::IconName;
+
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(itinavis_files::LocalFiles),
+        path: temp.path().to_owned(),
+    };
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1024.), px(720.)));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        let root = temp.path();
+        let drives = vec![
+            Drive::new(root, DriveKind::Local),
+            Drive::new(root.join("usb"), DriveKind::Removable),
+            Drive::new(root.join("shared"), DriveKind::Network),
+        ];
+        let catalog = &p.drives.monitor.as_ref().unwrap().0;
+        catalog.update(cx, |catalog, _| {
+            catalog.drives.clone_from(&drives);
+            for drive in &drives[..2] {
+                #[cfg(windows)]
+                let icon = Some(Arc::new(gpui_kit::RenderImage::new(vec![
+                    image::Frame::new(image::RgbaImage::new(16, 16)),
+                ])));
+                #[cfg(not(windows))]
+                let icon = None;
+                catalog.extras.insert(
+                    drive.root.clone(),
+                    Volume {
+                        id: drive.root.display().to_string(),
+                        icon,
+                    },
+                );
+            }
+        });
+        p.drives.items = drives;
+        p.columns.drives.insert(
+            root.display().to_string(),
+            serde_json::from_str(r#"{"name":"Cloud storage","icon":"drive_cloud"}"#).unwrap(),
+        );
+        assert!(
+            p.drive_title(&p.drives.items[0], cx)
+                .contains("Cloud storage")
+        );
+        assert!(matches!(
+            p.drive_image(&p.drives.items[0], cx),
+            DriveImage::Icon(IconName::Cloud)
+        ));
+        #[cfg(windows)]
+        assert!(matches!(
+            p.drive_image(&p.drives.items[1], cx),
+            DriveImage::System(_)
+        ));
+        assert!(matches!(
+            p.drive_image(&p.drives.items[2], cx),
+            DriveImage::Icon(IconName::Network)
+        ));
+        cx.notify();
+    });
+    for selector in ["drive-selector", "search_drives"] {
+        cx.update_window(window, |_, win, cx| {
+            if selector == "search_drives" {
+                pane.update(cx, |p, cx| p.search_files(win, cx));
+            }
+            win.render_frame(cx);
+            win.click(selector, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            for i in 0..3usize {
+                let icon = win.find(("drive-menu-icon", i));
+                assert!(icon.visible() && icon.bounds().size.width > px(0.));
+            }
+            win.press("escape", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+}
+
+#[gpui_kit::test]
 async fn history_arrows_offer_nearest_first_jumps_in_each_direction(cx: &mut TestAppContext) {
     let (window, pane) = cx
         .update(|cx| {
@@ -404,7 +501,7 @@ async fn unplugged_drive_keeps_cursor_and_can_be_retried(cx: &mut TestAppContext
     cx.run_until_parked();
     pane.update(cx, |p, cx| {
         mounts(p);
-        let title = p.drive_title(&p.drives.items[1]);
+        let title = p.drive_title(&p.drives.items[1], cx);
         assert!(title.contains("Работа") && title.contains('0') && title.contains("KiB"));
         p.step(1, cx);
         p.mark(cx);
@@ -482,7 +579,7 @@ async fn remote_selector_uses_only_server_roots_and_works_without_the_bar(cx: &m
         p.set_server_name("server".into(), cx);
         assert!(p.drives.monitor.is_none());
         assert_eq!(p.drives.items.len(), 2);
-        assert_eq!(p.drive_title(&p.drives.items[1]), "server · /home/user");
+        assert_eq!(p.drive_title(&p.drives.items[1], cx), "server · /home/user");
         p.set_options(
             PaneOptions {
                 drive_bar: false,

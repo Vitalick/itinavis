@@ -195,13 +195,41 @@ impl FilePane {
         self.go_to(target, cx);
     }
 
-    pub(crate) fn search_roots(&self) -> Vec<(String, String)> {
+    fn drive_item(&self, index: usize, drive: &Drive, cx: &App) -> PopupMenuItem {
+        let title = self.drive_title(drive, cx);
+        let image = self.drive_image(drive, cx);
+        // Keep the checkmark slot free. Native volume images are raster
+        // icons and cannot go through PopupMenuItem's SVG-only icon slot.
+        PopupMenuItem::element({
+            let title = title.clone();
+            move |_, _| {
+                div()
+                    .flex()
+                    .min_w_0()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .id(("drive-menu-icon", index))
+                            .test_support()
+                            .size_4()
+                            .flex_none()
+                            .child(image.render()),
+                    )
+                    .child(div().min_w_0().truncate().child(title.clone()))
+            }
+        })
+        .accessibility_label(title)
+    }
+
+    pub(crate) fn search_roots(&self, cx: &App) -> Vec<(PopupMenuItem, String)> {
         self.drives
             .items
             .iter()
-            .map(|drive| {
+            .enumerate()
+            .map(|(index, drive)| {
                 (
-                    self.drive_title(drive),
+                    self.drive_item(index, drive, cx),
                     self.path_label(&drive.root).to_string(),
                 )
             })
@@ -213,14 +241,14 @@ impl FilePane {
         cx.emit(PaneEvent::Activate);
         let owner = cx.weak_entity();
         let previous = window.focused(cx);
-        let menu = PopupMenu::build(window, cx, |mut menu, _, _| {
+        let menu = PopupMenu::build(window, cx, |mut menu, _, cx| {
             menu = menu
                 .accessibility_label(label("drive_choose"))
                 .scrollable(true);
             if let Some(focus) = previous {
                 menu = menu.action_context(focus);
             }
-            self.drive_items(menu, owner)
+            self.drive_items(menu, owner, cx)
         });
         let dismiss = cx.subscribe(&menu, |pane, _, _: &DismissEvent, cx| {
             pane.drives.popup = None;
@@ -231,7 +259,7 @@ impl FilePane {
                 if let Some(popup) = &pane.drives.popup {
                     let owner = cx.weak_entity();
                     popup.menu.update(cx, |menu, cx| {
-                        menu.rebuild(window, cx, |menu, _, _| pane.drive_items(menu, owner));
+                        menu.rebuild(window, cx, |menu, _, cx| pane.drive_items(menu, owner, cx));
                     });
                 }
             })
@@ -245,7 +273,7 @@ impl FilePane {
         cx.notify();
     }
 
-    fn drive_items(&self, mut menu: PopupMenu, owner: WeakEntity<FilePane>) -> PopupMenu {
+    fn drive_items(&self, mut menu: PopupMenu, owner: WeakEntity<FilePane>, cx: &App) -> PopupMenu {
         let current = self.drives.current(&self.folder.path);
         if let Some(server) = &self.drives.server {
             menu = menu.label(server.clone());
@@ -262,11 +290,11 @@ impl FilePane {
                 )
                 .separator();
         }
-        for drive in &self.drives.items {
+        for (index, drive) in self.drives.items.iter().enumerate() {
             let owner = owner.clone();
             let root = drive.root.clone();
             menu = menu.item(
-                PopupMenuItem::new(self.drive_title(drive))
+                self.drive_item(index, drive, cx)
                     .checked(current == Some(drive))
                     .on_click(move |_, _, cx| {
                         let _ = owner.update(cx, |pane, cx| pane.switch_drive(&root, cx));

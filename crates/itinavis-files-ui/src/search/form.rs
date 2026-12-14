@@ -127,25 +127,23 @@ impl Search {
                     return menu;
                 };
                 let value = field.read(cx).value();
-                for (caption, path) in pane.read(cx).search_roots() {
+                for (item, path) in pane.read(cx).search_roots(cx) {
                     let field = field.clone();
                     let checked = value.split(';').any(|p| p.trim() == path);
-                    menu = menu.item(PopupMenuItem::new(caption).checked(checked).on_click(
-                        move |_, win, cx| {
-                            field.update(cx, |f, cx| {
-                                let old = f.value();
-                                let mut paths = old
-                                    .split(';')
-                                    .map(str::trim)
-                                    .filter(|s| !s.is_empty() && *s != path)
-                                    .collect::<Vec<_>>();
-                                if !checked {
-                                    paths.push(&path);
-                                }
-                                f.set_value(paths.join("; "), win, cx);
-                            });
-                        },
-                    ));
+                    menu = menu.item(item.checked(checked).on_click(move |_, win, cx| {
+                        field.update(cx, |f, cx| {
+                            let old = f.value();
+                            let mut paths = old
+                                .split(';')
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty() && *s != path)
+                                .collect::<Vec<_>>();
+                            if !checked {
+                                paths.push(&path);
+                            }
+                            f.set_value(paths.join("; "), win, cx);
+                        });
+                    }));
                 }
                 menu.scrollable(true)
             })

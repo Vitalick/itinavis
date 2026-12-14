@@ -191,7 +191,9 @@ fn customization_updates_one_bar_and_keeps_shortcuts() {
 use crate::{Settings, Workspace, bind_keys};
 use gpui_kit::{
     AppContext, Capslock, Modifiers, ModifiersChangedEvent, SharedString, TestAppContext,
-    component::WindowExt, px, size, test::TestWindowExt,
+    component::{ActiveTheme, WindowExt},
+    px, size,
+    test::TestWindowExt,
 };
 use itinavis_files::{LocalFiles, Location};
 use std::sync::Arc;
@@ -310,6 +312,137 @@ async fn footer_hints_only_add_missing_information(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn footer_paints_available_commands_in_both_themes(cx: &mut TestAppContext) {
+    use crate::settings::Appearance;
+    use gpui_kit::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput};
+    let source = tempfile::tempdir().unwrap();
+    let dest = tempfile::tempdir().unwrap();
+    for file in ["a.txt", "b.txt"] {
+        std::fs::write(source.path().join(file), file).unwrap();
+    }
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: source.path().into(),
+    };
+    let mut settings = Settings::read();
+    settings.startup.dual = true;
+    settings.save().unwrap();
+    let (window, w) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        w.read(cx).files[&1]
+            .pane
+            .clone()
+            .update(cx, |p, cx| p.go_to(dest.path().into(), cx));
+    });
+    cx.run_until_parked();
+    cx.simulate_window_resize(window, size(px(1400.), px(720.)));
+    let keys = Bars::default();
+    // Nothing acts on '..' in a non-empty folder. View and Edit follow
+    // the cursor even with several marks, but Rename needs one target.
+    for count in 0..=2 {
+        cx.update(|cx| {
+            w.update(cx, |w, cx| {
+                w.update_pane(cx, |p, cx| match count {
+                    0 => assert!(p.on_parent()),
+                    1 => p.step(1, cx),
+                    _ => p.mark_all(cx),
+                });
+            });
+        });
+        cx.run_until_parked();
+        for mode in [Appearance::Dark, Appearance::Light] {
+            cx.update_window(window, |_, win, cx| {
+                assert_eq!(w.read(cx).active_pane(cx).selected_items().len(), count);
+                mode.apply(win, cx);
+                win.simulate_mouse_move(gpui_kit::point(px(1.), px(1.)), cx);
+                win.render_frame(cx);
+                let painted = |win: &gpui_kit::Window,
+                               bounds: gpui_kit::Bounds<gpui_kit::Pixels>,
+                               color: gpui_kit::Hsla| {
+                    let bounds = bounds.scale(win.scale_factor());
+                    win.painted_quads().iter().any(|q| {
+                        q.background.as_solid() == Some(color)
+                            && q.bounds.contains(&bounds.center())
+                            && (q.bounds.size.width.as_f32() - bounds.size.width.as_f32()).abs()
+                                <= 1.
+                    })
+                };
+                let t = cx.theme();
+                for &item in keys.entries(Bar::Bottom) {
+                    let disabled = count == 0 || (item == Item::Rename && count == 2);
+                    let button = win.find(item.label());
+                    assert_eq!(
+                        button.disabled() == Some(true),
+                        disabled,
+                        "{item:?} ({count})"
+                    );
+                    let badge = win.find(SharedString::from(format!(
+                        "footer-shortcut-{}",
+                        item.shortcut(false)
+                    )));
+                    let fill = if disabled {
+                        t.sidebar
+                    } else {
+                        t.button_primary
+                    };
+                    assert!(painted(win, badge.bounds(), fill), "{item:?} ({count}) key");
+                    assert_eq!(
+                        painted(win, button.bounds(), t.button),
+                        !disabled,
+                        "{item:?} ({count}) button"
+                    );
+                }
+                let id = Item::Rename.label();
+                let bounds = win.find(id).bounds();
+                if count != 1 {
+                    win.click(id, cx);
+                    win.render_frame(cx);
+                    assert!(!win.has_active_dialog(cx));
+                    assert!(!painted(win, bounds, cx.theme().button_hover));
+                    return;
+                }
+                win.hover(id, cx);
+                win.render_frame(cx);
+                assert!(painted(win, bounds, cx.theme().button_hover));
+                win.dispatch_event(
+                    PlatformInput::MouseDown(MouseDownEvent {
+                        button: MouseButton::Left,
+                        position: bounds.center(),
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                win.render_frame(cx);
+                assert!(painted(win, bounds, cx.theme().button_active));
+                // Release outside the button to cancel the press.
+                win.dispatch_event(
+                    PlatformInput::MouseUp(MouseUpEvent {
+                        button: MouseButton::Left,
+                        position: gpui_kit::point(px(1.), px(1.)),
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+            })
+            .unwrap();
+        }
+    }
+}
+
+#[gpui_kit::test]
 async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
     cx: &mut TestAppContext,
 ) {
@@ -321,6 +454,8 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
     let mut settings = Settings::read();
     settings.language = "ru";
     settings.configured = true;
+    let custom = itinavis_terminal::Scheme::custom("f5ece1", "193047").unwrap();
+    settings.scheme = custom;
     settings.save().unwrap();
     let (window, w) = cx
         .update(|cx| {
@@ -419,8 +554,25 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
             press(cx, "down");
         }
         press(cx, "enter");
-        cx.update(|cx| assert!(w.read(cx).settings.appearance == mode, "{}", mode.key()));
-        assert!(Settings::read().appearance == mode);
+        cx.update_window(window, |_, win, cx| {
+            let settings = &w.read(cx).settings;
+            assert!(settings.appearance == mode, "{}", mode.key());
+            assert_eq!(settings.scheme, custom);
+            let preview = mode.preview(win);
+            assert_eq!(cx.theme().background, preview.background);
+            assert_eq!(cx.theme().button, preview.button);
+            let terminal =
+                crate::terminal::Appearance::new(None, None, None, Default::default(), cx);
+            let style = terminal.palette(settings.scheme, cx).plain();
+            assert_eq!(
+                Some((style.foreground(), style.background())),
+                custom.custom_rgb()
+            );
+        })
+        .unwrap();
+        let saved = Settings::read();
+        assert!(saved.appearance == mode);
+        assert_eq!(saved.scheme, custom);
     }
     cx.simulate_window_resize(window, size(px(1280.), px(800.)));
     cx.run_until_parked();
@@ -438,7 +590,7 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
     })
     .unwrap();
     press(cx, "escape");
-    for width in [1400., 1060., 760.] {
+    for width in [1400., 1060., 560., 760.] {
         cx.simulate_window_resize(window, size(px(width), px(480.)));
         cx.run_until_parked();
         cx.update_window(window, |_, win, cx| {

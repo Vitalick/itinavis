@@ -14,10 +14,10 @@ pub(super) fn drive_icon(kind: DriveKind) -> assets::IconName {
     }
 }
 
-fn details(drive: &Drive) -> String {
+fn details(drive: &Drive, name: &str) -> String {
     let mut parts = Vec::new();
-    if !drive.label.is_empty() {
-        parts.push(drive.label.clone());
+    if !name.is_empty() {
+        parts.push(name.to_owned());
     }
     if let Some(space) = drive.space {
         parts.push(format!(
@@ -31,7 +31,7 @@ fn details(drive: &Drive) -> String {
 }
 
 impl FilePane {
-    pub(super) fn drive_title(&self, drive: &Drive) -> String {
+    pub(super) fn drive_title(&self, drive: &Drive, cx: &App) -> String {
         if let Some(server) = self.drives.server.as_ref() {
             return format!("{server} · {}", self.path_label(&drive.root));
         }
@@ -42,7 +42,7 @@ impl FilePane {
             DriveKind::Optical => parts.push(label("drive_optical")),
             DriveKind::Local => {}
         }
-        let info = details(drive);
+        let info = details(drive, self.drive_name(drive, cx));
         if !info.is_empty() {
             parts.push(info);
         }
@@ -65,13 +65,13 @@ impl FilePane {
         let root = current.map_or_else(|| self.drives.root(&self.folder.path), |d| &d.root);
         let title = current.map_or_else(
             || self.path_label(root).to_string(),
-            |d| self.drive_title(d),
+            |d| self.drive_title(d, cx),
         );
-        let info = self
-            .drives
-            .server
-            .clone()
-            .unwrap_or_else(|| current.map(details).unwrap_or_default());
+        let info = self.drives.server.clone().unwrap_or_else(|| {
+            current
+                .map(|d| details(d, self.drive_name(d, cx)))
+                .unwrap_or_default()
+        });
         div()
             .relative()
             .flex_shrink_0()
@@ -92,7 +92,13 @@ impl FilePane {
                                     .small()
                                     .compact()
                                     .icon(assets::IconName::ChevronDown)
-                                    .child(div().max_w_24().truncate().child(self.short_root(root)))
+                                    .when_some(current, |button, drive| {
+                                        button.child(self.drive_image(drive, cx).render())
+                                    })
+                                    .child(div().max_w_24().truncate().child(current.map_or_else(
+                                        || self.short_root(root),
+                                        |drive| self.drive_caption(drive, cx),
+                                    )))
                                     .toggled(self.drives.popup.is_some())
                                     .accessibility_label(format!(
                                         "{} · {title}",
@@ -132,12 +138,12 @@ impl FilePane {
                                             )
                                             .map(|(i, drive)| {
                                                 let path = drive.root.clone();
-                                                let title = self.drive_title(drive);
+                                                let title = self.drive_title(drive, cx);
                                                 Button::new(("drive", i))
                                                     .small()
                                                     .compact()
                                                     .when(current == Some(drive), |b| b.primary())
-                                                    .child(self.drive_image(drive, cx))
+                                                    .child(self.drive_image(drive, cx).render())
                                                     .child(
                                                         div()
                                                             .max_w_20()

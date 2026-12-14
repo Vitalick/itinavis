@@ -23,6 +23,21 @@ pub(super) struct Volume {
     pub icon: Option<Arc<RenderImage>>,
 }
 
+#[derive(Clone)]
+pub(super) enum DriveImage {
+    System(Arc<RenderImage>),
+    Icon(assets::IconName),
+}
+
+impl DriveImage {
+    pub(super) fn render(&self) -> AnyElement {
+        match self {
+            Self::System(image) => img(image.clone()).size_4().flex_none().into_any_element(),
+            Self::Icon(icon) => Icon::new(*icon).small().into_any_element(),
+        }
+    }
+}
+
 impl Volume {
     pub fn probe(drive: &Drive) -> Self {
         #[cfg(windows)]
@@ -188,18 +203,21 @@ impl FilePane {
         format!("{:?}|{}|{}", drive.kind, drive.root.display(), drive.label)
     }
 
+    pub(super) fn drive_name<'a>(&'a self, drive: &'a Drive, cx: &App) -> &'a str {
+        self.columns
+            .drives
+            .get(&self.drive_key(drive, cx))
+            .map(|s| s.name.as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&drive.label)
+    }
+
     pub(super) fn drive_caption(&self, drive: &Drive, cx: &App) -> SharedString {
         let root = self.short_root(&drive.root);
         if self.folder.source.is_remote() || self.options.drive_labels == DriveLabels::Letter {
             return root;
         }
-        let name = self
-            .columns
-            .drives
-            .get(&self.drive_key(drive, cx))
-            .map(|s| s.name.as_str())
-            .filter(|s| !s.is_empty())
-            .unwrap_or(&drive.label);
+        let name = self.drive_name(drive, cx);
         if name.is_empty() {
             return root;
         }
@@ -210,7 +228,7 @@ impl FilePane {
         }
     }
 
-    pub(super) fn drive_image(&self, drive: &Drive, cx: &App) -> AnyElement {
+    pub(super) fn drive_image(&self, drive: &Drive, cx: &App) -> DriveImage {
         let custom = self
             .columns
             .drives
@@ -228,15 +246,13 @@ impl FilePane {
                 .and_then(|c| c.extras.get(&drive.root))
                 .and_then(|v| v.icon.clone())
         {
-            return img(image).size_4().flex_none().into_any_element();
+            return DriveImage::System(image);
         }
-        Icon::new(
+        DriveImage::Icon(
             custom
                 .cloned()
                 .unwrap_or_else(|| header::drive_icon(drive.kind)),
         )
-        .small()
-        .into_any_element()
     }
 
     fn drive_style(&self, drive: &Drive, win: &mut Window, cx: &mut Context<Self>) {
@@ -347,7 +363,12 @@ impl FilePane {
                 format!("{caption} · {}", d.label)
             };
             let description = format!("{} · {description}", self.path_label(&d.root));
-            (self.drive_image(d, cx), name, description, d.root.clone())
+            (
+                self.drive_image(d, cx).render(),
+                name,
+                description,
+                d.root.clone(),
+            )
         } else if let Some((key, path)) = self.system_places(cx).get(ix - self.drives.items.len()) {
             (
                 Icon::new(IconName::Folder).small().into_any_element(),

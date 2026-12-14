@@ -411,12 +411,23 @@ impl Workspace {
             .selected(self.checked(item, cx))
             .on_click(cx.listener(move |w, _, win, cx| w.perform(item, win, cx)));
         if bar == Bar::Bottom {
+            // Keep the command visible when its prerequisite isn't met, but
+            // remove both affordances (raised control and filled keycap).
+            let disabled = reason.is_some();
+            let theme = cx.theme();
+            let (key_bg, key_fg, outline) = if disabled {
+                (theme.sidebar, theme.muted_foreground, theme.input)
+            } else {
+                (
+                    theme.button_primary,
+                    theme.button_primary_foreground,
+                    theme.button_primary,
+                )
+            };
             button = button
                 .w_full()
                 .h_8()
-                .when(reason.is_some(), |b| {
-                    b.text_color(cx.theme().muted_foreground)
-                })
+                .when(disabled, |b| b.ghost())
                 .when(!key.is_empty(), |b| {
                     b.child(
                         div()
@@ -431,30 +442,25 @@ impl Workspace {
                             .px_1()
                             .rounded_sm()
                             .border_1()
-                            .border_color(if reason.is_some() {
-                                cx.theme().border
-                            } else {
-                                cx.theme().primary.opacity(0.45)
-                            })
-                            .bg(if reason.is_some() {
-                                cx.theme().muted
-                            } else {
-                                cx.theme().primary.opacity(0.12)
-                            })
-                            .text_color(if reason.is_some() {
-                                cx.theme().muted_foreground
-                            } else {
-                                cx.theme().foreground
-                            })
+                            .border_color(outline)
+                            .bg(key_bg)
+                            .text_color(key_fg)
                             .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .when(!disabled, |d| d.font_weight(FontWeight::SEMIBOLD))
                             .child(key),
                     )
                 })
                 .when(!narrow || key.is_empty(), |b| {
-                    b.child(div().min_w_0().truncate().child(title.to_owned()))
+                    b.child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .when(disabled, |d| d.text_color(theme.muted_foreground))
+                            .when(!disabled, |d| d.font_weight(FontWeight::MEDIUM))
+                            .child(title.to_owned()),
+                    )
                 })
-                .when_some(direction, |b, arrow| {
+                .when_some(direction.filter(|_| !disabled && !narrow), |b, arrow| {
                     b.child(div().flex_shrink_0().child(arrow))
                 });
         } else {
