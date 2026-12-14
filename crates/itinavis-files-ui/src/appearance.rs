@@ -242,29 +242,36 @@ impl SelectionStyle {
 
     /// Keep a constant border and icon slot when the cursor moves.
     pub fn row<T: Styled>(self, row: T, selected: bool, marked: bool, active: bool, cx: &App) -> T {
-        let theme = cx.theme();
-        let border = if selected && active {
-            theme.list_active_border
-        } else if selected {
-            theme.border
+        let border = if selected {
+            Self::outline(active, cx)
         } else {
             Hsla::transparent_black()
         };
         let row = row.border_1().border_color(border);
-        let Some(style) = self.role(selected, marked) else {
-            return row;
-        };
-        let bg = match style.fill {
-            Fill::Plain => theme.background,
-            Fill::Subtle => theme.muted,
-            Fill::Highlight => theme.list_active,
-        };
-        let bg = if active {
-            bg
+        match self.role(selected, marked) {
+            Some(style) => row.bg(Self::surface(style, active, cx)),
+            None => row,
+        }
+    }
+
+    pub(super) fn outline(active: bool, cx: &App) -> Hsla {
+        if active {
+            cx.theme()
+                .list_active_border
+                .opacity(if cx.theme().is_dark() { 0.80 } else { 0.98 })
         } else {
-            theme.background.blend(bg.opacity(0.55))
+            cx.theme().border.opacity(0.70)
+        }
+    }
+
+    pub(super) fn surface(style: RowStyle, active: bool, cx: &App) -> Hsla {
+        let theme = cx.theme();
+        let (bg, alpha) = match style.fill {
+            Fill::Plain => (theme.background, 0.62),
+            Fill::Subtle => (theme.muted, 0.64),
+            Fill::Highlight => (theme.list_active, 0.76),
         };
-        row.bg(bg)
+        bg.opacity(if active { alpha } else { alpha * 0.66 })
     }
 
     /// Apply a role only to the filename, never to the size or disclosure controls.

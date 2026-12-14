@@ -59,7 +59,9 @@ The optional `itinavis-table` plugin previews delimited files and JSON Lines. In
 
 ## Set up the workspace
 
-The light and dark themes use neutral surfaces. Itinavis generates a subtle background for file lists on each launch. Its pattern stays steady while navigating and adjusts to pane size and display scale. A custom background color takes precedence. A thin violet line marks the current tab in the focused pane. By default, tabs share the available width equally. Unavailable commands on the bottom bar have muted labels and outlined keycaps. Hover to see what the command needs. The drive menus use the same custom or system icons as the drive tiles, with a drive-type icon as a fallback.
+Itinavis generates a subtle gradient for the entire window at startup. The pattern adapts to window size and display scale and stays in place during navigation and pane resizing. You can override the file list background. The selected tab rises and brightens. A thin violet line marks the current tab in the focused pane. By default, tabs share the available width equally. Unavailable commands on the bottom bar have muted labels. Hover to see what the command needs.
+
+Drive tiles keep their order when you switch drives. The closed local drive selector shows the icon and drive letter. Open the list to see the labels. The root folder button takes you to the top of the drive. The up arrow goes up one level. Click a parent folder in the path to open it or click the current folder to edit the path.
 
 Itinavis opens local files on first launch. Under **Settings > Startup** choose whether to continue where you left off, ask for a view on launch, or open a saved server profile automatically. To start fresh in a folder or local terminal, turn off restoration and select the desired mode. Passing a folder on the command line takes priority. A previous SSH view alone never opens the connection dialog.
 
@@ -92,7 +94,7 @@ On the first save after an upgrade, Itinavis backs up the old `appearance` file 
 
 Click **+** or choose **File > New tab** for local files, all drives, a local shell or the server list. A live SSH session also offers SFTP and SSH on the same connection. Right-click a tab or open the arrow menu to choose a local folder, connect to SSH, duplicate, name, pin or lock a tab. Pinning prevents closing. Locking keeps the folder in place. Each tab keeps its own selection, filter, navigation history and command draft.
 
-Drag a tab along the bar to reorder it, onto another pane to move it, or to an edge to split the pane. When dragging tabs, the shaded area shows the destination pane and the arrows show where a tab will land in the strip. Drag the dotted handle next to the tabs to move a whole pane. Drop it in the center to swap panes or at an edge to dock it. Esc cancels the drag. Drag the divider to resize. Automatic snapshots keep window positions, panes, tabs, active folders, cursor, scroll position, filters and list settings. Each restored local terminal starts a fresh shell in its last reported folder. Commands are never replayed. Saved remote tabs stay disconnected unless you select a startup profile.
+Drag a tab along the bar to reorder it, onto another pane to move it, or to an edge to split the pane. Adjacent tabs move aside to show where the tab will land. Release to commit the change. When dragging tabs, the shaded area shows the destination pane and the arrows show where a tab will land in the strip. Drag the dotted handle next to the tabs to move a whole pane. Drop it in the center to swap panes or at an edge to dock it. Esc cancels the drag. Drag the divider to resize. Automatic snapshots keep window positions, panes, tabs, active folders, cursor, scroll position, filters and list settings. Each restored local terminal starts a fresh shell in its last reported folder. Commands are never replayed. Saved remote tabs stay disconnected unless you select a startup profile.
 
 Click a drive button or use the selector for more drives. The active drive shows free and total space when available. Use **Settings > Drives** to show either control or always open the root. Otherwise, each tab remembers its last folder on each drive. Click a path segment to go up to that folder.
 
@@ -106,6 +108,7 @@ Click a drive button or use the selector for more drives. The active drive shows
 | --- | --- |
 | Ctrl+T / Ctrl+W | In file panes, duplicate a local tab or choose what to open from a remote tab, and close a tab. With terminal focus, Tab, Shift+Tab and Ctrl+letter go to the shell. Use Ctrl+Shift+T or the plus button for a new tab, and middle-click to close a tab. |
 | Ctrl+Tab / Ctrl+Shift+Tab | Switch to the next or previous tab in this pane. |
+| Ctrl+C / Ctrl+V | In a file list, copy the marked items or the current item and paste into the open folder. On macOS use Cmd+C and Cmd+V. |
 | Ctrl+Alt+T | Reopen the last closed local folder. |
 | Ctrl+Shift+T / Ctrl+Shift+W | Split or close a pane. **Settings > Tabs and shortcuts** can swap these bindings with Ctrl+T and Ctrl+W. |
 | Tab / Ctrl+U | Focus the next pane or swap the active pane with its neighbor. |
@@ -159,6 +162,8 @@ Use the title bar to expand, switch or hide a search or size map. Hidden tasks k
 
 Drag a file or folder to another file pane or directly onto a file tab, including a background tab in the same pane. Dragging a marked row copies the marked set. Dragging any other row copies just that item. Release over the intended destination to review it. Press **Enter** once to confirm the copy, even while the list is being prepared. **Esc** cancels the gesture or dismisses the review. A file conflict requires its own decision.
 
+You can also drop files on a folder row in the same pane or drag them in from File Explorer. Pasting into a file list targets its open folder. When files come from several folders, confirm each source folder separately. For remote files, keep the source tab connected until you paste.
+
 On compatible SSH servers, Itinavis asks the server to copy the data using the SFTP `copy-data` extension. File contents stay on the server during the copy. This works across separate connections regardless of their display names when the endpoint, verified host key, login, route and filesystem context match. Elevated sessions, incompatible servers and resumed transfers use the client data path. Optional content verification reads both files through the client.
 
 In **Ctrl+J**, set a job’s priority and move waiting jobs within the same priority. The speed limit in KiB/s applies across windows to transfers that pass through the client. Enter zero for unlimited speed. Server-side copies and renames are exempt. After restarting, review interrupted local copies before resuming them.
@@ -173,7 +178,7 @@ Local and SFTP files use temporary names. S3 uses conditional requests. A move c
 
 ## SSH profiles and bookmarks
 
-The terminal tab shows the connection name, such as **develop**. A file tab adds its current folder, such as **develop / logs**. Additional tabs of each type get separate numbers, such as **develop 02**. Right-click a tab and choose **Rename tab** to give it a personal label. Clear the field to restore automatic naming. Hover to see the connection and the full path. The terminal shows a folder only when its shell has reported a current one.
+The terminal tab shows the connection name, such as **develop**. File tabs include the current path, such as **develop · /srv/logs**. When space is tight, the beginning of the path is shortened to keep the current folder visible. Additional tabs of each type get separate numbers, such as **develop 02**. Right-click a tab and choose **Rename tab** to give it a personal label. Clear the field to restore automatic naming. Hover to see the connection and the full path. The terminal shows a folder only when its shell has reported a current one.
 
 **Ctrl+N**, the left edge button and **Network > Server list** open the same list. An unpinned list hides when you move focus outside it or switch windows. Pin it to keep it beside the files. Use the same button to bring it back. Search by name, group, host or username, open a saved profile or choose **Quick connection**. Verify an unfamiliar fingerprint before saving the host key to `~/.ssh/known_hosts`. A changed host key pauses sign-in. Compare the old and new SHA-256 fingerprints. Verify the new one independently with the administrator or hosting console before confirming replacement. Cancel if you cannot verify it. Revoked keys and ambiguous records stay blocked.
 

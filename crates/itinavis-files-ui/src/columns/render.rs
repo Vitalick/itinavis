@@ -134,9 +134,29 @@ impl FilePane {
         self.colors(cx).row_colors(selected, marked, cx).0
     }
 
+    // Custom and inverse cursors rely on a paired foreground and background.
+    // Keep those synchronous, as well as the lone parent of an empty folder.
+    fn animate_cursor(&self, cx: &App) -> bool {
+        let colors = self.colors(cx);
+        self.active
+            && !self.entries.is_empty()
+            && !cx.reduce_motion()
+            && colors.cursor.is_none()
+            && !colors.inverse_cursor
+            && !colors.inverse_selection
+            && colors.marked.is_none()
+    }
+
     pub(crate) fn file_style(&self, row: Div, selected: bool, marked: bool, cx: &App) -> Div {
         let c = self.colors(cx);
         let (ink, background) = c.row_colors(selected, marked, cx);
+        let row = if selected && self.animate_cursor(cx) {
+            self.table
+                .cursor
+                .measure(row, self.options.selection, marked, cx)
+        } else {
+            row
+        };
         row.when_some(background, |d, b| {
             d.bg(if self.active { b } else { b.opacity(0.65) })
         })
@@ -346,6 +366,9 @@ impl FilePane {
             .min_h_0()
             .min_w_0()
             .relative()
+            .when(self.animate_cursor(cx), |d| {
+                d.child(self.table.cursor.layer(self.selected))
+            })
             .when_some(self.columns.font_family.clone(), |d, f| d.font_family(f))
             .when_some(self.columns.font_size, |d, size| {
                 d.text_size(px(f32::from(size.clamp(8, 48))))
@@ -361,23 +384,7 @@ impl FilePane {
             .min_w_0()
             .min_h_0()
             .overflow_hidden()
-            .map(|d| {
-                if let Some(color) = self.colors(cx).background {
-                    return d.bg(rgb(color));
-                }
-                d.relative()
-                    .when_some(crate::aura::background(size, window, cx), |d, image| {
-                        d.child(
-                            img(image)
-                                .object_fit(ObjectFit::Fill)
-                                .id("pane-aura")
-                                .test_support()
-                                .absolute()
-                                .inset_0()
-                                .size_full(),
-                        )
-                    })
-            })
+            .when_some(self.colors(cx).background, |d, color| d.bg(rgb(color)))
             .when(header, |d| d.child(self.field_header(cx)))
             .when(message.is_some() && self.has_parent_row(), |d| {
                 d.child(self.parent_row(&self.folder.path, true, cx))
@@ -464,7 +471,7 @@ impl FilePane {
             .min_w_0()
             .flex()
             .items_center()
-            .bg(cx.theme().list_head)
+            .bg(cx.theme().list_head.opacity(0.7))
             .text_xs()
             .text_color(cx.theme().muted_foreground)
             .when(!simple, |d| d.pl(px(1.)))

@@ -391,9 +391,18 @@ async fn footer_paints_available_commands_in_both_themes(cx: &mut TestAppContext
                         "footer-shortcut-{}",
                         item.shortcut(false)
                     )));
-                    let fill = if disabled { t.muted } else { t.button_active };
+                    let fill = if disabled {
+                        t.muted.opacity(if t.is_dark() { 0.52 } else { 0.76 })
+                    } else {
+                        t.button_active
+                            .opacity(if t.is_dark() { 0.68 } else { 0.38 })
+                    };
                     assert!(painted(win, badge.bounds(), fill), "{item:?} ({count}) key");
-                    let surface = if disabled { t.muted } else { t.button };
+                    let surface = if disabled {
+                        t.muted.opacity(0.56)
+                    } else {
+                        t.button.opacity(0.86)
+                    };
                     assert_ne!(surface, t.sidebar);
                     assert!(
                         painted(win, button.bounds(), surface),
@@ -439,6 +448,127 @@ async fn footer_paints_available_commands_in_both_themes(cx: &mut TestAppContext
     }
 }
 
+fn modifiers(win: &mut gpui_kit::Window, cx: &mut gpui_kit::App, modifiers: Modifiers) {
+    win.dispatch_event(
+        gpui_kit::PlatformInput::ModifiersChanged(ModifiersChangedEvent {
+            modifiers,
+            capslock: Capslock { on: false },
+        }),
+        cx,
+    );
+}
+
+#[gpui_kit::test]
+async fn alt_tab_and_drive_shortcuts_do_not_activate_the_file_menu(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let mut settings = Settings::read();
+    settings.startup.dual = true;
+    settings.save().unwrap();
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.update_window(window, |_, win, _| win.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+    let alt = Modifiers {
+        alt: true,
+        ..Default::default()
+    };
+    let set = |cx: &mut TestAppContext, keys| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            modifiers(win, cx, keys);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    let menu = |cx: &mut TestAppContext| {
+        cx.update(|cx| workspace.read(cx).menus.popup.as_ref().map(|p| p.index))
+    };
+    // Windows may consume both Tab and the original Alt release. It can
+    // restore a modifier snapshot just before announcing activation.
+    let reverse = Modifiers { shift: true, ..alt };
+    for (held, snapshot) in [
+        (alt, None),
+        (alt, Some(alt)),
+        (alt, Some(Modifiers::default())),
+        (reverse, Some(alt)),
+    ] {
+        set(cx, alt);
+        cx.update_window(window, |_, win, cx| {
+            assert!(win.is_window_active());
+            assert!(workspace.read(cx).menus.alt_pressed_here);
+        })
+        .unwrap();
+        if held.shift {
+            set(cx, held);
+        }
+        gpui_kit::VisualTestContext::from_window(window, cx).deactivate_window();
+        if let Some(keys) = snapshot {
+            set(cx, keys);
+        }
+        cx.update_window(window, |_, win, _| {
+            assert!(!win.is_window_active());
+            win.activate_window();
+        })
+        .unwrap();
+        cx.run_until_parked();
+        set(cx, Modifiers::default());
+        assert_eq!(menu(cx), None);
+        cx.update_window(window, |_, win, cx| {
+            assert!(win.is_window_active());
+            assert!(workspace.read(cx).focus.is_focused(win));
+        })
+        .unwrap();
+    }
+    for chord in [
+        reverse,
+        Modifiers {
+            control: true,
+            ..alt
+        },
+    ] {
+        for keys in [alt, chord, alt, Modifiers::default()] {
+            set(cx, keys);
+        }
+        assert_eq!(menu(cx), None);
+    }
+    for shortcut in ["alt-f1", "alt-f2"] {
+        set(cx, alt);
+        cx.update_window(window, |_, win, cx| win.press(shortcut, cx))
+            .unwrap();
+        set(cx, Modifiers::default());
+        assert_eq!(menu(cx), None);
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.find("popup-menu").visible(), "{shortcut}");
+            win.press("escape", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    for expected in [Some(0), None] {
+        set(cx, alt);
+        set(cx, Modifiers::default());
+        assert_eq!(menu(cx), expected);
+    }
+    cx.update_window(window, |_, win, cx| win.press("f10", cx))
+        .unwrap();
+    assert_eq!(menu(cx), Some(0));
+}
+
 #[gpui_kit::test]
 async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
     cx: &mut TestAppContext,
@@ -465,6 +595,10 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
         })
         .await
         .unwrap();
+    // The test platform creates inactive windows. Real Alt presses only
+    // belong to the window the OS has activated.
+    cx.update_window(window, |_, win, _| win.activate_window())
+        .unwrap();
     cx.simulate_window_resize(window, size(px(760.), px(480.)));
     cx.run_until_parked();
     let press = |cx: &mut TestAppContext, key: &'static str| {
@@ -472,15 +606,13 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
             win.render_frame(cx);
             if key == "alt" {
                 for alt in [true, false] {
-                    win.dispatch_event(
-                        gpui_kit::PlatformInput::ModifiersChanged(ModifiersChangedEvent {
-                            modifiers: Modifiers {
-                                alt,
-                                ..Default::default()
-                            },
-                            capslock: Capslock { on: false },
-                        }),
+                    modifiers(
+                        win,
                         cx,
+                        Modifiers {
+                            alt,
+                            ..Default::default()
+                        },
                     );
                 }
             } else {

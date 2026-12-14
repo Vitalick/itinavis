@@ -37,18 +37,23 @@ async fn remote_file_names_stay_distinct_when_tabs_move_close_and_reopen(cx: &mu
                 tabs.push(id);
             }
             let third = tabs[2];
-            let expected = format!("{name} 03 / log");
+            let expected = format!("{name} 03 · /srv/log");
             assert_eq!(w.display_name(third, cx), expected);
-            assert!(w.tab_tooltip(tabs[0], cx).ends_with("/var/log"));
+            assert_eq!(w.tab_tooltip(tabs[0], cx).matches("/var/log").count(), 1);
+            assert_eq!(w.display_name(tabs[0], cx), format!("{name} · /var/log"));
             assert!(w.tab_tooltip(tabs[1], cx).ends_with("/home/user/log"));
             w.move_tab(third, 0, None, Placement::Right, win, cx);
             w.remove_tab(0, tabs[1], win, cx);
             assert_eq!(w.display_name(third, cx), expected);
             w.create_tab(tabs[0], None, win, cx);
-            assert_eq!(w.display_name(w.active, cx), format!("{name} 02 / log"));
+            assert_eq!(
+                w.display_name(w.active, cx),
+                format!("{name} 02 · /var/log")
+            );
             let slot = w.files.get_mut(&third).unwrap();
             slot.title = Some("архив".into());
             slot.connection_number = 1;
+            assert_eq!(w.display_name(third, cx), "архив · /srv/log");
             assert_eq!(w.tab_tooltip(third, cx), format!("архив\n{name}\n/srv/log"));
             assert!(!w.display_name(0, cx).contains(name));
         })
@@ -75,9 +80,74 @@ async fn remote_file_names_stay_distinct_when_tabs_move_close_and_reopen(cx: &mu
             assert!(badge.visible() && badge.bounds().size.width >= px(14.));
             assert!(tab.bounds().left() <= badge.bounds().left());
             assert!(badge.bounds().right() <= tab.bounds().right());
+            let path = win.find(("tab-path", id)).bounds();
+            assert!(path.left() >= badge.bounds().right());
+            assert!(path.size.width > px(0.) && path.right() <= tab.bounds().right());
         })
         .unwrap();
     }
+}
+
+#[gpui_kit::test]
+async fn long_restored_paths_share_space_with_the_connection_and_keep_the_alias(
+    cx: &mut TestAppContext,
+) {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, w) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    let path = format!("/srv/{}/логи", "путь с пробелами/".repeat(24));
+    cx.update_window(window, |_, win, cx| {
+        w.update(cx, |w, cx| {
+            w.settings.show_tabs = true;
+            w.settings.tab_bar.hide_single = false;
+            let slot = w.files.get_mut(&0).unwrap();
+            slot.title = Some("develop".into());
+            slot.resume = Some(super::Resume::Server {
+                profile: Some(1),
+                terminal: false,
+                files: true,
+                folder: Some(path.clone().into()),
+                caption: Some("Сервис".into()),
+            });
+            assert_eq!(w.display_name(0, cx), format!("develop · {path}"));
+            assert_eq!(w.tab_tooltip(0, cx), format!("develop\nСервис\n{path}"));
+            cx.notify();
+        });
+        for width in [
+            crate::settings::TabWidth::Fixed,
+            crate::settings::TabWidth::Title,
+            crate::settings::TabWidth::Equal,
+        ] {
+            w.update(cx, |w, cx| {
+                w.settings.tab_bar.width = width;
+                cx.notify();
+            });
+            win.render_frame(cx);
+            let profile = win.find(("tab-profile", 0usize)).bounds();
+            let tail = win.find(("tab-path", 0usize)).bounds();
+            assert!(
+                profile.size.width > px(28.) && profile.right() < tail.left(),
+                "{profile:?} {tail:?}"
+            );
+            assert!(
+                tail.size.width > px(20.)
+                    && tail.right() <= win.find(("tab", 0usize)).bounds().right()
+            );
+        }
+    })
+    .unwrap();
 }
 
 #[gpui_kit::test]
@@ -234,9 +304,9 @@ async fn equal_tabs_span_the_strip_and_keep_separate_edges(cx: &mut TestAppConte
                 let tab = win.find(("tab", id)).bounds();
                 let bounds = tab.scale(win.scale_factor());
                 let fill = if w.read(cx).active == id {
-                    cx.theme().tab_active
+                    cx.theme().tab_active.opacity(0.82)
                 } else {
-                    cx.theme().tab
+                    cx.theme().tab.opacity(0.87)
                 };
                 // Rounded controls paint the fill and the outline separately.
                 let mut layers = quads.iter().filter(|q| {
@@ -248,9 +318,20 @@ async fn equal_tabs_span_the_strip_and_keep_separate_edges(cx: &mut TestAppConte
                         .clone()
                         .any(|q| q.background.as_solid() == Some(fill))
                 );
-                assert!(layers.any(|q| q.border_color == cx.theme().border
-                    && q.border_widths.left.as_f32() > 0.
-                    && q.border_widths.right.as_f32() > 0.));
+                let active = win.find(("tab", w.read(cx).active)).bounds();
+                if w.read(cx).active != id {
+                    assert!(active.top() < tab.top());
+                }
+                assert_eq!(tab.bottom(), strip.bottom());
+                assert_eq!(tab.bottom(), win.find(("body", 0usize)).bounds().top());
+                assert!(
+                    layers.any(|q| q.border_color == cx.theme().border.opacity(0.7)
+                        && q.border_widths.bottom.as_f32() == 0.
+                        && q.corner_radii.top_left.as_f32() >= 9. * win.scale_factor()
+                        && q.corner_radii.bottom_left.as_f32() == 0.
+                        && q.border_widths.left.as_f32() > 0.
+                        && q.border_widths.right.as_f32() > 0.)
+                );
                 assert!(tab.left() > last && tab.left() - last <= px(6.));
                 widths.push(tab.size.width);
                 last = tab.right();
@@ -262,17 +343,21 @@ async fn equal_tabs_span_the_strip_and_keep_separate_edges(cx: &mut TestAppConte
             let second = tabs[1];
             win.hover(("tab", first), cx);
             win.render_frame(cx);
-            for (id, fill) in [(first, cx.theme().button), (second, cx.theme().tab)] {
+            for (id, edge) in [
+                (first, cx.theme().border),
+                (second, cx.theme().border.opacity(0.70)),
+            ] {
                 let center = win
                     .find(("tab", id))
                     .bounds()
                     .scale(win.scale_factor())
                     .center();
-                assert!(
-                    win.painted_quads().iter().any(
-                        |q| q.bounds.contains(&center) && q.background.as_solid() == Some(fill)
-                    )
-                );
+                let quads = win.painted_quads();
+                assert!(quads.iter().any(|q| q.bounds.contains(&center)
+                    && q.background.as_solid() == Some(cx.theme().tab.opacity(0.87))));
+                assert!(quads.iter().any(|q| q.bounds.contains(&center)
+                    && q.border_color == edge
+                    && q.border_widths.top.as_f32() > 0.));
             }
         })
         .unwrap();
@@ -911,3 +996,7 @@ async fn restore_local_tabs_after_docking_and_protect_pinned_paths(cx: &mut Test
         assert!(state.files.values().all(|slot| !slot.pinned));
     });
 }
+
+mod lift;
+mod navigation;
+mod reorder;

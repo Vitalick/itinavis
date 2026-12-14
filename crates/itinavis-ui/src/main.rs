@@ -66,6 +66,7 @@ actions!(
         FindFiles,
         NextEntry,
         MainMenu,
+        ToggleMenuWithAlt,
         ShortcutHelp,
         OpenEntry,
         ParentFolder,
@@ -214,6 +215,8 @@ impl Workspace {
             workspace.settings.appearance.apply(window, cx);
         })
         .detach();
+        cx.observe_window_activation(window, |workspace, _, _| workspace.menus.cancel_alt())
+            .detach();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let mut workspace = Self {
@@ -607,7 +610,7 @@ impl Workspace {
         cx.notify();
     }
 
-    fn file_area(&self, window: &Window, cx: &Context<Self>) -> AnyElement {
+    fn file_area(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let mut area = window.viewport_size();
         area.height -= window.rem_size() * 6.;
         area.width -= self.server_width(window);
@@ -867,7 +870,7 @@ impl Workspace {
                 if let Some(preview) = &self.preview {
                     visible.split(self.group(self.active), preview.target, SplitAxis::Columns);
                 }
-                self.layout_view(&visible, area, None, cx)
+                self.layout_view(&visible, area, None, window, cx)
             } else {
                 self.layout_view(
                     &self.layout,
@@ -878,6 +881,7 @@ impl Workspace {
                             window.rem_size() * 2.5,
                         )
                     }),
+                    window,
                     cx,
                 )
             })
@@ -899,7 +903,22 @@ impl Render for Workspace {
             .flex_col()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .on_modifiers_changed(cx.listener(Self::alt_menu))
+            .when_some(
+                itinavis_files_ui::workspace_background(window.viewport_size(), window, cx),
+                |d, image| {
+                    d.child(
+                        img(image)
+                            .object_fit(ObjectFit::Fill)
+                            .id("workspace-aura")
+                            .test_support()
+                            .absolute()
+                            .inset_0()
+                            .size_full(),
+                    )
+                },
+            )
+            .on_modifiers_changed(cx.listener(Self::track_alt))
+            .on_action(cx.listener(Self::alt_menu))
             .capture_key_down(cx.listener(Self::menu_keys))
             .when(self.floating_servers(), |d| {
                 // Blank space and toolbar buttons need not take keyboard focus.
@@ -977,6 +996,7 @@ fn bind_keys(cx: &mut App) {
     terminal::bind_input_keys(cx);
     let context = Some(WORKSPACE_CONTEXT);
     cx.bind_keys([
+        KeyBinding::new("alt", ToggleMenuWithAlt, None),
         KeyBinding::new("f10", MainMenu, context),
         KeyBinding::new("f1", ShortcutHelp, context),
         KeyBinding::new("up", PreviousEntry, context),

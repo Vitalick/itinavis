@@ -4,6 +4,7 @@ mod address;
 mod appearance;
 mod aura;
 pub use address::directory;
+pub use aura::workspace_background;
 mod search;
 mod shortcut;
 pub use shortcut::menu_item;
@@ -276,6 +277,7 @@ impl FilePane {
     pub fn set_active(&mut self, active: bool, cx: &mut Context<Self>) {
         if self.active != active {
             self.active = active;
+            self.reset_cursor_motion();
             if !active {
                 self.gestures = Default::default();
             }
@@ -547,6 +549,7 @@ impl FilePane {
         let cursor = self.current().map(|e| e.path.clone());
         self.prepare_columns(&target.path);
         if self.folder.path != target.path {
+            self.reset_cursor_motion();
             self.sizes.leave(&target.path);
         }
         if ix != Some(self.history_ix) {
@@ -1054,7 +1057,6 @@ impl FilePane {
             .flex_col()
             .size_full()
             .min_w_0()
-            .bg(cx.theme().background)
             .text_sm()
             .when(self.options.right_button_marks, |d| {
                 d.on_mouse_up(

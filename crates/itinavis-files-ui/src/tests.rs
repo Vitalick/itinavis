@@ -1,5 +1,82 @@
 mod selection;
 
+#[gpui_kit::test]
+async fn cursor_glides_over_one_row_without_delaying_selection(cx: &mut TestAppContext) {
+    use super::SelectionStyle;
+    use std::time::Duration;
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(false);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(root(Arc::default()), PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    let sample = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let outline = SelectionStyle::outline(true, cx);
+            let quads = win.painted_quads();
+            let cursor = quads
+                .iter()
+                .find(|q| q.border_color == outline && q.bounds.size.width.as_f32() > 150.)
+                .expect("one active cursor");
+            // GPUI may emit separate quads for an ordinary row's background
+            // and outline. The animated layer paints both in a single quad.
+            let fill = SelectionStyle::surface(pane.read(cx).options.selection.cursor, true, cx);
+            assert!(fill.a > 0.3 && fill.a < 0.85);
+            assert!(
+                quads
+                    .iter()
+                    .any(|q| q.bounds == cursor.bounds && q.background.as_solid() == Some(fill)),
+                "cursor {:?}, expected {fill:?} at {:?}, reduced={}",
+                cursor.background.as_solid(),
+                cursor.bounds,
+                cx.reduce_motion()
+            );
+            (
+                cursor.bounds.top().as_f32(),
+                cursor.bounds.size.height.as_f32(),
+            )
+        })
+        .unwrap()
+    };
+    let (start, height) = sample(cx);
+    pane.update(cx, |p, cx| {
+        p.step(1, cx);
+        assert!(cursor(p).ends_with("alpha"));
+    });
+    let (first, _) = sample(cx);
+    cx.background_executor
+        .advance_clock(Duration::from_millis(32));
+    let (middle, _) = sample(cx);
+    cx.background_executor
+        .advance_clock(Duration::from_millis(65));
+    let (end, _) = sample(cx);
+    assert_eq!(first, start);
+    assert!(start < middle && middle < end, "{start}, {middle}, {end}");
+    assert!((end - start - height).abs() <= 1.);
+    pane.update(cx, |p, cx| p.step(1, cx));
+    let _ = sample(cx);
+    cx.background_executor
+        .advance_clock(Duration::from_millis(30));
+    let (turn, _) = sample(cx);
+    assert!(end < turn && turn < end + height);
+    pane.update(cx, |p, cx| p.step(-1, cx));
+    assert_eq!(sample(cx).0, turn);
+    cx.background_executor
+        .advance_clock(Duration::from_millis(80));
+    assert_eq!(sample(cx).0, end);
+    pane.update(cx, |p, cx| p.step(3, cx));
+    assert!((sample(cx).0 - end - 3. * height).abs() <= 1.);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    pane.update(cx, |p, cx| p.step(-4, cx));
+    assert_eq!(sample(cx).0, start);
+}
+
 use super::{FilePane, Navigation, PaneOptions};
 use gpui_kit::{
     AppContext, ScrollDelta, TestAppContext, point, px, size,

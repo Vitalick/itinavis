@@ -187,8 +187,16 @@ pub(super) struct TabOptions {
 
 #[derive(Default)]
 pub(super) struct MenuState {
-    alt: bool,
+    alt_pressed_here: bool,
     popup: Option<Popup>,
+}
+
+impl MenuState {
+    // Windows may consume Tab and deliver only the modifier snapshot on
+    // activation. A press never carries over between two active windows.
+    pub(super) fn cancel_alt(&mut self) {
+        self.alt_pressed_here = false;
+    }
 }
 
 impl Workspace {
@@ -595,9 +603,6 @@ impl Workspace {
     }
 
     pub(super) fn menu_keys(&mut self, e: &KeyDownEvent, win: &mut Window, cx: &mut Context<Self>) {
-        if e.keystroke.key != "alt" {
-            self.menus.alt = false;
-        }
         if win.has_active_dialog(cx) {
             return;
         }
@@ -613,25 +618,36 @@ impl Workspace {
         }
     }
 
-    pub(super) fn alt_menu(
+    pub(super) fn track_alt(
         &mut self,
         e: &ModifiersChangedEvent,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let only_alt = e.modifiers
-            == Modifiers {
-                alt: true,
-                ..Default::default()
-            };
-        if !win.has_active_dialog(cx) && e.modifiers == Modifiers::default() && self.menus.alt {
-            if self.menus.popup.is_some() {
-                self.close_menu(win, cx);
-            } else {
-                self.open_menu(0, win, cx);
-            }
+        self.menus.alt_pressed_here =
+            e.modifiers.alt && win.is_window_active() && !win.has_active_dialog(cx);
+    }
+
+    // GPUI emits the standalone Alt action only when no other keys intervened,
+    // including chords already handled by a binding before capture_key_down.
+    pub(super) fn alt_menu(
+        &mut self,
+        _: &ToggleMenuWithAlt,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !std::mem::take(&mut self.menus.alt_pressed_here)
+            || !win.is_window_active()
+            || win.has_active_dialog(cx)
+        {
+            cx.propagate();
+            return;
         }
-        self.menus.alt = only_alt;
+        if self.menus.popup.is_some() {
+            self.close_menu(win, cx);
+        } else {
+            self.open_menu(0, win, cx);
+        }
     }
 
     pub(super) fn first_menu(&mut self, win: &mut Window, cx: &mut Context<Self>) {

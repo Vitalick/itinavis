@@ -79,11 +79,11 @@ impl Workspace {
         if slot.session.is_some() {
             return slot.connected_caption(cx);
         }
+        if let Some(restore) = &slot.resume {
+            return labels::resume_name(restore, slot.title.as_deref());
+        }
         if let Some(title) = &slot.title {
             return title.clone();
-        }
-        if let Some(restore) = &slot.resume {
-            return labels::resume_name(restore);
         }
         if slot.terminal_tab
             && let Some(shell) = &slot.shell

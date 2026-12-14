@@ -411,23 +411,42 @@ impl Workspace {
             .selected(self.checked(item, cx))
             .on_click(cx.listener(move |w, _, win, cx| w.perform(item, win, cx)));
         if bar == Bar::Bottom {
-            // Both states keep their own outline and surface. The keycaps are
-            // neutral, so even a full row of available commands stays quiet.
             let disabled = reason.is_some();
             let theme = cx.theme();
-            let (key_bg, key_fg, outline) = if disabled {
-                (theme.muted, theme.muted_foreground, theme.border)
+            let outline = theme.border.opacity(if disabled { 0.38 } else { 0.58 });
+            let key_bg = if disabled {
+                theme
+                    .muted
+                    .opacity(if theme.is_dark() { 0.52 } else { 0.76 })
             } else {
-                (theme.button_active, theme.foreground, theme.border)
+                theme
+                    .button_active
+                    .opacity(if theme.is_dark() { 0.68 } else { 0.38 })
+            };
+            let ink = if disabled {
+                theme
+                    .muted_foreground
+                    .opacity(if theme.is_dark() { 0.77 } else { 0.91 })
+            } else {
+                theme.foreground.blend(theme.muted_foreground.opacity(0.50))
             };
             button = button
                 .w_full()
                 .h_8()
-                .when(disabled, |b| {
-                    b.bg(theme.muted)
-                        .border_color(theme.border)
-                        .text_color(theme.muted_foreground)
+                .bg(if disabled {
+                    theme.muted.opacity(0.56)
+                } else {
+                    theme.button.opacity(0.86)
                 })
+                .shadow(vec![BoxShadow {
+                    inset: false,
+                    color: Hsla::black().opacity(if disabled { 0.045 } else { 0.09 }),
+                    offset: point(px(0.), px(1.)),
+                    blur_radius: px(3.),
+                    spread_radius: px(0.),
+                }])
+                .border_color(outline)
+                .text_color(ink)
                 .when(!key.is_empty(), |b| {
                     b.child(
                         div()
@@ -444,9 +463,9 @@ impl Workspace {
                             .border_1()
                             .border_color(outline)
                             .bg(key_bg)
-                            .text_color(key_fg)
+                            .text_color(ink)
                             .text_xs()
-                            .when(!disabled, |d| d.font_weight(FontWeight::SEMIBOLD))
+                            .font_weight(FontWeight::MEDIUM)
                             .child(key),
                     )
                 })
@@ -455,8 +474,7 @@ impl Workspace {
                         div()
                             .min_w_0()
                             .truncate()
-                            .when(disabled, |d| d.text_color(theme.muted_foreground))
-                            .when(!disabled, |d| d.font_weight(FontWeight::MEDIUM))
+                            .font_weight(FontWeight::NORMAL)
                             .child(title.to_owned()),
                     )
                 })
@@ -542,10 +560,16 @@ impl Workspace {
             })
             .when(!side, |d| d.px_2().overflow_x_scroll())
             .when(bar == Bar::Top, |d| {
-                d.h_9().gap_1().border_b_1().bg(cx.theme().list_head)
+                d.h_9()
+                    .gap_1()
+                    .border_b_1()
+                    .bg(cx.theme().list_head.opacity(0.7))
             })
             .when(bar == Bar::Bottom, |d| {
-                d.py_2().gap_2().border_t_1().bg(cx.theme().sidebar)
+                d.py_2()
+                    .gap_2()
+                    .border_t_1()
+                    .bg(cx.theme().sidebar.opacity(0.72))
             })
             .children(items.iter().map(|&item| {
                 div()

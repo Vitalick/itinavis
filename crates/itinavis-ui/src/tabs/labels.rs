@@ -2,21 +2,12 @@
 use super::*;
 
 fn with_folder(name: &str, path: &std::path::Path) -> String {
-    let path = path.to_string_lossy();
-    let leaf = path
-        .trim_end_matches(['/', '\\'])
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or("");
-    if leaf.is_empty() {
-        format!("{name} /")
-    } else {
-        format!("{name} / {leaf}")
-    }
+    let path = path.to_string_lossy().replace('\\', "/");
+    format!("{name} · {}", if path.is_empty() { "/" } else { &path })
 }
 
-pub(super) fn resume_name(restore: &Resume) -> String {
-    let name = restore.caption();
+pub(super) fn resume_name(restore: &Resume, title: Option<&str>) -> String {
+    let name = title.map_or_else(|| restore.caption(), str::to_owned);
     if let Resume::Server {
         files: true,
         terminal: false,
@@ -38,7 +29,7 @@ impl FileSlot {
 
     pub(super) fn connected_caption(&self, cx: &App) -> String {
         let mut name = self.connection_label().expect("connected tab");
-        if !self.terminal_tab && self.title.is_none() {
+        if !self.terminal_tab {
             name = with_folder(&name, &self.pane.read(cx).folder().path);
         }
         if self.session.as_ref().is_some_and(|s| s.disconnected())
@@ -103,7 +94,13 @@ impl Workspace {
         if let Some(attempt) = &slot.attempt {
             return attempt.read(cx).tab_tooltip();
         }
-        let mut lines = vec![self.display_name(id, cx)];
+        let mut lines = vec![match &slot.resume {
+            Some(restore) => slot.title.clone().unwrap_or_else(|| restore.caption()),
+            None if !slot.terminal_tab => slot
+                .connection_label()
+                .unwrap_or_else(|| self.display_name(id, cx)),
+            None => self.display_name(id, cx),
+        }];
         if let Some(marker) = slot.privilege_marker(cx) {
             lines[0] = format!("{marker} · {}", lines[0]);
         }
@@ -116,6 +113,9 @@ impl Workspace {
             }
         }
         let path = if let Some(restore) = &slot.resume {
+            if slot.title.is_some() && restore.caption() != lines[0] {
+                lines.push(restore.caption());
+            }
             match restore {
                 Resume::Server {
                     folder: Some(path), ..

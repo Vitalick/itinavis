@@ -1,4 +1,4 @@
-//! A quiet, stationary mesh behind the file list. Layout and text rendering
+//! A quiet, stationary mesh across the entire workspace. Layout and text rendering
 //! remain native; only the background is sampled into a texture.
 use gpui_kit::{
     App, AppContext, Context, Hsla, Pixels, RenderImage, Size, Task, Window,
@@ -22,7 +22,7 @@ struct Surface {
 impl Surface {
     fn new(size: Size<Pixels>, scale: f32, base: Hsla, dark: bool) -> Self {
         // Keep native grain at normal sizes. Bound the allocation on 4K/8K
-        // displays while retaining the pane aspect ratio.
+        // displays while retaining the window aspect ratio.
         let w = f32::from(size.width) * scale;
         let h = f32::from(size.height) * scale;
         let factor = (1536. / w.max(h)).min(1.);
@@ -41,18 +41,13 @@ impl Surface {
         // Deltas in sRGB steps. The first lobe is the sail icon's #5961f0
         // mixed with the canvas. Sand, sage and a cool shadow balance it.
         let colors = if self.dark {
-            [
-                [6., 7., 20.],
-                [15., 10., 5.],
-                [3., 11., 10.],
-                [-5., -5., -4.],
-            ]
+            [[5., 6., 14.], [11., 8., 4.], [3., 8., 8.], [-4., -4., -3.]]
         } else {
             [
-                [-21., -20., -2.],
-                [-2., -10., -19.],
-                [-16., -6., -11.],
-                [-8., -8., -7.],
+                [-9., -8., -1.],
+                [1., -3., -8.],
+                [-7., -3., -4.],
+                [-5., -5., -5.],
             ]
         };
         let mut pixels = vec![0u8; w * h * 4];
@@ -132,7 +127,7 @@ impl Aura {
         self.pending = Some(cx.spawn(async move |owner, cx| {
             static SEED: OnceLock<u64> = OnceLock::new();
             let seed = *SEED.get_or_init(rand::random);
-            // Coalesce splitter movements; stretch the existing texture until
+            // Coalesce window resizes; stretch the existing texture until
             // the new one is ready. Cancelling this task drops stale results.
             let delay = if resizing { 85 } else { 16 };
             cx.background_executor()
@@ -154,7 +149,8 @@ impl Aura {
     }
 }
 
-pub(super) fn background(
+/// One texture per window, independent of the number and size of the splits.
+pub fn workspace_background(
     size: Size<Pixels>,
     win: &mut Window,
     cx: &mut App,
@@ -168,9 +164,7 @@ pub(super) fn background(
         cx.theme().background,
         cx.theme().is_dark(),
     );
-    // Lifetime follows visible listings; closed and background tabs don't
-    // retain a full-size texture or a renderer atlas slot.
-    let state = win.use_keyed_state("file-pane-aura", cx, |_, cx| {
+    let state = win.use_keyed_state("workspace-aura-cache", cx, |_, cx| {
         cx.on_release(Aura::clear).detach();
         Aura::default()
     });
@@ -187,7 +181,7 @@ mod tests {
     #[test]
     fn aura_changes_only_with_seed_size_or_theme_and_respects_dpi() {
         let logical = size(px(204.), px(128.));
-        for (base, dark) in [(0xffffff, false), (0x1d1e20, true)] {
+        for (base, dark) in [(0xf8f8f9, false), (0x1d1e20, true)] {
             let surface = Surface::new(logical, 1.5, rgb(base).into(), dark);
             let image = surface.raster(12);
             assert_eq!(image.dimensions(), (306, 192));
@@ -197,9 +191,9 @@ mod tests {
             for (a, b) in image.pixels().zip(variant.pixels()) {
                 for channel in 0..3 {
                     assert!(if dark {
-                        (20..=58).contains(&a[channel])
+                        (22..=49).contains(&a[channel])
                     } else {
-                        a[channel] >= 225
+                        a[channel] >= 232
                     });
                     delta += a[channel].abs_diff(b[channel]) as u32;
                 }
@@ -208,7 +202,7 @@ mod tests {
             assert!(delta > 0 && delta < 306 * 192 * 3 * 8);
             let blue = image.get_pixel(38, 42);
             let warm = image.get_pixel(245, 154);
-            assert!(blue[0] > blue[2] + 6 && warm[2] > warm[0] + 4);
+            assert!(blue[0] > blue[2] + 3 && warm[2] > warm[0] + 2);
             let large = Surface::new(size(px(7680.), px(4320.)), 2., surface.base, dark);
             assert_eq!((large.width, large.height), (1536, 864));
         }

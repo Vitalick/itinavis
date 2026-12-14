@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::{cell::Cell, collections::BTreeMap};
 
 mod brief;
+mod cursor;
 mod editor;
 mod header;
 pub use editor::edit_column_settings;
@@ -229,6 +230,7 @@ impl ColumnSet {
 
 #[derive(Default)]
 pub(super) struct Table {
+    cursor: cursor::Cursor,
     detail_scroll: ScrollHandle,
     brief_scroll: ScrollHandle,
     brief_rows: Cell<usize>,
@@ -242,6 +244,10 @@ pub(super) struct Table {
 }
 
 impl FilePane {
+    pub(super) fn reset_cursor_motion(&mut self) {
+        self.table.cursor = Default::default();
+    }
+
     pub fn columns(&self) -> &ColumnSettings {
         &self.columns
     }

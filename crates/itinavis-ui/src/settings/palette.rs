@@ -5,7 +5,7 @@ use gpui_kit::{Hsla, component::Theme, rgb};
 pub(super) fn apply(theme: &mut Theme) {
     let dark = theme.is_dark();
     let pair = |light, night| Hsla::from(rgb(if dark { night } else { light }));
-    let canvas = pair(0xffffff, 0x1d1e20);
+    let canvas = pair(0xf8f8f9, 0x1d1e20);
     let text = pair(0x292a2e, 0xe9eaec);
     let muted = pair(0x565960, 0xb8bbc1);
     let accent = pair(0x60628a, 0xadafce);
@@ -43,11 +43,11 @@ pub(super) fn apply(theme: &mut Theme) {
     c.sidebar_accent_foreground = text;
     c.sidebar_primary = accent;
     c.sidebar_primary_foreground = on_accent;
-    c.tab_bar = pair(0xdddee1, 0x232427);
+    c.tab_bar = pair(0xd8d9dd, 0x090a0d);
     c.tab_bar_segmented = c.tab_bar;
-    c.tab = pair(0xeff0f2, 0x303134);
+    c.tab = pair(0xe8e9eb, 0x151618);
     c.tab_foreground = pair(0x45474c, 0xc9cbd0);
-    c.tab_active = pair(0xffffff, 0x414347);
+    c.tab_active = canvas;
     c.tab_active_foreground = text;
 
     c.list = canvas;
@@ -156,6 +156,8 @@ mod tests {
             theme.mode = mode;
             apply(&mut theme);
             let c = &theme.colors;
+            assert_eq!(c.tab_active, c.background);
+            assert!(luminance(c.tab) < luminance(c.tab_active));
             for surface in [
                 c.background,
                 c.title_bar,
@@ -207,7 +209,7 @@ mod tests {
     #[test]
     fn both_modes_keep_file_details_and_controls_readable() {
         let mut theme = Theme::default();
-        for (mode, expected) in [(ThemeMode::Light, 0xffffff), (ThemeMode::Dark, 0x1d1e20)] {
+        for (mode, expected) in [(ThemeMode::Light, 0xf8f8f9), (ThemeMode::Dark, 0x1d1e20)] {
             theme.mode = mode;
             apply(&mut theme);
             let c = &theme.colors;

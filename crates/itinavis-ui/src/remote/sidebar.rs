@@ -244,7 +244,10 @@ impl Workspace {
                 .flex_shrink_0()
                 .h_full()
                 .w(self.panel_width(window))
-                .bg(cx.theme().sidebar)
+                .bg(cx
+                    .theme()
+                    .sidebar
+                    .opacity(if self.server_view.pinned { 0.72 } else { 1. }))
                 .occlude()
                 .track_focus(&self.server_focus)
                 .on_key_down(cx.listener(|w, event: &KeyDownEvent, win, cx| {
@@ -274,7 +277,7 @@ impl Workspace {
                         .w(rems(2.))
                         .flex_shrink_0()
                         .h_full()
-                        .bg(cx.theme().sidebar)
+                        .bg(cx.theme().sidebar.opacity(0.72))
                         .border_r_1()
                         .border_color(cx.theme().border)
                         .child(

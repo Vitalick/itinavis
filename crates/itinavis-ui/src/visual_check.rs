@@ -133,9 +133,19 @@ fn neutral_theme_snapshots() {
                     w.create_tab(id, Some(folder(first)), win, cx);
                     w.select_tab(id, win, cx);
                 }
-                for slot in w.files.values() {
+                // Exercise a live caption and path truncation without a connection.
+                let active = w.groups[&right].active;
+                let location = w.files[&active].pane.read(cx).folder().clone();
+                w.files.get_mut(&active).unwrap().session =
+                    Some(crate::remote::Live::for_test("Atlas", location));
+                for (&id, slot) in &w.files {
+                    let server = if id == active {
+                        "Atlas"
+                    } else {
+                        "Демонстрация"
+                    };
                     slot.pane
-                        .update(cx, |p, cx| p.set_server_name("Демонстрация".into(), cx));
+                        .update(cx, |p, cx| p.set_server_name(server.into(), cx));
                 }
                 w.select_tab(0, win, cx);
             });
@@ -178,8 +188,8 @@ fn neutral_theme_snapshots() {
                 });
                 let output = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
                 for (mode, file) in [
-                    (Appearance::Light, "neutral-light.png"),
-                    (Appearance::Dark, "neutral-dark.png"),
+                    (Appearance::Light, "workspace-light.png"),
+                    (Appearance::Dark, "workspace-dark.png"),
                 ] {
                     cx.update_window(window, |_, win, cx| {
                         workspace.update(cx, |w, cx| {
@@ -199,7 +209,7 @@ fn neutral_theme_snapshots() {
                         rendered = cx
                             .update_window(window, |_, win, cx| {
                                 win.render_frame(cx);
-                                win.find_all("pane-aura").len() == 2
+                                win.find_all("workspace-aura").len() == 1
                             })
                             .map_err(|e| e.to_string())?;
                         if rendered {
@@ -220,62 +230,95 @@ fn neutral_theme_snapshots() {
                         return Err(format!("Missing render target {:?}", frame.dimensions()));
                     }
                     frame.save(output.join(file)).map_err(|e| e.to_string())?;
-                    let drag = cx
-                        .update_window(window, |_, win, cx| {
-                            use gpui_kit::{
-                                MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-                                PlatformInput,
-                            };
-                            let source = win.find(("tab", 0usize)).bounds().center();
-                            let button = MouseButton::Left;
-                            win.simulate_mouse_move(source, cx);
-                            win.render_frame(cx);
-                            win.dispatch_event(
-                                PlatformInput::MouseDown(MouseDownEvent {
-                                    button,
-                                    position: source,
-                                    click_count: 1,
-                                    ..Default::default()
-                                }),
-                                cx,
-                            );
-                            let position = point(px(1000.), px(365.));
-                            for position in
-                                [point(source.x + px(12.), source.y), position, position]
-                            {
+                    for grab in [0.08, 0.5, 0.8] {
+                        let drag = cx
+                            .update_window(window, |_, win, cx| {
+                                use gpui_kit::{
+                                    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+                                    PlatformInput,
+                                };
+                                let tab = win.find(("tab", 0usize)).bounds();
+                                let source =
+                                    point(tab.left() + tab.size.width * grab, tab.center().y);
+                                let button = MouseButton::Left;
+                                win.simulate_mouse_move(source, cx);
+                                win.render_frame(cx);
+                                win.dispatch_event(
+                                    PlatformInput::MouseDown(MouseDownEvent {
+                                        button,
+                                        position: source,
+                                        click_count: 1,
+                                        ..Default::default()
+                                    }),
+                                    cx,
+                                );
+                                let position = point(px(1000.), px(365.));
+                                for position in
+                                    [point(source.x + px(12.), source.y), position, position]
+                                {
+                                    win.dispatch_event(
+                                        PlatformInput::MouseMove(MouseMoveEvent {
+                                            position,
+                                            pressed_button: Some(button),
+                                            ..Default::default()
+                                        }),
+                                        cx,
+                                    );
+                                    win.render_frame(cx);
+                                }
+                                assert!(cx.has_active_drag());
+                                let title = win.find("tab-drag-title").bounds();
+                                assert!(
+                                    (title.left() - position.x).abs() <= px(10.),
+                                    "{title:?} at {position:?}"
+                                );
+                                assert!((title.top() - position.y).abs() <= px(16.));
+                                let image = win.render_to_image();
+                                // At the lower right the nearest caption edge must
+                                // follow the pointer, independent of the grab point.
+                                let corner = point(
+                                    win.viewport_size().width - px(8.),
+                                    win.viewport_size().height - px(6.),
+                                );
                                 win.dispatch_event(
                                     PlatformInput::MouseMove(MouseMoveEvent {
-                                        position,
+                                        position: corner,
                                         pressed_button: Some(button),
                                         ..Default::default()
                                     }),
                                     cx,
                                 );
                                 win.render_frame(cx);
-                            }
-                            assert!(cx.has_active_drag());
-                            let image = win.render_to_image();
-                            cx.stop_active_drag(win);
-                            win.dispatch_event(
-                                PlatformInput::MouseUp(MouseUpEvent {
-                                    button,
-                                    position,
-                                    click_count: 1,
-                                    ..Default::default()
-                                }),
-                                cx,
-                            );
-                            win.simulate_mouse_move(point(px(0.), px(0.)), cx);
-                            win.render_frame(cx);
-                            image
-                        })
-                        .map_err(|e| e.to_string())?
-                        .map_err(|e| e.to_string())?;
-                    drag.save(output.join(file.replace(".png", "-drag.png")))
-                        .map_err(|e| e.to_string())?;
+                                let title = win.find("tab-drag-title").bounds();
+                                assert!(
+                                    (title.right() - corner.x).abs() <= px(9.),
+                                    "{title:?} at {corner:?}"
+                                );
+                                assert!((title.bottom() - corner.y).abs() <= px(16.));
+                                cx.stop_active_drag(win);
+                                win.dispatch_event(
+                                    PlatformInput::MouseUp(MouseUpEvent {
+                                        button,
+                                        position,
+                                        click_count: 1,
+                                        ..Default::default()
+                                    }),
+                                    cx,
+                                );
+                                win.simulate_mouse_move(point(px(0.), px(0.)), cx);
+                                win.render_frame(cx);
+                                image
+                            })
+                            .map_err(|e| e.to_string())?
+                            .map_err(|e| e.to_string())?;
+                        if grab > 0.7 {
+                            drag.save(output.join(file.replace(".png", "-drag.png")))
+                                .map_err(|e| e.to_string())?;
+                        }
+                    }
                 }
-                // Change only one pane. Its explicit color must remove its
-                // background texture without affecting the other pane.
+                // Change only one pane. Its explicit color covers the shared
+                // texture without affecting the other pane.
                 let (left, right) = cx.update(|cx| {
                     let w = workspace.read(cx);
                     (w.files[&0].pane.clone(), w.layout.panes()[1])
@@ -290,8 +333,11 @@ fn neutral_theme_snapshots() {
                 });
                 cx.update_window(window, |_, win, cx| {
                     win.render_frame(cx);
-                    assert_eq!(win.find_all("pane-aura").len(), 1);
-                    assert!(win.within(("body", right)).find("pane-aura").visible());
+                    assert_eq!(win.find_all("workspace-aura").len(), 1);
+                    assert_eq!(
+                        win.find("workspace-aura").bounds().size,
+                        win.viewport_size()
+                    );
                     let center = win
                         .find(("body", 0usize))
                         .bounds()
@@ -320,7 +366,7 @@ fn neutral_theme_snapshots() {
                     let ready = cx
                         .update_window(window, |_, win, cx| {
                             win.render_frame(cx);
-                            if win.find_all("pane-aura").len() != 2 {
+                            if win.find_all("workspace-aura").len() != 1 {
                                 return false;
                             }
                             let width = |id| win.find(("body", id)).bounds().size.width;

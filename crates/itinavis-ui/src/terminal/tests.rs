@@ -123,12 +123,9 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
                 assert!(w.files[&shell].terminal_tab);
                 assert_eq!(w.terminal_target(shell, cx), Some(files));
                 assert_eq!(w.display_name(shell, cx), "One");
-                assert_eq!(w.display_name(files, cx), "One / initial");
+                assert_eq!(w.display_name(files, cx), "One · /initial");
                 assert_eq!(w.tab_tooltip(shell, cx), "One\nuser@server:22");
-                assert_eq!(
-                    w.tab_tooltip(files, cx),
-                    "One / initial\nuser@server:22\n/initial"
-                );
+                assert_eq!(w.tab_tooltip(files, cx), "One\nuser@server:22\n/initial");
                 (files, shell, w.files.len())
             })
         })
@@ -277,7 +274,7 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
     check(cx, "/initial/child");
     cx.update(|cx| {
         let w = workspace.read(cx);
-        assert_eq!(w.display_name(files, cx), "One / child");
+        assert_eq!(w.display_name(files, cx), "One · /initial/child");
         assert!(w.tab_tooltip(files, cx).ends_with("/initial/child"));
     });
     assert!(received.is_empty());
@@ -412,8 +409,37 @@ async fn folder_reports_reuse_the_original_files_tab_and_never_type_commands(
         cx.run_until_parked();
     };
     report(&child, cx);
+    // Windows can switch away before the terminal receives Tab and restore
+    // the Alt snapshot before the activation notification.
+    let set_alt = |cx: &mut TestAppContext, alt| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.dispatch_event(
+                gpui_kit::PlatformInput::ModifiersChanged(gpui_kit::ModifiersChangedEvent {
+                    modifiers: gpui_kit::Modifiers {
+                        alt,
+                        ..Default::default()
+                    },
+                    capslock: gpui_kit::Capslock { on: false },
+                }),
+                cx,
+            );
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    set_alt(cx, true);
+    gpui_kit::VisualTestContext::from_window(window, cx).deactivate_window();
+    set_alt(cx, true);
+    cx.update_window(window, |_, win, _| win.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+    set_alt(cx, false);
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
+        assert!(win.is_window_active());
+        assert!(shell.read(cx).focus.is_focused(win));
+        assert!(received.is_empty());
         assert_eq!(
             w.read(cx).files[&original].pane.read(cx).folder().path,
             temp.path()
@@ -797,8 +823,8 @@ async fn named_server_tabs_keep_distinct_numbers_and_per_tab_aliases(cx: &mut Te
         let w = w.read(cx);
         assert_eq!(w.display_name(tty1, cx), "develop");
         assert_eq!(w.display_name(tty2, cx), "develop 02");
-        assert_eq!(w.display_name(file1, cx), "develop / данные");
-        assert_eq!(w.display_name(file2, cx), "develop 02 / данные");
+        assert_eq!(w.display_name(file1, cx), "develop · /srv/данные");
+        assert_eq!(w.display_name(file2, cx), "develop 02 · /srv/данные");
         assert!(
             w.tab_tooltip(file2, cx)
                 .ends_with("alex@two:22\n/srv/данные")
@@ -840,7 +866,7 @@ async fn named_server_tabs_keep_distinct_numbers_and_per_tab_aliases(cx: &mut Te
         let w = w.read(cx);
         assert_eq!(w.display_name(tty2, cx), "logs");
         assert_eq!(w.tab_tooltip(tty2, cx), "logs\ndevelop\nalex@two:22");
-        assert_eq!(w.display_name(file2, cx), "develop 02 / данные");
+        assert_eq!(w.display_name(file2, cx), "develop 02 · /srv/данные");
         assert_eq!(w.files[&tty2].session.as_ref().unwrap().name, "develop");
     });
     rename(cx, "", true);
@@ -848,14 +874,14 @@ async fn named_server_tabs_keep_distinct_numbers_and_per_tab_aliases(cx: &mut Te
     cx.update_window(window, |_, win, cx| {
         w.update(cx, |w, cx| {
             w.create_tab(file1, None, win, cx);
-            assert_eq!(w.display_name(w.active, cx), "develop 03 / данные");
+            assert_eq!(w.display_name(w.active, cx), "develop 03 · /srv/данные");
             w.create_tab(0, Some(terminal_location().at("/".into())), win, cx);
             let id = w.active;
             let mut session = Live::for_test("alex@three:22", terminal_location());
             Arc::get_mut(&mut session).unwrap().name = "Production / Europe".into();
             w.files.get_mut(&id).unwrap().session = Some(session);
             w.number_connection_tab(id);
-            assert_eq!(w.display_name(id, cx), "Production / Europe /");
+            assert_eq!(w.display_name(id, cx), "Production / Europe · /");
             assert!(w.tab_tooltip(id, cx).ends_with("\n/"));
         })
     })
