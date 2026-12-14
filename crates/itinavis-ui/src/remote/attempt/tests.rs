@@ -31,6 +31,10 @@ fn live_ssh_channel_modes_and_folder() {
     for mode in [None, Some(Mode::Files), Some(Mode::Both)] {
         let mut req = Request::from_profile(&profile, &catalog::Catalog::default(), 0);
         req.prefs.mode = mode;
+        assert_eq!(req.tab_name(), "Docker");
+        let mut unnamed = req.clone();
+        unnamed.original.name.clear();
+        assert_eq!(unnamed.tab_name(), req.title());
         req.method = AuthMethod::Password;
         req.options.password.clone_from(&password);
         if mode == Some(Mode::Both) {

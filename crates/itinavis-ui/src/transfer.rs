@@ -459,6 +459,11 @@ fn ratio(parts: impl Iterator<Item = (u64, Option<u64>)>) -> Option<f32> {
 
 impl Workspace {
     pub(super) fn destination<'a>(&self, cx: &'a App) -> Option<&'a Location> {
+        let id = self.destination_tab(cx)?;
+        Some(self.files[&id].pane.read(cx).folder())
+    }
+
+    fn destination_tab(&self, cx: &App) -> Option<crate::tabs::TabId> {
         let source = self.files[&self.active].pane.read(cx);
         let origin = &self.files[&self.active];
         if self.solo
@@ -490,7 +495,7 @@ impl Workspace {
         if !dest.ready() || !dest.writable() || same_folder(folder, source.folder()) {
             return None;
         }
-        Some(folder)
+        Some(id)
     }
 
     fn enqueue(&mut self, work: Transfer, window: &mut Window, cx: &mut Context<Self>) {

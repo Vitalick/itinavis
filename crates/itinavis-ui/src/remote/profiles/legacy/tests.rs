@@ -45,8 +45,10 @@ impl crate::remote::Live {
             .unwrap();
         catalog::save(&file, &before, data).unwrap();
         let mut session = Self::for_test(title, folder);
-        Arc::get_mut(&mut session).unwrap().prefs =
-            catalog::load(&file).unwrap().profiles.remove(0).prefs;
+        let profile = catalog::load(&file).unwrap().profiles.remove(0);
+        let live = Arc::get_mut(&mut session).unwrap();
+        live.name = profile.name;
+        live.prefs = profile.prefs;
         session
     }
 }

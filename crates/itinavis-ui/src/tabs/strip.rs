@@ -170,15 +170,18 @@ impl Render for Badge {
 
 impl Workspace {
     fn title_dialog(&self, id: TabId, win: &mut Window, cx: &mut Context<Self>) {
-        let value = self.display_name(id, cx);
+        let value = self.files[&id].title.clone().unwrap_or_default();
+        let automatic = self.display_name(id, cx);
         let owner = cx.weak_entity();
         let field = cx.new(|cx| {
-            let mut field = InputState::new(win, cx).default_value(value);
+            let mut field = InputState::new(win, cx)
+                .placeholder(automatic)
+                .default_value(value);
             field.select_all(win, cx);
             field.focus(win, cx);
             field
         });
-        win.open_alert_dialog(cx, move |dialog, _, _| {
+        win.open_alert_dialog(cx, move |dialog, _, cx| {
             let owner = owner.clone();
             let field = field.clone();
             dialog
@@ -190,11 +193,19 @@ impl Workspace {
                         .id("tab-name")
                         .aria_label(label("tab_title")),
                 )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(label("tab_name_hint")),
+                )
                 .on_ok(move |_, _, cx| {
                     let name = field.read(cx).value().trim().to_owned();
                     let _ = owner.update(cx, |w, cx| {
                         if let Some(slot) = w.files.get_mut(&id) {
                             slot.title = (!name.is_empty()).then_some(name);
+                            slot.connection_number = 1;
+                            w.number_connection_tab(id);
                         }
                         cx.notify();
                     });
@@ -223,6 +234,10 @@ impl Workspace {
             })
         };
         let mut menu = menu
+            .item(
+                action("tab_title", |w, id, win, cx| w.title_dialog(id, win, cx))
+                    .disabled(slot.attempt.is_some()),
+            )
             .item(action("tab_duplicate", |w, id, win, cx| {
                 w.create_tab(id, None, win, cx)
             }))
@@ -248,9 +263,6 @@ impl Workspace {
                 })
                 .disabled(self.connecting),
             )
-            .item(action("tab_title", |w, id, win, cx| {
-                w.title_dialog(id, win, cx)
-            }))
             .item(
                 action("tab_pin", |w, id, _, cx| {
                     let tab = w.files.get_mut(&id).unwrap();
@@ -354,12 +366,56 @@ impl Workspace {
         menu
     }
 
+    fn tab_text(&self, id: TabId, name: String, cx: &App) -> AnyElement {
+        let slot = &self.files[&id];
+        let view = div()
+            .min_w_0()
+            .when(self.settings.tab_bar.width != TabWidth::Title, |d| {
+                d.flex_1()
+            });
+        // The identifying number must survive ellipsis even in a narrow tab.
+        if slot.connection_number > 1
+            && slot.attempt.is_none()
+            && let Some(live) = &slot.session
+        {
+            let base = slot.title.as_ref().unwrap_or(&live.name);
+            let ordinal = format!("{:02}", slot.connection_number);
+            let tail = name
+                .strip_prefix(&format!("{base} {ordinal}"))
+                .unwrap_or("")
+                .trim_start()
+                .to_owned();
+            return view
+                .flex()
+                .items_center()
+                .gap_1()
+                .child(div().min_w_0().truncate().child(base.clone()))
+                .child(
+                    div()
+                        .id(("tab-number", id))
+                        .test_support()
+                        .aria_label(ordinal.clone())
+                        .flex_shrink_0()
+                        .px_1()
+                        .rounded_sm()
+                        .bg(cx.theme().list_active)
+                        .text_color(cx.theme().foreground)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(ordinal),
+                )
+                .when(!tail.is_empty(), |d| {
+                    d.child(div().min_w_0().truncate().child(tail))
+                })
+                .into_any_element();
+        }
+        view.truncate().child(name).into_any_element()
+    }
+
     fn tab_button(&self, group: PaneId, id: TabId, cx: &Context<Self>) -> AnyElement {
         let slot = &self.files[&id];
         let selected = self.groups[&group].active == id;
         let stationary = (self.groups[&group].tabs.len() == 1).then_some(group);
         let name = self.display_name(id, cx);
-        let full = self.describe(slot.pane.read(cx).folder(), cx);
         let privilege = slot.privilege_marker(cx);
         let owner = cx.weak_entity();
         let icon = if self.locked(id, cx) {
@@ -383,6 +439,7 @@ impl Workspace {
         div()
             .id(("tab", id))
             .test_support()
+            .map(|tab| self.file_drop_target(tab, id, true, cx))
             .role(Role::Tab)
             .aria_label(if let Some(marker) = privilege {
                 format!("{marker} · {name}")
@@ -419,9 +476,7 @@ impl Workspace {
                     })
             })
             .when(!selected, |d| d.hover(|s| s.bg(cx.theme().list_hover)))
-            .tooltip(move |win, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(full.clone()).build(win, cx)
-            })
+            .tooltip(Self::tab_hint(id, cx))
             .when_some(privilege, |d, marker| {
                 d.child(Self::privilege_badge(id, marker, cx))
             })
@@ -432,15 +487,7 @@ impl Workspace {
                     cx.theme().muted_foreground
                 }))
             })
-            .child(
-                div()
-                    .min_w_0()
-                    .when(self.settings.tab_bar.width != TabWidth::Title, |d| {
-                        d.flex_1()
-                    })
-                    .truncate()
-                    .child(name.clone()),
-            )
+            .child(self.tab_text(id, name.clone(), cx))
             .when(close, |d| {
                 d.child(
                     Button::new(("tab-close", id))
@@ -591,10 +638,24 @@ impl Workspace {
                 })
                 .child(
                     div()
+                        .id(("tab-hidden", id))
+                        .test_support()
+                        .map(|tab| self.file_drop_target(tab, id, true, cx))
                         .flex_1()
-                        .truncate()
+                        .flex()
+                        .min_w_0()
                         .text_xs()
-                        .child(self.display_name(id, cx)),
+                        .child(self.tab_text(id, self.display_name(id, cx), cx))
+                        .tooltip(Self::tab_hint(id, cx))
+                        .context_menu({
+                            let owner = cx.weak_entity();
+                            move |menu, _, cx| {
+                                let Some(owner) = owner.upgrade() else {
+                                    return menu;
+                                };
+                                owner.update(cx, |w, cx| w.tab_actions(id, menu, cx))
+                            }
+                        }),
                 )
             })
             .child(self.new_tab_button(id, TabTrigger::Strip, cx))
@@ -875,6 +936,7 @@ impl Workspace {
                         div()
                             .id(("body", group))
                             .test_support()
+                            .map(|body| self.file_drop_target(body, id, false, cx))
                             .when(slot.privilege_marker(cx).is_some(), |d| {
                                 d.border_2().border_color(cx.theme().button_danger)
                             })

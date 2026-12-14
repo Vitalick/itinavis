@@ -3,6 +3,8 @@ use super::*;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
 
 mod create;
+mod file_drop;
+mod labels;
 pub(crate) use create::{TabPopup, TabTrigger};
 mod persistence;
 pub(crate) use persistence::{LayoutWriter, Resume, SavedLayout, WindowPlacement, initial_bounds};
@@ -69,16 +71,19 @@ impl Workspace {
             .expect("a tab always has a pane group")
     }
 
-    fn display_name(&self, id: TabId, cx: &App) -> String {
+    pub(super) fn display_name(&self, id: TabId, cx: &App) -> String {
         let slot = &self.files[&id];
         if let Some(attempt) = &slot.attempt {
             return attempt.read(cx).title();
+        }
+        if slot.session.is_some() {
+            return slot.connected_caption(cx);
         }
         if let Some(title) = &slot.title {
             return title.clone();
         }
         if let Some(restore) = &slot.resume {
-            return restore.caption();
+            return labels::resume_name(restore);
         }
         if slot.terminal_tab
             && let Some(shell) = &slot.shell
@@ -127,6 +132,7 @@ impl Workspace {
         slot.resume = resume;
         slot.session = session;
         slot.bookmarks = bookmarks;
+        self.number_connection_tab(to);
     }
 
     pub(crate) fn select_tab(&mut self, id: TabId, win: &mut Window, cx: &mut Context<Self>) {

@@ -122,6 +122,13 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
                 assert!(w.files[&files].shell.is_none());
                 assert!(w.files[&shell].terminal_tab);
                 assert_eq!(w.terminal_target(shell, cx), Some(files));
+                assert_eq!(w.display_name(shell, cx), "One");
+                assert_eq!(w.display_name(files, cx), "One / initial");
+                assert_eq!(w.tab_tooltip(shell, cx), "One\nuser@server:22");
+                assert_eq!(
+                    w.tab_tooltip(files, cx),
+                    "One / initial\nuser@server:22\n/initial"
+                );
                 (files, shell, w.files.len())
             })
         })
@@ -228,6 +235,9 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
     });
     act(cx, &|win, cx| win.press("ctrl-shift-enter", cx));
     cx.update(|cx| assert!(workspace.read(cx).expanded));
+    act(cx, &|win, _| {
+        assert_eq!(win.find(("terminal-caption", shell)).label(), Some("One"))
+    });
     shell_input(cx);
     for keyboard in [false, true] {
         act(cx, &|win, cx| {
@@ -251,16 +261,36 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
     act(cx, &|win, cx| win.press("ctrl-shift-enter", cx));
     cx.update(|cx| assert!(!workspace.read(cx).expanded));
     assert!(received.is_empty());
+    tx.try_send(b"\x1b]7;file://server/initial/two%20words\x07".to_vec())
+        .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert_eq!(
+            workspace.read(cx).tab_tooltip(shell, cx),
+            "One\nuser@server:22\n/initial/two words"
+        )
+    });
     tx.try_send(b"\x1b]7;file://server/initial/child\x07".to_vec())
         .unwrap();
     cx.run_until_parked();
     act(cx, &|win, cx| win.click(("term-files", shell), cx));
     check(cx, "/initial/child");
+    cx.update(|cx| {
+        let w = workspace.read(cx);
+        assert_eq!(w.display_name(files, cx), "One / child");
+        assert!(w.tab_tooltip(files, cx).ends_with("/initial/child"));
+    });
     assert!(received.is_empty());
     act(cx, &|win, cx| win.click(("term-cd", shell), cx));
     assert!(received.is_empty());
     act(cx, &|win, cx| win.click("ok", cx));
     assert_eq!(received.try_recv().unwrap(), b"cd '/initial/child'\r");
+    cx.update(|cx| {
+        assert_eq!(
+            workspace.read(cx).tab_tooltip(shell, cx),
+            "One\nuser@server:22"
+        )
+    });
 
     // The reverse direction is explicit, never a side effect of focusing
     // files or the terminal. It must reuse this tab's shell.
@@ -707,4 +737,127 @@ async fn local_picker_and_session_dispatch_are_reachable(cx: &mut TestAppContext
     cx.run_until_parked();
     keys(cx, &["ctrl-alt-k", "#guard-password", "=temporary", "#ok"]);
     cx.update(|cx| assert!(!w.read(cx).locked(w.read(cx).active, cx)));
+}
+
+#[gpui_kit::test]
+async fn named_server_tabs_keep_distinct_numbers_and_per_tab_aliases(cx: &mut TestAppContext) {
+    use crate::remote::{Live, channels::terminal_location};
+    let temp = tempfile::tempdir().unwrap();
+    let local = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, w) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::open_workspace(local, true, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    let mut channels = Vec::new();
+    let mut ids = Vec::new();
+    for host in ["one", "two"] {
+        let (input, rx) = async_channel::bounded(2);
+        let (tx, output) = async_channel::bounded(2);
+        channels.push((rx, tx));
+        let pair = cx
+            .update_window(window, |_, win, cx| {
+                w.update(cx, |w, cx| {
+                    w.settings.show_tabs = true;
+                    w.settings.tab_bar.hide_single = false;
+                    let folder = terminal_location().at("/srv/данные".into());
+                    let mut live = Live::for_test(&format!("alex@{host}:22"), folder.clone());
+                    Arc::get_mut(&mut live).unwrap().name = "develop".into();
+                    w.create_tab(0, Some(folder), win, cx);
+                    let file = w.active;
+                    let scope = w.files[&file].bookmarks.clone();
+                    let tty = w.install_channels(
+                        file,
+                        live,
+                        scope,
+                        Some(Loopback { input, output }),
+                        win,
+                        cx,
+                    );
+                    w.select_tab(tty, win, cx);
+                    (file, tty)
+                })
+            })
+            .unwrap();
+        cx.run_until_parked();
+        ids.push(pair);
+    }
+    let ((file1, tty1), (file2, tty2)) = (ids[0], ids[1]);
+    cx.update(|cx| {
+        let w = w.read(cx);
+        assert_eq!(w.display_name(tty1, cx), "develop");
+        assert_eq!(w.display_name(tty2, cx), "develop 02");
+        assert_eq!(w.display_name(file1, cx), "develop / данные");
+        assert_eq!(w.display_name(file2, cx), "develop 02 / данные");
+        assert!(
+            w.tab_tooltip(file2, cx)
+                .ends_with("alex@two:22\n/srv/данные")
+        );
+    });
+    let rename = |cx: &mut TestAppContext, value: &str, accept: bool| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.find(("tab", tty2)).visible());
+            win.right_click(("tab", tty2), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let mut menu = win.within("popup-menu");
+            let action = menu.find_by_label(&itinavis::label("tab_title"));
+            menu.click(action.path().last().unwrap().clone(), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click("tab-name", cx);
+            win.press("ctrl-a", cx);
+            if value.is_empty() {
+                win.press("backspace", cx);
+            } else {
+                win.input(value, cx);
+            }
+            win.click(if accept { "ok" } else { "cancel" }, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    rename(cx, "logs", true);
+    rename(cx, "discarded", false);
+    cx.update(|cx| {
+        let w = w.read(cx);
+        assert_eq!(w.display_name(tty2, cx), "logs");
+        assert_eq!(w.tab_tooltip(tty2, cx), "logs\ndevelop\nalex@two:22");
+        assert_eq!(w.display_name(file2, cx), "develop 02 / данные");
+        assert_eq!(w.files[&tty2].session.as_ref().unwrap().name, "develop");
+    });
+    rename(cx, "", true);
+    cx.update(|cx| assert_eq!(w.read(cx).display_name(tty2, cx), "develop 02"));
+    cx.update_window(window, |_, win, cx| {
+        w.update(cx, |w, cx| {
+            w.create_tab(file1, None, win, cx);
+            assert_eq!(w.display_name(w.active, cx), "develop 03 / данные");
+            w.create_tab(0, Some(terminal_location().at("/".into())), win, cx);
+            let id = w.active;
+            let mut session = Live::for_test("alex@three:22", terminal_location());
+            Arc::get_mut(&mut session).unwrap().name = "Production / Europe".into();
+            w.files.get_mut(&id).unwrap().session = Some(session);
+            w.number_connection_tab(id);
+            assert_eq!(w.display_name(id, cx), "Production / Europe /");
+            assert!(w.tab_tooltip(id, cx).ends_with("\n/"));
+        })
+    })
+    .unwrap();
 }

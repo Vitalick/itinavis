@@ -59,6 +59,8 @@ The optional `itinavis-table` plugin previews delimited files and JSON Lines. In
 
 ## Set up the workspace
 
+The light and dark themes use indigo accents and a contrasting menu bar. In the bottom bar, filled shortcut badges indicate available commands. Outlined badges indicate unavailable ones. Hover to see what the command needs. The drive menus use the same custom or system icons as the drive tiles, with a drive-type icon as a fallback.
+
 Itinavis opens local files on first launch. Under **Settings > Startup** choose whether to continue where you left off, ask for a view on launch, or open a saved server profile automatically. To start fresh in a folder or local terminal, turn off restoration and select the desired mode. Passing a folder on the command line takes priority. A previous SSH view alone never opens the connection dialog.
 
 | View | How to navigate |
@@ -155,6 +157,10 @@ Use the title bar to expand, switch or hide a search or size map. Hidden tasks k
 
 ## Transfers
 
+Drag a file or folder to another file pane or directly onto a file tab, including a background tab in the same pane. Dragging a marked row copies the marked set. Dragging any other row copies just that item. Release over the intended destination to review it. Press **Enter** once to confirm the copy, even while the list is being prepared. **Esc** cancels the gesture or dismisses the review. A file conflict requires its own decision.
+
+On compatible SSH servers, Itinavis asks the server to copy the data using the SFTP `copy-data` extension. File contents stay on the server during the copy. This works across separate connections regardless of their display names when the endpoint, verified host key, login, route and filesystem context match. Elevated sessions, incompatible servers and resumed transfers use the client data path. Optional content verification reads both files through the client.
+
 In **Ctrl+J**, set a job’s priority and move waiting jobs within the same priority. The speed limit in KiB/s applies across windows to transfers that pass through the client. Enter zero for unlimited speed. Server-side copies and renames are exempt. After restarting, review interrupted local copies before resuming them.
 
 **F5** and **F6** require a neighboring file pane showing a different writable folder. The arrow shows the direction and the tooltip shows the path. Review the selection, size and final path before confirming. With one pane use **Actions > Copy to folder** or **Move to folder** and choose a tab, a bookmark or an explicit path. For a single item you can specify a new name. After confirmation, switching tabs leaves the destination unchanged. **More options** includes masks to include or exclude (`*`, `?`, separated by `;`), preservation of supported timestamps and attributes, content verification and queuing.
@@ -166,6 +172,8 @@ Local and SFTP files use temporary names. S3 uses conditional requests. A move c
 **F8 / Delete** lists the selected items and nested contents. Choose the local recycle bin where supported, or explicitly confirm permanent deletion. SFTP has no recycle bin. A recycle failure never switches to permanent deletion. Unsupported links stop the preflight check. Cancelling leaves completed changes in place. After an interruption Ctrl+J offers eligible local copies for review. Moves and deletes are never replayed automatically. Confirming exit with unfinished operations cancels them and waits for file activity to stop.
 
 ## SSH profiles and bookmarks
+
+The terminal tab shows the connection name, such as **develop**. A file tab adds its current folder, such as **develop / logs**. Additional tabs of each type get separate numbers, such as **develop 02**. Right-click a tab and choose **Rename tab** to give it a personal label. Clear the field to restore automatic naming. Hover to see the connection and the full path. The terminal shows a folder only when its shell has reported a current one.
 
 **Ctrl+N**, the left edge button and **Network > Server list** open the same list. An unpinned list hides when you move focus outside it or switch windows. Pin it to keep it beside the files. Use the same button to bring it back. Search by name, group, host or username, open a saved profile or choose **Quick connection**. Verify an unfamiliar fingerprint before saving the host key to `~/.ssh/known_hosts`. A changed host key pauses sign-in. Compare the old and new SHA-256 fingerprints. Verify the new one independently with the administrator or hosting console before confirming replacement. Cancel if you cannot verify it. Revoked keys and ambiguous records stay blocked.
 

@@ -137,6 +137,7 @@ struct FileSlot {
     command: Option<commands::CommandLine>,
     bookmarks: bookmarks::Scope,
     title: Option<String>,
+    connection_number: usize,
     pinned: bool,
 }
 
@@ -322,6 +323,7 @@ impl Workspace {
                 _events: events,
                 temporary_options: Default::default(),
                 title: None,
+                connection_number: 1,
                 pinned: false,
                 shell: None,
                 session: None,

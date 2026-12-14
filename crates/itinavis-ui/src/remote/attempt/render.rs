@@ -49,7 +49,15 @@ fn copy(id: &'static str, caption: &'static str, text: String) -> Button {
 
 impl Attempt {
     pub(crate) fn title(&self) -> String {
-        format!("{} · {}", self.status(), self.request.title())
+        format!("{} · {}", self.request.tab_name(), self.status())
+    }
+    pub(crate) fn tab_tooltip(&self) -> String {
+        let endpoint = self.request.title();
+        if self.request.tab_name() == endpoint {
+            self.title()
+        } else {
+            format!("{}\n{endpoint}", self.title())
+        }
     }
     pub(in crate::remote) fn status(&self) -> String {
         if self.problem.is_some() {

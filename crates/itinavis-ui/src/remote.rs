@@ -69,6 +69,14 @@ pub(super) struct Request {
 }
 
 impl Request {
+    fn tab_name(&self) -> String {
+        if self.original.name.trim().is_empty() {
+            self.title()
+        } else {
+            self.original.name.clone()
+        }
+    }
+
     fn title(&self) -> String {
         if let Some(s) = &self.storage {
             return s.title();
@@ -82,6 +90,8 @@ impl Request {
 
 /// One authenticated connection, shared by its file tabs and independent shells.
 pub(super) struct Live {
+    /// Connection name captured at sign-in, independent of the endpoint and any tab alias.
+    pub name: String,
     pub title: String,
     pub profile: Option<u64>,
     pub files: OnceLock<Location>,
@@ -382,6 +392,7 @@ impl Workspace {
         // or a host name that happens to contain "root".
         opened.diagnostics.root_login = opened.connection.is_some() && req.options.user == "root";
         let session = Arc::new(Live {
+            name: req.tab_name(),
             title,
             profile: req.profile,
             files: opened.files.map(OnceLock::from).unwrap_or_default(),

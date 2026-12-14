@@ -93,6 +93,7 @@ async fn setup(
         path: "/srv/data".into(),
     };
     let live = Arc::new(Live {
+        name: "Example".into(),
         title: "root@example.test:22".into(),
         profile: Some(1),
         files: OnceLock::from(regular.clone()),

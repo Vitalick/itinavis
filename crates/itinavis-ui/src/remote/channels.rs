@@ -52,7 +52,7 @@ impl Live {
         Self::for_test_connection(title, folder, Arc::default())
     }
 
-    pub(super) fn for_test_connection(
+    pub(crate) fn for_test_connection(
         title: &str,
         folder: Location,
         closed: Arc<std::sync::atomic::AtomicBool>,
@@ -70,6 +70,7 @@ impl Live {
             }
         }
         Arc::new(Self {
+            name: title.into(),
             title: title.into(),
             profile: Some(1),
             files: OnceLock::from(folder),
@@ -206,6 +207,7 @@ impl Workspace {
         slot.terminal_tab = terminal_tab;
         slot.bookmarks = bookmarks;
         slot.shell = shell;
+        self.number_connection_tab(id);
     }
 
     pub(crate) fn open_terminal(
@@ -715,7 +717,11 @@ impl Workspace {
                             .min_w_0()
                             .truncate()
                             .text_xs()
-                            .child(shell.read(cx).title.clone()),
+                            .id(("terminal-caption", id))
+                            .test_support()
+                            .aria_label(self.display_name(id, cx))
+                            .child(self.display_name(id, cx))
+                            .tooltip(Self::tab_hint(id, cx)),
                     )
                     .child(
                         Button::new(("term-files", id))

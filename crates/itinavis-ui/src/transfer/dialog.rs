@@ -1,7 +1,9 @@
 use super::*;
 use crate::controls::{Checkbox, Radio, RadioGroup};
+use gpui_kit::base::actions::{Cancel, Confirm};
 use gpui_kit::component::{
     button::ButtonVariant,
+    dialog::{DialogFooter, DialogId},
     menu::{DropdownMenu, PopupMenuItem},
     tooltip::Tooltip,
 };
@@ -10,6 +12,7 @@ use itinavis_files::Publication;
 #[derive(Clone)]
 struct Destination {
     folder: Location,
+    caption: String,
     label: String,
 }
 
@@ -20,6 +23,8 @@ struct Form {
     items: Vec<Entry>,
     action: TaskAction,
     plan: Option<Arc<Manifest>>,
+    dialog: Option<DialogId>,
+    pending: bool,
     scan: Arc<CopyProgress>,
     destinations: Vec<Destination>,
     index: usize,
@@ -53,18 +58,42 @@ fn display(folder: &Location) -> String {
     }
 }
 
+fn detail(id: &'static str, text: String) -> impl IntoElement {
+    div()
+        .id(id)
+        .test_support()
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .aria_label(text.clone())
+        .child(text.clone())
+        .tooltip(move |win, cx| Tooltip::new(text.clone()).build(win, cx))
+}
+
 impl Form {
-    fn scan(&mut self, cx: &mut Context<Self>) {
+    fn scan(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         self.error = None;
         let progress = self.scan.clone();
         let source = self.source.clone();
         let items = self.items.clone();
         let task = cx.background_spawn(async move { Manifest::scan(source, items, &progress) });
-        cx.spawn(async move |entity, cx| {
+        cx.spawn_in(win, async move |entity, cx| {
             let result = task.await;
-            let _ = entity.update(cx, |form, cx| {
+            let _ = entity.update_in(cx, |form, win, cx| {
+                if form.scan.cancelled() {
+                    return;
+                }
+                let pending = std::mem::take(&mut form.pending);
                 match result {
-                    Ok(plan) => form.plan = Some(Arc::new(plan)),
+                    Ok(plan) => {
+                        form.plan = Some(Arc::new(plan));
+                        if pending
+                            && let Some(id) = form.dialog.take()
+                            && form.submit(win, cx)
+                        {
+                            win.close_dialog_by_id(id, cx);
+                        }
+                    }
                     Err(error) => {
                         form.error = Some(format!("{} · {error}", label("tx_scan_error")))
                     }
@@ -106,7 +135,16 @@ impl Form {
     }
 
     fn submit(&mut self, win: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.pending || self.scan.cancelled() {
+            return false;
+        }
         let Some(plan) = self.plan.clone() else {
+            // Only Copy can be confirmed while scanning. Freeze the reviewed
+            // choices until the manifest arrives, or Escape cancels the request.
+            if self.action == TaskAction::Copy && self.error.is_none() {
+                self.pending = true;
+                cx.notify();
+            }
             return false;
         };
         let mut options = Options::default();
@@ -277,9 +315,15 @@ impl Form {
     fn target_fields(&self, cx: &Context<Self>) -> Div {
         let owner = cx.weak_entity();
         let choices = self.destinations.clone();
+        let selected = self.index;
         let preview = self
             .destination(cx)
-            .map(|(folder, _, path)| display(&folder.at(path)))
+            .map(|(folder, _, path)| {
+                let result = folder.at(path);
+                self.owner
+                    .upgrade()
+                    .map_or_else(|| display(&result), |w| w.read(cx).describe(&result, cx))
+            })
             .unwrap_or_else(|| {
                 label(if self.path.read(cx).value().trim().is_empty() {
                     "explicit_path"
@@ -287,27 +331,49 @@ impl Form {
                     "invalid_path"
                 })
             });
+        let field = |key: &'static str, input: Input| {
+            div()
+                .flex()
+                .gap_2()
+                .items_center()
+                .child(div().w(rems(7.)).flex_shrink_0().child(label(key)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(input.aria_label(label(key)).disabled(self.pending)),
+                )
+        };
         div()
             .flex()
             .flex_col()
             .gap_2()
+            .pt_2()
+            .border_t_1()
+            .border_color(cx.theme().border)
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(label("to"))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(label("to")))
+                    .child(detail(
+                        "tx-destination",
+                        self.destinations[self.index].caption.clone(),
+                    ))
                     .child(
                         Button::new("tx-destinations")
                             .small()
+                            .disabled(self.pending)
                             .icon(IconName::ChevronDown)
                             .label(label("tx_choose"))
                             .dropdown_menu(move |mut menu, _, _| {
                                 for (index, destination) in choices.iter().enumerate() {
                                     let owner = owner.clone();
                                     menu = menu.item(
-                                        PopupMenuItem::new(destination.label.clone()).on_click(
-                                            move |_, win, cx| {
+                                        PopupMenuItem::new(destination.label.clone())
+                                            .checked(index == selected)
+                                            .on_click(move |_, win, cx| {
                                                 let _ = owner.update(cx, |form, cx| {
                                                     let text =
                                                         display(&form.destinations[index].folder);
@@ -320,52 +386,71 @@ impl Form {
                                                     }
                                                     cx.notify();
                                                 });
-                                            },
-                                        ),
+                                            }),
                                     );
                                 }
-                                menu
+                                menu.scrollable(true)
                             }),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(self.destinations[self.index].label.clone()),
                     ),
             )
-            .child(Input::new(&self.path).id("tx-path").aria_label(label("to")))
+            .child(field(
+                "tx_dest_folder",
+                Input::new(&self.path).id("tx-path"),
+            ))
             .when(self.items.len() == 1, |d| {
-                d.child(
-                    Input::new(&self.name)
-                        .id("tx-name")
-                        .aria_label(label("new_name")),
-                )
+                let name = if self.action == TaskAction::Copy {
+                    "tx_copy_name"
+                } else {
+                    "new_name"
+                };
+                d.child(field(name, Input::new(&self.name).id("tx-name")))
             })
             .child(
                 div()
-                    .text_color(cx.theme().link)
-                    .child(format!("{} · {preview}", label("tx_result"))),
+                    .flex()
+                    .gap_2()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(label("tx_result"))
+                    .child(detail("tx-result", preview)),
             )
-            .child(self.check("tx_queue", |s| &mut s.queue, self.queue, cx))
-            .child(
-                Button::new("tx-advanced")
-                    .small()
-                    .ghost()
-                    .justify_start()
-                    .label(label("tx_advanced"))
-                    .icon(if self.advanced {
-                        IconName::ChevronUp
-                    } else {
-                        IconName::ChevronDown
-                    })
-                    .on_click(cx.listener(|form, _, _, cx| {
-                        form.advanced = !form.advanced;
-                        cx.notify();
-                    })),
-            )
-            .when(self.advanced, |d| d.child(self.additional(cx)))
+            .when(self.pending, |d| {
+                d.child(
+                    div()
+                        .id("tx-pending")
+                        .test_support()
+                        .child(label("tx_copy_pending")),
+                )
+            })
+            .when(!self.pending, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .justify_between()
+                        .items_center()
+                        .gap_2()
+                        .child(self.check("tx_queue", |s| &mut s.queue, self.queue, cx))
+                        .child(
+                            Button::new("tx-advanced")
+                                .small()
+                                .ghost()
+                                .justify_start()
+                                .label(label("tx_advanced"))
+                                .icon(if self.advanced {
+                                    IconName::ChevronUp
+                                } else {
+                                    IconName::ChevronDown
+                                })
+                                .on_click(cx.listener(|form, _, _, cx| {
+                                    form.advanced = !form.advanced;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+            })
+            .when(!self.pending && self.advanced, |d| {
+                d.child(self.additional(cx))
+            })
     }
 }
 
@@ -395,12 +480,29 @@ impl Render for Form {
             .flex_col()
             .text_sm()
             .gap_2()
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(format!(
-                "{} · {}",
-                label("from"),
-                self.source_name
-            )))
-            .child(info)
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .items_center()
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(label("from")))
+                    .child(detail("tx-source", self.source_name.clone())),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .items_center()
+                    .when(self.action == TaskAction::Copy, |d| {
+                        d.child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(label("tx_copy_items")),
+                        )
+                    })
+                    .child(div().text_color(cx.theme().muted_foreground).child(info)),
+            )
             .child(
                 uniform_list(
                     "tx-selection",
@@ -418,13 +520,16 @@ impl Render for Form {
                                     .strip_prefix(&form.source.path)
                                     .unwrap_or(&item.path);
                                 let full = item.path.display().to_string();
+                                let name = path.display().to_string();
                                 div()
                                     .id(("tx-entry", index))
+                                    .test_support()
+                                    .aria_label(name.clone())
                                     .h_7()
                                     .px_2()
                                     .py_1()
                                     .truncate()
-                                    .child(path.display().to_string())
+                                    .child(name)
                                     .tooltip(move |win, cx| {
                                         Tooltip::new(full.clone()).build(win, cx)
                                     })
@@ -442,7 +547,7 @@ impl Render for Form {
                         d.child(
                             Button::new("tx-retry-scan")
                                 .label(label("tx_retry"))
-                                .on_click(cx.listener(|form, _, _, cx| form.scan(cx))),
+                                .on_click(cx.listener(|form, _, win, cx| form.scan(win, cx))),
                         )
                     },
                 )
@@ -497,6 +602,21 @@ impl Workspace {
         );
     }
 
+    pub(crate) fn transfer_source_name(
+        &self,
+        id: crate::tabs::TabId,
+        source: &Location,
+        cx: &App,
+    ) -> String {
+        let slot = &self.files[&id];
+        let path = self.describe(source, cx);
+        if slot.session.is_some() || slot.title.is_some() {
+            format!("{} · {path}", self.display_name(id, cx))
+        } else {
+            path
+        }
+    }
+
     fn transfer_dialog(&self, action: TaskAction, win: &mut Window, cx: &mut Context<Self>) {
         if self.files[&self.active].terminal_tab {
             return;
@@ -507,7 +627,7 @@ impl Workspace {
             return;
         }
         let source = pane.folder().clone();
-        let source_name = self.describe(&source, cx);
+        let source_name = self.transfer_source_name(self.active, &source, cx);
         self.transfer_entries(action, source, source_name, items, win, cx);
     }
 
@@ -520,9 +640,25 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let preferred = self.destination_tab(cx);
+        self.transfer_entries_to(action, source, source_name, items, preferred, win, cx);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn transfer_entries_to(
+        &self,
+        action: TaskAction,
+        source: Location,
+        source_name: String,
+        items: Vec<Entry>,
+        target_tab: Option<crate::tabs::TabId>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if action != TaskAction::Copy && source.source.publication() == Publication::ReadOnly {
             return;
         }
+        let mut selected = None;
         let mut destinations = Vec::new();
         if action != TaskAction::Delete {
             for (&id, slot) in &self.files {
@@ -542,14 +678,18 @@ impl Workspace {
                     continue;
                 }
                 let folder = pane.folder();
-                let title = slot.title.as_deref().unwrap_or_default();
+                if target_tab == Some(id) {
+                    selected = Some(destinations.len());
+                }
+                let title = self.display_name(id, cx);
                 let name = self.describe(folder, cx);
                 destinations.push(Destination {
-                    label: if title.is_empty() {
+                    label: if title.is_empty() || title == name {
                         name
                     } else {
                         format!("{title} · {name}")
                     },
+                    caption: title,
                     folder: folder.clone(),
                 });
                 for path in slot.bookmarks.paths(cx) {
@@ -559,6 +699,7 @@ impl Workspace {
                         .any(|d| same_folder(&d.folder, &bookmark))
                     {
                         destinations.push(Destination {
+                            caption: label("bookmarks"),
                             label: format!(
                                 "{} · {}",
                                 label("bookmarks"),
@@ -570,27 +711,35 @@ impl Workspace {
                 }
             }
         }
-        let neighbor = self.destination(cx);
-        let preferred = neighbor.unwrap_or(&source);
+        // A bookmark and multiple tabs can share both the same Arc and path.
+        // Keep the intended tab's label as well as its authenticated source.
+        if target_tab.is_some() && selected.is_none() && action != TaskAction::Delete {
+            return;
+        }
+        let preferred = &source;
+        let exact = |d: &Destination| {
+            Arc::ptr_eq(&d.folder.source, &preferred.source) && d.folder.path == preferred.path
+        };
         if action != TaskAction::Delete
+            && selected.is_none()
             && preferred.source.publication() != Publication::ReadOnly
-            && !destinations
-                .iter()
-                .any(|d| same_folder(&d.folder, preferred))
+            && !destinations.iter().any(exact)
         {
             destinations.push(Destination {
+                caption: self.describe(preferred, cx),
                 label: self.describe(preferred, cx),
                 folder: preferred.clone(),
             });
         }
-        let index = destinations
-            .iter()
-            .position(|d| same_folder(&d.folder, preferred))
+        let index = selected
+            .or_else(|| destinations.iter().position(exact))
             .unwrap_or_default();
         if destinations.is_empty() && action != TaskAction::Delete {
             return;
         }
-        let initial = neighbor.map(display).unwrap_or_default();
+        let initial = selected
+            .map(|i| display(&destinations[i].folder))
+            .unwrap_or_default();
         let name = items
             .first()
             .and_then(|e| source.source.transfer_name(&e.path).ok())
@@ -626,6 +775,8 @@ impl Workspace {
                 items,
                 action,
                 plan: None,
+                dialog: None,
+                pending: false,
                 scan: Arc::default(),
                 destinations,
                 index,
@@ -641,14 +792,16 @@ impl Workspace {
                 error: None,
             }
         });
-        form.update(cx, |form, cx| form.scan(cx));
         let key = match action {
             TaskAction::Copy => "copy",
             TaskAction::Move => "move",
             _ => "delete",
         };
-        win.open_alert_dialog(cx, move |dialog, win, _| {
-            let form = form.clone();
+        let copy_focus = (action == TaskAction::Copy).then(|| cx.focus_handle().tab_stop(true));
+        let focus = copy_focus.clone();
+        let view = form.clone();
+        let id = win.open_alert_dialog(cx, move |dialog, win, cx| {
+            let form = view.clone();
             let props = if action == TaskAction::Delete {
                 commands::buttons(key).ok_variant(ButtonVariant::Danger)
             } else {
@@ -657,10 +810,48 @@ impl Workspace {
             dialog
                 .confirm()
                 .width(win.rem_size() * 52.)
-                .title(label(key))
+                .title(label(if action == TaskAction::Copy {
+                    "tx_copy_title"
+                } else {
+                    key
+                }))
                 .button_props(props)
+                .when_some(focus.clone(), |dialog, handle| {
+                    let cancel = handle.clone();
+                    dialog.footer(
+                        DialogFooter::new()
+                            .child(Button::new("cancel").label(label("cancel")).on_click(
+                                move |_, win, cx| cancel.dispatch_action(&Cancel, win, cx),
+                            ))
+                            .child(
+                                Button::new("ok")
+                                    .primary()
+                                    .label(label("copy"))
+                                    .track_focus(&handle)
+                                    .disabled(form.read(cx).pending)
+                                    .on_click(move |_, win, cx| {
+                                        handle.dispatch_action(
+                                            &Confirm { secondary: false },
+                                            win,
+                                            cx,
+                                        )
+                                    }),
+                            ),
+                    )
+                })
                 .child(form.clone())
+                .on_close({
+                    let scan = form.read(cx).scan.clone();
+                    move |_, _, _| scan.cancel()
+                })
                 .on_ok(move |_, win, cx| form.update(cx, |form, cx| form.submit(win, cx)))
         });
+        form.update(cx, |form, cx| {
+            form.dialog = Some(id);
+            form.scan(win, cx);
+        });
+        if let Some(handle) = copy_focus {
+            handle.focus(win, cx);
+        }
     }
 }

@@ -4,6 +4,83 @@ use gpui_kit::{
 };
 
 #[gpui_kit::test]
+async fn remote_file_names_stay_distinct_when_tabs_move_close_and_reopen(cx: &mut TestAppContext) {
+    use crate::remote::Live;
+    let temp = tempfile::tempdir().unwrap();
+    let local = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, w) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(local, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        w.update(cx, |w, cx| {
+            let name = "разработка отдела интеграций / Europe";
+            w.settings.show_tabs = true;
+            w.settings.tab_bar.hide_single = false;
+            let mut tabs = Vec::new();
+            for dir in ["/var/log", "/home/user/log", "/srv/log"] {
+                let folder = crate::remote::channels::terminal_location().at(dir.into());
+                w.create_tab(0, Some(folder.clone()), win, cx);
+                let id = w.active;
+                w.files.get_mut(&id).unwrap().session = Some(Live::for_test(name, folder));
+                w.number_connection_tab(id);
+                tabs.push(id);
+            }
+            let third = tabs[2];
+            let expected = format!("{name} 03 / log");
+            assert_eq!(w.display_name(third, cx), expected);
+            assert!(w.tab_tooltip(tabs[0], cx).ends_with("/var/log"));
+            assert!(w.tab_tooltip(tabs[1], cx).ends_with("/home/user/log"));
+            w.move_tab(third, 0, None, Placement::Right, win, cx);
+            w.remove_tab(0, tabs[1], win, cx);
+            assert_eq!(w.display_name(third, cx), expected);
+            w.create_tab(tabs[0], None, win, cx);
+            assert_eq!(w.display_name(w.active, cx), format!("{name} 02 / log"));
+            let slot = w.files.get_mut(&third).unwrap();
+            slot.title = Some("архив".into());
+            slot.connection_number = 1;
+            assert_eq!(w.tab_tooltip(third, cx), format!("архив\n{name}\n/srv/log"));
+            assert!(!w.display_name(0, cx).contains(name));
+        })
+    })
+    .unwrap();
+    cx.simulate_window_resize(window, gpui_kit::size(px(960.), px(640.)));
+    for mode in [
+        crate::settings::TabWidth::Fixed,
+        crate::settings::TabWidth::Equal,
+    ] {
+        cx.update(|cx| {
+            w.update(cx, |w, cx| {
+                w.settings.tab_bar.width = mode;
+                cx.notify();
+            })
+        });
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let id = w.read(cx).active;
+            let tab = win.find(("tab", id));
+            let badge = win.find(("tab-number", id));
+            assert_eq!(badge.label(), Some("02"));
+            assert!(badge.visible() && badge.bounds().size.width >= px(14.));
+            assert!(tab.bounds().left() <= badge.bounds().left());
+            assert!(badge.bounds().right() <= tab.bounds().right());
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
 async fn close_and_switch_use_the_live_session_even_for_the_same_saved_profile(
     cx: &mut TestAppContext,
 ) {

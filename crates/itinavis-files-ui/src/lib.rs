@@ -16,7 +16,9 @@ pub use appearance::{
     Weight,
 };
 pub use drives::DriveStyle;
+mod file_drag;
 mod filter;
+pub use file_drag::{DraggedFiles, FileDrag};
 mod navigation;
 mod selection;
 pub use navigation::Navigation;
@@ -846,6 +848,8 @@ impl FilePane {
         let owner = cx.weak_entity();
         let hover = cx.theme().list_hover;
         let name = self.entry_name(&path, entry.kind == Kind::Folder);
+        let drag_path = path.clone();
+        let drag_owner = owner.clone();
         let row = style.row(div(), selected, marked, self.active, cx);
         self.file_style(row, selected, marked, cx)
             .id(path.clone())
@@ -867,6 +871,14 @@ impl FilePane {
             .items_center()
             .when(!selected && !marked, |d| d.hover(move |s| s.bg(hover)))
             .child(self.row_cells(entry, name, selected, marked, cx))
+            .when(
+                entry.kind != Kind::Other && self.ready() && !self.nested_map_selection(),
+                |row| {
+                    row.on_drag(FileDrag::default(), move |drag, _, _, cx| {
+                        drag.start(&drag_owner, i, &drag_path, cx)
+                    })
+                },
+            )
             .when(self.options.right_button_marks, |d| {
                 d.on_mouse_down(
                     MouseButton::Right,

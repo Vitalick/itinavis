@@ -235,6 +235,7 @@ impl Workspace {
             }
         }
         self.files.insert(id, slot);
+        self.number_connection_tab(id);
         self.select_tab(id, win, cx);
         self.layout_epoch += 1;
         cx.notify();

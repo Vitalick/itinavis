@@ -1,3 +1,5 @@
+mod drag;
+
 use super::{
     Collision, CopyProgress, Entry, LocalFiles, Location, Manifest, Options, Status, TaskAction,
     Transfer, Workspace, bind_keys, format_size, label,
@@ -548,6 +550,187 @@ async fn conflict_survives_tab_change_frees_the_serial_queue_and_can_be_answered
 }
 
 #[gpui_kit::test]
+async fn f5_focuses_copy_and_one_enter_waits_for_scan_but_never_overwrites(
+    cx: &mut TestAppContext,
+) {
+    let mut settings = crate::settings::Settings::read();
+    settings.language = "ru";
+    settings.configured = true;
+    settings.save().unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let dest = temp.path().join("dest");
+    let file = dest.join("sample.txt");
+    fs::create_dir(&dest).unwrap();
+    fs::write(temp.path().join("sample.txt"), b"new").unwrap();
+    let source = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, w) = workspace(cx, &source).await;
+    for key in [
+        "ctrl-shift-t",
+        "down",
+        "enter",
+        "tab",
+        "home",
+        "down",
+        "down",
+    ] {
+        cx.update_window(window, |_, win, cx| win.press(key, cx))
+            .unwrap();
+        cx.run_until_parked();
+    }
+    cx.update(|cx| {
+        assert_eq!(w.read(cx).destination(cx).unwrap().path, dest);
+        assert_eq!(
+            w.read(cx).active_pane(cx).current().unwrap().path,
+            temp.path().join("sample.txt")
+        );
+    });
+    cx.simulate_window_resize(
+        window,
+        gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(540.)),
+    );
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("copy", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let ok = win.find("ok");
+        assert_eq!(ok.focused(), Some(true));
+        assert!(ok.visible() && ok.bounds().bottom() <= win.viewport_size().height);
+        assert!(win.find("cancel").visible());
+        win.click("tx-advanced", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find("tx_include").visible());
+        for id in ["ok", "cancel"] {
+            let button = win.find(id);
+            assert!(button.visible() && button.bounds().bottom() <= win.viewport_size().height);
+        }
+        win.press("escape", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    // Keep the GPUI executor parked until we have typed F5, Enter and Escape.
+    // Even a small manifest must respect the cancellation before it can enqueue.
+    cx.update_window(window, |_, win, cx| {
+        win.press("f5", cx);
+        assert_eq!(win.find("ok").focused(), Some(true));
+        assert_eq!(win.find("tx-source").label(), temp.path().to_str());
+        assert_eq!(win.find("tx-path").value(), dest.to_str());
+        assert_eq!(win.find("tx-name").value(), Some("sample.txt"));
+        assert_eq!(win.find("tx-result").label(), file.to_str());
+        win.press("enter", cx);
+        assert!(win.find("tx-pending").visible());
+        win.press("escape", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| assert!(w.read(cx).transfers.jobs.is_empty()));
+    assert!(!file.exists());
+    cx.update_window(window, |_, win, cx| {
+        win.press("f5", cx);
+        win.press("enter", cx);
+        assert!(win.find("tx-pending").visible());
+    })
+    .unwrap();
+    wait_for(cx, &w, |w| {
+        w.transfers.jobs.len() == 1 && matches!(w.transfers.jobs[0].state, Status::Done)
+    });
+    assert_eq!(fs::read(&file).unwrap(), b"new");
+    fs::write(&file, b"old").unwrap();
+    cx.update_window(window, |_, win, cx| win.press("f5", cx))
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("ok").focused(), Some(true));
+        assert_eq!(win.find(("tx-entry", 0usize)).label(), Some("sample.txt"));
+        win.press("enter", cx);
+    })
+    .unwrap();
+    wait_for(cx, &w, |w| {
+        w.transfers.jobs.len() == 2 && w.transfers.jobs[1].progress.waiting()
+    });
+    assert_eq!(fs::read(&file).unwrap(), b"old");
+    cx.update(|cx| w.read(cx).transfers.jobs[1].progress.cancel());
+    finish(cx, &w);
+    assert_eq!(fs::read(&file).unwrap(), b"old");
+}
+
+#[gpui_kit::test]
+async fn copy_keeps_the_chosen_connection_when_another_tab_has_the_same_path(
+    cx: &mut TestAppContext,
+) {
+    let from = tempfile::tempdir().unwrap();
+    let to = tempfile::tempdir().unwrap();
+    fs::write(from.path().join("item"), b"copy").unwrap();
+    let tab = Location {
+        source: Arc::new(LocalFiles),
+        path: to.path().into(),
+    };
+    let (window, w) = workspace(cx, &tab).await;
+    let target = Location {
+        source: Arc::new(LocalFiles),
+        path: tab.path.clone(),
+    };
+    assert!(super::same_folder(&tab, &target));
+    assert!(!Arc::ptr_eq(&tab.source, &target.source));
+    let source = tab.at(from.path().into());
+    let entries = source.source.list(from.path()).unwrap();
+    cx.update_window(window, |_, win, cx| {
+        w.update(cx, |w, cx| {
+            w.create_tab(0, Some(target.clone()), win, cx);
+            w.files.get_mut(&w.active).unwrap().title = Some("first".into());
+            w.create_tab(w.active, None, win, cx);
+            w.files.get_mut(&w.active).unwrap().title = Some("second".into());
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        w.update(cx, |w, cx| {
+            w.transfer_entries_to(
+                TaskAction::Copy,
+                source,
+                from.path().display().to_string(),
+                entries,
+                Some(w.active),
+                win,
+                cx,
+            );
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("ok").focused(), Some(true));
+        assert_eq!(win.find("tx-destination").label(), Some("second"));
+        win.press("shift-tab", cx);
+        assert_eq!(win.find("cancel").focused(), Some(true));
+        win.press("tab", cx);
+        assert_eq!(win.find("ok").focused(), Some(true));
+        win.press("enter", cx);
+        // A completed job releases its endpoints. Inspect the queued route
+        // before the worker can post completion back to the UI.
+        let destination = w.read(cx).transfers.jobs[0].endpoints[1].upgrade().unwrap();
+        assert!(Arc::ptr_eq(&destination, &target.source));
+    })
+    .unwrap();
+    finish(cx, &w);
+    assert_eq!(fs::read(to.path().join("item")).unwrap(), b"copy");
+}
+
+#[gpui_kit::test]
 async fn one_pane_move_renames_and_permanent_group_delete_needs_explicit_confirmation(
     cx: &mut TestAppContext,
 ) {
@@ -772,4 +955,97 @@ async fn exit_keeps_question_on_cancel_and_waits_for_workers(cx: &mut TestAppCon
     });
     assert_eq!(fs::read(to.path().join("a")).unwrap(), b"keep");
     assert_eq!(fs::read_dir(to.path()).unwrap().count(), 1);
+}
+
+#[gpui_kit::test]
+async fn copy_to_folder_changes_the_selected_tab_and_validates_manual_paths(
+    cx: &mut TestAppContext,
+) {
+    let root = tempfile::tempdir().unwrap();
+    let folder = |name: &str| {
+        let path = root.path().join(name);
+        fs::create_dir(&path).unwrap();
+        Location {
+            path,
+            source: Arc::new(LocalFiles),
+        }
+    };
+    let src = folder("источник");
+    let other = folder("приёмник");
+    let manual = folder("папка с пробелами и очень длинным названием для проверки пути назначения");
+    let original = src.path.join("заметка.txt");
+    fs::write(&original, b"original").unwrap();
+    let (window, w) = workspace(cx, &src).await;
+    cx.update_window(window, |_, win, cx| {
+        w.update(cx, |w, cx| {
+            w.create_tab(0, Some(other.clone()), win, cx);
+            w.files.get_mut(&w.active).unwrap().title = Some("архив".into());
+            w.select_tab(0, win, cx);
+        })
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click(Arc::<Path>::from(original.as_path()), cx);
+        assert!(w.read(cx).destination(cx).is_none());
+        w.update(cx, |w, cx| w.perform(crate::menus::Item::CopyTo, win, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("tx-path").value(), Some(""));
+        win.click("tx-destinations", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let mut menu = win.within("popup-menu");
+        let target = menu.find_by_label(&format!("архив · {}", other.path.display()));
+        menu.click(target.path().last().unwrap().clone(), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("tx-destination").label(), Some("архив"));
+        assert_eq!(win.find("tx-path").value(), other.path.to_str());
+        win.click("tx-path", cx);
+        win.press("secondary-a", cx);
+        win.input("invalid://unknown", cx);
+        win.click("ok", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.has_active_dialog(cx));
+        assert!(w.read(cx).transfers.jobs.is_empty());
+        for (id, text) in [
+            ("tx-path", manual.path.to_str().unwrap()),
+            ("tx-name", "копия.txt"),
+        ] {
+            win.click(id, cx);
+            win.press("secondary-a", cx);
+            win.input(text, cx);
+            assert_eq!(win.find(id).focused(), Some(true));
+        }
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let expected = manual.path.join("копия.txt");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("tx-result").label(), expected.to_str());
+        win.click("ok", cx);
+    })
+    .unwrap();
+    wait_for(cx, &w, |w| {
+        w.transfers.jobs.len() == 1 && !w.transfers.busy()
+    });
+    assert_eq!(fs::read(expected).unwrap(), b"original");
+    assert!(original.exists());
+    assert!(other.source.list(&other.path).unwrap().is_empty());
 }
