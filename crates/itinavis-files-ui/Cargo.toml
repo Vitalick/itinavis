@@ -21,9 +21,9 @@ tar = { version = "0.4", default-features = false }
 zip = { version = "6", default-features = false, features = ["deflate"] }
 serde = { version = "1", features = ["derive"] }
 itinavis-analysis = { path = "../itinavis-analysis" }
-itinavis-files = { version = "0.1.0", path = "../itinavis-files" }
+itinavis-files = { version = "0.2.0", path = "../itinavis-files" }
 gpui-kit.workspace = true
-itinavis = { version = "0.1.0", path = "../itinavis" }
+itinavis = { version = "0.2.0", path = "../itinavis" }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = [
