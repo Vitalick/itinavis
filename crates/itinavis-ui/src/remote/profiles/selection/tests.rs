@@ -233,6 +233,85 @@ async fn open_sidebar(
 }
 
 #[gpui_kit::test]
+async fn floating_sidebar_follows_focus_without_stealing_it(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    catalog::save(&path, &Catalog::default(), three_profiles()).unwrap();
+    let (window, panel) = open_sidebar(cx, &path).await;
+    let workspace = cx.update(|cx| panel.read(cx).owner.upgrade().unwrap());
+    cx.update_window(window, |_, win, _| win.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+    let step = |cx: &mut TestAppContext, action: &str, visible: bool| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            match action {
+                "focus command" => workspace.update(cx, |w, cx| w.focus_command(win, cx)),
+                "select" => win.click(("server", 1usize), cx),
+                "context menu" => win.right_click(("server", 1usize), cx),
+                "escape" => win.press("escape", cx),
+                "files" => win.click(("body", 0usize), cx),
+                id => win.click(id.to_owned(), cx),
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert_eq!(win.try_find("server-list").is_some(), visible, "{action}");
+            if action == "focus command" {
+                assert_eq!(win.find(("local-command", 0usize)).focused(), Some(true));
+            }
+            if matches!(action, "context menu" | "server-manage" | "escape") {
+                assert_eq!(win.try_find("popup-menu").is_some(), action != "escape");
+            }
+        })
+        .unwrap();
+    };
+    step(cx, "server-search", true);
+    step(cx, "focus command", true);
+    step(cx, "pin-servers", true);
+    step(cx, "focus command", false);
+    step(cx, "server-button", true);
+    step(cx, "select", true);
+    step(cx, "server-resize", true);
+    step(cx, "server-search", true);
+    step(cx, "context menu", true);
+    step(cx, "escape", true);
+    step(cx, "server-manage", true);
+    step(cx, "escape", true);
+    step(cx, "server-button", false);
+    step(cx, "server-button", true);
+    step(cx, "files", false);
+    step(cx, "server-button", true);
+    step(cx, "escape", false);
+    step(cx, "server-button", true);
+    step(cx, "server_group_new", false);
+    cx.update_window(window, |_, win, cx| {
+        assert_eq!(win.find("server-group-name").focused(), Some(true));
+        win.press("escape", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.background_executor
+        .advance_clock(std::time::Duration::from_millis(300));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(!win.has_active_dialog(cx));
+        assert!(workspace.read(cx).focus.is_focused(win));
+    })
+    .unwrap();
+    step(cx, "server-button", true);
+    gpui_kit::VisualTestContext::from_window(window, cx).deactivate_window();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(!workspace.read(cx).servers_visible());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn sidebar_context_menu_belongs_to_the_list_and_yields_to_rows(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("profiles.json");

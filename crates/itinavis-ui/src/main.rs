@@ -183,6 +183,8 @@ struct Workspace {
     servers: Option<Entity<remote::Manager>>,
     server_store: remote::ServerStore,
     server_view: remote::ServerView,
+    server_focus: FocusHandle,
+    server_dialog_return: Option<Subscription>,
     server_queue: std::collections::VecDeque<remote::Request>,
     expanded: bool,
     local: Location,
@@ -245,6 +247,8 @@ impl Workspace {
             servers: None,
             server_store: Default::default(),
             server_view: Default::default(),
+            server_focus: Self::server_panel_focus(window, cx),
+            server_dialog_return: None,
             server_queue: Default::default(),
             expanded: false,
             local: folder.clone(),
@@ -886,6 +890,13 @@ impl Render for Workspace {
             .text_color(cx.theme().foreground)
             .on_modifiers_changed(cx.listener(Self::alt_menu))
             .capture_key_down(cx.listener(Self::menu_keys))
+            .when(self.floating_servers(), |d| {
+                // Blank space and toolbar buttons need not take keyboard focus.
+                // The panel, its popups and its toggle occlude this hitbox.
+                d.capture_any_mouse_down(cx.listener(|w, _, win, cx| {
+                    w.dismiss_servers(win, cx);
+                }))
+            })
             .child(self.menu_bar(window, cx))
             .when(!self.expanded && self.settings.bars.top, |d| {
                 d.child(self.toolbar(menus::Bar::Top, window, cx))

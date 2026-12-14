@@ -1041,7 +1041,11 @@ impl Manager {
             w.server_view.visible = true;
             w.server_view.pinned = !w.server_view.pinned;
             w.expanded = false;
-            win.focus(&w.focus, cx);
+            if w.server_view.pinned {
+                win.focus(&w.focus, cx);
+            } else {
+                win.focus(&w.server_focus, cx);
+            }
             cx.notify();
         });
     }

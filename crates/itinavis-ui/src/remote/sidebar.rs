@@ -44,8 +44,38 @@ impl Render for ResizeServerList {
 }
 
 impl Workspace {
+    pub(crate) fn server_panel_focus(win: &mut Window, cx: &mut Context<Self>) -> FocusHandle {
+        let focus = cx.focus_handle();
+        cx.on_focus_out(&focus, win, |w, _, win, cx| {
+            if w.floating_servers() {
+                w.server_view.visible = false;
+                if win.has_active_dialog(cx) {
+                    // Closing a dialog would otherwise restore its now hidden trigger.
+                    w.server_dialog_return = Some(cx.on_focus_lost(win, |w, win, cx| {
+                        if !win.has_active_dialog(cx) {
+                            w.server_dialog_return = None;
+                            if win.focused(cx).is_none_or(|f| !f.is_rendered(win)) {
+                                win.focus(&w.focus, cx);
+                                cx.notify();
+                            }
+                        }
+                    }));
+                } else if !win.is_window_active() || win.focused(cx).is_none() {
+                    win.focus(&w.focus, cx);
+                }
+                cx.notify();
+            }
+        })
+        .detach();
+        focus
+    }
+
     pub(crate) fn servers_visible(&self) -> bool {
         self.server_view.visible && self.servers.is_some()
+    }
+
+    pub(crate) fn floating_servers(&self) -> bool {
+        self.servers_visible() && !self.server_view.pinned
     }
 
     pub(crate) fn restore_servers(
@@ -64,11 +94,15 @@ impl Workspace {
         if state.visible && self.servers.is_none() {
             self.servers = Some(Manager::sidebar(self, None, win, cx));
         }
+        if self.floating_servers() {
+            win.focus(&self.server_focus, cx);
+        }
     }
 
     pub(crate) fn toggle_servers(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         self.server_view.visible = !self.servers_visible();
         if self.server_view.visible {
+            self.server_dialog_return = None;
             self.expanded = false;
             if self.servers.is_none() {
                 self.servers = Some(Manager::sidebar(self, None, win, cx));
@@ -83,7 +117,7 @@ impl Workspace {
     }
 
     pub(crate) fn dismiss_servers(&mut self, win: &mut Window, cx: &mut Context<Self>) -> bool {
-        if !self.servers_visible() || self.server_view.pinned {
+        if !self.floating_servers() {
             return false;
         }
         self.toggle_servers(win, cx);
@@ -212,7 +246,8 @@ impl Workspace {
                 .w(self.panel_width(window))
                 .bg(cx.theme().sidebar)
                 .occlude()
-                .capture_key_down(cx.listener(|w, event: &KeyDownEvent, win, cx| {
+                .track_focus(&self.server_focus)
+                .on_key_down(cx.listener(|w, event: &KeyDownEvent, win, cx| {
                     if event.keystroke.key == "escape" && w.dismiss_servers(win, cx) {
                         cx.stop_propagation();
                     }
@@ -244,6 +279,7 @@ impl Workspace {
                         .border_color(cx.theme().border)
                         .child(
                             Button::new("server-button")
+                                .occlude()
                                 .small()
                                 .ghost()
                                 .icon(assets::IconName::MonitorDot)
