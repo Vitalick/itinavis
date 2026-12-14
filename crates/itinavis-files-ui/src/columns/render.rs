@@ -465,15 +465,23 @@ impl FilePane {
     fn field_header(&self, cx: &Context<Self>) -> Div {
         let owner = cx.weak_entity();
         let simple = self.navigation() == Navigation::Columns;
+        let theme = cx.theme();
+        let edge = theme.table_row_border;
+        let fill = theme
+            .table_head
+            .blend(edge.opacity(if theme.is_dark() { 0.54 } else { 0.40 }));
         div()
             .h_8()
             .flex_shrink_0()
             .min_w_0()
             .flex()
             .items_center()
-            .bg(cx.theme().list_head.opacity(0.7))
+            .border_t_1()
+            .border_b_1()
+            .border_color(edge.opacity(0.80))
+            .bg(fill.opacity(0.84))
             .text_xs()
-            .text_color(cx.theme().muted_foreground)
+            .text_color(theme.table_head_foreground)
             .when(!simple, |d| d.pl(px(1.)))
             .child(
                 div()

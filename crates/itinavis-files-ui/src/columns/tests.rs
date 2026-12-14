@@ -327,6 +327,74 @@ async fn narrow_details_scroll_to_the_last_field_and_restore_manual_widths(
 }
 
 #[gpui_kit::test]
+async fn navigation_and_sort_headers_keep_separate_translucent_bands(cx: &mut TestAppContext) {
+    use gpui_kit::component::{ActiveTheme, Theme, ThemeMode};
+
+    let folder = Location {
+        source: Arc::new(Source::default()),
+        path: "/work".into(),
+    };
+    let (window, _pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(940.), px(480.)));
+    cx.run_until_parked();
+    let first = Arc::<Path>::from(Path::new("/work/отчёт-000.txt"));
+    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+        cx.update_window(window, |_, win, cx| {
+            Theme::change(mode, Some(win), cx);
+            win.render_frame(cx);
+            let scale = win.scale_factor();
+            let quads = win.painted_quads();
+            let band = |bounds: gpui_kit::Bounds<gpui_kit::Pixels>| {
+                let center = bounds.scale(scale).center();
+                quads
+                    .iter()
+                    .find(|q| {
+                        q.bounds.contains(&center)
+                            && q.content_mask.bounds.contains(&center)
+                            && q.bounds.size.width.as_f32() > 900. * scale
+                            && q.background
+                                .as_solid()
+                                .is_some_and(|color| color.a > 0. && color.a < 1.)
+                    })
+                    .expect("full-width translucent surface")
+            };
+            let path = band(win.find("current-path").bounds());
+            let header = band(aligned_cell(win, &first, 0));
+            assert_ne!(path.background.as_solid(), header.background.as_solid());
+            assert_eq!(path.bounds.bottom(), header.bounds.top());
+            let rem = f32::from(win.rem_size()) * scale;
+            assert_eq!(path.bounds.size.height.as_f32(), rem * 2.5);
+            assert_eq!(header.bounds.size.height.as_f32(), rem * 2.);
+            // GPUI paints square borders as solid strips clipped to each edge.
+            let edge = cx.theme().table_row_border.opacity(0.80);
+            for top in [true, false] {
+                assert!(quads.iter().any(|q| {
+                    let visible = q.bounds.intersect(&q.content_mask.bounds);
+                    q.background.as_solid() == Some(edge)
+                        && visible.left() == header.bounds.left()
+                        && visible.right() == header.bounds.right()
+                        && visible.size.height.as_f32() == scale
+                        && if top {
+                            visible.top() == header.bounds.top()
+                        } else {
+                            visible.bottom() == header.bounds.bottom()
+                        }
+                }));
+            }
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
 async fn detailed_columns_fill_the_pane_and_track_their_headers(cx: &mut TestAppContext) {
     let source = Arc::new(Source::default());
     let folder = Location {
