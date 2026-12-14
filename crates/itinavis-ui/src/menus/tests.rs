@@ -197,6 +197,119 @@ use itinavis_files::{LocalFiles, Location};
 use std::sync::Arc;
 
 #[gpui_kit::test]
+async fn secondary_press_keeps_search_triggers_stable(cx: &mut TestAppContext) {
+    use gpui_kit::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput};
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, w) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    for width in [1400., 760.] {
+        cx.simulate_window_resize(window, size(px(width), px(720.)));
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            for id in ["search-menu", "search_files"] {
+                let before = win.find(id).bounds();
+                win.hover(id, cx);
+                let position = before.center();
+                let button = MouseButton::Right;
+                win.dispatch_event(
+                    PlatformInput::MouseDown(MouseDownEvent {
+                        button,
+                        position,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                win.render_frame(cx);
+                assert_eq!(before, win.find(id).bounds(), "down {id}");
+                win.dispatch_event(
+                    PlatformInput::MouseUp(MouseUpEvent {
+                        button,
+                        position,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                win.render_frame(cx);
+                assert_eq!(before, win.find(id).bounds(), "up {id}");
+                assert!(w.read(cx).menus.popup.is_none());
+                assert!(!win.has_active_dialog(cx));
+            }
+            let before = win.find("search-menu").bounds();
+            win.click("files-menu", cx);
+            win.hover("search-menu", cx);
+            win.render_frame(cx);
+            assert_eq!(before, win.find("search-menu").bounds(), "hover");
+            win.right_click("search-menu", cx);
+            win.render_frame(cx);
+            assert_eq!(before, win.find("search-menu").bounds(), "right-click");
+            win.press("escape", cx);
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+async fn footer_hints_only_add_missing_information(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, _) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    for (width, compact) in [(1400., false), (760., true)] {
+        cx.simulate_window_resize(window, size(px(width), px(720.)));
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            for (item, reason) in [
+                (Item::Rename, "needs_single"),
+                (Item::View, "needs_file"),
+                (Item::Edit, "needs_file"),
+                (Item::Delete, "needs_selection"),
+            ] {
+                let button = win.find(item.label());
+                assert_eq!(
+                    button.description(),
+                    Some(itinavis::label(reason).as_str()),
+                    "{item:?}"
+                );
+            }
+            let create = win.find(Item::Create.label());
+            assert!(create.label().is_some());
+            assert_eq!(
+                create.description(),
+                if compact { create.label() } else { None }
+            );
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
 async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
     cx: &mut TestAppContext,
 ) {

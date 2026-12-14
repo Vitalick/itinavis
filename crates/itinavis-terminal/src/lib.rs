@@ -6,7 +6,7 @@ mod session;
 pub use selection::Selection;
 pub use session::{Emulation, Session};
 
-use std::ops::Range;
+use std::{ops::Range, sync::LazyLock};
 use vt100::{Color, Screen};
 
 #[cfg(test)]
@@ -40,21 +40,63 @@ pub struct Colors {
     background: u32,
 }
 
+const MIN_TEXT: f32 = 4.5;
+
 fn luminance(color: u32) -> f32 {
-    let [_, r, g, b] = color.to_be_bytes();
-    let linear = |channel: u8| {
-        let value = f32::from(channel) / 255.;
-        if value <= 0.04045 {
-            value / 12.92
-        } else {
-            ((value + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+    // Truecolor programs can set a different pair on every cell. Resolve
+    // the sRGB transfer curve once rather than exponentiating per glyph.
+    static LINEAR: LazyLock<[f32; 256]> = LazyLock::new(|| {
+        std::array::from_fn(|channel| {
+            let value = channel as f32 / 255.;
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        })
+    });
+    let [_, r, g, b] = color
+        .to_be_bytes()
+        .map(|channel| LINEAR[usize::from(channel)]);
+    0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
 fn contrast(a: f32, b: f32) -> f32 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+fn contrasting_ink(fill: f32) -> u32 {
+    if contrast(0., fill) > contrast(1., fill) {
+        0
+    } else {
+        0xffffff
+    }
+}
+
+/// Preserve readable application colors. For an unreadable color, shade
+/// toward black or white only as far as necessary, keeping its hue.
+fn adjusted(color: u32, fill: f32, minimum: f32) -> u32 {
+    if contrast(luminance(color), fill) >= minimum {
+        return color;
+    }
+    let mut result = contrasting_ink(fill);
+    let target = result & 255;
+    let [_, r, g, b] = color.to_be_bytes();
+    let (mut lo, mut hi) = (0, 255);
+    while hi - lo > 1 {
+        let amount = (lo + hi) / 2;
+        let mix = |component: u8| {
+            ((u32::from(component) * (255 - amount) + target * amount + 127) / 255) as u8
+        };
+        let candidate = u32::from_be_bytes([0, mix(r), mix(g), mix(b)]);
+        if contrast(luminance(candidate), fill) >= minimum {
+            hi = amount;
+            result = candidate;
+        } else {
+            lo = amount;
+        }
+    }
+    result
 }
 
 impl Scheme {
@@ -100,12 +142,12 @@ impl Scheme {
         };
         let foreground = parse(foreground)?;
         let background = parse(background)?;
-        (contrast(luminance(foreground), luminance(background)) >= 4.5).then_some(Self::Custom(
-            Colors {
+        (contrast(luminance(foreground), luminance(background)) >= MIN_TEXT).then_some(
+            Self::Custom(Colors {
                 foreground,
                 background,
-            },
-        ))
+            }),
+        )
     }
 
     pub fn custom_rgb(self) -> Option<(u32, u32)> {
@@ -136,28 +178,26 @@ impl Scheme {
             ),
         };
         // PSReadLine and ConPTY often send ANSI white (7 or 15) without a
-        // background. Resolve that case once per palette, keeping the original
-        // table for explicit color pairs, e.g. white on a program's blue pane.
+        // background. Resolve those common single colors once per palette.
         let bg = luminance(background);
+        let foreground = adjusted(foreground, bg, MIN_TEXT);
         let fg = luminance(foreground);
         let mut ink = *ansi;
         let mut on_fill = [foreground; 16];
         for (i, &color) in ansi.iter().enumerate() {
             let l = luminance(color);
-            if contrast(l, bg) < 4.5 {
+            if contrast(l, bg) < MIN_TEXT {
                 let fallback = if bg > fg { LIGHT[i] } else { DARK[i] };
-                ink[i] = if contrast(luminance(fallback), bg) >= 4.5 {
+                ink[i] = if contrast(luminance(fallback), bg) >= MIN_TEXT {
                     fallback
-                } else {
+                } else if matches!(i, 0 | 7 | 8 | 15) {
                     foreground
+                } else {
+                    adjusted(color, bg, MIN_TEXT)
                 };
             }
-            if contrast(fg, l) < 4.5 {
-                on_fill[i] = if contrast(0., l) > contrast(1., l) {
-                    0
-                } else {
-                    0xffffff
-                };
+            if contrast(fg, l) < MIN_TEXT {
+                on_fill[i] = contrasting_ink(l);
             }
         }
         Palette {
@@ -254,22 +294,38 @@ impl Palette {
     }
 
     fn style(&self, cell: &vt100::Cell, cursor: bool) -> Style {
+        let mut background = self.color(cell.bgcolor(), self.plain.background);
         let mut foreground = match (cell.fgcolor(), cell.bgcolor()) {
+            (Color::Default, Color::Default) => self.plain.foreground,
             (Color::Idx(i @ 0..=15), Color::Default) => self.ink[usize::from(i)],
             (Color::Default, Color::Idx(i @ 0..=15)) => self.on_fill[usize::from(i)],
-            (color, _) => self.color(color, self.plain.foreground),
+            (fg, bg) => {
+                let color = self.color(fg, self.plain.foreground);
+                // Identical explicitly selected colors can intentionally
+                // conceal text. A lone white or black ink on a matching theme
+                // canvas, however, must remain readable.
+                if fg != Color::Default && bg != Color::Default && color == background {
+                    color
+                } else {
+                    adjusted(color, luminance(background), MIN_TEXT)
+                }
+            }
         };
-        let mut background = self.color(cell.bgcolor(), self.plain.background);
         if cell.inverse() {
             std::mem::swap(&mut foreground, &mut background);
         }
         if cursor {
-            // Keep the block visible even over inverse text and matching cell colors.
-            foreground = self.plain.background;
-            background = if background == self.plain.foreground {
-                self.ink[4]
-            } else {
+            let concealed = foreground == background;
+            let fill = luminance(background);
+            background = if contrast(luminance(self.plain.foreground), fill) >= 3. {
                 self.plain.foreground
+            } else {
+                adjusted(self.ink[4], fill, 3.)
+            };
+            foreground = if concealed {
+                background
+            } else {
+                adjusted(self.plain.background, luminance(background), MIN_TEXT)
             };
         }
         Style {
@@ -317,7 +373,11 @@ impl Palette {
                 if selected.is_some_and(|s| {
                     s.contains(row, col) || cell.is_wide() && s.contains(row, col + 1)
                 }) {
-                    style.foreground = self.plain.background;
+                    style.foreground = if style.foreground == style.background {
+                        self.ink[4]
+                    } else {
+                        self.plain.background
+                    };
                     style.background = self.ink[4];
                     style.underline |= here;
                 }

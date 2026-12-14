@@ -103,6 +103,129 @@ async fn close_and_switch_use_the_live_session_even_for_the_same_saved_profile(
 }
 
 #[gpui_kit::test]
+async fn dock_feedback_moves_but_release_uses_the_live_zone(cx: &mut TestAppContext) {
+    use gpui_kit::{
+        MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput,
+        component::ActiveTheme, point,
+    };
+    use std::time::Duration;
+
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(false);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        workspace.update(cx, |w, cx| w.create_tab(0, None, win, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let (tab, left, right, bottom) = cx
+        .update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let body = win.find(("body", 0usize)).bounds();
+            (
+                win.find(("tab", 0usize)).bounds().center(),
+                point(body.left() + body.size.width * 0.1, body.center().y),
+                point(body.right() - body.size.width * 0.1, body.center().y),
+                point(body.center().x, body.bottom() - body.size.height * 0.1),
+            )
+        })
+        .unwrap();
+    let button = MouseButton::Left;
+    let pressed = |cx: &mut TestAppContext, position| {
+        cx.update_window(window, |_, win, cx| {
+            win.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    position,
+                    pressed_button: Some(button),
+                    ..Default::default()
+                }),
+                cx,
+            );
+            win.render_frame(cx);
+        })
+        .unwrap();
+    };
+    let preview = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.painted_quads()
+                .into_iter()
+                .find(|q| {
+                    q.border_color == cx.theme().link
+                        && q.border_widths.top.as_f32() >= 1.9 * win.scale_factor()
+                })
+                .map(|q| q.bounds)
+        })
+        .unwrap()
+    };
+    cx.update_window(window, |_, win, cx| {
+        win.simulate_mouse_move(tab, cx);
+        win.render_frame(cx);
+        win.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent {
+                button,
+                position: tab,
+                click_count: 1,
+                ..Default::default()
+            }),
+            cx,
+        );
+        win.render_frame(cx);
+    })
+    .unwrap();
+    pressed(cx, left);
+    let start = preview(cx).expect("left drop preview");
+    pressed(cx, right);
+    cx.background_executor
+        .advance_clock(Duration::from_millis(32));
+    let moving = preview(cx).unwrap();
+    assert!(start.left() < moving.left());
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let end = preview(cx).unwrap();
+    assert!(moving.left() < end.left());
+    pressed(cx, bottom);
+    let snapped = preview(cx).unwrap();
+    assert!(snapped.top() > end.top());
+    assert!(snapped.size.width > end.size.width);
+    cx.update(|cx| cx.set_reduce_motion(false));
+    pressed(cx, left);
+    cx.update_window(window, |_, win, cx| {
+        win.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                button,
+                position: left,
+                click_count: 1,
+                ..Default::default()
+            }),
+            cx,
+        );
+        win.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let w = workspace.read(cx);
+        assert_eq!(w.layout.panes(), [w.group(0), 0]);
+        assert!(!cx.has_active_drag());
+    });
+    assert!(preview(cx).is_none());
+}
+
+#[gpui_kit::test]
 async fn mouse_navigation_uses_the_tab_under_the_pointer(cx: &mut TestAppContext) {
     use gpui_kit::{MouseButton, MouseDownEvent, MouseUpEvent, NavigationDirection, PlatformInput};
     let temp = tempfile::tempdir().unwrap();

@@ -325,31 +325,19 @@ impl FilePane {
                 Action::Map,
                 Action::Refresh,
             ]))
-            .child(
-                Button::new("pane-history")
-                    .small()
-                    .ghost()
-                    .icon(if compact {
-                        assets::IconName::Ellipsis
-                    } else {
-                        assets::IconName::FolderClock
-                    })
-                    .tooltip(label(if compact {
-                        "drive_actions"
-                    } else {
-                        "drive_history"
-                    }))
-                    .accessibility_label(label(if compact {
-                        "drive_actions"
-                    } else {
-                        "drive_history"
-                    }))
-                    .dropdown_menu(move |mut menu, _, cx| {
-                        let Some(entity) = owner.upgrade() else {
-                            return menu;
-                        };
-                        let pane = entity.read(cx);
-                        if compact {
+            .when(compact, |d| {
+                d.child(
+                    Button::new("pane-actions")
+                        .small()
+                        .ghost()
+                        .icon(assets::IconName::Ellipsis)
+                        .tooltip(label("drive_actions"))
+                        .accessibility_label(label("drive_actions"))
+                        .dropdown_menu(move |mut menu, _, cx| {
+                            let Some(entity) = owner.upgrade() else {
+                                return menu;
+                            };
+                            let pane = entity.read(cx);
                             for action in [
                                 Action::Back,
                                 Action::Forward,
@@ -374,26 +362,22 @@ impl FilePane {
                                 );
                             }
                             menu = menu.separator();
-                        }
-                        pane.history_menu(
-                            menu.label(label("drive_history")),
-                            &owner,
-                            (0..pane.history.len()).rev(),
-                        )
-                    })
-                    .map(|trigger| {
-                        if self.drives.actions.as_ref().is_some_and(|(kind, _, _)| {
-                            hidden(match kind {
-                                HeaderMenu::Favorites => Action::Bookmarks,
-                                HeaderMenu::Space => Action::Map,
-                            })
-                        }) {
-                            self.menu_host(trigger)
-                        } else {
-                            trigger.into_any_element()
-                        }
-                    }),
-            )
+                            pane.full_history(menu.label(label("drive_history")), &owner)
+                        })
+                        .map(|trigger| {
+                            if self.drives.actions.as_ref().is_some_and(|(kind, _, _)| {
+                                hidden(match kind {
+                                    HeaderMenu::Favorites => Action::Bookmarks,
+                                    HeaderMenu::Space => Action::Map,
+                                })
+                            }) {
+                                self.menu_host(trigger)
+                            } else {
+                                trigger.into_any_element()
+                            }
+                        }),
+                )
+            })
     }
 
     fn menu_host(&self, button: impl IntoElement) -> AnyElement {
@@ -408,10 +392,20 @@ impl FilePane {
             .into_any_element()
     }
 
+    fn full_history(&self, menu: PopupMenu, owner: &WeakEntity<Self>) -> PopupMenu {
+        self.history_menu(
+            menu,
+            owner,
+            "history-all-visit",
+            (0..self.history.len()).rev(),
+        )
+    }
+
     fn history_menu(
         &self,
         mut menu: PopupMenu,
         owner: &WeakEntity<Self>,
+        row_id: &'static str,
         indices: impl Iterator<Item = usize>,
     ) -> PopupMenu {
         for ix in indices {
@@ -430,7 +424,7 @@ impl FilePane {
                     move |_, _| {
                         let full = title.clone();
                         div()
-                            .id(("history-visit", ix))
+                            .id((row_id, ix))
                             .test_support()
                             .flex_1()
                             .min_w_0()
@@ -587,6 +581,8 @@ impl Action {
         let (id, key, icon) = self.info();
         let title = label(key);
         let shortcut = match self {
+            Self::Back => "  Alt+←",
+            Self::Forward => "  Alt+→",
             Self::Filter => "  Ctrl+F12",
             Self::Map => "  Ctrl+Shift+S",
             Self::Refresh => "  Ctrl+R",
@@ -621,16 +617,31 @@ impl Action {
             _ => return button.into_any_element(),
         };
         let owner = cx.weak_entity();
-        button
-            .context_menu(move |menu, _, cx| {
+        // ContextMenu adds an overlay child while open. Keep it outside the
+        // icon-only Button so its content and padding do not change on press.
+        div()
+            .id(if forward { "forward-menu" } else { "back-menu" })
+            .flex()
+            .flex_shrink_0()
+            .child(button)
+            .context_menu(move |menu, win, cx| {
                 let Some(entity) = owner.upgrade() else {
                     return menu;
                 };
                 let pane = entity.read(cx);
-                pane.history_menu(
+                let menu = pane.history_menu(
                     menu.accessibility_label(label(key)),
                     &owner,
+                    "history-visit",
                     pane.history_indices(forward),
+                );
+                let owner = owner.clone();
+                menu.separator().submenu_with_icon(
+                    Some(assets::IconName::FolderClock.into()),
+                    label("drive_history"),
+                    win,
+                    cx,
+                    move |menu, _, cx| entity.read(cx).full_history(menu, &owner),
                 )
             })
             .into_any_element()

@@ -305,23 +305,35 @@ impl Workspace {
             _ => item.label(),
         };
         let reason = self.reason(item, cx);
-        let mut tip = title.to_owned();
-        if !key.is_empty() {
-            tip.push_str(&format!("  {key}"));
-        }
-        if let Some(reason) = reason {
-            tip.push_str(&format!(" · {}", label(reason)));
-        }
         let direction = matches!(item, Copy | Move)
             .then(|| self.direction(cx))
             .flatten();
-        if let Some(arrow) = direction
-            && let Some(target) = self.destination(cx)
+        // The footer already spells out the command and its binding. Explain
+        // a missing prerequisite or a destination, and name a badge-only action.
+        let show_title = bar != Bar::Bottom || (narrow && !key.is_empty() && reason.is_none());
+        let mut tip = show_title.then(|| title.to_owned());
+        if bar != Bar::Bottom
+            && let Some(text) = &mut tip
         {
-            tip.push_str(&format!("  {arrow}  {}", self.describe(target, cx)));
+            if !key.is_empty() {
+                text.push_str(&format!("  {key}"));
+            }
+            if item == Search {
+                text.push_str(" · Alt+F7");
+            }
         }
-        if item == Search {
-            tip.push_str(" · Alt+F7");
+        let detail = reason.map(label).or_else(|| {
+            let arrow = direction?;
+            let target = self.destination(cx)?;
+            Some(format!("{arrow}  {}", self.describe(target, cx)))
+        });
+        if let Some(detail) = detail {
+            if let Some(text) = &mut tip {
+                text.push_str(" · ");
+                text.push_str(&detail);
+            } else {
+                tip = Some(detail);
+            }
         }
         if item == Theme && bar != Bar::Bottom {
             use settings::Appearance as Mode;
@@ -368,7 +380,7 @@ impl Workspace {
                 .compact()
                 .icon(IconName::Globe)
                 .accessibility_label(title.to_owned())
-                .tooltip(tip)
+                .when_some(tip, |b, tip| b.tooltip(tip))
                 .when(bar == Bar::Top, |b| b.label(current.to_uppercase()))
                 .dropdown_menu(move |mut menu, _, _| {
                     for (code, name) in [("ru", "Русский"), ("en", "English")] {
@@ -394,7 +406,7 @@ impl Workspace {
             .small()
             .compact()
             .accessibility_label(title.to_owned())
-            .tooltip(tip)
+            .when_some(tip, |b, tip| b.tooltip(tip))
             .disabled(reason.is_some())
             .selected(self.checked(item, cx))
             .on_click(cx.listener(move |w, _, win, cx| w.perform(item, win, cx)));
@@ -495,7 +507,7 @@ impl Workspace {
         let side = bar == Bar::Side;
         let items = self.settings.bars.entries(bar);
         // A customized bar can run out of space even in a wide window.
-        // Keep the command name in the tooltip and accessible label.
+        // Badge-only actions keep their accessible name at every width.
         let narrow = if bar == Bar::Bottom {
             window.viewport_size().width < window.rem_size() * (9. * items.len() as f32 + 0.5)
         } else {

@@ -1,6 +1,8 @@
 use super::*;
 use crate::settings::{DoubleClick, TabWidth};
+use gpui_kit::base::{Transition, transition};
 use gpui_kit::component::{Icon, menu::ContextMenuExt};
+use std::cell::Cell;
 
 #[derive(Clone, Copy)]
 enum Drag {
@@ -10,29 +12,40 @@ enum Drag {
 
 struct Badge(String);
 
-struct DockDrag(WeakEntity<Badge>);
+struct DockDrag {
+    badge: WeakEntity<Badge>,
+    stationary: Option<PaneId>,
+    // Drop regions report their real bounds during prepaint. The drag overlay
+    // consumes the one under the pointer after all panes have been laid out.
+    target: Cell<Option<Bounds<Pixels>>>,
+}
 impl Global for DockDrag {}
 
 impl Badge {
-    fn start(name: &str, cx: &mut App) -> Entity<Self> {
+    fn start(name: &str, stationary: Option<PaneId>, cx: &mut App) -> Entity<Self> {
         let badge = cx.new(|_| Self(name.to_owned()));
-        cx.set_global(DockDrag(badge.downgrade()));
+        cx.set_global(DockDrag {
+            badge: badge.downgrade(),
+            stationary,
+            target: Cell::new(None),
+        });
         badge
     }
 
-    fn active(cx: &App) -> bool {
+    fn active(group: PaneId, cx: &App) -> bool {
         // The drag preview is retained by GPUI exactly while its gesture is active.
         // Other drags, such as a file column header, must reach their own drop targets.
         cx.has_active_drag()
-            && cx
-                .try_global::<DockDrag>()
-                .is_some_and(|drag| drag.0.upgrade().is_some())
+            && cx.try_global::<DockDrag>().is_some_and(|drag| {
+                drag.stationary != Some(group) && drag.badge.upgrade().is_some()
+            })
     }
 }
 
 impl Render for Badge {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
+    fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let target = cx.global::<DockDrag>().target.take();
+        let title = div()
             .rounded_md()
             .py_1()
             .px_3()
@@ -41,7 +54,35 @@ impl Render for Badge {
             .bg(cx.theme().background)
             .border_1()
             .border_color(cx.theme().link)
-            .child(self.0.clone())
+            .child(self.0.clone());
+        div()
+            .when_some(target, |d, target| {
+                // A single, pointer-transparent outline can move between panes
+                // without being clipped by a split. Hit boxes never move with it.
+                let motion = cx.theme().motion_tokens();
+                let policy =
+                    Transition::new(motion.duration_fast).easing(motion.easing_move.clone());
+                let bounds = transition("dock-preview", target, policy, win, cx);
+                d.child(
+                    canvas(
+                        |_, _, _| (),
+                        move |_, _, win, cx| {
+                            let color = cx.theme().link;
+                            win.paint_quad(quad(
+                                bounds,
+                                cx.theme().radius,
+                                color.opacity(0.13),
+                                px(2.),
+                                color,
+                                BorderStyle::Solid,
+                            ));
+                        },
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
+            })
+            .child(title)
     }
 }
 
@@ -224,6 +265,7 @@ impl Workspace {
     fn tab_button(&self, group: PaneId, id: TabId, cx: &Context<Self>) -> AnyElement {
         let slot = &self.files[&id];
         let selected = self.groups[&group].active == id;
+        let stationary = (self.groups[&group].tabs.len() == 1).then_some(group);
         let name = self.display_name(id, cx);
         let full = self.describe(slot.pane.read(cx).folder(), cx);
         let owner = cx.weak_entity();
@@ -330,7 +372,7 @@ impl Workspace {
             .on_drag(Drag::Tab(id), move |_, _, win, cx| {
                 cx.stop_propagation();
                 win.refresh();
-                Badge::start(&name, cx)
+                Badge::start(&name, stationary, cx)
             })
             .drag_over::<Drag>(|s, _, _, cx| {
                 s.bg(cx.theme().list_hover)
@@ -363,7 +405,7 @@ impl Workspace {
         let drag_group = move |_: &Drag, _: Point<Pixels>, win: &mut Window, cx: &mut App| {
             cx.stop_propagation();
             win.refresh();
-            Badge::start(&name, cx)
+            Badge::start(&name, Some(group), cx)
         };
         let show =
             self.settings.show_tabs && (!self.settings.tab_bar.hide_single || data.tabs.len() > 1);
@@ -499,11 +541,18 @@ impl Workspace {
                     .top(relative(y))
                     .w(relative(width))
                     .h(relative(height))
-                    .drag_over::<Drag>(|s, _, _, cx| {
-                        s.bg(cx.theme().link.opacity(0.17))
-                            .border_2()
-                            .border_color(cx.theme().link)
-                    })
+                    .drag_over::<Drag>(|s, _, _, cx| s.bg(cx.theme().link.opacity(0.05)))
+                    .child(
+                        canvas(
+                            |bounds, win, cx| {
+                                if bounds.contains(&win.mouse_position()) {
+                                    cx.global::<DockDrag>().target.set(Some(bounds));
+                                }
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .size_full(),
+                    )
                     .on_drop(cx.listener(move |w, drag: &Drag, win, cx| match *drag {
                         Drag::Group(from) => w.dock_group(from, group, place, cx),
                         Drag::Tab(tab) => w.move_tab(tab, group, None, place, win, cx),
@@ -680,7 +729,9 @@ impl Workspace {
                             } else {
                                 slot.pane.clone().into_any_element()
                             })
-                            .when(Badge::active(cx), |d| d.child(self.drop_areas(group, cx))),
+                            .when(Badge::active(group, cx), |d| {
+                                d.child(self.drop_areas(group, cx))
+                            }),
                     )
                     .when_some(
                         slot.command

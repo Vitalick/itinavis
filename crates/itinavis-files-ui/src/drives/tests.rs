@@ -167,14 +167,18 @@ async fn history_arrows_offer_nearest_first_jumps_in_each_direction(cx: &mut Tes
         cx.run_until_parked();
     }
     let jump = |cx: &mut TestAppContext, arrow: &'static str, order: &[usize], target: usize| {
-        cx.update_window(window, |_, win, cx| {
-            win.render_frame(cx);
-            win.right_click(arrow, cx);
-        })
-        .unwrap();
+        let before = cx
+            .update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                let bounds = win.find(arrow).bounds();
+                win.right_click(arrow, cx);
+                bounds
+            })
+            .unwrap();
         cx.run_until_parked();
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
+            assert_eq!(win.find(arrow).bounds(), before);
             for ix in 0..4usize {
                 assert_eq!(
                     win.try_find(("history-visit", ix)).is_some(),
@@ -209,6 +213,62 @@ async fn history_arrows_offer_nearest_first_jumps_in_each_direction(cx: &mut Tes
     });
     cx.run_until_parked();
     pane.update(cx, |p, _| assert_eq!(p.folder.path, Path::new("/fourth")));
+}
+
+#[gpui_kit::test]
+async fn both_arrows_open_the_full_pane_history_without_an_extra_button(cx: &mut TestAppContext) {
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            let folder = location(Arc::default(), "/first");
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1000.), px(480.)));
+    cx.run_until_parked();
+    for path in ["/second", "/third"] {
+        pane.update(cx, |p, cx| p.go_to(path.into(), cx));
+        cx.run_until_parked();
+    }
+
+    // Choose a visit from the opposite side of the cursor via the same submenu.
+    for (arrow, target, path) in [("back", 2usize, "/third"), ("forward", 0, "/first")] {
+        pane.update(cx, |p, cx| p.visit_history(1, cx));
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.try_find("pane-history").is_none());
+            assert!(win.try_find("pane-actions").is_none());
+            win.right_click(arrow, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        for key in ["up", "right"] {
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                win.press(key, cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            for ix in 0..3usize {
+                assert!(win.find(("history-all-visit", ix)).visible());
+            }
+            win.click(("history-all-visit", target), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        pane.update(cx, |p, _| {
+            assert_eq!(p.folder.path, Path::new(path));
+            assert_eq!(p.history.len(), 3);
+        });
+    }
 }
 
 #[gpui_kit::test]
@@ -383,8 +443,14 @@ async fn unplugged_drive_keeps_cursor_and_can_be_retried(cx: &mut TestAppContext
             space.right() <= px(380.) && space.size.width > px(110.),
             "{space:?}"
         );
-        assert!(win.find("parent").bounds().right() <= win.find("pane-history").bounds().left());
-        win.click("pane-history", cx);
+    })
+    .unwrap();
+    cx.simulate_window_resize(window, size(px(300.), px(420.)));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find("parent").bounds().right() <= win.find("pane-actions").bounds().left());
+        win.click("pane-actions", cx);
     })
     .unwrap();
     cx.run_until_parked();

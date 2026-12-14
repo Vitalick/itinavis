@@ -38,7 +38,7 @@ fn psreadline_ansi_ink_and_default_text_on_ansi_fills_are_legible() {
 }
 
 #[test]
-fn custom_scheme_validates_colors_and_leaves_explicit_ink_alone() {
+fn custom_scheme_preserves_legible_colors_and_repairs_bright_truecolor_text() {
     for bad in ["#zzz", "FFF", "abcdef0", "#FFFFFF", "fffff0", "+00000"] {
         assert!(Scheme::custom(bad, "#ffffff").is_none());
     }
@@ -51,7 +51,76 @@ fn custom_scheme_validates_colors_and_leaves_explicit_ink_alone() {
     assert_eq!(rendered(0).foreground, 0x080706);
     assert_eq!(rendered(1).foreground, 0xffffff);
     assert_eq!(rendered(1).background, LIGHT[4]);
-    assert_eq!(rendered(2).foreground, 0xfefefe);
+    assert_ne!(rendered(2).foreground, 0xfefefe);
+    assert_eq!(rendered(2).background, 0xffffff);
+    assert_legible(rendered(2));
+}
+
+fn assert_legible(style: Style) {
+    assert!(
+        contrast(luminance(style.foreground), luminance(style.background)) >= MIN_TEXT,
+        "{style:?}"
+    );
+}
+
+#[test]
+fn theme_and_terminal_colors_stay_legible_on_both_canvases() {
+    let mut parser = Parser::new(1, 1200, 0);
+    for i in 0..=255 {
+        parser.process(format!("\x1b[0;38;5;{i}mX\x1b[7mI\x1b[0;48;5;{i}mY\x1b[7mI").as_bytes());
+    }
+    for code in [
+        "38;2;255;255;255",
+        "38;2;0;0;0",
+        "48;2;255;255;255",
+        "48;2;0;0;0",
+        "38;2;219;4;4;48;2;208;8;12",
+        "38;5;18;48;5;19",
+        "93;47",
+    ] {
+        parser.process(format!("\x1b[0;{code}mX\x1b[7mI").as_bytes());
+    }
+    for (ink, fill, dark) in [
+        (0xffffff, 0xffffff, false),
+        (0x020202, 0x010101, true),
+        (0xededed, 0x202020, true),
+        (0x282828, 0xfefefe, false),
+    ] {
+        let palette = Scheme::Theme.palette(ink, fill, dark);
+        assert_eq!(palette.plain.background, fill);
+        assert_legible(palette.plain);
+        for col in 0..parser.screen().cursor_position().1 {
+            let cell = parser.screen().cell(0, col).unwrap();
+            let style = palette.style(cell, false);
+            assert_legible(style);
+            let cursor = palette.style(cell, true);
+            assert_legible(cursor);
+            assert!(contrast(luminance(cursor.background), luminance(style.background)) >= 3.);
+        }
+    }
+}
+
+#[test]
+fn explicit_matching_colors_stay_concealed_under_selection_and_cursor() {
+    let mut parser = Parser::new(1, 12, 0);
+    parser.process(b"\x1b[37;47mA\x1b[38;5;23;48;5;23mB\x1b[7;38;2;0;1;2;48;2;0;1;2mC\r");
+    let palette = Scheme::Light.palette(0, 0, false);
+    for col in 0..3 {
+        let cell = parser.screen().cell(0, col).unwrap();
+        for cursor in [false, true] {
+            let style = palette.style(cell, cursor);
+            assert_eq!(style.foreground, style.background);
+        }
+    }
+    let (_, runs) = palette.render_selected(
+        parser.screen(),
+        true,
+        Some(Selection::new((0, 0), (0, 2), false)),
+    );
+    assert!(
+        runs.iter()
+            .all(|(_, style)| style.foreground == style.background)
+    );
 }
 
 #[test]
@@ -96,12 +165,12 @@ fn contiguous_utf8_runs_preserve_backgrounds_and_inverse_video() {
     assert_eq!(text, "Я界 AB  ");
     assert_eq!(runs.len(), 4);
     assert_eq!(&text[runs[0].0.clone()], "Я界 ");
-    assert_eq!(runs[0].1.foreground(), DARK[1]);
+    assert_legible(runs[0].1);
     assert_eq!(runs[0].1.background(), 0x5f87af);
     assert!(runs[0].1.is_bold());
     assert_eq!(runs[1].1.foreground(), 0x5f87af);
-    assert_eq!(runs[1].1.background(), DARK[1]);
-    assert_eq!(runs[2].1.foreground(), 0x030405);
+    assert_eq!(runs[1].1.background(), runs[0].1.foreground());
+    assert_legible(runs[2].1);
     assert!(!runs[2].1.is_bold());
     assert_eq!(runs[3].1.background(), DARK[4]);
     assert_eq!(&text[runs[3].0.clone()], "  ");
