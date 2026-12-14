@@ -244,9 +244,9 @@ impl SelectionStyle {
     pub fn row<T: Styled>(self, row: T, selected: bool, marked: bool, active: bool, cx: &App) -> T {
         let theme = cx.theme();
         let border = if selected && active {
-            theme.primary
+            theme.list_active_border
         } else if selected {
-            theme.muted_foreground
+            theme.border
         } else {
             Hsla::transparent_black()
         };
@@ -257,15 +257,6 @@ impl SelectionStyle {
         let bg = match style.fill {
             Fill::Plain => theme.background,
             Fill::Subtle => theme.muted,
-            Fill::Highlight if marked => {
-                theme
-                    .background
-                    .blend(
-                        theme
-                            .primary
-                            .opacity(if theme.is_dark() { 0.28 } else { 0.17 }),
-                    )
-            }
             Fill::Highlight => theme.list_active,
         };
         let bg = if active {

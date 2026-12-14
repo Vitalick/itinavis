@@ -43,7 +43,11 @@ pub fn menu_item(caption: String, key: &str, reason: Option<String>) -> PopupMen
                         .border_1()
                         .border_color(theme.border)
                         .bg(theme.muted)
-                        .text_color(theme.foreground)
+                        .text_color(if disabled {
+                            theme.muted_foreground
+                        } else {
+                            theme.foreground
+                        })
                         .text_xs()
                         .whitespace_nowrap()
                         .child(key.clone()),

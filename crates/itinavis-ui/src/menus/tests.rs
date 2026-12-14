@@ -391,15 +391,12 @@ async fn footer_paints_available_commands_in_both_themes(cx: &mut TestAppContext
                         "footer-shortcut-{}",
                         item.shortcut(false)
                     )));
-                    let fill = if disabled {
-                        t.sidebar
-                    } else {
-                        t.button_primary
-                    };
+                    let fill = if disabled { t.muted } else { t.button_active };
                     assert!(painted(win, badge.bounds(), fill), "{item:?} ({count}) key");
-                    assert_eq!(
-                        painted(win, button.bounds(), t.button),
-                        !disabled,
+                    let surface = if disabled { t.muted } else { t.button };
+                    assert_ne!(surface, t.sidebar);
+                    assert!(
+                        painted(win, button.bounds(), surface),
                         "{item:?} ({count}) button"
                     );
                 }

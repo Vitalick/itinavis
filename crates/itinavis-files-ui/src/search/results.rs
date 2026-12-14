@@ -295,11 +295,14 @@ impl Search {
                             .items_center()
                             .px_2()
                             .cursor_pointer()
+                            .border_l_2()
+                            .border_color(cx.theme().transparent)
                             .when(selected, |d| {
-                                d.bg(cx.theme().primary)
-                                    .text_color(cx.theme().primary_foreground)
+                                d.bg(cx.theme().list_active)
+                                    .border_color(cx.theme().list_active_border)
+                                    .text_color(cx.theme().foreground)
                             })
-                            .when(!selected, |d| d.hover(|h| h.bg(cx.theme().muted)))
+                            .when(!selected, |d| d.hover(|h| h.bg(cx.theme().list_hover)))
                             .child(
                                 div()
                                     .min_w_0()

@@ -108,14 +108,18 @@ impl Render for Badge {
     fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let target = cx.global::<DockDrag>().target.take();
         let title = div()
+            .id("tab-drag-title")
+            .test_support()
             .rounded_md()
             .py_1()
             .px_3()
             .text_sm()
             .shadow_md()
-            .bg(cx.theme().background)
+            // Drag overlays don't inherit the workspace's foreground.
+            .bg(cx.theme().popover)
+            .text_color(cx.theme().popover_foreground)
             .border_1()
-            .border_color(cx.theme().link)
+            .border_color(cx.theme().list_active_border)
             .child(self.0.clone());
         div()
             .when_some(target, |d, target| {
@@ -398,7 +402,9 @@ impl Workspace {
                         .flex_shrink_0()
                         .px_1()
                         .rounded_sm()
-                        .bg(cx.theme().list_active)
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .bg(cx.theme().muted)
                         .text_color(cx.theme().foreground)
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(ordinal),
@@ -457,25 +463,38 @@ impl Workspace {
                 d.w(rems(10.))
             })
             .when(self.settings.tab_bar.width == TabWidth::Title, |d| {
-                d.w_auto().min_w(rems(4.))
+                d.w_auto().min_w(rems(4.)).max_w(rems(14.))
             })
-            .max_w(rems(14.))
-            .h_full()
+            .relative()
+            .h_7()
             .gap_1()
             .px_2()
             .cursor_pointer()
             .text_xs()
+            .rounded_sm()
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().tab)
+            .text_color(cx.theme().tab_foreground)
             .when(selected, |d| {
-                d.bg(cx.theme().background)
+                d.bg(cx.theme().tab_active)
+                    .text_color(cx.theme().tab_active_foreground)
                     .font_weight(FontWeight::SEMIBOLD)
-                    .border_b_2()
-                    .border_color(if self.active == id {
-                        cx.theme().link
-                    } else {
-                        cx.theme().muted_foreground
+                    .when(self.active == id, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .bottom_0()
+                                .left_1()
+                                .right_1()
+                                .h(px(2.))
+                                .bg(cx.theme().primary),
+                        )
                     })
             })
-            .when(!selected, |d| d.hover(|s| s.bg(cx.theme().list_hover)))
+            .when(!selected, |d| {
+                d.hover(|s| s.bg(cx.theme().button).border_color(cx.theme().input))
+            })
             .tooltip(Self::tab_hint(id, cx))
             .when_some(privilege, |d, marker| {
                 d.child(Self::privilege_badge(id, marker, cx))
@@ -598,7 +617,7 @@ impl Workspace {
             .gap_1()
             .px_1()
             .items_center()
-            .bg(cx.theme().sidebar)
+            .bg(cx.theme().tab_bar)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |w, _, win, cx| {
@@ -663,7 +682,11 @@ impl Workspace {
                 div()
                     .id(("pane-handle", group))
                     .h_full()
-                    .flex_grow(1.)
+                    .when(
+                        show && self.settings.tab_bar.width != TabWidth::Equal,
+                        |d| d.flex_grow(1.),
+                    )
+                    .w_2()
                     .cursor_move()
                     .on_drag(Drag::Group(group), drag_group),
             )

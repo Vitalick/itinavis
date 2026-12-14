@@ -411,23 +411,23 @@ impl Workspace {
             .selected(self.checked(item, cx))
             .on_click(cx.listener(move |w, _, win, cx| w.perform(item, win, cx)));
         if bar == Bar::Bottom {
-            // Keep the command visible when its prerequisite isn't met, but
-            // remove both affordances (raised control and filled keycap).
+            // Both states keep their own outline and surface. The keycaps are
+            // neutral, so even a full row of available commands stays quiet.
             let disabled = reason.is_some();
             let theme = cx.theme();
             let (key_bg, key_fg, outline) = if disabled {
-                (theme.sidebar, theme.muted_foreground, theme.input)
+                (theme.muted, theme.muted_foreground, theme.border)
             } else {
-                (
-                    theme.button_primary,
-                    theme.button_primary_foreground,
-                    theme.button_primary,
-                )
+                (theme.button_active, theme.foreground, theme.border)
             };
             button = button
                 .w_full()
                 .h_8()
-                .when(disabled, |b| b.ghost())
+                .when(disabled, |b| {
+                    b.bg(theme.muted)
+                        .border_color(theme.border)
+                        .text_color(theme.muted_foreground)
+                })
                 .when(!key.is_empty(), |b| {
                     b.child(
                         div()

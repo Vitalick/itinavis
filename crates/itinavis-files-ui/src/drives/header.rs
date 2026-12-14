@@ -142,7 +142,13 @@ impl FilePane {
                                                 Button::new(("drive", i))
                                                     .small()
                                                     .compact()
-                                                    .when(current == Some(drive), |b| b.primary())
+                                                    .when(current == Some(drive), |b| {
+                                                        b.bg(cx.theme().list_active)
+                                                            .border_color(
+                                                                cx.theme().list_active_border,
+                                                            )
+                                                            .text_color(cx.theme().foreground)
+                                                    })
                                                     .child(self.drive_image(drive, cx).render())
                                                     .child(
                                                         div()

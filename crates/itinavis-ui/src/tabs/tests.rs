@@ -187,6 +187,121 @@ async fn close_and_switch_use_the_live_session_even_for_the_same_saved_profile(
 }
 
 #[gpui_kit::test]
+async fn equal_tabs_span_the_strip_and_keep_separate_edges(cx: &mut TestAppContext) {
+    use crate::settings::{Appearance, TabWidth};
+    use gpui_kit::{component::ActiveTheme, point, size};
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, w) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.update_window(window, |_, win, cx| {
+        w.update(cx, |w, cx| {
+            assert!(w.settings.tab_bar.width == TabWidth::Equal);
+            w.settings.show_tabs = true;
+            w.create_tab(0, None, win, cx);
+            w.create_tab(w.active, None, win, cx);
+            let last = *w.groups[&0].tabs.last().unwrap();
+            w.select_tab(last, win, cx);
+        });
+    })
+    .unwrap();
+    for (mode, width) in [(Appearance::Dark, 1520.), (Appearance::Light, 1100.)] {
+        cx.simulate_window_resize(window, size(px(width), px(630.)));
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            mode.apply(win, cx);
+            win.simulate_mouse_move(point(px(1.), px(1.)), cx);
+            win.render_frame(cx);
+            let strip = win.find(("strip", 0usize)).bounds();
+            let add = win.find(("tab-add", 0usize)).bounds();
+            let tabs = &w.read(cx).groups[&0].tabs;
+            assert_eq!(tabs.len(), 3);
+            let quads = win.painted_quads();
+            let mut last = win.find(("grip", 0usize)).bounds().right();
+            let mut widths = Vec::new();
+            for &id in tabs {
+                let tab = win.find(("tab", id)).bounds();
+                let bounds = tab.scale(win.scale_factor());
+                let fill = if w.read(cx).active == id {
+                    cx.theme().tab_active
+                } else {
+                    cx.theme().tab
+                };
+                // Rounded controls paint the fill and the outline separately.
+                let mut layers = quads.iter().filter(|q| {
+                    q.bounds.contains(&bounds.center())
+                        && (q.bounds.size.width.as_f32() - bounds.size.width.as_f32()).abs() <= 1.
+                });
+                assert!(
+                    layers
+                        .clone()
+                        .any(|q| q.background.as_solid() == Some(fill))
+                );
+                assert!(layers.any(|q| q.border_color == cx.theme().border
+                    && q.border_widths.left.as_f32() > 0.
+                    && q.border_widths.right.as_f32() > 0.));
+                assert!(tab.left() > last && tab.left() - last <= px(6.));
+                widths.push(tab.size.width);
+                last = tab.right();
+            }
+            assert!(widths.iter().all(|w| (*w - widths[0]).abs() <= px(1.)));
+            assert!((add.left() - last).abs() <= px(6.));
+            assert!(strip.right() - add.right() < px(68.));
+            let first = tabs[0];
+            let second = tabs[1];
+            win.hover(("tab", first), cx);
+            win.render_frame(cx);
+            for (id, fill) in [(first, cx.theme().button), (second, cx.theme().tab)] {
+                let center = win
+                    .find(("tab", id))
+                    .bounds()
+                    .scale(win.scale_factor())
+                    .center();
+                assert!(
+                    win.painted_quads().iter().any(
+                        |q| q.bounds.contains(&center) && q.background.as_solid() == Some(fill)
+                    )
+                );
+            }
+        })
+        .unwrap();
+    }
+    for mode in [TabWidth::Fixed, TabWidth::Title] {
+        cx.update_window(window, |_, win, cx| {
+            w.update(cx, |w, cx| {
+                w.settings.tab_bar.width = mode;
+                w.settings.save().unwrap();
+                cx.notify();
+            });
+            assert!(crate::settings::Settings::read().tab_bar.width == mode);
+            win.render_frame(cx);
+            let tab = win.find(("tab", 0usize)).bounds();
+            if mode == TabWidth::Fixed {
+                assert!((tab.size.width - win.rem_size() * 10.).abs() <= px(1.));
+            } else {
+                assert!(tab.size.width <= win.rem_size() * 14.);
+            }
+            assert!(
+                win.find(("tab-add", 0usize)).bounds().right()
+                    < win.viewport_size().width - px(120.)
+            );
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
 async fn dock_feedback_moves_but_release_uses_the_live_zone(cx: &mut TestAppContext) {
     use gpui_kit::{
         MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput,
@@ -212,7 +327,12 @@ async fn dock_feedback_moves_but_release_uses_the_live_zone(cx: &mut TestAppCont
         .unwrap();
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
-        workspace.update(cx, |w, cx| w.create_tab(0, None, win, cx));
+        crate::settings::Appearance::Dark.apply(win, cx);
+        workspace.update(cx, |w, cx| {
+            w.create_tab(0, None, win, cx);
+            w.files.get_mut(&0).unwrap().title =
+                Some("Разработка отдела интеграции и конфигурации / Europe - редактор".into());
+        });
     })
     .unwrap();
     cx.run_until_parked();
@@ -278,6 +398,23 @@ async fn dock_feedback_moves_but_release_uses_the_live_zone(cx: &mut TestAppCont
     .unwrap();
     pressed(cx, left);
     let start = preview(cx).expect("left drop preview");
+    cx.update_window(window, |_, win, cx| {
+        assert!(cx.theme().is_dark());
+        let layers = win.painted_quads();
+        let badge = layers
+            .iter()
+            .find(|q| q.background.as_solid() == Some(cx.theme().popover))
+            .unwrap();
+        assert!(badge.bounds.size.width.as_f32() > 250. * win.scale_factor());
+        assert!(
+            badge.bounds.right().as_f32()
+                < f32::from(win.viewport_size().width) * win.scale_factor()
+        );
+        assert!(layers.iter().any(|q| q.bounds == badge.bounds
+            && q.border_color == cx.theme().list_active_border
+            && q.border_widths.top.as_f32() > 0.));
+    })
+    .unwrap();
     assert_eq!(start.left(), pane.left());
     assert_eq!(start.right(), pane.center().x);
     assert_eq!(start.size.height, pane.size.height);
@@ -357,7 +494,8 @@ async fn dock_feedback_moves_but_release_uses_the_live_zone(cx: &mut TestAppCont
                 .find(|q| {
                     q.background.as_solid() == Some(cx.theme().link)
                         && q.bounds.size.width.as_f32() == 2. * scale
-                        && q.bounds.size.height == target.scale(scale).size.height
+                        && q.bounds.size.height
+                            == win.find(("grip", 0usize)).bounds().scale(scale).size.height
                 })
                 .expect("inline tab placement arrow")
                 .bounds
@@ -501,10 +639,16 @@ async fn tab_buttons_and_keys_keep_the_cursor_and_drag_live_panes(cx: &mut TestA
         assert!(!win.has_active_dialog(cx));
         let trigger = win.find(("tab-add", 0usize)).bounds();
         let menu = win.find("popup-menu").bounds();
+        // An equal-width tab puts + at the right edge. The popup must stay
+        // under its trigger and slide left only to fit the window margin.
+        let expected = trigger
+            .left()
+            .min(win.viewport_size().width - menu.size.width - px(8.));
         assert!(
-            (menu.left() - trigger.left()).abs() <= px(1.),
+            (menu.left() - expected).abs() <= px(1.),
             "{menu:?} {trigger:?}"
         );
+        assert!(menu.left() <= trigger.center().x && menu.right() >= trigger.center().x);
         assert!(
             (menu.top() - trigger.bottom()).abs() <= px(6.),
             "{menu:?} {trigger:?}"
