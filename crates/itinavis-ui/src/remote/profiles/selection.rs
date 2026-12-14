@@ -285,25 +285,7 @@ impl Manager {
         let modifiers = event.modifiers();
         let extend = modifiers.control || modifiers.platform;
         if modifiers.shift {
-            let visible = self.visible_servers(cx);
-            let Some(end) = visible.iter().position(|&i| i == id) else {
-                return;
-            };
-            let cursor = self.tree_cursor(cx);
-            let start = visible
-                .iter()
-                .position(|&i| Some(i) == cursor)
-                .unwrap_or(end);
-            self.store.update(cx, |store, cx| {
-                if !extend {
-                    store.checked.clear();
-                    store.checked_groups.clear();
-                }
-                store
-                    .checked
-                    .extend(&visible[start.min(end)..=start.max(end)]);
-                cx.notify();
-            });
+            self.select_range(Target::Profile(id), extend, cx);
             return;
         }
         if extend {

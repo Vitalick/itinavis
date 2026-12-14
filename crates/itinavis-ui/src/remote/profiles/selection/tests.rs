@@ -233,6 +233,205 @@ async fn open_sidebar(
 }
 
 #[gpui_kit::test]
+async fn delete_and_trash_confirm_the_same_marks_after_deselecting_the_focused_server(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::Modifiers;
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    catalog::save(&path, &Catalog::default(), three_profiles()).unwrap();
+    let (window, panel) = open_sidebar(cx, &path).await;
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click(("server", 1usize), cx);
+        win.click_with_modifiers(
+            ("server", 3usize),
+            Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        win.click_with_modifiers(
+            ("server", 2usize),
+            Modifiers {
+                control: true,
+                ..Default::default()
+            },
+            cx,
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for key in ["delete", "trash"] {
+        cx.update_window(window, |_, win, cx| {
+            assert_eq!(panel.read(cx).store.read(cx).checked, [1, 3].into());
+            win.render_frame(cx);
+            if key == "delete" {
+                win.press("delete", cx);
+            } else {
+                win.click("server-remove-current", cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let targets = (1..=3usize)
+                .filter(|i| win.try_find(("server-remove-item", *i)).is_some())
+                .collect::<Vec<_>>();
+            assert_eq!(targets, [1, 3], "{key}");
+            win.click("cancel", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    assert_eq!(catalog::load(&path).unwrap().profiles.len(), 3);
+}
+
+#[gpui_kit::test]
+async fn shift_selects_group_range_without_expanding_the_endpoint(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    let mut before = three_profiles();
+    for path in ["A", "B", "B/Nested", "C", "D"] {
+        before.ensure_group(path).unwrap();
+    }
+    before.profiles[0].group = "B/Nested".into();
+    before.profiles[1].group = "D".into();
+    let before = catalog::save(&path, &Catalog::default(), before).unwrap();
+    let (window, panel) = open_sidebar(cx, &path).await;
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("server-group-A", cx);
+        win.click_with_modifiers(
+            "server-group-C",
+            gpui_kit::Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        let store = panel.read(cx).store.read(cx);
+        assert_eq!(
+            store.checked_groups,
+            ["A", "B", "B/Nested", "C"].map(String::from).into()
+        );
+        assert_eq!(store.checked, [1].into());
+        assert!(!store.expanded.contains("C"));
+        win.press("delete", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find("server-remove-group-B/Nested").visible());
+        assert!(win.try_find("server-remove-group-D").is_none());
+        assert!(win.try_find(("server-remove-item", 2usize)).is_none());
+        win.click("cancel", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(catalog::load(&path).unwrap(), before);
+}
+
+#[gpui_kit::test]
+async fn shift_stops_at_the_clicked_child_in_an_open_or_filtered_group(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    let mut before = three_profiles();
+    before.ensure_group("Team").unwrap();
+    for p in &mut before.profiles {
+        p.group = "Team".into();
+    }
+    catalog::save(&path, &Catalog::default(), before).unwrap();
+    let (window, panel) = open_sidebar(cx, &path).await;
+    let shift = gpui_kit::Modifiers {
+        shift: true,
+        ..Default::default()
+    };
+    for step in 0..3 {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            if step == 2 {
+                win.click("server-search", cx);
+                win.input("Team", cx);
+                win.render_frame(cx);
+            }
+            if step == 1 {
+                win.click(("server", 1usize), cx);
+                win.click_with_modifiers("server-group-Team", shift, cx);
+            } else {
+                win.click("server-group-Team", cx);
+                win.render_frame(cx);
+                win.click_with_modifiers(("server", 1usize), shift, cx);
+            }
+            let store = panel.read(cx).store.read(cx);
+            assert_eq!(store.checked, [1].into());
+            assert!(store.checked_groups.is_empty());
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+}
+
+#[gpui_kit::test]
+async fn hover_and_selection_paint_the_whole_server_row_without_underlining(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::component::ActiveTheme;
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    catalog::save(&path, &Catalog::default(), three_profiles()).unwrap();
+    let (window, _panel) = open_sidebar(cx, &path).await;
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        for state in 0..4 {
+            match state {
+                0 => win.hover(("server", 2usize), cx),
+                1 => win.hover(("server-both", 2usize), cx),
+                2 => win.click(("server", 2usize), cx),
+                _ => win.click_with_modifiers(
+                    ("server", 3usize),
+                    gpui_kit::Modifiers {
+                        control: true,
+                        ..Default::default()
+                    },
+                    cx,
+                ),
+            }
+            win.render_frame(cx);
+            let color = if state < 2 {
+                cx.theme().list_hover
+            } else {
+                cx.theme().list_active
+            };
+            for id in 2usize..=if state == 3 { 3 } else { 2 } {
+                let name = win.find(("server", id)).bounds().scale(win.scale_factor());
+                let button = win
+                    .find(("server-both", id))
+                    .bounds()
+                    .scale(win.scale_factor());
+                assert!(
+                    win.painted_quads()
+                        .iter()
+                        .any(|q| q.background == color.into()
+                            && q.bounds.contains(&name.center())
+                            && q.bounds.contains(&button.center())),
+                    "row {id}, state {state}"
+                );
+                assert!(
+                    !win.painted_underlines()
+                        .iter()
+                        .any(|u| name.intersects(&u.bounds))
+                );
+            }
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn floating_sidebar_follows_focus_without_stealing_it(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("profiles.json");
@@ -767,6 +966,32 @@ async fn compact_rows_select_without_checks_and_clear_search_in_place(cx: &mut T
             .unwrap()
             .show_details
         );
+    })
+    .unwrap();
+    cx.update_window(window, |_, win, cx| {
+        let owner = panel.read(cx).owner.upgrade().unwrap();
+        let store = Store::open(Ok(path.clone()), cx);
+        owner.update(cx, |w, cx| {
+            w.servers = Some(Manager::sidebar(w, Some(store), win, cx));
+            cx.notify();
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find(("server-caption", 1usize)).visible());
+        win.click("server-manage", cx);
+        win.render_frame(cx);
+        let mut menu = win.within("popup-menu");
+        let action = menu.find_by_label(&itinavis::label("server_show_details"));
+        menu.click(action.path().last().unwrap().clone(), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find(("server-caption", 1usize)).is_none());
     })
     .unwrap();
 }

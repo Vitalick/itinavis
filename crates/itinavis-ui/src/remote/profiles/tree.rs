@@ -165,8 +165,7 @@ impl Manager {
             .test_support()
             .on_key_down(cx.listener(move |m, event: &KeyDownEvent, win, cx| {
                 if event.keystroke.key == "delete" {
-                    let target = (!m.store.read(cx).checked.contains(&id)).then_some(id);
-                    m.remove_profiles(target, win, cx);
+                    m.remove_current(win, cx);
                     cx.stop_propagation();
                 }
             }))
@@ -384,13 +383,7 @@ impl Manager {
             })
             .on_key_down(cx.listener(move |m, event: &KeyDownEvent, win, cx| {
                 match event.keystroke.key.as_str() {
-                    "delete" => {
-                        if m.store.read(cx).mark_count() > 0 {
-                            m.remove_profiles(None, win, cx);
-                        } else {
-                            m.remove_group(key.to_string(), win, cx);
-                        }
-                    }
+                    "delete" => m.remove_current(win, cx),
                     "f2" => m.group_dialog(Some(key.to_string()), win, cx),
                     "a" if event.keystroke.modifiers.control
                         || event.keystroke.modifiers.platform =>
@@ -443,7 +436,13 @@ impl Manager {
                     }))
                     .on_click(cx.listener(move |m, event: &ClickEvent, _, cx| {
                         let modifiers = event.modifiers();
-                        if modifiers.control || modifiers.platform {
+                        if modifiers.shift {
+                            m.select_range(
+                                selection::Target::Group(click.to_string()),
+                                modifiers.control || modifiers.platform,
+                                cx,
+                            );
+                        } else if modifiers.control || modifiers.platform {
                             m.set_group_marks(&click, !checked, cx);
                         } else {
                             m.access_group(&click, cx);
@@ -594,6 +593,60 @@ impl Manager {
                 _ => None,
             })
             .collect()
+    }
+
+    pub(super) fn select_range(
+        &self,
+        end: selection::Target,
+        extend: bool,
+        cx: &mut Context<Self>,
+    ) {
+        use selection::Target;
+        let query = text(&self.search, cx).to_lowercase();
+        let store = self.store.read(cx);
+        let rows = self.catalog_rows(&query, store);
+        let Some(last) = rows.iter().position(|row| match (row, &end) {
+            (Row::Group(path, _), Target::Group(group)) => *path == group,
+            (Row::Server(p, _), Target::Profile(id)) => p.id == *id && !p.unavailable(),
+            _ => false,
+        }) else {
+            return;
+        };
+        let first = rows
+            .iter()
+            .position(|row| match row {
+                Row::Group(path, _) => store.group_cursor.as_deref() == Some(*path),
+                Row::Server(p, _) => store.cursor == Some(p.id) && !p.unavailable(),
+            })
+            .unwrap_or(last);
+        // A server-to-server range must never include collapsed siblings.
+        // A group endpoint explicitly selects matching branches just like its checkbox.
+        let groups = matches!(rows[first], Row::Group(..)) || matches!(rows[last], Row::Group(..));
+        let mut marks = Marks {
+            ids: Vec::new(),
+            groups: Vec::new(),
+        };
+        for row in &rows[first.min(last)..=first.max(last)] {
+            match row {
+                Row::Group(path, _) if groups => {
+                    if query.is_empty() && !store.expanded.contains(*path) {
+                        let part = Self::matching_branch(&store.data, &query, Some(path));
+                        marks.ids.extend(part.ids);
+                        marks.groups.extend(part.groups);
+                    } else if query.is_empty() || path.to_lowercase().contains(&query) {
+                        // Open branches contribute only the rows inside the range.
+                        // prune_marks removes parents of any unselected children.
+                        marks.groups.push(path.to_string());
+                    }
+                }
+                Row::Server(p, _) if !p.unavailable() => marks.ids.push(p.id),
+                _ => {}
+            }
+        }
+        if !extend {
+            self.clear_marks(cx);
+        }
+        self.set_marks(marks, true, cx);
     }
 
     pub(super) fn visible_target(&self, cx: &App) -> Option<selection::Target> {
