@@ -1,0 +1,131 @@
+//! Verify the real D3D11 pixels across a split, including the pane without focus.
+use super::*;
+use gpui_kit::{
+    App, Entity, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, Window,
+};
+
+pub(super) fn check(
+    workspace: &Entity<Workspace>,
+    win: &mut Window,
+    cx: &mut App,
+    output: &Path,
+    file: &str,
+) -> Result<(), String> {
+    let right = workspace.read(cx).layout.panes()[1];
+    let groups = [0, right];
+    let save = |stage: &str, win: &Window, cx: &App| {
+        let image = win.render_to_image().map_err(|e| e.to_string())?;
+        let w = workspace.read(cx);
+        for group in groups {
+            let strip = win
+                .find(("strip", group))
+                .bounds()
+                .scale(win.scale_factor());
+            let tab = win
+                .try_find(("tab-gap", group))
+                .unwrap_or_else(|| win.find(("tab", w.groups[&group].active)))
+                .bounds()
+                .scale(win.scale_factor());
+            // The drag caption can cover part of the seam while hovering.
+            if cx.has_active_drag() {
+                continue;
+            }
+            let seam = if w.settings.tab_bar.bottom {
+                assert_eq!(tab.top(), strip.top());
+                strip.top()
+            } else {
+                assert_eq!(tab.bottom(), strip.bottom());
+                strip.bottom()
+            }
+            .as_f32()
+            .round() as u32;
+            let left = tab.left().as_f32().round() as u32 + 8;
+            let end = tab.right().as_f32().round() as u32 - 8;
+            let mut delta = 0u32;
+            for x in left..end {
+                let above = image.get_pixel(x, seam - 1);
+                let below = image.get_pixel(x, seam);
+                for i in 0..3 {
+                    delta += u32::from(above[i].abs_diff(below[i]));
+                }
+            }
+            let mean = delta as f32 / (3 * (end - left)) as f32;
+            println!("{file} {stage} pane {group}: seam at {seam}, mean RGB delta {mean:.2}");
+            assert!(mean <= 2., "visible seam under tab {tab:?}");
+        }
+        image
+            .save(output.join(file.replace(".png", &format!("-{stage}.png"))))
+            .map_err(|e| e.to_string())
+    };
+    workspace.update(cx, |w, cx| {
+        w.select_tab(w.groups[&right].active, win, cx);
+    });
+    win.render_frame(cx);
+    let source = workspace.read(cx).active;
+    save("right", win, cx)?;
+    // Insert between two neighbours, then put the tab back on the right.
+    for dest in groups {
+        let start = win.find(("tab", source)).bounds().center();
+        let receiver = &workspace.read(cx).groups[&dest].tabs;
+        let target = win.find(("tab", receiver[usize::from(dest == 0)])).bounds();
+        let end = point(target.left() + px(12.), target.center().y);
+        let button = MouseButton::Left;
+        win.simulate_mouse_move(start, cx);
+        win.render_frame(cx);
+        win.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent {
+                button,
+                position: start,
+                click_count: 1,
+                ..Default::default()
+            }),
+            cx,
+        );
+        for position in [point(start.x + px(12.), start.y), end, end] {
+            win.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    position,
+                    pressed_button: Some(button),
+                    ..Default::default()
+                }),
+                cx,
+            );
+            win.render_frame(cx);
+        }
+        let preview = win.find(("tab-gap", dest)).bounds();
+        if dest == 0 {
+            save("insert", win, cx)?;
+        }
+        win.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                button,
+                position: end,
+                click_count: 1,
+                ..Default::default()
+            }),
+            cx,
+        );
+        win.simulate_mouse_move(point(px(0.), px(0.)), cx);
+        win.render_frame(cx);
+        assert_eq!(workspace.read(cx).groups[&dest].active, source);
+        let placed = win.find(("tab", source)).bounds();
+        assert!((placed.left() - preview.left()).abs() <= px(1.));
+        assert_eq!(placed.size.height, preview.size.height);
+        if dest == 0 {
+            save("placed", win, cx)?;
+            workspace.update(cx, |w, cx| {
+                w.settings.tab_bar.bottom = true;
+                cx.notify();
+            });
+            win.render_frame(cx);
+            save("bottom", win, cx)?;
+            workspace.update(cx, |w, cx| {
+                w.settings.tab_bar.bottom = false;
+                cx.notify();
+            });
+            win.render_frame(cx);
+        }
+    }
+    workspace.update(cx, |w, cx| w.select_tab(0, win, cx));
+    Ok(())
+}

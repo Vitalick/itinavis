@@ -31,16 +31,17 @@ fn painted_tabs(win: &Window, cx: &App, bottom: bool) -> [Surface; 2] {
     let base = cx.theme().background.blend(rail);
     [0usize, 1].map(|id| {
         let tab = win.find(("tab", id)).bounds().scale(scale);
-        let (paint, fill) = quads
-            .iter()
-            .find_map(|q| {
-                let fill = q.background.as_solid()?;
-                (fill.a > 0.
+        let layers = quads.iter().filter_map(|q| {
+            let fill = q.background.as_solid()?;
+            (fill.a > 0.
+                    // GPUI splits a rounded fill into disjoint clip masks.
+                    && q.content_mask.bounds.contains(&tab.center())
                     && q.bounds.contains(&tab.center())
                     && (q.bounds.size.width - tab.size.width).as_f32().abs() <= 1.)
-                    .then_some((q.bounds, fill))
-            })
-            .expect("painted tab surface");
+                .then_some((q.bounds, fill))
+        });
+        let (paint, _) = layers.clone().next().expect("painted tab surface");
+        let surface = layers.fold(base, |color, (_, fill)| color.blend(fill));
         let edge = if bottom { paint.top() } else { paint.bottom() };
         assert_eq!(
             edge, seam,
@@ -48,7 +49,7 @@ fn painted_tabs(win: &Window, cx: &App, bottom: bool) -> [Surface; 2] {
         );
         Surface {
             height: paint.size.height.as_f32(),
-            lightness: base.blend(fill).l,
+            lightness: surface.l,
         }
     })
 }
@@ -140,7 +141,7 @@ async fn tab_lift_animates_both_surfaces_at_the_pane_edge_and_respects_reduced_m
                     assert!(
                         rest.lightness < middle[id].lightness
                             && middle[id].lightness < raised.lightness,
-                        "{middle:?}"
+                        "rest={rest:?}, mid={middle:?}, raised={raised:?}"
                     );
                 }
                 assert!(

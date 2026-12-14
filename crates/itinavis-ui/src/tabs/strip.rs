@@ -17,11 +17,8 @@ struct Badge {
     title: String,
 }
 
-#[derive(Clone, Copy)]
-enum Preview {
-    Region(Bounds<Pixels>),
-    Insertion(Bounds<Pixels>),
-}
+mod surface;
+use surface::TabFace;
 
 fn destination(mut pane: Bounds<Pixels>, place: Placement) -> Bounds<Pixels> {
     if let Some((axis, before)) = place.edge() {
@@ -39,38 +36,8 @@ fn destination(mut pane: Bounds<Pixels>, place: Placement) -> Bounds<Pixels> {
 
 // Use the measured positions for both paint and release. A tab belongs to
 // the slot on the left through its midpoint and to the right past it.
-fn insertion(tabs: &[Bounds<Pixels>], x: Pixels) -> Option<(usize, Bounds<Pixels>)> {
-    let first = tabs.first()?;
-    let index = tabs.partition_point(|tab| tab.center().x < x);
-    let edge = match index {
-        0 => first.left(),
-        i if i == tabs.len() => tabs[i - 1].right(),
-        i => (tabs[i - 1].right() + tabs[i].left()) * 0.5,
-    };
-    Some((
-        index,
-        Bounds::new(
-            point(edge - px(1.), first.top()),
-            size(px(2.), first.size.height),
-        ),
-    ))
-}
-
-fn paint_insertion(line: Bounds<Pixels>, win: &mut Window, cx: &App) {
-    let color = cx.theme().link;
-    win.paint_quad(fill(line, color));
-    let x = line.center().x;
-    let radius = line.size.height * 0.18;
-    for (edge, delta) in [(line.top(), radius), (line.bottom(), -radius)] {
-        let mut arrow = PathBuilder::fill();
-        arrow.move_to(point(x - radius, edge));
-        arrow.line_to(point(x + radius, edge));
-        arrow.line_to(point(x, edge + delta));
-        arrow.close();
-        if let Ok(path) = arrow.build() {
-            win.paint_path(path, color);
-        }
-    }
+fn insertion(tabs: &[Bounds<Pixels>], x: Pixels) -> usize {
+    tabs.partition_point(|tab| tab.center().x < x)
 }
 
 struct DockDrag {
@@ -79,7 +46,7 @@ struct DockDrag {
     stationary: Option<PaneId>,
     // Measure the whole pane before its child hit regions are prepainted.
     pane: Cell<Bounds<Pixels>>,
-    target: Cell<Option<Preview>>,
+    target: Cell<Option<Bounds<Pixels>>>,
     // Keep the drop zones of the original order while neighbours make room.
     slots: RefCell<std::collections::BTreeMap<PaneId, Vec<Bounds<Pixels>>>>,
     over: Cell<Option<(PaneId, usize)>>,
@@ -186,9 +153,6 @@ impl Render for Badge {
             .child(self.title.clone());
         div()
             .when_some(target, |d, target| {
-                let Preview::Region(target) = target else {
-                    return d;
-                };
                 // A single, pointer-transparent outline can move between panes
                 // without being clipped by a split. Hit boxes never move with it.
                 let motion = cx.theme().motion_tokens();
@@ -228,23 +192,6 @@ impl Render for Badge {
                     .snap_to_window_with_margin(px(5.))
                     .child(title),
             )
-            .when_some(target, |d, target| {
-                // Paint the arrow above the floating tab title, which can
-                // otherwise cover the right edge when the pointer is close.
-                let Preview::Insertion(line) = target else {
-                    return d;
-                };
-                d.child(
-                    canvas(
-                        |_, _, _| (),
-                        move |_, _, win, cx| {
-                            paint_insertion(line, win, cx);
-                        },
-                    )
-                    .absolute()
-                    .inset_0(),
-                )
-            })
     }
 }
 
@@ -573,32 +520,19 @@ impl Workspace {
         &self,
         group: PaneId,
         id: TabId,
-        dx: Pixels,
-        incoming: Option<TabId>,
+        face: TabFace,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let slot = &self.files[&id];
-        let preview = incoming == Some(id);
-        let selected = incoming.unwrap_or(self.groups[&group].active) == id;
-        let lift = if preview {
-            1.
-        } else {
-            transition(
-                (id, "tab-lift"),
-                if selected { 1_f32 } else { 0. },
-                Transition::new(std::time::Duration::from_millis(140)),
-                win,
-                cx,
-            )
-        };
+        let TabFace {
+            preview,
+            selected,
+            focused,
+            dx,
+            lift,
+        } = face;
         let margin = rems(0.5 - lift * 0.25);
-        let surface = cx
-            .theme()
-            .tab
-            .blend(cx.theme().tab_active.opacity(lift))
-            .opacity(0.87 - 0.05 * lift);
-        let shadow = if cx.theme().is_dark() { 0.30 } else { 0.13 };
         let stationary = (self.groups[&group].tabs.len() == 1).then_some(group);
         let name = self.display_name(id, cx);
         let privilege = slot.privilege_marker(cx);
@@ -668,27 +602,12 @@ impl Workspace {
                     .rounded_br(px(10.))
                     .border_b_1()
             })
-            .shadow(vec![BoxShadow {
-                inset: false,
-                color: Hsla::black().opacity(0.055 + (shadow - 0.055) * lift),
-                offset: point(
-                    px(0.),
-                    px(if self.settings.tab_bar.bottom {
-                        -1.
-                    } else {
-                        1.
-                    }),
-                ),
-                blur_radius: px(4. + lift * 4.),
-                spread_radius: px(0.),
-            }])
             .border_color(cx.theme().border.opacity(0.70))
-            .bg(surface)
             .text_color(cx.theme().tab_foreground)
             .when(selected, |d| {
                 d.text_color(cx.theme().tab_active_foreground)
                     .font_weight(FontWeight::SEMIBOLD)
-                    .when(self.active == id, |d| {
+                    .when(focused, |d| {
                         d.child(
                             div()
                                 .absolute()
@@ -714,7 +633,7 @@ impl Workspace {
                 d.child(Self::privilege_badge(id, marker, cx))
             })
             .when(privilege.is_none(), |d| {
-                d.child(Icon::new(icon).small().text_color(if self.active == id {
+                d.child(Icon::new(icon).small().text_color(if focused {
                     cx.theme().link
                 } else {
                     cx.theme().muted_foreground
@@ -724,7 +643,6 @@ impl Workspace {
         if preview {
             // Use the real padding and text metrics in every sizing mode.
             return tab
-                .opacity(0.56)
                 .when(close, |d| {
                     d.child(
                         Button::new(("preview-close-gap", group))
@@ -786,6 +704,7 @@ impl Workspace {
         &self,
         group: PaneId,
         width: Pixels,
+        aura: Option<&Arc<RenderImage>>,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -834,50 +753,89 @@ impl Workspace {
                 }
             }
         }
+        let target = cx
+            .try_global::<DockDrag>()
+            .filter(|drag| cx.has_active_drag() && drag.badge.upgrade().is_some())
+            .and_then(|drag| drag.over.get());
+        let focused = target.map_or(self.active == id, |(dest, _)| dest == group);
+        let mut lifts = Vec::new();
+        let mut tabs = Vec::new();
+        if show {
+            for (index, &tab) in order.iter().enumerate() {
+                let preview = incoming == Some(tab);
+                let selected = incoming.unwrap_or(id) == tab;
+                let lift = if preview {
+                    1.
+                } else {
+                    // Dropping a background tab in a different pane must
+                    // keep the height it had in the destination preview.
+                    win.with_id(("strip", group), |win| {
+                        transition(
+                            (tab, "tab-lift"),
+                            if selected { 1_f32 } else { 0. },
+                            Transition::new(std::time::Duration::from_millis(140)),
+                            win,
+                            cx,
+                        )
+                    })
+                };
+                let face = TabFace {
+                    dx: shifts.get(index).copied().unwrap_or_default(),
+                    preview,
+                    selected,
+                    focused: focused && selected,
+                    lift,
+                };
+                tabs.push(self.tab_button(group, tab, face, win, cx));
+                lifts.push(lift);
+            }
+        }
+        let geometry = Rc::<RefCell<Vec<Bounds<Pixels>>>>::default();
+        let surface = surface::layer(
+            geometry.clone(),
+            lifts,
+            self.settings.tab_bar.bottom,
+            aura.cloned(),
+        );
+        let drop_slots = measured.clone();
         div()
-            .when_some(measured.clone(), |d, measured| {
-                d.on_children_prepainted(move |children, win, cx| {
-                    // The grip spans the strip height. Its next siblings are
-                    // the visible tabs, or one caption if tabs are hidden.
-                    let Some(tabs) = children.get(1..=count) else {
-                        return;
-                    };
-                    let drag = cx.global::<DockDrag>();
-                    let mut slots = drag.slots.borrow_mut();
-                    let tabs = slots.entry(group).or_insert_with(|| tabs.to_vec());
-                    measured.borrow_mut().clone_from(tabs);
-                    let pointer = win.mouse_position();
-                    let grip = children[0];
-                    let pane = drag.pane.get();
-                    if !pane.contains(&pointer)
-                        || pointer.y < grip.top()
-                        || pointer.y > grip.bottom()
-                    {
-                        if drag.over.get().is_some_and(|(id, _)| id == group) {
-                            drag.over.set(None);
+            .on_children_prepainted(move |children, win, cx| {
+                // The background canvas and the grip precede the tab faces.
+                // Paint the live bounds, but hit test the original slots.
+                geometry.replace(children);
+                let Some(measured) = &drop_slots else { return };
+                let children = geometry.borrow();
+                let Some(tabs) = children.get(2..2 + count) else {
+                    return;
+                };
+                let drag = cx.global::<DockDrag>();
+                let mut slots = drag.slots.borrow_mut();
+                let tabs = slots.entry(group).or_insert_with(|| tabs.to_vec());
+                measured.borrow_mut().clone_from(tabs);
+                let pointer = win.mouse_position();
+                let grip = children[1];
+                let pane = drag.pane.get();
+                if !pane.contains(&pointer) || pointer.y < grip.top() || pointer.y > grip.bottom() {
+                    if drag.over.get().is_some_and(|(id, _)| id == group) {
+                        drag.over.set(None);
+                        win.request_animation_frame();
+                    }
+                    return;
+                }
+                match drag.source {
+                    Drag::Group(_) => drag.target.set(Some(pane)),
+                    Drag::Tab(_) => {
+                        let x = if show { pointer.x } else { pane.right() };
+                        let next = Some((group, insertion(tabs, x)));
+                        if drag.over.replace(next) != next {
                             win.request_animation_frame();
                         }
-                        return;
                     }
-                    match drag.source {
-                        Drag::Group(_) => drag.target.set(Some(Preview::Region(pane))),
-                        Drag::Tab(_) => {
-                            let x = if show { pointer.x } else { pane.right() };
-                            if let Some((index, mut line)) = insertion(tabs, x) {
-                                let next = Some((group, index));
-                                if drag.over.replace(next) != next {
-                                    win.request_animation_frame();
-                                }
-                                line.origin.y = grip.top();
-                                line.size.height = grip.size.height;
-                                drag.target.set(Some(Preview::Insertion(line)));
-                            }
-                        }
-                    }
-                })
+                }
             })
             .id(("strip", group))
             .test_support()
+            .relative()
             .h_10()
             .w_full()
             .flex_shrink_0()
@@ -886,6 +844,7 @@ impl Workspace {
             .px_1()
             .items_center()
             .bg(cx.theme().tab_bar.opacity(0.76))
+            .child(surface)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |w, _, win, cx| {
@@ -916,18 +875,7 @@ impl Workspace {
                     )
                     .on_drag(Drag::Group(group), drag_group.clone()),
             )
-            .when(show, |d| {
-                d.children(order.iter().enumerate().map(|(index, &id)| {
-                    self.tab_button(
-                        group,
-                        id,
-                        shifts.get(index).copied().unwrap_or_default(),
-                        incoming,
-                        win,
-                        cx,
-                    )
-                }))
-            })
+            .children(tabs)
             .when(!show, |d| {
                 d.when_some(self.files[&id].privilege_marker(cx), |d, marker| {
                     d.child(Self::privilege_badge(id, marker, cx))
@@ -1010,10 +958,8 @@ impl Workspace {
                     let before = measured
                         .as_ref()
                         .filter(|_| show)
-                        .and_then(|tabs| insertion(&tabs.borrow(), win.mouse_position().x))
-                        .and_then(|(index, _)| {
-                            w.groups.get(&group)?.tabs.get(from + index).copied()
-                        });
+                        .map(|tabs| insertion(&tabs.borrow(), win.mouse_position().x))
+                        .and_then(|index| w.groups.get(&group)?.tabs.get(from + index).copied());
                     w.move_tab(id, group, before, Placement::Center, win, cx)
                 }
                 Drag::Group(from) => w.dock_group(from, group, Placement::Center, cx),
@@ -1046,7 +992,7 @@ impl Workspace {
                                 if bounds.contains(&win.mouse_position()) {
                                     let drag = cx.global::<DockDrag>();
                                     let area = destination(drag.pane.get(), place);
-                                    drag.target.set(Some(Preview::Region(area)));
+                                    drag.target.set(Some(area));
                                 }
                             },
                             |_, _, _, _| {},
@@ -1066,6 +1012,7 @@ impl Workspace {
         layout: &Layout,
         area: Size<Pixels>,
         mut toolbar: Option<(AnyElement, Pixels)>,
+        aura: Option<&Arc<RenderImage>>,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1104,23 +1051,22 @@ impl Workspace {
                         *span *= share;
                         let initial = *span;
                         let tools = if ix == 1 { toolbar.take() } else { None };
-                        let child = if let Some((tools, width)) = tools {
-                            area.width = (area.width - width).max(px(0.));
-                            div()
-                                .size_full()
-                                .flex()
-                                .child(tools)
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .flex_1()
-                                        .h_full()
-                                        .child(self.layout_view(child, area, None, win, cx)),
-                                )
-                                .into_any_element()
-                        } else {
-                            self.layout_view(child, area, None, win, cx)
-                        };
+                        let child =
+                            if let Some((tools, width)) = tools {
+                                area.width = (area.width - width).max(px(0.));
+                                div()
+                                    .size_full()
+                                    .flex()
+                                    .child(tools)
+                                    .child(
+                                        div().min_w_0().flex_1().h_full().child(
+                                            self.layout_view(child, area, None, aura, win, cx),
+                                        ),
+                                    )
+                                    .into_any_element()
+                            } else {
+                                self.layout_view(child, area, None, aura, win, cx)
+                            };
                         resizable_panel()
                             .when(ix == 0 && ratio.is_some(), |panel| panel.size(initial))
                             .child(child)
@@ -1231,7 +1177,7 @@ impl Workspace {
                         )
                     })
                     .when(!self.settings.tab_bar.bottom, |d| {
-                        d.child(self.strip(group, area.width, win, cx))
+                        d.child(self.strip(group, area.width, aura, win, cx))
                     })
                     .child(
                         div()
@@ -1319,7 +1265,7 @@ impl Workspace {
                         },
                     )
                     .when(self.settings.tab_bar.bottom, |d| {
-                        d.child(self.strip(group, area.width, win, cx))
+                        d.child(self.strip(group, area.width, aura, win, cx))
                     })
                     .into_any_element()
             }

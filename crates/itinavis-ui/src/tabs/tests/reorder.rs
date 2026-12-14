@@ -127,6 +127,15 @@ impl Strip {
     }
 
     fn release(&self, cx: &mut TestAppContext, position: Point<Pixels>) {
+        self.release_and_check(cx, position, |_, _| {});
+    }
+
+    fn release_and_check(
+        &self,
+        cx: &mut TestAppContext,
+        position: Point<Pixels>,
+        check: impl FnOnce(&mut Window, &mut App),
+    ) {
         self.frame(cx, 0, |win, cx| {
             win.dispatch_event(
                 PlatformInput::MouseUp(MouseUpEvent {
@@ -137,6 +146,7 @@ impl Strip {
                 }),
                 cx,
             );
+            check(win, cx);
         });
         cx.run_until_parked();
         cx.update(|cx| assert!(!cx.has_active_drag()));
@@ -325,5 +335,211 @@ async fn reduced_motion_reorders_overflow_without_moving_hidden_tabs(cx: &mut Te
         order[..visible].rotate_right(1);
         assert_eq!(strip.order(cx, 0), order);
         assert_same_slots(strip.tabs(cx, 0, ids), [source, second, last]);
+    }
+}
+
+// The receiving strip must lay out a real tab. The old insertion cue was a
+// two-pixel vertical line spanning the grip, painted over the floating title.
+fn assert_no_insertion_marker(win: &Window, cx: &App) {
+    let scale = win.scale_factor();
+    let height = win.find(("grip", 0usize)).bounds().scale(scale).size.height;
+    assert!(
+        !win.painted_quads().iter().any(|q| {
+            q.background.as_solid() == Some(cx.theme().link)
+                && q.bounds.size.width.as_f32() <= 2. * scale + 1.
+                && (q.bounds.size.height - height).as_f32().abs() <= 1.
+        }),
+        "unexpected vertical insertion marker"
+    );
+}
+
+fn assert_focused_surface(win: &Window, cx: &App, right: usize, face: Bounds<Pixels>) {
+    let scale = win.scale_factor();
+    let face = face.scale(scale);
+    let strips = [0, right].map(|group| win.find(("strip", group)).bounds().scale(scale));
+    let quads = win.painted_quads();
+    let indicators: Vec<_> = quads
+        .iter()
+        .filter(|q| {
+            q.background.as_solid() == Some(cx.theme().primary)
+                && q.content_mask.bounds.contains(&q.bounds.center())
+                && q.bounds.size.width.as_f32() > 10. * scale
+                && q.bounds.size.height.as_f32() == 2. * scale
+                && strips.iter().any(|s| s.contains(&q.bounds.center()))
+        })
+        .map(|q| q.bounds)
+        .collect();
+    assert_eq!(
+        indicators.len(),
+        1,
+        "focus indicators in both strips: {indicators:?}"
+    );
+    let indicator = indicators[0];
+    assert!(face.contains(&indicator.center()));
+    assert!(indicator.left() > face.left() && indicator.right() < face.right());
+
+    // The texture has an opaque workspace-colored base. A recessed frame
+    // during the handoff would either omit that base or tint it with a veil.
+    let fills: Vec<_> = quads
+        .iter()
+        .filter(|q| q.bounds == face && q.content_mask.bounds.contains(&face.center()))
+        .filter_map(|q| q.background.as_solid())
+        .filter(|fill| fill.a > 0.)
+        .collect();
+    assert_eq!(
+        fills,
+        [cx.theme().background],
+        "whole focused face {face:?}"
+    );
+}
+
+#[gpui_kit::test]
+async fn right_to_left_drag_previews_both_ends_of_unequal_strips_and_cancels_cleanly(
+    cx: &mut TestAppContext,
+) {
+    for (width, fraction) in [
+        (TabWidth::Equal, 0.6),
+        (TabWidth::Title, 0.4),
+        (TabWidth::Fixed, 0.6),
+    ] {
+        let strip = Strip::new(cx, 5).await;
+        cx.simulate_window_resize(strip.window, size(px(2100.), px(750.)));
+        let right = strip.frame(cx, 0, |win, cx| {
+            strip.workspace.update(cx, |w, cx| {
+                w.settings.tab_bar.width = width;
+                w.settings.tab_bar.bottom = width == TabWidth::Title;
+                w.move_tab(4, 0, None, Placement::Right, win, cx);
+                let right = w.group(4);
+                w.move_tab(3, right, None, Placement::Center, win, cx);
+                w.ratios.insert(right, fraction);
+                w.select_tab(0, win, cx);
+                w.select_tab(3, win, cx);
+                right
+            })
+        });
+        cx.run_until_parked();
+        let pane = strip.frame(cx, 150, |win, cx| {
+            let a = win.find(("strip", 0usize)).bounds();
+            let b = win.find(("strip", right)).bounds();
+            assert!(a.right() <= b.left());
+            assert!(
+                (a.size.width - b.size.width).abs() > px(100.),
+                "{a:?} {b:?}"
+            );
+            assert_eq!(a.size.width > b.size.width, fraction > 0.5);
+            strip.workspace.read(cx).files[&3].pane.entity_id()
+        });
+        for (first, cancel) in [(true, true), (false, true), (true, false), (false, false)] {
+            // Drag Work while selected to the front, and while its neighbour
+            // is selected to the end. Cancellation must retain that neighbour.
+            let source_active = if first { 3 } else { 4 };
+            strip.frame(cx, 0, |win, cx| {
+                strip.workspace.update(cx, |w, cx| {
+                    if w.group(3) != right {
+                        w.move_tab(3, right, None, Placement::Center, win, cx);
+                    }
+                    w.select_tab(0, win, cx);
+                    w.select_tab(source_active, win, cx);
+                });
+                win.render_frame(cx);
+            });
+            cx.run_until_parked();
+            let original = strip.tabs(cx, 150, [0, 1, 2, 4, 3]);
+            if !first {
+                assert!(original[4].size.height < original[3].size.height);
+            }
+            let source = original[4].center();
+            let target = if first {
+                point(original[0].left() + px(3.), original[0].center().y)
+            } else {
+                point(original[2].right() - px(3.), original[2].center().y)
+            };
+            strip.begin(cx, source);
+            strip.drag(cx, point(source.x - px(12.), source.y));
+            strip.drag(cx, target);
+            let preview = |cx: &mut TestAppContext, ms| {
+                strip.frame(cx, ms, |win, cx| {
+                    assert_no_insertion_marker(win, cx);
+                    assert!(win.try_find(("tab-gap", right)).is_none());
+                    let gap = win.find(("tab-gap", 0usize));
+                    assert_eq!(gap.label(), Some("Work"));
+                    let [a, b, c] = [0usize, 1, 2].map(|id| win.find(("tab", id)).bounds());
+                    let gap = gap.bounds();
+                    assert_eq!(strip.workspace.read(cx).active, source_active);
+                    assert_focused_surface(win, cx, right, gap);
+                    let slots = if first {
+                        [gap, a, b, c]
+                    } else {
+                        [a, b, c, gap]
+                    };
+                    let left = win.find(("strip", 0usize)).bounds();
+                    assert!(left.contains(&gap.center()));
+                    assert!(gap.size.width > px(0.) && gap.size.height > px(0.));
+                    slots
+                })
+            };
+            preview(cx, 0);
+            preview(cx, 35);
+            let slots = preview(cx, 125);
+            assert!(slots.windows(2).all(|s| s[0].right() < s[1].left()));
+            assert_same_slots(preview(cx, 200), slots);
+            assert_eq!(strip.order(cx, 0), [0, 1, 2]);
+            assert_eq!(strip.order(cx, right), [4, 3]);
+            if cancel {
+                strip.frame(cx, 0, |win, cx| win.press("escape", cx));
+                cx.run_until_parked();
+                strip.frame(cx, 0, |win, cx| {
+                    assert!(!cx.has_active_drag());
+                    assert!(win.try_find(("tab-gap", 0usize)).is_none());
+                    assert_no_insertion_marker(win, cx);
+                });
+            }
+            // Mouse-up after Escape must not commit the stale destination.
+            let moved = if first { 0 } else { 3 };
+            strip.release_and_check(cx, target, |win, cx| {
+                // Inspect the very first paint, before advancing the executor
+                // or allowing a fresh lift animation to mask a one-frame dip.
+                win.render_frame(cx);
+                assert_no_insertion_marker(win, cx);
+                let active = if cancel { source_active } else { 3 };
+                let face = win.find(("tab", active)).bounds();
+                assert_focused_surface(win, cx, right, face);
+                if !cancel {
+                    assert_same_slots([face], [slots[moved]]);
+                    assert_eq!(face.top(), slots[moved].top());
+                    assert_eq!(face.bottom(), slots[moved].bottom());
+                }
+            });
+            if cancel {
+                assert_eq!(strip.order(cx, 0), [0, 1, 2]);
+                assert_eq!(strip.order(cx, right), [4, 3]);
+                assert_same_slots(strip.tabs(cx, 160, [0, 1, 2, 4, 3]), original);
+            } else {
+                let expected = if first { [3, 0, 1, 2] } else { [0, 1, 2, 3] };
+                assert_eq!(strip.order(cx, 0), expected);
+                assert_eq!(strip.order(cx, right), [4]);
+                assert_same_slots(strip.tabs(cx, 0, expected), slots);
+                let settled = strip.tabs(cx, 160, expected);
+                assert_same_slots(settled, slots);
+                assert_eq!(settled[moved].top(), slots[moved].top());
+                assert_eq!(settled[moved].bottom(), slots[moved].bottom());
+            }
+            strip.frame(cx, 0, |win, cx| {
+                let w = strip.workspace.read(cx);
+                let group = if cancel { right } else { 0 };
+                let active = if cancel { source_active } else { 3 };
+                assert_eq!(w.active, active);
+                assert_eq!(w.groups[&group].active, active);
+                assert_eq!(w.group(3), group);
+                assert_eq!(w.files[&3].pane.entity_id(), pane);
+                assert!(w.focus.is_focused(win));
+                assert!(win.try_find("tab-drag-title").is_none());
+                for id in [0, right] {
+                    assert!(win.try_find(("tab-gap", id)).is_none());
+                }
+                assert_no_insertion_marker(win, cx);
+                assert_focused_surface(win, cx, right, win.find(("tab", active)).bounds());
+            });
+        }
     }
 }

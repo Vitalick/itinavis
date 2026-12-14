@@ -304,7 +304,7 @@ async fn equal_tabs_span_the_strip_and_keep_separate_edges(cx: &mut TestAppConte
                 let tab = win.find(("tab", id)).bounds();
                 let bounds = tab.scale(win.scale_factor());
                 let fill = if w.read(cx).active == id {
-                    cx.theme().tab_active.opacity(0.82)
+                    cx.theme().background
                 } else {
                     cx.theme().tab.opacity(0.87)
                 };
@@ -549,7 +549,7 @@ async fn dock_feedback_moves_but_release_uses_the_live_zone(cx: &mut TestAppCont
     assert!(preview(cx).is_none());
 
     // Drop back into the original strip, this time after the last tab.
-    // The marker must cross to the other edge when passing its midpoint.
+    // Only the moving tab shows the insertion point across the midpoint.
     let (other, target, scale) = cx
         .update_window(window, |_, win, cx| {
             win.render_frame(cx);
@@ -571,29 +571,24 @@ async fn dock_feedback_moves_but_release_uses_the_live_zone(cx: &mut TestAppCont
             (other, target, win.scale_factor())
         })
         .unwrap();
-    let marker = |cx: &mut TestAppContext| {
+    let gap = |cx: &mut TestAppContext| {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            win.painted_quads()
-                .into_iter()
-                .find(|q| {
-                    q.background.as_solid() == Some(cx.theme().link)
-                        && q.bounds.size.width.as_f32() == 2. * scale
-                        && q.bounds.size.height
-                            == win.find(("grip", 0usize)).bounds().scale(scale).size.height
-                })
-                .expect("inline tab placement arrow")
-                .bounds
-                .center()
-                .x
+            assert!(!win.painted_quads().iter().any(|q| {
+                q.background.as_solid() == Some(cx.theme().link)
+                    && q.bounds.size.width.as_f32() == 2. * scale
+                    && q.bounds.size.height
+                        == win.find(("grip", 0usize)).bounds().scale(scale).size.height
+            }));
+            win.find(("tab-gap", 0usize)).bounds().center().x
         })
         .unwrap()
     };
     pressed(cx, point(target.left() + px(5.), target.center().y));
-    assert_eq!(marker(cx), target.scale(scale).left());
+    assert!(gap(cx) < target.center().x);
     let after = point(target.right() - px(5.), target.center().y);
     pressed(cx, after);
-    assert_eq!(marker(cx), target.scale(scale).right());
+    assert!(gap(cx) > target.center().x);
     cx.update_window(window, |_, win, cx| {
         win.dispatch_event(
             PlatformInput::MouseUp(MouseUpEvent {

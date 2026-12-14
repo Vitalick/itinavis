@@ -610,7 +610,12 @@ impl Workspace {
         cx.notify();
     }
 
-    fn file_area(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn file_area(
+        &self,
+        aura: Option<&Arc<RenderImage>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mut area = window.viewport_size();
         area.height -= window.rem_size() * 6.;
         area.width -= self.server_width(window);
@@ -870,7 +875,7 @@ impl Workspace {
                 if let Some(preview) = &self.preview {
                     visible.split(self.group(self.active), preview.target, SplitAxis::Columns);
                 }
-                self.layout_view(&visible, area, None, window, cx)
+                self.layout_view(&visible, area, None, aura, window, cx)
             } else {
                 self.layout_view(
                     &self.layout,
@@ -881,6 +886,7 @@ impl Workspace {
                             window.rem_size() * 2.5,
                         )
                     }),
+                    aura,
                     window,
                     cx,
                 )
@@ -891,10 +897,11 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let aura = itinavis_files_ui::workspace_background(window.viewport_size(), window, cx);
         let body = if self.expanded && self.shell().is_some() {
             self.terminal_tab_view(self.active, cx)
         } else {
-            self.file_area(window, cx)
+            self.file_area(aura.as_ref(), window, cx)
         };
         div()
             .relative()
@@ -903,20 +910,17 @@ impl Render for Workspace {
             .flex_col()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .when_some(
-                itinavis_files_ui::workspace_background(window.viewport_size(), window, cx),
-                |d, image| {
-                    d.child(
-                        img(image)
-                            .object_fit(ObjectFit::Fill)
-                            .id("workspace-aura")
-                            .test_support()
-                            .absolute()
-                            .inset_0()
-                            .size_full(),
-                    )
-                },
-            )
+            .when_some(aura, |d, image| {
+                d.child(
+                    img(image)
+                        .object_fit(ObjectFit::Fill)
+                        .id("workspace-aura")
+                        .test_support()
+                        .absolute()
+                        .inset_0()
+                        .size_full(),
+                )
+            })
             .on_modifiers_changed(cx.listener(Self::track_alt))
             .on_action(cx.listener(Self::alt_menu))
             .capture_key_down(cx.listener(Self::menu_keys))

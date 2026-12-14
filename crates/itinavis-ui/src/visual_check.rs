@@ -1,4 +1,5 @@
 //! Manual Windows render check. Reads only the hidden window's D3D11 target.
+mod strip;
 use crate::{Settings, Workspace, bind_keys, settings::Appearance};
 use gpui_kit::{
     AppContext, Bounds, WindowBounds, WindowOptions, application, assets, point, px, size,
@@ -124,6 +125,7 @@ fn neutral_theme_snapshots() {
                 cx.new(|cx| Workspace::open_workspace(folder("/Проекты/Редактор"), true, win, cx));
             w.update(cx, |w, cx| {
                 let right = w.split_leaf(0, Axis::Columns);
+                w.ratios.insert(right, 0.54);
                 w.add_files(right, folder("/Материалы/Дизайн"), win, cx);
                 for (id, first, second) in [
                     (0, "/Проекты/Библиотека", "/Проекты/Сборка"),
@@ -316,6 +318,10 @@ fn neutral_theme_snapshots() {
                                 .map_err(|e| e.to_string())?;
                         }
                     }
+                    cx.update_window(window, |_, win, cx| {
+                        strip::check(&workspace, win, cx, &output, file)
+                    })
+                    .map_err(|e| e.to_string())??;
                 }
                 // Change only one pane. Its explicit color covers the shared
                 // texture without affecting the other pane.
