@@ -1,10 +1,11 @@
 use super::*;
 use crate::controls::Checkbox;
-use crate::menus::{Bar, Item, MENUS, MenuRow};
+use crate::menus::{Bar, Item, MENUS, Menu, MenuRow};
 use itinavis_files_ui::ColumnSettings;
 mod palette;
 
 struct MenuEditor {
+    menu: &'static Menu,
     rows: Vec<MenuRow>,
     defaults: Vec<MenuRow>,
     legacy: bool,
@@ -13,8 +14,10 @@ struct MenuEditor {
 impl Render for MenuEditor {
     fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let rows = self.rows.iter().enumerate().map(|(i, entry)| {
+            let group = self.menu.group(entry);
+            let section = i == 0 || self.menu.group(&self.rows[i - 1]) != group;
             let shortcut = entry.shortcut(self.legacy);
-            div()
+            let row = div()
                 .flex()
                 .flex_shrink_0()
                 .items_center()
@@ -64,7 +67,27 @@ impl Render for MenuEditor {
                                 }
                             }))
                     }),
+                );
+            div()
+                .flex()
+                .flex_col()
+                .flex_shrink_0()
+                .when(section && i > 0, |d| {
+                    d.mt_1().pt_1().border_t_1().border_color(cx.theme().border)
+                })
+                .when_some(
+                    self.menu.heading(group).filter(|_| section),
+                    |d, heading| {
+                        d.child(
+                            div()
+                                .py_1()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(label(heading)),
+                        )
+                    },
                 )
+                .child(row)
         });
         div()
             .flex()
@@ -103,6 +126,7 @@ impl Preferences {
     fn edit_menu(&self, index: usize, win: &mut Window, cx: &mut Context<Self>) {
         let owner = cx.weak_entity();
         let form = cx.new(|_| MenuEditor {
+            menu: &MENUS[index],
             rows: self.draft.bars.menu(index),
             defaults: self.draft.bars.default_menu(index),
             legacy: self.draft.legacy_pane_keys,
@@ -115,7 +139,7 @@ impl Preferences {
                 .title(format!(
                     "{} · {}",
                     label("bar_menus"),
-                    label(MENUS[index].0)
+                    label(MENUS[index].title)
                 ))
                 .width((win.viewport_size().width - px(64.)).min(px(620.)))
                 .child(form.clone())
@@ -163,10 +187,10 @@ impl Preferences {
                             .child(label("bar_menus")),
                     )
                     .child(div().flex().flex_wrap().gap_1().children(
-                        MENUS.iter().enumerate().map(|(index, &(caption, _, _))| {
+                        MENUS.iter().enumerate().map(|(index, menu)| {
                             Button::new(("edit-menu", index))
                                 .small()
-                                .label(label(caption))
+                                .label(label(menu.title))
                                 .on_click(
                                     cx.listener(move |p, _, win, cx| p.edit_menu(index, win, cx)),
                                 )

@@ -561,6 +561,8 @@ async fn group_review_cancel_apply_and_independent_login_tabs(cx: &mut TestAppCo
     assert_eq!(catalog::load(&path).unwrap(), expected);
     // Keep the handshake pending on loopback. The two tabs must be independently
     // cancellable before the peer sends its SSH identification.
+    // The real login threads wake GPUI when they report connection stages.
+    cx.background_executor.allow_parking();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     cx.update(|cx| {
         manager.read(cx).store.clone().update(cx, |store, cx| {
@@ -609,7 +611,8 @@ async fn group_review_cancel_apply_and_independent_login_tabs(cx: &mut TestAppCo
         assert!(w.read(cx).server_queue.is_empty());
         assert!(w.read(cx).files.values().all(|slot| slot.session.is_none()));
     });
-    // Choosing SSH from the plus menu leaves the source tab intact.
+    // Choosing SSH from the plus menu leaves the source tab intact and opens
+    // another tab in that group.
     let (anchor, previous, count) = cx
         .update_window(window, |_, win, cx| {
             let store = manager.read(cx).store.clone();
@@ -624,7 +627,7 @@ async fn group_review_cancel_apply_and_independent_login_tabs(cx: &mut TestAppCo
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        win.click(("ssh_servers", 2usize), cx);
+        win.click(("ssh_servers", anchor), cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -638,10 +641,7 @@ async fn group_review_cancel_apply_and_independent_login_tabs(cx: &mut TestAppCo
         let w = w.read(cx);
         assert_eq!(w.files.len(), count + 1);
         assert_eq!(w.files[&anchor].pane.entity_id(), previous);
-        assert!(matches!(
-            w.layout.neighbor_position(w.group(anchor)),
-            Some((_, crate::SplitAxis::Rows, true))
-        ));
+        assert_eq!(w.group(anchor), w.group(w.active));
         assert_ne!(w.active, anchor);
         assert!(w.files[&w.active].attempt.is_some());
     });

@@ -104,31 +104,38 @@ impl Workspace {
                 .max_h(win.viewport_size().height * 0.60)
                 .overflow_y_scrollbar()
                 .text_sm();
-            for (name, _, items) in MENUS {
-                rows = rows.child(
-                    div()
-                        .py_2()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(label(name)),
-                );
-                for &item in *items {
+            let heading = |key| {
+                div()
+                    .py_2()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(label(key))
+            };
+            let mut shown = Vec::new();
+            for menu in MENUS {
+                let mut first = true;
+                for item in menu.items() {
                     let shortcut = item.shortcut(legacy);
-                    if !shortcut.is_empty() {
-                        rows = rows.child(shortcut_row(label(item.label()), shortcut, cx));
+                    if shortcut.is_empty() || shown.contains(&item) {
+                        continue;
                     }
+                    if first {
+                        rows = rows.child(heading(menu.title));
+                        first = false;
+                    }
+                    shown.push(item);
+                    rows = rows.child(shortcut_row(item.menu_title(), shortcut, cx));
                 }
             }
+            rows = rows.child(heading("menu_extra_keys"));
             for (key, binding) in [
-                ("rename_entry", "Shift+F6"),
+                ("menu_rename", "Shift+F6"),
                 ("search_files", "Alt+F7"),
                 ("right_menu", "Shift+F10"),
-                ("mark_block", "Shift+Space"),
-                ("delete", "Delete"),
+                ("menu_delete", "Delete"),
                 ("drive_choose", "Alt+F1 / Alt+F2"),
                 ("pref_switch_tabs", "Ctrl+Tab / Ctrl+Shift+Tab"),
                 ("next", "Tab"),
-                ("menu_keys", "F1"),
-                ("menu_help", "Alt / F10"),
+                ("menu_activate", "Alt / F10"),
             ] {
                 rows = rows.child(shortcut_row(label(key), binding, cx));
             }

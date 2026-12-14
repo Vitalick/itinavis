@@ -113,15 +113,39 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
     cx.update(|cx| assert_eq!(workspace.read(cx).active, shell));
     act(cx, &|win, cx| win.press("ctrl-shift-up", cx));
     check(cx, "/initial");
-    for (shortcut, placement) in [("ctrl-t", 0usize), ("ctrl-shift-t", 1usize)] {
+    for shortcut in ["ctrl-t", "ctrl-shift-t"] {
         act(cx, &|win, cx| win.press(shortcut, cx));
         act(cx, &|win, cx| {
-            assert!(win.find(("new_files", placement)).visible());
-            assert!(win.find(("new_ssh", placement)).visible());
-            assert!(win.find(("new_sftp", placement)).visible());
+            assert!(!win.has_active_dialog(cx));
+            assert!(win.find(("new_files", shell)).visible());
+            assert!(win.find(("new_ssh", shell)).visible());
+            assert!(win.find(("new_sftp", shell)).visible());
             win.press("escape", cx);
         });
     }
+    act(cx, &|win, cx| win.press("ctrl-shift-enter", cx));
+    cx.update(|cx| assert!(workspace.read(cx).expanded));
+    for keyboard in [false, true] {
+        act(cx, &|win, cx| {
+            if keyboard {
+                win.press("ctrl-t", cx)
+            } else {
+                win.click(("term-new", shell), cx)
+            }
+        });
+        act(cx, &|win, cx| {
+            let trigger = win.find(("term-new", shell)).bounds();
+            let menu = win.find("popup-menu").bounds();
+            assert!(
+                (menu.right() - trigger.right()).abs() <= gpui_kit::px(1.),
+                "{menu:?} {trigger:?}"
+            );
+            assert!(win.find(("new_ssh", shell)).visible());
+            win.press("escape", cx);
+        });
+    }
+    act(cx, &|win, cx| win.press("ctrl-shift-enter", cx));
+    cx.update(|cx| assert!(!workspace.read(cx).expanded));
     assert!(received.is_empty());
     tx.try_send(b"\x1b]7;file://server/initial/child\x07".to_vec())
         .unwrap();

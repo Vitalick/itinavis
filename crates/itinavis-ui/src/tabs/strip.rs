@@ -376,11 +376,6 @@ impl Workspace {
         let ix = data.tabs.iter().position(|&t| t == id).unwrap();
         let from = (ix / limit) * limit;
         let visible = &data.tabs[from..(from + limit).min(data.tabs.len())];
-        let plus_key = if self.settings.legacy_pane_keys {
-            "Ctrl+Shift+T"
-        } else {
-            "Ctrl+T"
-        };
         div()
             .id(("strip", group))
             .test_support()
@@ -434,15 +429,7 @@ impl Workspace {
                         .child(self.display_name(id, cx)),
                 )
             })
-            .child(
-                Button::new(("tab-add", group))
-                    .small()
-                    .ghost()
-                    .icon(assets::IconName::Plus)
-                    .accessibility_label(label("tab_new"))
-                    .tooltip(format!("{}  {plus_key}", label("tab_new")))
-                    .on_click(cx.listener(move |w, _, win, cx| w.choose_tab(id, None, win, cx))),
-            )
+            .child(self.new_tab_button(id, TabTrigger::Strip, cx))
             .child(
                 div()
                     .id(("pane-handle", group))

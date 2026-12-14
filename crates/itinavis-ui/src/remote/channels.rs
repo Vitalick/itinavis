@@ -580,7 +580,8 @@ impl Workspace {
                 } else if key.key == "t" {
                     w.choose_tab(
                         id,
-                        key.modifiers.shift.then_some(SplitAxis::Columns),
+                        (key.modifiers.shift != w.settings.legacy_pane_keys)
+                            .then_some(SplitAxis::Columns),
                         win,
                         cx,
                     );
@@ -660,17 +661,7 @@ impl Workspace {
                                 w.show_files_and_terminal(id, win, cx)
                             })),
                     )
-                    .child(
-                        Button::new(("term-new", id))
-                            .small()
-                            .ghost()
-                            .icon(assets::IconName::Plus)
-                            .accessibility_label(label("tab_new"))
-                            .tooltip(format!("{}  Ctrl+T", label("tab_new")))
-                            .on_click(
-                                cx.listener(move |w, _, win, cx| w.choose_tab(id, None, win, cx)),
-                            ),
-                    )
+                    .child(self.new_tab_button(id, tabs::TabTrigger::Terminal, cx))
                     .child(
                         Button::new(("term-max", id))
                             .small()

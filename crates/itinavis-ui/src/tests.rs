@@ -271,7 +271,7 @@ async fn file_actions_respect_the_parent_row_command_focus_and_raw_folder_name(
             match key {
                 "footer" => win.click("rename_entry", cx),
                 "context" => win.right_click(path, cx),
-                "menu" => win.click("files-menu", cx),
+                "menu" => win.click("actions-menu", cx),
                 _ => win.press(key, cx),
             }
         })

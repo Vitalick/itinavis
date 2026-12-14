@@ -1,5 +1,7 @@
 use super::{Arc, LocalFiles, Location, Placement, Workspace, bind_keys};
-use gpui_kit::{App, AppContext, TestAppContext, Window, test::TestWindowExt};
+use gpui_kit::{
+    App, AppContext, TestAppContext, Window, component::WindowExt, px, test::TestWindowExt,
+};
 
 #[gpui_kit::test]
 async fn close_and_switch_use_the_live_session_even_for_the_same_saved_profile(
@@ -130,16 +132,47 @@ async fn tab_buttons_and_keys_keep_the_cursor_and_drag_live_panes(cx: &mut TestA
     };
     act(cx, |win, cx| win.press("down", cx));
     act(cx, |win, cx| win.click(("tab-add", 0usize), cx));
-    cx.background_executor
-        .advance_clock(std::time::Duration::from_millis(300));
-    cx.run_until_parked();
-    cx.update(|cx| assert_eq!(w.read(cx).files.len(), 1));
+    act(cx, |win, cx| {
+        assert!(!win.has_active_dialog(cx));
+        let trigger = win.find(("tab-add", 0usize)).bounds();
+        let menu = win.find("popup-menu").bounds();
+        assert!(
+            (menu.left() - trigger.left()).abs() <= px(1.),
+            "{menu:?} {trigger:?}"
+        );
+        assert!(
+            (menu.top() - trigger.bottom()).abs() <= px(6.),
+            "{menu:?} {trigger:?}"
+        );
+        assert!(menu.size.width < win.rem_size() * 19.);
+        assert!(menu.size.height < win.rem_size() * 10.);
+        assert!(win.find(("new_files", 0usize)).visible());
+        assert!(win.find(("new_shell", 0usize)).visible());
+        assert!(win.try_find(("new_sftp", 0usize)).is_none());
+        win.press("escape", cx);
+    });
+    cx.update_window(window, |_, win, cx| {
+        assert_eq!(w.read(cx).files.len(), 1);
+        assert!(w.read(cx).focus.is_focused(win));
+    })
+    .unwrap();
+    act(cx, |win, cx| {
+        assert!(win.try_find("popup-menu").is_none());
+        win.click(("tab-add", 0usize), cx);
+    });
+    act(cx, |win, cx| {
+        assert!(win.find("popup-menu").visible());
+        win.click(("tab-add", 0usize), cx);
+    });
+    act(cx, |win, cx| {
+        assert!(win.try_find("popup-menu").is_none());
+        win.click(("tab-add", 0usize), cx);
+    });
     act(cx, |win, cx| win.click(("new_files", 0usize), cx));
-    cx.background_executor
-        .advance_clock(std::time::Duration::from_millis(300));
-    cx.run_until_parked();
     let second = cx.update(|cx| {
         let state = w.read(cx);
+        assert!(state.tab_popup.is_none());
+        assert_eq!(state.groups.len(), 1);
         assert!(state.active_pane(cx).on_parent());
         assert_eq!(state.groups[&0].tabs.len(), 2);
         state.active
@@ -151,6 +184,14 @@ async fn tab_buttons_and_keys_keep_the_cursor_and_drag_live_panes(cx: &mut TestA
     });
     act(cx, |win, cx| win.press("ctrl-shift-tab", cx));
     cx.update(|cx| assert_eq!(w.read(cx).active, second));
+    // A keyboard tab change also closes the popup of the previous tab.
+    act(cx, |win, cx| win.click(("tab-add", 0usize), cx));
+    act(cx, |win, cx| win.press("alt-1", cx));
+    cx.update(|cx| {
+        assert_eq!(w.read(cx).active, 0);
+        assert!(w.read(cx).tab_popup.is_none());
+    });
+    act(cx, |win, cx| win.press("alt-2", cx));
     act(cx, |win, cx| win.press("ctrl-w", cx));
     cx.update(|cx| assert!(!w.read(cx).files.contains_key(&second)));
     act(cx, |win, cx| win.press("ctrl-alt-t", cx));
@@ -218,19 +259,36 @@ async fn tab_buttons_and_keys_keep_the_cursor_and_drag_live_panes(cx: &mut TestA
         window,
         gpui_kit::size(gpui_kit::px(760.), gpui_kit::px(480.)),
     );
+    cx.update(|cx| {
+        w.update(cx, |w, cx| {
+            w.settings.tab_bar.bottom = true;
+            w.settings.show_tabs = false;
+            cx.notify();
+        })
+    });
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert!(win.try_find("rows").is_none());
         win.click(("tab-add", other), cx);
     })
     .unwrap();
-    cx.background_executor
-        .advance_clock(std::time::Duration::from_millis(300));
     cx.run_until_parked();
-    act(cx, |win, cx| win.click(("new_files", 2usize), cx));
-    cx.background_executor
-        .advance_clock(std::time::Duration::from_millis(300));
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let menu = win.find("popup-menu").bounds();
+        let trigger = win.find(("tab-add", other)).bounds();
+        assert!(menu.bottom() <= trigger.top(), "{menu:?} {trigger:?}");
+        win.press("escape", cx);
+    })
+    .unwrap();
     cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        w.update(cx, |w, cx| w.perform(crate::menus::Item::Rows, win, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    act(cx, |win, cx| win.press("down", cx));
+    act(cx, |win, cx| win.press("enter", cx));
     cx.update(|cx| {
         assert!(matches!(
             w.read(cx).layout,

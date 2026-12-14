@@ -1,14 +1,76 @@
 use super::{Bar, Bars, Item, MENUS, bars::Launcher};
 
 #[test]
+fn file_actions_are_grouped_in_function_key_order() {
+    assert_eq!(MENUS[0].title, "menu_file");
+    assert_eq!(MENUS[0].items().next(), Some(Item::New));
+    assert_eq!(MENUS[0].items().last(), Some(Item::CloseWindow));
+    assert_eq!(MENUS[1].title, "menu_actions");
+    let bars = Bars::default();
+    let keys = bars.entries(Bar::Bottom);
+    assert_eq!(MENUS[1].items().take(keys.len()).collect::<Vec<_>>(), keys);
+    let groups = bars
+        .menu(1)
+        .iter()
+        .map(|row| MENUS[1].group(row))
+        .collect::<Vec<_>>();
+    assert_eq!(groups, [0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3]);
+    for (i, menu) in MENUS.iter().enumerate() {
+        assert!(!MENUS[..i].iter().any(|m| m.id == menu.id));
+        let items = menu.items().collect::<Vec<_>>();
+        for (j, cmd) in items.iter().enumerate() {
+            assert!(!items[..j].contains(cmd), "{cmd:?}");
+        }
+    }
+}
+
+#[test]
+fn old_menu_customizations_follow_moved_commands_and_reset_cleanly() {
+    let old = r#"{"menus":{
+        "files-menu":[{"action":{"builtin":"edit"}},{"action":{"builtin":"rename"},"hidden":true},{"action":{"builtin":"open"}}],
+        "select-menu":[{"action":{"builtin":"filter"},"hidden":true}],
+        "command-menu":[{"action":{"builtin":"search"}},{"action":{"builtin":"local_shell"},"hidden":true}],
+        "launch-menu":[{"action":{"launcher":{"name":"test","occurrence":0}},"hidden":true}]
+    },"commands":[{"name":"test","command":"cd .."}]}"#;
+    let mut bars: Bars = serde_json::from_str(old).unwrap();
+    let index = |id| MENUS.iter().position(|m| m.id == id).unwrap();
+    let actions = index("actions-menu");
+    let rows = bars.menu(actions);
+    assert_eq!(rows[0].item(), Some(Item::Edit));
+    assert_eq!(rows[1].item(), Some(Item::Rename));
+    assert!(rows[1].hidden);
+    assert!(!bars.menu(0).iter().any(|r| r.item() == Some(Item::Rename)));
+    assert!(
+        bars.menu(index("search-menu"))
+            .iter()
+            .any(|r| r.item() == Some(Item::Filter) && r.hidden)
+    );
+    let tools = bars.menu(index("tools-menu"));
+    assert!(
+        tools
+            .iter()
+            .any(|r| r.item() == Some(Item::LocalShell) && r.hidden)
+    );
+    assert!(
+        tools
+            .iter()
+            .any(|r| r.launcher(&bars).is_some() && r.hidden)
+    );
+    bars.set_menu(actions, bars.default_menu(actions));
+    let reopened: Bars = serde_json::from_slice(&serde_json::to_vec(&bars).unwrap()).unwrap();
+    assert_eq!(reopened.menu(actions), bars.default_menu(actions));
+    assert_eq!(reopened.menu(index("tools-menu")), tools);
+}
+
+#[test]
 fn menu_layouts_are_independent_and_keep_the_actual_shortcuts() {
     let mut bars: Bars = serde_json::from_str(r#"{"top":false,"top_items":["quick"]}"#).unwrap();
-    assert_eq!(MENUS.len(), 8);
-    for (index, (_, _, standard)) in MENUS.iter().enumerate() {
+    for (index, menu) in MENUS.iter().enumerate() {
+        let standard = menu.items().collect::<Vec<_>>();
         let mut rows = bars.menu(index);
         assert_eq!(
             rows.iter().filter_map(|row| row.item()).collect::<Vec<_>>(),
-            *standard
+            standard
         );
         rows.swap(0, 1);
         rows[0].hidden = true;
@@ -41,7 +103,7 @@ fn menu_layouts_are_independent_and_keep_the_actual_shortcuts() {
 #[test]
 fn a_partial_or_invalid_layout_cannot_hide_settings_or_inject_another_menus_items() {
     let mut bars = Bars::default();
-    let config = MENUS.iter().position(|m| m.1 == "config-menu").unwrap();
+    let config = MENUS.iter().position(|m| m.id == "config-menu").unwrap();
     let mut rows = bars.menu(config);
     rows.truncate(2);
     rows[0].hidden = true;
@@ -56,7 +118,7 @@ fn a_partial_or_invalid_layout_cannot_hide_settings_or_inject_another_menus_item
 #[test]
 fn custom_launchers_use_current_commands_and_removed_entries_stay_removed() {
     let mut bars = Bars::default();
-    let launch = MENUS.iter().position(|m| m.1 == "launch-menu").unwrap();
+    let launch = MENUS.iter().position(|m| m.has_launchers()).unwrap();
     for command in ["first", "second"] {
         bars.commands.push(Launcher {
             name: "Example".into(),
@@ -64,8 +126,9 @@ fn custom_launchers_use_current_commands_and_removed_entries_stay_removed() {
         });
     }
     let mut rows = bars.menu(launch);
-    rows.swap(0, 3);
-    rows[2].hidden = true;
+    let last = rows.len() - 1;
+    rows.swap(0, last);
+    rows[last - 1].hidden = true;
     bars.set_menu(launch, rows);
     assert_eq!(
         bars.menu(launch)[0].launcher(&bars).unwrap().command,
@@ -78,7 +141,7 @@ fn custom_launchers_use_current_commands_and_removed_entries_stay_removed() {
     );
     bars.commands.pop();
     let rows = bars.menu(launch);
-    assert_eq!(rows.len(), 3);
+    assert_eq!(rows.len(), last);
     assert!(
         rows.iter()
             .any(|row| row.hidden && row.launcher(&bars).is_some())
@@ -184,13 +247,31 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
     };
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        for (_, id, _) in super::MENUS {
+        for menu in super::MENUS {
+            let id = &menu.id;
             assert!(win.find(*id).visible(), "{id}");
             assert!(
                 win.find(*id).bounds().right() <= win.viewport_size().width,
                 "{id}"
             );
         }
+    })
+    .unwrap();
+    for key in ["f10", "down", "enter"] {
+        press(cx, key);
+    }
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(w.read(cx).menus.popup.is_none());
+        assert!(win.find(("new_files", 0usize)).visible());
+        assert!(win.find("popup-menu").bounds().size.width < px(360.));
+    })
+    .unwrap();
+    press(cx, "escape");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("popup-menu").is_none());
+        assert!(w.read(cx).focus.is_focused(win));
     })
     .unwrap();
     for key in ["ctrl-f", "alt-f7"] {
@@ -229,15 +310,15 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        win.click("command-menu", cx);
+        win.click("tools-menu", cx);
         win.render_frame(cx);
         let popup = win.find("popup-menu").bounds();
-        let bottom = win.find("shortcut-Ctrl+Q").bounds();
+        let bottom = win.find("shortcut-Ctrl+Alt+K").bounds();
         assert!(
             bottom.bottom() <= popup.bottom() && popup.bottom() <= win.viewport_size().height,
             "{bottom:?} {popup:?}"
         );
-        assert!(popup.size.height > px(455.), "{popup:?}");
+        assert!(popup.size.height > px(400.), "{popup:?}");
     })
     .unwrap();
     press(cx, "escape");
@@ -275,10 +356,18 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
         .unwrap();
     }
     press(cx, "f10");
+    press(cx, "right");
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         let edge = win.find("shortcut-F2").bounds().right();
-        for key in ["shortcut-F3", "shortcut-Alt+Enter", "shortcut-F4"] {
+        for key in [
+            "shortcut-F3",
+            "shortcut-F4",
+            "shortcut-F5",
+            "shortcut-F6",
+            "shortcut-F7",
+            "shortcut-F8",
+        ] {
             let badge = win.find(key);
             assert!(badge.visible());
             assert!((edge - badge.bounds().right()).abs() <= px(1.), "{key}");
@@ -288,19 +377,18 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
     press(cx, "escape");
     cx.update(|cx| {
         w.update(cx, |w, _| {
-            let mut files = w.settings.bars.menu(0);
+            let mut files = w.settings.bars.menu(1);
             files[0].hidden = true;
             files.swap(1, 2);
-            w.settings.bars.set_menu(0, files);
+            w.settings.bars.set_menu(1, files);
         })
     });
     press(cx, "f10");
+    press(cx, "right");
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert!(win.try_find("shortcut-F2").is_none());
-        assert!(
-            win.find("shortcut-Alt+Enter").bounds().top() < win.find("shortcut-F3").bounds().top()
-        );
+        assert!(win.find("shortcut-F4").bounds().top() < win.find("shortcut-F3").bounds().top());
     })
     .unwrap();
     press(cx, "escape");
@@ -308,7 +396,7 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
         ("alt", Some(0)),
         ("right", Some(1)),
         ("left", Some(0)),
-        ("left", Some(7)),
+        ("left", Some(MENUS.len() - 1)),
         ("escape", None),
         ("f10", Some(0)),
         ("escape", None),
@@ -391,7 +479,7 @@ async fn saving_and_previewing_a_command_require_separate_confirmation(cx: &mut 
             cx.update_window(window, |_, win, cx| {
                 win.render_frame(cx);
                 match key {
-                    "launch-menu" | "launcher-name" | "launcher-command" | "ok" | "cancel" => {
+                    "tools-menu" | "launcher-name" | "launcher-command" | "ok" | "cancel" => {
                         win.click(key, cx)
                     }
                     s if s.starts_with('=') => win.input(&s[1..], cx),
@@ -407,8 +495,8 @@ async fn saving_and_previewing_a_command_require_separate_confirmation(cx: &mut 
     actions(
         cx,
         &[
-            "launch-menu",
-            "down",
+            "tools-menu",
+            "up",
             "enter",
             "launcher-name",
             "=Родитель",
@@ -420,12 +508,9 @@ async fn saving_and_previewing_a_command_require_separate_confirmation(cx: &mut 
     let settings = Settings::read();
     assert_eq!(settings.bars.commands.len(), 1);
     assert_eq!(settings.bars.commands[0].name, "Родитель");
-    actions(
-        cx,
-        &["launch-menu", "down", "down", "down", "enter", "cancel"],
-    );
+    actions(cx, &["tools-menu", "up", "enter", "cancel"]);
     cx.update(|cx| assert_eq!(w.read(cx).active_pane(cx).folder().path, temp.path()));
-    actions(cx, &["launch-menu", "down", "down", "down", "enter", "ok"]);
+    actions(cx, &["tools-menu", "up", "enter", "ok"]);
     cx.update(|cx| {
         assert_eq!(
             w.read(cx).active_pane(cx).folder().path,

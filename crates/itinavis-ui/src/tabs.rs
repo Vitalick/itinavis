@@ -3,6 +3,7 @@ use super::*;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
 
 mod create;
+pub(crate) use create::{TabPopup, TabTrigger};
 mod persistence;
 pub(crate) use persistence::{LayoutWriter, Resume, SavedLayout, WindowPlacement, initial_bounds};
 mod strip;
@@ -132,6 +133,8 @@ impl Workspace {
         if !self.files.contains_key(&id) {
             return;
         }
+        // Alt+digit can replace the popup's anchor without a mouse press.
+        self.tab_popup = None;
         self.dismiss_preview();
         self.expanded = false;
         self.activate(id, cx);

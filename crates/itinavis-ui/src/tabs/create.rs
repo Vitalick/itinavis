@@ -1,5 +1,7 @@
-//! A new view has two independent choices: its contents and its placement.
+//! One content menu is shared by the tab strip, terminal and keyboard.
+//! Only the explicit split commands request a different pane.
 use super::*;
+use gpui_kit::base::Popup;
 
 #[derive(Clone, Copy)]
 enum Content {
@@ -11,10 +13,115 @@ enum Content {
     Servers,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TabTrigger {
+    Strip,
+    Terminal,
+}
+
+pub(crate) struct TabPopup {
+    id: TabId,
+    trigger: TabTrigger,
+    menu: Entity<PopupMenu>,
+    _dismiss: Subscription,
+}
+
 impl Workspace {
+    pub(crate) fn new_tab_button(
+        &self,
+        id: TabId,
+        trigger: TabTrigger,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let (button, host, anchor) = match trigger {
+            TabTrigger::Strip => (
+                ("tab-add", self.group(id)),
+                "strip-options",
+                if self.settings.tab_bar.bottom {
+                    Anchor::BottomLeft
+                } else {
+                    Anchor::TopLeft
+                },
+            ),
+            TabTrigger::Terminal => (("term-new", id), "terminal-options", Anchor::TopRight),
+        };
+        let open = self
+            .tab_popup
+            .as_ref()
+            .filter(|p| p.id == id && p.trigger == trigger);
+        let showing = open.is_some();
+        let key = if self.settings.legacy_pane_keys {
+            "Ctrl+Shift+T"
+        } else {
+            "Ctrl+T"
+        };
+        let button = Button::new(button)
+            .small()
+            .ghost()
+            .open(showing)
+            .aria_expanded(showing)
+            .icon(assets::IconName::Plus)
+            .accessibility_label(label("tab_new"))
+            .tooltip(format!("{}  {key}", label("tab_new")))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |w, _, win, cx| {
+                    // An outside press already dismisses an open PopupMenu.
+                    win.prevent_default();
+                    cx.stop_propagation();
+                    if !showing {
+                        w.open_tab_menu(id, trigger, None, win, cx);
+                    }
+                }),
+            )
+            .on_click(cx.listener(move |w, event, win, cx| {
+                if matches!(event, ClickEvent::Keyboard(_)) && !showing {
+                    w.open_tab_menu(id, trigger, None, win, cx);
+                }
+            }));
+        let popup = Popup::new((host, id), button)
+            .anchor(anchor)
+            .offset(px(4.))
+            .flex_shrink_0();
+        if let Some(open) = open {
+            let shift = if anchor == Anchor::BottomLeft {
+                4.
+            } else {
+                -4.
+            };
+            popup.content(
+                div().relative().child(open.menu.clone()).with_animation(
+                    "tab-menu-enter",
+                    Animation::new(std::time::Duration::from_millis(120))
+                        .with_easing(|t| 1. - (1. - t).powi(3)),
+                    move |d, t| d.top(px(shift * (1. - t))).opacity(t),
+                ),
+            )
+        } else {
+            popup
+        }
+    }
+
     pub(crate) fn choose_tab(
         &mut self,
         id: TabId,
+        split: Option<SplitAxis>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // A maximized shell hides the tab strip. Its toolbar has its own plus.
+        let trigger = if self.expanded && self.files.get(&id).is_some_and(|s| s.terminal_tab) {
+            TabTrigger::Terminal
+        } else {
+            TabTrigger::Strip
+        };
+        self.open_tab_menu(id, trigger, split, win, cx);
+    }
+
+    fn open_tab_menu(
+        &mut self,
+        id: TabId,
+        trigger: TabTrigger,
         split: Option<SplitAxis>,
         win: &mut Window,
         cx: &mut Context<Self>,
@@ -23,71 +130,95 @@ impl Workspace {
             return;
         };
         let source = slot.pane.entity_id();
+        let channels = !self.locked(id, cx)
+            && slot
+                .session
+                .as_ref()
+                .is_some_and(|s| s.has_terminal() && !s.disconnected());
         let owner = cx.weak_entity();
-        let mut choices = vec![
-            (Content::Files, "new_files"),
-            (Content::Drives, "all_drives"),
-            (Content::LocalShell, "new_shell"),
-        ];
-        if !self.locked(id, cx) && slot.session.as_ref().is_some_and(|s| s.has_terminal()) {
-            choices.extend([(Content::Sftp, "new_sftp"), (Content::Ssh, "new_ssh")]);
-        }
-        choices.push((Content::Servers, "ssh_servers"));
-        win.open_dialog(cx, move |dialog, win, _| {
-            let open = |what, axis| {
+        let menu = PopupMenu::build(win, cx, |menu, win, cx| {
+            let item = |what, key: &'static str, icon: assets::IconName| {
                 let owner = owner.clone();
-                move |_: &ClickEvent, win: &mut Window, cx: &mut App| {
+                PopupMenuItem::element(move |_, _| {
+                    div()
+                        .id((key, id))
+                        .test_support()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(label(key))
+                })
+                .accessibility_label(label(key))
+                .icon(icon)
+                .on_click(move |_, win, cx| {
+                    // Restore focus before opening a shell, a file tab or the server manager.
                     let owner = owner.clone();
-                    win.close_dialog(cx);
                     win.defer(cx, move |win, cx| {
                         let _ = owner.update(cx, |w, cx| {
                             if w.files
                                 .get(&id)
                                 .is_some_and(|s| s.pane.entity_id() == source)
                             {
-                                w.create_view(id, what, axis, win, cx);
+                                w.create_view(id, what, split, win, cx);
                             }
                         });
                     });
-                }
+                })
             };
-            let mut rows = div().flex().flex_col().gap_2().text_sm();
-            for &(what, key) in &choices {
-                let mut row = div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(div().flex_1().min_w_0().truncate().child(label(key)));
-                for (i, (axis, caption)) in [
-                    (None, "new_tab_here"),
-                    (Some(SplitAxis::Columns), "new_right"),
-                    (Some(SplitAxis::Rows), "new_below"),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    if split.is_none() || axis == split {
-                        row = row.child(
-                            Button::new((key, i))
-                                .small()
-                                .min_w(win.rem_size() * 5.)
-                                .label(label(caption))
-                                .accessibility_label(format!("{} · {}", label(key), label(caption)))
-                                .on_click(open(what, axis)),
-                        );
-                    }
-                }
-                rows = rows.child(row);
-            }
-            dialog
-                .title(label(match split {
-                    None => "tab_new",
-                    Some(SplitAxis::Columns) => "columns",
-                    Some(SplitAxis::Rows) => "rows",
-                }))
-                .width((win.rem_size() * 34.).min(win.viewport_size().width - px(32.)))
-                .child(rows)
+            let title = match split {
+                None => "tab_new",
+                Some(SplitAxis::Columns) => "columns",
+                Some(SplitAxis::Rows) => "rows",
+            };
+            menu.accessibility_label(label(title))
+                .action_context(win.focused(cx).unwrap_or_else(|| self.focus.clone()))
+                .min_w((win.rem_size() * 14.).min(win.viewport_size().width - px(16.)))
+                .scrollable(true)
+                .max_h((win.viewport_size().height - px(24.)).max(px(64.)))
+                .item(item(Content::Files, "new_files", assets::IconName::Folder))
+                .item(item(
+                    Content::Drives,
+                    "all_drives",
+                    assets::IconName::Monitor,
+                ))
+                .item(item(
+                    Content::LocalShell,
+                    "new_shell",
+                    assets::IconName::SquareTerminal,
+                ))
+                .separator()
+                .when(channels, |menu| {
+                    menu.item(item(
+                        Content::Sftp,
+                        "new_sftp",
+                        assets::IconName::FolderOpen,
+                    ))
+                    .item(item(
+                        Content::Ssh,
+                        "new_ssh",
+                        assets::IconName::Terminal,
+                    ))
+                })
+                .item(item(
+                    Content::Servers,
+                    "ssh_servers",
+                    assets::IconName::Network,
+                ))
         });
+        let dismiss = cx.subscribe(&menu, |w, menu, _: &DismissEvent, cx| {
+            if w.tab_popup.as_ref().is_some_and(|p| p.menu == menu) {
+                w.tab_popup = None;
+                cx.notify();
+            }
+        });
+        menu.focus_handle(cx).focus(win, cx);
+        self.tab_popup = Some(TabPopup {
+            id,
+            trigger,
+            menu,
+            _dismiss: dismiss,
+        });
+        cx.notify();
     }
 
     fn create_view(

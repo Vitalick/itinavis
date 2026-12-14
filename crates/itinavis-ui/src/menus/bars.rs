@@ -64,7 +64,7 @@ impl MenuRow {
 
     pub(crate) fn title(&self) -> String {
         match &self.action {
-            MenuAction::Builtin(item) => label(item.label()),
+            MenuAction::Builtin(item) => item.menu_title(),
             MenuAction::Launcher { name, .. } => name.clone(),
         }
     }
@@ -88,8 +88,67 @@ pub(crate) struct Bars {
     top_items: Vec<Item>,
     side_items: Vec<Item>,
     bottom_items: Vec<Item>,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "read_menus",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
     menus: BTreeMap<String, Vec<MenuRow>>,
+}
+
+// Move only actions that actually belonged to the old menu. Do this at
+// deserialization so a later reset cannot revive old hidden flags.
+fn read_menus<'de, D: serde::Deserializer<'de>>(
+    de: D,
+) -> Result<BTreeMap<String, Vec<MenuRow>>, D::Error> {
+    use Item::*;
+    let mut menus = BTreeMap::<String, Vec<MenuRow>>::deserialize(de)?;
+    let mut moved = Vec::new();
+    for (old, rows) in &mut menus {
+        rows.retain(|row| {
+            let target = match (old.as_str(), row.item()) {
+                (
+                    "files-menu",
+                    Some(
+                        Rename | View | Edit | Copy | Move | Create | Delete | CopyTo | MoveTo
+                        | Synchronize | Transfers,
+                    ),
+                ) => "actions-menu",
+                ("files-menu", Some(Refresh)) | ("command-menu", Some(Quick)) => "view-menu",
+                ("files-menu", Some(LinkFolders)) => "window-menu",
+                ("select-menu", Some(Filter | ClearFilter))
+                | ("command-menu", Some(Search | QuickFind | Next)) => "search-menu",
+                ("command-menu", Some(Bookmarks | Computer | Drive))
+                | ("view-menu", Some(New | NewWindow | CloseTab)) => "files-menu",
+                ("command-menu", Some(Stream)) => "network-menu",
+                (
+                    "command-menu",
+                    Some(
+                        Measure | Map | Details | Sqlite | Focus | LocalShell | SendCommand
+                        | TerminalLock | LockAll,
+                    ),
+                )
+                | ("view-menu", Some(Colors))
+                | ("launch-menu", Some(Launch | Manage) | None) => "tools-menu",
+                (
+                    "view-menu",
+                    Some(
+                        Workspace | Remember | Startup | Detach | OpenWorkspace | SaveWorkspace
+                        | Columns | Rows | Swap | Close,
+                    ),
+                ) => "window-menu",
+                _ => return true,
+            };
+            moved.push((target, row.clone()));
+            false
+        });
+    }
+    menus.remove("command-menu");
+    menus.remove("launch-menu");
+    for (target, row) in moved {
+        menus.entry(target.to_owned()).or_default().push(row);
+    }
+    Ok(menus)
 }
 
 fn read_top_items<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<Item>, D::Error> {
@@ -123,15 +182,15 @@ impl Default for Bars {
 
 impl Bars {
     pub(crate) fn default_menu(&self, index: usize) -> Vec<MenuRow> {
-        let (key, _, entries) = MENUS[index];
-        let mut rows: Vec<_> = entries
-            .iter()
-            .map(|&item| MenuRow {
+        let layout = &MENUS[index];
+        let mut rows: Vec<_> = layout
+            .items()
+            .map(|item| MenuRow {
                 action: MenuAction::Builtin(item),
                 hidden: false,
             })
             .collect();
-        if key == "menu_launch" {
+        if layout.has_launchers() {
             let mut seen = BTreeMap::new();
             for command in &self.commands {
                 let count = seen.entry(&command.name).or_insert(0);
@@ -150,7 +209,7 @@ impl Bars {
 
     pub(crate) fn menu(&self, index: usize) -> Vec<MenuRow> {
         let mut available = self.default_menu(index);
-        let Some(saved) = self.menus.get(MENUS[index].1) else {
+        let Some(saved) = self.menus.get(MENUS[index].id) else {
             return available;
         };
         // Whitelist the entries from this menu, drop duplicates and removed
@@ -168,7 +227,7 @@ impl Bars {
     }
 
     pub(crate) fn set_menu(&mut self, index: usize, rows: Vec<MenuRow>) {
-        let id = MENUS[index].1;
+        let id = MENUS[index].id;
         if rows == self.default_menu(index) {
             self.menus.remove(id);
         } else {

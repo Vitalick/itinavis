@@ -9,7 +9,9 @@ use itinavis_files_ui::PaneCommand;
 use serde::{Deserialize, Serialize};
 mod bars;
 mod dialogs;
+mod layout;
 pub(crate) use bars::{Bar, Bars, MenuRow};
+pub(crate) use layout::{MENUS, Menu};
 #[cfg(test)]
 mod tests;
 
@@ -61,6 +63,7 @@ items! {
     LinkFolders => ("linked_paths", ""),
     Sqlite => ("sql_menu", ""),
     Mark => ("menu_mark", "Insert"),
+    MarkRange => ("mark_block", "Shift+Space"),
     All => ("menu_all", "Ctrl+A"),
     Invert => ("menu_invert", ""),
     MarkMask => ("mark_mask", ""),
@@ -102,10 +105,12 @@ items! {
     SaveWorkspace => ("snapshot_save", ""),
     OpenWorkspace => ("snapshot_open", ""),
     Detach => ("tab_detach", "Ctrl+Alt+W"),
+    Reopen => ("tab_reopen", "Ctrl+Alt+T"),
     CloseTab => ("tab_close", "Ctrl+W"),
+    CloseWindow => ("menu_close_window", ""),
     Columns => ("columns", "Ctrl+Shift+T"),
     Rows => ("rows", ""),
-    Swap => ("pane_swap", "Ctrl+U"),
+    Swap => ("menu_swap", "Ctrl+U"),
     Close => ("close", "Ctrl+Shift+W"),
     Settings => ("settings", "Ctrl+,"),
     Bars => ("custom_bars", ""),
@@ -144,134 +149,26 @@ impl Item {
         }
     }
 
+    fn menu_title(self) -> String {
+        label(match self {
+            Self::Rename => "menu_rename",
+            Self::View => "menu_view",
+            Self::Edit => "menu_edit",
+            Self::Move => "menu_move",
+            Self::Create => "menu_create",
+            Self::Delete => "menu_delete",
+            Self::Settings => "menu_preferences",
+            _ => self.label(),
+        })
+    }
+
     fn shortcut(self, legacy: bool) -> &'static str {
+        if self == Self::CloseWindow && cfg!(windows) {
+            return "Alt+F4";
+        }
         self.for_layout(legacy).default_key()
     }
 }
-
-pub(crate) type Menu = (&'static str, &'static str, &'static [Item]);
-pub(crate) const MENUS: &[Menu] = &[
-    (
-        "files",
-        "files-menu",
-        &[
-            Item::Rename,
-            Item::View,
-            Item::Properties,
-            Item::Versions,
-            Item::Edit,
-            Item::NewFile,
-            Item::ExternalEditor,
-            Item::Copy,
-            Item::Move,
-            Item::CopyTo,
-            Item::MoveTo,
-            Item::Create,
-            Item::Delete,
-            Item::Open,
-            Item::Path,
-            Item::Refresh,
-            Item::Synchronize,
-            Item::LinkFolders,
-            Item::Transfers,
-        ],
-    ),
-    (
-        "menu_select",
-        "select-menu",
-        &[
-            Item::Mark,
-            Item::All,
-            Item::Invert,
-            Item::MarkMask,
-            Item::UnmarkMask,
-            Item::Filter,
-            Item::ClearFilter,
-        ],
-    ),
-    (
-        "menu_commands",
-        "command-menu",
-        &[
-            Item::Search,
-            Item::QuickFind,
-            Item::Next,
-            Item::Measure,
-            Item::Map,
-            Item::Details,
-            Item::Sqlite,
-            Item::Bookmarks,
-            Item::Computer,
-            Item::Drive,
-            Item::Focus,
-            Item::LocalShell,
-            Item::Stream,
-            Item::SendCommand,
-            Item::TerminalLock,
-            Item::LockAll,
-            Item::Quick,
-        ],
-    ),
-    (
-        "menu_network",
-        "network-menu",
-        &[
-            Item::Servers,
-            Item::Session,
-            Item::QuickConnect,
-            Item::Transfers,
-        ],
-    ),
-    (
-        "view",
-        "view-menu",
-        &[
-            Item::Workspace,
-            Item::Remember,
-            Item::Startup,
-            Item::Colors,
-            Item::List,
-            Item::Brief,
-            Item::Detailed,
-            Item::Hidden,
-            Item::Brackets,
-            Item::ResetTab,
-            Item::New,
-            Item::NewWindow,
-            Item::SaveWorkspace,
-            Item::OpenWorkspace,
-            Item::Detach,
-            Item::CloseTab,
-            Item::Columns,
-            Item::Rows,
-            Item::Swap,
-            Item::Close,
-        ],
-    ),
-    (
-        "menu_config",
-        "config-menu",
-        &[
-            Item::Settings,
-            Item::Bars,
-            Item::Import,
-            Item::Undo,
-            Item::Appearance,
-            Item::Language,
-        ],
-    ),
-    ("menu_launch", "launch-menu", &[Item::Launch, Item::Manage]),
-    (
-        "menu_help",
-        "help-menu",
-        &[
-            Item::Shortcuts,
-            Item::Handbook,
-            Item::Diagnostics,
-            Item::About,
-        ],
-    ),
-];
 
 struct Popup {
     index: usize,
@@ -339,6 +236,7 @@ impl Workspace {
                 | Path
                 | Refresh
                 | Mark
+                | MarkRange
                 | All
                 | Invert
                 | MarkMask
@@ -400,6 +298,7 @@ impl Workspace {
             Mark | Measure if p.current().is_none() || !p.ready() => Some("needs_selection"),
             Computer if p.folder().source.is_remote() => Some("needs_local"),
             Quick if self.preview.is_none() && p.on_parent() => Some("needs_selection"),
+            Reopen if self.closed.is_empty() => Some("menu_no_closed"),
             Manage if self.settings.bars.commands.is_empty() => Some("no_commands"),
             SendCommand | LockAll if !self.files.values().any(|slot| slot.shell.is_some()) => {
                 Some("terminal_missing")
@@ -477,6 +376,7 @@ impl Workspace {
                 p.mark(cx);
                 p.step(1, cx)
             }),
+            MarkRange => self.update_pane(cx, FilePane::mark_range),
             All => self.update_pane(cx, FilePane::mark_all),
             Invert => self.update_pane(cx, FilePane::invert_marks),
             MarkMask | UnmarkMask => self.mask_dialog(cmd, win, cx),
@@ -528,7 +428,13 @@ impl Workspace {
                 cx.notify();
             }
             New => self.choose_tab(self.active, None, win, cx),
+            Reopen => self.reopen_tab(win, cx),
             CloseTab => self.close_tab(self.active, win, cx),
+            CloseWindow => {
+                if self.request_exit(win, cx) {
+                    win.remove_window();
+                }
+            }
             Columns => self.choose_tab(self.active, Some(SplitAxis::Columns), win, cx),
             Rows => self.choose_tab(self.active, Some(SplitAxis::Rows), win, cx),
             Swap => self.swap_panes(cx),
@@ -568,12 +474,12 @@ impl Workspace {
             .take()
             .and_then(|v| v.previous)
             .or_else(|| win.focused(cx));
-        let (key, _, _) = MENUS[index];
+        let layout = &MENUS[index];
         let items = self.settings.bars.menu(index);
         let owner = cx.weak_entity();
         let popup = PopupMenu::build(win, cx, |mut menu, win, cx| {
             menu = menu
-                .accessibility_label(label(key))
+                .accessibility_label(label(layout.title))
                 .scrollable(true)
                 .min_w((win.rem_size() * 28.).min(win.viewport_size().width - px(16.)))
                 .max_w((win.rem_size() * 33.).min(win.viewport_size().width - px(16.)))
@@ -584,7 +490,18 @@ impl Workspace {
             if items.iter().all(|row| row.hidden) {
                 menu = menu.item(PopupMenuItem::new(label("bar_menu_empty")).disabled(true));
             }
+            let mut last_group = None;
             for row in items.iter().filter(|row| !row.hidden) {
+                let group = layout.group(row);
+                if last_group != Some(group) {
+                    if last_group.is_some() {
+                        menu = menu.separator();
+                    }
+                    if let Some(title) = layout.heading(group) {
+                        menu = menu.label(label(title));
+                    }
+                    last_group = Some(group);
+                }
                 let owner = owner.clone();
                 if let Some(cmd) = row.item() {
                     let key = row.shortcut(self.settings.legacy_pane_keys);
@@ -703,7 +620,8 @@ impl Workspace {
             .flex_shrink_0()
             .px_1()
             .bg(cx.theme().title_bar)
-            .children(MENUS.iter().enumerate().map(|(i, &(caption, id, _))| {
+            .children(MENUS.iter().enumerate().map(|(i, menu)| {
+                let (caption, id) = (menu.title, menu.id);
                 let open = self.menus.popup.as_ref().filter(|m| m.index == i);
                 div()
                     .id(("menu-tab", i))
