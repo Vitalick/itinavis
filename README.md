@@ -171,12 +171,12 @@ Local and SFTP files use temporary names. S3 uses conditional requests. A move c
 
 Click a server to select it. Right-click to edit settings. Click **SFTP** for files or **SSH** for a terminal. Double-click the server name to open both tabs. Select multiple servers using checkboxes, Ctrl or Shift and choose a group action. Storage-only profiles support the file action. These buttons leave the saved profile settings intact.
 
-Use **+** in the server list to add a server. The editor shows just one profile. **Save** returns to the list. **Connect** uses the form without saving its changes. To add a server to a group, right-click the group. The folder button creates a group.
+Use **+** in the server list to add a server. The editor shows just one profile. **Save** returns to the list. **Connect** uses the form without saving its changes. To add a server to a group, right-click the group. The folder button creates a group. Right-click empty space in the list to add a server, create a group or import profiles. This menu also works when the list is empty.
 
 Drag the divider to resize the sidebar. A double-click resets its width. The filter switches between all servers, favorites, recent connections and active sessions. **By name** sorts groups and servers within their parent. **Manual** restores the saved order and enables moving servers from the context menu. New groups start collapsed. The sidebar and server picker share selections and restore the order and expanded folders from `ssh-profiles.tree.json`.
 
 - Check groups, including empty ones, or individual servers. **Select all** includes matches in collapsed folders. **Clear selection** removes the marks.
-- Press **Delete** or use the trash button to review the selected items before removal. Removing a whole group includes its nested groups and servers.
+- Press **Delete** or use the trash button above the list. It targets the checked items, or the current row if nothing is checked. Review the list before confirming. Removing a whole group includes its nested groups and servers.
 - **Manage > Clear server list** removes all saved servers and groups after confirmation, including those hidden by a filter. Open sessions stay connected and stored keys are kept.
 - **Import > Undo last import** appears while the imported catalog is unchanged. Review the counts before confirming. Sorting or expanding folders leaves this option available.
 

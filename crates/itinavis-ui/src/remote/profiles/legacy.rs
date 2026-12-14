@@ -32,7 +32,7 @@ use gpui_kit::{
     component::{
         ActiveTheme, Disableable, Sizable, WindowExt,
         button::{Button, ButtonVariants},
-        menu::{DropdownMenu, PopupMenuItem},
+        menu::{DropdownMenu, PopupMenu, PopupMenuItem},
     },
     div,
     prelude::FluentBuilder,
@@ -367,23 +367,29 @@ impl Manager {
             .dropdown_caret(true)
             .accessibility_label(label("legacy_menu"))
             .disabled(self.store.read(cx).busy || self.store.read(cx).path.is_none())
-            .dropdown_menu(move |mut menu, _, _| {
-                for source in [Source::Xml, Source::Toml]
-                    .into_iter()
-                    .chain(can_undo.then_some(Source::Undo))
-                {
-                    let owner = weak.clone();
-                    if matches!(source, Source::Undo) {
-                        menu = menu.separator();
-                    }
-                    menu = menu.item(PopupMenuItem::new(label(source.title())).on_click(
-                        move |_, win, cx| {
-                            let _ = owner.update(cx, |m, cx| m.open_legacy(source, win, cx));
-                        },
-                    ));
-                }
-                menu
-            })
+            .dropdown_menu(move |menu, _, _| Self::import_items(menu, &weak, can_undo))
+    }
+
+    pub(super) fn import_items(
+        mut menu: PopupMenu,
+        weak: &WeakEntity<Self>,
+        can_undo: bool,
+    ) -> PopupMenu {
+        for source in [Source::Xml, Source::Toml]
+            .into_iter()
+            .chain(can_undo.then_some(Source::Undo))
+        {
+            let owner = weak.clone();
+            if matches!(source, Source::Undo) {
+                menu = menu.separator();
+            }
+            menu = menu.item(PopupMenuItem::new(label(source.title())).on_click(
+                move |_, win, cx| {
+                    let _ = owner.update(cx, |m, cx| m.open_legacy(source, win, cx));
+                },
+            ));
+        }
+        menu
     }
 
     fn open_legacy(&mut self, source: Source, win: &mut Window, cx: &mut Context<Self>) {

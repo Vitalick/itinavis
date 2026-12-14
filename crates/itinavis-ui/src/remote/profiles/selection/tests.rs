@@ -129,12 +129,26 @@ async fn bulk_removal_can_be_cancelled_and_keeps_connected_tabs_open(cx: &mut Te
         })
         .unwrap();
     cx.run_until_parked();
-    panel.update(cx, |m, cx| m.check(cx, |s| s.extend([1, 2])));
-    cx.run_until_parked();
+    let trash_bounds = |cx: &mut TestAppContext, count: usize| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert_eq!(panel.read(cx).store.read(cx).checked.len(), count);
+            assert_eq!(win.find_all("server-remove-current").len(), 1);
+            assert!(win.try_find("server-remove-checked").is_none());
+            let trash = win.find("server-remove-current");
+            assert!(trash.visible());
+            assert!(trash.bounds().bottom() <= win.find("ssh-profiles").bounds().top());
+            trash.bounds()
+        })
+        .unwrap()
+    };
+    let initial = trash_bounds(cx, 0);
     let trigger = |cx: &mut TestAppContext, key: &'static str| {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             match key {
+                "first" => win.click(("check-server", 1usize), cx),
+                "second" => win.click(("check-server", 2usize), cx),
                 "menu" => win.right_click(("server", 1usize), cx),
                 "up" | "enter" => win.press(key, cx),
                 "cancel" | "ok" => {
@@ -150,11 +164,21 @@ async fn bulk_removal_can_be_cancelled_and_keeps_connected_tabs_open(cx: &mut Te
         .unwrap();
         cx.run_until_parked();
     };
+    for (key, count) in [
+        ("first", 1),
+        ("server-select-all", 3),
+        ("server-clear-selection", 0),
+        ("first", 1),
+        ("second", 2),
+    ] {
+        trigger(cx, key);
+        assert_eq!(trash_bounds(cx, count), initial, "{key}");
+    }
     for key in ["menu", "up", "enter", "cancel"] {
         trigger(cx, key);
     }
     assert_eq!(catalog::load(&path).unwrap(), before);
-    trigger(cx, "server-remove-checked");
+    trigger(cx, "server-remove-current");
     trigger(cx, "ok");
     let saved = catalog::load(&path).unwrap();
     assert_eq!(saved.profiles, [before.profiles[2].clone()]);
@@ -169,22 +193,13 @@ async fn bulk_removal_can_be_cancelled_and_keeps_connected_tabs_open(cx: &mut Te
     });
 }
 
-#[gpui_kit::test]
-async fn sidebar_can_remove_empty_groups_and_review_the_full_catalogue(cx: &mut TestAppContext) {
-    let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("profiles.json");
-    let mut before = three_profiles();
-    before.ensure_group("Empty/Nested").unwrap();
-    before.ensure_group("Other").unwrap();
-    before.ensure_group("Kept").unwrap();
-    before.profiles[2].group = "Kept".into();
-    before.profiles[2].storage = Some(crate::remote::Storage::Unavailable(
-        serde_json::json!({"type": "future-provider"}),
-    ));
-    crate::settings::write_json(&path, &before).unwrap();
+async fn open_sidebar(
+    cx: &mut TestAppContext,
+    path: &std::path::Path,
+) -> (gpui_kit::AnyWindowHandle, gpui_kit::Entity<Manager>) {
     let folder = Location {
         source: Arc::new(LocalFiles),
-        path: temp.path().into(),
+        path: path.parent().unwrap().into(),
     };
     let (window, w) = cx
         .update(|cx| {
@@ -200,7 +215,7 @@ async fn sidebar_can_remove_empty_groups_and_review_the_full_catalogue(cx: &mut 
     cx.simulate_window_resize(window, size(px(1260.), px(860.)));
     let panel = cx
         .update_window(window, |_, win, cx| {
-            let store = Store::open(Ok(path.clone()), cx);
+            let store = Store::open(Ok(path.to_owned()), cx);
             w.update(cx, |v, cx| {
                 let panel = Manager::sidebar(v, Some(store), win, cx);
                 v.servers = Some(panel.clone());
@@ -213,6 +228,91 @@ async fn sidebar_can_remove_empty_groups_and_review_the_full_catalogue(cx: &mut 
         })
         .unwrap();
     cx.run_until_parked();
+    (window, panel)
+}
+
+#[gpui_kit::test]
+async fn sidebar_context_menu_belongs_to_the_list_and_yields_to_rows(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    let (window, panel) = open_sidebar(cx, &path).await;
+    for target in ["header", "empty", "background", "server", "group"] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            match target {
+                "header" => win.right_click("server-heading", cx),
+                "server" => win.right_click(("server", 1usize), cx),
+                "group" => win.right_click("server-group-Team", cx),
+                _ => win.right_click("ssh-profiles", cx),
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            if target == "header" {
+                assert!(win.try_find("popup-menu").is_none());
+                return;
+            }
+            assert_eq!(win.find_all("popup-menu").len(), 1, "{target}");
+            let mut menu = win.within("popup-menu");
+            let commands: &[&str] = match target {
+                "server" => &["ssh_edit"],
+                "group" => &["server_group_rename"],
+                _ => &[
+                    "ssh_new",
+                    "server_group_new",
+                    "legacy_menu",
+                    "server_clear_catalog",
+                ],
+            };
+            for key in commands {
+                assert!(menu.find_by_label(&itinavis::label(key)).visible(), "{key}");
+            }
+            if target == "empty" {
+                let action = menu.find_by_label(&itinavis::label("server_group_new"));
+                menu.click(action.path().last().unwrap().clone(), cx);
+            } else {
+                win.press("escape", cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        if target == "empty" {
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                win.click("server-group-name", cx);
+                win.input("Team", cx);
+                win.click("ok", cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+            assert_eq!(catalog::load(&path).unwrap().groups, ["Team"]);
+            panel.update(cx, |m, cx| {
+                m.store.update(cx, |s, cx| {
+                    s.data.profiles = three_profiles().profiles;
+                    cx.notify();
+                });
+            });
+            cx.run_until_parked();
+        }
+    }
+}
+
+#[gpui_kit::test]
+async fn sidebar_can_remove_empty_groups_and_review_the_full_catalogue(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    let mut before = three_profiles();
+    before.ensure_group("Empty/Nested").unwrap();
+    before.ensure_group("Other").unwrap();
+    before.ensure_group("Kept").unwrap();
+    before.profiles[2].group = "Kept".into();
+    before.profiles[2].storage = Some(crate::remote::Storage::Unavailable(
+        serde_json::json!({"type": "future-provider"}),
+    ));
+    crate::settings::write_json(&path, &before).unwrap();
+    let (window, panel) = open_sidebar(cx, &path).await;
     let action = |cx: &mut TestAppContext, key: &'static str| {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
@@ -274,7 +374,7 @@ async fn sidebar_can_remove_empty_groups_and_review_the_full_catalogue(cx: &mut 
         action(cx, key);
     }
     assert_eq!(catalog::load(&path).unwrap(), before);
-    for key in ["server-remove-checked", "selection", "ok"] {
+    for key in ["server-remove-current", "selection", "ok"] {
         action(cx, key);
     }
     let after = catalog::load(&path).unwrap();

@@ -458,53 +458,41 @@ impl Manager {
                         )
                     }),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_1()
-                    .items_center()
-                    .when(!store.checked.is_empty(), |d| {
-                        d.child(self.connect_button(
+            .when(!store.checked.is_empty(), |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_1()
+                        .items_center()
+                        .child(self.connect_button(
                             "server-open-files",
                             None,
                             Mode::Files,
                             storage,
                             cx,
                         ))
-                    })
-                    .when(!storage && !store.checked.is_empty(), |d| {
-                        d.child(self.connect_button(
-                            "server-open-ssh",
-                            None,
-                            Mode::Terminal,
-                            false,
-                            cx,
-                        ))
-                        .child(self.connect_button(
-                            "server-open-many",
-                            None,
-                            Mode::Both,
-                            false,
-                            cx,
-                        ))
-                    })
-                    .when(storage, |d| {
-                        d.child(div().text_xs().child(label("server_files_only")))
-                    })
-                    .child(
-                        Button::new("server-remove-checked")
-                            .xsmall()
-                            .ghost()
-                            .icon(assets::IconName::Trash)
-                            .label(label("menu_delete"))
-                            .accessibility_label(label("server_remove_many"))
-                            .disabled(store.busy || store.path.is_none())
-                            .on_click(
-                                cx.listener(|m, _, win, cx| m.remove_profiles(None, win, cx)),
-                            ),
-                    ),
-            )
+                        .when(!storage, |d| {
+                            d.child(self.connect_button(
+                                "server-open-ssh",
+                                None,
+                                Mode::Terminal,
+                                false,
+                                cx,
+                            ))
+                            .child(self.connect_button(
+                                "server-open-many",
+                                None,
+                                Mode::Both,
+                                false,
+                                cx,
+                            ))
+                        })
+                        .when(storage, |d| {
+                            d.child(div().text_xs().child(label("server_files_only")))
+                        }),
+                )
+            })
             .into_any_element()
     }
 }

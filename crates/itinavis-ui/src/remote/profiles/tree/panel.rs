@@ -52,7 +52,40 @@ impl Manager {
         self.open_editor(None, Page::Batch, win, cx);
     }
 
-    fn action_menu(mut menu: PopupMenu, owner: &WeakEntity<Self>, cx: &App) -> PopupMenu {
+    pub(super) fn creation_items(
+        menu: PopupMenu,
+        owner: &WeakEntity<Self>,
+        group: &str,
+        disabled: bool,
+    ) -> PopupMenu {
+        let add = owner.clone();
+        let create = owner.clone();
+        let group = group.to_owned();
+        menu.item(
+            PopupMenuItem::new(label("ssh_new"))
+                .icon(assets::IconName::Plus)
+                .disabled(disabled)
+                .on_click(move |_, win, cx| {
+                    let _ = add.update(cx, |m, cx| m.open_profile_in(group.clone(), win, cx));
+                }),
+        )
+        .item(
+            PopupMenuItem::new(label("server_group_new"))
+                .icon(assets::IconName::FolderPlus)
+                .disabled(disabled)
+                .on_click(move |_, win, cx| {
+                    let _ = create.update(cx, |m, cx| m.group_dialog(None, win, cx));
+                }),
+        )
+    }
+
+    pub(super) fn action_menu(
+        mut menu: PopupMenu,
+        owner: &WeakEntity<Self>,
+        win: &mut Window,
+        cx: &mut Context<PopupMenu>,
+        include_import: bool,
+    ) -> PopupMenu {
         let Some(manager) = owner.upgrade() else {
             return menu;
         };
@@ -69,17 +102,20 @@ impl Manager {
                         let _ = weak.update(cx, |m, cx| callback(m, win, cx));
                     })
             };
+        let side = m.sidebar;
+        let right = m
+            .owner
+            .upgrade()
+            .is_some_and(|w| w.read(cx).server_view.right);
+        let can_undo = store.can_undo_import;
+        menu = Self::creation_items(menu, owner, "", disabled);
+        if include_import && !disabled {
+            let weak = owner.clone();
+            menu = menu.submenu(label("legacy_menu"), win, cx, move |menu, _, _| {
+                Self::import_items(menu, &weak, can_undo)
+            });
+        }
         menu = menu
-            .item(
-                action("ssh_new", !disabled, |m, w, cx| m.open_profile(None, w, cx))
-                    .icon(assets::IconName::Plus),
-            )
-            .item(
-                action("server_group_new", !disabled, |m, w, cx| {
-                    m.group_dialog(None, w, cx)
-                })
-                .icon(assets::IconName::FolderPlus),
-            )
             .separator()
             .item(action("server_default_settings", !disabled, |m, w, cx| {
                 m.open_editor(None, Page::Defaults, w, cx);
@@ -87,11 +123,7 @@ impl Manager {
             .item(action("keyring_title", true, |m, w, cx| {
                 m.keyring(false, w, cx)
             }));
-        if m.sidebar {
-            let right = m
-                .owner
-                .upgrade()
-                .is_some_and(|o| o.read(cx).server_view.right);
+        if side {
             menu = menu
                 .separator()
                 .item(action(
@@ -122,7 +154,6 @@ impl Manager {
             .upgrade()
             .is_some_and(|w| w.read(cx).server_view.pinned);
         let pin = if pinned { "ssh_unpin" } else { "ssh_sidebar" };
-        let owner = cx.weak_entity();
         let store = self.store.read(cx);
         let disabled = store.busy || store.path.is_none();
         let icon = |id: &'static str, icon: assets::IconName, key: &'static str| {
@@ -135,6 +166,7 @@ impl Manager {
         };
         div()
             .id("server-heading")
+            .test_support()
             .flex()
             .items_center()
             .gap_1()
@@ -188,7 +220,6 @@ impl Manager {
                         })),
                 )
             })
-            .context_menu(move |menu, _, cx| Self::action_menu(menu, &owner, cx))
             .into_any_element()
     }
 
@@ -210,7 +241,9 @@ impl Manager {
                     .ghost()
                     .label(label("server_manage"))
                     .dropdown_caret(true)
-                    .dropdown_menu(move |menu, _, cx| Self::action_menu(menu, &owner, cx)),
+                    .dropdown_menu(move |menu, win, cx| {
+                        Self::action_menu(menu, &owner, win, cx, false)
+                    }),
             )
             .into_any_element()
     }
@@ -303,19 +336,20 @@ impl Manager {
     pub(super) fn selection_bar(&self, cx: &Context<Self>) -> AnyElement {
         let store = self.store.read(cx);
         let (marked, total) = self.matching_state(cx);
-        div()
+        let count = store.mark_count();
+        let remove = if count == 0 {
+            label("server_remove_current")
+        } else {
+            format!("{} ({count}) · Del", label("server_remove_many"))
+        };
+        // Only the selection controls wrap. The trash button keeps its own slot.
+        let controls = div()
             .flex()
+            .flex_1()
+            .min_w_0()
             .flex_wrap()
-            .flex_shrink_0()
             .items_center()
             .gap_1()
-            .px_1()
-            .on_key_down(cx.listener(|m, event: &KeyDownEvent, win, cx| {
-                if event.keystroke.key == "delete" && m.store.read(cx).mark_count() > 0 {
-                    m.remove_current(win, cx);
-                    cx.stop_propagation();
-                }
-            }))
             .child(
                 Checkbox::new("server-toggle-selection")
                     .accessibility_label(label("server_select_all"))
@@ -340,20 +374,30 @@ impl Manager {
                     .disabled(store.mark_count() == 0)
                     .tooltip(label("server_clear_selection"))
                     .on_click(cx.listener(|m, _, _, cx| m.clear_marks(cx))),
+            );
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_start()
+            .gap_1()
+            .px_1()
+            .on_key_down(cx.listener(|m, event: &KeyDownEvent, win, cx| {
+                if event.keystroke.key == "delete" && m.store.read(cx).mark_count() > 0 {
+                    m.remove_current(win, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .child(controls)
+            .child(
+                Button::new("server-remove-current")
+                    .ghost()
+                    .xsmall()
+                    .icon(assets::IconName::Trash)
+                    .accessibility_label(remove.clone())
+                    .tooltip(remove)
+                    .disabled(!self.can_remove_current(cx))
+                    .on_click(cx.listener(|m, _, win, cx| m.remove_current(win, cx))),
             )
-            .child(div().flex_1())
-            .when(store.mark_count() == 0, |d| {
-                d.child(
-                    Button::new("server-remove-current")
-                        .ghost()
-                        .xsmall()
-                        .icon(assets::IconName::Trash)
-                        .accessibility_label(label("server_remove_current"))
-                        .tooltip(label("server_remove_current"))
-                        .disabled(store.busy || !self.can_remove_current(cx))
-                        .on_click(cx.listener(|m, _, win, cx| m.remove_current(win, cx))),
-                )
-            })
             .into_any_element()
     }
 }
