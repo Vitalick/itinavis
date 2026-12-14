@@ -41,6 +41,28 @@ pub(super) fn drive_icon(kind: DriveKind) -> assets::IconName {
     }
 }
 
+// Only the closed picker uses the device identifier. Tiles, breadcrumbs and
+// menu entries keep their own names, even when the volume has a custom label.
+pub(super) fn selector_id(root: &Path, device: Option<&Path>) -> SharedString {
+    use std::path::{Component, Prefix};
+
+    if let Some(Component::Prefix(prefix)) = root.components().next() {
+        match prefix.kind() {
+            Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => {
+                return char::from(letter.to_ascii_uppercase()).to_string().into();
+            }
+            Prefix::UNC(_, share) | Prefix::VerbatimUNC(_, share) => {
+                return share.to_string_lossy().into_owned().into();
+            }
+            _ => {}
+        }
+    }
+    match device.unwrap_or(root).file_name() {
+        Some(name) => format!("/{}", name.to_string_lossy()).into(),
+        None => "/".into(),
+    }
+}
+
 fn details(drive: &Drive, name: &str) -> String {
     let mut parts = Vec::new();
     if !name.is_empty() {
@@ -114,9 +136,19 @@ impl FilePane {
                         .gap_2()
                         .h_8()
                         .when(options.drive_selector, |row| {
-                            // Labels and free space belong in the picker and
-                            // tiles. Keep the trigger stable even during probing.
-                            let caption = self.short_root(root);
+                            // A remote starting folder is a shortcut, not a mount.
+                            let remote = self.drives.server.is_some();
+                            let device = current.and_then(|drive| drive.device.as_deref());
+                            let caption = if remote {
+                                SharedString::from("/")
+                            } else {
+                                selector_id(root, device)
+                            };
+                            let choose = label("drive_choose");
+                            let hint = match device {
+                                Some(path) => format!("{choose} · {} · {title}", path.display()),
+                                None => format!("{choose} · {title}"),
+                            };
                             let image = current.map_or_else(
                                 || {
                                     Icon::new(assets::IconName::HardDrive)
@@ -127,10 +159,15 @@ impl FilePane {
                             );
                             row.child(
                                 drive_button("drive-selector", self.drives.popup.is_some(), cx)
-                                    // Remote roots have names, not drive letters.
-                                    .w(rems(if self.drives.server.is_some() { 9. } else { 5. }))
-                                    .dropdown_caret(true)
-                                    .child(div().size_4().flex_none().child(image))
+                                    .w(rems(if cfg!(windows) || remote { 5. } else { 8. }))
+                                    .child(
+                                        div()
+                                            .id("drive-selector-icon")
+                                            .test_support()
+                                            .size_4()
+                                            .flex_none()
+                                            .child(image),
+                                    )
                                     .child(
                                         div()
                                             .id("drive-selector-root")
@@ -140,11 +177,8 @@ impl FilePane {
                                             .truncate()
                                             .child(caption),
                                     )
-                                    .accessibility_label(format!(
-                                        "{} · {title}",
-                                        label("drive_choose")
-                                    ))
-                                    .tooltip(format!("{} · {title}", label("drive_choose")))
+                                    .accessibility_label(hint.clone())
+                                    .tooltip(hint)
                                     .on_click(
                                         cx.listener(|pane, _, win, cx| pane.drive_menu(win, cx)),
                                     ),

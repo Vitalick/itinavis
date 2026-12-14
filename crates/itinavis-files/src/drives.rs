@@ -19,6 +19,8 @@ pub struct Space {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Drive {
     pub root: PathBuf,
+    /// Local device behind a Unix mount. The mount point is still the navigation target.
+    pub device: Option<PathBuf>,
     pub kind: DriveKind,
     pub label: String,
     pub space: Option<Space>,
@@ -28,10 +30,21 @@ impl Drive {
     pub fn new(root: impl Into<PathBuf>, kind: DriveKind) -> Self {
         Self {
             root: root.into(),
+            device: None,
             kind,
             label: String::new(),
             space: None,
         }
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos", test))]
+    fn mounted(root: PathBuf, kind: DriveKind, source: PathBuf) -> Self {
+        let mut drive = Self::new(root, kind);
+        if kind != DriveKind::Network && source.starts_with("/dev") && source.file_name().is_some()
+        {
+            drive.device = Some(source);
+        }
+        drive
     }
 
     /// May block on the device. Missing capacity is distinct from a full disk.
@@ -126,22 +139,22 @@ pub fn list() -> io::Result<Vec<Drive>> {
     use std::{collections::BTreeMap, fs};
     let mut mounts = BTreeMap::new();
     for line in fs::read("/proc/self/mountinfo")?.split(|&c| c == b'\n') {
-        if let Some((device, drive)) = linux::mount(line) {
-            mounts.insert(drive.root.clone(), (device, drive));
+        if let Some(drive) = linux::mount(line) {
+            mounts.insert(drive.root.clone(), drive);
         }
     }
     if let Ok(labels) = fs::read_dir("/dev/disk/by-label") {
         for entry in labels.flatten() {
             if let Ok(path) = fs::canonicalize(entry.path()) {
-                for (device, drive) in mounts.values_mut() {
-                    if *device == path {
+                for drive in mounts.values_mut() {
+                    if drive.device.as_ref() == Some(&path) {
                         drive.label = entry.file_name().to_string_lossy().replace(r"\x20", " ");
                     }
                 }
             }
         }
     }
-    Ok(mounts.into_values().map(|(_, drive)| drive).collect())
+    Ok(mounts.into_values().collect())
 }
 
 // Parse mountinfo on every test target, including Windows CI.
@@ -173,7 +186,7 @@ mod linux {
         OsString::from(String::from_utf8_lossy(&bytes).into_owned()).into()
     }
 
-    pub(super) fn mount(line: &[u8]) -> Option<(PathBuf, Drive)> {
+    pub(super) fn mount(line: &[u8]) -> Option<Drive> {
         let mut fields = line.split(|&c| c == b' ');
         let dev = std::str::from_utf8(fields.nth(2)?).ok()?;
         let root = path(fields.nth(1)?);
@@ -207,7 +220,7 @@ mod linux {
         } else {
             DriveKind::Local
         };
-        Some((source, Drive::new(root, kind)))
+        Some(Drive::mounted(root, kind, source))
     }
 
     fn removable(dev: &str) -> bool {
@@ -227,14 +240,24 @@ mod linux {
 
     #[test]
     fn distinguishes_mounts_with_escaped_names_from_system_entries() {
-        let (_, drive) =
+        let drive =
             mount(br"2 1 0:44 / /mnt/Project\040Files rw shared:2 - cifs //server/share rw")
                 .unwrap();
         assert_eq!(drive.root, Path::new("/mnt/Project Files"));
         assert_eq!(drive.kind, DriveKind::Network);
-        let (_, usb) = mount(b"3 1 8:16 / /run/media/user/USB rw - vfat /dev/sdb rw").unwrap();
+        assert!(drive.device.is_none());
+        let usb = mount(b"3 1 8:16 / /run/media/user/USB rw - vfat /dev/sdb1 rw").unwrap();
         assert_eq!(usb.kind, DriveKind::Removable);
-        assert!(mount(b"1 0 0:1 / / rw - overlay overlay rw").is_some());
+        assert_eq!(usb.device.as_deref(), Some(Path::new("/dev/sdb1")));
+        assert_eq!(usb.root, Path::new("/run/media/user/USB"));
+        let system = mount(b"1 0 0:1 / / rw - ext4 /dev/nvme0n1p2 rw").unwrap();
+        assert_eq!(system.device.as_deref(), Some(Path::new("/dev/nvme0n1p2")));
+        assert!(
+            mount(b"1 0 0:1 / / rw - overlay overlay rw")
+                .unwrap()
+                .device
+                .is_none()
+        );
         assert!(mount(b"4 1 0:45 / /proc rw - proc proc rw").is_none());
         assert!(mount(b"bad line").is_none());
     }
@@ -243,6 +266,15 @@ mod linux {
 #[cfg(target_os = "macos")]
 pub fn list() -> io::Result<Vec<Drive>> {
     use std::{ffi::OsString, os::unix::ffi::OsStringExt, path::Path};
+    fn mount_path(field: &[libc::c_char]) -> PathBuf {
+        let bytes = field
+            .iter()
+            .copied()
+            .take_while(|&v| v != 0)
+            .map(|v| v as u8)
+            .collect();
+        OsString::from_vec(bytes).into()
+    }
     // SAFETY: a null buffer requests only the number of cached mount records.
     let count = unsafe { libc::getfsstat(std::ptr::null_mut(), 0, libc::MNT_NOWAIT) };
     if count < 0 {
@@ -263,13 +295,7 @@ pub fn list() -> io::Result<Vec<Drive>> {
     }
     let mut drives = Vec::new();
     for record in records {
-        let bytes = record
-            .f_mntonname
-            .into_iter()
-            .take_while(|&v| v != 0)
-            .map(|v| v as u8)
-            .collect();
-        let root: PathBuf = OsString::from_vec(bytes).into();
+        let root = mount_path(&record.f_mntonname);
         if root != Path::new("/")
             && (record.f_flags as i32 & libc::MNT_DONTBROWSE != 0
                 || root.starts_with("/System")
@@ -284,7 +310,11 @@ pub fn list() -> io::Result<Vec<Drive>> {
         } else {
             DriveKind::Local
         };
-        drives.push(Drive::new(root, kind));
+        drives.push(Drive::mounted(
+            root,
+            kind,
+            mount_path(&record.f_mntfromname),
+        ));
     }
     drives.sort_by(|a, b| a.root.cmp(&b.root));
     Ok(drives)

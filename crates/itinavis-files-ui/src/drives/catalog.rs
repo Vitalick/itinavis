@@ -4,6 +4,12 @@ use super::*;
 struct Shared(WeakEntity<Catalog>);
 impl Global for Shared {}
 
+// Drive letters start out as local on Windows. The probe can refine the
+// kind, but a different Unix device at the same path is a new mount.
+fn same_mount(a: &Drive, b: &Drive) -> bool {
+    a.root == b.root && a.device == b.device
+}
+
 pub(super) struct Catalog {
     pub drives: Vec<Drive>,
     pub places: Vec<(&'static str, PathBuf)>,
@@ -117,11 +123,16 @@ impl Catalog {
     }
 
     fn merge(&mut self, mut drives: Vec<Drive>, probe_all: bool, cx: &mut Context<Self>) {
-        // A removed device's late results must not populate a replacement at the same path.
+        let retained: HashMap<_, _> = self
+            .drives
+            .iter()
+            .filter(|old| drives.iter().any(|drive| same_mount(old, drive)))
+            .map(|old| (old.root.as_path(), old))
+            .collect();
         self.probing
-            .retain(|root, _| drives.iter().any(|d| d.root == *root));
+            .retain(|root, _| retained.contains_key(root.as_path()));
         self.extras.retain(|root, volume| {
-            if drives.iter().any(|drive| drive.root == *root) {
+            if retained.contains_key(root.as_path()) {
                 true
             } else {
                 if let Some(icon) = volume.icon.take() {
@@ -131,7 +142,7 @@ impl Catalog {
             }
         });
         for drive in &mut drives {
-            let old = self.drives.iter().find(|old| old.root == drive.root);
+            let old = retained.get(drive.root.as_path()).copied();
             if (probe_all || old.is_none()) && !self.probing.contains_key(&drive.root) {
                 let mut sample = drive.clone();
                 let job = cx.background_spawn(async move {
@@ -142,10 +153,10 @@ impl Catalog {
                 let task = cx.spawn(async move |owner, cx| {
                     let (result, volume) = job.await;
                     let _ = owner.update(cx, |catalog, cx| {
-                        catalog.probing.remove(&result.root);
                         if let Some(slot) =
-                            catalog.drives.iter_mut().find(|d| d.root == result.root)
+                            catalog.drives.iter_mut().find(|d| same_mount(d, &result))
                         {
+                            catalog.probing.remove(&result.root);
                             let changed = catalog
                                 .extras
                                 .get(&result.root)
@@ -180,7 +191,48 @@ impl Catalog {
 #[cfg(all(test, any(windows, target_os = "linux", target_os = "macos")))]
 mod tests {
     use super::{Catalog, Drive, DriveKind, HashMap};
-    use gpui_kit::{AppContext, Task, TestAppContext};
+    use gpui_kit::{AppContext, Entity, Task, TestAppContext};
+
+    fn pending(cx: &mut TestAppContext, drive: Drive) -> Entity<Catalog> {
+        cx.new(|cx| Catalog {
+            drives: vec![drive.clone()],
+            places: Vec::new(),
+            pinned: Vec::new(),
+            extras: HashMap::new(),
+            probing: HashMap::from([(
+                drive.root,
+                cx.spawn(async |_, _| std::future::pending().await),
+            )]),
+            discovery: None,
+            _timer: Task::ready(()),
+        })
+    }
+
+    #[gpui_kit::test]
+    fn replacing_a_mounted_device_discards_old_metadata_and_pending_probe(cx: &mut TestAppContext) {
+        let mut next = Drive::new(std::env::current_dir().unwrap(), DriveKind::Local);
+        next.device = Some("/dev/sdb1".into());
+        let mut old = next.clone();
+        old.device = Some("/dev/sda1".into());
+        old.label = "previous".into();
+        old.space = Some(itinavis_files::drives::Space {
+            available: 1,
+            total: 2,
+        });
+        let catalog = pending(cx, old);
+        catalog.update(cx, |catalog, cx| {
+            catalog.extras.insert(next.root.clone(), Default::default());
+            catalog.merge(vec![next.clone()], false, cx);
+            assert_eq!(catalog.drives, [next]);
+            assert!(catalog.extras.is_empty());
+            assert_eq!(catalog.probing.len(), 1);
+        });
+        cx.run_until_parked();
+        catalog.update(cx, |catalog, _| {
+            assert!(catalog.probing.is_empty());
+            assert!(catalog.extras.contains_key(&catalog.drives[0].root));
+        });
+    }
 
     #[gpui_kit::test]
     fn pending_network_drive_does_not_hold_back_local_capacity_or_ejection(
@@ -189,21 +241,12 @@ mod tests {
         let current = std::env::current_dir().unwrap();
         let disk = Drive::new(current.ancestors().last().unwrap(), DriveKind::Local);
         let network = Drive::new("/test/pending-share", DriveKind::Network);
-        let catalog = cx.new(|cx| Catalog {
-            drives: vec![network.clone()],
-            places: Vec::new(),
-            pinned: Vec::new(),
-            extras: HashMap::new(),
-            probing: HashMap::from([(
-                network.root.clone(),
-                cx.spawn(async |_, _| std::future::pending().await),
-            )]),
-            discovery: None,
-            _timer: Task::ready(()),
-        });
+        let catalog = pending(cx, network.clone());
         catalog.update(cx, |catalog, cx| {
-            catalog.merge(vec![network.clone(), disk.clone()], true, cx);
+            let listed = Drive::new(network.root.clone(), DriveKind::Local);
+            catalog.merge(vec![listed, disk.clone()], true, cx);
             assert_eq!(catalog.drives.len(), 2);
+            assert_eq!(catalog.drives[0], network);
             assert_eq!(catalog.probing.len(), 2);
         });
         cx.run_until_parked();

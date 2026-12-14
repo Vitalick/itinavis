@@ -61,7 +61,7 @@ The optional `itinavis-table` plugin previews delimited files and JSON Lines. In
 
 Itinavis generates a subtle gradient for the entire window at startup. The pattern adapts to window size and display scale and stays in place during navigation and pane resizing. You can override the file list background. The selected tab rises and brightens. A thin violet line marks the current tab in the focused pane. By default, tabs share the available width equally. Unavailable commands on the bottom bar have muted labels. Hover to see what the command needs.
 
-Drive tiles keep their order when you switch drives. The closed local drive selector shows the icon and drive letter. Open the list to see the labels. The root folder button takes you to the top of the drive. The up arrow goes up one level. Click a parent folder in the path to open it or click the current folder to edit the path.
+Drive tiles keep their order when you switch drives. The closed drive selector shows an icon and a short identifier such as `C` on Windows or `/sda1` on Unix. If the device is unknown, it uses the last part of the mount path. Remote shortcuts show `/`. Open the list to see full names. The root folder button takes you to the top of the drive. The up arrow goes up one level. Click a parent folder in the path to open it or click the current folder to edit the path.
 
 Itinavis opens local files on first launch. Under **Settings > Startup** choose whether to continue where you left off, ask for a view on launch, or open a saved server profile automatically. To start fresh in a folder or local terminal, turn off restoration and select the desired mode. Passing a folder on the command line takes priority. A previous SSH view alone never opens the connection dialog.
 
