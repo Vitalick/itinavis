@@ -1,6 +1,87 @@
 use super::*;
 use gpui_kit::component::{menu::DropdownMenu, scroll::ScrollableElement, tooltip::Tooltip};
 
+impl ColumnSet {
+    /// Resolve widths once per listing, independently of the visible row count.
+    /// Only the view grows. Saved widths remain the baseline when the pane shrinks.
+    fn layout_widths(&self, available: Pixels, widths: &mut Vec<Pixels>) -> Pixels {
+        let many = self.fields.iter().any(|f| f.visible && f.id != "name");
+        let name_limit = if many { available * 0.6 } else { available }.max(px(84.));
+        let mut total = px(0.);
+        let mut weight = 0.;
+        widths.clear();
+        for field in &self.fields {
+            let mut width = if field.visible {
+                px(f32::from(field.width))
+            } else {
+                px(0.)
+            };
+            if self.pin_name && field.id == "name" {
+                width = width.min(name_limit);
+            }
+            widths.push(width);
+            total += width;
+            weight += field.weight();
+        }
+        // A split pane can be just short of the default set. Share a small
+        // deficit across flexible fields, keeping dates and byte sizes intact.
+        // Below that threshold use the ordinary horizontal scrollbar.
+        if total > available {
+            let flexible =
+                |f: &Column| f.weight() > 0. && !matches!(f.id.as_str(), "modified" | "size");
+            let room = self
+                .fields
+                .iter()
+                .zip(widths.iter())
+                .filter(|(field, _)| flexible(field))
+                .map(|(_, width)| *width)
+                .sum::<Pixels>();
+            if total - available <= room * 0.2 {
+                let mut left = room;
+                let mut deficit = total - available;
+                for (field, width) in self.fields.iter().zip(widths) {
+                    if !flexible(field) {
+                        continue;
+                    }
+                    let by = if left == *width {
+                        deficit
+                    } else {
+                        (deficit * (*width / left)).round().min(deficit)
+                    };
+                    left -= *width;
+                    *width -= by;
+                    deficit -= by;
+                }
+                return available;
+            }
+        }
+        if total >= available || weight == 0. {
+            return total;
+        }
+        // Round successive boundaries, assigning the remainder to the last
+        // flexible field so fractional pane sizes never cause a scrollbar.
+        let mut spare = available - total;
+        for (field, width) in self.fields.iter().zip(widths) {
+            let share = field.weight();
+            if share == 0. {
+                continue;
+            }
+            if share == weight {
+                *width += spare;
+                break;
+            }
+            let mut extra = (spare * (share / weight)).round().min(spare);
+            if self.pin_name && field.id == "name" {
+                extra = extra.min(name_limit - *width);
+            }
+            *width += extra;
+            spare -= extra;
+            weight -= share;
+        }
+        available
+    }
+}
+
 impl FileColors {
     /// Text and fill for the active row. A solid cursor has its own text
     /// color, whereas marked rows use the ordinary background for text.
@@ -98,6 +179,7 @@ impl FilePane {
 
     fn cells(&self, mut make: impl FnMut(usize, &Column, Pixels) -> AnyElement) -> Div {
         let mut row = div().flex().items_center().min_w_0().size_full();
+        let widths = self.table.widths.borrow();
         let mut fields = self
             .set()
             .fields
@@ -107,13 +189,13 @@ impl FilePane {
         if self.set().pin_name
             && let Some((ix, field)) = fields.next()
         {
-            row = row.child(make(ix, field, self.table.pinned_width.get()));
+            row = row.child(make(ix, field, widths[ix]));
         }
         // Brief mode has its own file scroller. Only its header follows the
         // detail columns, including a pinned name and off-screen sort keys.
         if self.brief() {
             let scroll = &self.table.detail_scroll;
-            let width = fields.clone().map(|(_, f)| f32::from(f.width)).sum::<f32>();
+            let width = fields.clone().map(|(ix, _)| widths[ix]).sum::<Pixels>();
             return row.child(
                 div()
                     .relative()
@@ -127,9 +209,14 @@ impl FilePane {
                             .overflow_x_scroll()
                             .track_scroll(scroll)
                             .size_full()
-                            .child(div().flex().w(px(width)).h_full().items_center().children(
-                                fields.map(|(ix, f)| make(ix, f, px(f32::from(f.width)))),
-                            )),
+                            .child(
+                                div()
+                                    .flex()
+                                    .w(width)
+                                    .h_full()
+                                    .items_center()
+                                    .children(fields.map(|(ix, f)| make(ix, f, widths[ix]))),
+                            ),
                     )
                     .horizontal_scrollbar(scroll),
             );
@@ -142,7 +229,7 @@ impl FilePane {
                     .flex()
                     .items_center()
                     .h_full()
-                    .children(fields.map(|(ix, f)| make(ix, f, px(f32::from(f.width))))),
+                    .children(fields.map(|(ix, f)| make(ix, f, widths[ix]))),
             ),
         )
     }
@@ -170,9 +257,10 @@ impl FilePane {
                     |d| d.child(Icon::new(assets::IconName::ChevronRight).small()),
                 );
         }
-        self.cells(|_, field, width| {
+        self.cells(|ix, field, width| {
             let cell = div()
-                .id(SharedString::from(field.id.clone()))
+                .id(("field-value", ix))
+                .test_support()
                 .flex_none()
                 .h_full()
                 .w(width)
@@ -214,7 +302,7 @@ impl FilePane {
         &self,
         size: Size<Pixels>,
         window: &mut Window,
-        cx: &Context<Self>,
+        cx: &mut Context<Self>,
     ) -> Div {
         let message = if self.history.is_empty() && self.load.is_some() {
             Some(label("loading"))
@@ -230,32 +318,21 @@ impl FilePane {
         let height = window.rem_size() * 2.;
         let header = self.options.column_header && size.height >= window.rem_size() * 6.5;
         let width = size.width;
-        // The menu at the right edge of the header must never cover the last resize handle.
-        let mut content = if header && !finder {
-            height * 2.
+        // The header starts at the same inset as the bordered file rows.
+        // Reserve two small icon buttons at its end, or just the row borders.
+        let gutter = if header {
+            window.rem_size() * 3. + px(1.)
         } else {
-            px(0.)
+            px(2.)
         };
-        if !finder {
-            let other_fields = self
-                .set()
-                .fields
-                .iter()
-                .any(|f| f.id != "name" && f.visible);
-            for field in self.set().fields.iter().filter(|f| f.visible) {
-                let mut field_width = px(f32::from(field.width));
-                if field.id == "name" && self.set().pin_name {
-                    let limit = if other_fields {
-                        width * 0.6
-                    } else {
-                        width - content
-                    };
-                    field_width = field_width.min(limit.max(px(84.)));
-                    self.table.pinned_width.set(field_width);
-                }
-                content += field_width;
-            }
-        }
+        let content = if finder {
+            width
+        } else {
+            gutter
+                + self
+                    .set()
+                    .layout_widths(width - gutter, &mut self.table.widths.borrow_mut())
+        };
         let scroll = &self.table.detail_scroll;
         let overflow = (content - width).max(px(0.));
         let offset = scroll.offset().x.clamp(-overflow, px(0.));
@@ -284,7 +361,23 @@ impl FilePane {
             .min_w_0()
             .min_h_0()
             .overflow_hidden()
-            .when_some(self.colors(cx).background, |d, c| d.bg(rgb(c)))
+            .map(|d| {
+                if let Some(color) = self.colors(cx).background {
+                    return d.bg(rgb(color));
+                }
+                d.relative()
+                    .when_some(crate::aura::background(size, window, cx), |d, image| {
+                        d.child(
+                            img(image)
+                                .object_fit(ObjectFit::Fill)
+                                .id("pane-aura")
+                                .test_support()
+                                .absolute()
+                                .inset_0()
+                                .size_full(),
+                        )
+                    })
+            })
             .when(header, |d| d.child(self.field_header(cx)))
             .when(message.is_some() && self.has_parent_row(), |d| {
                 d.child(self.parent_row(&self.folder.path, true, cx))
@@ -374,6 +467,7 @@ impl FilePane {
             .bg(cx.theme().list_head)
             .text_xs()
             .text_color(cx.theme().muted_foreground)
+            .when(!simple, |d| d.pl(px(1.)))
             .child(
                 div()
                     .flex_1()

@@ -6,6 +6,8 @@ rust-version.workspace = true
 authors.workspace = true
 
 [dependencies]
+image = { version = "0.25.10", default-features = false }
+rand = "0.10"
 chrono = "0.4"
 async-channel = "2"
 regex = "1"
@@ -24,7 +26,6 @@ gpui-kit.workspace = true
 itinavis = { version = "0.1.0", path = "../itinavis" }
 
 [target.'cfg(windows)'.dependencies]
-image = { version = "0.25.10", default-features = false }
 windows = { version = "0.62.2", features = [
     "Win32_Storage_EnhancedStorage",
     "Win32_System_Com",

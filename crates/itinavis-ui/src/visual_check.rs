@@ -1,0 +1,358 @@
+//! Manual Windows render check. Reads only the hidden window's D3D11 target.
+use crate::{Settings, Workspace, bind_keys, settings::Appearance};
+use gpui_kit::{
+    AppContext, Bounds, WindowBounds, WindowOptions, application, assets, point, px, size,
+    test::TestWindowExt,
+};
+use itinavis::Axis;
+use itinavis_files::{Entry, FileSource, Kind, Location};
+use std::{
+    io::{self, Read},
+    path::Path,
+    sync::{Arc, mpsc},
+    time::{Duration, UNIX_EPOCH},
+};
+
+/// Keep all paths virtual. Remote panel semantics suppress local drive discovery,
+/// shell icons, pinned folders and directory watchers. There is no transport.
+struct Examples;
+
+impl FileSource for Examples {
+    fn is_remote(&self) -> bool {
+        true
+    }
+
+    fn list(&self, path: &Path) -> io::Result<Vec<Entry>> {
+        let names = if path.starts_with("/Материалы") {
+            [
+                "Архив",
+                "Исходники",
+                "Фотографии",
+                "Шаблоны",
+                "Бриф.pdf",
+                "Встреча.md",
+                "График.xlsx",
+                "Документация.pdf",
+                "Каталог.zip",
+                "Логотип.svg",
+                "Макет.fig",
+                "Обложка.png",
+                "Палитра.json",
+                "Презентация.pdf",
+                "Смета.xlsx",
+                "Требования.md",
+            ]
+        } else {
+            [
+                "Документация",
+                "Изображения",
+                "Прототипы",
+                "Ресурсы",
+                "CHANGELOG.md",
+                "Cargo.toml",
+                "README.md",
+                "build.rs",
+                "config.json",
+                "index.html",
+                "layout.rs",
+                "main.rs",
+                "palette.css",
+                "settings.toml",
+                "test.py",
+                "Отчёт.pdf",
+            ]
+        };
+        Ok(names
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| {
+                let (kind, size) = if i < 4 {
+                    (Kind::Folder, None)
+                } else {
+                    (Kind::File, Some(127 * (i as u64 + 2).pow(3)))
+                };
+                let mut item = Entry::posix(path.join(name), kind, size);
+                item.metadata.permissions = Some(if i < 4 { 0o755 } else { 0o644 });
+                item.metadata.uid = Some(1000);
+                item.metadata.gid = Some(1000);
+                item.metadata.modified =
+                    Some(UNIX_EPOCH + Duration::from_secs(1_770_000_000 + i as u64 * 4317));
+                item
+            })
+            .collect())
+    }
+
+    fn open(&self, _: &Path) -> io::Result<Box<dyn Read + Send>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+#[test]
+#[ignore = "Manual D3D11 render check on a Windows desktop"]
+fn neutral_theme_snapshots() {
+    let (send, receive) = mpsc::channel::<Result<(), String>>();
+    application().with_assets(assets::AllAssets).run(move |cx| {
+        gpui_kit::init(cx);
+        bind_keys(cx);
+        cx.set_reduce_motion(true);
+        // settings::config_file is a thread-local temporary profile under cfg(test).
+        let mut settings = Settings::read();
+        settings.language = "ru";
+        settings.appearance = Appearance::Light;
+        settings.configured = true;
+        settings.restore_layout = false;
+        settings.show_tabs = true;
+        settings.buttons = true;
+        settings.save().unwrap();
+        let options = WindowOptions {
+            show: false,
+            focus: false,
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                point(px(0.), px(0.)),
+                size(px(1200.), px(720.)),
+            ))),
+            ..Default::default()
+        };
+        let opened = gpui_kit::open_window(options, cx, |win, cx| {
+            let source = Arc::new(Examples);
+            let folder = |path: &str| Location {
+                source: source.clone(),
+                path: path.into(),
+            };
+            // Secondary windows never restore the main layout or recovery queue.
+            let w =
+                cx.new(|cx| Workspace::open_workspace(folder("/Проекты/Редактор"), true, win, cx));
+            w.update(cx, |w, cx| {
+                let right = w.split_leaf(0, Axis::Columns);
+                w.add_files(right, folder("/Материалы/Дизайн"), win, cx);
+                for (id, first, second) in [
+                    (0, "/Проекты/Библиотека", "/Проекты/Сборка"),
+                    (right, "/Материалы/Шрифты", "/Материалы/Экспорт"),
+                ] {
+                    w.create_tab(id, Some(folder(second)), win, cx);
+                    w.create_tab(id, Some(folder(first)), win, cx);
+                    w.select_tab(id, win, cx);
+                }
+                for slot in w.files.values() {
+                    slot.pane
+                        .update(cx, |p, cx| p.set_server_name("Демонстрация".into(), cx));
+                }
+                w.select_tab(0, win, cx);
+            });
+            w
+        });
+        cx.spawn(async move |cx| {
+            let result = async {
+                let (window, workspace) = opened.await.map_err(|e| e.to_string())?;
+                // Hidden windows don't receive the initial Windows size
+                // notification until a resize creates the D3D render target.
+                cx.update_window(window, |_, win, _| win.resize(size(px(1400.), px(860.))))
+                    .map_err(|e| e.to_string())?;
+                let mut ready = false;
+                for _ in 0..100 {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(20))
+                        .await;
+                    ready = cx.update(|cx| {
+                        workspace
+                            .read(cx)
+                            .files
+                            .values()
+                            .all(|slot| slot.pane.read(cx).ready())
+                    });
+                    if ready {
+                        break;
+                    }
+                }
+                if !ready {
+                    return Err("Sample folders did not finish loading".to_owned());
+                }
+                workspace.update(cx, |w, cx| {
+                    w.update_pane(cx, |pane, cx| {
+                        pane.step(6, cx);
+                        pane.mark(cx);
+                        pane.step(2, cx);
+                        pane.mark(cx);
+                        pane.step(2, cx);
+                    });
+                });
+                let output = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+                for (mode, file) in [
+                    (Appearance::Light, "neutral-light.png"),
+                    (Appearance::Dark, "neutral-dark.png"),
+                ] {
+                    cx.update_window(window, |_, win, cx| {
+                        workspace.update(cx, |w, cx| {
+                            w.settings.appearance = mode;
+                            mode.apply(win, cx);
+                            cx.notify();
+                        });
+                        win.render_frame(cx);
+                    })
+                    .map_err(|e| e.to_string())?;
+                    // The procedural texture and SVG icons load asynchronously.
+                    let mut rendered = false;
+                    for _ in 0..100 {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(60))
+                            .await;
+                        rendered = cx
+                            .update_window(window, |_, win, cx| {
+                                win.render_frame(cx);
+                                win.find_all("pane-aura").len() == 2
+                            })
+                            .map_err(|e| e.to_string())?;
+                        if rendered {
+                            break;
+                        }
+                    }
+                    if !rendered {
+                        return Err("Both file backgrounds must be ready".into());
+                    }
+                    let frame = cx
+                        .update_window(window, |_, win, cx| {
+                            win.render_frame(cx);
+                            win.render_to_image()
+                        })
+                        .map_err(|e| e.to_string())?
+                        .map_err(|e| e.to_string())?;
+                    if frame.width() < 1100 || frame.height() < 600 {
+                        return Err(format!("Missing render target {:?}", frame.dimensions()));
+                    }
+                    frame.save(output.join(file)).map_err(|e| e.to_string())?;
+                    let drag = cx
+                        .update_window(window, |_, win, cx| {
+                            use gpui_kit::{
+                                MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+                                PlatformInput,
+                            };
+                            let source = win.find(("tab", 0usize)).bounds().center();
+                            let button = MouseButton::Left;
+                            win.simulate_mouse_move(source, cx);
+                            win.render_frame(cx);
+                            win.dispatch_event(
+                                PlatformInput::MouseDown(MouseDownEvent {
+                                    button,
+                                    position: source,
+                                    click_count: 1,
+                                    ..Default::default()
+                                }),
+                                cx,
+                            );
+                            let position = point(px(1000.), px(365.));
+                            for position in
+                                [point(source.x + px(12.), source.y), position, position]
+                            {
+                                win.dispatch_event(
+                                    PlatformInput::MouseMove(MouseMoveEvent {
+                                        position,
+                                        pressed_button: Some(button),
+                                        ..Default::default()
+                                    }),
+                                    cx,
+                                );
+                                win.render_frame(cx);
+                            }
+                            assert!(cx.has_active_drag());
+                            let image = win.render_to_image();
+                            cx.stop_active_drag(win);
+                            win.dispatch_event(
+                                PlatformInput::MouseUp(MouseUpEvent {
+                                    button,
+                                    position,
+                                    click_count: 1,
+                                    ..Default::default()
+                                }),
+                                cx,
+                            );
+                            win.simulate_mouse_move(point(px(0.), px(0.)), cx);
+                            win.render_frame(cx);
+                            image
+                        })
+                        .map_err(|e| e.to_string())?
+                        .map_err(|e| e.to_string())?;
+                    drag.save(output.join(file.replace(".png", "-drag.png")))
+                        .map_err(|e| e.to_string())?;
+                }
+                // Change only one pane. Its explicit color must remove its
+                // background texture without affecting the other pane.
+                let (left, right) = cx.update(|cx| {
+                    let w = workspace.read(cx);
+                    (w.files[&0].pane.clone(), w.layout.panes()[1])
+                });
+                let custom = 0x202426;
+                let original = left.update(cx, |pane, cx| {
+                    let saved = pane.columns().clone();
+                    let mut colors = saved.clone();
+                    colors.dark.background = Some(custom);
+                    pane.set_columns(colors, cx);
+                    saved
+                });
+                cx.update_window(window, |_, win, cx| {
+                    win.render_frame(cx);
+                    assert_eq!(win.find_all("pane-aura").len(), 1);
+                    assert!(win.within(("body", right)).find("pane-aura").visible());
+                    let center = win
+                        .find(("body", 0usize))
+                        .bounds()
+                        .scale(win.scale_factor())
+                        .center();
+                    assert!(
+                        win.painted_quads()
+                            .iter()
+                            .any(|q| q.bounds.contains(&center)
+                                && q.background.as_solid() == Some(gpui_kit::rgb(custom).into()))
+                    );
+                })
+                .map_err(|e| e.to_string())?;
+                left.update(cx, |pane, cx| pane.set_columns(original, cx));
+                // Recreate the split at a non-default ratio. Each newly sized
+                // pane must keep its columns aligned with its own heading.
+                workspace.update(cx, |w, cx| {
+                    w.ratios.insert(right, 0.52);
+                    w.layout_epoch += 1;
+                    cx.notify();
+                });
+                for _ in 0..100 {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(60))
+                        .await;
+                    let ready = cx
+                        .update_window(window, |_, win, cx| {
+                            win.render_frame(cx);
+                            if win.find_all("pane-aura").len() != 2 {
+                                return false;
+                            }
+                            let width = |id| win.find(("body", id)).bounds().size.width;
+                            assert!(width(0) > width(right) + px(12.));
+                            for group in [0, right] {
+                                let body = win.within(("body", group));
+                                let header = body.find(("column", 0usize)).bounds();
+                                let cells = body.find_all(("field-value", 0usize));
+                                assert!(!cells.is_empty());
+                                for cell in cells {
+                                    assert_eq!(cell.bounds().left(), header.left());
+                                    assert_eq!(cell.bounds().right(), header.right());
+                                }
+                            }
+                            true
+                        })
+                        .map_err(|e| e.to_string())?;
+                    if ready {
+                        println!("Verified a custom background and two resized panels");
+                        return Ok(());
+                    }
+                }
+                Err("Background did not return after restoring the standard color".to_string())
+            }
+            .await;
+            let _ = send.send(result);
+            cx.update(|cx| cx.quit());
+        })
+        .detach();
+    });
+    receive
+        .try_recv()
+        .expect("renderer exited unexpectedly")
+        .unwrap();
+}

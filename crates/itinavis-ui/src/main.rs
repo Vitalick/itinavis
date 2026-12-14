@@ -19,6 +19,8 @@ mod tests;
 mod transfer;
 mod versions;
 mod view;
+#[cfg(all(test, target_os = "windows"))]
+mod visual_check;
 use commands::PathAction;
 use gpui_kit::component::{
     WindowExt,

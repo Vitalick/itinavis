@@ -59,7 +59,7 @@ The optional `itinavis-table` plugin previews delimited files and JSON Lines. In
 
 ## Set up the workspace
 
-The light and dark themes use indigo accents and a contrasting menu bar. In the bottom bar, filled shortcut badges indicate available commands. Outlined badges indicate unavailable ones. Hover to see what the command needs. The drive menus use the same custom or system icons as the drive tiles, with a drive-type icon as a fallback.
+The light and dark themes use neutral surfaces. Itinavis generates a subtle background for file lists on each launch. Its pattern stays steady while navigating and adjusts to pane size and display scale. A custom background color takes precedence. A thin violet line marks the current tab in the focused pane. By default, tabs share the available width equally. Unavailable commands on the bottom bar have muted labels and outlined keycaps. Hover to see what the command needs. The drive menus use the same custom or system icons as the drive tiles, with a drive-type icon as a fallback.
 
 Itinavis opens local files on first launch. Under **Settings > Startup** choose whether to continue where you left off, ask for a view on launch, or open a saved server profile automatically. To start fresh in a folder or local terminal, turn off restoration and select the desired mode. Passing a folder on the command line takes priority. A previous SSH view alone never opens the connection dialog.
 
@@ -98,7 +98,7 @@ Click a drive button or use the selector for more drives. The active drive shows
 
 **This computer** opens all drives, user folders and available pinned locations in the current local pane. Select a label style under **Settings > Drives**. Personal names and icons in the drive overview leave the system volume label intact. To edit the address in place, click the last path segment or press Ctrl+L. Enter opens the path and Esc cancels.
 
-**File columns.** Click a heading to sort, then click again to reverse. Shift+click adds a secondary sort key, reverses it or removes it. Drag a heading to move it. Drag its right edge to resize it, or double-click the edge to fit a sample of the list. Right-click a heading or use the column button to choose fields, pin the name, switch formats and edit named sets. Local and SFTP lists have separate layouts. Permissions are octal, owner and group are numeric IDs where available. Missing values are distinct from zero.
+**File columns.** The detailed list distributes spare space among columns that still have their default widths. The name gets the largest share. Setting a different width fixes that column in pixels. Restoring its default width lets it adjust again. Click a heading to sort, then click again to reverse. Shift+click adds a secondary sort key, reverses it or removes it. Drag a heading to move it. Drag its right edge to resize it, or double-click the edge to fit a sample of the list. Right-click a heading or use the column button to choose fields, pin the name, switch formats and edit named sets. Local and SFTP lists have separate layouts. Permissions are octal, owner and group are numeric IDs where available. Missing values are distinct from zero.
 
 **View > Names in columns** (Ctrl+F1) fills each column from top to bottom. Columns fit their longest name and keep the detailed list's sort headings, including **Type**. Left and Right scroll across the visible edges, including when the last column is incomplete. **Detailed list** (Ctrl+F2) brings back size, date and other columns. The folder-level navigation mode is separate.
 

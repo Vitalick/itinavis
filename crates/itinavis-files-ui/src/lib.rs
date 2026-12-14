@@ -2,6 +2,7 @@ mod activity;
 pub use activity::{Activities, ActivityKind};
 mod address;
 mod appearance;
+mod aura;
 pub use address::directory;
 mod search;
 mod shortcut;

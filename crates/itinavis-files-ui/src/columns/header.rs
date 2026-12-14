@@ -9,7 +9,14 @@ impl Render for DragLabel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .rounded_md()
-            .bg(cx.theme().background)
+            .bg(cx.theme().popover)
+            .text_color(cx.theme().popover_foreground)
+            .when(!self.0.is_empty(), |d| {
+                d.px_2()
+                    .py_1()
+                    .border_1()
+                    .border_color(cx.theme().list_active_border)
+            })
             .text_sm()
             .child(self.0.clone())
     }
@@ -125,10 +132,24 @@ impl FilePane {
                             && col == ix
                             && e.drag(cx).0 == cx.entity_id()
                             && e.drag(cx).1 == ix
-                            && let Some(field) = pane.set_mut().fields.get_mut(ix)
                         {
-                            field.width = (f32::from(w + e.event.position.x - x).round() as u16)
-                                .clamp(field.minimum(), 1600);
+                            // Keep earlier dividers stationary while the mouse
+                            // moves. Fields to the right can still grow or shrink.
+                            let widths = pane.table.widths.borrow().clone();
+                            let fields = &mut pane.set_mut().fields;
+                            for (field, width) in fields.iter_mut().zip(widths).take(ix) {
+                                if width > px(0.)
+                                    && field.weight() > 0.
+                                    && width != px(f32::from(field.width))
+                                {
+                                    field.width = (f32::from(width).round() as u16).min(1600);
+                                }
+                            }
+                            if let Some(field) = fields.get_mut(ix) {
+                                field.width = (f32::from(w + e.event.position.x - x).round()
+                                    as u16)
+                                    .clamp(field.minimum(), 1600);
+                            }
                             cx.notify();
                         }
                     }))

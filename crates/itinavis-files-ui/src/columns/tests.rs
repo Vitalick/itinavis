@@ -153,6 +153,261 @@ fn normalize_keeps_provider_ids_and_pinned_name_and_protects_bounds() {
     assert_eq!(values::value(&entry, "owner", false).as_deref(), Some("0"));
 }
 
+fn aligned_cell(
+    win: &mut gpui_kit::Window,
+    file: &Arc<Path>,
+    ix: usize,
+) -> gpui_kit::Bounds<gpui_kit::Pixels> {
+    let header = win.find(("column", ix)).bounds();
+    let row = win.within(file.clone()).find(("field-value", ix)).bounds();
+    assert_eq!(header.left(), row.left(), "column {ix}");
+    assert_eq!(header.right(), row.right(), "column {ix}");
+    header
+}
+
+#[gpui_kit::test]
+async fn local_details_fill_default_and_name_only_layouts(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("отчёт.txt");
+    std::fs::write(&file, "local").unwrap();
+    let first = Arc::<Path>::from(file.as_path());
+    let folder = Location {
+        source: Arc::new(itinavis_files::LocalFiles),
+        path: dir.path().into(),
+    };
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    for (width, name_only, pinned) in [
+        (1240., false, true),
+        (960., true, true),
+        (164., true, true),
+        (860., true, false),
+    ] {
+        let mut settings = ColumnSettings::default();
+        if name_only {
+            for field in &mut settings.local.fields {
+                field.visible = field.id == "name";
+            }
+            settings.local.pin_name = pinned;
+            pane.update(cx, |p, cx| p.set_columns(settings.clone(), cx));
+        }
+        cx.simulate_window_resize(window, size(px(width), px(480.)));
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert_eq!(pane.read(cx).set(), &settings.local);
+            assert!(win.try_find("column-scroll").is_none());
+            let mut end = None;
+            for (ix, field) in settings.local.fields.iter().enumerate() {
+                if !field.visible {
+                    assert!(win.try_find(("column", ix)).is_none());
+                    assert!(
+                        win.within(first.clone())
+                            .try_find(("field-value", ix))
+                            .is_none()
+                    );
+                    continue;
+                }
+                let cell = aligned_cell(win, &first, ix);
+                if !name_only {
+                    assert!(cell.size.width > px(f32::from(field.width)), "{}", field.id);
+                }
+                if let Some(end) = end {
+                    assert_eq!(cell.left(), end);
+                } else {
+                    assert_eq!(
+                        cell.left(),
+                        win.find(first.clone()).bounds().left() + px(1.)
+                    );
+                }
+                end = Some(cell.right());
+            }
+            let controls = win.find("list-mode").bounds();
+            assert!(
+                (end.unwrap() - controls.left()).abs() <= px(1.),
+                "{end:?} {controls:?}"
+            );
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+async fn narrow_details_scroll_to_the_last_field_and_restore_manual_widths(
+    cx: &mut TestAppContext,
+) {
+    let folder = Location {
+        source: Arc::new(Source::default()),
+        path: "/work".into(),
+    };
+    let first = Arc::<Path>::from(Path::new("/work/отчёт-000.txt"));
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    let mut settings = ColumnSettings::default();
+    settings.remote.set_width("name", 0);
+    settings.remote.set_width("extension", 0);
+    settings.remote.set_width("size", 121);
+    settings.remote.set_width("modified", 214);
+    pane.update(cx, |p, cx| p.set_columns(settings, cx));
+    cx.simulate_window_resize(window, size(px(1190.), px(480.)));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(aligned_cell(win, &first, 0).size.width, px(84.));
+        assert_eq!(aligned_cell(win, &first, 1).size.width, px(42.));
+        let start = win.find(("resize-field", 1usize)).bounds().center();
+        win.drag(start, start + point(px(40.), px(0.)), cx);
+        win.render_frame(cx);
+        assert_eq!(aligned_cell(win, &first, 1).size.width, px(82.));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let mut saved = cx.update(|cx| pane.read(cx).columns().clone());
+    saved.named.insert("Операции".into(), saved.remote.clone());
+    let json = serde_json::to_vec(&saved).unwrap();
+    pane.update(cx, |p, cx| p.set_columns(ColumnSettings::default(), cx));
+    pane.update(cx, |p, cx| {
+        p.set_columns(serde_json::from_slice(&json).unwrap(), cx)
+    });
+    for width in [238., 1240.] {
+        cx.simulate_window_resize(window, size(px(width), px(480.)));
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert_eq!(pane.read(cx).columns(), &saved);
+            let name = aligned_cell(win, &first, 0);
+            for (ix, expected) in [(0, 84.), (1, 82.), (2, 121.), (3, 214.)] {
+                assert_eq!(aligned_cell(win, &first, ix).size.width, px(expected));
+            }
+            let controls = win.find("list-mode").bounds();
+            if width < 300. {
+                let last = saved.remote.fields.len() - 1;
+                assert!(aligned_cell(win, &first, last).left() > controls.left());
+                win.scroll(
+                    "column-scroll",
+                    ScrollDelta::Pixels(point(px(-4096.), px(0.))),
+                    cx,
+                );
+                win.render_frame(cx);
+                let right = aligned_cell(win, &first, last);
+                assert_eq!(aligned_cell(win, &first, 0), name);
+                assert!(right.left() >= name.right());
+                assert!(
+                    (right.right() - controls.left()).abs() <= px(1.),
+                    "{right:?} {controls:?}"
+                );
+                assert!(win.find(("resize-field", last)).visible());
+                win.scroll(
+                    "column-scroll",
+                    ScrollDelta::Pixels(point(px(4096.), px(0.))),
+                    cx,
+                );
+                win.render_frame(cx);
+            } else {
+                assert!(win.try_find("column-scroll").is_none());
+            }
+            assert_eq!(aligned_cell(win, &first, 1).left(), name.right());
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+async fn detailed_columns_fill_the_pane_and_track_their_headers(cx: &mut TestAppContext) {
+    let source = Arc::new(Source::default());
+    let folder = Location {
+        source: source.clone(),
+        path: "/work".into(),
+    };
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    let first = Arc::<Path>::from(Path::new("/work/отчёт-000.txt"));
+    let mut previous = px(0.);
+    for (width, customize) in [(684., false), (940., false), (1440., false), (1440., true)] {
+        if customize {
+            pane.update(cx, |p, cx| {
+                let mut settings = p.columns().clone();
+                settings.remote.pin_name = false;
+                settings.remote.fields[1].visible = false;
+                settings.remote.set_width("size", 128);
+                settings.remote.move_field(3, 0);
+                p.set_columns(settings, cx);
+            });
+        }
+        cx.simulate_window_resize(window, size(px(width), px(480.)));
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.try_find("column-scroll").is_none());
+            let set = pane.read(cx).set();
+            let mut end = None;
+            let mut name = px(0.);
+            let mut widest = px(0.);
+            for (ix, field) in set.fields.iter().enumerate() {
+                if !field.visible {
+                    assert!(win.try_find(("column", ix)).is_none());
+                    continue;
+                }
+                let header = aligned_cell(win, &first, ix);
+                if let Some(end) = end {
+                    assert_eq!(header.left(), end);
+                }
+                end = Some(header.right());
+                if customize && field.id == "size" {
+                    assert_eq!(header.size.width, px(128.));
+                } else if width == 684. {
+                    assert!(header.size.width >= px(f32::from(field.width) * 0.8 - 1.));
+                } else {
+                    assert!(
+                        header.size.width > px(f32::from(field.width)),
+                        "{}",
+                        field.id
+                    );
+                }
+                if field.id == "name" {
+                    name = header.size.width;
+                } else {
+                    widest = widest.max(header.size.width);
+                }
+            }
+            assert!(name > widest);
+            if !customize {
+                assert!(name > previous);
+                assert_eq!(set, &ColumnSet::new(true));
+                previous = name;
+            }
+            let controls = win.find("list-mode").bounds();
+            assert!(
+                (end.unwrap() - controls.left()).abs() <= px(1.),
+                "{end:?} {controls:?}"
+            );
+        })
+        .unwrap();
+    }
+    assert_eq!(source.0.load(Ordering::Relaxed), 1);
+}
+
 #[gpui_kit::test]
 async fn headers_resize_sort_and_move_without_reading_the_remote_again(cx: &mut TestAppContext) {
     let source = Arc::new(Source::default());
@@ -200,6 +455,12 @@ async fn headers_resize_sort_and_move_without_reading_the_remote_again(cx: &mut 
         win.render_frame(cx);
         let start = win.find(("resize-field", 2usize)).bounds().center();
         win.drag(start, start + point(px(65.), px(0.)), cx);
+        win.render_frame(cx);
+        let end = win.find(("resize-field", 2usize)).bounds().center();
+        assert!(
+            (end.x - start.x - px(65.)).abs() <= px(1.),
+            "{start:?} {end:?}"
+        );
     })
     .unwrap();
     cx.run_until_parked();

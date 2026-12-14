@@ -106,27 +106,44 @@ impl Column {
     fn minimum(&self) -> u16 {
         if self.id == "name" { 84 } else { 42 }
     }
+
+    // A user-specified width, including an imported or provider field,
+    // stays in pixels. Give filenames twice their usual share of spare space.
+    fn weight(&self) -> f32 {
+        if self.visible && DEFAULT_WIDTHS.contains(&(self.id.as_str(), self.width)) {
+            f32::from(self.width) * if self.id == "name" { 2. } else { 1. }
+        } else {
+            0.
+        }
+    }
 }
+
+const DEFAULT_WIDTHS: [(&str, u16); 8] = [
+    ("name", 174),
+    ("extension", 65),
+    ("size", 90),
+    ("modified", 134),
+    ("attributes", 78),
+    ("permissions", 76),
+    ("owner", 84),
+    ("group", 84),
+];
 
 impl ColumnSet {
     fn new(remote: bool) -> Self {
-        let fields = [
-            ("name", 174, true),
-            ("extension", 65, true),
-            ("size", 90, true),
-            ("modified", 134, true),
-            ("attributes", 78, !remote && cfg!(windows)),
-            ("permissions", 76, remote || cfg!(unix)),
-            ("owner", 84, remote),
-            ("group", 84, remote),
-        ]
-        .into_iter()
-        .map(|(id, width, visible)| Column {
-            id: id.into(),
-            width,
-            visible,
-        })
-        .collect();
+        let fields = DEFAULT_WIDTHS
+            .into_iter()
+            .map(|(id, width)| Column {
+                id: id.into(),
+                width,
+                visible: match id {
+                    "attributes" => !remote && cfg!(windows),
+                    "permissions" => remote || cfg!(unix),
+                    "owner" | "group" => remote,
+                    _ => true,
+                },
+            })
+            .collect();
         Self {
             fields,
             brief: false,
@@ -219,7 +236,7 @@ pub(super) struct Table {
     brief_page: Cell<usize>,
     restored_rows: Cell<Option<usize>>,
     pub(super) reveal: Cell<bool>,
-    pinned_width: Cell<Pixels>,
+    widths: std::cell::RefCell<Vec<Pixels>>,
     offset: Cell<Pixels>,
     resize: Option<(usize, Pixels, Pixels)>,
 }
