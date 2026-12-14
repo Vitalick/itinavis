@@ -203,7 +203,6 @@ impl Manager {
                     .rounded_sm()
                     .pl(rems(0.25 + depth.min(6) as f32 * 0.55))
                     .py_0p5()
-                    .focus(|s| s.underline())
                     .child(div().truncate().child(name))
                     .when(store.show_details, |d| {
                         d.child(
@@ -420,7 +419,6 @@ impl Manager {
                     .aria_selected(selected || checked)
                     .focusable()
                     .tab_stop(true)
-                    .focus(|s| s.underline())
                     .cursor_pointer()
                     .min_w_0()
                     .flex_1()
