@@ -165,6 +165,19 @@ mod tests {
 
 rust_i18n::i18n!("locales", fallback = "en");
 
+mod shortcuts;
+pub use shortcuts::{mac_binding, shortcut};
+
 pub fn label(key: &str) -> String {
-    rust_i18n::t!(key).into_owned()
+    let text = rust_i18n::t!(key).into_owned();
+    if cfg!(target_os = "macos") && text.contains('+') {
+        // Inline prose only. Structured keycaps use shortcut() for chords
+        // whose macOS binding differs from the original key.
+        text.replace("Ctrl+Shift+", "⇧⌘")
+            .replace("Ctrl+", "⌘")
+            .replace("Alt+", "⌥")
+            .replace("Shift+", "⇧")
+    } else {
+        text
+    }
 }

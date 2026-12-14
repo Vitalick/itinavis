@@ -1,0 +1,97 @@
+//! Bindings and captions share the same platform policy. Raw terminal input
+//! has its own encoder and never passes through this translation.
+use std::borrow::Cow;
+
+/// Translate a GPUI binding to its macOS equivalent. Leave system shortcuts
+/// for quitting and switching applications to the OS.
+pub fn mac_binding(key: &str) -> Cow<'_, str> {
+    match key {
+        "ctrl-q" => "cmd-y".into(),
+        "ctrl-alt-n" => "cmd-n".into(),
+        "ctrl-n" => "cmd-alt-s".into(),
+        "ctrl-tab" | "ctrl-shift-tab" => key.into(),
+        _ => match key.strip_prefix("ctrl-") {
+            Some(suffix) => format!("cmd-{suffix}").into(),
+            None => key.into(),
+        },
+    }
+}
+
+/// Display one shortcut, or multiple alternatives separated by a slash.
+pub fn shortcut(keys: &str) -> String {
+    if cfg!(target_os = "macos") {
+        mac_caption(keys)
+    } else {
+        keys.to_owned()
+    }
+}
+
+fn mac_caption(keys: &str) -> String {
+    keys.split('/')
+        .map(|key| {
+            let key = key.trim();
+            let lower = key.to_ascii_lowercase().replace('+', "-");
+            let mapped = mac_binding(&lower);
+            let mut parts = mapped.split('-').collect::<Vec<_>>();
+            let last = parts.pop().unwrap_or_default();
+            let mut result = String::new();
+            for (name, symbol) in [("ctrl", '⌃'), ("alt", '⌥'), ("shift", '⇧'), ("cmd", '⌘')]
+            {
+                if parts.contains(&name) {
+                    result.push(symbol);
+                }
+            }
+            let printed = match last {
+                "enter" | "return" => "↩",
+                "backspace" => "⌫",
+                "delete" => "⌦",
+                "tab" => "⇥",
+                "escape" | "esc" => "⎋",
+                "space" => "Space",
+                "alt" => "⌥",
+                "ctrl" => "⌃",
+                "shift" => "⇧",
+                "left" => "←",
+                "right" => "→",
+                "up" => "↑",
+                "down" => "↓",
+                _ if parts.is_empty() => key,
+                _ => {
+                    result.push_str(&last.to_ascii_uppercase());
+                    return result;
+                }
+            };
+            result.push_str(printed);
+            result
+        })
+        .collect::<Vec<_>>()
+        .join(" / ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn mac_keycaps_follow_bindings_and_leave_app_switching_and_quit_available() {
+        for (caption, binding, symbols) in [
+            ("Ctrl+C", "cmd-c", "⌘C"),
+            ("Ctrl+Alt+L", "cmd-alt-l", "⌥⌘L"),
+            ("Ctrl+Shift+F", "cmd-shift-f", "⇧⌘F"),
+            ("Ctrl+,", "cmd-,", "⌘,"),
+            ("Alt+Enter", "alt-enter", "⌥↩"),
+            ("Ctrl+Q", "cmd-y", "⌘Y"),
+            ("Ctrl+N", "cmd-alt-s", "⌥⌘S"),
+            ("Ctrl+Alt+N", "cmd-n", "⌘N"),
+            ("Ctrl+Shift+Tab", "ctrl-shift-tab", "⌃⇧⇥"),
+        ] {
+            assert_eq!(
+                mac_binding(&caption.to_ascii_lowercase().replace('+', "-")),
+                binding
+            );
+            assert_eq!(mac_caption(caption), symbols);
+        }
+        assert_eq!(mac_caption("Alt+F1 / Alt+F2"), "⌥F1 / ⌥F2");
+        assert_eq!(mac_caption("F2"), "F2");
+        assert_eq!(mac_caption(""), "");
+    }
+}
