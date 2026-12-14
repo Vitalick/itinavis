@@ -4634,6 +4634,7 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "csv",
+ "embed-resource",
  "itinavis-analysis",
  "itinavis-config",
  "itinavis-files",
@@ -4745,6 +4746,7 @@ dependencies = [
 name = "itinavis-outline"
 version = "0.1.0"
 dependencies = [
+ "embed-resource",
  "itinavis-viewer",
  "itinavis-viewer-sdk",
 ]
@@ -4819,6 +4821,7 @@ name = "itinavis-table"
 version = "0.1.0"
 dependencies = [
  "csv",
+ "embed-resource",
  "itinavis-viewer",
  "itinavis-viewer-sdk",
  "serde_json",
@@ -4842,6 +4845,7 @@ version = "0.1.0"
 dependencies = [
  "async-channel",
  "chrono",
+ "embed-resource",
  "gpui-kit",
  "itinavis",
  "itinavis-cli",

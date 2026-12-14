@@ -31,6 +31,21 @@ try {
 }
 & $setup -NoShortcut -Destination $target
 if ((Get-FileHash -LiteralPath $binary).Hash -ne $original) { throw 'Update did not replace the previous binary' }
+# Read the first icon group directly. Shell association lookups can return
+# the generic Windows executable icon even when no resources were embedded.
+foreach ($name in 'itinavis-ui.exe','itinavis-cli.exe','itinavis-outline.exe','itinavis-table.exe') {
+    foreach ($edge in 16,32,48,256) {
+        $icon = [System.Drawing.Icon]::ExtractIcon((Join-Path $target $name), 0, [int]$edge)
+        if ($null -eq $icon) { throw "Missing embedded icon in $name" }
+        try {
+            if ($icon.Width -ne $edge -or $icon.Height -ne $edge) {
+                throw "Cannot extract $edge pixel icon from $name"
+            }
+        } finally {
+            $icon.Dispose()
+        }
+    }
+}
 if (Get-ChildItem -LiteralPath $target -Recurse -File | Where-Object Extension -In '.bak','.new') {
     throw 'Update scratch files left behind'
 }
@@ -59,4 +74,4 @@ try {
 } catch {
     if ($_.Exception.Message -notlike 'Checksum mismatch*') {throw}
 }
-Write-Output 'Installation, update, uninstall and integrity checks passed.'
+Write-Output 'Installation, update, executable icon, uninstall and integrity checks passed.'

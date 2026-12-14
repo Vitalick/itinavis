@@ -35,6 +35,11 @@ try {
         }
     }
     $notices = [System.Text.StringBuilder]::new()
+    if ($IsWindows) {
+        $null = $notices.AppendLine('Itinavis application icon')
+        $null = $notices.AppendLine([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'itinavis-icon.LICENSE')))
+        $null = $notices.AppendLine()
+    }
     foreach ($dep in ($metadata.packages | Where-Object source | Sort-Object name, version)) {
         $null = $notices.AppendLine("$($dep.name) $($dep.version)  $($dep.license)")
         $null = $notices.AppendLine("https://crates.io/crates/$($dep.name)/$($dep.version)")

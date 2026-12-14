@@ -5,6 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 description = "Markdown outline preview for Itinavis"
+build = "../../packaging/windows-icon.rs"
+
+[build-dependencies]
+embed-resource.workspace = true
 
 [dependencies]
 itinavis-viewer-sdk = { path = "../../sdk/itinavis-viewer-sdk" }
