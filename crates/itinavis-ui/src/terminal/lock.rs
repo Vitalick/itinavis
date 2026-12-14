@@ -130,6 +130,7 @@ impl Form {
             session.update(cx, |s, cx| {
                 s.epoch += 1;
                 s.guard = guard.clone();
+                s.display.invalidate();
                 s.recording = None;
                 s.end_inspection(cx);
                 s.draft = None;

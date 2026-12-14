@@ -254,6 +254,7 @@ const SOLARIZED: [u32; 16] = [
 ];
 
 /// Resolved screen colors, independent of the window and transport.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Palette {
     plain: Style,
     ansi: [u32; 16],
@@ -384,7 +385,11 @@ impl Palette {
         let (y, x) = screen.cursor_position();
         let x = x.min(cols.saturating_sub(1));
         let cursor = connected && !screen.hide_cursor() && screen.scrollback() == 0;
-        let mut text = String::new();
+        let mut text = String::with_capacity(
+            (usize::from(cols) + 1)
+                .saturating_mul(usize::from(rows))
+                .min(64 * 1024),
+        );
         let mut runs: Vec<(Range<usize>, Style)> = Vec::new();
         for row in 0..rows {
             if row > 0 {
@@ -399,6 +404,17 @@ impl Palette {
                     continue;
                 }
                 let here = cursor && row == y && (col == x || cell.is_wide() && col + 1 == x);
+                // Blank padding after short lines has no run unless the
+                // cursor, a selection or the background makes it visible.
+                if !cell.has_contents()
+                    && !here
+                    && selected.is_none()
+                    && cell.bgcolor() == Color::Default
+                    && !cell.inverse()
+                {
+                    text.push(' ');
+                    continue;
+                }
                 let mut style = self.style(cell, here);
                 if selected.is_some_and(|s| {
                     s.contains(row, col) || cell.is_wide() && s.contains(row, col + 1)

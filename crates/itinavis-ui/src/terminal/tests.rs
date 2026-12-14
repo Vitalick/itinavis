@@ -5,6 +5,9 @@ use gpui_kit::{AppContext, TestAppContext, px, size, test::TestWindowExt};
 use itinavis_files::{LocalFiles, Location};
 use std::{io, sync::Arc};
 
+#[path = "tests/throughput.rs"]
+mod throughput;
+
 struct Loopback {
     input: Sender<Vec<u8>>,
     output: Receiver<Vec<u8>>,

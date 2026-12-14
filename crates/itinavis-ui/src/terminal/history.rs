@@ -149,6 +149,7 @@ impl Shell {
         let directory = std::mem::take(self.parser.callbacks_mut());
         self.parser = vt100::Parser::new_with_callbacks(rows, cols, self.scrollback, directory);
         self.parser.process(&state);
+        self.display.invalidate();
         self.search = Search::default();
         self.pointer.selected = None;
         cx.notify();

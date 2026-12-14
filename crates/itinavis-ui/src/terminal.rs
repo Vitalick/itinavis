@@ -6,6 +6,8 @@ use std::{path::Path, sync::LazyLock};
 
 mod colors;
 mod dispatch;
+mod frame;
+mod output;
 pub(super) use colors::custom_button;
 mod hex;
 mod history;
@@ -373,6 +375,7 @@ enum CopyMode {
 
 pub(super) struct Shell {
     owner: WeakEntity<Workspace>,
+    bound_window: Option<AnyWindowHandle>,
     guard: Option<Arc<lock::Guard>>,
     epoch: u64,
     pub title: String,
@@ -381,6 +384,7 @@ pub(super) struct Shell {
     local: Option<Launch>,
     stream: Option<itinavis_local::transport::Profile>,
     parser: vt100::Parser<Directory>,
+    display: frame::Display,
     scrollback: usize,
     scheme: Scheme,
     appearance: Appearance,
@@ -422,27 +426,9 @@ impl Shell {
         let reader = terminal.output();
         let emulation = terminal.emulation();
         let task = cx.spawn(async move |shell, cx| {
-            while let Ok(data) = reader.recv().await {
-                let Ok(request) = shell.update(cx, |s, cx| {
-                    s.record_output(&data);
-                    if let Some(hex) = &s.hex {
-                        hex.update(cx, |view, cx| view.append(&data, cx));
-                    }
-                    s.parser.process(&data);
-                    let replies = std::mem::take(&mut s.parser.callbacks_mut().replies);
-                    if !replies.is_empty()
-                        && let Err(error) = s.terminal.send(replies)
-                    {
-                        s.error = Some(error.to_string());
-                    }
-                    cx.notify();
-                    let changed = std::mem::take(&mut s.parser.callbacks_mut().changed);
-                    if changed && !s.locked() {
-                        Some((s.owner.clone(), s.auto_files))
-                    } else {
-                        None
-                    }
-                }) else {
+            let mut consecutive = 0;
+            while let Ok(first) = reader.recv().await {
+                let Ok(request) = shell.update(cx, |s, cx| s.consume(first, &reader, cx)) else {
                     return;
                 };
                 if let Some((owner, follow)) = request {
@@ -452,6 +438,11 @@ impl Shell {
                         }
                         cx.notify();
                     });
+                }
+                if reader.is_empty() {
+                    consecutive = 0;
+                } else {
+                    output::yield_to_input(&mut consecutive, cx).await;
                 }
             }
             let _ = shell.update(cx, |s, cx| {
@@ -480,6 +471,7 @@ impl Shell {
             .map(|(host, _)| host.to_owned());
         Self {
             terminal: Box::new(terminal),
+            bound_window: None,
             guard: None,
             epoch: 0,
             owner,
@@ -488,6 +480,7 @@ impl Shell {
             title,
             focus: cx.focus_handle(),
             scrollback: dimensions.scrollback,
+            display: frame::Display::default(),
             parser: vt100::Parser::new_with_callbacks(
                 dimensions.rows,
                 dimensions.cols,
@@ -534,8 +527,11 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         self.owner = owner;
+        self.bound_window = Some(win.window_handle());
         self.end_inspection(cx);
         self.epoch += 1;
+        self.display = frame::Display::default();
+        self.pointer.grid = Default::default();
         self.linked_files = None;
         self.auto_files = false;
         self.loading_files = false;
@@ -735,8 +731,17 @@ fn screen_text(
     appearance: &Appearance,
 ) -> Div {
     let (text, runs) = palette.render_selected(screen, connected, selected);
+    styled_text(text.into(), &runs, palette, appearance)
+}
+
+fn styled_text(
+    text: SharedString,
+    runs: &[(std::ops::Range<usize>, itinavis_terminal::Style)],
+    palette: &Palette,
+    appearance: &Appearance,
+) -> Div {
     let plain = palette.plain();
-    let highlights = runs.into_iter().map(|(range, style)| {
+    let highlights = runs.iter().map(|(range, style)| {
         let highlight = HighlightStyle {
             color: Some(rgb(style.foreground()).into()),
             background_color: (style.background() != plain.background())
@@ -749,7 +754,7 @@ fn screen_text(
             }),
             ..Default::default()
         };
-        (range, highlight)
+        (range.clone(), highlight)
     });
     let (size, height) = appearance.metrics();
     div()
@@ -786,6 +791,14 @@ pub(crate) fn preview_with(appearance: &Appearance, palette: &Palette, cx: &App)
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // A detached tab can be drawn once more by the previous window.
+        // Its layout and focus listeners must not overwrite the new ones.
+        if self
+            .bound_window
+            .is_some_and(|handle| handle != window.window_handle())
+        {
+            return div().into_any_element();
+        }
         if self.locked() {
             let owner = self.owner.clone();
             let id = cx.entity_id();
@@ -828,6 +841,7 @@ impl Render for Shell {
         }
         let screen = self.parser.screen();
         let (rows, cols) = screen.size();
+        let epoch = self.epoch;
         let focused = self.focus.is_focused(window);
         let palette = self.appearance.palette(self.scheme, cx);
         let view = cx.weak_entity();
@@ -872,7 +886,11 @@ impl Render for Shell {
                 if (lines, columns) != (rows, cols) {
                     window.on_next_frame(move |_, cx| {
                         let _ = view.update(cx, |s, cx| {
+                            if s.epoch != epoch || s.parser.screen().size() == (lines, columns) {
+                                return;
+                            }
                             s.parser.screen_mut().set_size(lines, columns);
+                            s.display.invalidate();
                             s.pointer.selected = None;
                             if !s.closed
                                 && let Err(e) = s.terminal.resize(columns, lines)
@@ -915,17 +933,19 @@ impl Render for Shell {
             .on_key_down(cx.listener(Self::key))
             .on_scroll(cx.listener(Self::scroll))
             .child(
-                screen_text(
-                    screen,
-                    !self.closed,
-                    &palette,
-                    self.pointer.selected,
-                    &self.appearance,
-                )
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .child(measure),
+                self.display
+                    .view(
+                        screen,
+                        !self.closed,
+                        &palette,
+                        self.pointer.selected,
+                        &self.appearance,
+                        window,
+                    )
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(measure),
             )
             .when_some(
                 self.log_offer.filter(|_| !recording && !self.closed),
