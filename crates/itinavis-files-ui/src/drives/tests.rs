@@ -43,21 +43,22 @@ fn location(source: Arc<Source>, path: &str) -> Location {
     }
 }
 
+struct Local;
+impl FileSource for Local {
+    fn list(&self, folder: &Path) -> io::Result<Vec<Entry>> {
+        Ok(vec![Entry::posix(
+            folder.join("file"),
+            Kind::File,
+            Some(12),
+        )])
+    }
+    fn open(&self, _: &Path) -> io::Result<Box<dyn Read + Send>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
 #[gpui_kit::test]
 async fn computer_is_read_only_supports_history_and_shows_all_drives(cx: &mut TestAppContext) {
-    struct Local;
-    impl FileSource for Local {
-        fn list(&self, folder: &Path) -> io::Result<Vec<Entry>> {
-            Ok(vec![Entry::posix(
-                folder.join("file"),
-                Kind::File,
-                Some(12),
-            )])
-        }
-        fn open(&self, _: &Path) -> io::Result<Box<dyn Read + Send>> {
-            Err(io::ErrorKind::Unsupported.into())
-        }
-    }
     let (window, pane) = cx
         .update(|cx| {
             gpui_kit::init(cx);
@@ -104,29 +105,38 @@ async fn computer_is_read_only_supports_history_and_shows_all_drives(cx: &mut Te
         assert_eq!(p.drives.place, 19);
     });
     cx.run_until_parked();
-    cx.update_window(window, |_, win, cx| {
-        win.render_frame(cx);
-        assert!(win.find(("place", 19usize)).visible());
-        assert!(win.find(("place", 17usize)).visible());
-        assert!(win.try_find(("drive-usage", 17usize)).is_none());
-        assert!(win.try_find(("drive-usage", 18usize)).is_none());
-        let progress = win.find(("drive-usage", 19usize));
-        assert!(progress.visible());
-        assert_eq!(progress.role(), Some(gpui_kit::Role::ProgressIndicator));
-        assert!(
-            progress
-                .label()
-                .unwrap()
-                .contains(&itinavis::label("drive_used"))
-        );
-        let row = win.find(("place", 19usize)).bounds();
-        let bar = progress.bounds();
-        assert!(row.top() < bar.top() && bar.bottom() < row.bottom());
-        assert!(bar.size.width > row.size.width * 0.5);
-    })
-    .unwrap();
+    let before = cx
+        .update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.find(("place", 19usize)).visible());
+            assert!(win.find(("place", 17usize)).visible());
+            assert!(win.try_find(("drive-usage", 17usize)).is_none());
+            assert!(win.try_find(("drive-usage", 18usize)).is_none());
+            let progress = win.find(("drive-usage", 19usize));
+            assert!(progress.visible());
+            assert_eq!(progress.role(), Some(gpui_kit::Role::ProgressIndicator));
+            assert!(
+                progress
+                    .label()
+                    .unwrap()
+                    .contains(&itinavis::label("drive_used"))
+            );
+            let row = win.find(("place", 19usize)).bounds();
+            let bar = progress.bounds();
+            assert!(row.top() < bar.top() && bar.bottom() < row.bottom());
+            assert!(bar.size.width > row.size.width * 0.5);
+            assert!(pane.read(cx).drives.current(Path::new("/")).is_none());
+            win.find("drive-selector").bounds()
+        })
+        .unwrap();
     pane.update(cx, |p, cx| p.open(cx));
     cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("drive-selector").bounds(), before);
+        assert_eq!(win.find("drive-selector-root").label(), Some("disk19"));
+    })
+    .unwrap();
     pane.update(cx, |p, cx| {
         assert!(!p.is_computer());
         assert_eq!(p.folder.path, Path::new("/disk19"));
@@ -146,6 +156,176 @@ async fn computer_is_read_only_supports_history_and_shows_all_drives(cx: &mut Te
 }
 
 #[gpui_kit::test]
+async fn drive_tiles_keep_catalog_order_and_offer_hidden_drives_in_overflow(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::component::ActiveTheme;
+
+    #[cfg(windows)]
+    let roots = [r"C:\", r"D:\", r"E:\", r"F:\"];
+    #[cfg(not(windows))]
+    let roots = ["/C", "/D", "/E", "/F"];
+    let labels = [
+        "OS",
+        "Документы отдела продаж",
+        "Архив",
+        "Shared cloud files",
+    ];
+    let folder = Location {
+        source: Arc::new(Local),
+        path: roots[0].into(),
+    };
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1560.), px(680.)));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        p.drives.monitor = None;
+        p.drives.items = roots
+            .iter()
+            .zip(labels)
+            .map(|(&path, name)| {
+                let mut drive = Drive::new(path, DriveKind::Local);
+                drive.label = name.into();
+                drive
+            })
+            .collect();
+        cx.notify();
+    });
+    let mut baseline = None;
+    for (selected, next) in [(0, 1usize), (1, 3), (3, 0), (0, 0)] {
+        cx.update_window(window, |_, win, cx| {
+            win.simulate_mouse_move(gpui_kit::point(px(1.), px(1.)), cx);
+            win.render_frame(cx);
+            let p = pane.read(cx);
+            assert_eq!(p.folder.path, Path::new(roots[selected]));
+            let selector = win.find("drive-selector").bounds();
+            let short = roots[selected].trim_matches(['/', '\\']);
+            assert_eq!(win.find("drive-selector-root").label(), Some(short));
+            assert_eq!(selector.size.width, win.rem_size() * 5.);
+            let tiles = std::array::from_fn::<_, 4, _>(|i| win.find(("drive", i)).bounds());
+            assert!(
+                tiles
+                    .windows(2)
+                    .all(|pair| pair[0].right() <= pair[1].left())
+            );
+            let geometry = (selector, tiles, win.find("drive-space").bounds());
+            assert_eq!(baseline.get_or_insert(geometry), &geometry);
+            let quads = win.painted_quads();
+            for (bounds, active) in std::iter::once((selector, false)).chain(
+                tiles
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, b)| (b, i == selected)),
+            ) {
+                let center = bounds.scale(win.scale_factor()).center();
+                let (fill, edge) = if active {
+                    (
+                        cx.theme().list_active.opacity(0.92),
+                        cx.theme().list_active_border.opacity(0.52),
+                    )
+                } else {
+                    (
+                        cx.theme().button.opacity(0.86),
+                        cx.theme().border.opacity(0.58),
+                    )
+                };
+                assert!(
+                    quads.iter().any(
+                        |q| q.bounds.contains(&center) && q.background.as_solid() == Some(fill)
+                    )
+                );
+                assert!(
+                    quads
+                        .iter()
+                        .any(|q| q.bounds.contains(&center) && q.border_color == edge)
+                );
+            }
+            win.hover(("drive", next), cx);
+            win.render_frame(cx);
+            assert_eq!(selector, win.find("drive-selector").bounds());
+            for (i, tile) in tiles.into_iter().enumerate() {
+                assert_eq!(tile, win.find(("drive", i)).bounds());
+            }
+            win.hover("drive-selector", cx);
+            win.render_frame(cx);
+            assert_eq!(selector, win.find("drive-selector").bounds());
+            assert_eq!(tiles[0], win.find(("drive", 0usize)).bounds());
+            if selected != next {
+                win.click(("drive", next), cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    cx.simulate_window_resize(window, size(px(340.), px(680.)));
+    cx.run_until_parked();
+    for (trigger, selected, target) in
+        [("drive-selector", 0usize, 3usize), ("drive-overflow", 3, 0)]
+    {
+        pane.update(cx, |p, cx| {
+            p.set_options(
+                PaneOptions {
+                    drive_selector: trigger == "drive-selector",
+                    drive_labels: crate::DriveLabels::IconName,
+                    ..p.options
+                },
+                cx,
+            );
+        });
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(
+                win.find(("drive", 3usize)).bounds().left()
+                    > win.find("drive-bar").bounds().right()
+            );
+            win.click(trigger, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            for (i, label) in labels.iter().enumerate() {
+                let item = win.within("popup-menu").find(i + 2);
+                assert!(item.label().unwrap().contains(label));
+                assert_eq!(item.checked() == Some(true), selected == i);
+                assert!(win.find(("drive-menu-icon", i)).visible());
+            }
+            if target == 3 {
+                for _ in 0..5 {
+                    win.press("down", cx);
+                }
+                win.press("enter", cx);
+            } else {
+                win.within("popup-menu").click(target + 2, cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert_eq!(pane.read(cx).folder.path, Path::new(roots[target]));
+            assert!(win.find(("drive", 0usize)).visible());
+            for i in 1..4usize {
+                assert!(
+                    win.find(("drive", i - 1)).bounds().right()
+                        <= win.find(("drive", i)).bounds().left()
+                );
+            }
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
 async fn local_drive_picker_and_search_keep_custom_system_and_fallback_icons(
     cx: &mut TestAppContext,
 ) {
@@ -153,6 +333,8 @@ async fn local_drive_picker_and_search_keep_custom_system_and_fallback_icons(
     use gpui_kit::assets::IconName;
 
     let temp = tempfile::tempdir().unwrap();
+    std::fs::create_dir(temp.path().join("usb")).unwrap();
+    std::fs::create_dir(temp.path().join("shared")).unwrap();
     let folder = Location {
         source: Arc::new(itinavis_files::LocalFiles),
         path: temp.path().to_owned(),
@@ -219,6 +401,25 @@ async fn local_drive_picker_and_search_keep_custom_system_and_fallback_icons(
         ));
         cx.notify();
     });
+    let mut geometry = None;
+    for ix in [0usize, 1, 2, 0] {
+        pane.update(cx, |p, cx| {
+            p.switch_drive(&p.drives.items[ix].root.clone(), cx)
+        });
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let p = pane.read(cx);
+            assert_eq!(p.folder.path, p.drives.items[ix].root);
+            let selector = win.find("drive-selector").bounds();
+            let neighbor = win.find(("drive", 0usize)).bounds();
+            assert_eq!(
+                geometry.get_or_insert((selector, neighbor)),
+                &(selector, neighbor)
+            );
+        })
+        .unwrap();
+    }
     for selector in ["drive-selector", "search_drives"] {
         cx.update_window(window, |_, win, cx| {
             if selector == "search_drives" {
@@ -399,9 +600,42 @@ async fn edit_button_stays_left_of_the_path_in_compact_and_full_headers(cx: &mut
             assert!(edit.right() <= path.left());
             assert!(path.left() - edit.right() < win.rem_size() * 0.5);
             assert!(path.size.width > px(0.));
+            if width == 800. {
+                for id in ["back", "forward", "root", "parent", "edit-address"] {
+                    let button = win.find(id).bounds();
+                    assert!(
+                        (button.center().y - path.center().y).abs() <= px(1.),
+                        "{id}"
+                    );
+                }
+                let arrow = win.find(("path-separator", 1usize)).bounds();
+                let folder = win.find(("path-folder", 1usize)).bounds();
+                assert!(arrow.right() <= folder.left());
+                assert!((arrow.center().y - folder.center().y - px(1.)).abs() <= px(1.));
+            }
         })
         .unwrap();
     }
+    cx.simulate_window_resize(window, size(px(1000.), px(480.)));
+    cx.run_until_parked();
+    for (id, path) in [("parent", "/long/path/to"), ("root", "/")] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click(id, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        pane.update(cx, |p, _| assert_eq!(p.folder.path, Path::new(path)));
+    }
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("root").disabled(), Some(true));
+        assert_eq!(
+            win.find(("path-folder", 0usize)).label(),
+            Some(itinavis::label("drive_root_name").as_str())
+        );
+    })
+    .unwrap();
 }
 
 // Substitute a deterministic mount table, without ever touching the host's network.
@@ -566,7 +800,7 @@ async fn remote_selector_uses_only_server_roots_and_works_without_the_bar(cx: &m
     let (window, pane) = cx
         .update(|cx| {
             gpui_kit::init(cx);
-            let folder = location(Arc::default(), "/home/user");
+            let folder = location(Arc::default(), "/home/Разработка");
             gpui_kit::open_window(Default::default(), cx, move |_, cx| {
                 cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
             })
@@ -579,18 +813,41 @@ async fn remote_selector_uses_only_server_roots_and_works_without_the_bar(cx: &m
         p.set_server_name("server".into(), cx);
         assert!(p.drives.monitor.is_none());
         assert_eq!(p.drives.items.len(), 2);
-        assert_eq!(p.drive_title(&p.drives.items[1], cx), "server · /home/user");
-        p.set_options(
-            PaneOptions {
-                drive_bar: false,
-                ..p.options
-            },
-            cx,
+        assert_eq!(
+            p.drive_title(&p.drives.items[1], cx),
+            "server · /home/Разработка"
         );
     });
+    let remote_selector = cx
+        .update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let selector = win.find("drive-selector").bounds();
+            let bar = win.find("drive-bar").bounds();
+            let info = win.find("drive-space").bounds();
+            assert!(selector.right() <= bar.left() && bar.right() <= info.left());
+            assert!(info.right() <= win.viewport_size().width);
+            pane.update(cx, |p, cx| {
+                p.set_options(
+                    PaneOptions {
+                        drive_bar: false,
+                        ..p.options
+                    },
+                    cx,
+                );
+            });
+            selector
+        })
+        .unwrap();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert!(win.find_all("drive-bar").is_empty());
+        assert_eq!(win.find("drive-selector").bounds(), remote_selector);
+        let caption = win.find("drive-selector-root");
+        assert_eq!(caption.label(), Some("Разработка"));
+        assert!(caption.bounds().size.width > win.rem_size() * 3.);
+        assert!(
+            win.find("drive-selector").bounds().right() <= win.find("drive-space").bounds().left()
+        );
         win.click("drive-selector", cx);
     })
     .unwrap();
@@ -603,9 +860,14 @@ async fn remote_selector_uses_only_server_roots_and_works_without_the_bar(cx: &m
     })
     .unwrap();
     cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("drive-selector").bounds(), remote_selector);
+        assert!(pane.read(cx).drives.popup.is_none());
+        assert_eq!(pane.read(cx).folder.path, Path::new("/"));
+    })
+    .unwrap();
     pane.update(cx, |p, cx| {
-        assert!(p.drives.popup.is_none());
-        assert_eq!(p.folder.path, Path::new("/"));
         p.set_options(
             PaneOptions {
                 drive_bar: true,

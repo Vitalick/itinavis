@@ -1,9 +1,36 @@
 use super::*;
-use gpui_kit::component::{
-    breadcrumb::{Breadcrumb, BreadcrumbItem},
-    menu::DropdownMenu,
-    tooltip::Tooltip,
-};
+use gpui_kit::component::{Selectable, menu::DropdownMenu, tooltip::Tooltip};
+
+fn drive_button(id: impl Into<ElementId>, active: bool, cx: &App) -> Button {
+    let theme = cx.theme();
+    Button::new(id)
+        .small()
+        .compact()
+        .selected(active)
+        .toggled(active)
+        .bg(if active {
+            theme.list_active.opacity(0.92)
+        } else {
+            theme.button.opacity(0.86)
+        })
+        .border_color(if active {
+            theme.list_active_border.opacity(0.52)
+        } else {
+            theme.border.opacity(0.58)
+        })
+        .text_color(if active {
+            theme.foreground
+        } else {
+            theme.foreground.blend(theme.muted_foreground.opacity(0.5))
+        })
+        .shadow(vec![BoxShadow {
+            inset: false,
+            color: Hsla::black().opacity(0.09),
+            offset: point(px(0.), px(1.)),
+            blur_radius: px(3.),
+            spread_radius: px(0.),
+        }])
+}
 
 pub(super) fn drive_icon(kind: DriveKind) -> assets::IconName {
     match kind {
@@ -87,19 +114,32 @@ impl FilePane {
                         .gap_2()
                         .h_8()
                         .when(options.drive_selector, |row| {
+                            // Labels and free space belong in the picker and
+                            // tiles. Keep the trigger stable even during probing.
+                            let caption = self.short_root(root);
+                            let image = current.map_or_else(
+                                || {
+                                    Icon::new(assets::IconName::HardDrive)
+                                        .small()
+                                        .into_any_element()
+                                },
+                                |drive| self.drive_image(drive, cx).render(),
+                            );
                             row.child(
-                                Button::new("drive-selector")
-                                    .small()
-                                    .compact()
-                                    .icon(assets::IconName::ChevronDown)
-                                    .when_some(current, |button, drive| {
-                                        button.child(self.drive_image(drive, cx).render())
-                                    })
-                                    .child(div().max_w_24().truncate().child(current.map_or_else(
-                                        || self.short_root(root),
-                                        |drive| self.drive_caption(drive, cx),
-                                    )))
-                                    .toggled(self.drives.popup.is_some())
+                                drive_button("drive-selector", self.drives.popup.is_some(), cx)
+                                    // Remote roots have names, not drive letters.
+                                    .w(rems(if self.drives.server.is_some() { 9. } else { 5. }))
+                                    .dropdown_caret(true)
+                                    .child(div().size_4().flex_none().child(image))
+                                    .child(
+                                        div()
+                                            .id("drive-selector-root")
+                                            .test_support()
+                                            .aria_label(caption.clone())
+                                            .min_w_0()
+                                            .truncate()
+                                            .child(caption),
+                                    )
                                     .accessibility_label(format!(
                                         "{} · {title}",
                                         label("drive_choose")
@@ -120,50 +160,29 @@ impl FilePane {
                                     .flex()
                                     .min_w_0()
                                     .gap_1()
+                                    .py_0p5()
                                     .items_center()
-                                    .overflow_hidden()
+                                    .overflow_x_scroll()
                                     .when(!info.is_empty(), |d| d.max_w(relative(0.5)))
-                                    .children(
-                                        self.drives
-                                            .items
-                                            .iter()
-                                            .enumerate()
-                                            .filter(|(_, drive)| current == Some(*drive))
-                                            .chain(
-                                                self.drives
-                                                    .items
-                                                    .iter()
-                                                    .enumerate()
-                                                    .filter(|(_, drive)| current != Some(*drive)),
-                                            )
-                                            .map(|(i, drive)| {
-                                                let path = drive.root.clone();
-                                                let title = self.drive_title(drive, cx);
-                                                Button::new(("drive", i))
-                                                    .small()
-                                                    .compact()
-                                                    .when(current == Some(drive), |b| {
-                                                        b.bg(cx.theme().list_active)
-                                                            .border_color(
-                                                                cx.theme().list_active_border,
-                                                            )
-                                                            .text_color(cx.theme().foreground)
-                                                    })
-                                                    .child(self.drive_image(drive, cx).render())
-                                                    .child(
-                                                        div()
-                                                            .max_w_20()
-                                                            .truncate()
-                                                            .child(self.drive_caption(drive, cx)),
-                                                    )
-                                                    .toggled(current == Some(drive))
-                                                    .accessibility_label(title.clone())
-                                                    .tooltip(title)
-                                                    .on_click(cx.listener(move |pane, _, _, cx| {
-                                                        pane.switch_drive(&path, cx)
-                                                    }))
-                                            }),
-                                    ),
+                                    .children(self.drives.items.iter().enumerate().map(
+                                        |(i, drive)| {
+                                            let path = drive.root.clone();
+                                            let title = self.drive_title(drive, cx);
+                                            drive_button(("drive", i), current == Some(drive), cx)
+                                                .child(self.drive_image(drive, cx).render())
+                                                .child(
+                                                    div()
+                                                        .max_w_20()
+                                                        .truncate()
+                                                        .child(self.drive_caption(drive, cx)),
+                                                )
+                                                .accessibility_label(title.clone())
+                                                .tooltip(title)
+                                                .on_click(cx.listener(move |pane, _, _, cx| {
+                                                    pane.switch_drive(&path, cx)
+                                                }))
+                                        },
+                                    )),
                             )
                         })
                         .when(
@@ -172,9 +191,7 @@ impl FilePane {
                                 && self.drives.items.len() > 1,
                             |row| {
                                 row.child(
-                                    Button::new("drive-overflow")
-                                        .small()
-                                        .compact()
+                                    drive_button("drive-overflow", self.drives.popup.is_some(), cx)
                                         .icon(assets::IconName::ChevronDown)
                                         .accessibility_label(label("drive_choose"))
                                         .tooltip(label("drive_choose"))
@@ -288,11 +305,7 @@ impl FilePane {
                 Button::new("root")
                     .ghost()
                     .small()
-                    .label(if self.folder.source.is_remote() || !cfg!(windows) {
-                        "/"
-                    } else {
-                        "\\"
-                    })
+                    .icon(assets::IconName::FolderRoot)
                     .tooltip(label("root"))
                     .accessibility_label(label("root"))
                     .disabled(
@@ -308,7 +321,7 @@ impl FilePane {
                 Button::new("parent")
                     .ghost()
                     .small()
-                    .label("..")
+                    .icon(assets::IconName::ArrowUp)
                     .tooltip(format!("{}  Backspace", label("up")))
                     .accessibility_label(label("up"))
                     .disabled(!self.is_computer() && !self.can_parent())
@@ -317,6 +330,15 @@ impl FilePane {
                         p.parent(cx);
                     })),
             )
+            .when(!narrow, |d| {
+                d.child(
+                    div()
+                        .mx_1()
+                        .h_4()
+                        .w(px(1.))
+                        .bg(cx.theme().border.opacity(0.65)),
+                )
+            })
             .child(Action::Edit.button(self, cx))
             .child(
                 div()
@@ -493,6 +515,11 @@ impl FilePane {
         let mut visible: Vec<_> = path.by_ref().take((width / 6.) as usize + 1).collect();
         visible.reverse();
         let ellipsis = path.next().is_some();
+        // The root button already handles a bare slash. Keep a named root
+        // (drive letter, network share or bucket) as a clickable first crumb.
+        if visible.len() > 1 && matches!(self.short_root(visible[0]).as_ref(), "/" | "\\") {
+            visible.remove(0);
+        }
         let owner = cx.weak_entity();
         div()
             .flex()
@@ -506,7 +533,8 @@ impl FilePane {
                         .ghost()
                         .small()
                         .compact()
-                        .label("…")
+                        .icon(assets::IconName::Ellipsis)
+                        .tooltip(label("drive_ancestors"))
                         .accessibility_label(label("drive_ancestors"))
                         .dropdown_menu(move |mut menu, _, cx| {
                             for folder in more.ancestors().skip(1) {
@@ -528,18 +556,57 @@ impl FilePane {
                         }),
                 )
             })
-            .child(
-                Breadcrumb::new()
-                    .flex_1()
+            .children(visible.into_iter().enumerate().map(|(i, folder)| {
+                let folder = folder.to_owned();
+                let current = folder == self.folder.path;
+                let mut title = self.short_root(&folder);
+                if matches!(title.as_ref(), "/" | "\\") {
+                    title = label("drive_root_name").into();
+                }
+                div()
+                    .flex()
                     .min_w_0()
-                    .children(visible.into_iter().map(|folder| {
-                        let folder = folder.to_owned();
-                        BreadcrumbItem::new(self.short_root(&folder))
+                    .items_center()
+                    .h_full()
+                    .when(i != 0, |d| {
+                        d.child(
+                            div()
+                                .id(("path-separator", i))
+                                .test_support()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .flex_shrink_0()
+                                .size_4()
+                                .relative()
+                                .top(px(1.))
+                                .text_color(cx.theme().muted_foreground.opacity(0.80))
+                                .child(Icon::new(IconName::ChevronRight).size_3()),
+                        )
+                    })
+                    .child(
+                        div()
+                            .id(("path-folder", i))
+                            .test_support()
+                            .role(Role::Link)
+                            .aria_label(title.clone())
+                            .cursor_pointer()
                             .min_w_0()
+                            .px_1()
+                            .py_0p5()
+                            .rounded_sm()
                             .truncate()
-                            .on_click(cx.listener(move |pane, _, _, cx| pane.jump_up(&folder, cx)))
-                    })),
-            )
+                            .text_ellipsis_middle()
+                            .text_color(if current {
+                                cx.theme().foreground
+                            } else {
+                                cx.theme().muted_foreground
+                            })
+                            .hover(|s| s.bg(cx.theme().list_hover.opacity(0.85)))
+                            .child(title)
+                            .on_click(cx.listener(move |pane, _, _, cx| pane.jump_up(&folder, cx))),
+                    )
+            }))
     }
 
     fn jump_up(&mut self, folder: &Path, cx: &mut Context<Self>) {
