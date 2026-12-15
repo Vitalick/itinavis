@@ -646,7 +646,7 @@ impl Workspace {
         format!("{name} · {path}")
     }
 
-    fn transfer_dialog(&self, action: TaskAction, win: &mut Window, cx: &mut Context<Self>) {
+    fn transfer_dialog(&mut self, action: TaskAction, win: &mut Window, cx: &mut Context<Self>) {
         if self.files[&self.active].terminal_tab {
             return;
         }
@@ -661,7 +661,7 @@ impl Workspace {
     }
 
     pub(crate) fn transfer_entries(
-        &self,
+        &mut self,
         action: TaskAction,
         source: Location,
         source_name: String,
@@ -669,7 +669,22 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let preferred = self.destination_tab(cx);
+        let targets = self.transfer_targets(cx);
+        if targets.len() > 1 && action != TaskAction::Delete {
+            self.pick_destination(
+                targets,
+                destination::Pending {
+                    action,
+                    source,
+                    source_name,
+                    items,
+                },
+                win,
+                cx,
+            );
+            return;
+        }
+        let preferred = targets.first().map(|target| target.tab);
         self.transfer_entries_to(
             action,
             source,

@@ -37,6 +37,15 @@ struct Area {
 pub(crate) struct WindowAreas(Rc<RefCell<BTreeMap<PaneId, Area>>>);
 
 impl WindowAreas {
+    pub(crate) fn center(&self, group: PaneId) -> Option<(f32, f32)> {
+        let bounds = self.0.borrow().get(&group)?.bounds;
+        if bounds.size.width <= px(0.) || bounds.size.height <= px(0.) {
+            return None;
+        }
+        let center = bounds.center();
+        Some((center.x.into(), center.y.into()))
+    }
+
     pub(crate) fn retain_groups(&self, groups: &BTreeMap<PaneId, Group>) {
         self.0.borrow_mut().retain(|id, _| groups.contains_key(id));
     }

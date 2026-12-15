@@ -2,6 +2,8 @@
 //! dependency graph. Only providers need a library in the plugins directory.
 mod addon;
 mod bridge;
+#[cfg(windows)]
+pub mod compat;
 #[doc(hidden)]
 pub use bridge::{HostQuery, install_bridge};
 #[path = "../../../sdk/native/import.rs"]
@@ -57,7 +59,7 @@ impl Plugin {
     }
 
     fn supported(self) -> bool {
-        self != Self::Pdf || cfg!(windows)
+        !matches!(self, Self::Pdf | Self::Compat) || cfg!(windows)
     }
 
     fn routes(self, op: u32, route: &str) -> bool {
@@ -434,6 +436,17 @@ impl Registry {
         let Ok(relative) = path.strip_prefix(&self.directory) else {
             return true;
         };
+        #[cfg(windows)]
+        if path
+            .extension()
+            .and_then(|v| v.to_str())
+            .is_some_and(|s| s.eq_ignore_ascii_case("wlx") || s.eq_ignore_ascii_case("wlx64"))
+        {
+            return self
+                .addons
+                .iter()
+                .any(|a| a.program == path && a.adapter.as_deref() == Some("wlx"));
+        }
         if let Some(folder) = relative
             .parent()
             .and_then(Path::file_name)

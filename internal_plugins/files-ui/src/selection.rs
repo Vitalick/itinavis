@@ -72,6 +72,7 @@ impl FilePane {
         cx: &mut Context<Self>,
         move_cursor: impl FnOnce(&mut Self, &mut Context<Self>),
     ) {
+        self.interrupt_navigation(cx);
         if !self.ready() || self.nested_map_selection() {
             return;
         }
@@ -119,6 +120,7 @@ impl FilePane {
     }
 
     pub fn mark_range(&mut self, cx: &mut Context<Self>) {
+        self.interrupt_navigation(cx);
         if !self.ready() || self.nested_map_selection() {
             return;
         }
@@ -159,6 +161,7 @@ impl FilePane {
     }
 
     pub fn open_context(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.interrupt_navigation(cx);
         if self.ready() && self.current().is_some() && !self.nested_map_selection() {
             self.gestures.reset_range();
             self.cursor_menu.dispatch_action(&ShowContextMenu, win, cx);

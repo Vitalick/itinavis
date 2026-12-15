@@ -1,0 +1,14 @@
+[package]
+name = "itinavis-svg-plugin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+[lib]
+name = "itinavis_svg_plugin"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+resvg = { version = "0.49", default-features = false, features = ["text", "system-fonts"] }

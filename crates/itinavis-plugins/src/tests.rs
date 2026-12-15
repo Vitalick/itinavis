@@ -214,11 +214,11 @@ fn installed_viewers_require_their_manifest_program_and_enabled_id() {
     for (id, data) in [
         (
             "itinavis-outline",
-            include_str!("../../../plugins/outline/plugin.json"),
+            include_str!("../../../sdk/examples/outline/plugin.json"),
         ),
         (
             "itinavis-table",
-            include_str!("../../../plugins/table/plugin.json"),
+            include_str!("../../../sdk/examples/table/plugin.json"),
         ),
     ] {
         let folder = temp.path().join(id);

@@ -89,6 +89,9 @@ impl Workspace {
         if let Some(attempt) = &slot.attempt {
             return attempt.read(cx).tab_tooltip();
         }
+        if let Some(summary) = slot.pane.read(cx).analysis_summary(cx) {
+            return format!("{}\n{summary}", self.display_name(id, cx));
+        }
         let mut lines = vec![match &slot.resume {
             Some(restore) => slot.title.clone().unwrap_or_else(|| restore.caption()),
             None if !slot.terminal_tab => slot

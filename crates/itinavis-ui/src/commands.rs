@@ -1,5 +1,78 @@
 use super::*;
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
+
+/// Keep the same footer in views that have no active execution target.
+pub(crate) fn without_target(page: impl IntoElement, cx: &App) -> AnyElement {
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .child(div().flex_1().min_h_0().child(page))
+        .child(
+            command_strip(
+                div().truncate().child(label("command")),
+                div()
+                    .h(px(26.))
+                    .rounded_md()
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .flex()
+                    .items_center()
+                    .text_xs()
+                    .px_2()
+                    .child(label("terminal_missing")),
+                div(),
+            )
+            .text_color(cx.theme().muted_foreground)
+            .border_t_1()
+            .border_color(cx.theme().border),
+        )
+        .into_any_element()
+}
+
+/// One baseline and the same three slots across local folders and terminals.
+pub(crate) fn command_strip(
+    title: impl IntoElement,
+    editor: impl IntoElement,
+    actions: impl IntoElement,
+) -> Div {
+    div()
+        .relative()
+        .flex()
+        .items_center()
+        .h(px(40.))
+        .flex_shrink_0()
+        .min_w_0()
+        .px_3()
+        .gap_2()
+        .text_sm()
+        .child(
+            div()
+                .w(relative(0.23))
+                .min_w_0()
+                .max_w(px(280.))
+                .overflow_hidden()
+                .child(title),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .max_h(px(36.))
+                .overflow_hidden()
+                .child(editor),
+        )
+        .child(
+            div()
+                .w(px(160.))
+                .flex_shrink_0()
+                .flex()
+                .justify_end()
+                .items_center()
+                .gap_1()
+                .child(actions),
+        )
+}
 #[cfg(test)]
 mod tests;
 use std::{
@@ -345,7 +418,7 @@ impl Workspace {
     }
 
     pub(super) fn command_available(&self, id: PaneId, cx: &App) -> bool {
-        self.settings.command && self.local_command(id, cx).is_some()
+        self.local_command(id, cx).is_some()
     }
 
     pub(super) fn can_focus_command(&self, cx: &App) -> bool {
@@ -463,16 +536,67 @@ impl Workspace {
         &mut self,
         win: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    ) -> AnyElement {
         if let Some(dispatch) = self.terminal_command_bar(win, cx) {
-            return Some(dispatch);
+            return dispatch;
         }
         let id = self.active;
-        if !self.settings.command {
-            return None;
+        if let Some(line) = self.local_command(id, cx) {
+            return self.command_bar(id, line, cx);
         }
-        let line = self.local_command(id, cx)?;
-        Some(self.command_bar(id, line, cx))
+        // Keep the dock visible for disconnected and virtual tabs. Never run
+        // a command against the local directory hidden behind such a tab.
+        let available = self.has_command_targets(cx) && !self.dispatch_blocked(cx);
+        let connect = self.files.get(&id).is_some_and(|s| {
+            s.attempt.is_none()
+                && s.resume.is_none()
+                && !s.terminal_tab
+                && s.session.as_ref().is_some_and(|s| s.has_terminal())
+        });
+        let action = if connect {
+            "terminal_here"
+        } else {
+            "terminal_missing"
+        };
+        let title = Button::new("command-targets")
+            .small()
+            .ghost()
+            .w_full()
+            .icon(assets::IconName::Users)
+            .label(label("terminal_recipients"))
+            .disabled(!available)
+            .on_click(cx.listener(|w, _, win, cx| w.send_dialog(win, cx)));
+        let editor = div()
+            .border_1()
+            .rounded_md()
+            .border_color(cx.theme().border)
+            .px_2()
+            .h(px(26.))
+            .flex()
+            .items_center()
+            .text_xs()
+            .text_color(cx.theme().muted_foreground)
+            .child(label(action));
+        let actions = div().when(connect, |d| {
+            d.child(
+                Button::new("link-terminal")
+                    .small()
+                    .icon(assets::IconName::SquareTerminal)
+                    .label(label("tab_terminal"))
+                    .on_click(cx.listener(move |w, _, win, cx| w.linked_terminal(id, win, cx))),
+            )
+        });
+        command_strip(title, editor, actions)
+            .id("offline-command-bar")
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |w, _, win, cx| {
+                    if available {
+                        w.send_dialog(win, cx)
+                    }
+                }),
+            )
+            .into_any_element()
     }
 
     fn command_bar(&self, id: PaneId, command: &CommandLine, cx: &Context<Self>) -> AnyElement {
@@ -484,42 +608,87 @@ impl Workspace {
         } else {
             "terminal_here"
         });
-        let path = self.files[&id]
-            .pane
-            .read(cx)
-            .folder()
-            .path
-            .display()
-            .to_string();
-        div()
-            .id(("command-bar", id))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |w, _, _, cx| w.activate(id, cx)),
-            )
+        let path = command.folder.display().to_string();
+        let available = self.has_command_targets(cx);
+        let menu = move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| {
+            let Some(owner) = context.upgrade() else {
+                return menu;
+            };
+            owner.update(cx, |w, cx| w.command_menu(id, menu, cx))
+        };
+        let title = Button::new("command-targets")
+            .small()
+            .ghost()
+            .w_full()
+            .icon(assets::IconName::SquareTerminal)
+            .tooltip(format!(
+                "{path}\n{}",
+                label(if available {
+                    "terminal_recipients"
+                } else {
+                    "command_history"
+                })
+            ))
+            .child(
+                div()
+                    .id(("cwd", id))
+                    .test_support()
+                    .flex_1()
+                    .min_w_0()
+                    .text_ellipsis_middle()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .child(format!("{path} >")),
+            );
+        let title = if available {
+            title
+                .on_click(cx.listener(|w, _, win, cx| w.send_dialog(win, cx)))
+                .into_any_element()
+        } else {
+            title.dropdown_menu(menu.clone()).into_any_element()
+        };
+        let editor = div()
+            .flex_1()
+            .min_w_0()
+            .capture_key_down(cx.listener(move |w, e: &KeyDownEvent, win, cx| {
+                if w.active != id || !w.command_available(id, cx) {
+                    return;
+                }
+                let mods = e.keystroke.modifiers;
+                if e.keystroke.key == "m"
+                    && mods.shift
+                    && !mods.alt
+                    && (mods.control || mods.secondary(cx))
+                {
+                    w.send_dialog(win, cx);
+                    win.prevent_default();
+                    cx.stop_propagation();
+                    return;
+                }
+                if e.keystroke.modifiers != Modifiers::default() {
+                    return;
+                }
+                match e.keystroke.key.as_str() {
+                    "escape" => win.focus(&w.focus, cx),
+                    "up" | "down" => {
+                        if let Some(line) = w.command_mut() {
+                            line.recall(e.keystroke.key == "up", win, cx);
+                        }
+                    }
+                    _ => return,
+                }
+                cx.stop_propagation();
+            }))
+            .child(
+                Input::new(&command.input)
+                    .id(("local-command", id))
+                    .small()
+                    .aria_label(label("command")),
+            );
+        let actions = div()
             .flex()
-            .flex_shrink_0()
+            .gap_1()
             .items_center()
-            .gap_2()
-            .px_3()
-            .py_1()
-            .border_t_1()
-            .border_color(cx.theme().border)
-            .when(self.has_command_targets(cx), |bar| {
-                bar.child(
-                    Button::new("command-targets")
-                        .small()
-                        .ghost()
-                        .icon(assets::IconName::Users)
-                        .accessibility_label(label("terminal_recipients"))
-                        .tooltip(format!(
-                            "{}  {}",
-                            label("terminal_dispatch"),
-                            itinavis::shortcut("Ctrl+Shift+M")
-                        ))
-                        .on_click(cx.listener(|w, _, win, cx| w.send_dialog(win, cx))),
-                )
-            })
             .child(
                 Button::new(("local-terminal", id))
                     .small()
@@ -546,76 +715,6 @@ impl Workspace {
                     ),
             )
             .child(
-                div()
-                    .id(("cwd", id))
-                    .test_support()
-                    .cursor_text()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |w, _, win, cx| {
-                            win.prevent_default();
-                            if w.command_available(id, cx) {
-                                w.activate(id, cx);
-                                w.focus_command(win, cx);
-                            }
-                            cx.stop_propagation();
-                        }),
-                    )
-                    .max_w(relative(0.35))
-                    .text_ellipsis_middle()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(format!("{path} >"))
-                    .context_menu(move |menu, _, cx| {
-                        let Some(owner) = context.upgrade() else {
-                            return menu;
-                        };
-                        owner.update(cx, |w, cx| w.command_menu(id, menu, cx))
-                    }),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .capture_key_down(cx.listener(move |w, e: &KeyDownEvent, win, cx| {
-                        if w.active != id || !w.command_available(id, cx) {
-                            return;
-                        }
-                        let mods = e.keystroke.modifiers;
-                        if e.keystroke.key == "m"
-                            && mods.shift
-                            && !mods.alt
-                            && (mods.control || mods.secondary(cx))
-                        {
-                            w.send_dialog(win, cx);
-                            win.prevent_default();
-                            cx.stop_propagation();
-                            return;
-                        }
-                        if e.keystroke.modifiers != Modifiers::default() {
-                            return;
-                        }
-                        match e.keystroke.key.as_str() {
-                            "escape" => win.focus(&w.focus, cx),
-                            "up" | "down" => {
-                                if let Some(line) = w.command_mut() {
-                                    line.recall(e.keystroke.key == "up", win, cx);
-                                }
-                            }
-                            _ => return,
-                        }
-                        cx.stop_propagation();
-                    }))
-                    .child(
-                        Input::new(&command.input)
-                            .id(("local-command", id))
-                            .small()
-                            .aria_label(label("command")),
-                    ),
-            )
-            .child(
                 Button::new(("command-history", id))
                     .small()
                     .ghost()
@@ -628,8 +727,17 @@ impl Workspace {
                         };
                         owner.update(cx, |w, cx| w.command_menu(id, menu, cx))
                     }),
+            );
+        let row = command_strip(title, editor, actions).id(("command-bar", id));
+        if available {
+            row.on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|w, _, win, cx| w.send_dialog(win, cx)),
             )
             .into_any_element()
+        } else {
+            row.context_menu(menu).into_any_element()
+        }
     }
 
     pub(super) fn run_command(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
@@ -681,7 +789,7 @@ impl Workspace {
         }
     }
 
-    pub(super) fn view_file(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn view_file(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         if self.active_pane(cx).on_folder() {
             self.toggle_preview(cx);
             return;
@@ -709,17 +817,98 @@ impl Workspace {
                 return;
             }
         };
+        self.open_file_plugin(file, plugin, win, cx);
+    }
+
+    pub(super) fn open_file_plugin(
+        &mut self,
+        file: Location,
+        plugin: ViewerPlugin,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let threshold = u64::from(self.settings.viewers.download_mib.clamp(1, 256)) << 20;
+        if file.source.is_remote() {
+            let size = self
+                .active_pane(cx)
+                .current()
+                .filter(|e| e.path == file.path)
+                .and_then(|e| e.size);
+            if size.is_none_or(|n| n > threshold) {
+                self.confirm_external(file, plugin, size, win, cx);
+                return;
+            }
+        }
+        self.launch_external(file, plugin, Some(threshold), win, cx);
+    }
+
+    fn confirm_external(
+        &self,
+        file: Location,
+        plugin: ViewerPlugin,
+        size: Option<u64>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let owner = cx.weak_entity();
+        let text = size.map_or_else(
+            || label("preview_external_unknown"),
+            |n| {
+                label("preview_external_full")
+                    .replace("{size}", &self.settings.viewers.size_units.format(n))
+            },
+        );
+        win.open_alert_dialog(cx, move |dialog, _, _| {
+            let (owner, file, plugin) = (owner.clone(), file.clone(), plugin.clone());
+            dialog
+                .confirm()
+                .title(label("preview_media_load"))
+                .child(
+                    div()
+                        .truncate()
+                        .child(file.path.to_string_lossy().into_owned()),
+                )
+                .child(text.clone())
+                .button_props(buttons("preview_media_load"))
+                .on_ok(move |_, win, cx| {
+                    let _ = owner.update(cx, |workspace, cx| {
+                        workspace.launch_external(file.clone(), plugin.clone(), None, win, cx)
+                    });
+                    true
+                })
+        });
+    }
+
+    fn launch_external(
+        &self,
+        file: Location,
+        plugin: ViewerPlugin,
+        budget: Option<u64>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (source, viewer) = (file.clone(), plugin.clone());
         let job = cx.background_spawn(async move {
-            let input = if file.source.is_remote() {
-                Some(file.source.open(&file.path)?)
+            let input = if source.source.is_remote() {
+                Some(match budget {
+                    Some(n) => source.source.preview(&source.path, n + 1)?,
+                    None => source.source.open(&source.path)?,
+                })
             } else {
                 None
             };
-            plugin.open(&file.path, input)
+            viewer.open_limited(&source.path, input, budget)
         });
-        cx.spawn(async move |owner, cx| {
+        cx.spawn_in(win, async move |owner, cx| {
             if let Err(e) = job.await {
-                let _ = owner.update(cx, |w, cx| {
+                let _ = owner.update_in(cx, |w, win, cx| {
+                    if file.source.is_remote()
+                        && budget.is_some()
+                        && e.kind() == io::ErrorKind::FileTooLarge
+                    {
+                        w.confirm_external(file, plugin, None, win, cx);
+                        return;
+                    }
                     w.notice = Some(format!("{} · {e}", label("plugin_error")));
                     cx.notify();
                 });

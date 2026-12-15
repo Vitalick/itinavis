@@ -166,6 +166,7 @@ mod tests {
 rust_i18n::i18n!("locales", fallback = "en");
 
 mod shortcuts;
+pub mod sizes;
 pub use shortcuts::{mac_binding, shortcut};
 
 pub fn label(key: &str) -> String {

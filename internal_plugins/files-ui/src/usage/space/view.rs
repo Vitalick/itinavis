@@ -122,14 +122,92 @@ impl SpaceAnalysis {
         }
     }
 
+    fn jump_to(&mut self, folder: usize) {
+        let Some(map) = self.map.as_mut() else { return };
+        let previous = map.viewport().folder;
+        if folder != map.root
+            && !map
+                .report
+                .nodes
+                .get(folder)
+                .is_some_and(|node| node.kind == Kind::Folder)
+        {
+            return;
+        }
+        map.zoom.clear();
+        if folder != map.root {
+            map.zoom.push(map.region(folder));
+        }
+        let index = Self::children(map)
+            .iter()
+            .position(|&id| id == previous)
+            .unwrap_or_default();
+        self.select_row(index);
+    }
+
+    fn ancestors(&self, map: &SizeMap, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let mut current = map.viewport().folder;
+        let mut parents = Vec::new();
+        while current != map.root {
+            let Some(parent) = map.report.nodes[current].parent else {
+                break;
+            };
+            current = parent;
+            let title = if current == map.root {
+                self.title.to_string()
+            } else {
+                map.report.nodes[current]
+                    .name
+                    .to_string_lossy()
+                    .into_owned()
+            };
+            parents.push((current, title));
+        }
+        let owner = cx.weak_entity();
+        let report = Arc::downgrade(&map.report);
+        Button::new("space-parents")
+            .small()
+            .ghost()
+            .icon(assets::IconName::ChevronDown)
+            .accessibility_label(label("folder_tree"))
+            .tooltip(label("folder_tree"))
+            .disabled(parents.is_empty())
+            .dropdown_menu(move |mut menu, _, _| {
+                for (id, name) in parents.iter().rev() {
+                    let owner = owner.clone();
+                    let report = report.clone();
+                    let id = *id;
+                    menu = menu.item(PopupMenuItem::new(name.clone()).on_click(
+                        move |_, win, cx| {
+                            let _ =
+                                owner.update(cx, |view, cx| {
+                                    if view.map.as_ref().is_some_and(|map| {
+                                        report.as_ptr() == Arc::as_ptr(&map.report)
+                                    }) {
+                                        view.jump_to(id);
+                                        view.focus.focus(win, cx);
+                                        cx.notify();
+                                    }
+                                });
+                        },
+                    ));
+                }
+                menu.scrollable(true)
+            })
+    }
+
     fn key(&mut self, event: &KeyDownEvent, win: &mut Window, cx: &mut Context<Self>) {
-        if self.map.is_none()
-            || !self.focus.is_focused(win)
+        if !self.focus.is_focused(win)
             || event.keystroke.modifiers != Modifiers::default()
+            || win.has_active_dialog(cx) && self.host.is_some()
         {
             return;
         }
         match event.keystroke.key.as_str() {
+            "escape" if self.host.is_some() => {
+                let _ = self.pane.update(cx, |_, cx| cx.emit(PaneEvent::Reveal));
+            }
+            _ if self.map.is_none() => return,
             "home" => self.select_row(0),
             "end" => self.select_row(usize::MAX),
             "up" => self.select_row(self.row.saturating_sub(1)),
@@ -190,7 +268,7 @@ impl SpaceAnalysis {
                 };
                 let job = cx.entity_id();
                 let result = view.pane.update(cx, |pane, cx| {
-                    if !pane.activities.showing(job) {
+                    if view.host.is_none() && !pane.activities.showing(job) {
                         return Err("map_changed");
                     }
                     if !view.same_source(pane) || !pane.ready() || pane.folder.path != before {
@@ -284,7 +362,7 @@ impl SpaceAnalysis {
             .into_any_element()
     }
 
-    fn results(&self, map: &SizeMap, cx: &Context<Self>) -> Div {
+    fn results(&self, map: &SizeMap, wide: bool, cx: &Context<Self>) -> Div {
         let region = map.viewport();
         let parent = self.display(
             &self
@@ -299,14 +377,20 @@ impl SpaceAnalysis {
             Some(Target::Entry(id)) => {
                 let node = &map.report.nodes[id];
                 let path = self.display(&self.path.join(map.report.path_below(map.root, id)));
-                let mut detail = format!("{path} · {}", format_size(node.bytes, true));
+                let total = map.report.nodes[map.root].bytes.max(1);
+                let share = decimal(node.bytes as f64 / total as f64 * 100.);
+                let mut detail = format!(
+                    "{path} · {} · {} {share}%",
+                    format_size(node.bytes, true),
+                    label("space_all")
+                );
                 if node.kind == Kind::Folder {
                     let (files, folders) = self.counts.get(&id).copied().unwrap_or_default();
                     let _ = write!(
                         detail,
                         " · {} {files} · {} {folders}",
-                        label("files"),
-                        label("folder_tree")
+                        label("space_files"),
+                        label("space_folders")
                     );
                 }
                 detail
@@ -319,6 +403,22 @@ impl SpaceAnalysis {
             .flex()
             .items_center()
             .gap_1()
+            .when(!map.zoom.is_empty(), |d| {
+                d.child(
+                    Button::new("space-root")
+                        .small()
+                        .ghost()
+                        .icon(assets::IconName::Folder)
+                        .accessibility_label(label("space_root"))
+                        .tooltip(label("space_root"))
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            if let Some(map) = &view.map {
+                                view.jump_to(map.root);
+                                cx.notify();
+                            }
+                        })),
+                )
+            })
             .child(
                 Button::new("space-back")
                     .small()
@@ -341,6 +441,7 @@ impl SpaceAnalysis {
                     .whitespace_nowrap()
                     .child(parent),
             )
+            .when(!map.zoom.is_empty(), |d| d.child(self.ancestors(map, cx)))
             .child(format_size(region.bytes, self.exact))
             .child(SizeMap::search_button(cx))
             .child(map.depth_button(cx))
@@ -383,6 +484,7 @@ impl SpaceAnalysis {
             .role(Role::ListBox)
             .aria_label(label("size_map"))
             .min_h_0()
+            .min_w_0()
             .flex_1()
             .relative()
             .overflow_hidden()
@@ -400,16 +502,29 @@ impl SpaceAnalysis {
                     })
                 },
             )));
-        div()
+        let list = div()
             .flex()
             .flex_col()
             .flex_1()
+            .min_w_0()
             .min_h_0()
-            .gap_1()
-            .child(toolbar)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .h_7()
+                    .gap_2()
+                    .px_2()
+                    .text_xs()
+                    .bg(cx.theme().list_head)
+                    .child(div().min_w_0().flex_1().truncate().child(label("name")))
+                    .child(div().w(rems(3.5)).text_right().child(label("space_share")))
+                    .child(div().w_24().text_right().child(label("size"))),
+            )
             .child(
                 div()
                     .id("space-list")
+                    .test_support()
                     .role(Role::ListBox)
                     .aria_label(label("files"))
                     .relative()
@@ -419,16 +534,39 @@ impl SpaceAnalysis {
                     .border_color(cx.theme().border)
                     .child(rows)
                     .vertical_scrollbar(&self.scroll),
+            );
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .min_h_0()
+            .gap_1()
+            .child(toolbar)
+            .child(
+                div()
+                    .flex()
+                    .when(!wide, |d| d.flex_col())
+                    .min_h_0()
+                    .min_w_0()
+                    .flex_1()
+                    .gap_2()
+                    .child(list)
+                    .child(chart),
             )
             .child(
                 div()
+                    .id("space-inspector")
+                    .test_support()
+                    .px_2()
+                    .py_1()
+                    .bg(cx.theme().list_head)
                     .text_xs()
                     .whitespace_nowrap()
                     .overflow_hidden()
                     .text_ellipsis_middle()
-                    .child(path),
+                    .child(path.clone())
+                    .tooltip(move |win, cx| Tooltip::new(path.clone()).build(win, cx)),
             )
-            .child(chart)
     }
 
     fn details(&self, win: &mut Window, cx: &mut Context<Self>) {
@@ -458,10 +596,10 @@ impl Render for SpaceAnalysis {
         let mut stats = format!(
             "{} · {} {} · {} {}",
             format_size(p.bytes, self.exact),
-            label("files"),
+            label("space_files"),
             p.files,
-            label("folder_tree"),
-            p.folders
+            label("space_folders"),
+            p.folders.saturating_sub(1)
         );
         if running || !elapsed.is_zero() {
             let _ = write!(
@@ -494,6 +632,21 @@ impl Render for SpaceAnalysis {
                     .flex()
                     .items_center()
                     .gap_2()
+                    .when(self.host.is_some(), |row| {
+                        row.child(
+                            Button::new("job-hide")
+                                .small()
+                                .ghost()
+                                .icon(assets::IconName::ArrowLeft)
+                                .accessibility_label(label("space_origin"))
+                                .tooltip(label("space_origin"))
+                                .disabled(self.pane.upgrade().is_none())
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    let _ =
+                                        view.pane.update(cx, |_, cx| cx.emit(PaneEvent::Reveal));
+                                })),
+                        )
+                    })
                     .child(
                         div()
                             .id("space-summary")
@@ -501,7 +654,8 @@ impl Render for SpaceAnalysis {
                             .min_w_0()
                             .flex_1()
                             .truncate()
-                            .child(stats),
+                            .child(stats.clone())
+                            .tooltip(move |win, cx| Tooltip::new(stats.clone()).build(win, cx)),
                     )
                     .when(p.skipped > 0, |d| {
                         d.child(
@@ -526,7 +680,45 @@ impl Render for SpaceAnalysis {
                                     view.restart(cx);
                                 }
                             })),
-                    ),
+                    )
+                    .when_some(self.host.clone(), |row, host| {
+                        let close = host.clone();
+                        let title = label(if self.expanded {
+                            "job_restore"
+                        } else {
+                            "job_expand"
+                        });
+                        row.child(
+                            Button::new("job-expand")
+                                .small()
+                                .ghost()
+                                .icon(if self.expanded {
+                                    IconName::WindowRestore
+                                } else {
+                                    IconName::WindowMaximize
+                                })
+                                .accessibility_label(title.clone())
+                                .tooltip(title)
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    view.expanded = !view.expanded;
+                                    let _ =
+                                        host.update(cx, |_, cx| cx.emit(PaneEvent::ExpandAnalysis));
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            Button::new("job-close")
+                                .small()
+                                .ghost()
+                                .icon(IconName::Close)
+                                .accessibility_label(label("job_close"))
+                                .tooltip(label("job_close"))
+                                .on_click(move |_, _, cx| {
+                                    let _ =
+                                        close.update(cx, |_, cx| cx.emit(PaneEvent::CloseAnalysis));
+                                }),
+                        )
+                    }),
             )
             .when_some(self.error.clone(), |d, message| {
                 d.child(div().text_color(cx.theme().danger).child(message))
@@ -545,6 +737,24 @@ impl Render for SpaceAnalysis {
             .when(self.status() == Status::Stopped, |d| {
                 d.child(label("cancelled"))
             })
-            .when_some(self.map.as_ref(), |d, map| d.child(self.results(map, cx)))
+            .when(self.map.is_some(), |d| {
+                d.child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .min_w_0()
+                        .child(container_query(cx.processor(
+                            |view, size: Size<Pixels>, win, cx| {
+                                view.map.as_ref().map_or_else(div, |map| {
+                                    view.results(
+                                        map,
+                                        view.in_tab && size.width >= win.rem_size() * 63.,
+                                        cx,
+                                    )
+                                })
+                            },
+                        ))),
+                )
+            })
     }
 }

@@ -211,32 +211,135 @@ impl Render for Dispatch {
         } else {
             "terminal_direct"
         });
-        div()
-            .id("terminal-command-bar")
+        let title = Button::new("command-targets")
+            .small()
+            .ghost()
+            .w_full()
+            .selected(self.picker)
+            .icon(assets::IconName::Users)
+            .child(
+                div()
+                    .id("command-audience")
+                    .test_support()
+                    .truncate()
+                    .child(short),
+            )
+            .accessibility_label(targets.clone())
+            .tooltip(targets)
+            .disabled(self.direct || busy)
+            .on_click(cx.listener(|s, _, win, cx| s.toggle_picker(win, cx)));
+        let actions = div()
             .flex()
-            .flex_col()
-            .flex_shrink_0()
-            .min_w_0()
-            .text_sm()
-            .px_3()
-            .py_1()
             .gap_1()
-            .border_t_1()
-            .border_color(cx.theme().border)
+            .items_center()
+            .when(count > 1, |bar| {
+                bar.child(
+                    Button::new("command-series")
+                        .small()
+                        .ghost()
+                        .selected(self.serial)
+                        .label(if self.serial { "1›2" } else { "1+2" })
+                        .disabled(self.direct || busy)
+                        .tooltip(format!(
+                            "{} · {}",
+                            self.order_label(),
+                            label("terminal_series_hint")
+                        ))
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            if s.sending() {
+                                return;
+                            }
+                            s.serial = !s.serial;
+                            s.armed = false;
+                            cx.notify();
+                        })),
+                )
+            })
+            .child(
+                Button::new("commands-library")
+                    .small()
+                    .ghost()
+                    .disabled(self.direct)
+                    .icon(assets::IconName::BookOpen)
+                    .accessibility_label(label("snippet_library"))
+                    .tooltip(label("snippet_library"))
+                    .on_click(cx.listener(Self::library)),
+            )
+            .child(
+                Button::new("direct")
+                    .small()
+                    .ghost()
+                    .selected(self.direct)
+                    .disabled(count == 0 || (busy && !self.direct))
+                    .icon(assets::IconName::Keyboard)
+                    .accessibility_label(direct.clone())
+                    .tooltip(direct)
+                    .on_click(cx.listener(|s, _, win, cx| s.toggle(win, cx))),
+            )
+            .when(!self.direct, |bar| {
+                bar.child(
+                    Button::new("command-submit")
+                        .small()
+                        .ghost()
+                        .disabled(count == 0 || busy)
+                        .icon(assets::IconName::Send)
+                        .accessibility_label(label("terminal_submit"))
+                        .tooltip(label("terminal_submit"))
+                        .on_click(cx.listener(|s, _, win, cx| s.request(Intent::Line, win, cx))),
+                )
+            })
+            .when(self.manual, |bar| {
+                bar.child(
+                    Button::new("command-close")
+                        .small()
+                        .ghost()
+                        .icon(IconName::Close)
+                        .disabled(busy)
+                        .accessibility_label(label("dismiss"))
+                        .tooltip(label("dismiss"))
+                        .on_click(cx.listener(|s, _, win, cx| s.dismiss(win, cx))),
+                )
+            });
+        crate::commands::command_strip(title, self.editor(cx), actions)
+            .id("terminal-command-bar")
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|s, _, win, cx| {
+                    if !s.direct && !s.sending() && !s.picker {
+                        s.toggle_picker(win, cx);
+                    }
+                }),
+            )
             .when(self.armed || self.direct, |bar| {
                 bar.bg(cx.theme().danger.opacity(0.08))
             })
-            .when(self.picker, |bar| bar.child(self.recipient_list(cx)))
-            .when_some(self.error.clone(), |bar, error| {
-                bar.child(
+            .when(self.picker && !busy, |bar| {
+                bar.child(deferred(
                     div()
-                        .id("command-error")
-                        .test_support()
-                        .text_color(cx.theme().danger)
-                        .child(error),
-                )
+                        .absolute()
+                        .left(px(10.))
+                        .bottom(relative(1.))
+                        .occlude()
+                        .on_mouse_down_out(cx.listener(|s, _, _, cx| {
+                            if s.picker {
+                                s.picker = false;
+                                cx.notify();
+                            }
+                        }))
+                        .max_w(relative(0.95))
+                        .w(px(515.))
+                        .px_3()
+                        .py_2()
+                        .rounded_lg()
+                        .shadow_lg()
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .bg(cx.theme().popover)
+                        .text_color(cx.theme().popover_foreground)
+                        .child(self.recipient_list(cx)),
+                ))
             })
-            .when(count > 1, |bar| {
+            .when(!self.picker && (self.error.is_some() || count > 1), |bar| {
                 let status = label(if busy {
                     "terminal_sending"
                 } else if self.armed {
@@ -244,108 +347,33 @@ impl Render for Dispatch {
                 } else {
                     "terminal_selected"
                 });
+                let text = self
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| format!("{status} · {names}"));
                 bar.child(
                     div()
-                        .id("command-audience")
-                        .test_support()
-                        .flex()
-                        .min_w_0()
-                        .gap_2()
+                        .absolute()
+                        .left(px(12.))
+                        .bottom(relative(1.))
+                        .max_w(relative(0.9))
+                        .px_2()
+                        .rounded_md()
+                        .bg(cx.theme().popover)
                         .text_xs()
-                        .text_color(if self.armed {
+                        .text_color(if self.armed || self.error.is_some() {
                             cx.theme().danger
                         } else {
                             cx.theme().muted_foreground
                         })
-                        .child(status)
-                        .child(div().flex_1().truncate().child(names)),
+                        .child(
+                            div()
+                                .id("command-error")
+                                .test_support()
+                                .truncate()
+                                .child(text),
+                        ),
                 )
             })
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .min_w_0()
-                    .child(
-                        Button::new("command-targets")
-                            .small()
-                            .ghost()
-                            .selected(self.picker)
-                            .icon(assets::IconName::Users)
-                            .label(short)
-                            .accessibility_label(targets.clone())
-                            .tooltip(targets)
-                            .disabled(self.direct || busy)
-                            .on_click(cx.listener(|s, _, win, cx| s.toggle_picker(win, cx))),
-                    )
-                    .child(div().flex_1().min_w_0().child(self.editor(cx)))
-                    .when(count > 1, |bar| {
-                        bar.child(
-                            Button::new("command-series")
-                                .small()
-                                .ghost()
-                                .selected(self.serial)
-                                .label(self.order_label())
-                                .disabled(self.direct || busy)
-                                .tooltip(label("terminal_series_hint"))
-                                .on_click(cx.listener(|s, _, _, cx| {
-                                    if s.sending() {
-                                        return;
-                                    }
-                                    s.serial = !s.serial;
-                                    s.armed = false;
-                                    cx.notify();
-                                })),
-                        )
-                    })
-                    .child(
-                        Button::new("commands-library")
-                            .small()
-                            .ghost()
-                            .disabled(self.direct)
-                            .icon(assets::IconName::BookOpen)
-                            .accessibility_label(label("snippet_library"))
-                            .tooltip(label("snippet_library"))
-                            .on_click(cx.listener(Self::library)),
-                    )
-                    .child(
-                        Button::new("direct")
-                            .small()
-                            .ghost()
-                            .selected(self.direct)
-                            .disabled(count == 0 || (busy && !self.direct))
-                            .icon(assets::IconName::Keyboard)
-                            .accessibility_label(direct.clone())
-                            .tooltip(direct)
-                            .on_click(cx.listener(|s, _, win, cx| s.toggle(win, cx))),
-                    )
-                    .when(!self.direct, |bar| {
-                        bar.child(
-                            Button::new("command-submit")
-                                .small()
-                                .ghost()
-                                .disabled(count == 0 || busy)
-                                .icon(assets::IconName::Send)
-                                .accessibility_label(label("terminal_submit"))
-                                .tooltip(label("terminal_submit"))
-                                .on_click(
-                                    cx.listener(|s, _, win, cx| s.request(Intent::Line, win, cx)),
-                                ),
-                        )
-                    })
-                    .when(self.manual, |bar| {
-                        bar.child(
-                            Button::new("command-close")
-                                .small()
-                                .ghost()
-                                .icon(IconName::Close)
-                                .disabled(busy)
-                                .accessibility_label(label("dismiss"))
-                                .tooltip(label("dismiss"))
-                                .on_click(cx.listener(|s, _, win, cx| s.dismiss(win, cx))),
-                        )
-                    }),
-            )
     }
 }

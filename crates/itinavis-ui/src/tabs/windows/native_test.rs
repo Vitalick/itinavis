@@ -15,7 +15,10 @@ use std::{
 use windows_sys::Win32::{
     Foundation::{HWND, POINT},
     Graphics::Gdi::{ClientToScreen, ScreenToClient},
-    UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, WindowFromPoint},
+    UI::WindowsAndMessaging::{
+        GA_ROOT, GetAncestor, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
+        WindowFromPoint,
+    },
 };
 
 #[test]
@@ -47,19 +50,37 @@ type Desktop = (AnyWindowHandle, Entity<Workspace>);
 
 // Use a point near the exposed side of the receiver. The two windows may
 // overlap on small displays. Verify native z-order before dispatching input.
-fn receiver(win: &Window, right: bool) -> Result<POINT, String> {
+fn receiver(win: &Window) -> Result<POINT, String> {
     let target = hwnd(win)?;
     let area = win.viewport_size();
-    let x = if right { area.width - px(56.) } else { px(56.) };
+    let x = area.width - px(56.);
     let mut pos = POINT {
         x: (f32::from(x) * win.scale_factor()).round() as i32,
         y: (f32::from(area.height) * win.scale_factor() / 2.).round() as i32,
     };
+    // Keep the temporary receiver exposed even if a desktop app covers the
+    // test window. No system input or activation is needed.
     // SAFETY: target is the current live window and pos is stack-owned.
-    if unsafe { ClientToScreen(target, &mut pos) } == 0
-        || unsafe { GetAncestor(WindowFromPoint(pos), GA_ROOT) } != target
-    {
-        return Err("The native receiving window is covered or unavailable".into());
+    unsafe {
+        SetWindowPos(
+            target,
+            HWND_TOPMOST,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
+        );
+        if ClientToScreen(target, &mut pos) == 0 {
+            return Err("Unable to resolve the receiver's position".into());
+        }
+        let hit = GetAncestor(WindowFromPoint(pos), GA_ROOT);
+        if hit != target {
+            return Err(format!(
+                "The native receiver {target:p} is covered or unavailable at ({}, {}), hit {hit:p}",
+                pos.x, pos.y
+            ));
+        }
     }
     Ok(pos)
 }
@@ -112,6 +133,9 @@ fn drag(
         }
         win.render_frame(cx);
     }
+    if !Workspace::drag_placeholder_visible(cx) {
+        return Err("No desktop placeholder during captured tab drag".into());
+    }
     // Windows delivers button-up to the sender under capture, not the receiver.
     win.dispatch_event(
         PlatformInput::MouseUp(MouseUpEvent {
@@ -125,6 +149,9 @@ fn drag(
     if cx.has_active_drag() {
         return Err("Active drag survived mouse-up".into());
     }
+    if Workspace::drag_placeholder_visible(cx) {
+        return Err("Desktop placeholder survived mouse-up".into());
+    }
     Ok(())
 }
 
@@ -132,6 +159,7 @@ async fn wait_for_pair(
     filled: &Desktop,
     blank: &Desktop,
     original: EntityId,
+    closed: bool,
     cx: &mut AsyncApp,
 ) -> Result<(), String> {
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -152,17 +180,20 @@ async fn wait_for_pair(
                         .is_some_and(|tab| tab.visible())
             })
             .map_err(|e| e.to_string())?;
-        let empty = cx
-            .update_window(blank.0, |_, win, cx| {
-                let w = blank.1.read(cx);
-                win.is_visible()
-                    && w.files.is_empty()
-                    && w.groups.is_empty()
-                    && win
-                        .try_find("empty-window")
-                        .is_some_and(|body| body.visible())
-            })
-            .map_err(|e| e.to_string())?;
+        let state = cx.update_window(blank.0, |_, win, cx| {
+            let w = blank.1.read(cx);
+            win.is_visible()
+                && w.files.is_empty()
+                && w.groups.is_empty()
+                && win
+                    .try_find("empty-window")
+                    .is_some_and(|body| body.visible())
+        });
+        let empty = if closed {
+            state.is_err()
+        } else {
+            state.unwrap_or(false)
+        };
         if visible && empty {
             return Ok(());
         }
@@ -220,19 +251,17 @@ fn run() -> Result<(), String> {
                 }
                 let (left, right) = (&active[0], &active[1]);
                 let original = cx.update(|cx| left.1.read(cx).files[&0].pane.entity_id());
-                wait_for_pair(left, right, original, cx).await?;
-                for (from, to, towards_right) in [(left, right, true), (right, left, false)] {
-                    let end = cx
-                        .update_window(to.0, |_, win, _| receiver(win, towards_right))
-                        .map_err(|e| e.to_string())??;
-                    cx.update_window(from.0, |_, win, cx| drag(&from.1, end, win, cx))
-                        .map_err(|e| e.to_string())??;
-                    wait_for_pair(to, from, original, cx).await?;
-                }
+                wait_for_pair(left, right, original, false, cx).await?;
+                let end = cx
+                    .update_window(right.0, |_, win, _| receiver(win))
+                    .map_err(|e| e.to_string())??;
+                cx.update_window(left.0, |_, win, cx| drag(&left.1, end, win, cx))
+                    .map_err(|e| e.to_string())??;
+                wait_for_pair(right, left, original, true, cx).await?;
                 // Release above both title bars. No third window exists until
                 // the source handles this drop. The newly created window must
                 // receive just the original live pane, with no placeholder.
-                cx.update_window(left.0, |_, win, cx| {
+                cx.update_window(right.0, |_, win, cx| {
                     let mut end = POINT {
                         x: 100,
                         y: -(win.scale_factor() * 64.).round() as i32,
@@ -241,7 +270,7 @@ fn run() -> Result<(), String> {
                     if unsafe { ClientToScreen(hwnd(win)?, &mut end) } == 0 {
                         return Err("Could not locate space outside the windows".into());
                     }
-                    drag(&left.1, end, win, cx)
+                    drag(&right.1, end, win, cx)
                 })
                 .map_err(|e| e.to_string())??;
                 let deadline = Instant::now() + Duration::from_secs(5);
@@ -263,7 +292,7 @@ fn run() -> Result<(), String> {
                         return Err("Outside release failed to open a new window".into());
                     }
                 };
-                wait_for_pair(&detached, left, original, cx).await?;
+                wait_for_pair(&detached, right, original, true, cx).await?;
                 active.push(detached);
                 Ok::<_, String>(())
             }

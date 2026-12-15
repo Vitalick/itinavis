@@ -17,7 +17,7 @@ function Get-ItinavisModuleNames([string]$Extension) {
             }
         }
         if (!$kinds.ContainsKey($id)) { throw "Missing SDK type for '$id'." }
-        if ($id -eq 'pdf' -and $Extension -ne 'dll') { continue }
+        if ($id -in 'pdf', 'compat' -and $Extension -ne 'dll') { continue }
         $names.Add($id, "$($kinds[$id])-$id.$Extension")
     }
     return $names

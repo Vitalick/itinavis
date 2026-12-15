@@ -36,7 +36,7 @@ pub fn ensure_plugin_config() -> io::Result<PathBuf> {
     Ok(file)
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct ViewerPlugin {
     program: PathBuf,
     extension: String,
@@ -95,7 +95,7 @@ impl ViewerPlugin {
             registry
                 .addons()
                 .iter()
-                .filter(|a| a.adapter.as_deref() != Some("manual"))
+                .filter(|a| !matches!(a.adapter.as_deref(), Some("manual" | "wlx")))
                 .find_map(|a| Self::from_addon(a, file))
         };
         match fs::read_to_string(plugin_config_path()?) {
@@ -105,9 +105,23 @@ impl ViewerPlugin {
                     && plugin.is_preview()
                     && let Ok(exe) = std::env::current_exe()
                     && let Some(app) = exe.parent()
-                    && let Some(moved) = relocated_viewer(&plugin.program, app)
                 {
-                    plugin.program = moved;
+                    if let Some(moved) = relocated_viewer(&plugin.program, app) {
+                        plugin.program = moved;
+                    } else if let Some(stem @ ("itinavis-outline" | "itinavis-table")) =
+                        plugin.program.file_stem().and_then(|s| s.to_str())
+                        && !plugin.program.exists()
+                        && [
+                            app.to_owned(),
+                            app.join("plugins"),
+                            app.join("plugins").join(stem),
+                        ]
+                        .iter()
+                        .any(|dir| plugin.program.parent() == Some(dir.as_path()))
+                    {
+                        // Old stock F3 associations fall through to native readers.
+                        selected = None;
+                    }
                 }
                 Ok(selected
                     .or_else(fallback)
@@ -122,11 +136,11 @@ impl ViewerPlugin {
         (addon.kind == "viewer" && addon.can_launch() && addon.matches_path(file)).then(|| Self {
             program: addon.program.clone(),
             extension: extension(file).unwrap_or_default().into(),
-            protocol: Some(if addon.adapter.as_deref() == Some("syntax") {
-                sdk::SYNTAX_VERSION
-            } else {
-                sdk::VERSION
-            }),
+            protocol: match addon.adapter.as_deref() {
+                Some("wlx") => None,
+                Some("syntax") => Some(sdk::SYNTAX_VERSION),
+                _ => Some(sdk::VERSION),
+            },
         })
     }
 
@@ -230,7 +244,7 @@ impl ViewerPlugin {
             return Err(io::ErrorKind::Interrupted.into());
         }
         let (bytes, truncated) = read_prefix(input)?;
-        let temp = self.stage(bytes.as_slice())?;
+        let temp = self.stage(bytes.as_slice(), None)?;
         let mut command = itinavis_plugins::helper_command(&self.program);
         command
             .current_dir(self.program.parent().ok_or(io::ErrorKind::InvalidInput)?)
@@ -274,7 +288,11 @@ impl ViewerPlugin {
                     format: Format::Text,
                     truncated,
                 },
-                Some(Document { title, rows }),
+                Some(Document {
+                    title,
+                    rows,
+                    ..Default::default()
+                }),
             ));
         }
         let (name, body) = sdk::decode(&output)?;
@@ -292,7 +310,18 @@ impl ViewerPlugin {
     /// Pass a stream for remote files and None only for a local path. Changes
     /// to the temporary copy are discarded when the viewer process exits.
     pub fn open(&self, file: &Path, remote: Option<Box<dyn Read + Send>>) -> io::Result<()> {
-        if self.is_preview() || extension(file) != Some(&self.extension) {
+        self.open_limited(file, remote, None)
+    }
+
+    /// Do not launch an external application with a partial file. A stale
+    /// listing can report a smaller size than the actual remote object.
+    pub fn open_limited(
+        &self,
+        file: &Path,
+        remote: Option<Box<dyn Read + Send>>,
+        budget: Option<u64>,
+    ) -> io::Result<()> {
+        if self.is_preview() || extension(file).unwrap_or_default() != self.extension {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         #[cfg(windows)]
@@ -301,7 +330,7 @@ impl ViewerPlugin {
         }
         let temp;
         let path = if let Some(input) = remote {
-            temp = self.stage(input)?;
+            temp = self.stage(input, budget)?;
             temp.as_ref()
         } else {
             file
@@ -314,7 +343,15 @@ impl ViewerPlugin {
         #[cfg(windows)]
         if is_wlx(&self.program) {
             command = itinavis_plugins::helper_command(&std::env::current_exe()?);
+            itinavis_plugins::compat::worker_environment(&mut command);
             command.arg(HOST_MODE);
+            if let Some(addon) = itinavis_plugins::registry()
+                .addons()
+                .iter()
+                .find(|a| a.adapter.as_deref() == Some("wlx") && a.program == self.program)
+            {
+                command.arg(&addon.id);
+            }
         }
         let status = command
             .current_dir(self.program.parent().ok_or(io::ErrorKind::InvalidInput)?)
@@ -332,12 +369,22 @@ impl ViewerPlugin {
         Err(io::Error::other(status.to_string()))
     }
 
-    fn stage(&self, mut input: impl Read) -> io::Result<tempfile::TempPath> {
+    fn stage(&self, mut input: impl Read, budget: Option<u64>) -> io::Result<tempfile::TempPath> {
         let mut temp = tempfile::Builder::new()
             .prefix("itinavis-")
             .suffix(&format!(".{}", self.extension))
             .tempfile()?;
-        io::copy(&mut input, &mut temp)?;
+        if let Some(budget) = budget {
+            // Read at most one extra byte to distinguish exact EOF from a
+            // changed file. Nothing past the consent threshold goes to disk.
+            if io::copy(&mut input.by_ref().take(budget), &mut temp)? == budget
+                && input.read(&mut [0])? != 0
+            {
+                return Err(io::ErrorKind::FileTooLarge.into());
+            }
+        } else {
+            io::copy(&mut input, &mut temp)?;
+        }
         Ok(temp.into_temp_path())
     }
 }
@@ -429,13 +476,33 @@ pub fn run_plugin_host() {
             return;
         }
         let result = (|| -> io::Result<()> {
-            let path = PathBuf::from(args.next().ok_or(io::ErrorKind::InvalidInput)?);
+            itinavis_plugins::compat::init_worker()?;
+            let first = args.next().ok_or(io::ErrorKind::InvalidInput)?;
+            let (id, path) = match args.next() {
+                Some(path) => (
+                    Some(
+                        first
+                            .into_string()
+                            .map_err(|_| io::ErrorKind::InvalidInput)?,
+                    ),
+                    PathBuf::from(path),
+                ),
+                None => (None, PathBuf::from(first)),
+            };
             if !path.is_absolute() || args.next().is_some() || !path.is_file() {
                 return Err(io::ErrorKind::InvalidInput.into());
             }
-            let plugin = ViewerPlugin::for_file(&path)?
-                .filter(|plugin| is_wlx(&plugin.program))
-                .ok_or(io::ErrorKind::Unsupported)?;
+            let plugin = if let Some(id) = id {
+                itinavis_plugins::registry()
+                    .addons()
+                    .iter()
+                    .find(|a| a.id == id && a.adapter.as_deref() == Some("wlx"))
+                    .and_then(|a| ViewerPlugin::from_addon(a, &path))
+            } else {
+                ViewerPlugin::for_file(&path)?
+            }
+            .filter(|plugin| is_wlx(&plugin.program))
+            .ok_or(io::ErrorKind::Unsupported)?;
             crate::wlx::show(&plugin.program, &path)
         })();
         let code = result.err().map(crate::wlx::exit_code).unwrap_or_default();
@@ -636,12 +703,26 @@ mod tests {
             .unwrap()
             .unwrap();
         let bytes = vec![0x42; crate::PREVIEW_LIMIT * 2];
-        let temp = plugin.stage(bytes.as_slice()).unwrap();
+        let temp = plugin
+            .stage(bytes.as_slice(), Some(bytes.len() as u64))
+            .unwrap();
         let local = temp.to_path_buf();
         assert_eq!(extension(&local), Some("PDF"));
         assert_eq!(fs::read(&local).unwrap(), bytes);
         drop(temp);
         assert!(!local.exists());
+    }
+
+    #[test]
+    fn larger_than_advertised_external_file_stops_before_launch() {
+        let file = Path::new("remote.txt");
+        let plugin = ViewerPlugin::resolve(file, &format!("txt={}", demo().display()))
+            .unwrap()
+            .unwrap();
+        let mut input = io::Cursor::new(vec![b'x'; 65_536]);
+        let error = plugin.stage(&mut input, Some(1024)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::FileTooLarge);
+        assert_eq!(input.position(), 1025);
     }
 
     #[cfg(windows)]

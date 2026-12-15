@@ -267,13 +267,18 @@ impl Activities {
                 menu = menu.item(
                     PopupMenuItem::element({
                         let text = text.clone();
-                        move |_, _| {
+                        move |win, _| {
                             let tip = text.clone();
+                            // Intrinsic path width must not extend the row's hit area
+                            // beyond the popup, including in an expanded window.
+                            let width =
+                                (win.viewport_size().width - px(80.)).min(win.rem_size() * 21.);
                             div()
                                 .id(("job-item", ix))
                                 .test_support()
                                 .flex_1()
                                 .min_w_0()
+                                .max_w(width)
                                 .truncate()
                                 .text_ellipsis_middle()
                                 .child(text.clone())
@@ -323,10 +328,15 @@ impl Activities {
                 .max_h(win.viewport_size().height * 0.78);
             let start = |key: &'static str, child: bool| {
                 let pane = pane.clone();
+                let caption = match (key, self.in_tabs()) {
+                    ("job_current", true) => "space_current_tab",
+                    ("job_selected", true) => "space_selected_tab",
+                    _ => key,
+                };
                 PopupMenuItem::element(move |_, _| {
-                    div().id(key).test_support().flex_1().child(label(key))
+                    div().id(key).test_support().flex_1().child(label(caption))
                 })
-                .accessibility_label(label(key))
+                .accessibility_label(label(caption))
                 .disabled(!ready)
                 .on_click(move |_, win, cx| {
                     let Some(pane) = pane.clone() else { return };
@@ -363,13 +373,58 @@ impl Activities {
 }
 
 impl FilePane {
+    pub fn is_analysis(&self) -> bool {
+        self.analysis.is_some()
+    }
+
+    pub fn analysis_caption(&self, cx: &App) -> Option<String> {
+        self.analysis.as_ref().map(|view| view.read(cx).caption())
+    }
+
+    pub fn analysis_focus(&self, cx: &App) -> Option<FocusHandle> {
+        self.analysis.as_ref().map(|view| view.focus_handle(cx))
+    }
+
+    pub fn analysis_expanded(&self, cx: &App) -> bool {
+        self.analysis
+            .as_ref()
+            .is_some_and(|view| view.read(cx).expanded)
+    }
+
+    pub fn analysis_summary(&self, cx: &App) -> Option<String> {
+        self.analysis.as_ref().map(|view| view.read(cx).summary())
+    }
+
     pub(crate) fn open_analysis(&self, selected: bool, win: &mut Window, cx: &mut Context<Self>) {
         if !ActivityKind::Space.enabled() || !self.ready() || (selected && !self.on_folder()) {
             return;
         }
         let owner = cx.weak_entity();
         let view = cx.new(|cx| SpaceAnalysis::new(self, owner, selected, cx));
-        self.activities.add(Job::Space(view), win, cx);
+        if !self.activities.in_tabs() {
+            self.activities.add(Job::Space(view), win, cx);
+            return;
+        }
+        // A report has a real pane in the source group. Its visual content
+        // is the report itself, so no additional folder listing is issued.
+        let location = if selected {
+            self.folder.at(self.current().unwrap().path.clone())
+        } else {
+            self.folder.clone()
+        };
+        let host = cx.new(|cx| {
+            let mut host = Self::new_inner(location, self.options, Some(view.clone()), cx);
+            host.activities = self.activities.clone();
+            let id = view.entity_id();
+            cx.on_release(move |pane, _| {
+                pane.activities.0.borrow_mut().retain(|j| j.id() != id);
+            })
+            .detach();
+            host
+        });
+        view.update(cx, |view, _| view.host = Some(host.downgrade()));
+        self.activities.0.borrow_mut().push(Job::Space(view));
+        cx.emit(PaneEvent::OpenAnalysis(host));
     }
 
     pub fn set_activities(&mut self, jobs: Activities) {

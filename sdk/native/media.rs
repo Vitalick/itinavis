@@ -7,8 +7,10 @@
 use std::{ffi::c_void, io, ops::Deref, panic::AssertUnwindSafe};
 
 pub const IMAGE_SYMBOL: &[u8] = b"itinavis_image_render_v1\0";
+pub const SVG_SYMBOL: &[u8] = b"itinavis_svg_render_v1\0";
 pub const PDF_SYMBOL: &[u8] = b"itinavis_pdf_render_v1\0";
-pub const MAX_DOCUMENT: usize = 64 * 1024 * 1024;
+/// Hard in-memory decoder ceiling, independent of the remote consent threshold.
+pub const MAX_DOCUMENT: usize = 256 * 1024 * 1024;
 pub const MAX_SIDE: u32 = 16_384;
 pub const MAX_PIXELS: u64 = 4096 * 4096;
 pub const PDF_MAX_SIDE: u32 = 2048;

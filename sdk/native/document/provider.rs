@@ -1,4 +1,4 @@
-//! Provider-side model and export shared by the four native document readers.
+//! Provider-side model and export shared by native document readers.
 use crate::document::{Item, MAX_BYTES, MAX_DEPTH, MAX_PATH, MAX_ROWS, Row, Sink};
 
 #[derive(Default)]

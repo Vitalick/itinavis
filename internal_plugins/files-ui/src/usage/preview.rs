@@ -333,7 +333,8 @@ impl FilePane {
                     .child(label("folder_remote_hint")),
             );
         }
-        details &= crate::ActivityKind::Space.enabled();
+        let in_tab = pane.activities.in_tabs();
+        details = (details || in_tab) && crate::ActivityKind::Space.enabled();
         let owner = source.downgrade();
         let target = path.clone();
         let action = Button::new("folder-measure")
@@ -365,7 +366,11 @@ impl FilePane {
                     d.child(
                         Button::new("folder-details")
                             .small()
-                            .label(label("folder_details"))
+                            .label(label(if in_tab {
+                                "space_open_tab"
+                            } else {
+                                "folder_details"
+                            }))
                             .on_click(move |_, win, cx| {
                                 let _ = owner.update(cx, |pane, cx| {
                                     if pane.activities.in_tabs() {

@@ -298,27 +298,9 @@ impl Workspace {
         }
     }
 
-    fn reason(&self, cmd: Item, cx: &App) -> Option<&'static str> {
+    fn file_action(cmd: Item) -> bool {
         use Item::*;
-        let Some(slot) = self.files.get(&self.active) else {
-            return (!matches!(
-                cmd,
-                NewWindow
-                    | Theme
-                    | Transfers
-                    | About
-                    | Shortcuts
-                    | Handbook
-                    | Diagnostics
-                    | Plugins
-                    | ImportXml
-                    | Servers
-                    | Sidebar
-            ))
-            .then_some("window_empty");
-        };
-        let p = slot.pane.read(cx);
-        let file_actions = matches!(
+        matches!(
             cmd,
             Open | Rename
                 | View
@@ -363,7 +345,30 @@ impl Workspace {
                 | Computer
                 | Brackets
                 | Hidden
-        );
+        )
+    }
+
+    fn reason(&self, cmd: Item, cx: &App) -> Option<&'static str> {
+        use Item::*;
+        let Some(slot) = self.files.get(&self.active) else {
+            return (!matches!(
+                cmd,
+                NewWindow
+                    | Theme
+                    | Transfers
+                    | About
+                    | Shortcuts
+                    | Handbook
+                    | Diagnostics
+                    | Plugins
+                    | ImportXml
+                    | Servers
+                    | Sidebar
+            ))
+            .then_some("window_empty");
+        };
+        let p = slot.pane.read(cx);
+        let file_actions = Self::file_action(cmd);
         if file_actions
             && (slot.terminal_tab
                 || slot.attempt.is_some()
@@ -454,6 +459,11 @@ impl Workspace {
         if !cmd.available() {
             return;
         }
+        // A gesture belongs to the folder still visible on screen. Cancel the
+        // pending visit before checking the selection, never on a menu repaint.
+        if Self::file_action(cmd) {
+            self.interrupt_listing(cx);
+        }
         if let Some(reason) = self.reason(cmd, cx) {
             self.notice = Some(label(reason));
             cx.notify();
@@ -461,10 +471,10 @@ impl Workspace {
         }
         match cmd {
             Rename => self.path_dialog(PathAction::Rename, win, cx),
-            View => self.view_file(cx),
+            View => self.view_file(win, cx),
             Properties => self.property_dialog(win, cx),
             Versions => self.version_dialog(win, cx),
-            Edit | NewFile => self.edit_document(cmd == NewFile, cx),
+            Edit | NewFile => self.edit_document(cmd == NewFile, win, cx),
             ExternalEditor => self.edit_file(cx),
             Copy | CopyTo => self.copy_file(win, cx),
             Move | MoveTo | Delete => self.confirm_file(cmd == Delete, win, cx),

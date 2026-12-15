@@ -2,6 +2,23 @@
 //! synchronous call. The receiving side owns any copies it retains.
 use std::{ffi::c_void, marker::PhantomData};
 
+#[path = "document/table.rs"]
+pub mod table;
+#[path = "document/web.rs"]
+pub mod web;
+
+/// Optional preferences for readers that emit headings. The host can still
+/// show the outline for readers which only implement the original document ABI.
+pub const OUTLINE_SYMBOL: &[u8] = b"itinavis_outline_v1\0";
+pub type OutlineOptions = extern "C" fn() -> Outline;
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Outline {
+    pub open: bool,
+    pub line_numbers: bool,
+}
+
 pub const SYMBOL: &[u8] = b"itinavis_document_v1\0";
 pub const MAX_BYTES: usize = 256 * 1024;
 pub const MAX_ROWS: usize = 8192;

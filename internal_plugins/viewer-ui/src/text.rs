@@ -8,10 +8,112 @@ use gpui_kit::{
     },
     prelude::FluentBuilder,
 };
-use itinavis_viewer::document::{Row, Style};
-use std::collections::BTreeSet;
+use itinavis_viewer::document::{Kind, Row, Style};
+use std::{collections::BTreeSet, path::Path};
 
 mod syntax;
+mod table;
+#[cfg(test)]
+mod tests;
+mod web;
+
+/// Reuse the preview grammar registry for a complete editable source or diff.
+pub fn highlight_editor(path: &Path, editor: &mut EditorState, cx: &mut Context<EditorState>) {
+    let text = editor.value();
+    let format = ViewerPlugin::syntax_for_file(path).map_or(Format::Text, |token| {
+        Format::Syntax(Syntax::Language(token.to_owned()))
+    });
+    if let Some(language) =
+        syntax::Language::for_format(&format).or_else(|| syntax::detect(path, &text))
+    {
+        language.enable(&format, &text, editor, cx);
+    } else {
+        editor.set_highlighter("text", cx);
+    }
+}
+
+pub(super) fn source_limit(path: &Path) -> usize {
+    let extension = path
+        .extension()
+        .and_then(|v| v.to_str())
+        .unwrap_or_default();
+    if matches!(
+        extension.to_ascii_lowercase().as_str(),
+        "js" | "mjs" | "cjs" | "jsx" | "css"
+    ) {
+        super::media::SOURCE_LIMIT
+    } else {
+        itinavis_viewer::document::MAX_BYTES
+    }
+}
+
+pub(super) struct Previous {
+    body: SharedString,
+    syntax: Syntax,
+}
+
+impl Previous {
+    pub(super) fn capture(content: &Content) -> Option<Self> {
+        let Content::Ready {
+            format: Format::Syntax(syntax),
+            body,
+            ..
+        } = content
+        else {
+            return None;
+        };
+        Some(Self {
+            body: body.clone(),
+            syntax: syntax.clone(),
+        })
+    }
+
+    fn restore(self, body: &str) -> Option<Syntax> {
+        // A named grammar reparses the entire source. Semantic offsets are
+        // valid only for the exact UTF-8 prefix the plugin originally saw.
+        match self.syntax {
+            Syntax::Tokens { .. } if !body.starts_with(self.body.as_ref()) => None,
+            syntax => Some(syntax),
+        }
+    }
+}
+
+pub(super) fn prepare(
+    result: &mut Content,
+    path: &Path,
+    kind: Option<Kind>,
+    previous: Option<Previous>,
+) {
+    let Content::Ready {
+        format,
+        body,
+        document,
+        truncated,
+        ..
+    } = result
+    else {
+        return;
+    };
+    if *format != Format::Text {
+        return;
+    }
+    if let Some(kind) = kind
+        && document.is_none()
+        && (!*truncated || matches!(kind, Kind::Markdown | Kind::Table))
+    {
+        let ext = path
+            .extension()
+            .and_then(|v| v.to_str())
+            .unwrap_or_default();
+        *document = Some(Document::preview(kind, body, ext, *truncated));
+    }
+    if let Some(syntax) = previous
+        .and_then(|p| p.restore(body))
+        .or_else(|| ViewerPlugin::syntax_for_file(path).map(|id| Syntax::Language(id.to_owned())))
+    {
+        *format = Format::Syntax(syntax);
+    }
+}
 
 #[derive(Default)]
 pub(super) struct State {
@@ -28,9 +130,82 @@ pub(super) struct State {
     scroll: ScrollHandle,
     more: usize,
     outline: bool,
+    outline_changed: bool,
+    highlight_off: bool,
+    table: table::State,
+    web: web::State,
+}
+
+impl State {
+    pub(super) fn new(mode: Mode) -> Self {
+        Self {
+            mode,
+            ..Self::default()
+        }
+    }
+
+    /// Keep view choices while rebuilding the editor for an extended source.
+    pub(super) fn reload(&self) -> Self {
+        Self {
+            mode: self.mode,
+            outline: self.outline,
+            outline_changed: self.outline_changed,
+            highlight_off: self.highlight_off,
+            source_anchor: self.source_anchor.or(Some((self.source_top, 0.))),
+            splits: self.splits.clone(),
+            search: self.search.clone(),
+            table: self.table.reload(),
+            ..Self::default()
+        }
+    }
 }
 
 impl PreviewPane {
+    pub fn can_edit(&self) -> bool {
+        matches!(
+            &self.content,
+            Content::Ready {
+                format: Format::Text | Format::Syntax(_),
+                ..
+            }
+        )
+    }
+
+    /// Preview a complete in-memory draft. Never read or save its backing file.
+    pub fn show_draft(
+        &mut self,
+        file: Option<Location>,
+        name: String,
+        body: SharedString,
+        cx: &mut Context<Self>,
+    ) {
+        let path = file
+            .as_ref()
+            .map_or_else(|| std::path::PathBuf::from(&name), |file| file.path.clone());
+        let rule = self
+            .rules
+            .choose(&path, file.as_ref().is_some_and(|f| f.source.is_remote()))
+            .cloned();
+        let mode = rule.as_ref().map_or(Mode::Formatted, |r| r.mode);
+        self.file = file;
+        self.name = name.into();
+        self.start(
+            move |_| {
+                let mut view = Content::Ready {
+                    format: Format::Text,
+                    body,
+                    document: None,
+                    truncated: false,
+                    fallback: false,
+                };
+                prepare(&mut view, &path, rule.map(|r| r.kind), None);
+                Ok(view)
+            },
+            cx,
+        );
+        self.text.mode = mode;
+    }
+
     /// Escape clears the tree filter first. Once empty, the parent can close the preview.
     pub fn clear_tree_filter(&mut self, win: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(field) = &self.text.search else {
@@ -89,11 +264,18 @@ impl PreviewPane {
             .as_ref()
             .map(|s| s.read(cx).value())
             .unwrap_or_default();
-        let visible = doc.matching(&query, &self.text.collapsed);
+        let matches;
+        let visible = if let Some(table) = &doc.table {
+            self.text.table.visible(table, &query)
+        } else {
+            matches = doc.matching(&query, &self.text.collapsed);
+            &matches
+        };
         // Prefer a containing block, then the closest source line. A folded branch
         // stays folded, and a filter or the outline stays in force.
         let target = visible
-            .into_iter()
+            .iter()
+            .copied()
             .filter(|&i| !self.text.outline || matches!(doc.rows[i].style, Style::Heading(_)))
             .enumerate()
             .min_by_key(|&(_, i)| {
@@ -110,7 +292,12 @@ impl PreviewPane {
         if let Some((position, index)) = target {
             self.text.selected = Some(index);
             self.text.more = position / 300 * 300;
-            if moved {
+            if doc.table.is_some() {
+                self.text
+                    .table
+                    .scroll
+                    .scroll_to_item(position, ScrollStrategy::Nearest);
+            } else if moved {
                 self.text.scroll.scroll_to_item(position % 300);
             } else {
                 self.text.scroll.scroll_to_top_of_item(position % 300);
@@ -151,6 +338,7 @@ impl PreviewPane {
         }
         if self.text.outline {
             self.text.outline = false;
+            self.text.outline_changed = true;
             let query = self
                 .text
                 .search
@@ -217,6 +405,17 @@ impl PreviewPane {
             unreachable!()
         };
         if self.text.editor.is_none() {
+            if let Some(Ok(doc)) = document {
+                self.text.outline = if self.text.outline_changed {
+                    self.text.outline
+                        && doc
+                            .rows
+                            .iter()
+                            .any(|r| matches!(r.style, Style::Heading(_)))
+                } else {
+                    doc.outline.open
+                };
+            }
             self.text.syntax = syntax::Language::for_format(format).or_else(|| {
                 self.file
                     .as_ref()
@@ -236,6 +435,9 @@ impl PreviewPane {
                         .default_value(body.clone());
                     if let Some(language) = syntax {
                         language.enable(format, body, &mut state, cx);
+                        if self.text.highlight_off {
+                            state.set_highlighter("text", cx);
+                        }
                     }
                     state
                 });
@@ -304,6 +506,7 @@ impl PreviewPane {
                     .tooltip(hint)
                     .on_click(cx.listener(move |pane, _, _, cx| {
                         if let Some(editor) = &pane.text.editor {
+                            pane.text.highlight_off = enabled;
                             editor.update(cx, |ed, cx| {
                                 ed.set_highlighter(
                                     if enabled { "text" } else { language.token },
@@ -317,14 +520,20 @@ impl PreviewPane {
         }
         if *truncated {
             header = header.child(label("limit"));
-            if body.len() < itinavis_viewer::document::MAX_BYTES - 4
-                && let Some(file) = self.file.clone()
+            if let Some(file) = self.file.clone()
+                && body.len() < source_limit(&file.path) - 4
             {
                 header = header.child(
                     Button::new("text-load")
                         .small()
                         .label(label("doc_load_text"))
-                        .tooltip(label("doc_incomplete"))
+                        .tooltip(format!(
+                            "{} · {}",
+                            label("doc_load_text"),
+                            self.rules
+                                .size_units
+                                .format(source_limit(&file.path) as u64)
+                        ))
                         .on_click(cx.listener(move |p, _, _, cx| {
                             p.read(file.clone(), None, media::ReadMode::Text, cx)
                         })),
@@ -334,10 +543,10 @@ impl PreviewPane {
         let Some(Ok(doc)) = document else {
             view = view.child(header);
             if let Some(Err(message)) = document {
-                let reason = if message == "limit" {
-                    label("limit")
-                } else {
-                    message.clone()
+                let reason = match message.as_str() {
+                    "limit" => label("limit"),
+                    "invalid" => label("preview_media_invalid"),
+                    _ => message.clone(),
                 };
                 view = view.child(
                     div()
@@ -379,6 +588,25 @@ impl PreviewPane {
                     .on_click(cx.listener(move |p, _, _, cx| p.set_mode(mode, cx))),
             );
         }
+        if let Some(web) = &doc.web {
+            let (modes, rendered) = self.text.web.render(
+                modes,
+                web,
+                self.file.as_ref().map(|file| file.path.as_path()),
+                self.text.mode,
+                win,
+                cx,
+            );
+            let view = view.child(header).child(modes);
+            return match rendered {
+                Some(rendered) => {
+                    self.formatted_view(view, raw.into_any_element(), rendered, win, cx)
+                }
+                None => view
+                    .child(div().flex_1().min_h_0().child(raw))
+                    .into_any_element(),
+            };
+        }
         view = view.child(header).child(modes);
         if self.text.mode == Mode::Source {
             return view
@@ -394,6 +622,7 @@ impl PreviewPane {
                 cx.subscribe(&field, |p, _, e: &InputEvent, cx| {
                     if matches!(e, InputEvent::Change) {
                         p.text.more = 0;
+                        p.text.table.scroll.scroll_to_item(0, ScrollStrategy::Top);
                         p.text.scroll.set_offset(Point::default());
                         cx.notify();
                     }
@@ -402,7 +631,12 @@ impl PreviewPane {
                 field
             })
             .clone();
-        let mut indices = doc.matching(&search.read(cx).value(), &self.text.collapsed);
+        let query = search.read(cx).value();
+        let mut indices = if doc.table.is_some() {
+            Vec::new()
+        } else {
+            doc.matching(&query, &self.text.collapsed)
+        };
         let has_headings = doc
             .rows
             .iter()
@@ -439,6 +673,7 @@ impl PreviewPane {
                     .selected(self.text.outline)
                     .on_click(cx.listener(|p, _, _, cx| {
                         p.text.outline = !p.text.outline;
+                        p.text.outline_changed = true;
                         p.text.more = 0;
                         p.text.scroll.set_offset(Point::default());
                         cx.notify();
@@ -516,18 +751,23 @@ impl PreviewPane {
                     }),
             );
         }
-        let rows = div()
-            .id("doc-tree")
-            .flex_1()
-            .min_h_0()
-            .overflow_scroll()
-            .track_scroll(&self.text.scroll)
-            .p_2()
-            .children(
-                indices[start..count]
-                    .iter()
-                    .map(|&i| self.row(i, &doc.rows[i], cx)),
-            );
+        let rows = if let Some(table) = &doc.table {
+            self.text.table.render(table, &query, cx)
+        } else {
+            div()
+                .id("doc-tree")
+                .flex_1()
+                .min_h_0()
+                .overflow_scroll()
+                .track_scroll(&self.text.scroll)
+                .p_2()
+                .children(
+                    indices[start..count]
+                        .iter()
+                        .map(|&i| self.row(i, &doc.rows[i], doc.outline.line_numbers, cx)),
+                )
+                .into_any_element()
+        };
         let formatted = div()
             .size_full()
             .flex()
@@ -536,6 +776,23 @@ impl PreviewPane {
             .min_w_0()
             .child(tools)
             .child(rows);
+        self.formatted_view(
+            view,
+            raw.into_any_element(),
+            formatted.into_any_element(),
+            win,
+            cx,
+        )
+    }
+
+    fn formatted_view(
+        &mut self,
+        view: Div,
+        raw: AnyElement,
+        formatted: AnyElement,
+        win: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let content = if self.text.mode == Mode::Both {
             let stacked = win.viewport_size().width < win.rem_size() * 85.;
             // Retain the dragged width and height independently even while the split
@@ -559,8 +816,42 @@ impl PreviewPane {
             .into_any_element()
     }
 
-    fn row(&self, i: usize, row: &Row, cx: &Context<Self>) -> AnyElement {
+    fn row(&self, i: usize, row: &Row, numbers: bool, cx: &Context<Self>) -> AnyElement {
         let t = cx.theme();
+        if self.text.outline
+            && let Style::Heading(level) = row.style
+        {
+            return div()
+                .id(("outline-heading", i))
+                .flex()
+                .items_center()
+                .gap_2()
+                .py_1()
+                .pr_1()
+                .rounded_sm()
+                .when(self.text.selected == Some(i), |s| s.bg(t.accent))
+                .hover(|s| s.bg(t.muted))
+                .cursor_pointer()
+                .when(numbers, |s| {
+                    s.child(
+                        div()
+                            .w(rems(3.5))
+                            .text_right()
+                            .text_xs()
+                            .font_family("monospace")
+                            .text_color(t.muted_foreground)
+                            .child(row.line.to_string()),
+                    )
+                })
+                .child(
+                    div()
+                        .pl(rems(f32::from(level.saturating_sub(1)) * 0.9))
+                        .when(level == 1, |s| s.font_weight(FontWeight::SEMIBOLD))
+                        .child(row.text.clone()),
+                )
+                .on_click(cx.listener(move |pane, _, _, cx| pane.jump(i, cx)))
+                .into_any_element();
+        }
         let folded = self.text.collapsed.contains(&i);
         let mut text = div().min_w_0().flex_1().child(row.text.clone());
         text = match row.style {

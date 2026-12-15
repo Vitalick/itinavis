@@ -142,6 +142,7 @@ impl Workspace {
             cx.propagate();
             return;
         }
+        self.interrupt_listing(cx);
         let pane = slot.pane.read(cx);
         let items = pane.selected_items();
         if items.is_empty() || !pane.ready() || pane.is_computer() {
@@ -187,10 +188,12 @@ impl Workspace {
 
     pub(crate) fn paste_files(&self, win: &mut Window, cx: &mut Context<Self>) {
         let id = self.active;
-        if !self.focus.is_focused(win)
-            || self.file_target(id, cx).is_none()
-            || win.has_active_dialog(cx)
-        {
+        if !self.focus.is_focused(win) || win.has_active_dialog(cx) {
+            cx.propagate();
+            return;
+        }
+        self.interrupt_listing(cx);
+        if self.file_target(id, cx).is_none() {
             cx.propagate();
             return;
         }

@@ -68,6 +68,7 @@ impl FilePane {
     }
 
     fn change_marks(&mut self, mask: &str, mark: Option<bool>, cx: &mut Context<Self>) {
+        self.interrupt_navigation(cx);
         if !self.ready() || mask.is_empty() {
             return;
         }
@@ -117,6 +118,7 @@ impl FilePane {
         if self.mask == mask {
             return;
         }
+        self.interrupt_navigation(cx);
         let mut cursor = self.current().map(|e| e.path.clone());
         if let Some(bar) = &mut self.filter_bar {
             let draft = bar.draft.get_or_insert_with(|| Draft {
@@ -181,6 +183,7 @@ impl FilePane {
 
     /// Open or refocus the filter on this pane, keeping it visible after Enter.
     pub fn edit_filter(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.interrupt_navigation(cx);
         if self.is_computer() {
             return;
         }

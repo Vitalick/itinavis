@@ -337,7 +337,7 @@ impl FilePane {
             let value = if field.id == "size" {
                 size()
             } else {
-                values::value(entry, &field.id, self.options.exact_bytes)
+                self.column_value(entry, &field.id)
             };
             let missing = value.is_none();
             let text = value.unwrap_or_else(|| label("field_none"));
@@ -373,7 +373,7 @@ impl FilePane {
         cx: &mut Context<Self>,
     ) -> Div {
         let message = if self.history.is_empty() && self.load.is_some() {
-            Some(label("loading"))
+            self.loading_message().is_none().then(|| label("loading"))
         } else if self.entries.is_empty() && !self.hidden.is_empty() {
             Some(label("no_match"))
         } else if self.entries.is_empty() && self.error.is_none() {
@@ -479,6 +479,7 @@ impl FilePane {
                             "files",
                             count,
                             cx.processor(|pane, range: Range<usize>, _, cx| {
+                                pane.load_content_columns(range.clone(), cx);
                                 range.map(|ix| pane.item_row(ix, cx)).collect::<Vec<_>>()
                             }),
                         )

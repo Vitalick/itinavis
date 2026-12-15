@@ -6,7 +6,8 @@ Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 try {
     $engines = @(
         'itinavis-ssh', 'russh', 'russh-sftp', 'ssh-key',
-        'itinavis-s3', 'aws-sigv4', 'aws-credential-types', 'rusqlite', 'libsqlite3-sys'
+        'itinavis-s3', 'aws-sigv4', 'aws-credential-types', 'rusqlite', 'libsqlite3-sys',
+        'itinavis-compat', 'oxc_codegen', 'oxc_parser', 'malva'
     )
     function Get-ItinavisDependencies([string]$hostPackage) {
         $graph = cargo tree --locked -p $hostPackage --edges normal --prefix none --format '{p}'
@@ -23,10 +24,10 @@ try {
         Write-Output "$hostPackage has no embedded SQL, SSH, S3 or native plugin engine dependency."
     }
     # GPUI needs images for the app itself. Only the viewer's direct
-    # dependencies must stay independent of all six document decoders.
+    # dependencies must stay independent of the document decoders.
     $deps = cargo tree --locked -p itinavis-viewer --depth 1 --edges normal --prefix none --format '{p}'
     if ($LASTEXITCODE) { throw 'Cannot inspect viewer dependencies' }
-    $decoders = @($deps | Where-Object { $_ -match '^(image|windows|pulldown-cmark|yaml-rust|serde_json|toml_edit) ' })
+    $decoders = @($deps | Where-Object { $_ -match '^(image|windows|pulldown-cmark|yaml-rust|serde_json|toml_edit|csv|malva|oxc_parser|resvg) ' })
     if ($decoders.Count) { throw "Viewer embeds decoders: $($decoders -join ', ')" }
     $providers = @{
         ssh = @('itinavis-ssh', 'russh', 'ssh-key')
@@ -44,6 +45,10 @@ try {
         toml = @('toml_edit')
         image = @('image')
         pdf = @()
+        table = @('csv')
+        svg = @('resvg')
+        web = @('oxc_parser','oxc_codegen','malva')
+        compat = @(if ($IsWindows) { 'itinavis-compat' })
     }
     foreach ($id in $providers.Keys) {
         $name = "itinavis-$id-plugin"

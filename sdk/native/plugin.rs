@@ -94,6 +94,10 @@ slots! {
     Json = 24 => "json", "viewer",
     Yaml = 25 => "yaml", "viewer",
     Toml = 26 => "toml", "viewer",
+    Table = 27 => "table", "viewer",
+    Compat = 28 => "compat", "multi",
+    Svg = 29 => "svg", "viewer",
+    Web = 30 => "web", "viewer",
 }
 
 // Intern the small, fixed vocabulary of host actions. The host still checks

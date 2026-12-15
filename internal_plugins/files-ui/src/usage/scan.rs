@@ -28,6 +28,7 @@ impl FilePane {
     }
 
     pub fn measure(&mut self, cx: &mut Context<Self>) {
+        self.interrupt_navigation(cx);
         if !self.ready() || self.on_parent() || self.nested_map_selection() {
             return;
         }

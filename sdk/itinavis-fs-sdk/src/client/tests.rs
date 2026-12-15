@@ -23,6 +23,18 @@ impl FileSource for Fixture {
         item.metadata.permissions = Some(0o600);
         Ok(vec![item])
     }
+    fn list_page_checked(
+        &self,
+        folder: &Path,
+        token: Option<&str>,
+        check: &dyn Fn() -> io::Result<()>,
+    ) -> io::Result<Listing> {
+        check()?;
+        if folder.ends_with("blocked") {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        self.list_page(folder, token)
+    }
     fn open(&self, _: &Path) -> io::Result<Box<dyn Read + Send>> {
         Ok(Box::new(&b"abc"[..]))
     }
@@ -79,6 +91,29 @@ fn mount(plugin: Plugin) -> (u64, Location) {
         id,
         client(plugin).handle(id).unwrap().into_location().unwrap(),
     )
+}
+
+#[test]
+fn listing_callback_stops_a_provider_inside_one_page() {
+    let (_, loc) = mount(Plugin::Sftp);
+    let calls = std::cell::Cell::new(0);
+    let result = loc.source.list_checked(Path::new("/blocked"), &|| {
+        calls.set(calls.get() + 1);
+        if calls.get() == 1 {
+            Ok(())
+        } else {
+            Err(ErrorKind::Interrupted.into())
+        }
+    });
+    assert!(matches!(result, Err(error) if error.kind() == ErrorKind::Interrupted));
+    assert_eq!(calls.get(), 2);
+    assert_eq!(
+        loc.source
+            .list_checked(Path::new("/"), &|| Ok(()))
+            .unwrap()
+            .len(),
+        1
+    );
 }
 
 #[test]

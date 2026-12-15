@@ -43,7 +43,10 @@ jobs:
           ./packaging/Test-PluginMatrix.ps1
       - run: cargo test --locked -p itinavis-terminal-local --test stream -- --ignored
       - run: cargo tree --locked --duplicates
-      - run: cargo build --locked --release -p itinavis-ui -p itinavis-cli -p itinavis-outline -p itinavis-table
+      - run: cargo build --locked --release -p itinavis-ui -p itinavis-cli
+      - name: Validate macOS bundle layout
+        shell: pwsh
+        run: ./packaging/Test-MacBundle.ps1
       - name: Build release plugins
         shell: pwsh
         run: ./packaging/Build-Plugins.ps1 -Release
@@ -57,6 +60,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./packaging/Test-Install.ps1
+        - name: Check WCX, WFX, WLX and WDX in isolated test profiles
+          if: runner.os == 'Windows'
+          shell: pwsh
+          run: ./packaging/Test-Compat.ps1 -Release
       - uses: actions/upload-artifact@v4
         with:
           name: preview-${{ matrix.os }}

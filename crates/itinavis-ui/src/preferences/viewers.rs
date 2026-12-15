@@ -5,9 +5,66 @@ use gpui_kit::component::tooltip::Tooltip;
 use itinavis_viewer::document::{Mode, Scope};
 
 impl Preferences {
+    pub(super) fn units_field(&self, cx: &Context<Self>) -> Field {
+        let current = self.draft.viewers.size_units;
+        let owner = cx.weak_entity();
+        Field::new(
+            "size_units",
+            Button::new("viewer-size-units")
+                .small()
+                .icon(IconName::ChevronDown)
+                .label(current.title())
+                .dropdown_menu(move |mut menu, _, _| {
+                    for unit in itinavis::sizes::Units::ALL {
+                        let owner = owner.clone();
+                        menu = menu.item(
+                            PopupMenuItem::new(unit.title())
+                                .checked(unit == current)
+                                .on_click(move |_, _, cx| {
+                                    let _ = owner.update(cx, |p, cx| {
+                                        p.draft.viewers.size_units = unit;
+                                        p.edit(|o| o.exact_bytes = false);
+                                        cx.notify();
+                                    });
+                                }),
+                        );
+                    }
+                    menu
+                }),
+        )
+    }
+
     pub(super) fn viewer_fields(&self, cx: &Context<Self>) -> Vec<Field> {
         let rules = &self.draft.viewers;
+        let current = rules.download_mib.clamp(1, 256);
+        let units = rules.size_units;
+        let owner = cx.weak_entity();
         let mut rows = vec![
+            Field::new(
+                "preview_auto_limit",
+                Button::new("viewer-limit")
+                    .small()
+                    .icon(IconName::ChevronDown)
+                    .label(units.format(u64::from(current) << 20))
+                    .dropdown_menu(move |mut menu, _, _| {
+                        for mib in [1u16, 2, 4, 8, 16, 32, 64, 96, 128, 192, 256] {
+                            let owner = owner.clone();
+                            menu = menu.item(
+                                PopupMenuItem::new(units.format(u64::from(mib) << 20))
+                                    .checked(mib == current)
+                                    .on_click(move |_, _, cx| {
+                                        let _ = owner.update(cx, |p, cx| {
+                                            p.draft.viewers.download_mib = mib;
+                                            cx.notify();
+                                        });
+                                    }),
+                            );
+                        }
+                        menu
+                    }),
+            )
+            .hint("preview_limit_hint", cx),
+            self.units_field(cx),
             self.check(
                 "doc_keep_mode",
                 rules.remember,

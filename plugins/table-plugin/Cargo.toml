@@ -1,0 +1,15 @@
+[package]
+name = "itinavis-table-plugin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+csv = "1.4"
+serde_json = { version = "1", features = ["raw_value"] }
+unicode-width = "0.2"

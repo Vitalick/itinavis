@@ -5,7 +5,7 @@ use std::{
 };
 
 use crate::sftp as abi;
-use itinavis_files::{Entry, EntryMetadata, FileSource, Kind};
+use itinavis_files::{Entry, EntryMetadata, FileSource, Kind, Listing};
 use itinavis_plugins::{Plugin, dispatch};
 use russh_sftp::{
     client::{SftpSession, error::Error, fs::File},
@@ -16,6 +16,7 @@ use tokio::{
     runtime::Runtime,
 };
 mod copy;
+mod listing;
 
 // Classify a failure for callers without losing the server's diagnostic.
 // Decisions about exclusive creation and overwrite always use raw replies.
@@ -202,26 +203,25 @@ impl FileSource for Remote {
     }
 
     fn list(&self, folder: &Path) -> io::Result<Vec<Entry>> {
-        let mut entries = Vec::new();
-        for item in self
-            .runtime
-            .block_on(self.sftp.read_dir(wire(folder)?))
-            .map_err(sftp_error)?
-        {
-            let path = child(folder, &item.file_name())?;
-            entries.push(listed_entry(path, &item.metadata()));
+        self.list_checked(folder, &|| Ok(()))
+    }
+
+    fn list_page_checked(
+        &self,
+        folder: &Path,
+        token: Option<&str>,
+        check: &dyn Fn() -> io::Result<()>,
+    ) -> io::Result<Listing> {
+        if token.is_some() {
+            return Err(io::ErrorKind::InvalidInput.into());
         }
-        entries.sort_by_cached_key(|e| {
-            (
-                e.kind,
-                e.path
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .to_lowercase(),
-            )
-        });
-        Ok(entries)
+        let entries = self
+            .runtime
+            .block_on(listing::read(self.sftp.raw(), folder, check))?;
+        Ok(Listing {
+            entries,
+            next: None,
+        })
     }
 
     fn list_tree(&self, folder: &Path) -> io::Result<Vec<Entry>> {

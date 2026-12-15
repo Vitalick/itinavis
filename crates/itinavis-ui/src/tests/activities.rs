@@ -7,6 +7,87 @@ use itinavis_files::{LocalFiles, Location};
 use std::sync::Arc;
 
 #[gpui_kit::test]
+async fn folder_preview_opens_a_regular_report_tab_and_keeps_the_source(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("projects");
+    let nested = target.join("nested");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::write(nested.join("example.txt"), b"abcd").unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: dir.path().to_owned(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1280.), px(820.)));
+    cx.run_until_parked();
+    let source = cx.update(|cx| workspace.read(cx).active);
+    let step = |cx: &mut TestAppContext, action: &'static str| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            match action {
+                "folder-details" | "space-root" => win.click(action, cx),
+                "root" => {
+                    let w = workspace.read(cx);
+                    assert_ne!(w.active, source);
+                    assert_eq!(w.group(source), w.group(w.active));
+                    assert!(w.active_pane(cx).is_analysis());
+                    assert_eq!(w.active_pane(cx).folder().path, target);
+                    assert!(win.find(("tab", w.active)).visible());
+                    assert!(win.find("space-map").visible());
+                    assert!(win.find("space-list").visible());
+                    assert!(win.find("space-inspector").visible());
+                    assert!(win.try_find("activity-strip").is_none());
+                }
+                "source" => {
+                    let w = workspace.read(cx);
+                    assert_eq!(w.active, source);
+                    assert_eq!(w.active_pane(cx).folder().path, dir.path());
+                    assert_eq!(w.active_pane(cx).current().unwrap().size, Some(4));
+                }
+                "nested" => win.double_click(("space-row", 0usize), cx),
+                _ => win.press(action, cx),
+            }
+        })
+        .unwrap();
+        cx.background_executor
+            .advance_clock(std::time::Duration::from_millis(330));
+        cx.run_until_parked();
+    };
+    for action in [
+        "home",
+        "down",
+        "ctrl-q",
+        "folder-details",
+        "root",
+        "nested",
+        "space-root",
+        "ctrl-tab",
+        "source",
+        "ctrl-tab",
+        "root",
+        "ctrl-w",
+        "source",
+    ] {
+        step(cx, action);
+    }
+    cx.update(|cx| {
+        let w = workspace.read(cx);
+        assert_eq!(w.files.len(), 1);
+        assert!(!w.activities.has(itinavis_files_ui::ActivityKind::Space));
+    });
+}
+
+#[gpui_kit::test]
 async fn mac_file_commands_and_background_tabs_share_the_original_folder(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("notes");

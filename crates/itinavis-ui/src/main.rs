@@ -156,6 +156,7 @@ struct QuickView {
     target: PaneId,
     temporary: bool,
     pane: Entity<PreviewPane>,
+    editing: bool,
 }
 
 struct Workspace {
@@ -188,7 +189,7 @@ struct Workspace {
     solo: bool,
     settings_error: Option<String>,
     transfers: transfer::Transfers,
-    editor: Option<(AnyWindowHandle, WeakEntity<editor::Documents>)>,
+    editor: Option<Entity<editor::Documents>>,
     linked: Option<linked::Pair>,
     notice: Option<String>,
     connecting: bool,
@@ -228,6 +229,7 @@ impl Workspace {
         let settings = Settings::read();
         let settings_error = settings.read_error.clone();
         gpui_kit::component::set_locale(settings.language);
+        settings.viewers.size_units.apply();
         settings.appearance.apply(window, cx);
         cx.observe_window_appearance(window, |workspace, window, cx| {
             workspace.settings.appearance.apply(window, cx);
@@ -339,7 +341,6 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let remote = folder.source.is_remote();
         let options = self.settings.pane_options(self.group(id));
         // A restored server tab replaces its disconnected placeholder in
         // place. Keep the tab's explicit design across that replacement.
@@ -362,8 +363,20 @@ impl Workspace {
             p.set_columns(self.settings.columns_for(self.group(id)), cx);
             p.set_navigation(options.navigation.unwrap_or(mode), cx);
         });
+        self.attach_pane(id, pane, window, cx);
+    }
+
+    fn attach_pane(
+        &mut self,
+        id: PaneId,
+        pane: Entity<FilePane>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let remote = pane.read(cx).folder().source.is_remote();
         let events = Self::subscribe_pane(id, &pane, window, cx);
-        let command = (!remote).then(|| commands::CommandLine::new(id, &pane, window, cx));
+        let command = (!remote && !pane.read(cx).is_analysis())
+            .then(|| commands::CommandLine::new(id, &pane, window, cx));
         self.files.insert(
             id,
             FileSlot {
@@ -396,6 +409,19 @@ impl Workspace {
             pane,
             window,
             move |workspace, pane, event, win, cx| match event {
+                PaneEvent::OpenAnalysis(report) => {
+                    workspace.dismiss_preview();
+                    let group = workspace.group(id);
+                    let tabs = &mut workspace.groups.get_mut(&group).unwrap().tabs;
+                    let index = tabs.iter().position(|&t| t == id).unwrap();
+                    let next = workspace.next_id;
+                    workspace.next_id += 1;
+                    tabs.insert(index + 1, next);
+                    workspace.attach_pane(next, report.clone(), win, cx);
+                    workspace.select_tab(next, win, cx);
+                }
+                PaneEvent::CloseAnalysis => workspace.close_tab(id, win, cx),
+                PaneEvent::ExpandAnalysis => workspace.select_tab(id, win, cx),
                 PaneEvent::DropFiles(drop) => workspace.drop_on_folder(id, drop, win, cx),
                 PaneEvent::Reveal => workspace.select_tab(id, win, cx),
                 PaneEvent::Activate => {
@@ -465,13 +491,16 @@ impl Workspace {
                     workspace.follow_folder(id, cx);
                     if let Some(link) = &workspace.preview
                         && link.source == id
+                        && !link.editing
                     {
                         if pane.read(cx).is_computer() {
                             workspace.dismiss_preview();
                             return;
                         }
                         let selected = pane.read(cx).selected_file();
-                        link.pane.update(cx, |p, cx| p.show(selected, cx));
+                        let size = pane.read(cx).current().and_then(|e| e.size);
+                        link.pane
+                            .update(cx, |p, cx| p.show_sized(selected, None, size, cx));
                     }
                 }
                 PaneEvent::OpenFile => {
@@ -537,6 +566,15 @@ impl Workspace {
             cx.notify();
             return;
         }
+        self.attach_preview(plugin, false, cx);
+    }
+
+    fn attach_preview(
+        &mut self,
+        plugin: Option<ViewerPlugin>,
+        editing: bool,
+        cx: &mut Context<Self>,
+    ) {
         let source = self.active;
         let group = self.group(source);
         // A preview belongs beside its source. Preserve any panes above or
@@ -555,9 +593,21 @@ impl Workspace {
         let pane = cx.new(|cx| {
             let mut pane = PreviewPane::new(self.viewer.clone());
             pane.configure(self.settings.viewers.clone());
-            pane.show_with(selected, plugin, cx);
+            let size = self.files[&source]
+                .pane
+                .read(cx)
+                .current()
+                .and_then(|e| e.size);
+            if !editing {
+                pane.show_sized(selected, plugin, size, cx);
+            }
             pane
         });
+        cx.subscribe(
+            &pane,
+            |_, _, _: &itinavis_viewer_ui::EditabilityChanged, cx| cx.notify(),
+        )
+        .detach();
         cx.subscribe(&pane, |w, _, ev: &itinavis_viewer_ui::ViewChanged, cx| {
             if w.settings.viewers.remember
                 && let Some(rule) = w
@@ -577,6 +627,7 @@ impl Workspace {
             target,
             temporary: neighbor.is_none(),
             pane,
+            editing,
         });
         cx.notify();
     }
@@ -650,12 +701,32 @@ impl Workspace {
             folder.path.to_string_lossy().replace('\\', "/")
         )
     }
+    fn interrupt_listing(&self, cx: &mut Context<Self>) -> bool {
+        let Some(slot) = self.files.get(&self.active) else {
+            return false;
+        };
+        if self.expanded
+            || slot.terminal_tab
+            || slot.attempt.is_some()
+            || slot.resume.is_some()
+            || !slot.pane.read(cx).can_interrupt_navigation()
+        {
+            return false;
+        }
+        slot.pane.update(cx, FilePane::interrupt_navigation);
+        true
+    }
+
     fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.dismiss_servers(window, cx) {
             return;
         }
         if cx.stop_active_drag(window) {
             cx.notify();
+            return;
+        }
+        if self.interrupt_listing(cx) {
+            window.focus(&self.focus, cx);
             return;
         }
         if !self.dismiss_operations() {
@@ -890,7 +961,7 @@ impl Workspace {
                 w.perform(menus::Item::SendCommand, win, cx)
             }))
             .on_action(cx.listener(|w, _: &Dismiss, win, cx| w.dismiss(win, cx)))
-            .child(if self.solo {
+            .child(if self.solo || self.active_pane(cx).analysis_expanded(cx) {
                 let mut visible = Layout::Pane(self.group(self.active));
                 if let Some(preview) = &self.preview {
                     visible.split(self.group(self.active), preview.target, SplitAxis::Columns);
@@ -921,10 +992,10 @@ impl Render for Workspace {
         self.window_areas.retain_groups(&self.groups);
         if let Some(page) = self.activities.page(window, cx) {
             self.cancel_dispatch(cx);
-            return page;
+            return commands::without_target(page, cx);
         }
         if self.files.is_empty() {
-            return self.empty_window(aura, window, cx);
+            return commands::without_target(self.empty_window(aura, window, cx), cx);
         }
         let body = if self.expanded && self.shell().is_some() {
             self.terminal_tab_view(self.active, cx)
@@ -1068,12 +1139,19 @@ impl Render for Workspace {
                         ),
                 )
             })
-            .children(command_bar)
+            .child(
+                div()
+                    .border_t_1()
+                    .border_color(cx.theme().border)
+                    .flex_shrink_0()
+                    .child(command_bar),
+            )
             .when(
                 !self.expanded && self.settings.buttons && self.has_toolbar(menus::Bar::Bottom),
                 |d| d.child(self.toolbar(menus::Bar::Bottom, window, cx)),
             )
             .children(self.operations_panel(cx))
+            .into_any_element()
     }
 }
 

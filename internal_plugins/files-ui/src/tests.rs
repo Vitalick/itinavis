@@ -196,6 +196,62 @@ fn listing_status_tracks_results_reloads_and_cancelled_navigation(cx: &mut TestA
 }
 
 #[gpui_kit::test]
+async fn remote_listing_has_a_cancellable_loader_and_preserves_the_old_folder(
+    cx: &mut TestAppContext,
+) {
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(root(Arc::default()), PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.update_window(window, |_, win, _| win.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        let token = pane.update(cx, |p, cx| {
+            p.step(1, cx);
+            p.go_to("/blocked".into(), cx);
+            assert!(p.loading_message().unwrap().contains("/blocked"));
+            Arc::downgrade(&p.load.as_ref().unwrap().lifetime)
+        });
+        win.render_frame(cx);
+        assert!(win.find("remote-listing-progress").visible());
+        assert!(win.find("cancel-remote-listing").visible());
+        win.click("cancel-remote-listing", cx);
+        assert!(token.upgrade().is_none());
+    })
+    .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert!(p.loading_message().is_none());
+        assert!(p.error.is_none());
+        assert_eq!(cursor(p), Path::new("/root/alpha"));
+        p.go_to("/blocked".into(), cx);
+        p.step(1, cx);
+        assert!(p.ready());
+        assert_eq!(cursor(p), Path::new("/root/beta"));
+        p.go_to("/late".into(), cx);
+        p.mark(cx);
+        assert!(p.ready());
+        assert!(p.marked.contains(cursor(p)));
+        p.go_to("/late".into(), cx);
+        p.set_filter("*.log", cx);
+        assert!(p.ready());
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, _| {
+        assert_eq!(p.folder.path, Path::new("/root"));
+        assert_eq!(p.listing_status(), ListingStatus::Ready);
+        assert!(p.error.is_none());
+        assert_eq!(p.filter(), "*.log");
+    });
+}
+
+#[gpui_kit::test]
 async fn inline_address_keeps_invalid_input_and_cancels_without_navigation(
     cx: &mut TestAppContext,
 ) {
@@ -1068,7 +1124,7 @@ fn sorting_keeps_folders_first_and_the_cursor_on_its_path(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
-fn filtering_during_navigation_uses_the_new_listing_and_keeps_other_panes_intact(
+fn filtering_cancels_pending_remote_navigation_and_survives_the_next_visit(
     cx: &mut TestAppContext,
 ) {
     let source = Arc::new(Source::default());
@@ -1083,6 +1139,12 @@ fn filtering_during_navigation_uses_the_new_listing_and_keeps_other_panes_intact
         assert_eq!(cursor(p), Path::new("/root/a.log"));
         p.go_to("/new".into(), cx);
         p.set_mask("*.log".into(), cx);
+        assert!(p.ready());
+        assert_eq!(p.folder.path, Path::new("/root"));
+        assert_eq!(cursor(p), Path::new("/root/a.log"));
+        assert_eq!(p.entries.len(), 1);
+        // A subsequent explicit navigation carries the applied filter.
+        p.go_to("/new".into(), cx);
         assert!(p.selected_items().is_empty());
     });
     cx.run_until_parked();

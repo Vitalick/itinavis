@@ -1,0 +1,43 @@
+{
+  "name": {
+    "en": "Tables",
+    "ru": "Таблицы"
+  },
+  "description": {
+    "en": "Browse CSV, TSV and JSON Lines records, filter rows and sort by column.",
+    "ru": "Просмотр CSV, TSV и JSON Lines с фильтрацией строк и сортировкой по столбцам."
+  },
+  "kinds": ["viewer"],
+  "settings": [
+    {
+      "key": "header",
+      "name": {
+        "en": "Column names in CSV and TSV",
+        "ru": "Названия столбцов CSV и TSV"
+      },
+      "default": "auto",
+      "choices": [
+        { "value": "auto", "name": { "en": "Detect automatically", "ru": "Определять автоматически" } },
+        { "value": "first", "name": { "en": "Use first row", "ru": "Из первой строки" } },
+        { "value": "none", "name": { "en": "Number columns", "ru": "Нумеровать столбцы" } }
+      ]
+    },
+    {
+      "key": "cell_width",
+      "name": {
+        "en": "Maximum cell width",
+        "ru": "Максимальная ширина ячейки"
+      },
+      "description": {
+        "en": "Hover over a shortened value to see it in full.",
+        "ru": "Наведите указатель на сокращённое значение, чтобы увидеть его целиком."
+      },
+      "default": "32",
+      "choices": [
+        { "value": "16", "name": { "en": "16 characters", "ru": "16 символов" } },
+        { "value": "24", "name": { "en": "24 characters", "ru": "24 символа" } },
+        { "value": "32", "name": { "en": "32 characters", "ru": "32 символа" } }
+      ]
+    }
+  ]
+}

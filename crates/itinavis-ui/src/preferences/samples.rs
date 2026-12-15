@@ -18,9 +18,7 @@ impl Preferences {
                     .text_color(t.foreground)
                     .child(div().bg(t.list_head).px_3().py_1().child("Itinavis"))
                     .child(div().bg(t.list_active).px_3().py_1().child("Itinavis.txt"))
-                    .when(self.draft.command, |d| {
-                        d.child(div().px_3().py_1().child("> _"))
-                    })
+                    .child(div().px_3().py_1().child("> _"))
                     .when(self.draft.buttons, |d| {
                         d.child(
                             div()

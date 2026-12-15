@@ -15,6 +15,7 @@ enum Plan {
 }
 
 pub(crate) struct SpaceAnalysis {
+    pub(crate) host: Option<WeakEntity<FilePane>>,
     pub(crate) pane: WeakEntity<FilePane>,
     source: Weak<dyn FileSource>,
     path: PathBuf,
@@ -78,6 +79,7 @@ impl SpaceAnalysis {
             })
         });
         let mut view = Self {
+            host: None,
             title: pane.path_label(&path),
             path,
             pane: owner,
@@ -127,6 +129,15 @@ impl SpaceAnalysis {
             self.title,
             format_size(self.progress().bytes, self.exact)
         )
+    }
+
+    pub(crate) fn caption(&self) -> String {
+        let name = self
+            .path
+            .file_name()
+            .unwrap_or(self.path.as_os_str())
+            .to_string_lossy();
+        format!("{} · {name}", label("space_tab"))
     }
 
     fn same_source(&self, pane: &FilePane) -> bool {

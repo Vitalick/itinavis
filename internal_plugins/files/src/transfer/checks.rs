@@ -59,6 +59,29 @@ fn once(decision: Decision) -> Answer {
 }
 
 #[test]
+fn current_file_progress_excludes_previous_files_in_the_batch() {
+    let from = tempfile::tempdir().unwrap();
+    let to = tempfile::tempdir().unwrap();
+    fs::write(from.path().join("first"), [7; 8]).unwrap();
+    fs::write(from.path().join("second"), [8; 12]).unwrap();
+    let progress = CopyProgress::default();
+    plan(&location(from.path()))
+        .execute(
+            Action::Copy,
+            Some(&location(to.path())),
+            &Options::default(),
+            &progress,
+        )
+        .unwrap();
+    let stats = progress.stats();
+    let size = fs::metadata(&stats.current).unwrap().len();
+    assert_eq!(progress.bytes(), (20, Some(20)));
+    assert_eq!(stats.file_bytes(20), Some((size, Some(size))));
+    assert_eq!(stats.file_bytes(20 - size + 2), Some((2, Some(size))));
+    assert_eq!(stats.file_bytes(0), Some((0, Some(size))));
+}
+
+#[test]
 fn resume_requires_a_matching_prefix_and_keeps_mismatches_untouched() {
     let from = tempfile::tempdir().unwrap();
     let to = tempfile::tempdir().unwrap();

@@ -890,7 +890,7 @@ async fn shared_command_bar_preserves_local_drafts_and_confirms_each_new_audienc
     act(cx, &|win, cx| {
         win.click(("local-command", 0usize), cx);
         win.input("local draft", cx);
-        win.click("command-targets", cx);
+        win.right_click("command-targets", cx);
     });
     act(cx, &|win, cx| {
         assert!(!win.has_active_dialog(cx));

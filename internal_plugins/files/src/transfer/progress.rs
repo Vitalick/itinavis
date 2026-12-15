@@ -103,10 +103,26 @@ pub struct LogItem {
 #[derive(Clone, Default)]
 pub struct Stats {
     pub current: PathBuf,
+    /// Byte offset in the batch at the start of this file and its known size.
+    pub(super) file: Option<(u64, Option<u64>)>,
     pub skipped: u64,
     pub failed: u64,
     pub kept: u64,
     pub count: usize,
+}
+
+impl Stats {
+    /// In-file progress shares the transfer byte counter, including retries,
+    /// resumed prefixes, instant moves and server-side copy callbacks.
+    pub fn file_bytes(&self, transferred: u64) -> Option<(u64, Option<u64>)> {
+        let (start, total) = self.file?;
+        Some((
+            transferred
+                .saturating_sub(start)
+                .min(total.unwrap_or(u64::MAX)),
+            total,
+        ))
+    }
 }
 
 #[derive(Default)]

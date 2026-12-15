@@ -17,6 +17,14 @@ fn effective(entries: &[Entry], saved: &Settings) -> Settings {
             let value = saved
                 .get(&entry.id)
                 .and_then(|values| values.get(&field.key))
+                .or_else(|| {
+                    let legacy = match (entry.id.as_str(), field.key.as_str()) {
+                        ("markdown", "line_numbers") => "itinavis-outline",
+                        ("table", "cell_width") => "itinavis-table",
+                        _ => return None,
+                    };
+                    saved.get(legacy)?.get(&field.key)
+                })
                 .filter(|value| field.accepts(value))
                 .unwrap_or(&field.default);
             fields.insert(field.key.clone(), value.clone());

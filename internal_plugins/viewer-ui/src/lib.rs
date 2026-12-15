@@ -1,10 +1,13 @@
+mod backdrop;
 mod media;
 mod text;
+use gpui_kit::prelude::FluentBuilder;
 use itinavis_viewer::document::{Document, Mode, Rules};
+pub use text::highlight_editor;
 
 use gpui_kit::{
     component::{
-        ActiveTheme, Disableable, Icon, IconName, Sizable,
+        ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable,
         button::{Button, ButtonVariants},
     },
     *,
@@ -48,10 +51,28 @@ impl Content {
     }
 }
 
+fn xml_content(body: SharedString) -> Content {
+    Content::Ready {
+        format: Format::Syntax(Syntax::Language("xml".into())),
+        body,
+        truncated: false,
+        fallback: false,
+        document: None,
+    }
+}
+
 pub struct ViewChanged(pub itinavis_viewer::document::Kind, pub Mode);
 impl EventEmitter<ViewChanged> for PreviewPane {}
 
+/// The parent toolbar needs to refresh when an asynchronous load or a
+/// switch between an SVG image and its XML changes the available actions.
+pub struct EditabilityChanged;
+impl EventEmitter<EditabilityChanged> for PreviewPane {}
+
 pub struct PreviewPane {
+    size: Option<u64>,
+    svg_picture: Option<Picture>,
+    background: backdrop::Background,
     actual_size: bool,
     rules: Rules,
     text: text::State,
@@ -68,6 +89,9 @@ impl PreviewPane {
     pub fn new(viewer: Arc<Viewer>) -> Self {
         Self {
             viewer,
+            size: None,
+            svg_picture: None,
+            background: Default::default(),
             actual_size: false,
             rules: Rules::default(),
             text: Default::default(),
@@ -113,6 +137,17 @@ impl PreviewPane {
         plugin: Option<ViewerPlugin>,
         cx: &mut Context<Self>,
     ) {
+        self.show_sized(file, plugin, None, cx);
+    }
+
+    pub fn show_sized(
+        &mut self,
+        file: Option<Location>,
+        plugin: Option<ViewerPlugin>,
+        size: Option<u64>,
+        cx: &mut Context<Self>,
+    ) {
+        self.size = size;
         if self.release.is_none() {
             self.release = Some(cx.on_release(|pane, cx| pane.discard(cx)));
         }
@@ -128,12 +163,19 @@ impl PreviewPane {
                 .into();
             self.read(file, plugin, media::ReadMode::Initial, cx);
         } else {
+            let editable = self.can_edit();
             self.discard(cx);
+            if editable {
+                cx.emit(EditabilityChanged);
+            }
             cx.notify();
         }
     }
 
     fn discard(&mut self, cx: &mut App) {
+        if let Some(picture) = self.svg_picture.take() {
+            cx.drop_image(picture.image, None);
+        }
         self.load = None;
         self.text = Default::default();
         self.scroll = ScrollHandle::new();
@@ -150,53 +192,29 @@ impl PreviewPane {
         cx: &mut Context<Self>,
     ) {
         let viewer = self.viewer.clone();
+        let policy = media::Policy::new(self.size, self.rules.download_mib);
         let rule = self
             .rules
             .choose(&file.path, file.source.is_remote())
             .cloned();
-        let mode = rule.as_ref().map_or(Mode::Formatted, |r| r.mode);
-        // A named grammar can reparse the whole file. Token offsets apply only
-        // to the exact prefix that the helper saw and must never be reused.
-        let previous = match (&self.content, read_mode) {
-            (
-                Content::Ready {
-                    format: Format::Syntax(Syntax::Language(id)),
-                    ..
-                },
-                media::ReadMode::Text,
-            ) => Some(id.clone()),
-            _ => None,
+        let (state, previous) = if read_mode == media::ReadMode::Text {
+            (self.text.reload(), text::Previous::capture(&self.content))
+        } else {
+            let mode = rule.as_ref().map_or(Mode::Formatted, |r| r.mode);
+            (text::State::new(mode), None)
         };
         self.start(
             move |request| {
-                let syntax = previous
-                    .or_else(|| ViewerPlugin::syntax_for_file(&file.path).map(str::to_owned));
-                let mut result = media::load(file, &viewer, plugin, read_mode, || {
+                let path = file.path.clone();
+                let mut result = media::load(file, &viewer, plugin, read_mode, policy, || {
                     request.strong_count() > 0
                 })?;
-                if let Some(rule) = rule
-                    && let Content::Ready {
-                        format: Format::Text,
-                        body,
-                        truncated: false,
-                        document,
-                        ..
-                    } = &mut result
-                    && document.is_none()
-                {
-                    *document = Some(Document::parse(rule.kind, body));
-                }
-                if let Some(id) = syntax
-                    && let Content::Ready { format, .. } = &mut result
-                    && *format == Format::Text
-                {
-                    *format = Format::Syntax(Syntax::Language(id));
-                }
+                text::prepare(&mut result, &path, rule.map(|r| r.kind), previous);
                 Ok(result)
             },
             cx,
         );
-        self.text.mode = mode;
+        self.text = state;
     }
 
     fn start(
@@ -204,7 +222,11 @@ impl PreviewPane {
         work: impl FnOnce(Weak<()>) -> io::Result<Content> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
+        let editable = self.can_edit();
         self.discard(cx);
+        if editable {
+            cx.emit(EditabilityChanged);
+        }
         self.content = Content::Loading;
         let lifetime = Arc::new(());
         let request = Arc::downgrade(&lifetime);
@@ -220,6 +242,9 @@ impl PreviewPane {
             drop(lifetime);
             let _ = pane.update(cx, |pane, cx| {
                 pane.content = result.unwrap_or_else(|e| Content::Error(e.to_string().into()));
+                if pane.can_edit() {
+                    cx.emit(EditabilityChanged);
+                }
                 cx.notify();
             });
         }));
@@ -298,23 +323,53 @@ impl PreviewPane {
                     cx.notify();
                 })),
         );
+        if picture.xml.is_some() {
+            controls = controls.child(Button::new("svg-xml").small().label("XML").on_click(
+                cx.listener(|pane, _, _, cx| {
+                    if let Content::Picture(picture) = &pane.content
+                        && let Some(xml) = picture.xml.clone()
+                    {
+                        let Content::Picture(picture) =
+                            std::mem::replace(&mut pane.content, xml_content(xml))
+                        else {
+                            unreachable!()
+                        };
+                        pane.svg_picture = Some(picture);
+                        pane.text = text::State::new(Mode::Source);
+                        cx.emit(EditabilityChanged);
+                        cx.notify();
+                    }
+                }),
+            ));
+        }
+        if picture.transparent {
+            controls = controls.flex_wrap().child(self.background_controls(cx));
+        }
         let image = img(picture.image.clone()).object_fit(ObjectFit::Contain);
         let canvas = div()
             .id("preview-image")
             .flex_1()
             .min_h_0()
             .min_w_0()
+            .relative()
             .bg(cx.theme().muted);
+        let backdrop = || picture.transparent.then(|| self.background.paint());
         let canvas = if self.actual_size {
             let scale = window.scale_factor();
             canvas.track_scroll(&self.scroll).overflow_scroll().child(
-                image
+                div()
+                    .relative()
                     .flex_shrink_0()
+                    .children(backdrop())
+                    .child(image.size_full())
                     .w(px(picture.width as f32 / scale))
                     .h(px(picture.height as f32 / scale)),
             )
         } else {
-            canvas.overflow_hidden().child(image.size_full())
+            canvas
+                .overflow_hidden()
+                .children(backdrop())
+                .child(image.size_full())
         };
         div()
             .size_full()
@@ -330,6 +385,32 @@ impl PreviewPane {
 
 impl Render for PreviewPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if matches!(&self.content,Content::Picture(p) if p.transparent) {
+            self.prepare_picker(window, cx);
+        }
+        if self.svg_picture.is_some() {
+            return div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(
+                    div().p_1().child(
+                        Button::new("svg-image")
+                            .small()
+                            .label(label("preview_image"))
+                            .on_click(cx.listener(|pane, _, _, cx| {
+                                if let Some(picture) = pane.svg_picture.take() {
+                                    pane.content = Content::Picture(picture);
+                                    pane.text = Default::default();
+                                    cx.emit(EditabilityChanged);
+                                    cx.notify();
+                                }
+                            })),
+                    ),
+                )
+                .child(div().flex_1().min_h_0().child(self.text_view(window, cx)))
+                .into_any_element();
+        }
         let (summary, body) = match &self.content {
             Content::Picture(picture) => return self.media_view(picture, window, cx),
             Content::Ready {
@@ -346,12 +427,35 @@ impl Render for PreviewPane {
                     .gap_3()
                     .text_sm()
                     .child(div().truncate().child(self.name.clone()))
-                    .child(label("preview_media_remote"))
+                    .child(
+                        label("preview_media_remote").replace(
+                            "{limit}",
+                            &self
+                                .rules
+                                .size_units
+                                .format(u64::from(self.rules.download_mib.clamp(1, 256)) << 20),
+                        ),
+                    )
+                    .when_some(self.size, |d, size| {
+                        d.child(format!(
+                            "{} · {size} {}",
+                            self.rules.size_units.format(size),
+                            label("unit")
+                        ))
+                    })
                     .child(
                         Button::new("preview-download")
                             .label(label("preview_media_load"))
                             .on_click(cx.listener(move |pane, _, _, cx| {
                                 pane.read(file.clone(), None, media::ReadMode::Media, cx)
+                            })),
+                    )
+                    .child(
+                        Button::new("preview-cancel")
+                            .label(label("cancel"))
+                            .on_click(cx.listener(|pane, _, _, cx| {
+                                pane.discard(cx);
+                                cx.notify();
                             })),
                     )
                     .into_any_element();

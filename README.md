@@ -25,7 +25,7 @@ Run `itinavis-ui --portable` or `Portable.cmd` to keep application data in the `
 
 On Windows, extract the ZIP to an empty folder. For per-user installation, run `.\Install-Itinavis.ps1` from the extracted folder in PowerShell. Close Itinavis before updating from a new archive. The installer checks the included SHA-256 manifest. Compare the archive hash against one you trust before installation. Run the installed script with `-Uninstall` to remove managed files and retain user data. On Unix, extract the native tar archive and run `./itinavis-ui`. **Help** includes the offline manuals and a diagnostic report limited to build and workspace information.
 
-On macOS, extract the archive and open `Itinavis.app`. Keep the helper programs inside the bundle. You can also run the command-line tools from the extracted directory. The Mac app uses the application icon in the Dock. This preview is unsigned.
+On macOS, extract the archive and open `Itinavis.app`. Keep the plugin libraries inside the bundle. You can also run the command-line tools from the extracted directory. The Mac app uses the application icon in the Dock. This preview is unsigned.
 
 Use **⌘T** and **⌘W** for tabs, **⌘N** for a new window, **⌥⌘W** to detach a tab, **⌘1** through **⌘0** to select a tab, **⌘F** for search, **⌘Y** for quick view and **⌥⌘S** for servers. **⌘↑** opens the parent folder, **⌘[** goes back and **⌘]** goes forward. Press **⌘,** for settings. In the terminal, **⌘C** copies a selection and **⌘V** pastes. Control sequences such as **⌃C** and Tab go to the shell.
 
@@ -42,7 +42,7 @@ A server-side S3 copy needs permission to read source tags and complete a multip
 
 Use **Find regex** to jump to the next match. **Replace all by regex** inserts the replacement literally. An empty replacement removes matches. Undo with Ctrl+Z before saving. Toggle **Wrap lines** to change how both comparison panes display long lines.
 
-**F4** opens a document tab. The editor accepts UTF-8 and BOM-marked UTF-16 files up to 4 MiB and 50,000 lines. **Ctrl+S** saves. **Save as** creates a sibling without overwriting an existing file. **Original** and **On storage** show a second pane and the first differing line. If the stored file changed, compare it and save a separate copy. Use the Files menu to create a blank document or open a local file in an external editor.
+**F4** opens the editor in the preview pane. You can also select **Edit** in F3 and switch back to preview an unsaved draft with syntax highlighting. Editing always loads the full document. The editor accepts UTF-8 and BOM-marked UTF-16 files up to 4 MiB and 50,000 lines. **Ctrl+S** requests confirmation before saving. **Save as** creates a sibling without overwriting an existing file. **Original** and **On storage** show a second pane and the first differing line. If the stored file changed, compare it and save a separate copy. Use the Files menu to create a blank document or open a local file in an external editor.
 
 Use **Compare folders** with two open file panes. Review the proposed actions before applying them. The [CLI manual](crates/itinavis-cli/README.md) covers scheduled jobs, monitoring, synchronization plans and multi-root analysis. In **Tools**, open **SQLite query** to choose a local database, run a read-only query with Ctrl+Enter and cancel it if necessary.
 
@@ -58,13 +58,13 @@ To migrate a previous profile tree, open **Import > Import sessions.toml** in th
 
 Press **Ctrl+Alt+P** in a local folder, choose an installed shell, and run a command such as `Get-Location` in PowerShell. Windows options include PowerShell, CMD and WSL when installed. Unix supports local PTYs. Xterm, Xterm-256color, VT100, VT220, Linux and ANSI are terminal profiles. Compatibility depends on the remote application. Direct Telnet over TLS, Telnet, raw TCP, serial ports and local pipes or sockets are separate connection types. Choose encrypted transports for sensitive work.
 
-**Ctrl+Alt+N** opens a window. **Ctrl+Alt+W** moves a tab to a new window. **Alt+1** through **Alt+0** select a tab. **Ctrl+Alt+K** locks terminal input and display. **Ctrl+Shift+M** shows the recipients in the command bar. Check each recipient before sending. **Ctrl+Shift+H** searches terminal history. Logging is optional and may capture private data. Named layouts restore connections as inactive tabs for manual review.
+**Ctrl+Alt+N** opens a window. **Ctrl+Alt+W** moves a tab to a new window. **Alt+1** through **Alt+0** select a tab. **Ctrl+Alt+K** locks terminal input and display. **Ctrl+Shift+M** shows the recipients in the command bar. Check each recipient before sending. **Ctrl+Shift+H** searches terminal history. Logging is optional and may capture private data. Named layouts restore connections as inactive tabs for manual review. Moving the last tab to another window closes the source window after checking for unsaved work. On Windows a placeholder follows the tab outside the window.
 
-The command bar at the bottom follows the active tab. In a local folder it uses that folder as the working directory. In a terminal it sends the draft to the current session. Select individual sessions, a pane group, all visible sessions or all connected terminals in this window. Review the targets before confirming a broadcast. Send a line to all recipients at once or in order with a 150 ms delay between recipients. **Direct input** sends each keystroke as you type. Press **Esc** to leave that mode.
+The command bar at the bottom follows the active tab. In a local folder it uses that folder as the working directory. In a terminal it sends the draft to the current session. Select individual sessions, a pane group, all visible sessions or all connected terminals in this window. Review the targets before confirming a broadcast. Send a line to all recipients at once or in order with a 150 ms delay between recipients. **Direct input** sends each keystroke as you type. Press **Esc** to leave that mode. Click the recipient name or right-click the bar to open the same recipient menu. The bar stays in place on tabs that cannot execute commands. Double-click a splitter to equalize the two adjacent panes.
 
-Use the search button on a size map to filter the snapshot by name, path, extension, size or UTC date. Selecting a result locates it on the map. **Show in folder** checks the live location before moving the file cursor.
+Open detailed analysis from a folder preview. A new tab beside the folder shows a list and a map. Use the search button on a size map to filter the snapshot by name, path, extension, size or UTC date. Selecting a result locates it on the map. **Show in folder** checks the live location before moving the file cursor. When browsing remote folders, wait for the loading indicator to disappear or press Esc to cancel. Continuing to navigate prevents old responses from replacing the new listing.
 
-For table previews install the table helper, then add `csv,tsv,jsonl,ndjson=itinavis-viewer-v1|plugins/itinavis-table/itinavis-table` to `viewers.conf`. Only register trusted programs.
+Install `viewer-table` to filter and sort CSV, TSV and JSON Lines in formatted view. Markdown plugin settings can start on the outline and show line numbers.
 
 ## Set up the workspace
 
@@ -177,7 +177,7 @@ Each search and size map has its own tab. Select **Files and terminals** or pres
 
 **Name filters** match the full name of a file or folder, ignoring case. Use `*.log` for names ending in `.log` or `part-?.txt` for a single character after the dash. The filter follows the pane across folders. Hiding an item clears its mark. Each pane remembers up to 32 recent filters.
 
-**Local commands** run in the current folder. Each local tab keeps up to 100 commands in memory and separate drafts for the last 100 folders. Up and Down recall them. Down past the newest command restores your draft. Esc returns focus to the files. Use `cd` followed by a path to change folders. Other commands run separately in `cmd.exe` on Windows or `/bin/sh` on Unix. The output area shows up to 16 KiB. Click the path beside the command field or press Ctrl+Down to focus it. The clock button and the path’s context menu let you copy the folder path, recall a command without running it or clear this tab’s command history.
+**Local commands** run in the current folder. Each local tab keeps up to 100 commands in memory and separate drafts for the last 100 folders. Up and Down recall them. Down past the newest command restores your draft. Esc returns focus to the files. Use `cd` followed by a path to change folders. Other commands run separately in `cmd.exe` on Windows or `/bin/sh` on Unix. The output area shows up to 16 KiB. Press Ctrl+Down to focus it. Use the clock button to copy the folder path, recall a command without running it or clear this tab’s command history.
 
 ## Transfers
 
@@ -189,7 +189,7 @@ On compatible SSH servers, Itinavis asks the server to copy the data using the S
 
 In **Ctrl+J**, set a job’s priority and move waiting jobs within the same priority. The speed limit in KiB/s applies across windows to transfers that pass through the client. Enter zero for unlimited speed. Server-side copies and renames are exempt. After restarting, review interrupted local copies before resuming them.
 
-**F5** and **F6** require a neighboring file pane showing a different writable folder. The arrow shows the direction and the tooltip shows the path. Review the selection, size and final path before confirming. With one pane use **Actions > Copy to folder** or **Move to folder** and choose a tab, a bookmark or an explicit path. For a single item you can specify a new name. After confirmation, switching tabs leaves the destination unchanged. **More options** includes masks to include or exclude (`*`, `?`, separated by `;`), preservation of supported timestamps and attributes, content verification and queuing.
+**F5** and **F6** skip terminals and read-only destinations. When several visible folders qualify, use the arrows and Enter to choose the highlighted destination. Multiple file transfers show both overall and current file progress. Review the selection, size and final path before confirming. With one pane use **Actions > Copy to folder** or **Move to folder** and choose a tab, a bookmark or an explicit path. For a single item you can specify a new name. After confirmation, switching tabs leaves the destination unchanged. **More options** includes masks to include or exclude (`*`, `?`, separated by `;`), preservation of supported timestamps and attributes, content verification and queuing.
 
 **Ctrl+J** opens the queue and per-item logs. Up to two operations run at once. **Settings > Transfers and deletion** controls sequential execution, collision defaults, verification, notifications, duration and sound. Choose separate alerts for connection, loss of connection, file operations, synchronization and errors. A job that needs a decision frees its running slot. Return to the question from the queue. Choose skip, keep both, a different name or path, merge folders, or replace a file as appropriate. Replacing older files requires comparable timestamps. A decision for all similar cases applies only to that job. Saved defaults are limited to asking, skipping or keeping both.
 
@@ -278,11 +278,13 @@ Ctrl+Q opens a preview beside the file list and follows the cursor. F3 uses this
 
 On a folder, Ctrl+Q shows the scan status. Choose **Calculate size** to start without marking it. The list, preview and size map reuse the same scan. Moving the cursor alone never starts a recursive scan.
 
-The built-in viewer shows the first 16 KiB of text or hex. It highlights source code without an extra plugin. The `viewer-image` plugin detects PNG, JPEG, GIF, WebP, BMP, ICO and TIFF by file signature and shows a still frame. On Windows, `viewer-pdf` shows PDF files with previous and next page buttons. Use **100%** for the rendered pixels and **Fit** to see the whole image or page. For a password-protected PDF, open your PDF reader.
+The built-in viewer shows the first 16 KiB of text or hex. It highlights source code without an extra plugin. The `viewer-image` plugin detects PNG, JPEG, GIF, WebP, BMP, ICO and TIFF by file signature and shows a still frame. On Windows, `viewer-pdf` shows PDF files with previous and next page buttons. Use **100%** for the rendered pixels and **Fit** to see the whole image or page. For a password-protected PDF, open your PDF reader. For transparent images choose a checkerboard, white, black or a custom background. `viewer-svg` renders static UTF-8 SVG up to 4 MiB and switches between the XML and picture. External or embedded images and `<pattern>` are unsupported.
 
 The `viewer-markdown`, `viewer-json`, `viewer-toml` and `viewer-yaml` plugins each support **Source**, **Formatted** and **Side by side** modes. Use the outline or filter, collapse a subtree, copy a path or click a row to locate its source. For larger text files, **Load source** requests up to 256 KiB. When a plugin is missing or a document is incomplete or invalid, the source stays visible. Under **Settings > Tools > Viewer**, select the extensions, names, order, local or remote scope and default view. `*` is the fallback for any text. F4 edits the original.
 
-Files over 64 MiB, images over 16,777,216 pixels or 16,384 pixels per side, and large decoded buffers can exceed the preview limits. If the remote prefix is incomplete, choose **Load preview** to request the full image or PDF. Changing PDF pages reuses the downloaded file.
+Use `viewer-web` to format minified JS and CSS up to 4 MiB. Open the adjacent v3 map, for example `app.js.map` beside `app.js`, to read embedded `sourcesContent` entries. Maps are limited to 8 MiB. The viewer never fetches source URLs.
+
+Set the automatic remote download threshold under **Settings > Tools > Viewer**. By default previews up to and including 64 MiB open automatically. Larger downloads require approval. Choose binary or decimal units, bytes or bits in the same section. Decoder limits still apply. Raster images allow up to 256 MiB of input, 16,777,216 pixels and 16,384 pixels per side. PDF page changes reuse the download.
 
 Open **Settings > Tools > F3 associations**. Add comma-separated extensions, select an external program or a v1, v2 or v3 plugin, and enter its absolute path or a portable SDK path under `plugins/`. Reorder or disable rules as needed. **Apply** or **OK** saves the rules in `viewers.conf` with the other settings. F3 uses the first enabled match when external associations are on. Otherwise it opens the built-in viewer.
 
@@ -293,7 +295,7 @@ log=C:\Viewers\text.exe
 
 Use only trusted programs and plugins. An ordinary external viewer receives the path as its sole argument. On Windows, Itinavis checks that a WLX plugin matches the application's processor architecture before downloading a remote file. The plugin runs in a separate process without sandboxing. External viewers read remote files from temporary copies. Keep the viewer process open while reading. When it exits, the temporary copy and any edits are discarded.
 
-**Itinavis preview plugins** run in a separate process and return text to the preview pane. Install the outline module or build it with `cargo build --locked -p itinavis-outline` and copy its executable to `plugins/` beside Itinavis. Add the following line to `viewers.conf`. Press F3 on a Markdown file to see its headings and line numbers. Comment out the line with `#` to disable the association.
+Standalone viewer examples live under `sdk/examples/outline` and `sdk/examples/table` for testing the F3 protocol. The following `viewers.conf` rule is for a manually installed Outline example.
 
 ```ini
 md,markdown=itinavis-viewer-v1|plugins/itinavis-outline/itinavis-outline
@@ -337,9 +339,9 @@ The host lives in `crates/`, the SDK in `sdk/`, built-in plugins in `internal_pl
 | `itinavis-terminal-local` | Local shells, pipes, network connections and serial devices. |
 | `itinavis-cli` | Command line, synchronization plans, monitoring and scheduled jobs. |
 | `itinavis-plugins` / `itinavis-plugin-sdk` | Runtime registry and SDK for executable plugins. |
-| `itinavis-table` | CSV, TSV and JSON Lines previews. |
+| `itinavis-table-plugin` / `itinavis-web-plugin` | CSV, TSV, JSON Lines and JS/CSS formatting. |
 | `itinavis-terminal` | Terminal color schemes and text styles for the visible screen. |
-| `itinavis-viewer-sdk` / `itinavis-outline` | Preview plugin protocol and optional Markdown outline. |
+| `itinavis-viewer-sdk` / `itinavis-markdown-plugin` | Preview protocol and Markdown outline. |
 | `itinavis-viewer` / `itinavis-viewer-ui` | Stream previews, external viewers, Windows plugin host and preview pane. |
 | `itinavis-analysis` | Analyzer interface, progress, cancellation and directory size calculation. |
 
@@ -354,7 +356,7 @@ cargo test --locked --workspace
 For a release, build the host programs and providers separately. The packaging script checks that each Cargo provider matches its staged library. Add `-CoreOnly` to the last command to omit all optional modules from the archive.
 
 ```powershell
-cargo build --locked --release -p itinavis-ui -p itinavis-cli -p itinavis-outline -p itinavis-table
+cargo build --locked --release -p itinavis-ui -p itinavis-cli
 ./packaging/Build-Plugins.ps1 -Release
 ./packaging/Package.ps1
 ```

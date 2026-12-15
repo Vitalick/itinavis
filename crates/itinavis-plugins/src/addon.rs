@@ -208,14 +208,15 @@ impl Addon {
         input.write_all(&bytes)?;
         input.rewind()?;
         let mut output = tempfile::tempfile()?;
-        let mut command = super::helper_command(&self.program);
         #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x0800_0000);
-        }
+        let mut command = super::compat::command(self)?;
+        #[cfg(not(windows))]
+        let mut command = {
+            let mut command = super::helper_command(&self.program);
+            command.arg("itinavis-plugin-v1");
+            command
+        };
         let mut child = command
-            .arg("itinavis-plugin-v1")
             .current_dir(self.program.parent().unwrap())
             .stdin(input)
             .stdout(output.try_clone()?)
@@ -245,6 +246,16 @@ impl Addon {
             }
         };
         if !status.success() {
+            if matches!(self.adapter.as_deref(), Some("wcx" | "wfx" | "wdx")) {
+                let kind = match status.code() {
+                    Some(4) => io::ErrorKind::Unsupported,
+                    Some(5) => io::ErrorKind::PermissionDenied,
+                    Some(6) => io::ErrorKind::FileTooLarge,
+                    Some(7) => io::ErrorKind::NotFound,
+                    _ => io::ErrorKind::InvalidData,
+                };
+                return Err(kind.into());
+            }
             return Err(io::Error::other(format!("{}: {status}", self.id)));
         }
         output.rewind()?;
@@ -323,6 +334,8 @@ pub(super) fn discover(
         }
         entries.push(entry);
     }
+    #[cfg(windows)]
+    super::compat::discover(directory, disabled, entries, &mut addons);
     let mut ready: BTreeSet<_> = entries
         .iter()
         .filter(|e| e.enabled)

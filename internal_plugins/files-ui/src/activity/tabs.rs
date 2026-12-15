@@ -22,7 +22,10 @@ impl Activities {
         previous.0.borrow_mut().retain(|job| {
             let source = match job {
                 Job::Search(s) => s.read(cx).pane.entity_id(),
-                Job::Space(s) => s.read(cx).pane.entity_id(),
+                Job::Space(s) => {
+                    let view = s.read(cx);
+                    view.host.as_ref().unwrap_or(&view.pane).entity_id()
+                }
             };
             if source != pane.entity_id() {
                 return true;
@@ -62,6 +65,14 @@ impl Activities {
 
     pub(super) fn activate(&self, job: &Job, win: &mut Window, cx: &mut App) {
         let Some(deck) = &self.1 else { return };
+        if let Job::Space(space) = job
+            && let Some(host) = space.read(cx).host.clone()
+        {
+            deck.selected.set(None);
+            let _ = host.update(cx, |_, cx| cx.emit(PaneEvent::Reveal));
+            win.refresh();
+            return;
+        }
         if self.selected() != Some(job.id()) {
             self.cancel_reveal(cx);
         }
@@ -137,7 +148,14 @@ impl Activities {
     /// stays in the visible range even with more jobs than the window fits.
     pub fn tab_strip(&self, win: &Window, cx: &App) -> Option<AnyElement> {
         let selected = self.1.as_ref()?.selected.get();
-        let jobs = self.0.borrow();
+        // Reports already appear in the ordinary strip. Keep them reachable
+        // here only while a full-screen search has hidden the workspace.
+        let all = self.0.borrow();
+        let jobs: Vec<_> = all
+            .iter()
+            .filter(|job| selected.is_some() || !matches!(job, Job::Space(_)))
+            .cloned()
+            .collect();
         if jobs.is_empty() {
             return None;
         }

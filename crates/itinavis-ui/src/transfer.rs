@@ -1,6 +1,7 @@
 use super::*;
 mod clipboard;
 mod decisions;
+mod destination;
 mod dialog;
 mod exit;
 mod recovery;
@@ -42,6 +43,7 @@ impl TransferTarget {
 
 #[derive(Default)]
 pub(super) struct Transfers {
+    pub(super) highlight: Option<crate::tabs::TabId>,
     recovery: recovery::Recovery,
     next_id: usize,
     jobs: Vec<Operation>,
@@ -482,43 +484,8 @@ fn ratio(parts: impl Iterator<Item = (u64, Option<u64>)>) -> Option<f32> {
 
 impl Workspace {
     pub(super) fn destination<'a>(&self, cx: &'a App) -> Option<&'a Location> {
-        let id = self.destination_tab(cx)?;
+        let id = self.transfer_targets(cx).first()?.tab;
         Some(self.files[&id].pane.read(cx).folder())
-    }
-
-    fn destination_tab(&self, cx: &App) -> Option<crate::tabs::TabId> {
-        let source = self.files[&self.active].pane.read(cx);
-        let origin = &self.files[&self.active];
-        if self.solo
-            || self.expanded
-            || !source.ready()
-            || !source.has_selection()
-            || origin.terminal_tab
-            || origin.attempt.is_some()
-            || origin.resume.is_some()
-            || origin.session.as_ref().is_some_and(|s| s.disconnected())
-        {
-            return None;
-        }
-        let group = self.layout.neighbor(self.group(self.active))?;
-        if self.preview.as_ref().is_some_and(|p| p.target == group) {
-            return None;
-        }
-        let id = self.groups.get(&group)?.active;
-        let slot = self.files.get(&id)?;
-        if slot.terminal_tab
-            || slot.attempt.is_some()
-            || slot.resume.is_some()
-            || slot.session.as_ref().is_some_and(|s| s.disconnected())
-        {
-            return None;
-        }
-        let dest = slot.pane.read(cx);
-        let folder = dest.folder();
-        if !dest.ready() || !dest.writable() || same_folder(folder, source.folder()) {
-            return None;
-        }
-        Some(id)
     }
 
     fn enqueue(&mut self, work: Transfer, window: &mut Window, cx: &mut Context<Self>) {
@@ -797,12 +764,12 @@ impl Workspace {
         let jobs = &self.transfers.jobs;
         let ordered = self.transfers.ordered();
         let entries = ordered.iter().copied().enumerate().map(|(index, job)| {
+            let stats = job.progress.stats();
             let (done, total) = job.progress.bytes();
             let percent = ratio(std::iter::once((done, total)));
             let id = job.id;
             let controllable = job.pending();
             let waiting = job.progress.waiting();
-            let stats = job.progress.stats();
             let (files, folders) = job.progress.completed();
             let count = files + folders;
             let summary = format!(
@@ -932,7 +899,43 @@ impl Workspace {
                 })
                 .when(
                     job.running() && !stats.current.as_os_str().is_empty(),
-                    |d| d.child(div().text_xs().child(stats.current.display().to_string())),
+                    |d| {
+                        let file = stats.file_bytes(done).filter(|_| stats.count > 1);
+                        d.child(
+                            div()
+                                .flex()
+                                .gap_2()
+                                .items_center()
+                                .text_xs()
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .flex_1()
+                                        .truncate()
+                                        .child(stats.current.display().to_string()),
+                                )
+                                .when_some(file, |d, (bytes, limit)| {
+                                    let size = format_size(bytes, false);
+                                    d.child(match limit {
+                                        Some(n) => format!("{size} / {}", format_size(n, false)),
+                                        None => size,
+                                    })
+                                }),
+                        )
+                        .when_some(file, |d, (bytes, limit)| {
+                            let percent = match limit {
+                                Some(0) => 100.,
+                                Some(n) => (100. * bytes as f64 / n as f64) as f32,
+                                None => 0.,
+                            };
+                            d.child(
+                                Progress::new(("file-progress", id))
+                                    .small()
+                                    .loading(limit.is_none() && !job.progress.paused())
+                                    .value(percent),
+                            )
+                        })
+                    },
                 )
                 .when_some(job.meter(), |d, meter| {
                     d.child(div().text_xs().child(meter))

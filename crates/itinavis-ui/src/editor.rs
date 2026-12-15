@@ -33,84 +33,152 @@ pub(super) struct Documents {
     owner: WeakEntity<Workspace>,
     tabs: Vec<Tab>,
     active: usize,
-    busy: bool,
+    pub(super) busy: bool,
     notice: String,
+    preview: Option<Entity<PreviewPane>>,
+    rules: itinavis_viewer::document::Rules,
 }
 
 impl Workspace {
-    pub(super) fn edit_document(&mut self, new: bool, cx: &mut Context<Self>) {
+    pub(super) fn edit_document(&mut self, new: bool, win: &mut Window, cx: &mut Context<Self>) {
         let pane = self.active_pane(cx);
         if new {
-            self.present_document(Document::draft(pane.folder().clone()), cx);
+            self.present_document(Document::draft(pane.folder().clone()), win, cx);
         } else if let Some(file) = pane.selected_file() {
-            let job = cx.background_spawn(async move { Document::open(file) });
-            cx.spawn(async move |owner, cx| {
-                let result = job.await;
-                let _ = owner.update(cx, |w, cx| match result {
-                    Ok(doc) => w.present_document(doc, cx),
+            if let Some(editor) = &self.editor
+                && let Some(i) = editor.read(cx).index_of(&file)
+            {
+                editor.update(cx, |ed, cx| ed.select(i, win, cx));
+                self.show_documents(cx);
+                return;
+            }
+            let size = pane.current().and_then(|e| e.size);
+            let budget = u64::from(self.settings.viewers.download_mib.clamp(1, 256)) << 20;
+            if file.source.is_remote() && size.is_none_or(|n| n > budget) {
+                self.confirm_edit(file, size, win, cx);
+            } else {
+                let budget = file.source.is_remote().then_some(budget);
+                self.read_document(file, budget, win, cx);
+            }
+        }
+    }
+
+    fn confirm_edit(
+        &self,
+        file: Location,
+        size: Option<u64>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let owner = cx.weak_entity();
+        let explanation = size.map_or_else(
+            || label("doc_load_unknown"),
+            |n| {
+                label("doc_load_full")
+                    .replace("{size}", &self.settings.viewers.size_units.format(n))
+            },
+        );
+        win.open_alert_dialog(cx, move |dialog, _, _| {
+            let (owner, file) = (owner.clone(), file.clone());
+            dialog
+                .confirm()
+                .title(label("edit"))
+                .child(
+                    div()
+                        .truncate()
+                        .child(file.path.to_string_lossy().to_string()),
+                )
+                .child(explanation.clone())
+                .button_props(commands::buttons("open"))
+                .on_ok(move |_, win, cx| {
+                    let _ = owner.update(cx, |w, cx| w.read_document(file.clone(), None, win, cx));
+                    true
+                })
+        });
+    }
+
+    fn read_document(
+        &self,
+        file: Location,
+        budget: Option<u64>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let source = self.active;
+        let target = file.clone();
+        let job = cx.background_spawn(async move { Document::open_bounded(target, budget) });
+        cx.spawn_in(win, async move |owner, cx| {
+            let result = job.await;
+            let _ = owner.update_in(cx, |w, win, cx| {
+                if w.active != source || !w.files.contains_key(&source) {
+                    return;
+                }
+                match result {
+                    Ok(doc) => w.present_document(doc, win, cx),
+                    Err(e) if e.kind() == io::ErrorKind::QuotaExceeded && budget.is_some() => {
+                        w.confirm_edit(file, None, win, cx);
+                    }
                     Err(e) => {
                         w.notice = Some(format!("{} · {e}", label("doc_error")));
                         cx.notify();
                     }
-                });
-            })
-            .detach();
-        }
-    }
-
-    fn present_document(&mut self, doc: Document, cx: &mut Context<Self>) {
-        let mut pending = Some(doc);
-        if let Some((handle, editor)) = &self.editor
-            && let Some(editor) = editor.upgrade()
-        {
-            let _ = handle.update(cx, |_, win, cx| {
-                win.activate_window();
-                editor.update(cx, |ed, cx| ed.add(pending.take().unwrap(), win, cx));
-            });
-        }
-        let Some(doc) = pending else { return };
-        let owner = cx.weak_entity();
-        let options = WindowOptions {
-            window_min_size: Some(size(px(620.), px(360.))),
-            titlebar: Some(TitlebarOptions {
-                title: Some(format!("Itinavis · {}", label("edit")).into()),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        let open = gpui_kit::open_window(options, cx, move |win, cx| {
-            let editor = cx.new(|cx| {
-                let mut state = Documents {
-                    owner,
-                    tabs: vec![],
-                    active: 0,
-                    busy: false,
-                    notice: String::new(),
-                };
-                state.add(doc, win, cx);
-                state
-            });
-            let closing = editor.downgrade();
-            win.on_window_should_close(cx, move |win, cx| {
-                closing
-                    .update(cx, |ed, cx| ed.close(true, win, cx))
-                    .unwrap_or(true)
-            });
-            editor
-        });
-        cx.spawn(async move |owner, cx| {
-            let result = open.await;
-            let _ = owner.update(cx, |w, cx| match result {
-                Ok((window, editor)) => w.editor = Some((window, editor.downgrade())),
-                Err(e) => {
-                    w.notice = Some(e.to_string());
-                    cx.notify();
                 }
             });
         })
         .detach();
     }
+
+    fn present_document(&mut self, doc: Document, win: &mut Window, cx: &mut Context<Self>) {
+        let editor = if let Some(editor) = &self.editor {
+            editor.clone()
+        } else {
+            let owner = cx.weak_entity();
+            let editor = cx.new(|_| Documents {
+                owner,
+                tabs: vec![],
+                active: 0,
+                busy: false,
+                notice: String::new(),
+                preview: None,
+                rules: self.settings.viewers.clone(),
+            });
+            cx.subscribe_in(&editor, win, |w, _, _: &Closed, win, cx| {
+                w.editor = None;
+                if w.preview.as_ref().is_some_and(|p| p.editing) {
+                    w.dismiss_preview();
+                    win.focus(&w.focus, cx);
+                }
+                cx.notify();
+            })
+            .detach();
+            self.editor = Some(editor.clone());
+            editor
+        };
+        editor.update(cx, |ed, cx| ed.add(doc, win, cx));
+        self.show_documents(cx);
+    }
+
+    pub(super) fn show_documents(&mut self, cx: &mut Context<Self>) {
+        if self.editor.is_none() || self.files.is_empty() {
+            return;
+        }
+        if let Some(link) = &mut self.preview
+            && link.source == self.active
+        {
+            if !link.editing {
+                link.editing = true;
+                link.pane.update(cx, |pane, cx| pane.show(None, cx));
+            }
+            cx.notify();
+            return;
+        }
+        self.dismiss_preview();
+        self.attach_preview(None, true, cx);
+    }
 }
+
+struct Closed;
+impl EventEmitter<Closed> for Documents {}
 
 fn first_change(a: &str, b: &str) -> String {
     if a == b {
@@ -126,23 +194,60 @@ fn first_change(a: &str, b: &str) -> String {
 }
 
 impl Documents {
+    pub(super) fn dirty_names(&self, cx: &App) -> Vec<String> {
+        self.tabs
+            .iter()
+            .filter(|tab| tab.dirty(cx))
+            .map(Tab::title)
+            .collect()
+    }
+
+    fn index_of(&self, file: &Location) -> Option<usize> {
+        self.tabs.iter().position(|tab| {
+            tab.doc
+                .file()
+                .is_some_and(|f| file.same_storage(f) && file.storage_path() == f.storage_path())
+        })
+    }
+
+    fn toggle_mode(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        let tab = &self.tabs[self.active];
+        if self.preview.take().is_some() {
+            win.focus(&tab.input.focus_handle(cx), cx);
+        } else {
+            let body = tab.input.read(cx).value();
+            let file = tab.doc.file().cloned();
+            let name = tab.title();
+            self.preview = Some(cx.new(|cx| {
+                let mut pane = PreviewPane::new(Arc::default());
+                pane.configure(self.rules.clone());
+                pane.show_draft(file, name, body, cx);
+                pane
+            }));
+        }
+        cx.notify();
+    }
+
     fn add(&mut self, doc: Document, win: &mut Window, cx: &mut Context<Self>) {
         if let Some(file) = doc.file()
-            && let Some(i) = self.tabs.iter().position(|tab| {
-                tab.doc.file().is_some_and(|f| {
-                    file.same_storage(f) && file.storage_path() == f.storage_path()
-                })
-            })
+            && let Some(i) = self.index_of(file)
         {
             self.select(i, win, cx);
             return;
         }
         let input = cx.new(|cx| {
-            EditorState::new(win, cx)
+            let mut editor = EditorState::new(win, cx)
                 .searchable(true)
                 .line_number(true)
                 .soft_wrap(true)
-                .default_value(doc.body().to_owned())
+                .default_value(doc.body().to_owned());
+            if let Some(file) = doc.file() {
+                itinavis_viewer_ui::highlight_editor(&file.path, &mut editor, cx);
+            }
+            editor
         });
         cx.subscribe(&input, |s, _, ev: &InputEvent, cx| {
             if matches!(ev, InputEvent::Change) {
@@ -162,6 +267,7 @@ impl Documents {
     }
 
     fn select(&mut self, i: usize, win: &mut Window, cx: &mut Context<Self>) {
+        self.preview = None;
         self.active = i;
         self.notice.clear();
         win.focus(&self.tabs[i].input.focus_handle(cx), cx);
@@ -193,7 +299,7 @@ impl Documents {
                 .on_ok(move |_, win, cx| {
                     let _ = weak.update(cx, |ed, cx| {
                         if all || ed.tabs.len() == 1 {
-                            win.remove_window()
+                            cx.emit(Closed)
                         } else {
                             ed.remove_tab(win, cx)
                         }
@@ -214,13 +320,32 @@ impl Documents {
         if self.busy || !tab.writable() {
             return;
         }
-        if !as_copy && tab.doc.file().is_some() {
-            self.commit(None, win, cx);
+        if !as_copy && let Some(file) = tab.doc.file() {
+            let weak = cx.weak_entity();
+            let input = tab.input.entity_id();
+            let target = file.source.display_path(&file.path);
+            win.open_alert_dialog(cx, move |dialog, _, _| {
+                let weak = weak.clone();
+                dialog
+                    .confirm()
+                    .title(label("doc_confirm_save"))
+                    .child(target.clone())
+                    .button_props(commands::buttons("doc_save"))
+                    .on_ok(move |_, win, cx| {
+                        let _ = weak.update(cx, |ed, cx| {
+                            if ed.tabs[ed.active].input.entity_id() == input {
+                                ed.commit(None, win, cx);
+                            }
+                        });
+                        true
+                    })
+            });
             return;
         }
         let input = cx.new(|cx| InputState::new(win, cx).placeholder(label("doc_name")));
         let weak = cx.weak_entity();
         let folder = tab.doc.folder.source.display_path(&tab.doc.folder.path);
+        let document = tab.input.entity_id();
         let focus = input.clone();
         win.open_alert_dialog(cx, move |dlg, _, _| {
             let weak = weak.clone();
@@ -235,7 +360,11 @@ impl Documents {
                     if name.is_empty() {
                         return false;
                     }
-                    let _ = weak.update(cx, |ed, cx| ed.commit(Some(name.to_string()), win, cx));
+                    let _ = weak.update(cx, |ed, cx| {
+                        if ed.tabs[ed.active].input.entity_id() == document {
+                            ed.commit(Some(name.to_string()), win, cx);
+                        }
+                    });
                     true
                 })
         });
@@ -254,10 +383,15 @@ impl Documents {
         let job = cx.background_spawn(async move { doc.save(&body, name.as_deref()) });
         cx.spawn_in(win, async move |owner, cx| {
             let result = job.await;
-            let _ = owner.update_in(cx, |ed, _, cx| {
+            let _ = owner.update_in(cx, |ed, win, cx| {
                 ed.busy = false;
                 ed.notice = match result {
                     Ok(saved) => {
+                        if let Some(file) = saved.file() {
+                            ed.tabs[ix].input.update(cx, |input, cx| {
+                                itinavis_viewer_ui::highlight_editor(&file.path, input, cx);
+                            });
+                        }
                         let _ = ed
                             .owner
                             .update(cx, |w, cx| w.refresh_location(&saved.folder, cx));
@@ -268,6 +402,19 @@ impl Documents {
                     Err(e) if e.kind() == io::ErrorKind::AlreadyExists => label("doc_conflict"),
                     Err(e) => format!("{} · {e}", label("failed")),
                 };
+                if ed.active == ix
+                    && ed.preview.is_none()
+                    && !win.has_active_dialog(cx)
+                    && ed.owner.upgrade().is_some_and(|workspace| {
+                        workspace
+                            .read(cx)
+                            .preview
+                            .as_ref()
+                            .is_some_and(|p| p.editing)
+                    })
+                {
+                    win.focus(&ed.tabs[ix].input.focus_handle(cx), cx);
+                }
                 cx.notify();
             });
         })
@@ -303,11 +450,19 @@ impl Documents {
                     Ok(body) => {
                         ed.tabs[ix].compare = Some((
                             cx.new(|cx| {
-                                EditorState::new(win, cx)
+                                let mut editor = EditorState::new(win, cx)
                                     .searchable(true)
                                     .line_number(true)
                                     .soft_wrap(ed.tabs[ix].wrap)
-                                    .default_value(body)
+                                    .default_value(body);
+                                if let Some(file) = ed.tabs[ix].doc.file() {
+                                    itinavis_viewer_ui::highlight_editor(
+                                        &file.path,
+                                        &mut editor,
+                                        cx,
+                                    );
+                                }
+                                editor
                             }),
                             key.into(),
                         ));
@@ -364,13 +519,14 @@ impl Render for Documents {
                 .disabled(self.busy)
         };
         let writable = tab.writable();
-        div()
+        let surface = div()
             .size_full()
             .flex()
             .flex_col()
             .p_2()
             .gap_2()
             .text_sm()
+            .bg(cx.theme().background)
             .capture_key_down(cx.listener(|ed, ev: &KeyDownEvent, win, cx| {
                 let mods = ev.keystroke.modifiers;
                 if (mods.control || mods.secondary(cx))
@@ -401,12 +557,41 @@ impl Render for Documents {
                             ))
                             .on_click(cx.listener(move |ed, _, win, cx| ed.select(i, win, cx)))
                     })),
-            )
+            );
+        if let Some(preview) = &self.preview {
+            return surface
+                .child(
+                    div()
+                        .flex()
+                        .gap_1()
+                        .child(
+                            button("edit")
+                                .on_click(cx.listener(|ed, _, win, cx| ed.toggle_mode(win, cx))),
+                        )
+                        .child(button("doc_close").on_click(cx.listener(|ed, _, win, cx| {
+                            if ed.close(false, win, cx) {
+                                cx.emit(Closed);
+                            }
+                        }))),
+                )
+                .child(div().flex_1().min_h_0().child(preview.clone()));
+        }
+        surface
             .child(
                 div()
                     .flex()
                     .gap_1()
                     .flex_wrap()
+                    .when(
+                        itinavis_plugins::enabled(itinavis_plugins::Plugin::Viewer),
+                        |d| {
+                            d.child(
+                                button("preview").on_click(
+                                    cx.listener(|ed, _, win, cx| ed.toggle_mode(win, cx)),
+                                ),
+                            )
+                        },
+                    )
                     .child(button("doc_new").on_click(cx.listener(|ed, _, win, cx| {
                         ed.add(
                             Document::draft(ed.tabs[ed.active].doc.folder.clone()),
@@ -462,7 +647,7 @@ impl Render for Documents {
                     })
                     .child(button("doc_close").on_click(cx.listener(|ed, _, win, cx| {
                         if ed.close(false, win, cx) {
-                            win.remove_window()
+                            cx.emit(Closed)
                         }
                     }))),
             )

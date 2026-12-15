@@ -105,6 +105,7 @@ impl Call {
                 virtual_directories: fs.virtual_directories(),
                 versions: fs.versions().is_some(),
                 recycle: fs.can_recycle(),
+                checked_page: true,
             }),
             Resolve(uri) => Reply::json(fs.resolve_uri(&uri)),
             Storage(p) => Reply::json(fs.storage_path(&p)),
@@ -113,6 +114,11 @@ impl Call {
             Child(p, name) => Reply::json(fs.child(&p, OsStr::new(&name))?),
             List(p) => Reply::json(fs.list(&p)?),
             Page(p, cursor) => Reply::json(fs.list_page(&p, cursor.as_deref())?),
+            CheckedPage(p, cursor) => {
+                let page = fs.list_page_checked(&p, cursor.as_deref(), &|| self.progress(0))?;
+                self.progress(0)?;
+                Reply::json(page)
+            }
             Finish(mut entries) => {
                 fs.finish_listing(&mut entries)?;
                 Reply::json(entries)

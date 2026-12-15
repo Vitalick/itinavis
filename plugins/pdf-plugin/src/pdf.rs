@@ -24,7 +24,7 @@ const MAX_PNG: u64 = 20 * 1024 * 1024;
 /// Run on a background thread that can join WinRT operations synchronously.
 ///
 /// # Errors
-/// Rejects invalid files, documents above 64 MiB, password challenges and
+/// Rejects invalid files, documents above the decoder ceiling, password challenges and
 /// out-of-range pages. Propagates WinRT initialization and rendering failures.
 pub fn render(bytes: &[u8], page_index: u32) -> io::Result<(u32, u32, u32, Array<u8>)> {
     if bytes.len() > MAX_DOCUMENT {

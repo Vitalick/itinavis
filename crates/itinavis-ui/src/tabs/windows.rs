@@ -259,6 +259,40 @@ impl Workspace {
         }
         self.recent.retain(|&t| t != id);
         self.layout_epoch += 1;
+        if self.files.is_empty()
+            && self.editor.as_ref().is_some_and(|editor| {
+                let editor = editor.read(cx);
+                editor.busy || !editor.dirty_names(cx).is_empty()
+            })
+        {
+            // The editor belongs to this window and needs a local pane to
+            // present a draft. Keep it reachable without discarding changes.
+            self.first_tab(self.local.clone(), win, cx);
+            self.show_documents(cx);
+        }
+        if self.files.is_empty() && !win.has_active_dialog(cx) {
+            // This window's contents now belong to the receiver. Run the usual
+            // draft/transfer checks, but don't save an empty desktop on exit.
+            let primary = !self.secondary_window;
+            self.secondary_window = true;
+            if !self.request_exit(win, cx) {
+                self.secondary_window = !primary;
+                cx.notify();
+                return;
+            }
+            cx.default_global::<Windows>()
+                .0
+                .retain(|w| w.handle != win.window_handle());
+            destination.update(cx, |w, cx| {
+                if primary {
+                    w.secondary_window = false;
+                    w.closed_windows.append(&mut self.closed_windows);
+                    w.layout_writer = self.layout_writer.clone();
+                }
+                w.schedule_layout_save(cx);
+            });
+            win.remove_window();
+        }
         let _ = target
             .handle
             .update(cx, |_, other, _| other.activate_window());

@@ -137,6 +137,9 @@ impl Workspace {
         if let Some(title) = &slot.title {
             return title.clone();
         }
+        if let Some(title) = slot.pane.read(cx).analysis_caption(cx) {
+            return title;
+        }
         if slot.terminal_tab
             && let Some(shell) = &slot.shell
         {
@@ -196,7 +199,9 @@ impl Workspace {
         self.dismiss_preview();
         self.expanded = false;
         self.activate(id, cx);
-        if self.files[&id].terminal_tab {
+        if let Some(focus) = self.files[&id].pane.read(cx).analysis_focus(cx) {
+            win.focus(&focus, cx);
+        } else if self.files[&id].terminal_tab {
             self.focus_command(win, cx);
         } else {
             win.focus(&self.focus, cx);
@@ -296,7 +301,7 @@ impl Workspace {
         if let Some(slot) = self.files.remove(&id) {
             let pane = slot.pane.read(cx);
             let folder = pane.folder();
-            if !folder.source.is_remote() {
+            if !folder.source.is_remote() && !pane.is_analysis() {
                 self.closed.push_front(ClosedTab {
                     path: folder.path.clone(),
                     view: FileTabView::capture(pane),

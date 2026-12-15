@@ -57,6 +57,7 @@ unsafe extern "C" fn receive(context: *mut c_void, frame: Frame) {
 fn provider(plugin: Plugin) -> Option<Render> {
     let name = match plugin {
         Plugin::Image => api::IMAGE_SYMBOL,
+        Plugin::Svg => api::SVG_SYMBOL,
         Plugin::Pdf => api::PDF_SYMBOL,
         _ => return None,
     };
@@ -112,11 +113,20 @@ pub(crate) fn render(plugin: Plugin, bytes: &[u8], page: u32) -> io::Result<(Pix
 /// Missing and disabled viewers decline the prefix, so the normal viewer
 /// can display text or hex without requesting the entire file.
 pub fn supports(bytes: &[u8]) -> bool {
-    probe(Plugin::Image, bytes)
+    probe(Plugin::Image, bytes) || svg(bytes)
+}
+
+pub fn svg(bytes: &[u8]) -> bool {
+    probe(Plugin::Svg, bytes)
 }
 
 pub fn decode(bytes: &[u8]) -> io::Result<Pixels> {
-    render(Plugin::Image, bytes, 0).map(|(frame, _)| frame)
+    let plugin = if probe(Plugin::Svg, bytes) {
+        Plugin::Svg
+    } else {
+        Plugin::Image
+    };
+    render(plugin, bytes, 0).map(|(frame, _)| frame)
 }
 
 #[cfg(test)]

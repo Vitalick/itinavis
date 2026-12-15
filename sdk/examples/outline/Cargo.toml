@@ -5,15 +5,15 @@ edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 description = "Markdown outline preview for Itinavis"
-build = "../../packaging/windows-helper-icon.rs"
+build = "../../../packaging/windows-helper-icon.rs"
 
 [build-dependencies]
 embed-resource.workspace = true
 image.workspace = true
 
 [dependencies]
-itinavis-plugin-sdk = { path = "../../sdk/itinavis-plugin-sdk" }
-itinavis-viewer-sdk = { path = "../../sdk/itinavis-viewer-sdk" }
+itinavis-plugin-sdk = { path = "../../itinavis-plugin-sdk" }
+itinavis-viewer-sdk = { path = "../../itinavis-viewer-sdk" }
 
 [dev-dependencies]
-itinavis-viewer = { path = "../../internal_plugins/viewer" }
+itinavis-viewer = { path = "../../../internal_plugins/viewer" }

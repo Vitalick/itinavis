@@ -232,7 +232,6 @@ impl Preferences {
                     cx,
                 ),
                 self.check("buttons", draft.buttons, |p, v| p.draft.buttons = v, cx),
-                self.check("cmdline", draft.command, |p, v| p.draft.command = v, cx),
             ],
             Section::Plugins | Section::PluginOptions => Vec::new(),
             Section::Appearance => {
@@ -418,6 +417,7 @@ impl Preferences {
                     fields.push(self.pane_check("dot_files", |o| &mut o.show_dots, cx));
                     fields.push(self.pane_check("show_system", |o| &mut o.show_system, cx));
                 }
+                fields.push(self.units_field(cx));
                 fields
             }
             Section::Selection => vec![

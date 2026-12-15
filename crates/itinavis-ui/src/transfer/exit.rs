@@ -18,7 +18,20 @@ impl Workspace {
         if self.transfers.exit != Exit::Idle {
             return false;
         }
+        if self
+            .editor
+            .as_ref()
+            .is_some_and(|editor| editor.read(cx).busy)
+        {
+            self.notice = Some(label("working"));
+            cx.notify();
+            return false;
+        }
         if !self.transfers.busy()
+            && self
+                .editor
+                .as_ref()
+                .is_none_or(|editor| editor.read(cx).dirty_names(cx).is_empty())
             && self.files.values().all(|slot| {
                 slot.session.is_none() && slot.shell.as_ref().is_none_or(|s| !s.read(cx).running())
             })
@@ -62,6 +75,11 @@ impl Workspace {
                 )
                 .collect::<Vec<_>>();
             let busy = w.transfers.busy();
+            let drafts = w
+                .editor
+                .as_ref()
+                .map(|editor| editor.read(cx).dirty_names(cx))
+                .unwrap_or_default();
             let jobs = w.transfers.jobs.iter().filter(|j| j.pending()).map(|j| {
                 let status = if j.progress.paused() {
                     label("paused")
@@ -84,6 +102,9 @@ impl Workspace {
                         .flex_col()
                         .gap_1()
                         .text_sm()
+                        .when(!drafts.is_empty(), |d| {
+                            d.child(label("doc_dirty")).child(drafts.join("\n"))
+                        })
                         .when(!sessions.is_empty(), |d| {
                             d.child(label("exit_sessions")).child(sessions.join("\n"))
                         })

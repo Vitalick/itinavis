@@ -5,19 +5,19 @@ edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 description = "Bounded CSV, TSV and JSON Lines previews for Itinavis"
-build = "../../packaging/windows-helper-icon.rs"
+build = "../../../packaging/windows-helper-icon.rs"
 
 [build-dependencies]
 embed-resource.workspace = true
 image.workspace = true
 
 [dependencies]
-itinavis-plugin-sdk = { path = "../../sdk/itinavis-plugin-sdk" }
-itinavis-viewer-sdk = { path = "../../sdk/itinavis-viewer-sdk" }
+itinavis-plugin-sdk = { path = "../../itinavis-plugin-sdk" }
+itinavis-viewer-sdk = { path = "../../itinavis-viewer-sdk" }
 csv = "1.4"
 serde_json = { version = "1", features = ["raw_value"] }
 unicode-width = "0.2"
 unicode-segmentation = "1"
 
 [dev-dependencies]
-itinavis-viewer = { path = "../../internal_plugins/viewer" }
+itinavis-viewer = { path = "../../../internal_plugins/viewer" }

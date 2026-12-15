@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::{cell::Cell, collections::BTreeMap};
 
 mod brief;
+mod content;
 mod cursor;
 mod editor;
 mod header;
@@ -118,6 +119,9 @@ impl Default for ColumnSet {
 
 impl Column {
     pub(crate) fn title(&self) -> String {
+        if let Some((provider, field)) = content::split(&self.id) {
+            return format!("{} · {provider}", field.replace('.', " · "));
+        }
         match self.id.as_str() {
             "name" | "size" => label(&self.id),
             "extension" | "modified" | "attributes" | "permissions" | "owner" | "group" => {
@@ -206,13 +210,18 @@ impl ColumnSet {
             self.fields[..=ix].rotate_right(1);
         }
         self.brief_width = self.brief_width.clamp(80, 1200);
-        self.sort.retain(|key| ids.remove(&key.id));
+        self.sort
+            .retain(|key| content::split(&key.id).is_none() && ids.remove(&key.id));
         if self.sort.is_empty() {
             self.sort = Self::default().sort;
         }
     }
 
     fn change_sort(&mut self, id: &str, append: bool) {
+        // Metadata is queried only for visible rows. It cannot order a directory.
+        if content::split(id).is_some() {
+            return;
+        }
         let initial = matches!(id, "size" | "modified");
         if append {
             if let Some(ix) = self.sort.iter().position(|s| s.id == id) {
@@ -253,6 +262,7 @@ impl ColumnSet {
 
 #[derive(Default)]
 pub(super) struct Table {
+    content: content::Cache,
     tiles: tiles::Tiles,
     cursor: cursor::Cursor,
     detail_scroll: ScrollHandle,
@@ -360,6 +370,7 @@ impl FilePane {
     }
 
     pub(crate) fn sort_column(&mut self, id: &str, append: bool, cx: &mut Context<Self>) {
+        self.interrupt_navigation(cx);
         self.set_mut().change_sort(id, append);
         self.reorder(cx);
         self.commit_columns(cx);

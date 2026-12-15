@@ -81,6 +81,10 @@ pub(super) fn bind(module: &Module, id: Plugin) -> Result<(), &'static str> {
         }
         Plugin::Pdf => &[b"itinavis_pdf_render_v1\0"],
         Plugin::Image => &[b"itinavis_image_render_v1\0"],
+        Plugin::Table => &[b"itinavis_table_v1\0"],
+        Plugin::Web => &[b"itinavis_web_v1\0"],
+        Plugin::Svg => &[b"itinavis_svg_render_v1\0"],
+        Plugin::Compat => &[b"itinavis_compat_v1\0"],
         Plugin::Import => &[b"itinavis_import_xml_v1\0"],
         Plugin::Ssh => &[b"itinavis_fs_v1\0", b"itinavis_ssh_channels_v1\0"],
         Plugin::Sftp => &[b"itinavis_fs_v1\0", b"itinavis_sftp_bind_v1\0"],

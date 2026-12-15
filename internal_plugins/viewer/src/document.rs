@@ -4,11 +4,14 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 mod parse;
+mod table;
 #[cfg(test)]
 mod tests;
+pub mod web;
 
 #[path = "../../../sdk/native/document.rs"]
 pub mod wire;
+pub use table::{Column, Table, TableSort};
 pub use wire::{MAX_BYTES, Row, Style};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -18,6 +21,8 @@ pub enum Kind {
     Json,
     Toml,
     Yaml,
+    Table,
+    Web,
 }
 
 #[derive(Clone, Copy, Default, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -54,6 +59,8 @@ impl Kind {
             Self::Json => Plugin::Json,
             Self::Toml => Plugin::Toml,
             Self::Yaml => Plugin::Yaml,
+            Self::Table => Plugin::Table,
+            Self::Web => Plugin::Web,
         }
     }
 
@@ -67,6 +74,8 @@ impl Kind {
             Self::Json => "JSON",
             Self::Toml => "TOML",
             Self::Yaml => "YAML",
+            Self::Table => "CSV / TSV / JSONL",
+            Self::Web => "JavaScript / CSS",
         }
     }
     pub fn sample(self) -> &'static str {
@@ -75,6 +84,8 @@ impl Kind {
             Self::Json => r#"{"project": "Itinavis", "files": ["a", "b"]}"#,
             Self::Toml => "[project]\nname = 'Itinavis'\nfiles = ['a', 'b']",
             Self::Yaml => "project: Itinavis\nfiles:\n  - a\n  - b",
+            Self::Table => "id,name,size\n1,README.md,1254\n2,main.rs,830\n3,notes.txt,120",
+            Self::Web => "function sum(a,b){return a+b;}console.log(sum(1,2));",
         }
     }
 }
@@ -82,9 +93,24 @@ impl Kind {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Rules {
+    #[serde(deserialize_with = "read_formats")]
     pub formats: Vec<Rule>,
     pub external: bool,
     pub remember: bool,
+    pub download_mib: u16,
+    pub size_units: itinavis::sizes::Units,
+}
+
+// Profiles written before the table reader have an explicit list of formats.
+// Keep their order, disabled rules and custom masks when adding new readers.
+fn read_formats<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Rule>, D::Error> {
+    let mut formats = Vec::<Rule>::deserialize(d)?;
+    for default in Rules::default().formats {
+        if !formats.iter().any(|r| r.kind == default.kind) {
+            formats.push(default);
+        }
+    }
+    Ok(formats)
 }
 
 impl Default for Rules {
@@ -95,6 +121,8 @@ impl Default for Rules {
                 (Kind::Json, "json, geojson, ipynb"),
                 (Kind::Toml, "toml"),
                 (Kind::Yaml, "yaml, yml"),
+                (Kind::Table, "csv, tsv, jsonl, ndjson"),
+                (Kind::Web, "js, mjs, cjs, jsx, css"),
             ]
             .map(|(kind, pat)| Rule {
                 kind,
@@ -106,6 +134,8 @@ impl Default for Rules {
             .into(),
             external: true,
             remember: false,
+            download_mib: 64,
+            size_units: Default::default(),
         }
     }
 }
@@ -152,13 +182,40 @@ impl Rules {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Document {
     pub title: String,
     pub rows: Vec<Row>,
+    pub outline: wire::Outline,
+    pub table: Option<Table>,
+    pub web: Option<web::Web>,
 }
 impl Document {
     pub fn parse(kind: Kind, src: &str) -> Result<Self, String> {
+        Self::preview(kind, src, "", false)
+    }
+    pub fn preview(
+        kind: Kind,
+        src: &str,
+        extension: &str,
+        truncated: bool,
+    ) -> Result<Self, String> {
+        if kind == Kind::Table {
+            return table::read(src, extension, truncated);
+        }
+        if kind == Kind::Web {
+            return web::read(src, extension, truncated);
+        }
+        let src = if truncated {
+            // Only Markdown can use a partial text document. Never turn a
+            // cut heading into a navigation target.
+            if kind != Kind::Markdown {
+                return Err("limit".into());
+            }
+            &src[..src.rfind('\n').map_or(0, |i| i + 1)]
+        } else {
+            src
+        };
         parse::read(kind, src)
     }
     pub fn matching(
@@ -166,6 +223,9 @@ impl Document {
         query: &str,
         collapsed: &std::collections::BTreeSet<usize>,
     ) -> Vec<usize> {
+        if let Some(table) = &self.table {
+            return table.visible(query, None);
+        }
         let query = query.to_lowercase();
         let mut result = Vec::new();
         let mut skip = None;

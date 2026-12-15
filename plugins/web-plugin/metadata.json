@@ -1,0 +1,11 @@
+{
+  "name": {
+    "en": "JavaScript and CSS",
+    "ru": "JavaScript и CSS"
+  },
+  "description": {
+    "en": "Format minified JavaScript and CSS and read embedded sources from a neighboring source map.",
+    "ru": "Форматирование сжатых JS и CSS и просмотр исходников из соседнего файла карты."
+  },
+  "kinds": ["viewer"]
+}

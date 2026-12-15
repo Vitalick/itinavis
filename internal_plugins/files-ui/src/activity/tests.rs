@@ -42,7 +42,11 @@ async fn hidden_searches_keep_independent_results_and_close_individually(cx: &mu
                     job.show(&jobs, win, cx);
                 }
                 "first" => win.click(("job-item", 1usize), cx),
-                "second" => win.click(("job-item", 0usize), cx),
+                "second" => {
+                    let row = win.find(("job-item", 0usize)).bounds();
+                    assert!(row.right() <= win.viewport_size().width);
+                    win.click(("job-item", 0usize), cx);
+                }
                 "check-first" => {
                     assert_eq!(win.find("search_mask").value(), Some("*.txt"));
                     assert!(win.find(("search-result", 1usize)).visible());

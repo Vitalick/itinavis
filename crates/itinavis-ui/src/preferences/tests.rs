@@ -82,6 +82,7 @@ async fn compact_settings_keep_sections_listing_and_startup_controls_reachable(
             "exact",
             "brackets",
             "suffix_dir",
+            "viewer-size-units",
             "menu_detailed",
             "menu_brief",
             "view_small_icons",

@@ -57,7 +57,11 @@ impl Workspace {
             }
             "viewer" => {
                 if let Some(viewer) = path.and_then(|path| ViewerPlugin::from_addon(addon, &path)) {
-                    self.show_preview(Some(viewer), cx);
+                    if viewer.is_preview() {
+                        self.show_preview(Some(viewer), cx);
+                    } else if let Some(file) = self.active_pane(cx).selected_file() {
+                        self.open_file_plugin(file, viewer, win, cx);
+                    }
                 }
             }
             "content" | "interface" => {

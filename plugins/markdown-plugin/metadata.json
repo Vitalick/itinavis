@@ -4,10 +4,32 @@
     "ru": "Markdown"
   },
   "description": {
-    "en": "Show headings, lists, links and code beside the source.",
-    "ru": "Просмотр заголовков, списков, ссылок и кода рядом с исходником."
+    "en": "Read formatted Markdown and navigate the source by heading.",
+    "ru": "Просмотр Markdown с оформлением и переходом к разделам по оглавлению."
   },
   "kinds": [
     "viewer"
+  ],
+  "settings": [
+    {
+      "key": "outline",
+      "name": {
+        "en": "Open the outline first",
+        "ru": "Сразу открывать оглавление"
+      },
+      "description": {
+        "en": "In formatted and split views, select a heading to jump to the section.",
+        "ru": "В режиме с оформлением или в двойном режиме выберите заголовок для перехода к разделу."
+      },
+      "default": false
+    },
+    {
+      "key": "line_numbers",
+      "name": {
+        "en": "Show source line numbers in the outline",
+        "ru": "Показывать номера строк исходника в оглавлении"
+      },
+      "default": true
+    }
   ]
 }

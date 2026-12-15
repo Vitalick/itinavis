@@ -11,8 +11,19 @@ use source::Source;
 use document::{MAX_BYTES, MAX_DEPTH, MAX_LINKS, Row, Style};
 use pulldown_cmark::{CodeBlockKind, Event as MdEvent, Options, Parser as MdParser, Tag, TagEnd};
 
+#[unsafe(no_mangle)]
+pub extern "C" fn itinavis_outline_v1() -> document::Outline {
+    document::Outline {
+        open: sdk::setting_bool("outline").unwrap_or(false),
+        line_numbers: sdk::setting_bool("line_numbers").unwrap_or(true),
+    }
+}
+
 fn build(doc: &mut Document, src: &str) -> Result<(), String> {
-    markdown(doc, &Source::new(src))
+    markdown(
+        doc,
+        &Source::new(src.strip_prefix('\u{feff}').unwrap_or(src)),
+    )
 }
 
 fn flush(doc: &mut Document, row: &mut Row) -> Result<(), String> {
@@ -160,4 +171,27 @@ fn markdown(doc: &mut Document, src: &Source) -> Result<(), String> {
         }
     }
     flush(doc, &mut row)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn outline_uses_real_headings_their_nesting_and_original_positions() {
+        let src = "\u{feff}# Введение ###\r\n\r\n## C#\r\n~~~\n# code\n~~~\n\n**End**\n===\n";
+        let mut document = Document::default();
+        build(&mut document, src).unwrap();
+        let entries = document
+            .rows
+            .iter()
+            .filter_map(|row| match row.style {
+                Style::Heading(depth) => Some((depth, row.line, row.text.as_str())),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(entries, [(1, 1, "Введение"), (2, 3, "C#"), (1, 8, "End")]);
+        assert!(itinavis_outline_v1().line_numbers);
+        assert!(!itinavis_outline_v1().open);
+    }
 }

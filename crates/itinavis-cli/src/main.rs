@@ -341,6 +341,20 @@ fn result_code(cmd: &str, value: &Value) -> u8 {
 }
 
 fn main() -> ExitCode {
+    #[cfg(windows)]
+    {
+        let mut args = std::env::args_os().skip(1);
+        if args.next().as_deref() == Some(std::ffi::OsStr::new("--itinavis-compat")) {
+            let Some(id) = args
+                .next()
+                .and_then(|v| v.into_string().ok())
+                .filter(|_| args.next().is_none())
+            else {
+                return ExitCode::from(2);
+            };
+            return ExitCode::from(itinavis_plugins::compat::run_worker(&id).unwrap_or(3));
+        }
+    }
     let parsed = match cli().try_get_matches() {
         Ok(args) => args,
         Err(err) if !err.use_stderr() => {

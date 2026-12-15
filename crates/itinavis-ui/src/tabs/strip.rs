@@ -1,6 +1,6 @@
 use super::*;
 use crate::settings::{DoubleClick, TabWidth};
-use gpui_kit::base::{Transition, TransitionState, transition};
+use gpui_kit::base::{ElementExt, Transition, TransitionState, transition};
 use gpui_kit::component::{Icon, menu::ContextMenuExt};
 use itinavis_plugins::{Plugin, enabled};
 use std::{
@@ -16,9 +16,14 @@ enum Drag {
 
 struct Badge {
     title: String,
+    #[cfg(windows)]
+    placeholder: Option<placeholder::Placeholder>,
 }
 
 mod crossing;
+mod equalize;
+#[cfg(windows)]
+mod placeholder;
 mod receive;
 mod surface;
 use surface::TabFace;
@@ -129,6 +134,8 @@ impl Badge {
             .detach();
             Self {
                 title: name.to_owned(),
+                #[cfg(windows)]
+                placeholder: None,
             }
         });
         cx.set_global(DockDrag {
@@ -175,6 +182,10 @@ impl Render for Badge {
         // actual caption before clamping it to the edge of the viewport.
         let pointer = win.mouse_position();
         let viewport = win.viewport_size();
+        let inside = Bounds::new(Point::default(), viewport).contains(&pointer);
+        let external = local && !inside && matches!(drag.source, Drag::Tab(_));
+        #[cfg(windows)]
+        let external = external && self.placeholder.is_none();
         let width = (viewport.width - px(16.)).clamp(px(1.), win.rem_size() * 24.);
         let above = pointer.y + px(52.) > viewport.height;
         let title = div()
@@ -221,25 +232,55 @@ impl Render for Badge {
                     .inset_0(),
                 )
             })
-            .when(
-                local && Bounds::new(Point::default(), viewport).contains(&pointer),
-                |d| {
-                    d.child(
-                        anchored()
-                            .position(point(
-                                pointer.x + px(6.),
-                                pointer.y + if above { -px(12.) } else { px(12.) },
-                            ))
-                            .anchor(if above {
-                                Anchor::BottomLeft
-                            } else {
-                                Anchor::TopLeft
-                            })
-                            .snap_to_window_with_margin(px(5.))
-                            .child(title),
-                    )
-                },
-            )
+            // Compositors without a desktop popup still get a compact marker
+            // attached to the nearest edge of the source window.
+            .when(external, |d| {
+                d.child(
+                    anchored()
+                        .position(point(
+                            pointer.x.clamp(px(0.), viewport.width),
+                            pointer.y.clamp(px(0.), viewport.height),
+                        ))
+                        .snap_to_window_with_margin(px(5.))
+                        .child(
+                            div()
+                                .id("tab-drag-placeholder")
+                                .test_support()
+                                .w(px(128.))
+                                .h(px(76.))
+                                .rounded_md()
+                                .shadow_md()
+                                .bg(cx.theme().popover.opacity(0.9))
+                                .p_2()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .children([42., 100., 77., 59.].map(|w| {
+                                    div()
+                                        .w(px(w))
+                                        .h(px(6.))
+                                        .rounded_sm()
+                                        .bg(cx.theme().popover_foreground.opacity(0.35))
+                                })),
+                        ),
+                )
+            })
+            .when(local && inside, |d| {
+                d.child(
+                    anchored()
+                        .position(point(
+                            pointer.x + px(6.),
+                            pointer.y + if above { -px(12.) } else { px(12.) },
+                        ))
+                        .anchor(if above {
+                            Anchor::BottomLeft
+                        } else {
+                            Anchor::TopLeft
+                        })
+                        .snap_to_window_with_margin(px(5.))
+                        .child(title),
+                )
+            })
     }
 }
 
@@ -347,11 +388,14 @@ impl Workspace {
                 action("tab_title", |w, id, win, cx| w.title_dialog(id, win, cx))
                     .disabled(slot.attempt.is_some()),
             )
-            .when(slot.terminal_tab || enabled(Plugin::Files), |menu| {
-                menu.item(action("tab_duplicate", |w, id, win, cx| {
-                    w.create_tab(id, None, win, cx)
-                }))
-            })
+            .when(
+                !slot.pane.read(cx).is_analysis() && (slot.terminal_tab || enabled(Plugin::Files)),
+                |menu| {
+                    menu.item(action("tab_duplicate", |w, id, win, cx| {
+                        w.create_tab(id, None, win, cx)
+                    }))
+                },
+            )
             .item(action("tab_detach", |w, id, win, cx| {
                 w.new_window(Some(id), win, cx)
             }))
@@ -390,16 +434,19 @@ impl Workspace {
                 })
                 .checked(slot.pinned),
             )
-            .when(enabled(Plugin::Files), |menu| {
-                menu.item(
-                    action("tab_lock", |w, id, _, cx| {
-                        w.files[&id]
-                            .pane
-                            .update(cx, |p, cx| p.set_path_locked(!p.path_locked(), cx));
-                    })
-                    .checked(slot.pane.read(cx).path_locked()),
-                )
-            })
+            .when(
+                enabled(Plugin::Files) && !slot.pane.read(cx).is_analysis(),
+                |menu| {
+                    menu.item(
+                        action("tab_lock", |w, id, _, cx| {
+                            w.files[&id]
+                                .pane
+                                .update(cx, |p, cx| p.set_path_locked(!p.path_locked(), cx));
+                        })
+                        .checked(slot.pane.read(cx).path_locked()),
+                    )
+                },
+            )
             .item(
                 action("tab_close", |w, id, win, cx| w.close_tab(id, win, cx))
                     .disabled(slot.pinned || self.locked(id, cx)),
@@ -623,6 +670,8 @@ impl Workspace {
             assets::IconName::Lock
         } else if slot.pinned {
             assets::IconName::Pin
+        } else if slot.pane.read(cx).is_analysis() {
+            assets::IconName::ChartPie
         } else if slot.pane.read(cx).path_locked() {
             assets::IconName::Lock
         } else if badge.is_some_and(|b| b.terminal) {
@@ -1192,8 +1241,10 @@ impl Workspace {
                     v_resizable(id)
                 };
                 let ratio = self.ratios.get(&key).copied();
+                let edge = Rc::new(Cell::new(None));
+                let measured = edge.clone();
                 let owner = cx.weak_entity();
-                group
+                let panels = group
                     .on_resize(move |state, _, cx| {
                         if let [a, b] = state.read(cx).sizes().as_slice()
                             && *a + *b > px(0.)
@@ -1232,15 +1283,88 @@ impl Workspace {
                             } else {
                                 self.layout_view(child, area, None, aura, win, cx)
                             };
+                        let child = if ix == 1 {
+                            let measured = measured.clone();
+                            div()
+                                .id(("split-second", key))
+                                .test_support()
+                                .size_full()
+                                .on_prepaint(move |bounds, _, _| {
+                                    measured.set(Some(if horizontal {
+                                        bounds.left()
+                                    } else {
+                                        bounds.top()
+                                    }));
+                                })
+                                .child(child)
+                                .into_any_element()
+                        } else {
+                            child
+                        };
                         resizable_panel()
-                            .when(ix == 0 && ratio.is_some(), |panel| panel.size(initial))
+                            .when(
+                                ix == 0 && ratio.is_some_and(|r| (r - 0.5).abs() > f32::EPSILON),
+                                |panel| panel.size(initial),
+                            )
                             .child(child)
-                    }))
+                    }));
+                // The native handle occludes its parent. Install a normal (non-blocking)
+                // hitbox just over the seam after the panels have prepainted. Dragging
+                // still reaches the handle and later popups retain priority.
+                let workspace = cx.weak_entity();
+                let reset = canvas(
+                    move |mut bounds, win, _| {
+                        let coord = edge.get()?;
+                        if horizontal {
+                            bounds.origin.x = coord - px(4.);
+                            bounds.size.width = px(9.);
+                        } else {
+                            bounds.origin.y = coord - px(4.);
+                            bounds.size.height = px(9.);
+                        }
+                        Some(win.insert_hitbox(bounds, HitboxBehavior::Normal))
+                    },
+                    move |_, hit, win, _| {
+                        let Some(hit) = hit else {
+                            return;
+                        };
+                        win.on_mouse_event(move |event: &MouseDownEvent, phase, win, cx| {
+                            if phase.capture()
+                                && event.button == MouseButton::Left
+                                && event.click_count == 2
+                                && hit.is_hovered_at(event.position, win)
+                            {
+                                let _ = workspace.update(cx, |w, cx| {
+                                    equalize::adjacent(&w.layout, key, &mut w.ratios);
+                                    w.layout_epoch += 1;
+                                    cx.notify();
+                                });
+                                win.prevent_default();
+                                cx.stop_propagation();
+                            }
+                        });
+                    },
+                )
+                .absolute()
+                .inset_0()
+                .size_full();
+                div()
+                    .relative()
+                    .size_full()
+                    .id(("workspace-split", key))
+                    .test_support()
+                    .child(panels)
+                    .child(reset)
                     .into_any_element()
             }
             Layout::Pane(group) => {
                 let group = *group;
                 if let Some(link) = self.preview.as_ref().filter(|v| v.target == group) {
+                    if link.editing
+                        && let Some(editor) = &self.editor
+                    {
+                        return editor.clone().into_any_element();
+                    }
                     return div()
                         .size_full()
                         .flex()
@@ -1255,7 +1379,35 @@ impl Workspace {
                                 .justify_between()
                                 .bg(cx.theme().sidebar)
                                 .text_xs()
-                                .child(label("preview"))
+                                .child(div().flex_1().child(label("preview")))
+                                .when(self.editor.is_some(), |d| {
+                                    d.child(
+                                        Button::new("preview-documents")
+                                            .small()
+                                            .ghost()
+                                            .label(label("doc_resume"))
+                                            .on_click(
+                                                cx.listener(|w, _, _, cx| w.show_documents(cx)),
+                                            ),
+                                    )
+                                })
+                                .when(
+                                    link.source == self.active
+                                        && link.pane.read(cx).can_edit()
+                                        && itinavis_plugins::enabled(
+                                            itinavis_plugins::Plugin::Editor,
+                                        ),
+                                    |d| {
+                                        d.child(
+                                            Button::new("preview-edit")
+                                                .small()
+                                                .label(label("edit"))
+                                                .on_click(cx.listener(|w, _, win, cx| {
+                                                    w.edit_document(false, win, cx)
+                                                })),
+                                        )
+                                    },
+                                )
                                 .child(
                                     Button::new("preview-close")
                                         .ghost()
@@ -1305,7 +1457,10 @@ impl Workspace {
                     .id(("pane", group))
                     .test_support()
                     .when(
-                        !slot.terminal_tab && slot.attempt.is_none() && slot.resume.is_none(),
+                        !slot.terminal_tab
+                            && slot.attempt.is_none()
+                            && slot.resume.is_none()
+                            && !slot.pane.read(cx).is_analysis(),
                         |d| {
                             d.on_any_mouse_down(cx.listener(
                                 move |w, event: &MouseDownEvent, win, cx| {
@@ -1354,6 +1509,9 @@ impl Workspace {
                         div()
                             .id(("body", group))
                             .test_support()
+                            .when(slot.pane.read(cx).is_analysis(), |body| {
+                                body.key_context(WORKSPACE_CONTEXT)
+                            })
                             .map(|body| self.file_drop_target(body, id, false, cx))
                             .when(slot.privilege_marker(cx).is_some(), |d| {
                                 d.border_2().border_color(cx.theme().button_danger)
@@ -1367,7 +1525,12 @@ impl Workspace {
                                 MouseButton::Left,
                                 cx.listener(move |w, _, win, cx| {
                                     w.activate(id, cx);
-                                    if !w.files[&id].terminal_tab && w.files[&id].attempt.is_none()
+                                    if let Some(focus) =
+                                        w.files[&id].pane.read(cx).analysis_focus(cx)
+                                    {
+                                        win.focus(&focus, cx);
+                                    } else if !w.files[&id].terminal_tab
+                                        && w.files[&id].attempt.is_none()
                                     {
                                         win.focus(&w.focus, cx);
                                     }
@@ -1382,7 +1545,19 @@ impl Workspace {
                             } else {
                                 slot.pane.clone().into_any_element()
                             })
-                            .when(dragging, |d| d.child(self.drop_areas(group, cx))),
+                            .when(dragging, |d| d.child(self.drop_areas(group, cx)))
+                            .when(self.transfers.highlight == Some(id), |d| {
+                                d.child(
+                                    div()
+                                        .id("transfer-target-highlight")
+                                        .test_support()
+                                        .absolute()
+                                        .inset_0()
+                                        .border_2()
+                                        .border_color(cx.theme().primary)
+                                        .bg(cx.theme().primary.opacity(0.08)),
+                                )
+                            }),
                     )
                     .when(
                         slot.attempt.is_none()

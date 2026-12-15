@@ -2,8 +2,10 @@ use image::codecs::ico::{IcoEncoder, IcoFrame};
 use std::{env, error::Error, fs, path::PathBuf};
 
 fn main() -> Result<(), Box<dyn Error>> {
-    println!("cargo::rerun-if-changed=../../packaging/itinavis.ico");
-    println!("cargo::rerun-if-changed=../../packaging/itinavis.rc");
+    let packaging = std::path::Path::new(file!()).parent().unwrap();
+    for name in ["itinavis.ico", "itinavis.rc"] {
+        println!("cargo::rerun-if-changed={}", packaging.join(name).display());
+    }
     if env::var("CARGO_CFG_TARGET_OS")? != "windows" {
         return Ok(());
     }

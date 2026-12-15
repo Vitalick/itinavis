@@ -13,15 +13,10 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $Destination = [System.IO.Path]::GetFullPath($Destination)
-$helperIds = 'itinavis-outline', 'itinavis-table'
-$helperFiles = foreach ($id in $helperIds) {
-    "plugins\$id\$id.exe"
-    "plugins\$id\plugin.json"
-}
 $native = @{}
 foreach ($base in 'multi-analysis','filesystem-ftp','filesystem-http','filesystem-s3','filesystem-sftp',
         'filesystem-webdav','interface-import','interface-sql','terminal-ssh','viewer-image','viewer-json',
-        'viewer-markdown','viewer-pdf','viewer-toml','viewer-yaml') {
+        'viewer-markdown','viewer-pdf','viewer-toml','viewer-yaml','viewer-table','viewer-web','viewer-svg','multi-compat') {
     $native.Add(($base -split '-', 2)[1], "plugins\$base.dll")
 }
 $builtins = 'editor','raw','rclone','search','serial','telnet','transfers','viewer'
@@ -32,22 +27,24 @@ foreach ($id in $builtins + @('analysis','ftp','http','import','s3','sftp','sql'
 foreach ($id in 'image','json','markdown','pdf','toml','yaml') {
     $legacy.Add("plugins\lister-$id.dll", $native[$id])
 }
-$helpers = @{}
+# Retire only old helpers actually installed by a previous release. Never
+# rename an executable into a DLL, even for an incomplete upgrade archive.
+$helperIds = 'itinavis-outline', 'itinavis-table'
 foreach ($id in $helperIds) {
-    foreach ($old in "$id.exe", "plugins\$id.exe") {
-        $helpers[$old] = "plugins\$id\$id.exe"
+    foreach ($old in "$id.exe", "plugins\$id.exe", "plugins\$id\$id.exe", "plugins\$id\plugin.json") {
+        $legacy[$old] = $null
     }
 }
-$legacyPlugins = @($helpers.Keys) + @($legacy.Keys)
-$modules = @($native.Values | Sort-Object)
-$pluginFiles = $helperFiles + $modules
-$requested = @($Plugins -split ',' | ForEach-Object { $_.Trim() -replace '^itinavis-(outline|table)$','$1' } | Where-Object { $_ })
+$legacyPlugins = @($legacy.Keys)
+$pluginFiles = @($native.Values | Sort-Object)
+$requested = @($Plugins -split ',' | ForEach-Object {
+    $_.Trim() -replace '^itinavis-(outline|table)$','$1' -replace '^outline$','markdown'
+} | Where-Object { $_ })
 if ($Plugins -and !$requested.Count) { throw 'Specify plugin identifiers or use -CoreOnly.' }
 if ('sftp' -in $requested) { $requested += 'ssh' }
 if ('http' -in $requested) { $requested += 'webdav' }
 $selected = foreach ($id in $requested) {
     if ($native.ContainsKey($id)) { $native[$id] }
-    elseif ($id -in 'outline','table') { "plugins\itinavis-$id\itinavis-$id.exe"; "plugins\itinavis-$id\plugin.json" }
     elseif ($id -notin $builtins) { throw "Unknown plugin: $id" }
 }
 $files = @('itinavis-ui.exe', 'itinavis-cli.exe') + $pluginFiles + @(
@@ -94,7 +91,7 @@ $preserve = @{}
 # Carry forward deliberate removals when migrating an existing module to
 # its type-prefixed name. Never infer ownership of third-party libraries.
 foreach ($old in $legacyPlugins) {
-    $new = if ($helpers.ContainsKey($old)) { $helpers[$old] } else { $legacy[$old] }
+    $new = $legacy[$old]
     if ($new -and $previousHashes.ContainsKey($old) -and !$previousHashes.ContainsKey($new) -and
         !(Test-Path -LiteralPath (Join-Path $Destination $old)) -and
         !(Test-Path -LiteralPath (Join-Path $Destination $new)) -and $new -notin $selected) {
@@ -115,11 +112,20 @@ $managedPlugins = foreach ($name in ($pluginFiles + $legacyPlugins)) {
     }
     if ($previousHashes[$name] -eq (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash) {
         $name
-    } elseif ($name -in $modules) {
+    } elseif ($name -in $pluginFiles) {
         # Independently installed or updated DLL. It has its own lifecycle.
         $preserve[$name] = $true
-    } elseif (!$Uninstall -and $name -in $pluginFiles -and !$CoreOnly -and (!$Plugins -or $name -in $selected)) {
-        throw "Move the existing custom plugin aside before updating: $target"
+    }
+}
+# If the user replaced a legacy executable or edited its manifest, leave the
+# pair intact. Neither part belongs to the new native installation.
+foreach ($id in $helperIds) {
+    $pair = @("plugins\$id\$id.exe", "plugins\$id\plugin.json")
+    $custom = @($pair | Where-Object {
+        $_ -notin $managedPlugins -and (Test-Path -LiteralPath (Join-Path $Destination $_) -PathType Leaf)
+    })
+    if ($custom.Count) {
+        $managedPlugins = @($managedPlugins | Where-Object { $_ -notin $pair })
     }
 }
 if ($Uninstall) {
@@ -166,15 +172,6 @@ foreach ($name in $files) {
     $actual = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
     if ($actual -ne $hashes[$name]) { throw "Checksum mismatch for $name" }
 }
-# Treat the executable and its manifest as a unit during partial upgrades.
-foreach ($id in $helperIds) {
-    $exe = "plugins\$id\$id.exe"
-    $json = "plugins\$id\plugin.json"
-    if ($preserve.ContainsKey($exe) -or $preserve.ContainsKey($json)) {
-        $preserve[$exe] = $true
-        $preserve[$json] = $true
-    }
-}
 # Selective updates may keep binaries from another release. Carry their
 # actual ownership forward instead of claiming files we did not install.
 $installedHashes = $hashes.Clone()
@@ -188,9 +185,6 @@ foreach ($name in $preserve.Keys) {
 $migrate = @{}
 foreach ($name in $legacyPlugins) {
     if ($name -notin $managedPlugins) { continue }
-    if ($helpers.ContainsKey($name) -and $preserve.ContainsKey($helpers[$name])) {
-        $installedHashes[$name] = $previousHashes[$name]
-    }
     # For a partial update without a replacement in the archive, rename the
     # previously verified library inside the same rollback journal.
     $new = $legacy[$name]
@@ -208,7 +202,6 @@ try {
     # as replacements. A locked executable must leave the old layout usable.
     foreach ($name in $legacyPlugins) {
         if ($name -notin $managedPlugins) { continue }
-        if ($helpers.ContainsKey($name) -and $preserve.ContainsKey($helpers[$name])) { continue }
         $target = Join-Path $Destination $name
         $backup = Join-Path $Destination ([guid]::NewGuid().ToString('N') + '.bak')
         [IO.File]::Move($target, $backup)

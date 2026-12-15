@@ -122,8 +122,19 @@ pub(super) fn read(kind: Kind, src: &str) -> Result<Document, String> {
     if !success {
         return Err("limit".into());
     }
+    // SAFETY: this optional export has no borrowed data and returns flags by value.
+    let mut outline =
+        unsafe { itinavis_plugins::native_symbol::<OutlineOptions>(kind.plugin(), OUTLINE_SYMBOL) }
+            .map(|options| options())
+            .unwrap_or_default();
+    outline.open &= output
+        .rows
+        .iter()
+        .any(|r| matches!(r.style, Style::Heading(_)));
     Ok(Document {
         title: kind.name().to_owned(),
         rows: output.rows,
+        outline,
+        ..Document::default()
     })
 }

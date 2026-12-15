@@ -123,6 +123,8 @@ struct Descriptor {
     virtual_directories: bool,
     versions: bool,
     recycle: bool,
+    #[serde(default)]
+    checked_page: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -135,6 +137,7 @@ enum Request {
     Child(PathBuf, String),
     List(PathBuf),
     Page(PathBuf, Option<String>),
+    CheckedPage(PathBuf, Option<String>),
     Finish(Vec<Entry>),
     Tree(PathBuf),
     Flat(PathBuf),

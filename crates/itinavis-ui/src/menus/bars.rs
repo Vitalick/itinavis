@@ -306,17 +306,6 @@ impl Workspace {
             )
     }
 
-    fn direction(&self, cx: &App) -> Option<&'static str> {
-        self.destination(cx)?;
-        let (_, axis, follows) = self.layout.neighbor_position(self.group(self.active))?;
-        Some(match (axis, follows) {
-            (SplitAxis::Columns, true) => "→",
-            (SplitAxis::Columns, false) => "←",
-            (SplitAxis::Rows, true) => "↓",
-            (SplitAxis::Rows, false) => "↑",
-        })
-    }
-
     fn tool(&self, bar: Bar, item: Item, narrow: bool, cx: &Context<Self>) -> AnyElement {
         use Item::*;
         if item == Transfers && bar == Bar::Top {
@@ -338,7 +327,7 @@ impl Workspace {
         };
         let reason = self.reason(item, cx);
         let direction = matches!(item, Copy | Move)
-            .then(|| self.direction(cx))
+            .then(|| self.transfer_direction(cx))
             .flatten();
         // The footer already spells out the command and its binding. Explain
         // a missing prerequisite or a destination, and name a badge-only action.
@@ -356,6 +345,9 @@ impl Workspace {
         }
         let detail = reason.map(label).or_else(|| {
             let arrow = direction?;
+            if arrow == "⇆" {
+                return Some(label("tx_choose_folder"));
+            }
             let target = self.destination(cx)?;
             Some(format!("{arrow}  {}", self.describe(target, cx)))
         });

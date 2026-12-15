@@ -1,5 +1,5 @@
-//! Worker-side preview loading. The plugin and automatic remote reads retain
-//! the small prefix budget. Full remote media reads require an explicit click.
+//! Worker-side preview loading. The sniff prefix, network consent threshold,
+//! and individual decoder budgets are deliberately independent.
 use super::{Content, Viewer, ViewerPlugin};
 use gpui_kit::RenderImage;
 use image::{Frame, RgbaImage};
@@ -11,6 +11,26 @@ use std::sync::Arc;
 
 const MEDIA_LIMIT: usize = raster::api::MAX_DOCUMENT;
 const SNIFF: usize = PREVIEW_LIMIT + 1;
+pub(super) const SOURCE_LIMIT: usize = 4 << 20;
+
+#[derive(Clone, Copy)]
+pub(super) struct Policy {
+    pub size: Option<u64>,
+    pub threshold: usize,
+}
+
+impl Policy {
+    pub fn new(size: Option<u64>, mib: u16) -> Self {
+        Self {
+            size,
+            threshold: usize::from(mib.clamp(1, 256)) << 20,
+        }
+    }
+
+    fn exceeds(self) -> bool {
+        self.size.is_some_and(|size| size > self.threshold as u64)
+    }
+}
 
 pub(super) struct Document {
     pub data: Arc<Vec<u8>>,
@@ -23,6 +43,8 @@ pub(super) struct Picture {
     pub width: u32,
     pub height: u32,
     pub document: Option<Document>,
+    pub transparent: bool,
+    pub xml: Option<gpui_kit::SharedString>,
 }
 
 impl Picture {
@@ -34,7 +56,9 @@ impl Picture {
         } = pixels;
         let mut pixels = RgbaImage::from_raw(width, height, rgba).ok_or(ErrorKind::InvalidData)?;
         // GPUI expects BGRA, including on the Windows D3D renderer.
+        let mut transparent = false;
         for pixel in pixels.pixels_mut() {
+            transparent |= pixel.0[3] != 255;
             pixel.0.swap(0, 2);
         }
         Ok(Self {
@@ -42,6 +66,8 @@ impl Picture {
             width,
             height,
             document,
+            transparent,
+            xml: None,
         })
     }
 }
@@ -111,15 +137,26 @@ pub(super) fn load(
     viewer: &Viewer,
     plugin: Option<ViewerPlugin>,
     mode: ReadMode,
+    policy: Policy,
     active: impl Fn() -> bool,
 ) -> io::Result<Content> {
     let remote = file.source.is_remote();
+    let consent = remote && mode != ReadMode::Media && plugin.is_none();
+    if consent && policy.exceeds() {
+        return Ok(Content::Request(file));
+    }
+    let text_limit = super::text::source_limit(&file.path);
+    let authorized = if consent {
+        policy.threshold
+    } else {
+        MEDIA_LIMIT
+    };
     let budget = if mode == ReadMode::Text {
-        itinavis_viewer::document::MAX_BYTES + 1
-    } else if plugin.is_some() || (remote && mode == ReadMode::Initial) {
+        text_limit.min(authorized) + 1
+    } else if plugin.is_some() {
         SNIFF
     } else {
-        MEDIA_LIMIT + 1
+        authorized + 1
     };
     let mut input = file.source.preview(&file.path, budget as u64)?;
     let mut bytes = Vec::new();
@@ -145,10 +182,26 @@ pub(super) fn load(
     let pdf = false;
     if !fallback && (pdf || raster::supports(&bytes)) {
         if bytes.len() == SNIFF {
-            if mode == ReadMode::Text || (remote && mode == ReadMode::Initial) {
+            if mode == ReadMode::Text {
                 return Ok(Content::Request(file));
             }
-            extend(&mut input, &mut bytes, MEDIA_LIMIT + 1, &active)?;
+            let svg = raster::svg(&bytes);
+            extend(
+                &mut input,
+                &mut bytes,
+                if svg {
+                    budget.min(SOURCE_LIMIT + 1)
+                } else {
+                    budget
+                },
+                &active,
+            )?;
+            if svg && bytes.len() > SOURCE_LIMIT && authorized > SOURCE_LIMIT {
+                return Ok(display(Err(ErrorKind::FileTooLarge.into())));
+            }
+        }
+        if consent && bytes.len() > policy.threshold && policy.threshold < MEDIA_LIMIT {
+            return Ok(Content::Request(file));
         }
         if bytes.len() > MEDIA_LIMIT {
             return Ok(display(Err(ErrorKind::FileTooLarge.into())));
@@ -159,14 +212,34 @@ pub(super) fn load(
         return Ok(if pdf {
             page(Arc::new(bytes), 0)
         } else {
-            display(raster::decode(&bytes).and_then(|pixels| Picture::new(pixels, None)))
+            let svg = raster::svg(&bytes);
+            let mut view =
+                display(raster::decode(&bytes).and_then(|pixels| Picture::new(pixels, None)));
+            if svg
+                && bytes.len() <= SOURCE_LIMIT
+                && let Ok(xml) = std::str::from_utf8(&bytes)
+            {
+                if let Content::Picture(picture) = &mut view {
+                    picture.xml = Some(xml.to_owned().into());
+                } else {
+                    return Ok(super::xml_content(xml.to_owned().into()));
+                }
+            }
+            view
         });
     }
     let mut preview = viewer.read(&file.path, bytes.as_slice())?;
     if preview.format == itinavis_viewer::Format::Text {
-        if mode == ReadMode::Text && preview.truncated {
-            let limit = itinavis_viewer::document::MAX_BYTES;
+        let automatic = remote
+            && !fallback
+            && (mode == ReadMode::Media
+                || policy.size.is_some_and(|size| size <= text_limit as u64));
+        if (mode == ReadMode::Text || automatic) && preview.truncated {
+            let limit = text_limit.min(authorized);
             extend(&mut input, &mut bytes, limit + 1, &active)?;
+            if consent && bytes.len() > policy.threshold {
+                return Ok(Content::Request(file));
+            }
             preview.truncated = bytes.len() > limit;
             bytes.truncate(limit);
         } else {
@@ -235,6 +308,61 @@ mod tests {
     }
 
     #[test]
+    fn transparent_svg_keeps_xml_in_the_same_download() {
+        let xml = r#"<svg xmlns="http://www.w3.org/2000/svg" width="5" height="5"><circle cx="2" cy="2" r="1"/></svg>"#;
+        let bytes = xml.as_bytes().to_vec();
+        let source = Arc::new(Source {
+            bytes,
+            requests: Mutex::default(),
+            remote: true,
+        });
+        let file = Location {
+            path: "picture.svg".into(),
+            source: source.clone(),
+        };
+        let view = load(
+            file,
+            &Viewer::default(),
+            None,
+            ReadMode::Initial,
+            Policy::new(Some(xml.len() as u64), 64),
+            || true,
+        )
+        .unwrap();
+        let Content::Picture(picture) = view else {
+            panic!("SVG did not render")
+        };
+        assert!(picture.transparent);
+        assert_eq!(picture.xml.as_deref(), Some(xml));
+        assert_eq!(source.requests.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn remote_small_source_expands_in_the_first_request() {
+        let data = "let answer=42;\n".repeat(2150);
+        let source = Arc::new(Source {
+            bytes: data.as_bytes().to_owned(),
+            remote: true,
+            requests: Mutex::default(),
+        });
+        let file = Location {
+            path: "code.js".into(),
+            source: source.clone(),
+        };
+        let result = load(
+            file,
+            &Viewer::default(),
+            None,
+            ReadMode::Initial,
+            Policy::new(Some(data.len() as u64), 64),
+            || true,
+        )
+        .unwrap();
+        assert!(matches!(result,Content::Ready{body,truncated:false,..} if body.as_str()==data));
+        assert_eq!(source.requests.lock().unwrap().len(), 1);
+    }
+
+    #[test]
     fn disabled_viewers_leave_remote_files_in_the_prefix_viewer() {
         const DISABLED: &str = "image,pdf";
         // The plugin registry is initialized once per process. Isolate this
@@ -264,29 +392,37 @@ mod tests {
                 source: source.clone(),
             };
             assert!(matches!(
-                load(file, &Viewer::default(), None, ReadMode::Initial, || true),
+                load(
+                    file,
+                    &Viewer::default(),
+                    None,
+                    ReadMode::Initial,
+                    Policy::new(None, 64),
+                    || true
+                ),
                 Ok(Content::Ready {
                     format: itinavis_viewer::Format::Hex,
                     truncated: true,
                     ..
                 })
             ));
-            assert_eq!(*source.requests.lock().unwrap(), [SNIFF as u64]);
+            assert_eq!(*source.requests.lock().unwrap(), [(64 << 20) + 1]);
         }
     }
 
     #[test]
-    fn large_remote_picture_waits_for_confirmation_then_converts_to_bgra() {
-        let viewer = Viewer::default();
+    fn remote_31_kib_loads_automatically_and_converts_to_bgra() {
         let (source, file) = sample(true);
-        let Content::Request(file) = load(file, &viewer, None, ReadMode::Initial, || true).unwrap()
-        else {
-            panic!("expected confirmation")
-        };
-        assert_eq!(*source.requests.lock().unwrap(), [SNIFF as u64]);
-        let Content::Picture(picture) =
-            load(file, &viewer, None, ReadMode::Media, || true).unwrap()
-        else {
+        let policy = Policy::new(Some(31 * 1024), 64);
+        let Content::Picture(picture) = load(
+            file,
+            &Viewer::default(),
+            None,
+            ReadMode::Initial,
+            policy,
+            || true,
+        )
+        .unwrap() else {
             panic!("expected picture")
         };
         assert_eq!((picture.width, picture.height), (100, 100));
@@ -294,17 +430,76 @@ mod tests {
             &picture.image.as_bytes(0).unwrap()[..4],
             &[255, 127, 31, 255]
         );
-        assert_eq!(
-            *source.requests.lock().unwrap(),
-            [SNIFF as u64, MEDIA_LIMIT as u64 + 1]
-        );
+        assert_eq!(*source.requests.lock().unwrap(), [(64 << 20) + 1]);
+    }
+
+    #[test]
+    fn exact_threshold_is_inclusive_and_decline_never_downloads() {
+        for mib in [1, 64, 128] {
+            let (source, file) = sample(true);
+            let limit = u64::from(mib) << 20;
+            let policy = Policy::new(Some(limit + 1), mib);
+            assert!(!Policy::new(Some(limit), mib).exceeds());
+            let Content::Request(file) = load(
+                file,
+                &Viewer::default(),
+                None,
+                ReadMode::Initial,
+                policy,
+                || true,
+            )
+            .unwrap() else {
+                panic!("confirmation missing")
+            };
+            assert!(source.requests.lock().unwrap().is_empty());
+            assert!(matches!(
+                load(
+                    file,
+                    &Viewer::default(),
+                    None,
+                    ReadMode::Media,
+                    policy,
+                    || true
+                ),
+                Ok(Content::Picture(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn unknown_and_stale_sizes_stop_at_the_network_threshold() {
+        for advertised in [None, Some(123)] {
+            let (mut source, mut file) = sample(true);
+            drop(file.source);
+            Arc::get_mut(&mut source).unwrap().bytes.resize(2 << 20, 0);
+            file.source = source.clone();
+            assert!(matches!(
+                load(
+                    file,
+                    &Viewer::default(),
+                    None,
+                    ReadMode::Initial,
+                    Policy::new(advertised, 1),
+                    || true
+                ),
+                Ok(Content::Request(_))
+            ));
+            assert_eq!(*source.requests.lock().unwrap(), [(1 << 20) + 1]);
+        }
     }
 
     #[test]
     fn large_local_image_keeps_the_same_stream() {
         let (source, file) = sample(false);
         assert!(matches!(
-            load(file, &Viewer::default(), None, ReadMode::Initial, || true),
+            load(
+                file,
+                &Viewer::default(),
+                None,
+                ReadMode::Initial,
+                Policy::new(None, 64),
+                || true
+            ),
             Ok(Content::Picture(_))
         ));
         assert_eq!(source.requests.lock().unwrap().len(), 1);
@@ -323,10 +518,17 @@ mod tests {
             source: source.clone(),
         };
         assert!(matches!(
-            load(file, &Viewer::default(), None, ReadMode::Initial, || true),
+            load(
+                file,
+                &Viewer::default(),
+                None,
+                ReadMode::Initial,
+                Policy::new(Some(65 << 20), 64),
+                || true
+            ),
             Ok(Content::Request(_))
         ));
-        assert_eq!(*source.requests.lock().unwrap(), [SNIFF as u64]);
+        assert!(source.requests.lock().unwrap().is_empty());
     }
 
     #[test]
@@ -340,7 +542,14 @@ mod tests {
             }),
         };
         assert!(matches!(
-            load(file, &Viewer::default(), None, ReadMode::Initial, || true),
+            load(
+                file,
+                &Viewer::default(),
+                None,
+                ReadMode::Initial,
+                Policy::new(None, 64),
+                || true
+            ),
             Ok(Content::Ready {
                 format: itinavis_viewer::Format::Text,
                 truncated: true,
@@ -361,7 +570,15 @@ mod tests {
             path: "notes.md".into(),
             source: source.clone(),
         };
-        let content = load(file, &Viewer::default(), None, ReadMode::Text, || true).unwrap();
+        let content = load(
+            file,
+            &Viewer::default(),
+            None,
+            ReadMode::Text,
+            Policy::new(None, 64),
+            || true,
+        )
+        .unwrap();
         assert!(matches!(content,Content::Ready{body,truncated:true,..} if body.len()==limit));
         assert_eq!(*source.requests.lock().unwrap(), [(limit + 1) as u64]);
     }

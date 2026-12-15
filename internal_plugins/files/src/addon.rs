@@ -21,6 +21,10 @@ const PATH_LIMIT: usize = 4096;
 pub fn open(addon: Addon, archive: Option<PathBuf>) -> io::Result<Location> {
     let archive = match (addon.kind.as_str(), archive) {
         ("filesystem", None) => None,
+        ("archive", Some(file)) if addon.adapter.as_deref() == Some("wcx") => {
+            // WCX dispatch is explicit. The module checks the file signature.
+            Some(local_archive(&file)?)
+        }
         ("archive", Some(file)) => Some(archive_path(&file, &addon.extensions)?),
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
@@ -51,13 +55,18 @@ pub fn reopen(addon: Addon, archive: Option<PathBuf>, folder: &Path) -> io::Resu
 }
 
 fn archive_path(file: &Path, extensions: &[String]) -> io::Result<String> {
-    if !file.is_absolute()
-        || !file
-            .extension()
-            .and_then(|s| s.to_str())
-            .is_some_and(|ext| extensions.iter().any(|e| ext.eq_ignore_ascii_case(e)))
-        || !fs::symlink_metadata(file)?.is_file()
+    if !file
+        .extension()
+        .and_then(|s| s.to_str())
+        .is_some_and(|ext| extensions.iter().any(|e| ext.eq_ignore_ascii_case(e)))
     {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    local_archive(file)
+}
+
+fn local_archive(file: &Path) -> io::Result<String> {
+    if !file.is_absolute() || !fs::symlink_metadata(file)?.is_file() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     file.to_str()
@@ -271,6 +280,12 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let file = tmp.path().join("data.ZIP");
         fs::write(&file, []).unwrap();
+        let provider: Addon = serde_json::from_value(
+            serde_json::json!({"api":1, "id":"wcx-test","kind":"archive","adapter":"wcx"}),
+        )
+        .unwrap();
+        assert!(open(provider.clone(), Some(file.clone())).is_ok());
+        assert!(open(provider, Some(tmp.path().to_owned())).is_err());
         assert!(archive_path(&file, &["zip".into()]).is_ok());
         assert!(archive_path(&file, &["tar".into()]).is_err());
         assert!(archive_path(Path::new("not/absolute.zip"), &["zip".into()]).is_err());

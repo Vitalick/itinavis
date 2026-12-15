@@ -42,8 +42,8 @@ impl Language {
         editor: &mut EditorState,
         cx: &mut Context<EditorState>,
     ) {
-        // Source editors are read-only. Keep semantic offsets for this document
-        // and resolve them against the active theme whenever the editor paints.
+        // Resolve semantic offsets against the current theme whenever the editor
+        // paints. Editable SSH sources recalculate these offsets on input.
         let spans = match format {
             Format::Syntax(Syntax::Tokens { tokens, .. }) => Some(
                 tokens
@@ -141,11 +141,11 @@ pub(super) fn detect(path: &Path, text: &str) -> Option<Language> {
             "ps1" | "psm1" | "psd1" => "powershell",
             "bat" | "cmd" => "bat",
             "sql" => "sql",
-            "json" | "jsonc" | "jsonl" => "json",
+            "json" | "jsonc" | "jsonl" | "ndjson" | "map" => "json",
             "toml" => "toml",
             "xml" | "xsl" | "xslt" | "svg" => "xml",
             "yml" | "yaml" => "yaml",
-            "md" | "mdx" | "markdown" => "markdown",
+            "md" | "mdx" | "markdown" | "mdown" | "mkd" => "markdown",
             "ini" => "ini",
             "diff" | "patch" => "diff",
             "tf" => "terraform",

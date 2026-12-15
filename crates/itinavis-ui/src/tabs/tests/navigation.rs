@@ -30,6 +30,51 @@ impl FileSource for RemoteFolders {
 }
 
 #[gpui_kit::test]
+async fn file_keys_cancel_pending_remote_visits(cx: &mut TestAppContext) {
+    let folder = Location {
+        source: Arc::new(RemoteFolders),
+        path: "/srv".into(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    for (key, marked) in [("space", true), ("escape", true), ("insert", false)] {
+        cx.update_window(window, |_, win, cx| {
+            let w = workspace.read(cx);
+            let pane = w.files[&w.active].pane.clone();
+            pane.update(cx, |p, cx| {
+                p.step(1, cx);
+                p.go_to("/backup".into(), cx);
+                assert!(p.can_interrupt_navigation());
+            });
+            win.render_frame(cx);
+            win.press(key, cx);
+            assert!(pane.read(cx).ready(), "{key}");
+            // Move off the entry so that only an explicit mark can select it.
+            pane.update(cx, |p, cx| p.step(-1, cx));
+            assert!(pane.read(cx).on_parent());
+            assert_eq!(pane.read(cx).has_selection(), marked, "{key}");
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| {
+            assert_eq!(
+                workspace.read(cx).active_pane(cx).folder().path,
+                Path::new("/srv")
+            );
+        });
+    }
+}
+
+#[gpui_kit::test]
 async fn live_file_tabs_follow_folder_history_and_keep_each_servers_path(cx: &mut TestAppContext) {
     let left = Location {
         source: Arc::new(RemoteFolders),

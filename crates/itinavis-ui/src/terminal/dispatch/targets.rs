@@ -38,6 +38,12 @@ impl Workspace {
             .any(|&id| self.command_session(id, cx).is_some())
     }
 
+    pub(crate) fn dispatch_blocked(&self, cx: &App) -> bool {
+        self.files.get(&self.active).is_none_or(|slot| {
+            slot.attempt.is_some() || slot.resume.is_some() || self.locked(self.active, cx)
+        })
+    }
+
     pub(crate) fn sending_commands(&self, cx: &App) -> bool {
         self.command_dispatch
             .as_ref()
@@ -109,7 +115,7 @@ impl Workspace {
         let input = shell
             .and_then(|s| s.read(cx).draft.clone())
             .unwrap_or_else(|| {
-                let input = cx.new(|cx| TextareaState::new(win, cx).auto_grow(1, 4));
+                let input = cx.new(|cx| TextareaState::new(win, cx).auto_grow(1, 1));
                 if let Some(s) = shell {
                     s.update(cx, |s, _| s.draft = Some(input.clone()));
                 }
@@ -145,10 +151,9 @@ impl Workspace {
         }))
     }
 
-    /// The menu and shortcut reveal the same bar as the terminal. An explicit
-    /// invocation may temporarily reveal it when the preference is turned off.
+    /// The menu, mouse and shortcut open the same recipient popup.
     pub(crate) fn send_dialog(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        if self.sending_commands(cx) {
+        if self.sending_commands(cx) || self.dispatch_blocked(cx) {
             return;
         }
         if let Some(form) = &self.command_dispatch
@@ -180,8 +185,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let slot = self.files.get(&self.active)?;
-        let blocked =
-            slot.attempt.is_some() || slot.resume.is_some() || self.locked(self.active, cx);
+        let blocked = self.dispatch_blocked(cx);
         let terminal = slot.shell.is_some()
             || slot.session.is_some() && self.linked_shell(self.active, cx).is_some();
         if let Some(form) = &self.command_dispatch {
@@ -192,11 +196,11 @@ impl Workspace {
                         .iter()
                         .any(|r| r.id == id && r.live(self, cx).is_some())
                 });
-            if blocked || stale || (!self.settings.command && !bar.manual) {
+            if blocked || stale {
                 self.cancel_dispatch(cx);
             }
         }
-        if !blocked && self.settings.command && self.command_dispatch.is_none() && terminal {
+        if !blocked && self.command_dispatch.is_none() && terminal {
             self.command_dispatch = self.create_dispatch(false, win, cx);
         }
         self.command_dispatch

@@ -1,0 +1,13 @@
+[package]
+name = "itinavis-compat-plugin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[target.'cfg(windows)'.dependencies]
+itinavis-compat = { path = "../compat" }
+serde_json = "1"

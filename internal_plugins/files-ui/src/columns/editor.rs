@@ -23,6 +23,7 @@ pub fn edit_column_settings(
         settings,
         remote,
         name,
+        catalog: Catalog::Idle,
     });
     let apply = std::rc::Rc::new(apply);
     window.open_alert_dialog(cx, move |dialog, win, _| {
@@ -68,6 +69,14 @@ struct Editor {
     settings: ColumnSettings,
     remote: bool,
     name: Entity<InputState>,
+    catalog: Catalog,
+}
+
+enum Catalog {
+    Idle,
+    Loading,
+    Fields(String, Arc<Vec<String>>),
+    Error(String),
 }
 
 impl Editor {
@@ -172,7 +181,7 @@ impl Editor {
                     Checkbox::new(("field-visible", ix))
                         .label(f.title())
                         .checked(f.visible)
-                        .disabled(f.id == "name")
+                        .disabled(f.id == "name" || (!f.visible && !set.can_show(&f.id)))
                         .on_click(cx.listener(move |editor, value: &bool, _, cx| {
                             if let Some(f) = editor.set_mut().fields.get_mut(ix) {
                                 f.visible = *value;
@@ -185,6 +194,7 @@ impl Editor {
                 Button::new(("field-sort", ix))
                     .small()
                     .ghost()
+                    .disabled(content::split(&f.id).is_some())
                     .w_12()
                     .label(direction)
                     .tooltip(label("field_sort_hint"))
@@ -323,6 +333,90 @@ impl Editor {
                     })),
             )
     }
+
+    fn choose_provider(&mut self, addon: &'static itinavis_plugins::Addon, cx: &mut Context<Self>) {
+        self.catalog = Catalog::Loading;
+        cx.notify();
+        let job = cx.background_spawn(async move { content::discover(addon) });
+        cx.spawn(async move |owner, cx| {
+            let result = job.await;
+            let _ = owner.update(cx, |editor, cx| {
+                editor.catalog = match result {
+                    Ok(fields) if !fields.is_empty() => {
+                        Catalog::Fields(addon.title.clone(), Arc::new(fields))
+                    }
+                    Ok(_) => Catalog::Error(label("field_none")),
+                    Err(_) => Catalog::Error(label("addon_error")),
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn provider_buttons(&self, cx: &Context<Self>) -> Div {
+        let owner = cx.weak_entity();
+        let row = div().flex().min_w_0().items_center().gap_1().child(
+            Button::new("wdx-provider")
+                .small()
+                .label("WDX")
+                .icon(assets::IconName::ChevronDown)
+                .disabled(matches!(self.catalog, Catalog::Loading))
+                .loading(matches!(self.catalog, Catalog::Loading))
+                .dropdown_menu(move |mut menu, _, _| {
+                    for addon in content::providers() {
+                        let owner = owner.clone();
+                        menu = menu.item(PopupMenuItem::new(addon.title.clone()).on_click(
+                            move |_, _, cx| {
+                                let _ = owner
+                                    .update(cx, |editor, cx| editor.choose_provider(addon, cx));
+                            },
+                        ));
+                    }
+                    menu.scrollable(true)
+                }),
+        );
+        match &self.catalog {
+            Catalog::Idle | Catalog::Loading => row,
+            Catalog::Error(message) => row.child(div().truncate().child(message.clone())),
+            Catalog::Fields(title, fields) => {
+                let owner = cx.weak_entity();
+                let fields = fields.clone();
+                row.child(
+                    Button::new("wdx-field")
+                        .small()
+                        .icon(assets::IconName::Plus)
+                        .label(title.trim_start_matches("WDX · ").to_owned())
+                        .dropdown_menu(move |mut menu, _, cx| {
+                            let Some(editor) = owner.upgrade() else {
+                                return menu;
+                            };
+                            let set = &editor.read(cx).settings.local;
+                            for id in fields.iter() {
+                                let Some((_, name)) = content::split(id) else {
+                                    continue;
+                                };
+                                let checked = set.fields.iter().any(|f| f.id == *id && f.visible);
+                                let owner = owner.clone();
+                                let id = id.clone();
+                                menu = menu.item(
+                                    PopupMenuItem::new(name.replace('.', " · "))
+                                        .checked(checked)
+                                        .disabled(!checked && !set.can_show(&id))
+                                        .on_click(move |_, _, cx| {
+                                            let _ = owner.update(cx, |editor, cx| {
+                                                editor.settings.local.toggle_provider_field(&id);
+                                                cx.notify();
+                                            });
+                                        }),
+                                );
+                            }
+                            menu.scrollable(true)
+                        }),
+                )
+            }
+        }
+    }
 }
 
 impl Render for Editor {
@@ -354,6 +448,9 @@ impl Render for Editor {
                         },
                     ))
                     .child(div().flex_1())
+                    .when(!self.remote && content::providers().next().is_some(), |d| {
+                        d.child(self.provider_buttons(cx))
+                    })
                     .child(
                         Button::new("reset-columns")
                             .small()

@@ -45,7 +45,6 @@ function New-ItinavisMacIcon([string]$Destination) {
 
 function Get-ItinavisMacExecutablePath([string]$Name) {
     if ($Name -in 'itinavis-ui','itinavis-cli') { return $Name }
-    if ($Name -in 'itinavis-outline','itinavis-table') { return "plugins/$Name/$Name" }
     return "plugins/$Name"
 }
 
@@ -62,13 +61,6 @@ function New-ItinavisMacBundle([string]$Stage, [string]$Release, [string]$Versio
     foreach ($name in ($Binaries + $Modules)) {
         $relative = Get-ItinavisMacExecutablePath $name
         $file = Join-Path $executables $relative
-        if ($name -in 'itinavis-outline','itinavis-table') {
-            $id = $name -creplace '^itinavis-', ''
-            [IO.Directory]::CreateDirectory((Split-Path -Parent $file)) | Out-Null
-            $manifest = "$app/MacOS/plugins/$name/plugin.json"
-            Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) "plugins/$id/plugin.json") -Destination (Join-Path $Stage $manifest)
-            $manifest
-        }
         $source = if ($name -in $Modules) { "plugins/$name" } else { $name }
         Copy-Item -LiteralPath (Join-Path $Release $source) -Destination $file
         "$app/MacOS/$relative"
@@ -111,7 +103,9 @@ function New-ItinavisMacBundle([string]$Stage, [string]$Release, [string]$Versio
 function Assert-ItinavisMacPlugins([string[]]$Modules, [object[]]$Plugins, [string[]]$Binaries = @()) {
     $external = @($Plugins | Where-Object { !$_.builtin })
     $expected = @($Modules | ForEach-Object { $_ -creplace '^[a-z]+-|\.dylib$', '' })
-    $expected += @($Binaries | Where-Object { $_ -notin 'itinavis-ui','itinavis-cli' })
+    if ($Binaries.Count -and (Compare-Object @('itinavis-ui','itinavis-cli') $Binaries -CaseSensitive)) {
+        throw 'Only the application and CLI should be packaged as executables.'
+    }
     if (!$expected.Count -and $Binaries.Count -eq 2) {
         if (@($external | Where-Object { $_.enabled -or $_.status -cne 'missing' }).Count -or
             @($Plugins | Where-Object { $_.builtin -and $_.enabled }).Count -ne 11) {

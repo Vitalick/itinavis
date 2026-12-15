@@ -8,11 +8,17 @@ $release = Join-Path $work 'release'
 $stage = Join-Path $work 'stage'
 [IO.Directory]::CreateDirectory($release) | Out-Null
 [IO.Directory]::CreateDirectory($stage) | Out-Null
-$binaries = 'itinavis-ui','itinavis-cli','itinavis-outline','itinavis-table'
+$binaries = 'itinavis-ui','itinavis-cli'
 foreach ($name in $binaries) {
     [IO.File]::WriteAllText((Join-Path $release $name), "fixture $name")
 }
-$modules = 'terminal-ssh.dylib','filesystem-sftp.dylib','filesystem-s3.dylib'
+. (Join-Path $PSScriptRoot 'PluginNames.ps1')
+$names = Get-ItinavisModuleNames 'dylib'
+$modules = @($names.Values | Sort-Object)
+if ($modules.Count -ne 17 -or $names.ContainsKey('compat') -or $names.ContainsKey('pdf') -or
+    $names['web'] -ne 'viewer-web.dylib' -or $names['table'] -ne 'viewer-table.dylib') {
+    throw 'Unexpected macOS native module layout.'
+}
 [IO.Directory]::CreateDirectory((Join-Path $release 'plugins')) | Out-Null
 foreach ($name in $modules) {
     [IO.File]::WriteAllText((Join-Path $release "plugins/$name"), "module $name")
@@ -21,12 +27,10 @@ foreach ($name in $modules) {
 $version = '0.2.0'
 $files = New-ItinavisMacBundle -Stage $stage -Release $release -Version $version -Binaries $binaries -Modules $modules
 $plugins = @(
-    [pscustomobject]@{ id = 'sftp'; builtin = $false; enabled = $true; status = 'ready' }
-    [pscustomobject]@{ id = 'ssh'; builtin = $false; enabled = $true; status = 'ready' }
-    [pscustomobject]@{ id = 's3'; builtin = $false; enabled = $true; status = 'ready' }
+    foreach ($id in $names.Keys) {
+        [pscustomobject]@{ id = $id; builtin = $false; enabled = $true; status = 'ready' }
+    }
     [pscustomobject]@{ id = 'files'; builtin = $true; enabled = $true; status = 'ready' }
-    [pscustomobject]@{ id = 'itinavis-outline'; builtin = $false; enabled = $true; status = 'ready' }
-    [pscustomobject]@{ id = 'itinavis-table'; builtin = $false; enabled = $true; status = 'ready' }
 )
 Assert-ItinavisMacPlugins -Modules $modules -Plugins $plugins -Binaries $binaries
 foreach ($index in 0,4) {
@@ -52,15 +56,9 @@ try {
 if (!$missingRejected) { throw 'A missing viewer was accepted.' }
 $contents = Join-Path $stage 'Itinavis.app/Contents'
 foreach ($name in ($binaries + $modules)) {
-    $plugin = ($name -in 'itinavis-outline','itinavis-table') -or ($name -in $modules)
+    $plugin = $name -in $modules
     $path = if ($name -in $modules) { "Itinavis.app/Contents/MacOS/plugins/$name" }
-        elseif ($plugin) {
-            $manifest = "Itinavis.app/Contents/MacOS/plugins/$name/plugin.json"
-            if ($manifest -cnotin $files -or (Get-Content -Raw -LiteralPath (Join-Path $stage $manifest) | ConvertFrom-Json).id -cne $name) {
-                throw "Missing or incorrect manifest for $name."
-            }
-            "Itinavis.app/Contents/MacOS/plugins/$name/$name"
-        } else { "Itinavis.app/Contents/MacOS/$name" }
+        else { "Itinavis.app/Contents/MacOS/$name" }
     if ($plugin) {
         foreach ($legacy in $name,"Itinavis.app/Contents/MacOS/$name") {
             if ($legacy -in $files -or (Test-Path -LiteralPath (Join-Path $stage $legacy))) {

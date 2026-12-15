@@ -41,6 +41,10 @@ try {
         @{Name='partial'; Omit=@('ftp','s3','ssh','image','pdf','yaml','markdown')},
         @{Name='json-only'; Include=@('json')},
         @{Name='image-only'; Include=@('image')},
+        @{Name='table-only'; Include=@('table')},
+        @{Name='web-only'; Include=@('web')},
+        @{Name='svg-only'; Include=@('svg')},
+        $(if ($IsWindows) { @{Name='compat-only'; Include=@('compat')} }),
         $(if ($IsWindows) { @{Name='pdf-only'; Include=@('pdf')} }),
         @{Name='no-viewer'; Disable='viewer'; Omit=@('ssh','sftp')},
         @{Name='no-shell'; Disable='terminal'},
@@ -135,10 +139,16 @@ try {
                     if ($case.Name -eq 'sql-only') { 'plugin_returns_utf8_and_rejects_writes_before_execution' }
                 }
                 'itinavis_files_ui' {'restored_gallery_and_finder_controls_follow_viewer_availability'}
-                'itinavis_viewer' {'document_plugins_follow_availability_without_losing_rules'}
+                'itinavis_viewer' {
+                    'document_plugins_follow_availability_without_losing_rules'
+                    if ($case.Name -in 'table-only','web-only','full') {
+                        'csv_and_map_visitors_transfer_the_full_data_through_the_native_abi'
+                    }
+                }
                 'itinavis_viewer_ui' {
                     if ($case.Name -eq 'core') { 'disabled_viewers_leave_remote_files_in_the_prefix_viewer' }
-                    if ($case.Name -eq 'image-only') { 'large_remote_picture_waits_for_confirmation_then_converts_to_bgra' }
+                    if ($case.Name -eq 'image-only') { 'remote_31_kib_loads_automatically_and_converts_to_bgra' }
+                    if ($case.Name -eq 'svg-only') { 'transparent_svg_keeps_xml_in_the_same_download' }
                     if ($case.Name -eq 'pdf-only') { 'remote_pdf_waits_for_confirmation_without_decoding' }
                 }
                 'itinavis_ssh' {

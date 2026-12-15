@@ -305,12 +305,14 @@ impl Worker<'_> {
     }
 
     fn current(&self, item: &Entry) {
-        self.progress
+        let mut stats = self
+            .progress
             .stats
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .current
-            .clone_from(&item.path);
+            .unwrap_or_else(|e| e.into_inner());
+        stats.current.clone_from(&item.path);
+        stats.file = (item.kind == Kind::File && self.action != Action::Delete)
+            .then(|| (self.progress.bytes.load(Relaxed), item.size));
     }
 
     fn completed(&self, item: &Entry, target: Option<&Path>, instant: bool) {

@@ -661,6 +661,7 @@ impl Workspace {
             self.set_transfer_rate(next.transfer.rate_kib, cx);
         }
         let old = std::mem::replace(&mut self.settings, next);
+        self.settings.viewers.size_units.apply();
         if let Some(preview) = &self.preview {
             preview
                 .pane

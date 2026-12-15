@@ -5,6 +5,7 @@ edition.workspace = true
 authors.workspace = true
 
 [dependencies]
+itinavis = {path = "../../crates/itinavis"}
 itinavis-plugins.workspace = true
 serde = {version = "1", features = ["derive"]}
 itinavis-viewer-sdk = { version = "0.2.0", path = "../../sdk/itinavis-viewer-sdk" }

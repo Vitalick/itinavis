@@ -1,4 +1,4 @@
-//! Read-only semantic styles shared by SSH grammars and viewer extensions.
+//! Semantic styles shared by SSH grammars and viewer extensions.
 use gpui_kit::{
     Context, HighlightStyle, SharedString, Window,
     base::input::{
@@ -35,14 +35,21 @@ impl InputHighlighter for Semantic {
     fn update(
         &mut self,
         edit: Option<InputEdit>,
-        _: &Rope,
+        text: &Rope,
         _: bool,
         _: &mut Window,
         _: &mut Context<EditorState>,
     ) {
-        // Never paint stale byte offsets if an editor becomes editable.
+        // SSH grammars can regenerate offsets on edits. External providers
+        // are not run on keystrokes, so invalidate their old token ranges.
         if edit.is_some() {
-            self.spans = Rc::default();
+            self.spans = match self.language.as_ref() {
+                "ssh_config" | "ssh_keys" => Rc::new(super::ssh::parse(
+                    &text.to_string(),
+                    self.language.as_ref() == "ssh_keys",
+                )),
+                _ => Rc::default(),
+            };
         }
     }
 

@@ -171,6 +171,12 @@ impl Document {
     }
 
     pub fn open(file: Location) -> io::Result<Self> {
+        Self::open_bounded(file, None)
+    }
+
+    /// Opening a preview for editing must read the entire snapshot, including
+    /// bytes past a previously displayed prefix, before it can ever be saved.
+    pub fn open_bounded(file: Location, budget: Option<u64>) -> io::Result<Self> {
         let folder = file.at(file
             .path
             .parent()
@@ -185,12 +191,19 @@ impl Document {
         if info.size.is_some_and(|n| n > MAX_BYTES as u64) {
             return Err(ErrorKind::FileTooLarge.into());
         }
+        let limit = budget.unwrap_or(MAX_BYTES as u64).min(MAX_BYTES as u64);
+        if info.size.is_some_and(|n| n > limit) {
+            return Err(ErrorKind::QuotaExceeded.into());
+        }
         let id = source.transfer_id(path)?;
         let mut original = Vec::new();
         source
             .open_checked(path, id)?
-            .take((MAX_BYTES + 1) as u64)
+            .take(limit + 1)
             .read_to_end(&mut original)?;
+        if limit < MAX_BYTES as u64 && original.len() as u64 > limit {
+            return Err(ErrorKind::QuotaExceeded.into());
+        }
         let text = Text::decode(&original)?;
         if info.size.is_some_and(|n| n != original.len() as u64)
             || source.transfer_id(path)? != id
@@ -303,6 +316,23 @@ mod tests {
         ] {
             assert!(Text::decode(bytes).is_err());
         }
+    }
+
+    #[test]
+    fn a_bounded_read_never_yields_an_editable_prefix() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = Location {
+            source: Arc::new(crate::LocalFiles),
+            path: temp.path().join("input.js"),
+        };
+        let body = format!("{}// last line", " ".repeat(16384));
+        fs::write(&file.path, &body).unwrap();
+        assert!(matches!(
+            Document::open_bounded(file.clone(), Some(16384)),
+            Err(error) if error.kind() == ErrorKind::QuotaExceeded
+        ));
+        let full = Document::open_bounded(file, Some(body.len() as u64)).unwrap();
+        assert_eq!(full.body(), body);
     }
 
     #[test]

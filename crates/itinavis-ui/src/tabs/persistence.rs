@@ -154,6 +154,9 @@ impl Workspace {
                 for &tab in &group.tabs {
                     let slot = &self.files[&tab];
                     let pane = slot.pane.read(cx);
+                    if pane.is_analysis() {
+                        continue;
+                    }
                     let folder = pane.folder();
                     let mut resume = Resume::capture(slot, cx);
                     if !named {

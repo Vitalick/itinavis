@@ -1153,6 +1153,7 @@ async fn copy_to_neighbor_and_inspect_operations(cx: &mut TestAppContext) {
     assert_eq!(std::fs::read(dest.join("sample.txt")).unwrap(), b"keep");
     press("home", cx);
     press("down", cx);
+    let source_id = cx.update(|cx| workspace.read(cx).active);
     press("ctrl-shift-s", cx);
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
@@ -1165,8 +1166,13 @@ async fn copy_to_neighbor_and_inspect_operations(cx: &mut TestAppContext) {
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert!(win.find("space-map").visible());
+        let w = workspace.read(cx);
+        assert_ne!(w.active, source_id);
+        assert_eq!(w.group(source_id), w.group(w.active));
+        assert!(w.active_pane(cx).is_analysis());
+        assert!(win.find(("tab", w.active)).visible());
         assert_eq!(
-            workspace.read(cx).active_pane(cx).current().unwrap().size,
+            w.files[&source_id].pane.read(cx).current().unwrap().size,
             Some(4)
         );
         win.click("job-close", cx);

@@ -3,6 +3,75 @@ use crate::settings::{Appearance, TabWidth};
 use gpui_kit::{component::ActiveTheme, point, size};
 use std::time::Duration;
 
+#[gpui_kit::test]
+async fn double_click_centers_the_visible_workspace_divider(cx: &mut TestAppContext) {
+    use gpui_kit::{MouseButton, MouseDownEvent};
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::open_workspace(folder, true, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1160.), px(760.)));
+    cx.update_window(window, |_, win, cx| {
+        win.activate_window();
+        workspace.update(cx, |w, cx| {
+            if w.groups.len() == 1 {
+                w.split(itinavis::Axis::Columns, win, cx);
+            }
+            w.ratios.insert(1, 0.65);
+            w.layout_epoch += 1;
+            cx.notify();
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let seam = cx
+        .update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let split = win.find(("workspace-split", 1usize)).bounds();
+            let right = win.find(("body", 1usize)).bounds();
+            assert!(right.left() > split.center().x + px(40.));
+            point(
+                win.find(("split-second", 1usize)).bounds().left(),
+                split.center().y,
+            )
+        })
+        .unwrap();
+    cx.update_window(window, |_, win, cx| {
+        win.simulate_mouse_move(seam, cx);
+        win.render_frame(cx);
+        win.dispatch_event(
+            gpui_kit::PlatformInput::MouseDown(MouseDownEvent {
+                position: seam,
+                button: MouseButton::Left,
+                click_count: 2,
+                ..Default::default()
+            }),
+            cx,
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(workspace.read(cx).ratios[&1], 0.5);
+        let half = win.find(("workspace-split", 1usize)).bounds().center().x;
+        let edge = win.find(("split-second", 1usize)).bounds().left();
+        assert!((edge - half).abs() <= px(1.), "{edge:?} vs {half:?}");
+    })
+    .unwrap();
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Surface {
     height: f32,

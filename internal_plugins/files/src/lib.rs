@@ -102,6 +102,16 @@ pub trait FileSource: Send + Sync + std::any::Any {
             next: None,
         })
     }
+    /// Check for cancellation inside a page when it requires multiple network
+    /// requests. Ordinary providers are already checked at page boundaries.
+    fn list_page_checked(
+        &self,
+        folder: &Path,
+        token: Option<&str>,
+        _check: &dyn Fn() -> io::Result<()>,
+    ) -> io::Result<Listing> {
+        self.list_page(folder, token)
+    }
     fn finish_listing(&self, _entries: &mut [Entry]) -> io::Result<()> {
         Ok(())
     }
@@ -115,7 +125,7 @@ pub trait FileSource: Send + Sync + std::any::Any {
         let mut entries = Vec::new();
         loop {
             check()?;
-            let page = self.list_page(folder, token.as_deref())?;
+            let page = self.list_page_checked(folder, token.as_deref(), check)?;
             entries.extend(page.entries);
             token = page.next;
             let Some(t) = &token else { break };

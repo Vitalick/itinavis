@@ -551,6 +551,85 @@ async fn conflict_survives_tab_change_frees_the_serial_queue_and_can_be_answered
 }
 
 #[gpui_kit::test]
+async fn three_panes_skip_terminals_and_pick_a_destination_before_review(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = |name| {
+        let path = temp.path().join(name);
+        fs::create_dir(&path).unwrap();
+        Location {
+            path,
+            source: Arc::new(LocalFiles),
+        }
+    };
+    let left = folder("left");
+    let source = folder("middle");
+    let right = folder("right");
+    fs::write(source.path.join("send.txt"), b"keep").unwrap();
+    let (window, workspace) = workspace(cx, &left).await;
+    let (middle_id, right_id) = cx
+        .update_window(window, |_, win, cx| {
+            workspace.update(cx, |w, cx| {
+                w.solo = false;
+                let middle = w.split_leaf(w.active, crate::SplitAxis::Columns);
+                w.add_files(middle, source.clone(), win, cx);
+                let last = w.split_leaf(middle, crate::SplitAxis::Columns);
+                w.add_files(last, right.clone(), win, cx);
+                w.activate(middle, cx);
+                win.focus(&w.focus, cx);
+                (middle, last)
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        workspace.update(cx, |w, cx| {
+            w.update_pane(cx, |p, cx| p.step(1, cx));
+            assert_eq!(w.active, middle_id);
+            w.files.get_mut(&right_id).unwrap().terminal_tab = true;
+            assert_eq!(w.destination(cx).unwrap().path, left.path);
+            assert_eq!(w.transfer_direction(cx), Some("←"));
+            w.confirm_file(false, win, cx);
+            w.files.get_mut(&right_id).unwrap().terminal_tab = false;
+        });
+        win.render_frame(cx);
+        assert_eq!(win.find("tx-path").value(), left.path.to_str());
+        win.press("escape", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.press("f5", cx);
+        win.render_frame(cx);
+        assert!(win.find("transfer-target-picker").visible());
+        assert!(win.find("transfer-target-highlight").visible());
+        win.press("escape", cx);
+        assert!(!win.has_active_dialog(cx));
+        assert!(workspace.read(cx).transfers.highlight.is_none());
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.press("f5", cx);
+        win.render_frame(cx);
+        win.press("left", cx);
+        assert_eq!(workspace.read(cx).transfers.highlight, Some(0));
+        win.press("right", cx);
+        assert_eq!(workspace.read(cx).transfers.highlight, Some(right_id));
+        win.press("enter", cx);
+        win.render_frame(cx);
+        assert_eq!(win.find("tx-path").value(), right.path.to_str());
+        assert_eq!(win.find("ok").focused(), Some(true));
+        win.press("escape", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(fs::read(source.path.join("send.txt")).unwrap(), b"keep");
+    assert!(!left.path.join("send.txt").exists());
+    assert!(!right.path.join("send.txt").exists());
+}
+
+#[gpui_kit::test]
 async fn f5_focuses_copy_and_one_enter_waits_for_scan_but_never_overwrites(
     cx: &mut TestAppContext,
 ) {

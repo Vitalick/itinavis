@@ -23,16 +23,13 @@ try {
         Copy-Item -LiteralPath $Path -Destination $target
         $names.Add($Name)
     }
-    $plugins = 'itinavis-outline','itinavis-table'
-    $binaries = @('itinavis-ui','itinavis-cli') + $plugins
+    $binaries = @('itinavis-ui','itinavis-cli')
     $ext = if ($IsWindows) { 'dll' } elseif ($IsMacOS) { 'dylib' } else { 'so' }
     # Package the source-controlled list, never a user's third-party modules.
     . "$PSScriptRoot/PluginNames.ps1"
     $modules = @((Get-ItinavisModuleNames $ext).Values | Sort-Object)
     if (!$modules.Count) { throw 'No native plugin sources.' }
     if ($CoreOnly) {
-        $plugins = @()
-        $binaries = @('itinavis-ui','itinavis-cli')
         $modules = @()
     }
     # Refuse stale registration-only files left by an older build. The staged
@@ -54,13 +51,7 @@ try {
     if (!$IsMacOS) {
         foreach ($binary in $binaries) {
             $file = if ($IsWindows) { "$binary.exe" } else { $binary }
-            $destination = $file
-            if ($binary -in $plugins) {
-                $id = $binary -creplace '^itinavis-', ''
-                Add-ItinavisPackageFile "plugins/$id/plugin.json" "plugins/$binary/plugin.json"
-                $destination = "plugins/$binary/$file"
-            }
-            Add-ItinavisPackageFile (Join-Path $metadata.target_directory "release/$file") $destination
+            Add-ItinavisPackageFile (Join-Path $metadata.target_directory "release/$file") $file
         }
         foreach ($name in $modules) {
             Add-ItinavisPackageFile (Join-Path $metadata.target_directory "release/plugins/$name") "plugins/$name"
@@ -83,9 +74,12 @@ try {
         $null = $notices.AppendLine()
     }
     # Cargo reports a null source for local patches as well as workspace members.
-    foreach ($dep in ($metadata.packages | Where-Object { $_.source -or $_.name -eq 'gpui-fast-windows' } | Sort-Object name, version)) {
+    foreach ($dep in ($metadata.packages | Where-Object { $_.source -or $_.name -in 'gpui-fast-windows','russh-sftp' } | Sort-Object name, version)) {
         $null = $notices.AppendLine("$($dep.name) $($dep.version)  $($dep.license)")
         $null = $notices.AppendLine("https://crates.io/crates/$($dep.name)/$($dep.version)")
+        if ($dep.name -eq 'russh-sftp' -and !$dep.source) {
+            $null = $notices.AppendLine('Itinavis exposes the underlying SFTP session to support cancellable directory reads.')
+        }
         if ($dep.name -eq 'two-face') {
             # Include the upstream bat notice and all embedded syntax licenses
             # from two_face::acknowledgement::listing().for_syntaxes().

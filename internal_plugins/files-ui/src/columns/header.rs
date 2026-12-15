@@ -34,6 +34,7 @@ impl FilePane {
         let name = title.clone();
         let key = field.id.clone();
         let classic = self.design() == FileDesign::Classic;
+        let sortable = content::split(&key).is_none();
         let sort = self
             .set()
             .sort
@@ -82,7 +83,7 @@ impl FilePane {
                     .items_center()
                     .pl_1()
                     .truncate()
-                    .when(classic, |d| d.cursor_pointer())
+                    .when(classic && sortable, |d| d.cursor_pointer())
                     .when(!classic && sort.is_some(), |d| {
                         d.font_weight(FontWeight::MEDIUM)
                             .text_color(cx.theme().foreground)
@@ -99,13 +100,19 @@ impl FilePane {
                     )
                     .when_some(arrow, |d, s| d.child(s))
                     .tooltip(move |win, cx| {
-                        Tooltip::new(format!("{title} · {}", label("field_sort_hint")))
-                            .build(win, cx)
+                        let text = if sortable {
+                            format!("{title} · {}", label("field_sort_hint"))
+                        } else {
+                            title.clone()
+                        };
+                        Tooltip::new(text).build(win, cx)
                     })
-                    .on_click(cx.listener(move |pane, event: &ClickEvent, _, cx| {
-                        cx.emit(PaneEvent::Activate);
-                        pane.sort_column(&key, event.modifiers().shift, cx);
-                    }))
+                    .when(sortable, |d| {
+                        d.on_click(cx.listener(move |pane, event: &ClickEvent, _, cx| {
+                            cx.emit(PaneEvent::Activate);
+                            pane.sort_column(&key, event.modifiers().shift, cx);
+                        }))
+                    })
                     .when(!pinned, |d| {
                         d.on_drag(Move(id, ix), move |_, _, _, cx| {
                             cx.stop_propagation();
@@ -260,7 +267,7 @@ impl FilePane {
             menu = menu.item(
                 PopupMenuItem::new(field.title())
                     .checked(field.visible)
-                    .disabled(key == "name")
+                    .disabled(key == "name" || (!field.visible && !self.set().can_show(&key)))
                     .on_click(move |_, _, cx| {
                         let _ = owner.update(cx, |p, cx| {
                             if let Some(field) = p.set_mut().fields.iter_mut().find(|f| f.id == key)
@@ -339,7 +346,7 @@ impl FilePane {
                     self.entry_name(&item.path, item.kind == Kind::Folder)
                         .to_string()
                 } else {
-                    values::value(item, &column.id, self.options.exact_bytes)
+                    self.column_value(item, &column.id)
                         .unwrap_or_else(|| label("field_none"))
                 };
                 let gutter = if column.id == "name" { 48. } else { 14. };

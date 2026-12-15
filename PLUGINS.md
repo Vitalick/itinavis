@@ -10,8 +10,8 @@ The core package runs with an empty `plugins/` directory. Put trusted modules in
 - **Plugin settings** appears only when a loaded module declares options. For example, change image orientation handling or the table column width. Apply the changes and reopen the preview. Cancelling leaves the last applied values in place.
 - If a provider fails to load, the other modules remain available. A restored tab displays the missing plugin ID. Restore or enable the module and restart to use that tab again.
 - Run `itinavis-cli plugins` to print the same registry. `--workspace DIRECTORY` or `--portable` selects the profile. For a single process, `ITINAVIS_DISABLE_PLUGINS=ssh,s3` disables the named modules.
-- On Windows, run `.\Install-Itinavis.ps1 -CoreOnly` in the extracted package for a new local installation. With a full archive, `.\Install-Itinavis.ps1 -Plugins sftp,json,outline` installs those modules and SSH. Selecting HTTP also installs WebDAV. Selective updates retain other installed modules. Use Settings to disable them.
-- To build a package from source, build the release applications and helpers as described in the README. For the full set, run `./packaging/Build-Plugins.ps1 -Release` and then `./packaging/Package.ps1`. Run `./packaging/Package.ps1 -CoreOnly` to omit the optional binaries.
+- On Windows, run `.\Install-Itinavis.ps1 -CoreOnly` in the extracted package for a new local installation. With a full archive, `.\Install-Itinavis.ps1 -Plugins sftp,json,markdown` installs those modules and SSH. Selecting HTTP also installs WebDAV. Selective updates retain other installed modules. Use Settings to disable them.
+- To build a package from source, build the release applications as described in the README. For the full set, run `./packaging/Build-Plugins.ps1 -Release` and then `./packaging/Package.ps1`. Run `./packaging/Package.ps1 -CoreOnly` to omit the optional binaries.
 
 Both packages ship the same UI and CLI executables. Local files, local shells, text and hex previews, syntax highlighting, search, editing, transfers, serial ports, TCP, Telnet and the rclone adapter are built in. The adapter needs a separate rclone executable. You can still disable built-in tools under **Settings > Plugins**. The local file and terminal surfaces always remain available there.
 
@@ -25,10 +25,25 @@ Both packages ship the same UI and CLI executables. Local files, local shells, t
 | `analysis` | `multi-analysis` | Disk usage data and map layout |
 | `json`, `toml`, `yaml`, `markdown` | `viewer-json`, `viewer-toml`, `viewer-yaml`, `viewer-markdown` | Independent formatted document previews |
 | `image`, `pdf` | `viewer-image`, `viewer-pdf` | Still images and PDF pages. PDF is available on Windows. |
+| `table` | `viewer-table` | Sort and filter CSV, TSV and JSON Lines |
+| `web` | `viewer-web` | JavaScript and CSS formatting and adjacent source maps |
+| `svg` | `viewer-svg` | Static SVG rendering with an XML source view |
+| `compat` | `multi-compat` | WCX, WFX, WLX and WDX on Windows |
 
-Each viewer plugin depends on the built-in `viewer`. With a formatter disabled, F3 and Ctrl+Q keep the source view and syntax highlighting. With a media plugin missing, the viewer can still show the file prefix as text or hex. The optional `itinavis-outline` and `itinavis-table` programs use explicit F3 associations. See the [viewer SDK](sdk/itinavis-viewer-sdk/README.md) to associate custom extensions with existing languages or supply your own syntax tokens.
+Each viewer plugin depends on the built-in `viewer`. With a formatter disabled, F3 and Ctrl+Q keep the source view and syntax highlighting. With a media plugin missing, the viewer can still show the file prefix as text or hex. Markdown outlines and tables run inside the native viewers. The standalone programs under `sdk/examples` demonstrate the executable protocol. See the [viewer SDK](sdk/itinavis-viewer-sdk/README.md) to associate custom extensions with existing languages or supply your own syntax tokens.
 
 **Network > Import servers from XML** opens a preview. Each skipped profile names its unavailable provider. A combined session can use its remaining channel. Review the selected rows and apply the changes explicitly. Opening the preview never connects to a server.
+
+## Windows modules
+
+Install `multi-compat.dll` with the other plugins. Place a trusted WCX, WFX, WLX or WDX library in `plugins/` or one subfolder below it with its dependencies. Suffixes ending in `64` are recognized too. Keep `itinavis-cli.exe` next to the desktop application. Restart and check the plugin list in Settings. For example, `demo.wcx64` appears as `wcx-demo`. Give different modules of one format distinct filenames. The DLL architecture must match the application. Discovery checks the PE header. Missing DLL dependencies or exports may only surface on first use.
+
+- **WCX**. Select a local archive and run the module from Tools. The archive opens as a read-only folder. Copy files or directories out of it.
+- **WFX**. Open the provider root from the same menu to browse and read files. Password prompts, interactive provider dialogs and writes are unsupported.
+- **WLX**. Select a local file and launch the viewer from the menu, or associate extensions with it for F3. It opens a separate window.
+- **WDX**. Select a local file to inspect its fields. Use the local columns settings to add fields from a module.
+
+These libraries run in another process with access to the current user's data. Install only trusted modules. WCX, WFX and WDX requests have a 15-second deadline and start with fresh state each time. Password callbacks, multi-volume archives and other advanced operations may be unavailable. Compatibility covers the operations listed above. Registration alone cannot guarantee that every version will work.
 
 ## Add an executable provider
 

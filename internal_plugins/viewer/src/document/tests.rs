@@ -9,6 +9,8 @@ fn document_plugins_follow_availability_without_losing_rules() {
         (Kind::Json, "items.json"),
         (Kind::Toml, "config.toml"),
         (Kind::Yaml, "settings.yml"),
+        (Kind::Table, "data.ndjson"),
+        (Kind::Web, "main.min.css"),
     ]
     .into_iter()
     .enumerate()
@@ -22,8 +24,17 @@ fn document_plugins_follow_availability_without_losing_rules() {
         let result = Document::parse(kind, kind.sample());
         if kind.available() {
             let doc = result.unwrap();
-            assert_eq!(doc.title, kind.name());
-            assert!(!doc.rows.is_empty());
+            if kind == Kind::Table {
+                assert_eq!(doc.title, "CSV");
+                assert!(doc.table.is_some());
+            } else {
+                assert_eq!(doc.title, kind.name());
+            }
+            if kind == Kind::Web {
+                assert!(doc.web.unwrap().formatted.unwrap().contains("sum("));
+            } else {
+                assert!(!doc.rows.is_empty());
+            }
         } else {
             assert_eq!(result.unwrap_err(), "plugin_unavailable");
         }
@@ -36,9 +47,43 @@ fn document_plugins_follow_availability_without_losing_rules() {
 
 #[test]
 fn oversized_sources_never_reach_a_parser() {
-    let large = " ".repeat(MAX_BYTES + 1);
     for rule in Rules::default().formats {
+        let max = if rule.kind == Kind::Web {
+            wire::web::MAX_SOURCE
+        } else {
+            MAX_BYTES
+        };
+        let large = " ".repeat(max + 1);
         assert_eq!(Document::parse(rule.kind, &large).unwrap_err(), "limit");
+    }
+}
+
+#[test]
+fn markdown_omits_incomplete_headings_in_a_partial_preview() {
+    let doc = Document::preview(Kind::Markdown, "# One\n\n## Two\n# Thre", "md", true).unwrap();
+    assert_eq!(doc.rows.len(), 2);
+    assert_eq!(doc.rows[1].line, 3);
+}
+
+#[test]
+fn csv_and_map_visitors_transfer_the_full_data_through_the_native_abi() {
+    if Kind::Table.available() {
+        let doc =
+            Document::preview(Kind::Table, "id;name\n20;Яна\n3;Ева\n9;Par", "csv", true).unwrap();
+        let table = doc.table.unwrap();
+        assert_eq!(table.cells.len(), 2);
+        assert_eq!(table.columns[1].title, "name");
+        assert_eq!(table.visible("ева", None), [1]);
+        assert_eq!(doc.rows[1].line, 3);
+    }
+    if Kind::Web.available() {
+        let doc = Document::preview(Kind::Web, "p{color:red}", "CSS", false).unwrap();
+        assert!(doc.web.unwrap().formatted.unwrap().contains("color: red"));
+        let files =
+            web::sources(r#"{"version":3,"sources":["x.ts"],"sourcesContent":["let n:number;"]}"#)
+                .unwrap();
+        assert_eq!(files[0].name, "x.ts");
+        assert_eq!(files[0].text, "let n:number;");
     }
 }
 

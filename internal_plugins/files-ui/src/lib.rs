@@ -54,6 +54,9 @@ use std::{
 };
 
 pub enum PaneEvent {
+    OpenAnalysis(Entity<FilePane>),
+    CloseAnalysis,
+    ExpandAnalysis,
     DropFiles(Box<FolderDrop>),
     Activate,
     Reveal,
@@ -112,6 +115,7 @@ enum Row {
 
 pub struct FilePane {
     folder: Location,
+    analysis: Option<Entity<usage::SpaceAnalysis>>,
     drives: drives::Drives,
     activities: Activities,
     side: navigation::Side,
@@ -170,21 +174,15 @@ struct Load {
     _task: Task<()>,
     history_ix: Option<usize>,
     result: Option<search::Reveal>,
-    _lifetime: std::sync::Arc<()>,
+    lifetime: Arc<()>,
+    message: Option<SharedString>,
 }
 
 pub fn format_size(bytes: u64, exact: bool) -> String {
-    if exact || bytes < 1024 {
+    if exact {
         return format!("{bytes} {}", label("unit"));
     }
-    let mut value = bytes as f64;
-    for unit in ["KiB", "MiB", "GiB", "TiB", "PiB", "EiB"] {
-        value /= 1024.;
-        if value < 1024. {
-            return format!("{} {unit}", decimal(value));
-        }
-    }
-    bytes.to_string()
+    itinavis::sizes::Units::active().format(bytes)
 }
 
 fn decimal(value: f64) -> String {
@@ -200,9 +198,19 @@ impl EventEmitter<PaneEvent> for FilePane {}
 
 impl FilePane {
     pub fn new(folder: Location, options: PaneOptions, cx: &mut Context<Self>) -> Self {
+        Self::new_inner(folder, options, None, cx)
+    }
+
+    fn new_inner(
+        folder: Location,
+        options: PaneOptions,
+        analysis: Option<Entity<usage::SpaceAnalysis>>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let options = options.for_source(folder.source.is_remote());
         let mut pane = Self {
             drives: drives::Drives::new(&folder, cx),
+            analysis,
             activities: Activities::default(),
             folder,
             side: navigation::Side::default(),
@@ -241,7 +249,9 @@ impl FilePane {
             report: None,
             search: None,
         };
-        pane.reload(cx);
+        if pane.analysis.is_none() {
+            pane.reload(cx);
+        }
         pane
     }
 
@@ -323,7 +333,10 @@ impl FilePane {
     }
 
     pub fn ready(&self) -> bool {
-        self.load.is_none() && !self.history.is_empty() && !self.is_computer()
+        !self.is_analysis()
+            && self.load.is_none()
+            && !self.history.is_empty()
+            && !self.is_computer()
     }
 
     /// A failed navigation can leave a usable previous folder (`ready()`).
@@ -391,6 +404,7 @@ impl FilePane {
             .collect()
     }
     pub fn mark(&mut self, cx: &mut Context<Self>) {
+        self.interrupt_navigation(cx);
         if !self.ready() || self.nested_map_selection() {
             return;
         }
@@ -404,6 +418,7 @@ impl FilePane {
         }
     }
     pub fn mark_all(&mut self, cx: &mut Context<Self>) {
+        self.interrupt_navigation(cx);
         if !self.ready() {
             return;
         }
@@ -503,6 +518,9 @@ impl FilePane {
     }
 
     pub fn reload(&mut self, cx: &mut Context<Self>) {
+        if self.is_analysis() {
+            return;
+        }
         if self.folder.source.local_staging() && !self.folder.source.is_remote() {
             system_icons::refresh_folder(&self.folder.path, cx);
         }
@@ -644,7 +662,31 @@ impl FilePane {
         }
     }
 
+    /// There must be a previously accepted folder to return to.
+    pub fn can_interrupt_navigation(&self) -> bool {
+        !self.history.is_empty() && self.load.as_ref().is_some_and(|job| job.message.is_some())
+    }
+
+    /// Cancel only the tentative visit, keeping the visible folder, cursor and marks.
+    pub fn interrupt_navigation(&mut self, cx: &mut Context<Self>) {
+        if !self.can_interrupt_navigation() {
+            return;
+        }
+        self.load = None;
+        self.sizes.map_after_open = None;
+        self.failed_address();
+        cx.emit(PaneEvent::Selection);
+        cx.notify();
+    }
+
+    fn loading_message(&self) -> Option<SharedString> {
+        self.load.as_ref()?.message.clone()
+    }
+
     fn load_directory(&mut self, target: Visit, history_ix: Option<usize>, cx: &mut Context<Self>) {
+        if self.is_analysis() {
+            return;
+        }
         if self.sizes.map_after_open.as_ref() != Some(&target.path) {
             self.sizes.map_after_open = None;
         }
@@ -664,14 +706,18 @@ impl FilePane {
         }
         cx.emit(PaneEvent::Selection);
         let source = self.folder.source.clone();
-        let lifetime = std::sync::Arc::new(());
-        let alive = std::sync::Arc::downgrade(&lifetime);
+        let message = source
+            .is_remote()
+            .then(|| format!("{} · {}", label("loading"), self.path_label(&target.path)).into());
+        let lifetime = Arc::new(());
+        let alive = Arc::downgrade(&lifetime);
+        let owner = alive.clone();
         let job = cx.background_spawn(async move {
             let result = source.list_checked(&target.path, &|| {
-                alive
-                    .upgrade()
-                    .map(|_| ())
-                    .ok_or_else(|| std::io::ErrorKind::Interrupted.into())
+                if alive.strong_count() == 0 {
+                    return Err(std::io::ErrorKind::Interrupted.into());
+                }
+                Ok(())
             });
             (target, result)
         });
@@ -679,6 +725,13 @@ impl FilePane {
         let task = cx.spawn(async move |pane, cx| {
             let (target, result) = job.await;
             let _ = pane.update(cx, |pane, cx| {
+                if !pane
+                    .load
+                    .as_ref()
+                    .is_some_and(|job| owner.as_ptr() == Arc::as_ptr(&job.lifetime))
+                {
+                    return;
+                }
                 let reveal = pane.load.take().and_then(|load| load.result);
                 match result {
                     Ok(entries) => {
@@ -702,7 +755,8 @@ impl FilePane {
             _task: task,
             history_ix,
             result: None,
-            _lifetime: lifetime,
+            lifetime,
+            message,
         });
         cx.notify();
     }
@@ -759,6 +813,7 @@ impl FilePane {
     }
 
     fn set_cursor(&mut self, row: Row, cx: &mut Context<Self>) {
+        self.interrupt_navigation(cx);
         self.gestures.reset_range();
         if self.selected.replace(row) != Some(row) {
             self.preview_folder(cx);
@@ -802,6 +857,7 @@ impl FilePane {
     }
 
     pub fn open(&mut self, cx: &mut Context<Self>) {
+        self.interrupt_navigation(cx);
         if self.is_computer() {
             self.open_place(cx);
             return;
@@ -1065,6 +1121,24 @@ impl FilePane {
                     }),
             );
         }
+        if self.entries[i].kind == Kind::Folder && ActivityKind::Space.enabled() {
+            let owner = cx.weak_entity();
+            let target = path.clone();
+            let caption = if self.activities.in_tabs() {
+                "space_open_tab"
+            } else {
+                "size_map"
+            };
+            menu = menu.item(
+                PopupMenuItem::new(label(caption)).on_click(move |_, win, cx| {
+                    let _ = owner.update(cx, |p, cx| {
+                        if p.current().is_some_and(|e| e.path == *target) {
+                            p.open_analysis(true, win, cx);
+                        }
+                    });
+                }),
+            );
+        }
         if !self.folder.source.is_remote()
             && self.entries[i].kind == Kind::Folder
             && itinavis_plugins::enabled(itinavis_plugins::Plugin::LocalTerminal)
@@ -1113,19 +1187,80 @@ impl FilePane {
     }
 
     fn listing(&self, cx: &Context<Self>) -> Div {
-        div()
+        let content = div()
             .flex_1()
             .min_h_0()
             .min_w_0()
             .overflow_hidden()
             .child(container_query(cx.processor(
                 |pane, size: Size<Pixels>, window, cx| pane.render_listing(size, window, cx),
-            )))
+            )));
+        let Some(message) = self.loading_message() else {
+            return content;
+        };
+        let can_cancel = self.can_interrupt_navigation();
+        div()
+            .relative()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .overflow_hidden()
+            .child(
+                content
+                    .capture_any_mouse_down(
+                        cx.listener(|pane, _, _, cx| pane.interrupt_navigation(cx)),
+                    )
+                    .on_scroll(cx.listener(|pane, _, _, cx| pane.interrupt_navigation(cx))),
+            )
+            .child(
+                div()
+                    .id("remote-listing-progress")
+                    .test_support()
+                    .role(Role::Status)
+                    .aria_label(message.clone())
+                    .absolute()
+                    .bottom_2()
+                    .right_2()
+                    .max_w(relative(0.94))
+                    .occlude()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .shadow_md()
+                    .bg(cx.theme().popover)
+                    .text_color(cx.theme().popover_foreground)
+                    .text_sm()
+                    .child(gpui_kit::component::spinner::Spinner::new().small())
+                    .child(div().min_w_0().truncate().child(message))
+                    .when(can_cancel, |d| {
+                        d.child(
+                            Button::new("cancel-remote-listing")
+                                .small()
+                                .ghost()
+                                .label(label("cancel"))
+                                .on_click(
+                                    cx.listener(|pane, _, _, cx| pane.interrupt_navigation(cx)),
+                                ),
+                        )
+                    }),
+            )
     }
 }
 
 impl FilePane {
     fn body(&self, size: Size<Pixels>, window: &Window, cx: &Context<Self>) -> Div {
+        if let Some(view) = &self.analysis {
+            return div()
+                .size_full()
+                .p_2()
+                .min_h_0()
+                .min_w_0()
+                .child(view.clone());
+        }
         // A horizontal split may leave little more than two file rows. Keep
         // access to mounted volumes and the address on one line when possible.
         let progress = self.scan.is_some() || self.partial.is_some() || self.report.is_some();

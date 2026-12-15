@@ -298,6 +298,23 @@ impl FileSource for Remote {
     fn list_page(&self, p: &Path, token: Option<&str>) -> io::Result<Listing> {
         self.0.call(Request::Page(p.into(), token.map(Into::into)))
     }
+    fn list_page_checked(
+        &self,
+        p: &Path,
+        token: Option<&str>,
+        check: &dyn Fn() -> io::Result<()>,
+    ) -> io::Result<Listing> {
+        if !self.1.checked_page {
+            return self.list_page(p, token);
+        }
+        self.0.with(
+            Request::CheckedPage(p.into(), token.map(Into::into)),
+            Context {
+                advance: Some(&mut |_| check()),
+                ..Default::default()
+            },
+        )
+    }
     fn finish_listing(&self, entries: &mut [Entry]) -> io::Result<()> {
         if self.virtual_directories() {
             let mut out: Vec<Entry> = self.0.call(Request::Finish(entries.to_vec()))?;
