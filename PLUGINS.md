@@ -11,6 +11,8 @@ The core package runs with an empty `plugins` directory. It supports local folde
 - On Windows, run `.\Install-Itinavis.ps1 -CoreOnly` in the extracted package for a new local installation. With a full archive, `.\Install-Itinavis.ps1 -Plugins sftp,viewer,outline` installs those modules and SSH. Selective updates retain other installed modules. Use Settings to disable them.
 - To build either package from source, build the release applications and helpers as described in the README, then run `./packaging/Package.ps1` or `./packaging/Package.ps1 -CoreOnly`. The latter omits the optional binaries.
 
+Both packages ship the same UI and CLI executables. They contain shared code, including the network clients. Removing a module makes its features unavailable on the next launch. It saves the space occupied by the module itself and leaves the executable sizes unchanged.
+
 | ID | Purpose |
 | --- | --- |
 | `files`, `terminal`, `local-terminal` | Built-in local surfaces |
