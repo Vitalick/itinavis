@@ -110,7 +110,7 @@ try {
     $TestProcess = [Diagnostics.ProcessStartInfo]::new((Get-Command cargo -CommandType Application | Select-Object -First 1).Source)
     $TestProcess.WorkingDirectory = $Repo
     $TestProcess.UseShellExecute = $false
-    $TestProcess.Arguments = 'test --offline --locked -p itinavis-local --test telnet_docker -- --ignored --nocapture --test-threads=1'
+    $TestProcess.Arguments = 'test --offline --locked -p itinavis-terminal-local --test telnet_docker -- --ignored --nocapture --test-threads=1'
     $Ports = @{
         ITINAVIS_TEST_TELNET = '2324/tcp'
         ITINAVIS_TEST_TELNET_TLS = '2992/tcp'

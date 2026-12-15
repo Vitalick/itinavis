@@ -1,0 +1,58 @@
+{
+  "api": 1,
+  "id": "itinavis-table",
+  "kind": "viewer",
+  "program": "itinavis-table",
+  "adapter": "manual",
+  "extensions": [
+    "csv",
+    "tsv",
+    "jsonl",
+    "ndjson"
+  ],
+  "name": {
+    "en": "Table preview",
+    "ru": "Табличный просмотр"
+  },
+  "description": {
+    "en": "Align fields in CSV, TSV and JSON Lines previews.",
+    "ru": "Просмотр CSV, TSV и JSON Lines с выравниванием по столбцам."
+  },
+  "settings": [
+    {
+      "key": "cell_width",
+      "name": {
+        "en": "Maximum cell width",
+        "ru": "Максимальная ширина ячейки"
+      },
+      "description": {
+        "en": "Longer values end with an ellipsis.",
+        "ru": "Длинные значения обрезаются с многоточием."
+      },
+      "default": "32",
+      "choices": [
+        {
+          "value": "16",
+          "name": {
+            "en": "16 characters",
+            "ru": "16 символов"
+          }
+        },
+        {
+          "value": "24",
+          "name": {
+            "en": "24 characters",
+            "ru": "24 символа"
+          }
+        },
+        {
+          "value": "32",
+          "name": {
+            "en": "32 characters",
+            "ru": "32 символа"
+          }
+        }
+      ]
+    }
+  ]
+}

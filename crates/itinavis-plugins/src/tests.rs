@@ -86,9 +86,16 @@ fn empty_installation_keeps_builtins_and_source_viewer() {
     );
     assert_eq!(
         Plugin::Json.library_name(),
-        format!("lister-json.{}", std::env::consts::DLL_EXTENSION)
+        format!("viewer-json.{}", std::env::consts::DLL_EXTENSION)
     );
     assert_eq!(Plugin::Analysis.kind(), "multi");
+    let analysis = loaded
+        .entries()
+        .iter()
+        .find(|e| e.id == "analysis")
+        .unwrap();
+    assert_eq!(analysis.name("ru"), "analysis");
+    assert_eq!(analysis.kinds(), ["content", "viewer", "interface"]);
 }
 
 #[test]
@@ -97,7 +104,23 @@ fn installed_modules_route_commands_and_handle_partial_installations() {
     let loaded = Registry::load(directory.clone(), &BTreeSet::new());
     for e in loaded.entries() {
         assert!(e.enabled, "{directory:?}: {e:?}");
+        if e.native_plugin().is_some() {
+            assert_ne!(e.name("en"), e.id);
+            assert!(!e.description("ru").is_empty());
+        }
     }
+    let analysis = loaded
+        .entries()
+        .iter()
+        .find(|e| e.id == "analysis")
+        .unwrap();
+    assert_eq!(analysis.kinds(), ["content", "viewer", "interface"]);
+    assert!(
+        loaded
+            .entries()
+            .iter()
+            .any(|e| e.id == "image" && e.settings().iter().any(|s| s.key == "auto_orientation"))
+    );
     assert!(loaded.handles(Plugin::Ssh, sdk::CLI, "exec"));
     assert!(!loaded.handles(Plugin::S3, sdk::CLI, "exec"));
     assert!(loaded.handles(Plugin::Ftp, sdk::SCHEME, "ftps"));
@@ -105,4 +128,121 @@ fn installed_modules_route_commands_and_handle_partial_installations() {
     assert_eq!(partial.active & Plugin::Sftp.bit(), 0);
     assert!(partial.handles(Plugin::S3, sdk::SCHEME, "s3"));
     assert!(partial.handles(Plugin::Import, sdk::MENU, "Import"));
+}
+
+#[test]
+fn corrupt_plugins_are_isolated_and_sdk_ids_cannot_be_shadowed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path();
+    let manifest = |id: &str, data: &[u8]| {
+        let dir = base.join(id);
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("plugin.json"), data).unwrap();
+    };
+    for id in [
+        "ssh",
+        "viewer",
+        "pdf",
+        "custom",
+        "unrelated",
+        "itinavis-outline",
+    ] {
+        let data = serde_json::json!({"api":1, "id":id, "kind":"viewer", "extensions":["abc"], "syntax":"python"});
+        manifest(id, data.to_string().as_bytes());
+    }
+    manifest("broken", b"{");
+    manifest("oversized", &[b' '; 65537]);
+    manifest(
+        "forged",
+        br#"{"api":1,"id":"custom","kind":"viewer","extensions":["abc"],"syntax":"python"}"#,
+    );
+    std::fs::write(base.join(Plugin::Ftp.library_name()), b"not a library").unwrap();
+    let loaded = Registry::load(
+        base.into(),
+        &BTreeSet::from(["ssh".into(), "custom".into()]),
+    );
+    let entry = |id: &str| loaded.entries().iter().find(|e| e.id == id).unwrap();
+    for id in ["broken", "oversized", "forged", "itinavis-outline", "ftp"] {
+        assert_eq!(entry(id).status, "invalid", "{id}");
+    }
+    for id in ["custom", "ssh"] {
+        assert_eq!(entry(id).status, "disabled");
+        assert_eq!(entry(id).name("ru"), id);
+    }
+    assert!(entry("viewer").builtin);
+    assert_eq!(entry("viewer").kind, "viewer");
+    assert!(entry("files").enabled);
+    assert_eq!(loaded.addons().len(), 1);
+    assert_eq!(loaded.addons()[0].id, "unrelated");
+    assert!(!loaded.viewer_enabled(&base.join("itinavis-outline/itinavis-outline")));
+    assert!(!loaded.viewer_enabled(&base.join("custom/tool")));
+}
+
+#[test]
+fn builtin_names_and_schema_validation_support_both_languages() {
+    for &plugin in Plugin::ALL.iter().filter(|p| p.builtin()) {
+        let metadata = Metadata::builtin(plugin);
+        for language in ["ru", "en"] {
+            assert!(metadata.name.contains_key(language), "{}", plugin.id());
+            assert!(
+                metadata.description.contains_key(language),
+                "{}",
+                plugin.id()
+            );
+        }
+    }
+    for bad in [
+        r#"{"name":{"en":"bad"},"kinds":["content"]}"#,
+        r#"{"name":{"en":"bad"},"settings":[{"key":"x","name":{"en":"x"},"default":42}]}"#,
+        r#"{"name":{"en":"bad"},"settings":[{"key":"x","name":{"en":"x"},"default":true},{"key":"x","name":{"en":"x"},"default":false}]}"#,
+        r#"{"name":{"en":"bad"},"settings":[{"key":"x","name":{"en":"x"},"default":"ok","choices":[{"value":"no","name":{"en":"No"}}]}]}"#,
+    ] {
+        assert!(Metadata::read(bad.as_bytes(), "viewer").is_err());
+    }
+    assert!(
+        Metadata::read(
+            br#"{"name":{"en":"Bad"},"kinds":["viewer","viewer"]}"#,
+            "multi"
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn installed_viewers_require_their_manifest_program_and_enabled_id() {
+    let temp = tempfile::tempdir().unwrap();
+    for (id, data) in [
+        (
+            "itinavis-outline",
+            include_str!("../../../plugins/outline/plugin.json"),
+        ),
+        (
+            "itinavis-table",
+            include_str!("../../../plugins/table/plugin.json"),
+        ),
+    ] {
+        let folder = temp.path().join(id);
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("plugin.json"), data).unwrap();
+        let program = folder.join(format!("{id}{}", std::env::consts::EXE_SUFFIX));
+        std::fs::write(&program, b"fixture only").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let enabled = Registry::load(temp.path().into(), &BTreeSet::new());
+        assert!(enabled.viewer_enabled(&program));
+        assert!(!enabled.viewer_enabled(&folder.join("other")));
+        let addon = enabled.addons().iter().find(|a| a.id == id).unwrap();
+        assert_eq!(addon.kind, "viewer");
+        assert!(addon.can_launch());
+        assert_ne!(addon.name("ru"), addon.name("en"));
+        let disabled = Registry::load(temp.path().into(), &BTreeSet::from([id.into()]));
+        assert!(!disabled.viewer_enabled(&program));
+        assert!(!disabled.addons().iter().any(|a| a.id == id));
+        std::fs::remove_file(&program).unwrap();
+        let removed = Registry::load(temp.path().into(), &BTreeSet::new());
+        assert!(!removed.viewer_enabled(&program));
+    }
 }

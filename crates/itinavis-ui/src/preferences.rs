@@ -2,6 +2,7 @@
 mod associations;
 mod extras;
 mod pages;
+mod plugins;
 mod samples;
 mod start_folders;
 mod transfers;
@@ -17,6 +18,8 @@ use itinavis_files_ui::PaneOptions;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Section {
     General,
+    Plugins,
+    PluginOptions,
     Appearance,
     Bars,
     Startup,
@@ -27,6 +30,7 @@ enum Section {
     Navigation,
     Drives,
     Files,
+    Associations,
     Columns,
     Transfers,
     Servers,
@@ -35,7 +39,7 @@ enum Section {
 }
 
 impl Section {
-    const GROUPS: [(&'static str, &'static [Self]); 3] = [
+    const GROUPS: [(&'static str, &'static [Self]); 4] = [
         (
             "pref_workspace",
             &[
@@ -46,6 +50,7 @@ impl Section {
                 Self::Bars,
             ],
         ),
+        ("pref_extensions", &[Self::Plugins, Self::PluginOptions]),
         (
             "pref_panes",
             &[
@@ -61,6 +66,7 @@ impl Section {
             "pref_tools",
             &[
                 Self::Files,
+                Self::Associations,
                 Self::Transfers,
                 Self::Servers,
                 Self::Terminal,
@@ -72,6 +78,8 @@ impl Section {
     fn key(self) -> &'static str {
         match self {
             Self::General => "general",
+            Self::Plugins => "plugins_status",
+            Self::PluginOptions => "plugin_options",
             Self::Appearance => "pref_theme",
             Self::Bars => "custom_bars",
             Self::Columns => "list_columns",
@@ -86,6 +94,7 @@ impl Section {
             Self::Navigation => "pref_navigation",
             Self::Drives => "pref_drives",
             Self::Files => "pref_files",
+            Self::Associations => "association_editor",
             Self::Terminal => "pref_terminal",
         }
     }
@@ -119,6 +128,8 @@ struct Preferences {
     profiles: BTreeMap<u64, String>,
     startup_paths: [Entity<InputState>; 2],
     search: Entity<InputState>,
+    plugins: plugins::Plugins,
+    associations: Entity<associations::Editor>,
     section: Section,
     selected_bar: crate::menus::Bar,
     pane: PaneId,
@@ -221,7 +232,9 @@ impl Preferences {
                 p.always_root = options.always_root;
             }),
             Section::Files => {
+                let external = self.draft.viewers.external;
                 self.draft.viewers = defaults.viewers;
+                self.draft.viewers.external = external;
                 for rule in &self.draft.viewers.formats {
                     if let Some(input) = self.patterns.get(rule.kind.name()) {
                         input.update(cx, |field, cx| {
@@ -230,7 +243,8 @@ impl Preferences {
                     }
                 }
             }
-            Section::Import | Section::Servers => (),
+            Section::Import | Section::Servers | Section::Plugins | Section::Associations => (),
+            Section::PluginOptions => self.plugins.reset(win, cx),
             Section::Bars => {
                 let commands = std::mem::take(&mut self.draft.bars.commands);
                 self.draft.bars = defaults.bars;
@@ -277,14 +291,35 @@ impl Preferences {
                 rule.patterns = input.read(cx).value().trim().to_owned();
             }
         }
-        if let Err(error) = self.draft.save() {
-            self.error = Some(format!("{} · {error}", label("settings_error")));
+        let pending = match self.associations.read(cx).prepare(win, cx) {
+            Ok(pending) => pending,
+            Err(error) => {
+                self.search
+                    .update(cx, |input, cx| input.set_value("", win, cx));
+                self.section = Section::Associations;
+                self.error = Some(error);
+                cx.notify();
+                return false;
+            }
+        };
+        if let Err(mut error) = self.plugins.save(&self.draft, cx) {
+            if let Some(pending) = pending
+                && let Err(rollback) = pending.restore()
+            {
+                error.push_str(&format!(" · {} · {rollback}", label("association_failed")));
+            }
+            self.error = Some(error);
             cx.notify();
             return false;
+        }
+        if let Some(pending) = pending {
+            self.associations
+                .update(cx, |editor, _| editor.accept(pending));
         }
         owner.update(cx, |w, cx| {
             if w.settings.language != self.draft.language {
                 gpui_kit::component::set_locale(self.draft.language);
+                self.plugins.localize(win, cx);
                 self.search.update(cx, |input, cx| {
                     input.set_placeholder(label("pref_search"), win, cx);
                     input.set_value("", win, cx);
@@ -363,9 +398,29 @@ impl Render for Preferences {
         let compact = win.viewport_size().height < win.rem_size() * 40.;
         let narrow = win.viewport_size().width < win.rem_size() * 60.;
         let query = self.search.read(cx).value().trim().to_lowercase();
+        let lang = self.language(cx);
+        let plugin_query = if ["pref_extensions", "plugins_status", "plugin_options"]
+            .iter()
+            .any(|key| label(key).to_lowercase().contains(&query))
+        {
+            ""
+        } else {
+            query.as_str()
+        };
         let mut pages = Vec::new();
         for (group, sections) in Section::GROUPS {
             for &section in sections {
+                if !section.visible() {
+                    continue;
+                }
+                if section.plugin_page() {
+                    // The list and the detail form are peer pages. A search
+                    // by either title must still allow opening the other one.
+                    if plugin_query.is_empty() || section.contains_plugin(lang, plugin_query) {
+                        pages.push((group, section, Vec::new()));
+                    }
+                    continue;
+                }
                 if query.is_empty() && section != self.section {
                     pages.push((group, section, Vec::new()));
                     continue;
@@ -397,8 +452,8 @@ impl Render for Preferences {
         let mut nav = div()
             .flex()
             .flex_col()
-            .gap_1()
-            .pr_2()
+            .gap_0p5()
+            .px_1()
             .when(compact, |d| d.gap_0());
         let mut last_group = None;
         let mut rows = Vec::new();
@@ -408,7 +463,7 @@ impl Render for Preferences {
                 nav = nav.child(
                     div()
                         .px_2()
-                        .pt_2()
+                        .pt_1()
                         .pb_1()
                         .text_xs()
                         .when(compact, |d| d.py_0())
@@ -428,6 +483,8 @@ impl Render for Preferences {
                     .small()
                     .when(compact, |b| b.xsmall())
                     .ghost()
+                    .when(selected, |b| b.font_weight(FontWeight::SEMIBOLD))
+                    .tooltip(label(section.key()))
                     .accessibility_label(label(section.key()))
                     .child(
                         div()
@@ -439,6 +496,7 @@ impl Render for Preferences {
                     .selected(selected)
                     .toggled(selected)
                     .on_click(cx.listener(move |form, _, _, cx| {
+                        form.plugins.clear_detail();
                         form.section = section;
                         cx.notify();
                     })),
@@ -450,12 +508,13 @@ impl Render for Preferences {
             .flex_col()
             .flex_shrink_0()
             .h_full()
-            .w(rems(if narrow { 11.5 } else { 15. }))
+            .w(rems(if narrow { 12. } else { 15. }))
+            .bg(cx.theme().muted.opacity(0.35))
             .border_r_1()
             .border_color(cx.theme().border)
             .gap_2()
             .child(
-                div().pr_3().child(
+                div().px_1().child(
                     Input::new(&self.search)
                         .id("settings-search")
                         .prefix(IconName::Search)
@@ -466,12 +525,21 @@ impl Render for Preferences {
             )
             .child(div().flex_1().min_h_0().overflow_y_scrollbar().child(nav))
             .child(
-                div().pr_3().child(
+                div().px_1().child(
                     Button::new("reset-section")
                         .w_full()
                         .small()
                         .disabled(
-                            empty || matches!(self.section, Section::Servers | Section::Import),
+                            empty
+                                || matches!(
+                                    self.section,
+                                    Section::Servers
+                                        | Section::Import
+                                        | Section::Plugins
+                                        | Section::Associations
+                                )
+                                || (self.section == Section::PluginOptions
+                                    && !self.plugins.ready()),
                         )
                         .label(label("pref_reset"))
                         .on_click(cx.listener(|form, _, win, cx| {
@@ -487,7 +555,7 @@ impl Render for Preferences {
             .h_full()
             .flex()
             .flex_col()
-            .gap_4()
+            .gap_3()
             .pl_6()
             .when(narrow, |d| d.pl_3())
             .when(compact, |d| d.gap_2());
@@ -500,8 +568,12 @@ impl Render for Preferences {
         } else {
             let heading = div()
                 .flex()
+                .flex_shrink_0()
                 .items_center()
                 .justify_between()
+                .border_b_1()
+                .border_color(cx.theme().border)
+                .when(!compact, |d| d.pb_2())
                 .gap_2()
                 .child(
                     div()
@@ -523,23 +595,28 @@ impl Render for Preferences {
                             })),
                     )
                 });
-            let fields = div()
-                .flex()
-                .flex_col()
-                .gap_4()
-                .pr_3()
-                .py_1()
-                .when(compact, |d| d.gap_2())
-                .children(rows.into_iter().map(|field| field.element))
-                .children(self.sample(win, cx));
-            body = body.child(heading).child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scrollbar()
-                    .id(("pref-page", self.section as usize))
-                    .child(fields),
-            );
+            body = body.child(heading);
+            if self.section.plugin_page() {
+                body = body.child(self.plugin_page(plugin_query, compact, cx));
+            } else {
+                let fields = div()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .pr_3()
+                    .py_1()
+                    .when(compact, |d| d.gap_2())
+                    .children(rows.into_iter().map(|field| field.element))
+                    .children(self.sample(win, cx));
+                body = body.child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scrollbar()
+                        .id(("pref-page", self.section as usize))
+                        .child(fields),
+                );
+            }
         }
         div()
             .flex_1()
@@ -639,6 +716,10 @@ impl Workspace {
         self.settings_page(Section::General, window, cx);
     }
 
+    pub(crate) fn show_plugins(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings_page(Section::Plugins, window, cx);
+    }
+
     pub(super) fn appearance_settings(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings_page(Section::Appearance, window, cx);
     }
@@ -659,8 +740,9 @@ impl Workspace {
         let owner = cx.weak_entity();
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(label("pref_search")));
         let form = cx.new(|cx: &mut Context<Preferences>| {
-            cx.subscribe(&search, |_, _, event, cx| {
+            cx.subscribe(&search, |form, _, event, cx| {
                 if matches!(event, InputEvent::Change) {
+                    form.plugins.reset_search();
                     cx.notify();
                 }
             })
@@ -668,6 +750,8 @@ impl Workspace {
             Preferences {
                 owner,
                 search,
+                plugins: plugins::Plugins::new(window, cx),
+                associations: cx.new(|cx| associations::Editor::new(window, cx)),
                 draft: self.settings.clone(),
                 original: serde_json::to_vec(&self.settings).ok(),
                 manual_appearance: if cx.theme().is_dark() {

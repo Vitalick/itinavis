@@ -1,0 +1,13 @@
+{
+  "name": {
+    "en": "Local files",
+    "ru": "Локальные файлы"
+  },
+  "description": {
+    "en": "Browse drives and folders on this computer.",
+    "ru": "Просмотр дисков и папок на этом компьютере."
+  },
+  "kinds": [
+    "filesystem"
+  ]
+}

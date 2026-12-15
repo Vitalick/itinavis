@@ -116,7 +116,7 @@ exec httpd-foreground -c 'Include conf/extra/itinavis.conf'
         $test.WorkingDirectory = (Get-Location).Path
         $test.UseShellExecute = $false
         # This test binary is launched directly below the Cargo profile.
-        $test.Environment['CARGO_MANIFEST_DIR'] = (Resolve-Path -LiteralPath 'crates/itinavis-webdav').Path
+        $test.Environment['CARGO_MANIFEST_DIR'] = (Resolve-Path -LiteralPath 'plugins/webdav').Path
         $test.Arguments = '--ignored --nocapture'
         $test.Environment['ITINAVIS_TEST_DAV_PORT'] = $plainPort
         $test.Environment['ITINAVIS_TEST_DAV_TLS_PORT'] = $securePort

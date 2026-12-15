@@ -94,6 +94,16 @@ impl FileSource for Examples {
 #[test]
 #[ignore = "Manual D3D11 render check on a Windows desktop"]
 fn neutral_theme_snapshots() {
+    workspace_snapshots(false);
+}
+
+#[test]
+#[ignore = "Manual D3D11 check of the settings pages on a Windows desktop"]
+fn plugin_settings_snapshots() {
+    workspace_snapshots(true);
+}
+
+fn workspace_snapshots(plugins: bool) {
     let (send, receive) = mpsc::channel::<Result<(), String>>();
     application().with_assets(assets::AllAssets).run(move |cx| {
         gpui_kit::init(cx);
@@ -192,6 +202,52 @@ fn neutral_theme_snapshots() {
                     });
                 });
                 let output = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+                if plugins {
+                    cx.update_window(window, |_, win, cx| {
+                        workspace.update(cx, |w, cx| w.show_plugins(win, cx));
+                        win.render_frame(cx);
+                    })
+                    .map_err(|e| e.to_string())?;
+                    for (mode, file) in [
+                        (Appearance::Light, "plugins-light.png"),
+                        (Appearance::Dark, "plugins-dark.png"),
+                    ] {
+                        cx.update_window(window, |_, win, cx| {
+                            mode.apply(win, cx);
+                            win.render_frame(cx);
+                        })
+                        .map_err(|e| e.to_string())?;
+                        for _ in 0..5 {
+                            cx.background_executor()
+                                .timer(Duration::from_millis(60))
+                                .await;
+                            cx.update_window(window, |_, win, cx| win.render_frame(cx))
+                                .map_err(|e| e.to_string())?;
+                        }
+                        cx.update_window(window, |_, win, cx| {
+                            assert!(win.find("plugins-page").visible());
+                            assert!(win.find("plugins_builtins").visible());
+                            win.render_to_image()
+                                .map_err(|e| e.to_string())?
+                                .save(output.join(file))
+                                .map_err(|e| e.to_string())?;
+                            if win.try_find("plugin_options").is_some() {
+                                win.click("plugin_options", cx);
+                                win.render_frame(cx);
+                                assert!(win.find("plugin-options-page").visible());
+                                win.render_to_image()
+                                    .map_err(|e| e.to_string())?
+                                    .save(output.join(file.replace("plugins-", "options-")))
+                                    .map_err(|e| e.to_string())?;
+                                win.click("plugins-back", cx);
+                                win.render_frame(cx);
+                            }
+                            Ok::<_, String>(())
+                        })
+                        .map_err(|e| e.to_string())??;
+                    }
+                    return Ok(());
+                }
                 for (mode, file) in [
                     (Appearance::Light, "workspace-light.png"),
                     (Appearance::Dark, "workspace-dark.png"),

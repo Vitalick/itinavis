@@ -12,18 +12,18 @@ image.workspace = true
 
 [dependencies]
 itinavis-plugins.workspace = true
-itinavis-files = { path = "../itinavis-files" }
-itinavis-analysis = { path = "../itinavis-analysis" }
+itinavis-files = { path = "../../internal_plugins/files" }
+itinavis-analysis = { path = "../../plugins/analysis" }
 csv = "1"
 itinavis-config = { path = "../itinavis-config" }
 shlex = "2"
 base64 = "0.22"
 notify = "9"
-itinavis-ssh = { package = "itinavis-ssh-client", path = "../itinavis-ssh-client" }
-itinavis-storage = { path = "../itinavis-storage" }
-itinavis-rclone = { path = "../itinavis-rclone" }
-itinavis-webdav = { path = "../itinavis-webdav" }
-itinavis-ftp = { path = "../itinavis-ftp" }
+itinavis-ssh = { package = "itinavis-ssh-client", path = "../../plugins/ssh-client" }
+itinavis-storage = { package = "itinavis-s3-client", path = "../../plugins/s3-client" }
+itinavis-rclone = { path = "../../internal_plugins/rclone" }
+itinavis-webdav = { path = "../../plugins/webdav" }
+itinavis-ftp = { path = "../../plugins/ftp" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

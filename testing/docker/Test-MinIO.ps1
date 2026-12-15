@@ -140,7 +140,7 @@ mc admin policy create lab scoped /tmp/limited.json >/dev/null
 mc admin policy attach lab scoped --user "$ITINAVIS_LIMITED_KEY" >/dev/null
 '@
     Write-Host "MinIO ($Server) ready on $binding"
-    & cargo test --offline --locked -p itinavis-storage --test minio -- --ignored
+    & cargo test --offline --locked -p itinavis-s3-client --test minio -- --ignored
     if ($LASTEXITCODE) { throw 'MinIO tests failed' }
     Invoke-FixtureAdmin @'
 mc ls --incomplete --recursive "lab/$ITINAVIS_MINIO_TEST_BUCKET" >/tmp/uncommitted

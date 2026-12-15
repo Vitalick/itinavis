@@ -1,0 +1,13 @@
+{
+  "name": {
+    "en": "Local shell",
+    "ru": "Локальная оболочка"
+  },
+  "description": {
+    "en": "Start a shell in a local directory.",
+    "ru": "Запуск командной оболочки в локальной папке."
+  },
+  "kinds": [
+    "terminal"
+  ]
+}

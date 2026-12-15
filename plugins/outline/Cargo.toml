@@ -12,7 +12,8 @@ embed-resource.workspace = true
 image.workspace = true
 
 [dependencies]
+itinavis-plugin-sdk = { path = "../../sdk/itinavis-plugin-sdk" }
 itinavis-viewer-sdk = { path = "../../sdk/itinavis-viewer-sdk" }
 
 [dev-dependencies]
-itinavis-viewer = { path = "../../crates/itinavis-viewer" }
+itinavis-viewer = { path = "../../internal_plugins/viewer" }

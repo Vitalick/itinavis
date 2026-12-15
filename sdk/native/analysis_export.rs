@@ -78,3 +78,8 @@ pub struct Request {
 }
 
 pub type Export = unsafe extern "C" fn(Request) -> Status;
+
+/// Optional companion for a configured size-map helper. The extra bytes are
+/// the helper's own UTF-8 settings object and live only for this invocation.
+pub const CONFIGURED_SYMBOL: &[u8] = b"itinavis_analysis_export_v2\0";
+pub type ConfiguredExport = unsafe extern "C" fn(Request, Bytes) -> Status;

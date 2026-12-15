@@ -1,6 +1,6 @@
 //! Executable providers use versioned JSON requests. Discovery reads manifests
 //! only. Installing a provider is a trust decision, not a sandbox boundary.
-use super::{Entry, Plugin};
+use super::{Entry, Metadata, Plugin, Setting, metadata::Translations};
 #[path = "../../../sdk/itinavis-viewer-sdk/src/languages.rs"]
 mod languages;
 use serde::Deserialize;
@@ -24,6 +24,12 @@ pub struct Addon {
     pub program: PathBuf,
     #[serde(default)]
     pub title: String,
+    #[serde(default)]
+    pub(super) name: Translations,
+    #[serde(default)]
+    pub(super) description: Translations,
+    #[serde(default)]
+    pub(super) settings: Vec<Setting>,
     #[serde(default)]
     pub extensions: Vec<String>,
     #[serde(default)]
@@ -64,13 +70,15 @@ impl Addon {
             return Err("incompatible");
         }
         // Keep v1 manifests working and expose one name throughout the registry.
-        if addon.kind == "menu" {
-            addon.kind = "interface".into();
+        match addon.kind.as_str() {
+            "menu" => addon.kind = "interface".into(),
+            "lister" => addon.kind = "viewer".into(),
+            _ => {}
         }
         let kind = match addon.kind.as_str() {
             "interface" => "interface",
             "content" => "content",
-            "lister" => "lister",
+            "viewer" => "viewer",
             "terminal" => "terminal",
             "filesystem" => "filesystem",
             "archive" => "archive",
@@ -80,6 +88,8 @@ impl Addon {
         if addon.id != id
             || !identifier(id)
             || (name.is_empty() && (addon.syntax.is_none() || addon.adapter.is_some()))
+            || (name.is_empty() && !addon.settings.is_empty())
+            || !addon.metadata().valid(kind)
             || name.len() > 128
             || name.starts_with('.')
             || name.ends_with('.')
@@ -102,20 +112,29 @@ impl Addon {
             })
             || (kind == "archive" && addon.extensions.is_empty())
             || addon.syntax.as_ref().is_some_and(|id| {
-                kind != "lister" || addon.extensions.is_empty() || languages::language(id).is_none()
+                kind != "viewer" || addon.extensions.is_empty() || languages::language(id).is_none()
             })
             || !matches!(
                 (kind, addon.adapter.as_deref()),
-                (_, None) | ("content", Some("size-map")) | ("lister", Some("syntax"))
+                (_, None) | ("content", Some("size-map")) | ("viewer", Some("syntax" | "manual"))
             )
         {
             return Err("invalid");
         }
         if addon.title.is_empty() {
-            addon.title.clone_from(&addon.id);
+            addon.title = addon.name.get("en").unwrap_or(&addon.id).clone();
         }
         if !name.is_empty() {
             addon.resolve_program(path)?;
+        }
+        // Legacy viewer IDs are reserved even when the previous flat binary
+        // has been removed. An unrelated manifest must not claim their state.
+        if matches!(id, "itinavis-outline" | "itinavis-table")
+            && (kind != "viewer"
+                || addon.adapter.as_deref() != Some("manual")
+                || addon.program != path.join(format!("{id}{}", std::env::consts::EXE_SUFFIX)))
+        {
+            return Err("invalid");
         }
         let base = match kind {
             "terminal" => Some(Plugin::Terminal),
@@ -125,7 +144,7 @@ impl Addon {
         if let Some(base) = base {
             addon.requires.push(base.id().into());
         }
-        if kind == "lister" {
+        if kind == "viewer" {
             addon.requires.push(Plugin::Viewer.id().into());
         }
         if addon.adapter.as_deref() == Some("size-map") {
@@ -269,13 +288,15 @@ pub(super) fn discover(
         else {
             continue;
         };
-        if matches!(id, "itinavis-outline" | "itinavis-table") || entries.iter().any(|e| e.id == id)
-        {
+        // Reserve every SDK slot, including disabled, missing and platform-
+        // specific providers that do not appear in this installation's list.
+        if Plugin::ALL.iter().any(|p| p.id() == id) || entries.iter().any(|e| e.id == id) {
             continue;
         }
         let mut entry = Entry {
             id: id.into(),
-            kind: "interface",
+            kind: "unknown",
+            metadata: Metadata::default(),
             version: 0,
             builtin: false,
             enabled: false,
@@ -288,6 +309,7 @@ pub(super) fn discover(
             Err(status) => entry.status = status,
             Ok((addon, kind)) => {
                 entry.kind = kind;
+                entry.metadata = addon.metadata();
                 entry.version = 1;
                 entry.requires.clone_from(&addon.requires);
                 entry.optional.clone_from(&addon.optional);
@@ -328,7 +350,7 @@ pub(super) fn discover(
             break;
         }
     }
-    addons.retain(|a| ready.contains(&a.id));
+    addons.retain(|a| !disabled.contains(&a.id) && ready.contains(&a.id));
     addons
 }
 
@@ -348,6 +370,7 @@ fn syntax_rules_are_declarative_and_executable_providers_remain_explicit() {
     manifest(serde_json::json!({"syntax":"python"}));
     let loaded = super::Registry::load(temp.path().into(), &BTreeSet::new());
     let addon = &loaded.addons()[0];
+    assert_eq!(addon.kind, "viewer");
     assert!(addon.matches_path(Path::new("source.DSL")));
     assert!(!addon.matches_path(Path::new("file.rs")));
     assert!(!addon.can_launch());

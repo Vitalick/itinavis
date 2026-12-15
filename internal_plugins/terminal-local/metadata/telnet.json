@@ -1,0 +1,13 @@
+{
+  "name": {
+    "en": "Telnet",
+    "ru": "Telnet"
+  },
+  "description": {
+    "en": "Connect to text terminals using Telnet.",
+    "ru": "Подключение к текстовым терминалам по Telnet."
+  },
+  "kinds": [
+    "terminal"
+  ]
+}

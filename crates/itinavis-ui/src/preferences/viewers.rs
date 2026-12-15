@@ -165,21 +165,6 @@ impl Preferences {
                     .child(mode),
             ));
         }
-        rows.push(self.check(
-            "doc_plugins",
-            rules.external,
-            |p, v| p.draft.viewers.external = v,
-            cx,
-        ));
-        rows.push(
-            Field::new(
-                "plugins",
-                Button::new("plugins")
-                    .label(label("association_editor"))
-                    .on_click(|_, win, cx| super::associations::open(win, cx)),
-            )
-            .hint("pref_viewer_hint", cx),
-        );
         rows
     }
 }

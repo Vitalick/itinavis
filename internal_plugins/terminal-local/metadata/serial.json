@@ -1,0 +1,13 @@
+{
+  "name": {
+    "en": "Serial port",
+    "ru": "Последовательный порт"
+  },
+  "description": {
+    "en": "Open terminal sessions over a serial connection.",
+    "ru": "Терминальные сеансы через последовательный порт."
+  },
+  "kinds": [
+    "terminal"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "name": {
+    "en": "PDF documents",
+    "ru": "Документы PDF"
+  },
+  "description": {
+    "en": "Preview PDF pages using the Windows renderer.",
+    "ru": "Просмотр страниц PDF средствами Windows."
+  },
+  "kinds": [
+    "viewer"
+  ]
+}

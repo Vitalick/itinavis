@@ -1,0 +1,13 @@
+{
+  "name": {
+    "en": "Raw TCP",
+    "ru": "TCP без обработки"
+  },
+  "description": {
+    "en": "Exchange plain terminal data over a TCP connection.",
+    "ru": "Передача терминальных данных по TCP без обработки протокола."
+  },
+  "kinds": [
+    "terminal"
+  ]
+}

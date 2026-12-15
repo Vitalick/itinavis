@@ -53,7 +53,14 @@ if (!$missingRejected) { throw 'A missing viewer was accepted.' }
 $contents = Join-Path $stage 'Itinavis.app/Contents'
 foreach ($name in ($binaries + $modules)) {
     $plugin = ($name -in 'itinavis-outline','itinavis-table') -or ($name -in $modules)
-    $path = if ($plugin) { "Itinavis.app/Contents/MacOS/plugins/$name" } else { "Itinavis.app/Contents/MacOS/$name" }
+    $path = if ($name -in $modules) { "Itinavis.app/Contents/MacOS/plugins/$name" }
+        elseif ($plugin) {
+            $manifest = "Itinavis.app/Contents/MacOS/plugins/$name/plugin.json"
+            if ($manifest -cnotin $files -or (Get-Content -Raw -LiteralPath (Join-Path $stage $manifest) | ConvertFrom-Json).id -cne $name) {
+                throw "Missing or incorrect manifest for $name."
+            }
+            "Itinavis.app/Contents/MacOS/plugins/$name/$name"
+        } else { "Itinavis.app/Contents/MacOS/$name" }
     if ($plugin) {
         foreach ($legacy in $name,"Itinavis.app/Contents/MacOS/$name") {
             if ($legacy -in $files -or (Test-Path -LiteralPath (Join-Path $stage $legacy))) {

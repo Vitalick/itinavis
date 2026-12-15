@@ -1,8 +1,9 @@
 {
   "api": 1,
   "id": "flow-syntax",
-  "kind": "lister",
-  "title": "Flow",
+  "kind": "viewer",
+  "name": { "en": "Flow", "ru": "Flow" },
+  "description": { "en": "Highlight Flow documents with custom syntax tokens.", "ru": "Подсветка синтаксиса документов Flow." },
   "program": "flow-syntax",
   "adapter": "syntax",
   "extensions": ["flow"]

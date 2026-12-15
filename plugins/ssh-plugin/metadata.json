@@ -1,0 +1,13 @@
+{
+  "name": {
+    "en": "SSH",
+    "ru": "SSH"
+  },
+  "description": {
+    "en": "Open secure shell sessions and run remote commands.",
+    "ru": "Защищённые терминальные сеансы и выполнение команд на сервере."
+  },
+  "kinds": [
+    "terminal"
+  ]
+}

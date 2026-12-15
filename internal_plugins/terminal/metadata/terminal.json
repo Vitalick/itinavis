@@ -1,0 +1,13 @@
+{
+  "name": {
+    "en": "Terminal",
+    "ru": "Терминал"
+  },
+  "description": {
+    "en": "Render terminal sessions and handle keyboard input.",
+    "ru": "Вывод терминальных сеансов и ввод с клавиатуры."
+  },
+  "kinds": [
+    "terminal"
+  ]
+}

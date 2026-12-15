@@ -449,13 +449,18 @@ impl Workspace {
         let Some(slot) = self.files.get(&tab) else {
             return;
         };
-        let Some(tabs::Resume::Server {
-            profile: Some(profile),
-            ..
-        }) = &slot.resume
+        let Some(
+            restore @ tabs::Resume::Server {
+                profile: Some(profile),
+                ..
+            },
+        ) = &slot.resume
         else {
             return;
         };
+        if restore.blocker().is_some() || slot.resume_state.get().is_some() {
+            return;
+        }
         let (profile, pane) = (*profile, slot.pane.entity_id());
         slot.set_resume_state(Some(tabs::TabState::Connecting), cx);
         self.activate(tab, cx);
@@ -531,17 +536,19 @@ impl Workspace {
             .files
             .iter()
             .filter_map(|(&id, slot)| {
+                let restore = slot.resume.as_ref()?;
                 let tabs::Resume::Server {
                     profile,
                     files,
                     terminal,
                     folder,
                     ..
-                } = slot.resume.as_ref()?
+                } = restore
                 else {
                     return None;
                 };
                 if profile.is_none()
+                    || restore.blocker().is_some()
                     || *profile != req.profile
                     || slot.session.is_some()
                     || slot.attempt.is_some()

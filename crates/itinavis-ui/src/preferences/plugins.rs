@@ -1,0 +1,453 @@
+//! Both plugin pages use the same draft, error area and Apply/Cancel
+//! actions as the rest of the preferences dialog.
+mod options;
+
+use super::*;
+use crate::{
+    controls::Checkbox,
+    plugin_settings::{self, Draft},
+};
+use gpui_kit::component::tooltip::Tooltip;
+use itinavis_plugins::{Entry, registry};
+
+pub(super) struct Plugins {
+    filter: Entity<InputState>,
+    scroll: ScrollHandle,
+    draft: Option<Draft>,
+    inputs: BTreeMap<(&'static str, &'static str), Entity<InputState>>,
+    detail: Option<&'static str>,
+    error: Option<String>,
+}
+
+impl Plugins {
+    pub(super) fn new(win: &mut Window, cx: &mut Context<Preferences>) -> Self {
+        let filter = cx.new(|cx| InputState::new(win, cx).placeholder(label("plugins_filter")));
+        cx.subscribe(&filter, |form, _, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                form.plugins.scroll.set_offset(Default::default());
+                cx.notify();
+            }
+        })
+        .detach();
+
+        let read = cx.background_spawn(async { Draft::read() });
+        cx.spawn_in(win, async move |form, cx| {
+            let result = read.await;
+            let _ = form.update_in(cx, |form, win, cx| {
+                match result {
+                    Ok(draft) => form.plugins.load(draft, win, cx),
+                    Err(error) => {
+                        form.plugins.error =
+                            Some(format!("{} · {error}", label("plugins_read_error")));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        Self {
+            filter,
+            scroll: ScrollHandle::default(),
+            draft: None,
+            inputs: BTreeMap::new(),
+            detail: None,
+            error: None,
+        }
+    }
+
+    pub(super) fn clear_detail(&mut self) {
+        self.detail = None;
+    }
+
+    pub(super) fn reset_search(&mut self) {
+        self.clear_detail();
+        self.scroll.set_offset(Default::default());
+    }
+
+    pub(super) fn ready(&self) -> bool {
+        self.draft.is_some()
+    }
+
+    pub(super) fn save(&mut self, settings: &Settings, cx: &App) -> Result<(), String> {
+        self.read_inputs(cx)?;
+        if let Some(draft) = &mut self.draft {
+            draft.save_with(|| settings.save())
+        } else {
+            settings
+                .save()
+                .map_err(|error| format!("{} · {error}", label("settings_error")))
+        }
+    }
+
+    pub(super) fn localize(&self, win: &mut Window, cx: &mut App) {
+        self.filter.update(cx, |input, cx| {
+            input.set_placeholder(label("plugins_filter"), win, cx);
+            input.set_value("", win, cx);
+        });
+    }
+}
+
+fn configurable(entry: &Entry) -> bool {
+    entry.enabled && !entry.settings().is_empty()
+}
+
+impl Section {
+    pub(super) fn visible(self) -> bool {
+        self != Self::PluginOptions || registry().entries().iter().any(configurable)
+    }
+
+    pub(super) fn plugin_page(self) -> bool {
+        matches!(self, Self::Plugins | Self::PluginOptions)
+    }
+
+    pub(super) fn contains_plugin(self, lang: &str, query: &str) -> bool {
+        registry().entries().iter().any(|entry| {
+            (self == Self::Plugins || configurable(entry))
+                && plugin_settings::matches(entry, lang, query)
+        })
+    }
+}
+
+fn sorted<'a>(entries: impl Iterator<Item = &'a Entry>, lang: &str, group: bool) -> Vec<&'a Entry> {
+    let mut entries: Vec<_> = entries.collect();
+    entries.sort_by_cached_key(|e| {
+        let title = e.name(lang).to_lowercase();
+        let title = if lang == "ru" {
+            title.replace('ё', "е")
+        } else {
+            title
+        };
+        (group && !e.builtin, title, &e.id)
+    });
+    entries
+}
+
+impl Preferences {
+    pub(super) fn language(&self, cx: &App) -> &'static str {
+        self.owner
+            .upgrade()
+            .map_or(self.draft.language, |w| w.read(cx).settings.language)
+    }
+
+    fn open_plugin_folder(&mut self, cx: &mut Context<Self>) {
+        let path = &registry().directory;
+        self.error = None;
+        if !path.is_absolute() {
+            self.error = Some(label("plugins_directory_error"));
+        } else if let Err(error) = std::fs::create_dir_all(path) {
+            self.error = Some(format!("{} · {error}", label("plugins_directory_error")));
+        } else {
+            cx.open_with_system(path);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn plugin_page(&self, query: &str, compact: bool, cx: &Context<Self>) -> AnyElement {
+        let settings = self.section == Section::PluginOptions;
+        let lang = self.language(cx);
+        let filter = self.plugins.filter.read(cx).value().trim().to_lowercase();
+        let visible = sorted(
+            registry().entries().iter().filter(|entry| {
+                let in_scope = if settings {
+                    configurable(entry) && self.plugins.detail.is_none_or(|id| id == entry.id)
+                } else {
+                    plugin_settings::matches(entry, lang, &filter)
+                };
+                in_scope && plugin_settings::matches(entry, lang, query)
+            }),
+            lang,
+            !settings,
+        );
+        let theme = cx.theme();
+        let mut page = div()
+            .id(if settings {
+                "plugin-options-page"
+            } else {
+                "plugins-page"
+            })
+            .test_support()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap_2();
+        if settings {
+            page = page.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        Button::new("plugins-back")
+                            .small()
+                            .label(label("plugins_back"))
+                            .on_click(cx.listener(|form, _, _, cx| {
+                                form.section = Section::Plugins;
+                                form.plugins.clear_detail();
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(theme.muted_foreground)
+                            .child(label("plugins_apply_hint")),
+                    ),
+            );
+        } else {
+            let folder = registry().directory.display().to_string();
+            page = page
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div().flex_1().min_w_0().child(
+                                Input::new(&self.plugins.filter)
+                                    .id("plugins-filter")
+                                    .prefix(IconName::Search)
+                                    .aria_label(label("plugins_filter"))
+                                    .cleanable(true)
+                                    .small(),
+                            ),
+                        )
+                        .child(
+                            Button::new("plugins-directory")
+                                .small()
+                                .icon(assets::IconName::FolderOpen)
+                                .label(label("plugins_folder"))
+                                .tooltip(format!("{folder}\n{}", label("plugins_trust")))
+                                .on_click(
+                                    cx.listener(|form, _, _, cx| form.open_plugin_folder(cx)),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(label("plugins_restart")),
+                );
+        }
+        if let Some(error) = self.plugins.error.clone() {
+            page = page.child(div().text_sm().text_color(theme.danger).child(error));
+        }
+        let mut rows = div().flex().flex_col().pr_2().when(!compact, |d| d.pr_3());
+        if visible.is_empty() {
+            rows = rows.child(
+                div()
+                    .p_3()
+                    .text_color(theme.muted_foreground)
+                    .child(label("doc_no_matches")),
+            );
+        }
+        let mut builtins = None;
+        for entry in visible {
+            if settings {
+                if let Some(draft) = &self.plugins.draft {
+                    rows = rows.child(self.plugin_options(entry, draft, lang, cx));
+                }
+            } else {
+                if builtins != Some(entry.builtin) {
+                    let group = if entry.builtin {
+                        "plugins_builtins"
+                    } else {
+                        "plugins_external"
+                    };
+                    rows = rows.child(
+                        div()
+                            .id(group)
+                            .test_support()
+                            .flex_shrink_0()
+                            .when(builtins.is_some(), |d| d.mt_3())
+                            .px_2()
+                            .py_1()
+                            .bg(theme.muted)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(label(group)),
+                    );
+                    builtins = Some(entry.builtin);
+                }
+                rows = rows.child(self.plugin_row(entry, lang, compact, cx));
+            }
+        }
+        if settings {
+            page.child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scrollbar()
+                    .id(("pref-page", self.section as usize))
+                    .child(rows),
+            )
+            .into_any_element()
+        } else {
+            // Return from a plugin's settings to the same viewport and filter.
+            page.child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        div()
+                            .id("plugins-list")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.plugins.scroll)
+                            .child(rows),
+                    )
+                    .vertical_scrollbar(&self.plugins.scroll),
+            )
+            .into_any_element()
+        }
+    }
+
+    fn plugin_row(
+        &self,
+        entry: &'static Entry,
+        lang: &'static str,
+        compact: bool,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let theme = cx.theme();
+        let id = entry.id.as_str();
+        let checked = self
+            .plugins
+            .draft
+            .as_ref()
+            .map_or(entry.enabled, |d| d.checked(entry));
+        let color = match entry.status {
+            "ready" if !entry.builtin => theme.success,
+            "ready" | "disabled" => theme.muted_foreground,
+            "dependency" => theme.warning,
+            _ => theme.danger,
+        };
+        let name = entry.name(lang);
+        let mut title = id.to_owned();
+        if let Some(plugin) = entry.native_plugin() {
+            title.push_str(&format!(" · {}", plugin.library_name()));
+        }
+        if entry.version != 0 {
+            title.push_str(&format!(" · v{}", entry.version));
+        }
+        let types = plugin_settings::types(entry);
+        let mut heading = div()
+            .flex()
+            .items_center()
+            .flex_wrap()
+            .gap_x_3()
+            .child(
+                div()
+                    .id(SharedString::from(format!("plugin-name-{id}")))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(name)
+                    .tooltip(move |win, cx| Tooltip::new(title.clone()).build(win, cx)),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(types),
+            );
+        // Wrap dependency groups independently in narrow windows. On a
+        // wide screen they share the heading and keep the list scannable.
+        for (key, ids) in [
+            ("plugins_required", &entry.requires),
+            ("plugins_optional", &entry.optional),
+        ] {
+            if !ids.is_empty() {
+                heading = heading.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(format!("{} · {}", label(key), ids.join(", "))),
+                );
+            }
+        }
+        let mut info = div().min_w_0().flex_1().flex().flex_col().child(heading);
+        let description = entry.description(lang);
+        if !description.is_empty() {
+            info = info.child(div().text_color(theme.muted_foreground).child(description));
+        }
+        let mut controls = div()
+            .max_w(relative(0.35))
+            .flex()
+            .items_center()
+            .justify_end()
+            .flex_wrap()
+            .gap_1()
+            .child(
+                div()
+                    .id(SharedString::from(format!("plugin-status-{id}")))
+                    .text_right()
+                    .text_color(color)
+                    .child(plugin_settings::status(entry)),
+            );
+        if configurable(entry) {
+            controls = controls.child(
+                Button::new(SharedString::from(format!("plugin-configure-{id}")))
+                    .icon(assets::IconName::Settings)
+                    .ghost()
+                    .small()
+                    .accessibility_label(format!("{} · {name}", label("plugin_options")))
+                    .tooltip(label("plugin_options"))
+                    .on_click(cx.listener(move |form, _, _, cx| {
+                        form.section = Section::PluginOptions;
+                        form.plugins.detail = Some(id);
+                        cx.notify();
+                    })),
+            );
+        }
+        div()
+            .id(SharedString::from(format!("plugin-row-{id}")))
+            .test_support()
+            .flex()
+            .flex_shrink_0()
+            .items_start()
+            .gap_2()
+            .px_2()
+            .py_1p5()
+            .when(compact, |d| d.py_1())
+            .text_sm()
+            .border_b_1()
+            .border_color(theme.border.opacity(0.7))
+            .child(
+                Checkbox::new(SharedString::from(format!("plugin-check-{id}")))
+                    .checked(checked)
+                    .disabled(!entry.configurable() || !self.plugins.ready())
+                    .accessibility_label(format!("{} · {name}", label("plugins_load")))
+                    .on_change(cx.listener(move |form, checked, _, cx| {
+                        if let Some(draft) = &mut form.plugins.draft {
+                            draft.toggle(entry, *checked);
+                            cx.notify();
+                        }
+                    })),
+            )
+            .child(info)
+            .child(controls)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Entry, registry, sorted};
+
+    #[test]
+    fn management_groups_builtins_before_external_and_orders_each_by_name() {
+        for lang in ["en", "ru"] {
+            let result = sorted(registry().entries().iter().rev(), lang, true);
+            assert!(result.first().unwrap().builtin);
+            assert!(!result.last().unwrap().builtin);
+            for pair in result.windows(2) {
+                let key = |entry: &Entry| {
+                    (
+                        !entry.builtin,
+                        entry.name(lang).to_lowercase().replace('ё', "е"),
+                    )
+                };
+                assert!(key(pair[0]) <= key(pair[1]));
+            }
+        }
+    }
+}

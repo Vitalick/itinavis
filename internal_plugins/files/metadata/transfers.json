@@ -1,0 +1,13 @@
+{
+  "name": {
+    "en": "File transfers",
+    "ru": "Передача файлов"
+  },
+  "description": {
+    "en": "Copy, move, compare and synchronize files.",
+    "ru": "Копирование, перемещение, сравнение и синхронизация файлов."
+  },
+  "kinds": [
+    "interface"
+  ]
+}

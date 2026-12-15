@@ -12,5 +12,14 @@ fn main() -> io::Result<()> {
 
 fn preview(bytes: &[u8], truncated: bool) -> io::Result<(String, String)> {
     let rows = sample::parse(bytes, truncated)?;
-    Ok((rows.format.to_owned(), render::table(&rows, truncated)))
+    let settings = itinavis_plugin_sdk::settings()?;
+    let width = match settings["cell_width"].as_str() {
+        Some("16") => 16,
+        Some("24") => 24,
+        _ => 32,
+    };
+    Ok((
+        rows.format.to_owned(),
+        render::table(&rows, truncated, width),
+    ))
 }

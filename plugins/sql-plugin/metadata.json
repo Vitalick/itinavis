@@ -1,0 +1,13 @@
+{
+  "name": {
+    "en": "SQLite",
+    "ru": "SQLite"
+  },
+  "description": {
+    "en": "Inspect SQLite databases and run queries.",
+    "ru": "Просмотр баз данных SQLite и выполнение запросов."
+  },
+  "kinds": [
+    "interface"
+  ]
+}

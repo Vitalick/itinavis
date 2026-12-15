@@ -1,0 +1,13 @@
+{
+  "name": {
+    "en": "Text editor",
+    "ru": "Текстовый редактор"
+  },
+  "description": {
+    "en": "Edit text files and save changes.",
+    "ru": "Редактирование и сохранение текстовых файлов."
+  },
+  "kinds": [
+    "interface"
+  ]
+}

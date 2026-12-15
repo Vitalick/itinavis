@@ -6,7 +6,9 @@ The core package runs with an empty `plugins/` directory. Put trusted modules in
 
 ## Choose a set
 
-- **Settings > Plugins** shows each module, its state, required dependencies, optional integrations and any blockers. A missing requirement or dependency cycle disables the affected modules. A missing optional integration leaves the other operations available. Saving applies to the next start of that workspace.
+- **Settings > Plugins** lists built-in modules first, followed by external modules. Each group is sorted by the displayed name. Search for a name, ID, type or dependency. The checkbox controls loading on the next start. The status shows the current session. A missing required dependency blocks the affected module. Optional dependencies add features when available.
+- **Plugin settings** appears only when a loaded module declares options. For example, change image orientation handling or the table column width. Apply the changes and reopen the preview. Cancelling leaves the last applied values in place.
+- If a provider fails to load, the other modules remain available. A restored tab displays the missing plugin ID. Restore or enable the module and restart to use that tab again.
 - Run `itinavis-cli plugins` to print the same registry. `--workspace DIRECTORY` or `--portable` selects the profile. For a single process, `ITINAVIS_DISABLE_PLUGINS=ssh,s3` disables the named modules.
 - On Windows, run `.\Install-Itinavis.ps1 -CoreOnly` in the extracted package for a new local installation. With a full archive, `.\Install-Itinavis.ps1 -Plugins sftp,json,outline` installs those modules and SSH. Selecting HTTP also installs WebDAV. Selective updates retain other installed modules. Use Settings to disable them.
 - To build a package from source, build the release applications and helpers as described in the README. For the full set, run `./packaging/Build-Plugins.ps1 -Release` and then `./packaging/Package.ps1`. Run `./packaging/Package.ps1 -CoreOnly` to omit the optional binaries.
@@ -21,10 +23,10 @@ Both packages ship the same UI and CLI executables. Local files, local shells, t
 | `http` | `filesystem-http` | HTTP and HTTPS files. Requires `webdav`. |
 | `sql`, `import` | `interface-sql`, `interface-import` | SQLite queries and XML session import |
 | `analysis` | `multi-analysis` | Disk usage data and map layout |
-| `json`, `toml`, `yaml`, `markdown` | `lister-json`, `lister-toml`, `lister-yaml`, `lister-markdown` | Independent formatted document previews |
-| `image`, `pdf` | `lister-image`, `lister-pdf` | Still images and PDF pages. PDF is available on Windows. |
+| `json`, `toml`, `yaml`, `markdown` | `viewer-json`, `viewer-toml`, `viewer-yaml`, `viewer-markdown` | Independent formatted document previews |
+| `image`, `pdf` | `viewer-image`, `viewer-pdf` | Still images and PDF pages. PDF is available on Windows. |
 
-Each lister depends on the built-in `viewer`. With a formatter disabled, F3 and Ctrl+Q keep the source view and syntax highlighting. With a media plugin missing, the viewer can still show the file prefix as text or hex. The optional `itinavis-outline` and `itinavis-table` programs use explicit F3 associations. See the [viewer SDK](sdk/itinavis-viewer-sdk/README.md) to associate custom extensions with existing languages or supply your own syntax tokens.
+Each viewer plugin depends on the built-in `viewer`. With a formatter disabled, F3 and Ctrl+Q keep the source view and syntax highlighting. With a media plugin missing, the viewer can still show the file prefix as text or hex. The optional `itinavis-outline` and `itinavis-table` programs use explicit F3 associations. See the [viewer SDK](sdk/itinavis-viewer-sdk/README.md) to associate custom extensions with existing languages or supply your own syntax tokens.
 
 **Network > Import servers from XML** opens a preview. Each skipped profile names its unavailable provider. A combined session can use its remaining channel. Review the selected rows and apply the changes explicitly. Opening the preview never connects to a server.
 
@@ -37,12 +39,33 @@ Place a directory named after the plugin ID under `plugins/`. Include a UTF-8 `p
   "api": 1,
   "id": "file-info",
   "kind": "interface",
-  "title": "File information",
+  "name": {
+    "en": "File information",
+    "ru": "Сведения о файле"
+  },
+  "description": {
+    "en": "Show the path and size of a selected local file.",
+    "ru": "Показ пути и размера выбранного локального файла."
+  },
   "program": "file-info",
-  "requires": ["files"],
-  "optional": []
+  "requires": [
+    "files"
+  ],
+  "optional": [],
+  "settings": [
+    {
+      "key": "file_name_only",
+      "name": {
+        "en": "Omit the parent directory",
+        "ru": "Скрывать путь к папке"
+      },
+      "default": false
+    }
+  ]
 }
 ```
+
+The plugin supplies translations in `name` and `description`, including those of individual settings. Specify a boolean `default` for a checkbox or a string for a text field. For a fixed list, add `choices` with stable `value` strings and localized `name` objects. The host stores values in `plugin-settings.json` per workspace. Use these fields for non-secret preferences only. The executable receives its own settings as a JSON object in `ITINAVIS_PLUGIN_SETTINGS`. Rust programs can call `itinavis_plugin_sdk::settings()`. Legacy manifests using `title` or the former `lister` kind still load.
 
 Build the sample with `cargo build -p itinavis-plugin-sdk --example file-info`. Copy the program from `target/debug/examples/` and the manifest from `sdk/itinavis-plugin-sdk/examples/` to `plugins/file-info/`. Restart and open **Tools > File information**. The Rust helper `itinavis_plugin_sdk::run` handles one request and returns bytes. Any language can implement the protocol.
 
@@ -55,7 +78,7 @@ IDs use lowercase ASCII letters, digits and hyphens, up to 64 characters. They m
 | `archive` | Specify `extensions`, for example `["zip"]`. Opens the selected local archive as a read-only tab. |
 | `filesystem` | Opens a read-only virtual root in a file tab. |
 | `terminal` | Runs the local program in an interactive PTY. It receives terminal I/O directly. |
-| `lister` | Requires `viewer`. Supports text, structured previews and syntax highlighting. F3 honors explicit associations first when external viewers are enabled. See the [viewer guide](README.md). |
+| `viewer` | Requires `viewer`. Supports text, structured previews and syntax highlighting. F3 honors explicit associations first when external viewers are enabled. See the [viewer guide](README.md). |
 
 The `interface` kind covers extensions to the user interface. API v1 supports menu commands. Themes and other appearance settings are planned for this kind. Existing manifests with `"kind":"menu"` still load and appear as `interface`.
 
@@ -73,8 +96,10 @@ To install a map provider, use `"kind":"content","adapter":"size-map"` with the 
 
 Run `./packaging/Build-Plugins.ps1` before testing. Add `-Release` for release builds or `-Offline` to use cached dependencies. The script installs libraries under the selected Cargo profile in `plugins/`. To replace a single release module, run `./packaging/Build-Plugin.ps1 -Name ssh -Destination ./target/release/plugins`. Restart Itinavis to load the new version.
 
-Each native module registers in `plugins/modules/<id>.rs`. Its type and stable ID are defined in `sdk/native/plugin.rs`. Installed libraries use `<type>-<id>` with `.dll` on Windows, `.dylib` on macOS or `.so` on Linux. A module spanning multiple types uses `multi`. For example, the JSON viewer installs as `lister-json.dll` on Windows. Keep using the ID `json` in settings, dependencies and build commands. The Windows installer migrates managed libraries during an update and preserves customized files.
+`crates/` contains the host, CLI, configuration and runtime registry. SDK crates and native contracts live in `sdk/`. Built-in modules keep their metadata with the implementation in `internal_plugins/`. In `plugins/`, related crates share a prefix, for example `ssh`, `ssh-client` and `ssh-plugin`. A native provider includes its `metadata.json` in the library via `register!`. List each supported type in `kinds`. Native code can read its current preferences with `sdk::setting` and `sdk::setting_bool`.
 
-The registration ABI and module contracts live in `sdk/native/`. The filesystem ABI is defined in `crates/itinavis-fs-sdk/src/lib.rs`. The channel interface in `crates/itinavis-ssh-api/src/channel.rs` lets SFTP use an authenticated SSH connection.
+Each native module registers in `plugins/<id>-plugin/register.rs`. Its type and stable ID are defined in `sdk/native/plugin.rs`. Installed libraries use `<type>-<id>` with `.dll` on Windows, `.dylib` on macOS or `.so` on Linux. A module spanning multiple types uses `multi`. For example, the JSON viewer installs as `viewer-json.dll` on Windows. Keep using the ID `json` in settings, dependencies and build commands. The Windows installer migrates managed libraries during an update and preserves customized files.
+
+The registration ABI and module contracts live in `sdk/native/`. The filesystem ABI is defined in `sdk/itinavis-fs-sdk/src/lib.rs`. The channel interface in `sdk/itinavis-ssh-api/src/channel.rs` lets SFTP use an authenticated SSH connection.
 
 The host checks the module ID, ABI and required operations. Versioned entry points use integers, borrowed bytes, callbacks and opaque handles. Rust objects stay with the component that owns them. For example, the XML reader borrows the input bytes and sends a structured preview back to the host for review. Third-party providers can use the executable SDK without reserving a native slot.

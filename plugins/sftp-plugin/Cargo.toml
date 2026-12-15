@@ -1,0 +1,19 @@
+[package]
+name = "itinavis-sftp-plugin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+itinavis-plugins.workspace = true
+itinavis-files = { path = "../../internal_plugins/files" }
+itinavis-fs-sdk = { path = "../../sdk/itinavis-fs-sdk" }
+itinavis-ssh-api = { path = "../../sdk/itinavis-ssh-api" }
+tokio.workspace = true
+rand = "0.10"
+russh-sftp = "3.0.1"
+serde_json = "1"

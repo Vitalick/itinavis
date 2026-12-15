@@ -48,6 +48,7 @@ pub(crate) fn saved_sftp_path(path: &std::path::Path) -> Option<PathBuf> {
 pub(crate) struct ProfileLabel {
     pub name: String,
     pub storage: Option<&'static str>,
+    pub storage_plugin: Option<String>,
 }
 
 pub(crate) fn profile_labels(
@@ -62,6 +63,14 @@ pub(crate) fn profile_labels(
                 ProfileLabel {
                     name: p.name,
                     storage: p.storage.as_ref().map(Storage::protocol),
+                    storage_plugin: p.storage.as_ref().map(|storage| {
+                        match storage {
+                            Storage::Unavailable(raw) => raw.get("type").and_then(|v| v.as_str()),
+                            _ => storage.plugin().map(Plugin::id),
+                        }
+                        .unwrap_or("storage")
+                        .to_owned()
+                    }),
                 },
             )
         })
@@ -129,6 +138,7 @@ pub(super) struct Live {
 #[derive(Default)]
 struct Diagnostics {
     storage: Option<&'static str>,
+    storage_plugin: Option<Plugin>,
     root_login: bool,
     steps: Vec<Stage>,
     unavailable: Option<&'static str>,
@@ -136,6 +146,13 @@ struct Diagnostics {
 }
 
 impl Live {
+    pub(crate) fn tab_plugin(&self, files: bool) -> Option<Plugin> {
+        self.diagnostics.storage_plugin.or_else(|| {
+            self.has_ssh_transport()
+                .then_some(if files { Plugin::Sftp } else { Plugin::Ssh })
+        })
+    }
+
     pub(crate) fn storage_protocol(&self) -> Option<&'static str> {
         self.diagnostics.storage
     }
@@ -204,6 +221,9 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if restore.blocker().is_some() {
+            return;
+        }
         let tabs::Resume::Server {
             profile,
             files,
@@ -470,6 +490,7 @@ impl Workspace {
         // or a host name that happens to contain "root".
         opened.diagnostics.root_login = opened.connection.is_some() && req.options.user == "root";
         opened.diagnostics.storage = req.storage.as_ref().map(Storage::protocol);
+        opened.diagnostics.storage_plugin = req.storage.as_ref().and_then(Storage::plugin);
         let session = Arc::new(Live {
             name: req.tab_name(),
             title,

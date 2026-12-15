@@ -1,0 +1,13 @@
+{
+  "name": {
+    "en": "Markdown",
+    "ru": "Markdown"
+  },
+  "description": {
+    "en": "Show headings, lists, links and code beside the source.",
+    "ru": "Просмотр заголовков, списков, ссылок и кода рядом с исходником."
+  },
+  "kinds": [
+    "viewer"
+  ]
+}

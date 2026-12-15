@@ -330,9 +330,11 @@ fn browser_design_snapshots() {
                                         terminal: storage.is_none(),
                                         files: storage.is_some(),
                                         folder: None,
+                                        plugin: None,
                                         caption: Some(crate::remote::ProfileLabel {
                                             name: name.into(),
                                             storage,
+                                            storage_plugin: None,
                                         }),
                                     });
                             }

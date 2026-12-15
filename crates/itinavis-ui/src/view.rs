@@ -174,7 +174,9 @@ impl Workspace {
         }
         if self.settings.ask_at_start {
             self.environment_dialog(Purpose::FirstRun, win, cx);
-        } else if let Some(id) = self.settings.startup_profile {
+        } else if !self.restored
+            && let Some(id) = self.settings.startup_profile
+        {
             self.open_saved_profile(id, win, cx);
         } else if !self.restored && matches!(self.mode, WorkMode::Local | WorkMode::LocalBoth) {
             self.start_local_terminal(self.mode == WorkMode::LocalBoth, win, cx);

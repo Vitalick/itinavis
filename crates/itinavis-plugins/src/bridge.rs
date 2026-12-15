@@ -54,7 +54,7 @@ unsafe extern "C" fn query(
     let Some(&id) = Plugin::ALL.iter().find(|p| p.bit() == bit) else {
         return false;
     };
-    if out.is_null() || len > isize::MAX as usize {
+    if out.is_null() || len > isize::MAX as usize || super::REGISTRY.get().is_none() {
         return false;
     }
     if op == 0 {

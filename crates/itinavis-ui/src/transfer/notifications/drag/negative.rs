@@ -211,6 +211,7 @@ async fn file_drag_rejects_non_file_offline_read_only_and_preview_targets(cx: &m
                 files: true,
                 folder: None,
                 caption: None,
+                plugin: None,
             });
             cx.notify();
         });

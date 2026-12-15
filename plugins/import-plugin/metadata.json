@@ -1,0 +1,13 @@
+{
+  "name": {
+    "en": "Connection import",
+    "ru": "Импорт подключений"
+  },
+  "description": {
+    "en": "Import supported server profiles from XML files.",
+    "ru": "Импорт поддерживаемых профилей серверов из XML."
+  },
+  "kinds": [
+    "interface"
+  ]
+}

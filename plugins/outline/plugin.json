@@ -1,0 +1,29 @@
+{
+  "api": 1,
+  "id": "itinavis-outline",
+  "kind": "viewer",
+  "program": "itinavis-outline",
+  "adapter": "manual",
+  "extensions": [
+    "md",
+    "markdown"
+  ],
+  "name": {
+    "en": "Markdown outline",
+    "ru": "Оглавление Markdown"
+  },
+  "description": {
+    "en": "List headings and their positions in the Markdown source.",
+    "ru": "Список заголовков и их положение в исходном тексте Markdown."
+  },
+  "settings": [
+    {
+      "key": "line_numbers",
+      "name": {
+        "en": "Show source line numbers",
+        "ru": "Показывать номера строк исходника"
+      },
+      "default": true
+    }
+  ]
+}

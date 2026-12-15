@@ -1,0 +1,13 @@
+[package]
+name = "itinavis-analysis"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+itinavis-config = { version = "0.2.0", path = "../../crates/itinavis-config" }
+itinavis-files = { version = "0.2.0", path = "../../internal_plugins/files" }
+itinavis-plugins.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

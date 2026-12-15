@@ -320,6 +320,16 @@ impl Workspace {
                     .justify_center()
                     .gap_3()
                     .p_4()
+                    .when(
+                        !itinavis_plugins::enabled(itinavis_plugins::Plugin::Files),
+                        |d| {
+                            d.child(div().text_color(cx.theme().danger).child(format!(
+                                "{} {}",
+                                label("snapshot_plugin_required"),
+                                itinavis_plugins::Plugin::Files.id()
+                            )))
+                        },
+                    )
                     .map(|body| {
                         let actions = div()
                             .w_full()
@@ -434,18 +444,19 @@ mod tests {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             assert!(win.has_active_dialog(cx));
-            assert!(win.find("preferences-plugins").visible());
+            assert!(win.find("plugins_status").visible());
             assert!(workspace.read(cx).files.is_empty());
-            win.click("preferences-plugins", cx);
+            win.click("plugins_status", cx);
         })
         .unwrap();
         cx.run_until_parked();
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            assert!(win.find("plugins-dialog").visible());
-            assert!(win.find("plugin-row-files").visible());
+            assert!(win.find("plugins-page").visible());
+            assert!(win.find("settings-search").visible());
+            assert!(win.find("plugins_builtins").visible());
             win.click("plugins-filter", cx);
-            win.input("SFTP", cx);
+            win.input("filesystem-sftp", cx);
         })
         .unwrap();
         cx.run_until_parked();
@@ -453,17 +464,63 @@ mod tests {
             win.render_frame(cx);
             assert!(win.try_find("plugin-row-files").is_none());
             assert!(win.find("plugin-row-sftp").visible());
-            win.click("plugins-cancel", cx);
+            win.click("cancel", cx);
         })
         .unwrap();
         cx.run_until_parked();
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            assert!(win.try_find("plugins-dialog").is_none());
-            assert!(win.find("preferences-plugins").visible());
+            assert!(!win.has_active_dialog(cx));
+            assert!(win.try_find("plugins-page").is_none());
             assert!(workspace.read(cx).files.is_empty());
+            win.click("empty-plugins", cx);
         })
         .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.find("plugins-page").visible());
+            assert!(win.find("settings-search").visible());
+            assert!(win.find("cancel").visible());
+            assert!(win.find("apply").visible());
+            assert!(win.find("ok").visible());
+            let has_options = itinavis_plugins::registry()
+                .entries()
+                .iter()
+                .any(|e| e.enabled && !e.settings().is_empty());
+            assert_eq!(win.try_find("plugin_options").is_some(), has_options);
+            win.click("plugins-filter", cx);
+            win.input("viewer-image", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        if enabled(Plugin::Image) {
+            let before = itinavis_plugins::settings().unwrap();
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                win.click("settings-search", cx);
+                win.input(&itinavis::label("plugins_status"), cx);
+                win.render_frame(cx);
+                win.click("plugin-configure-image", cx);
+                win.render_frame(cx);
+                assert!(win.find("plugin-options-page").visible());
+                win.click("plugin-option-image/auto_orientation", cx);
+                win.render_frame(cx);
+                win.within("settings-search").click("clean", cx);
+                win.render_frame(cx);
+                win.click("settings-search", cx);
+                win.input(&itinavis::label("plugin_options"), cx);
+                win.render_frame(cx);
+                win.click("plugins-back", cx);
+                win.render_frame(cx);
+                assert!(win.find("plugin-row-image").visible());
+                assert_eq!(win.find("plugins-filter").value(), Some("viewer-image"));
+                win.click("cancel", cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+            assert_eq!(itinavis_plugins::settings().unwrap(), before);
+        }
     }
 
     #[gpui_kit::test]

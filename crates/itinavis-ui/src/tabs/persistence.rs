@@ -9,6 +9,15 @@ mod windows;
 pub(crate) use named::Resume;
 pub(crate) use windows::{LayoutWriter, WindowPlacement, initial_bounds};
 
+/// An offline placeholder has no listing or running shell. Keep those
+/// properties separately until the user explicitly reopens the provider.
+#[derive(Default)]
+pub(crate) struct ResumeView {
+    filter: String,
+    position: itinavis_files_ui::PanePosition,
+    pub(crate) linked_files: Option<EntityId>,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct SavedLayout {
     version: u8,
@@ -98,11 +107,18 @@ impl SavedLayout {
 
     fn use_launch_folder(&mut self) {
         if let Some(group) = self.groups.get_mut(&self.active) {
-            let tab = &mut group.tabs[group.selected];
-            *tab = SavedTab {
+            let tab = &group.tabs[group.selected];
+            let local = SavedTab {
                 design: tab.design,
                 ..SavedTab::local(tab.navigation)
             };
+            if tab.resume.is_some() && group.tabs.len() < 512 {
+                // Explicit paths should not overwrite a disconnected session.
+                group.selected = group.tabs.len();
+                group.tabs.push(local);
+            } else {
+                group.tabs[group.selected] = local;
+            }
         } else {
             self.groups.insert(
                 self.active,
@@ -171,27 +187,31 @@ impl Workspace {
                     if tab == group.active {
                         selected = tabs.len();
                     }
+                    let pending = slot.resume.as_ref().and(slot.resume_view.as_deref());
+                    let addon_files = matches!(resume, Some(Resume::AddonFiles { .. }));
                     if resume.is_none() {
                         references.insert(slot.pane.entity_id(), (id, tabs.len()));
                     } else if let Some(target) = slot
                         .shell
                         .as_ref()
                         .and_then(|shell| shell.read(cx).linked_files)
+                        .or_else(|| pending.and_then(|view| view.linked_files))
                     {
                         links.push((id, tabs.len(), target));
                     }
                     let columns = match &resume {
                         None => (pane.columns().local != defaults.local)
                             .then(|| pane.columns().local.clone()),
-                        Some(Resume::Server { files: true, .. }) => (pane.columns().remote
-                            != defaults.remote)
-                            .then(|| pane.columns().remote.clone()),
+                        Some(Resume::Server { files: true, .. } | Resume::AddonFiles { .. }) => {
+                            (pane.columns().remote != defaults.remote)
+                                .then(|| pane.columns().remote.clone())
+                        }
                         _ => None,
                     };
                     tabs.push(SavedTab {
                         path: resume.is_none().then(|| folder.path.clone()),
-                        position: if resume.is_none() {
-                            pane.position()
+                        position: if resume.is_none() || addon_files {
+                            pending.map_or_else(|| pane.position(), |view| view.position.clone())
                         } else {
                             Default::default()
                         },
@@ -204,10 +224,13 @@ impl Workspace {
                         locked: pane.path_locked(),
                         navigation: pane.navigation(),
                         design: pane.design_override(),
-                        filter: if resume.is_some() {
-                            String::new()
+                        filter: if resume.is_none() || addon_files {
+                            pending.map_or_else(
+                                || pane.filter().to_owned(),
+                                |view| view.filter.clone(),
+                            )
                         } else {
-                            pane.filter().to_owned()
+                            String::new()
                         },
                         resume,
                         columns,
@@ -304,6 +327,9 @@ impl Workspace {
     fn should_save_layout(&self) -> bool {
         !self.secondary_window
             && self.settings.restore_layout
+            // Startup skips the entire layout without its core file pane.
+            // An empty recovery window must not replace the previous desktop.
+            && itinavis_plugins::enabled(itinavis_plugins::Plugin::Files)
             && !(self.files.is_empty() && self.start_page.is_some())
             && self.settings.read_error.is_none()
             && self.files.is_empty() == self.groups.is_empty()
@@ -475,28 +501,35 @@ impl Workspace {
             .unwrap_or_default();
         for (id, tab) in sources {
             if let Some(mut resume) = tab.resume {
-                match &mut resume {
-                    Resume::Server {
-                        profile: Some(id),
-                        caption,
-                        ..
-                    } => *caption = names.get(id).cloned(),
-                    Resume::Local { .. } if !named => terminals.push((id, tab.linked_files)),
-                    _ => {}
+                resume.refresh_profile(&names);
+                let auto =
+                    !named && matches!(resume, Resume::Local { .. }) && resume.blocker().is_none();
+                if auto || tab.linked_files.is_some() {
+                    terminals.push((id, tab.linked_files, auto));
                 }
                 self.add_files(id, remote::channels::terminal_location(), win, cx);
                 let slot = self.files.get_mut(&id).unwrap();
                 slot.pane.update(cx, |p, cx| {
                     p.set_design(tab.design, cx);
-                    if matches!(resume, Resume::Server { files: true, .. }) {
-                        p.set_navigation(tab.navigation, cx);
-                        if let Some(remote) = tab.columns {
-                            let mut columns = p.columns().clone();
-                            columns.remote = remote;
-                            p.set_columns(columns, cx);
-                        }
+                    p.set_navigation(tab.navigation, cx);
+                    p.set_path_locked(tab.locked, cx);
+                    if matches!(
+                        resume,
+                        Resume::Server { files: true, .. } | Resume::AddonFiles { .. }
+                    ) && let Some(remote) = tab.columns
+                    {
+                        let mut columns = p.columns().clone();
+                        columns.remote = remote;
+                        p.set_columns(columns, cx);
                     }
                 });
+                if matches!(resume, Resume::AddonFiles { .. }) || tab.linked_files.is_some() {
+                    slot.resume_view = Some(Box::new(ResumeView {
+                        filter: tab.filter,
+                        position: tab.position,
+                        linked_files: None,
+                    }));
+                }
                 slot.resume = Some(resume);
                 slot.title = tab.title;
                 slot.pinned = tab.pinned;
@@ -524,11 +557,22 @@ impl Workspace {
                 p.set_path_locked(tab.locked && restored, cx);
             });
         }
-        for (id, linked) in terminals {
+        for (id, linked, auto) in terminals {
             let files = linked
                 .and_then(|(group, i)| self.groups.get(&group)?.tabs.get(i))
-                .map(|tab| self.files[tab].pane.entity_id());
-            self.restore_local_terminal(id, files, win, cx);
+                .and_then(|tab| self.files.get(tab))
+                .filter(|slot| slot.resume.is_none())
+                .map(|slot| slot.pane.entity_id());
+            if let Some(view) = self
+                .files
+                .get_mut(&id)
+                .and_then(|slot| slot.resume_view.as_mut())
+            {
+                view.linked_files = files;
+            }
+            if auto {
+                self.restore_local_terminal(id, files, win, cx);
+            }
         }
         self.restore_servers(saved.server_view, saved.servers_pinned, win, cx);
         cx.notify();

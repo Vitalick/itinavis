@@ -1,4 +1,4 @@
-use super::{Plugin, sdk};
+use super::{Metadata, Plugin, sdk};
 use libloading::Library;
 use std::path::Path;
 
@@ -9,6 +9,7 @@ pub(super) struct Module {
     _library: Library,
     query: Query,
     bytes: Option<Bytes>,
+    pub(super) metadata: Metadata,
 }
 
 impl Module {
@@ -48,10 +49,11 @@ impl Module {
         let bytes = unsafe { library.get::<Bytes>(b"itinavis_plugin_bytes_v1\0") }
             .ok()
             .map(|symbol| *symbol);
-        let module = Self {
+        let mut module = Self {
             _library: library,
             query,
             bytes,
+            metadata: Metadata::offline(id),
         };
         if module.query(sdk::VERSION, 0) != sdk::ABI
             || module.query(sdk::SLOT, 0) != id.bit()
@@ -62,7 +64,7 @@ impl Module {
                 Plugin::Ssh | Plugin::Sftp | Plugin::Ftp | Plugin::S3 | Plugin::Import
             ) && (module.query(sdk::REVISION, 0) < 2 || module.bytes.is_none()))
             // Replacements can require extra modules, but cannot drop a
-            // dependency the host relies on (e.g. Viewer for all listers).
+            // dependency the host relies on (e.g. the source viewer).
             || super::bundled_dependencies(id).0 & !module.query(sdk::REQUIRES, 0) != 0
             || module.query(sdk::REQUIRES, 0)
                 & !Plugin::ALL.iter().fold(0, |mask, p| mask | p.bit())
@@ -71,6 +73,21 @@ impl Module {
             return Err("incompatible");
         }
         super::bridge::bind(&module, id)?;
+        let len = module.query(sdk::METADATA_LEN, 0);
+        if len > 65536 {
+            return Err("invalid");
+        }
+        if len != 0 {
+            let mut bytes = vec![0; len as usize];
+            for (index, chunk) in bytes.chunks_mut(8).enumerate() {
+                let word = module.query(sdk::METADATA_CHUNK, (index * 8) as u64);
+                chunk.copy_from_slice(&word.to_le_bytes()[..chunk.len()]);
+            }
+            module.metadata = Metadata::read(&bytes, id.kind())?;
+            if !module.metadata.settings.is_empty() {
+                super::settings::bind(&module)?;
+            }
+        }
         Ok(module)
     }
 }

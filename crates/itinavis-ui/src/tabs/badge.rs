@@ -139,12 +139,21 @@ impl FileSlot {
                     files,
                     terminal,
                     caption,
+                    plugin,
                     ..
                 } => {
-                    // A missing catalog entry could have used any storage driver.
-                    let storage = caption
-                        .as_ref()
-                        .map_or_else(|| (!*terminal).then_some("REMOTE"), |p| p.storage);
+                    let storage = caption.as_ref().map_or_else(
+                        || match plugin.as_deref() {
+                            Some("sftp" | "ssh") => None,
+                            Some("ftp") => Some("FTP"),
+                            Some("s3") => Some("S3"),
+                            Some("webdav") => Some("WebDAV"),
+                            Some("http") => Some("HTTP"),
+                            Some("rclone") => Some("RCLONE"),
+                            _ => (!*terminal).then_some("REMOTE"),
+                        },
+                        |p| p.storage,
+                    );
                     Some(TabBadge::server(storage, *files, *terminal, state))
                 }
                 Resume::Local { .. } => Some(TabBadge {
@@ -155,6 +164,11 @@ impl FileSlot {
                 Resume::Stream { protocol, .. } => Some(TabBadge {
                     tag: Shell::stream_tag(protocol),
                     terminal: true,
+                    state,
+                }),
+                Resume::AddonFiles { .. } | Resume::AddonTerminal { .. } => Some(TabBadge {
+                    tag: "PLUGIN",
+                    terminal: matches!(resume, Resume::AddonTerminal { .. }),
                     state,
                 }),
                 Resume::Hidden => None,
@@ -200,7 +214,15 @@ impl FileSlot {
 
 impl Workspace {
     pub(crate) fn tab_hint_text(&self, id: TabId, cx: &App) -> String {
-        let details = self.tab_tooltip(id, cx);
+        let mut details = self.tab_tooltip(id, cx);
+        if let Some(plugin) = self
+            .files
+            .get(&id)
+            .and_then(|slot| slot.resume.as_ref())
+            .and_then(Resume::blocker)
+        {
+            details.push_str(&format!("\n{} {plugin}", label("snapshot_plugin_required")));
+        }
         match self.files.get(&id).and_then(|slot| slot.tab_badge(cx)) {
             Some(badge) => format!("{}\n{details}", badge.description()),
             None => details,

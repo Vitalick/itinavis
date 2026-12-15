@@ -1,0 +1,13 @@
+{
+  "name": {
+    "en": "HTTP and HTTPS",
+    "ru": "HTTP и HTTPS"
+  },
+  "description": {
+    "en": "Open web resources by URL.",
+    "ru": "Открытие веб-ресурсов по URL."
+  },
+  "kinds": [
+    "filesystem"
+  ]
+}

@@ -6,8 +6,14 @@ mod bridge;
 pub use bridge::{HostQuery, install_bridge};
 #[path = "../../../sdk/native/import.rs"]
 pub mod import;
+mod metadata;
 mod native;
+mod settings;
+use metadata::Metadata;
+pub use metadata::{Choice, Setting};
+pub use settings::{Settings, save_settings, settings, settings_json};
 #[path = "../../../sdk/native/plugin.rs"]
+#[allow(dead_code)]
 mod sdk;
 pub use addon::Addon;
 pub use sdk::{Plugin, symbol};
@@ -78,6 +84,8 @@ pub struct Entry {
     pub requires: Vec<String>,
     pub optional: Vec<String>,
     pub blocked_by: Vec<String>,
+    #[serde(flatten)]
+    metadata: Metadata,
 }
 
 impl Entry {
@@ -170,6 +178,17 @@ pub fn helper_command(program: &Path) -> std::process::Command {
         if let Some(value) = std::env::var_os(key) {
             command.env(key, value);
         }
+    }
+    // Apply preferences only to the exact registered executable. Unrelated
+    // tools never inherit the host's environment or other plugins' settings.
+    if let Some(registry) = REGISTRY.get()
+        && let Some(json) = registry
+            .addons()
+            .iter()
+            .find(|a| a.program == program && a.program.is_absolute())
+            .and_then(Addon::settings_json)
+    {
+        command.env("ITINAVIS_PLUGIN_SETTINGS", json);
     }
     command
 }
@@ -308,6 +327,7 @@ impl Registry {
         let supported = Plugin::ALL.iter().copied().filter(|id| id.supported());
         for id in supported.clone() {
             let (mut required, mut optional) = bundled_dependencies(id);
+            let mut metadata = Metadata::builtin(id);
             let mut version = 0;
             let status = if disabled.contains(id.id()) || (!id.builtin() && disabled.contains("*"))
             {
@@ -320,6 +340,7 @@ impl Registry {
                         version = module.query(sdk::REVISION, 0);
                         required = module.query(sdk::REQUIRES, 0);
                         optional = module.query(sdk::OPTIONAL, 0);
+                        metadata = module.metadata.clone();
                         modules.push((id, module));
                         "ready"
                     }
@@ -332,6 +353,7 @@ impl Registry {
             entries.push(Entry {
                 id: id.id().to_owned(),
                 kind: id.kind(),
+                metadata,
                 builtin: id.builtin(),
                 version,
                 status,
@@ -363,6 +385,7 @@ impl Registry {
             ("itinavis-table", Plugin::Viewer),
         ] {
             if !directory.is_absolute()
+                || directory.join(name).join("plugin.json").exists()
                 || !directory
                     .join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
                     .is_file()
@@ -380,7 +403,8 @@ impl Registry {
                 id: name.into(),
                 builtin: false,
                 version: 1,
-                kind: "lister",
+                kind: "viewer",
+                metadata: Metadata::fallback("viewer"),
                 enabled: status == "ready",
                 status,
                 requires: vec![needs.id().to_owned()],
@@ -415,6 +439,12 @@ impl Registry {
             .and_then(Path::file_name)
             .and_then(|n| n.to_str())
         {
+            if matches!(folder, "itinavis-outline" | "itinavis-table") {
+                return self
+                    .addons
+                    .iter()
+                    .any(|a| a.id == folder && a.program == path);
+            }
             return !self
                 .entries
                 .iter()

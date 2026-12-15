@@ -1,6 +1,7 @@
 //! Named layouts are opt-in. Remote, device and process tabs reopen as
 //! inactive placeholders. Opening a layout cannot execute commands or sign in.
 use super::*;
+mod providers;
 #[cfg(test)]
 mod tests;
 use itinavis_plugins::{Plugin, enabled};
@@ -12,6 +13,9 @@ use std::io;
 pub(crate) enum Resume {
     Server {
         profile: Option<u64>,
+        /// Protocol ID only, never a URL, user name, command, or credential.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        plugin: Option<String>,
         terminal: bool,
         files: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -31,6 +35,16 @@ pub(crate) enum Resume {
         device: Option<PathBuf>,
         #[serde(skip)]
         missing: bool,
+    },
+    AddonFiles {
+        plugin: String,
+        archive: Option<PathBuf>,
+        folder: PathBuf,
+    },
+    AddonTerminal {
+        plugin: String,
+        folder: Option<PathBuf>,
+        emulation: Emulation,
     },
     Hidden,
 }
@@ -75,6 +89,9 @@ impl Resume {
         if let Some(session) = &slot.session {
             return Some(Self::Server {
                 profile: session.profile,
+                plugin: session
+                    .tab_plugin(!slot.terminal_tab)
+                    .map(|p| p.id().to_owned()),
                 files: !slot.terminal_tab,
                 terminal: slot.shell.is_some(),
                 folder: (session.profile.is_some()
@@ -83,6 +100,15 @@ impl Resume {
                     .then(|| remote::saved_sftp_path(&slot.pane.read(cx).folder().path))
                     .flatten(),
                 caption: None,
+            });
+        }
+        if let Some((plugin, archive, folder)) =
+            itinavis_files::addon::snapshot(slot.pane.read(cx).folder())
+        {
+            return Some(Self::AddonFiles {
+                plugin: plugin.to_owned(),
+                archive,
+                folder,
             });
         }
         slot.shell.as_ref()?.read(cx).resume()
@@ -122,6 +148,12 @@ impl Resume {
                     name
                 }
             }
+            Self::AddonFiles { plugin, .. } | Self::AddonTerminal { plugin, .. } => {
+                self.addon().map_or_else(
+                    || plugin.clone(),
+                    |a| a.name(&gpui_kit::component::locale()).to_owned(),
+                )
+            }
             Self::Hidden => label("snapshot_hidden"),
         }
     }
@@ -140,14 +172,20 @@ impl Resume {
             } => Some((remote::saved_mode_key(*files, *terminal), profile.is_some())),
             _ => None,
         };
-        let blocker = self.terminal_blocker();
+        let blocker = self.blocker();
+        let blocked = blocker.is_some();
+        let addon = matches!(self, Self::AddonFiles { .. } | Self::AddonTerminal { .. });
         let restore = self.clone();
         let review = Button::new(("snapshot-review", id))
             .small()
-            .disabled(progress.is_some() || blocker.is_some())
-            .label(label("snapshot_review"))
+            .disabled(progress.is_some() || blocked)
+            .label(label(if addon {
+                "plugins_run"
+            } else {
+                "snapshot_review"
+            }))
             .on_click(cx.listener(move |w, _, win, cx| {
-                if blocker.is_some() || !w.files.contains_key(&id) {
+                if blocked || !w.files.contains_key(&id) {
                     return;
                 }
                 w.activate(id, cx);
@@ -161,6 +199,9 @@ impl Resume {
                         cx,
                     ),
                     Self::Stream { .. } => w.stream_dialog(id, win, cx),
+                    Self::AddonTerminal { .. } | Self::AddonFiles { .. } => {
+                        w.resume_addon(id, win, cx)
+                    }
                     Self::Hidden => {}
                 }
             }));
@@ -211,6 +252,10 @@ impl Resume {
                     Self::Server {
                         folder: Some(path), ..
                     } => remote::saved_sftp_path(path),
+                    Self::AddonFiles {
+                        archive, folder, ..
+                    } => Some(archive.clone().unwrap_or_else(|| folder.clone())),
+                    Self::AddonTerminal { folder, .. } => folder.clone(),
                     _ => None,
                 },
                 |d, path| {
@@ -224,21 +269,29 @@ impl Resume {
                     )
                 },
             )
-            .when_some(blocker, |d, id| {
+            .when_some(blocker, |d, plugin| {
                 let reason = itinavis_plugins::registry()
                     .entries()
                     .iter()
-                    .find(|e| e.id == id && e.status != "ready")
+                    .find(|e| e.id == plugin && e.status != "ready")
                     .map(crate::plugin_settings::status)
                     .unwrap_or_else(|| label("plugin_unavailable"));
                 d.child(
                     div()
+                        .id(("snapshot-plugin", id))
+                        .test_support()
                         .text_color(cx.theme().danger)
-                        .child(format!("{id} · {reason}")),
+                        .child(format!("{} {plugin}", label("snapshot_plugin_required"))),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(reason),
                 )
             })
             .when(blocker.is_none() && !matches!(self, Self::Hidden), |d| {
-                d.when(server.is_none(), |d| {
+                d.when(server.is_none() && !addon, |d| {
                     d.child(label(if progress.is_some() {
                         "connecting"
                     } else {
@@ -306,19 +359,13 @@ fn load(path: &std::path::Path, catalog: &std::path::Path) -> io::Result<Library
             .flat_map(|w| w.groups.values_mut())
             .flat_map(|g| &mut g.tabs)
         {
-            if tab
-                .resume
-                .as_ref()
-                .is_some_and(|r| r.terminal_blocker().is_some())
-            {
+            if let Some(resume) = &mut tab.resume {
+                resume.refresh_profile(&names);
+            }
+            if tab.resume.as_ref().is_some_and(|r| r.blocker().is_some()) {
                 continue;
             }
             match &mut tab.resume {
-                Some(Resume::Server {
-                    profile: Some(id),
-                    caption,
-                    ..
-                }) => *caption = names.get(id).cloned(),
                 Some(Resume::Local {
                     program, missing, ..
                 }) => *missing = !programs.get_or_init(Shell::program_names).contains(program),

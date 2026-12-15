@@ -4568,8 +4568,8 @@ dependencies = [
  "itinavis-ftp",
  "itinavis-plugins",
  "itinavis-rclone",
+ "itinavis-s3-client",
  "itinavis-ssh-client",
- "itinavis-storage",
  "itinavis-webdav",
  "jiff 0.2.46",
  "notify",
@@ -4686,6 +4686,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "itinavis-http-plugin"
+version = "0.2.0"
+
+[[package]]
 name = "itinavis-image-plugin"
 version = "0.2.0"
 dependencies = [
@@ -4722,22 +4726,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "itinavis-local"
-version = "0.2.0"
-dependencies = [
- "async-channel",
- "itinavis-terminal",
- "libc",
- "portable-pty",
- "rustls-native-certs",
- "serial2",
- "tempfile",
- "tokio",
- "tokio-rustls",
- "vt100",
-]
-
-[[package]]
 name = "itinavis-markdown-plugin"
 version = "0.2.0"
 dependencies = [
@@ -4750,6 +4738,7 @@ version = "0.2.0"
 dependencies = [
  "embed-resource",
  "image",
+ "itinavis-plugin-sdk",
  "itinavis-viewer",
  "itinavis-viewer-sdk",
 ]
@@ -4811,6 +4800,21 @@ dependencies = [
  "serde",
  "tokio",
  "tracing",
+ "zeroize",
+]
+
+[[package]]
+name = "itinavis-s3-client"
+version = "0.2.0"
+dependencies = [
+ "http",
+ "itinavis-files",
+ "itinavis-fs-sdk",
+ "itinavis-plugins",
+ "itinavis-s3",
+ "serde",
+ "serde_json",
+ "tempfile",
  "zeroize",
 ]
 
@@ -4918,27 +4922,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "itinavis-storage"
-version = "0.2.0"
-dependencies = [
- "http",
- "itinavis-files",
- "itinavis-fs-sdk",
- "itinavis-plugins",
- "itinavis-s3",
- "serde",
- "serde_json",
- "tempfile",
- "zeroize",
-]
-
-[[package]]
 name = "itinavis-table"
 version = "0.2.0"
 dependencies = [
  "csv",
  "embed-resource",
  "image",
+ "itinavis-plugin-sdk",
  "itinavis-viewer",
  "itinavis-viewer-sdk",
  "serde_json",
@@ -4953,6 +4943,22 @@ dependencies = [
  "async-channel",
  "regex",
  "serde",
+ "vt100",
+]
+
+[[package]]
+name = "itinavis-terminal-local"
+version = "0.2.0"
+dependencies = [
+ "async-channel",
+ "itinavis-terminal",
+ "libc",
+ "portable-pty",
+ "rustls-native-certs",
+ "serial2",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
  "vt100",
 ]
 
@@ -4979,12 +4985,12 @@ dependencies = [
  "itinavis-files-ui",
  "itinavis-ftp",
  "itinavis-import",
- "itinavis-local",
  "itinavis-plugins",
  "itinavis-rclone",
+ "itinavis-s3-client",
  "itinavis-ssh-client",
- "itinavis-storage",
  "itinavis-terminal",
+ "itinavis-terminal-local",
  "itinavis-viewer",
  "itinavis-viewer-ui",
  "itinavis-webdav",

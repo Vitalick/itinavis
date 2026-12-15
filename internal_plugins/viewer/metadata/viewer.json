@@ -1,0 +1,13 @@
+{
+  "name": {
+    "en": "File viewer",
+    "ru": "Просмотрщик файлов"
+  },
+  "description": {
+    "en": "Read text and binary files and host preview extensions.",
+    "ru": "Чтение текста и двоичных файлов с поддержкой расширений просмотра."
+  },
+  "kinds": [
+    "viewer"
+  ]
+}

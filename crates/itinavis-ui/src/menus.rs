@@ -763,7 +763,7 @@ impl Workspace {
                     let ready = self.addon_ready(addon, cx);
                     let owner = owner.clone();
                     menu = menu.item(
-                        PopupMenuItem::new(addon.title.clone())
+                        PopupMenuItem::new(addon.name(self.settings.language).to_owned())
                             .disabled(!ready)
                             .on_click(move |_, win, cx| {
                                 let _ = owner.update(cx, |w, cx| {

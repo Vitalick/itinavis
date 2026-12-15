@@ -17,7 +17,7 @@ async fn compact_settings_keep_sections_listing_and_startup_controls_reachable(
         for _ in 0..12 {
             win.render_frame(cx);
             let frame = win.find("surface").bounds();
-            let mut anchor = None;
+            let mut anchors = Vec::new();
             for id in &ids {
                 if let Some(control) = win.try_find(id.clone()).filter(|item| item.visible()) {
                     let bounds = control.bounds();
@@ -26,14 +26,22 @@ async fn compact_settings_keep_sections_listing_and_startup_controls_reachable(
                         "{id:?} {bounds:?} outside {frame:?}"
                     );
                     missing.retain(|key| key != id);
-                    anchor = Some(id.clone());
+                    anchors.push(id);
                 }
             }
             if missing.is_empty() {
                 return;
             }
-            let Some(anchor) = anchor else { break };
-            win.scroll(anchor, ScrollDelta::Pixels(point(px(0.), px(-95.))), cx);
+            // A partially clipped last row can have its centre over the
+            // fixed reset button. Scroll inside the list, as the user does.
+            let Some(&anchor) = anchors.get(anchors.len() / 2) else {
+                break;
+            };
+            win.scroll(
+                anchor.clone(),
+                ScrollDelta::Pixels(point(px(0.), px(-95.))),
+                cx,
+            );
         }
         panic!("Unreachable controls: {missing:?}");
     }
@@ -118,6 +126,7 @@ async fn compact_settings_keep_sections_listing_and_startup_controls_reachable(
         let sections = Section::GROUPS
             .into_iter()
             .flat_map(|(_, sections)| sections)
+            .filter(|section| section.visible())
             .map(|section| ElementId::from(section.key()))
             .collect();
         check_page(win, cx, sections);

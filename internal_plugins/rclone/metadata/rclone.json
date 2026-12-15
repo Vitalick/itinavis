@@ -1,0 +1,13 @@
+{
+  "name": {
+    "en": "Rclone storage",
+    "ru": "Хранилища Rclone"
+  },
+  "description": {
+    "en": "Browse remote storage configured in Rclone.",
+    "ru": "Просмотр удалённых хранилищ из конфигурации Rclone."
+  },
+  "kinds": [
+    "filesystem"
+  ]
+}

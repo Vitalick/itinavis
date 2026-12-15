@@ -7,6 +7,12 @@ fn main() -> io::Result<()> {
 }
 
 fn outline(bytes: &[u8], truncated: bool) -> io::Result<(String, String)> {
+    let settings = itinavis_plugin_sdk::settings()?;
+    let numbers = settings["line_numbers"].as_bool().unwrap_or(true);
+    render(bytes, truncated, numbers)
+}
+
+fn render(bytes: &[u8], truncated: bool, numbers: bool) -> io::Result<(String, String)> {
     // The last line can be missing part of the title or even part of a character.
     let bytes = if truncated {
         let end = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
@@ -45,8 +51,12 @@ fn outline(bytes: &[u8], truncated: bool) -> io::Result<(String, String)> {
         let title = title(rest);
         if !title.is_empty() {
             let indent = (width - 1) * 2;
-            writeln!(body, "{:indent$}{}. {title}", "", index + 1)
-                .expect("writing to a String cannot fail");
+            if numbers {
+                writeln!(body, "{:indent$}{}. {title}", "", index + 1)
+                    .expect("writing to a String cannot fail");
+            } else {
+                writeln!(body, "{:indent$}{title}", "").expect("writing to a String cannot fail");
+            }
         }
     }
     if body.is_empty() {
@@ -84,6 +94,10 @@ mod tests {
         let (label, body) = outline(text.as_bytes(), false).unwrap();
         assert_eq!(label, "Markdown outline");
         assert_eq!(body, "1. Введение\n  3. C#\n          4. Deep\n5. End\n");
+        assert_eq!(
+            render(b"# Top\n## Sub", false, false).unwrap().1,
+            "Top\n  Sub\n"
+        );
     }
 
     #[test]

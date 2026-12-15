@@ -1,0 +1,13 @@
+{
+  "name": {
+    "en": "TOML",
+    "ru": "TOML"
+  },
+  "description": {
+    "en": "Inspect tables and values in TOML configuration files.",
+    "ru": "Просмотр таблиц и значений в файлах конфигурации TOML."
+  },
+  "kinds": [
+    "viewer"
+  ]
+}

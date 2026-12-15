@@ -29,6 +29,7 @@ try {
     if (!$modules.Count) {throw 'Build did not stage native modules'}
     $cases = @(
         @{Name='core'; Include=@()},
+        @{Name='broken'; Include=@('sftp','json')},
         @{Name='import-only'; Include=@('import')},
         @{Name='sql-only'; Include=@('sql')},
         @{Name='ssh-only'; Include=@('ssh')},
@@ -58,6 +59,14 @@ try {
             if ($id -in $case['Omit']) {continue}
             Copy-Item -LiteralPath $module.FullName -Destination $plugins
         }
+        if ($case.Name -eq 'broken') {
+            # One unreadable library, one valid library in the wrong slot,
+            # and one malformed executable manifest must not break startup.
+            [IO.File]::WriteAllText((Join-Path $plugins "terminal-ssh.$ext"), 'invalid')
+            Copy-Item -LiteralPath (Join-Path $plugins "viewer-json.$ext") -Destination (Join-Path $plugins "interface-sql.$ext")
+            [IO.Directory]::CreateDirectory((Join-Path $plugins 'broken-manifest')) | Out-Null
+            [IO.File]::WriteAllText((Join-Path $plugins 'broken-manifest/plugin.json'), '{')
+        }
         $inventory = Join-Path $folder (Split-Path -Leaf $cli[0].executable)
         Copy-Item -LiteralPath $cli[0].executable -Destination $inventory
         $registry = & $inventory --portable plugins | ConvertFrom-Json
@@ -65,6 +74,15 @@ try {
         $ssh = $registry.plugins | Where-Object id -eq 'ssh'
         $sftp = $registry.plugins | Where-Object id -eq 'sftp'
         $http = $registry.plugins | Where-Object id -eq 'http'
+        if ($case.Name -eq 'broken') {
+            $sql = $registry.plugins | Where-Object id -eq 'sql'
+            $bad = $registry.plugins | Where-Object id -eq 'broken-manifest'
+            $json = $registry.plugins | Where-Object id -eq 'json'
+            if ($ssh.status -ne 'invalid' -or $sql.status -ne 'incompatible' -or
+                $bad.status -ne 'invalid' -or !$json.enabled -or $sftp.status -ne 'dependency') {
+                throw 'Invalid providers were not isolated from working modules.'
+            }
+        }
         if (!$http -or 'webdav' -notin $http.requires) { throw 'HTTP must declare its WebDAV dependency' }
         if ($case.Name -eq 'http-only' -and
             ($http.enabled -or $http.status -ne 'dependency' -or 'webdav' -notin $http.blocked_by)) {
@@ -84,10 +102,19 @@ try {
         if ($case.Name -eq 'full' -and @($registry.plugins | Where-Object { !$_.enabled }).Count) {
             throw 'The full installation has disabled providers.'
         }
-        foreach ($lister in ($registry.plugins | Where-Object { $_.kind -eq 'lister' -and !$_.builtin })) {
-            $present = Test-Path -LiteralPath (Join-Path $plugins "lister-$($lister.id).$ext")
-            if ('viewer' -notin $lister.requires -or $lister.enabled -ne ($present -and $case.Name -ne 'no-viewer')) {
-                throw "Unexpected availability of $($lister.id) in $($case.Name)"
+        foreach ($entry in $registry.plugins | Where-Object enabled) {
+            if (!$entry.name.en -or !$entry.name.ru -or !$entry.description.en -or !$entry.description.ru -or
+                !$entry.kinds -or 'multi' -in $entry.kinds -or ('viewer' -eq $entry.kind -and 'viewer' -notin $entry.kinds)) {
+                throw "Missing or inconsistent plugin metadata for $($entry.id)."
+            }
+            if ($entry.kind -eq 'multi' -and $entry.kinds.Count -lt 2) {
+                throw "Expected a list of supported types for $($entry.id)."
+            }
+        }
+        foreach ($viewer in ($registry.plugins | Where-Object { $_.kind -eq 'viewer' -and !$_.builtin })) {
+            $present = Test-Path -LiteralPath (Join-Path $plugins "viewer-$($viewer.id).$ext")
+            if ('viewer' -notin $viewer.requires -or $viewer.enabled -ne ($present -and $case.Name -ne 'no-viewer')) {
+                throw "Unexpected availability of $($viewer.id) in $($case.Name)"
             }
         }
         foreach ($program in $programs) {
@@ -95,6 +122,13 @@ try {
                 'itinavis-ui' {
                     'registered_commands_and_customized_menu_visibility_agree'
                     'empty_window_offers_installed_modules_and_preferences'
+                    'multi_plugin_lists_each_capability_even_offline'
+                    if ($case.Name -in 'core','broken','full') { 'unavailable_plugins_survive_cold_start_and_resave_without_running' }
+                    if ($case.Name -eq 'core') {
+                        'restored_connect_button_targets_only_the_requested_saved_tab'
+                        'startup_reuses_pinned_sftp_tab_and_keeps_remote_folder'
+                        'restored_ftp_prompts_before_connecting_and_rechecks_the_tab'
+                    }
                     'catalog_roundtrips_with_disabled_network_plugins'
                     'xml_menu_waits_for_the_catalog_without_opening_a_tab'
                     'xml_import_requires_the_native_reader'
@@ -103,7 +137,7 @@ try {
                 'itinavis_files_ui' {'restored_gallery_and_finder_controls_follow_viewer_availability'}
                 'itinavis_viewer' {'document_plugins_follow_availability_without_losing_rules'}
                 'itinavis_viewer_ui' {
-                    if ($case.Name -eq 'core') { 'disabled_listers_leave_remote_files_in_the_prefix_viewer' }
+                    if ($case.Name -eq 'core') { 'disabled_viewers_leave_remote_files_in_the_prefix_viewer' }
                     if ($case.Name -eq 'image-only') { 'large_remote_picture_waits_for_confirmation_then_converts_to_bgra' }
                     if ($case.Name -eq 'pdf-only') { 'remote_pdf_waits_for_confirmation_without_decoding' }
                 }

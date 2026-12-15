@@ -1,0 +1,13 @@
+{
+  "name": {
+    "en": "WebDAV",
+    "ru": "WebDAV"
+  },
+  "description": {
+    "en": "Browse remote directories and access files over WebDAV.",
+    "ru": "Просмотр удалённых каталогов и доступ к файлам по WebDAV."
+  },
+  "kinds": [
+    "filesystem"
+  ]
+}

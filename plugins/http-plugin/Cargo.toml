@@ -1,0 +1,9 @@
+[package]
+name = "itinavis-http-plugin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[lib]
+crate-type = ["cdylib"]

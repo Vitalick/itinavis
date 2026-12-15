@@ -2,9 +2,7 @@ use super::sample::{COLUMNS, Sample};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-const WIDTH: usize = 32;
-
-fn cell(value: &str) -> String {
+fn cell(value: &str, limit: usize) -> String {
     let mut out = String::new();
     let mut width = 0;
     for g in value.graphemes(true) {
@@ -15,7 +13,7 @@ fn cell(value: &str) -> String {
             other => other,
         };
         let w = s.width();
-        if width + w > WIDTH || out.len() + s.len() > 128 {
+        if width + w > limit || out.len() + s.len() > 128 {
             out.push('…');
             break;
         }
@@ -25,7 +23,7 @@ fn cell(value: &str) -> String {
     out
 }
 
-pub(super) fn table(sample: &Sample, truncated: bool) -> String {
+pub(super) fn table(sample: &Sample, truncated: bool, limit: usize) -> String {
     let n = sample.columns.min(COLUMNS);
     if n == 0 {
         return if truncated {
@@ -42,7 +40,7 @@ pub(super) fn table(sample: &Sample, truncated: bool) -> String {
     {
         let mut row = Vec::new();
         for (i, width) in widths.iter_mut().enumerate() {
-            let text = values.get(i).map_or_else(String::new, |s| cell(s));
+            let text = values.get(i).map_or_else(String::new, |s| cell(s, limit));
             *width = (*width).max(text.width());
             row.push(text);
         }
@@ -85,4 +83,10 @@ pub(super) fn table(sample: &Sample, truncated: bool) -> String {
         body.push_str(&format!("\nSample · {} rows\n", sample.rows.len()));
     }
     body
+}
+
+#[test]
+fn configured_width_keeps_whole_graphemes() {
+    assert_eq!(cell("abcde", 4), "abcd…");
+    assert_eq!(cell("a界b", 3), "a界…");
 }

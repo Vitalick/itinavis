@@ -1,0 +1,13 @@
+{
+  "name": {
+    "en": "SFTP",
+    "ru": "SFTP"
+  },
+  "description": {
+    "en": "Browse and transfer files through an SSH connection.",
+    "ru": "Просмотр и передача файлов через SSH."
+  },
+  "kinds": [
+    "filesystem"
+  ]
+}

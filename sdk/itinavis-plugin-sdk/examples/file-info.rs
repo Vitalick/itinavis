@@ -15,6 +15,17 @@ fn main() -> io::Result<()> {
         if !file.is_absolute() || !meta.is_file() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        Ok(format!("{}\n{} bytes", file.display(), meta.len()).into_bytes())
+        let settings = itinavis_plugin_sdk::settings()?;
+        let label = settings["prefix"].as_str().unwrap_or("");
+        let shown = if settings["file_name_only"].as_bool().unwrap_or(false) {
+            file.file_name().unwrap_or_default().to_string_lossy()
+        } else {
+            file.to_string_lossy()
+        };
+        let size = match settings["units"].as_str() {
+            Some("kib") => format!("{:.1} KiB", meta.len() as f64 / 1024.0),
+            _ => format!("{} bytes", meta.len()),
+        };
+        Ok(format!("{label}{shown}\n{size}").into_bytes())
     })
 }

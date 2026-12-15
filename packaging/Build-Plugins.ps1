@@ -61,19 +61,15 @@ Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 try {
     . "$PSScriptRoot/PluginNames.ps1"
     $moduleNames = Get-ItinavisModuleNames $extension
-    $sources = @(Get-ChildItem -LiteralPath 'plugins/modules' -File -Filter '*.rs' |
-        Where-Object { $moduleNames.ContainsKey($_.BaseName) } | Sort-Object Name)
-    $providers = @($sources | Where-Object {
-        (!$Name -or $_.BaseName -cin $Name) -and (Test-Path -LiteralPath "crates/itinavis-$($_.BaseName)-plugin/Cargo.toml" -PathType Leaf)
-    })
-    if (!$providers.Count) { throw 'No registered Cargo providers. Use Build-Plugin.ps1 for standalone modules.' }
+    $providers = @($moduleNames.Keys | Where-Object { !$Name -or $_ -cin $Name } | Sort-Object)
     foreach ($id in $Name) {
-        if ($id -cnotin $providers.BaseName) { throw "No registered Cargo provider named '$id'." }
+        if ($id -cnotin $providers) { throw "No registered Cargo provider named '$id'." }
     }
+    if (!$providers.Count) { throw 'No registered native providers.' }
     if ($Destination -and (!$Name -or $providers.Count -ne 1)) {
         throw 'An explicit destination is only supported for an individual module.'
     }
-    if (!$PSCmdlet.ShouldProcess(($providers.BaseName -join ', '), "Build $profile plugins for $platform")) { return }
+    if (!$PSCmdlet.ShouldProcess(($providers -join ', '), "Build $profile plugins for $platform")) { return }
     if ($Linker) { [Environment]::SetEnvironmentVariable($linkerKey, $Linker) }
     $env:RUSTC = $Rustc
     $options = @('build','--locked','--lib','--message-format','json-render-diagnostics')
@@ -81,7 +77,7 @@ try {
     if ($Offline) { $options += '--offline' }
     if ($Target) { $options += '--target', $Target }
     if ($profileInstall) { $options += '-p', 'itinavis-plugins' }
-    foreach ($module in $providers) { $options += '-p', "itinavis-$($module.BaseName)-plugin" }
+    foreach ($id in $providers) { $options += '-p', "itinavis-$id-plugin" }
     $artifacts = @{}
     & cargo @options | ForEach-Object {
         $entry = $_ | ConvertFrom-Json
@@ -90,8 +86,7 @@ try {
         }
     }
     if ($LASTEXITCODE) { throw 'Cargo failed to build native plugins.' }
-    $outputs = foreach ($module in $providers) {
-        $id = $module.BaseName
+    $outputs = foreach ($id in $providers) {
         $library = "itinavis_$($id.Replace('-', '_'))_plugin"
         $paths = @($artifacts[$library] | Where-Object { $_ -and [IO.Path]::GetFileName($_) -ceq "$prefix$library.$extension" })
         if ($paths.Count -ne 1) { throw "Expected a unique $library.$extension Cargo artifact." }
@@ -105,17 +100,6 @@ try {
     foreach ($item in $outputs) {
         Install-ItinavisLibrary $item.Source $item.Output
         Write-Output $item.Output
-    }
-    if ($profileInstall) {
-        # A warm Cargo build may skip the registry build script after a
-        # developer removed a standalone module from the target directory.
-        foreach ($module in $sources) {
-            if (Test-Path -LiteralPath "crates/itinavis-$($module.BaseName)-plugin/Cargo.toml" -PathType Leaf) { continue }
-            $path = Join-Path $Destination $moduleNames[$module.BaseName]
-            if (!(Test-Path -LiteralPath $path -PathType Leaf)) {
-                & "$PSScriptRoot/Build-Plugin.ps1" -Name $module.BaseName -Destination $Destination -Target $platform -Rustc $Rustc -Linker $Linker
-            }
-        }
     }
 } finally {
     $env:RUSTC = $previousRustc

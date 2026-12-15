@@ -1,0 +1,27 @@
+{
+  "name": {
+    "en": "Images",
+    "ru": "Изображения"
+  },
+  "description": {
+    "en": "Preview raster images and read their orientation.",
+    "ru": "Просмотр растровых изображений с учётом ориентации."
+  },
+  "kinds": [
+    "viewer"
+  ],
+  "settings": [
+    {
+      "key": "auto_orientation",
+      "name": {
+        "en": "Apply image orientation",
+        "ru": "Учитывать ориентацию изображения"
+      },
+      "description": {
+        "en": "Rotate or flip the preview according to the image metadata.",
+        "ru": "Поворачивать или отражать изображение при просмотре по данным файла."
+      },
+      "default": true
+    }
+  ]
+}

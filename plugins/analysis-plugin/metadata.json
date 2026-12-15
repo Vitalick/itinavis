@@ -1,0 +1,15 @@
+{
+  "name": {
+    "en": "Disk usage",
+    "ru": "Использование диска"
+  },
+  "description": {
+    "en": "Inspect folder sizes, view a space map and export reports.",
+    "ru": "Просмотр размеров папок, карта занятого места и экспорт отчётов."
+  },
+  "kinds": [
+    "content",
+    "viewer",
+    "interface"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "name": {
+    "en": "S3 object storage",
+    "ru": "Объектные хранилища S3"
+  },
+  "description": {
+    "en": "Manage buckets, objects and versions on S3-compatible services.",
+    "ru": "Работа с бакетами, объектами и версиями в совместимых с S3 хранилищах."
+  },
+  "kinds": [
+    "filesystem"
+  ]
+}

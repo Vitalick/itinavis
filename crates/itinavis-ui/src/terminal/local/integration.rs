@@ -27,7 +27,15 @@ impl Launch {
     pub(super) fn open(&self) -> io::Result<(Terminal, Option<String>)> {
         let mut token = None;
         let integrated;
-        let command = if self.integration && is_powershell(self.command.program()) {
+        let command = if let Some(id) = &self.addon {
+            // Duplicating a terminal starts a fresh process with the current
+            // settings, even if the original session predates Apply.
+            integrated = self
+                .command
+                .clone()
+                .plugin_settings(itinavis_plugins::settings_json(id));
+            &integrated
+        } else if self.integration && is_powershell(self.command.program()) {
             let mut random = [0; 16];
             SystemRandom::new()
                 .fill(&mut random)

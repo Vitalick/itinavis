@@ -9,8 +9,13 @@ function Get-ItinavisModuleNames([string]$Extension) {
         }
     }
     $names = @{}
-    foreach ($module in Get-ChildItem -LiteralPath (Join-Path $root 'plugins/modules') -File -Filter '*.rs') {
-        $id = $module.BaseName
+    foreach ($module in Get-ChildItem -LiteralPath (Join-Path $root 'plugins') -Directory -Filter '*-plugin') {
+        $id = $module.Name -creplace '-plugin$', ''
+        foreach ($part in 'Cargo.toml', 'register.rs') {
+            if (!(Test-Path -LiteralPath (Join-Path $module.FullName $part) -PathType Leaf)) {
+                throw "Missing $part for '$id'."
+            }
+        }
         if (!$kinds.ContainsKey($id)) { throw "Missing SDK type for '$id'." }
         if ($id -eq 'pdf' -and $Extension -ne 'dll') { continue }
         $names.Add($id, "$($kinds[$id])-$id.$Extension")

@@ -3,7 +3,8 @@
   "id": "example-zip",
   "kind": "archive",
   "program": "example-zip",
-  "title": "ZIP",
+  "name": { "en": "ZIP", "ru": "ZIP" },
+  "description": { "en": "Browse the files of a local ZIP archive.", "ru": "Просмотр файлов в локальном ZIP-архиве." },
   "extensions": [
     "zip"
   ],

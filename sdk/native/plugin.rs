@@ -1,6 +1,6 @@
-//! Native Itinavis module ABI. Every call passes two integers and returns
-//! one integer. No Rust objects, pointers, heap allocations or ownership
-//! cross the module boundary. Slot numbers are permanent within ABI v1.
+//! Native Itinavis module ABI. Registration and metadata use integer queries.
+//! Settings and byte operations borrow buffers for one synchronous call. Slot
+//! numbers are permanent within ABI v1. Neither side frees the other's memory.
 
 pub const ABI: u64 = 0x4954_4e53_0000_0001;
 pub const VERSION: u32 = 0;
@@ -12,6 +12,42 @@ pub const CLI: u32 = 5;
 pub const MENU: u32 = 6;
 pub const PROBE: u32 = 7;
 pub const OPTIONAL: u32 = 8;
+pub const METADATA_LEN: u32 = 9;
+pub const METADATA_CHUNK: u32 = 10;
+
+/// Returns the UTF-8 byte count or usize::MAX for unknown or invalid fields.
+pub type SettingsQuery = unsafe extern "C" fn(u64, *const u8, usize, *mut u8, usize) -> usize;
+static SETTINGS: std::sync::OnceLock<(Plugin, SettingsQuery)> = std::sync::OnceLock::new();
+
+/// # Safety
+/// The callback must stay valid for the lifetime of the loaded library.
+#[doc(hidden)]
+pub unsafe fn bind_settings(id: Plugin, query: SettingsQuery) {
+    let _ = SETTINGS.set((id, query));
+}
+
+/// Read a validated value from this plugin's settings. Booleans are returned
+/// as "true" or "false". Read on each new operation to pick up saved changes.
+pub fn setting(key: &str) -> Option<String> {
+    let (id, query) = SETTINGS.get()?;
+    let mut buf = [0; 1024];
+    // SAFETY: the installed callback is permanent, both buffers live through
+    // this call and only the output array is writable.
+    let len = unsafe {
+        query(
+            id.bit(),
+            key.as_ptr(),
+            key.len(),
+            buf.as_mut_ptr(),
+            buf.len(),
+        )
+    };
+    std::str::from_utf8(buf.get(..len)?).ok().map(str::to_owned)
+}
+
+pub fn setting_bool(key: &str) -> Option<bool> {
+    setting(key)?.parse().ok()
+}
 
 macro_rules! slots {
     ($($name:ident = $slot:literal => $id:literal, $kind:literal),+ $(,)?) => {
@@ -47,17 +83,17 @@ slots! {
     Raw = 13 => "raw", "terminal",
     Search = 14 => "search", "interface",
     Analysis = 15 => "analysis", "multi",
-    Viewer = 16 => "viewer", "lister",
+    Viewer = 16 => "viewer", "viewer",
     Editor = 17 => "editor", "interface",
     Sql = 18 => "sql", "interface",
     Import = 19 => "import", "interface",
     Transfers = 20 => "transfers", "interface",
-    Pdf = 21 => "pdf", "lister",
-    Image = 22 => "image", "lister",
-    Markdown = 23 => "markdown", "lister",
-    Json = 24 => "json", "lister",
-    Yaml = 25 => "yaml", "lister",
-    Toml = 26 => "toml", "lister",
+    Pdf = 21 => "pdf", "viewer",
+    Image = 22 => "image", "viewer",
+    Markdown = 23 => "markdown", "viewer",
+    Json = 24 => "json", "viewer",
+    Yaml = 25 => "yaml", "viewer",
+    Toml = 26 => "toml", "viewer",
 }
 
 // Intern the small, fixed vocabulary of host actions. The host still checks
@@ -76,6 +112,7 @@ pub const fn symbol(name: &str) -> u64 {
 #[macro_export]
 macro_rules! register {
     ($name:ident, $revision:literal,
+     $(metadata: $metadata:expr,)?
      requires: [$($dependency:ident),* $(,)?],
      optional: [$($optional:ident),* $(,)?],
      schemes: [$($scheme:literal),* $(,)?],
@@ -90,6 +127,19 @@ macro_rules! register {
                 sdk::REVISION => $revision,
                 sdk::REQUIRES => 0 $(| Plugin::$dependency.bit())*,
                 sdk::OPTIONAL => 0 $(| Plugin::$optional.bit())*,
+                $(
+                    sdk::METADATA_LEN => $metadata.len() as u64,
+                    sdk::METADATA_CHUNK => {
+                        let mut word = [0_u8; 8];
+                        if let Ok(offset) = usize::try_from(key)
+                            && let Some(data) = $metadata.get(offset..)
+                        {
+                            let len = data.len().min(8);
+                            word[..len].copy_from_slice(&data[..len]);
+                        }
+                        u64::from_le_bytes(word)
+                    }
+                )?
                 sdk::SCHEME => (false $(|| key == const {symbol($scheme)})*) as u64,
                 sdk::CLI => (false $(|| key == const {symbol($cmd)})*) as u64,
                 sdk::MENU => (false $(|| key == const {symbol(stringify!($action))})*) as u64,
@@ -97,6 +147,13 @@ macro_rules! register {
                 $(0x100.. => $handler(operation, key),)?
                 _ => 0,
             }
+        }
+        /// # Safety
+        /// The loader provides a permanent SDK v1 settings callback.
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn itinavis_bind_settings_v1(query: sdk::SettingsQuery) {
+            // SAFETY: the callback lives in the process executable.
+            unsafe { sdk::bind_settings(sdk::Plugin::$name, query) }
         }
         $(
             /// # Safety

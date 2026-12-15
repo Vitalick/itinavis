@@ -1,0 +1,102 @@
+//! SFTP protocol, remote file operations and server-side copy.
+include!("../register.rs");
+itinavis_plugins::export_host_bridge!();
+itinavis_fs_sdk::export_filesystem!(request);
+
+mod files;
+mod stream;
+
+use itinavis_files::Location;
+use itinavis_fs_sdk::{Reply, store};
+use itinavis_ssh_api::{
+    channel::{Channels, Stream},
+    wire::ConnectError,
+};
+use russh_sftp::client::SftpSession;
+use std::{
+    io,
+    sync::{Arc, OnceLock},
+    time::Duration,
+};
+use stream::Pipe;
+use tokio::runtime::Runtime;
+
+static CHANNELS: OnceLock<Channels> = OnceLock::new();
+
+/// # Safety
+/// The host supplies the permanent table of the active SSH engine.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn itinavis_sftp_bind_v1(api: Channels) {
+    let _ = CHANNELS.set(api);
+}
+
+struct Connection {
+    endpoint: (String, u16),
+    runtime: Arc<Runtime>,
+    stream: Pipe,
+}
+impl Connection {
+    fn same_scope(&self, other: &Self) -> bool {
+        self.stream.same_scope(&other.stream)
+    }
+    fn copy_stream(&self) -> io::Result<Pipe> {
+        self.stream.copy_stream()
+    }
+    fn wait<T>(
+        &self,
+        setup: impl Future<Output = Result<T, russh_sftp::client::error::Error>>,
+    ) -> io::Result<T> {
+        self.runtime.block_on(async {
+            tokio::time::timeout(Duration::from_secs(30), setup)
+                .await
+                .map_err(|_| io::ErrorKind::TimedOut)?
+                .map_err(io::Error::from)
+        })
+    }
+}
+fn request(_: u64, bytes: &[u8]) -> io::Result<Reply> {
+    let info: Stream = serde_json::from_slice(bytes).map_err(|_| io::ErrorKind::InvalidInput)?;
+    let api = CHANNELS.get().ok_or(io::ErrorKind::NotConnected)?;
+    let stream = Pipe::new(info.id, api);
+    let runtime = Arc::new(
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()?,
+    );
+    let connection = Connection {
+        endpoint: info.endpoint,
+        runtime: runtime.clone(),
+        stream: stream.clone(),
+    };
+    let opened = runtime.block_on(async {
+        let session = tokio::time::timeout(
+            Duration::from_secs(if info.elevated { 10 } else { 30 }),
+            SftpSession::new(stream),
+        )
+        .await;
+        let sftp = match session {
+            Ok(Ok(s)) => s,
+            _ if info.password => return Err(ConnectError::SudoDenied),
+            _ if info.elevated => return Err(ConnectError::SudoUnavailable),
+            Ok(Err(err)) => return Err(ConnectError::Sftp(err.to_string())),
+            Err(_) => return Err(io::Error::from(io::ErrorKind::TimedOut).into()),
+        };
+        let path = tokio::time::timeout(Duration::from_secs(30), sftp.canonicalize("."))
+            .await
+            .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))?
+            .map_err(|e| ConnectError::Sftp(e.to_string()))?;
+        Ok((sftp, files::login_path(path)?))
+    });
+    Reply::json(opened.map(|(sftp, path)| {
+        let source = Arc::new(files::Remote {
+            connection,
+            home: path.clone(),
+            copier: Default::default(),
+            elevated: info.elevated,
+            sftp,
+            runtime,
+        });
+        store(Location { source, path })
+    }))
+}

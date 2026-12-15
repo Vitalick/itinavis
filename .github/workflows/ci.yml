@@ -41,7 +41,7 @@ jobs:
           cargo fetch --locked --manifest-path sdk/examples/virtual-files/Cargo.toml
           ./packaging/Test-PluginSdk.ps1
           ./packaging/Test-PluginMatrix.ps1
-      - run: cargo test --locked -p itinavis-local --test stream -- --ignored
+      - run: cargo test --locked -p itinavis-terminal-local --test stream -- --ignored
       - run: cargo tree --locked --duplicates
       - run: cargo build --locked --release -p itinavis-ui -p itinavis-cli -p itinavis-outline -p itinavis-table
       - name: Build release plugins

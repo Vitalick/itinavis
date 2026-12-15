@@ -1,7 +1,6 @@
 //! Edit F3 associations without launching a helper or changing the global opt-in.
 use super::*;
 use crate::controls::Checkbox;
-use gpui_kit::component::dialog::DialogId;
 use std::{fs, io, path::Path};
 
 // Keep disabled associations inert in older versions. Ordinary comments,
@@ -132,7 +131,29 @@ fn encode(original: &str, rules: &[Rule]) -> String {
     result
 }
 
-#[derive(Clone)]
+/// Keep the lock until the other settings have committed. Rollback must
+/// not overwrite a newer file from an editor that ignores our lock.
+#[derive(Debug)]
+pub(super) struct Pending {
+    _lock: fs::File,
+    before: Config,
+    updated: String,
+}
+
+impl Pending {
+    pub(super) fn restore(self) -> io::Result<()> {
+        let path = self.before.path;
+        if fs::read_to_string(&path)? != self.updated {
+            return Err(io::ErrorKind::ResourceBusy.into());
+        }
+        match self.before.previous {
+            Some(original) => itinavis_config::write_config(&path, original.as_bytes()),
+            None => fs::remove_file(path),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
 struct Config {
     path: PathBuf,
     previous: Option<String>,
@@ -152,10 +173,10 @@ impl Config {
         self.previous.as_deref().unwrap_or_default()
     }
 
-    fn save(self, rules: &[Rule]) -> io::Result<()> {
+    fn save(&self, rules: &[Rule]) -> io::Result<Option<Pending>> {
         let updated = encode(self.text(), rules);
         if updated == self.text() {
-            return Ok(());
+            return Ok(None);
         }
         fs::create_dir_all(self.path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
         // The lock must survive the atomic replacement of the actual file.
@@ -168,7 +189,12 @@ impl Config {
         if Self::read(self.path.clone())?.previous != self.previous {
             return Err(io::ErrorKind::ResourceBusy.into());
         }
-        itinavis_config::write_config(&self.path, updated.as_bytes())
+        itinavis_config::write_config(&self.path, updated.as_bytes())?;
+        Ok(Some(Pending {
+            _lock: lock,
+            before: self.clone(),
+            updated,
+        }))
     }
 }
 
@@ -207,16 +233,14 @@ impl Row {
 }
 
 #[derive(Default)]
-struct Editor {
+pub(super) struct Editor {
     config: Option<Config>,
     rows: Vec<Row>,
-    dialog: Option<DialogId>,
-    saving: bool,
     error: Option<String>,
 }
 
 impl Editor {
-    fn load(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn new(win: &mut Window, cx: &mut Context<Self>) -> Self {
         let path = settings::config_file("viewers.conf");
         let job = cx.background_spawn(async move { Config::read(path?) });
         cx.spawn_in(win, async move |owner, cx| {
@@ -241,54 +265,50 @@ impl Editor {
             });
         })
         .detach();
+        Self::default()
     }
 
-    fn submit(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        let Some(config) = self.config.clone().filter(|_| !self.saving) else {
-            return;
+    pub(super) fn prepare(&self, win: &mut Window, cx: &App) -> Result<Option<Pending>, String> {
+        let Some(config) = &self.config else {
+            return Ok(None);
         };
-        let mut rules = Vec::new();
-        for (i, row) in self.rows.iter().enumerate() {
-            let rule = row.value(cx);
+        let rules: Vec<_> = self.rows.iter().map(|row| row.value(cx)).collect();
+        // An existing malformed association should be available for repair
+        // without blocking unrelated settings or rewriting viewers.conf.
+        if encode(config.text(), &rules) == config.text() {
+            return Ok(None);
+        }
+        for (i, rule) in rules.iter().enumerate() {
             if let Err(key) = rule.validate() {
-                self.error = Some(format!("{} · {}", i + 1, label(key)));
-                let focus = if key == "association_bad_extensions" {
-                    &row.extensions
+                let row = &self.rows[i];
+                let input = if key == "association_bad_extensions" {
+                    row.extensions.clone()
                 } else {
-                    &row.program
+                    row.program.clone()
                 };
-                focus.update(cx, |field, cx| field.focus(win, cx));
-                cx.notify();
-                return;
+                win.on_next_frame(move |win, cx| input.update(cx, |f, cx| f.focus(win, cx)));
+                return Err(format!(
+                    "{} · {} · {}",
+                    label("association_editor"),
+                    i + 1,
+                    label(key)
+                ));
             }
-            rules.push(rule);
+        }
+        config.save(&rules).map_err(|error| {
+            if error.kind() == io::ErrorKind::ResourceBusy {
+                label("association_changed")
+            } else {
+                format!("{} · {error}", label("association_failed"))
+            }
+        })
+    }
+
+    pub(super) fn accept(&mut self, pending: Pending) {
+        if let Some(config) = &mut self.config {
+            config.previous = Some(pending.updated);
         }
         self.error = None;
-        self.saving = true;
-        cx.notify();
-        let job = cx.background_spawn(async move { config.save(&rules) });
-        cx.spawn_in(win, async move |owner, cx| {
-            let result = job.await;
-            let _ = owner.update_in(cx, |editor, win, cx| {
-                editor.saving = false;
-                match result {
-                    Ok(()) => {
-                        if let Some(id) = editor.dialog {
-                            win.close_dialog_by_id(id, cx);
-                        }
-                    }
-                    Err(error) => {
-                        editor.error = Some(if error.kind() == io::ErrorKind::ResourceBusy {
-                            label("association_changed")
-                        } else {
-                            format!("{} · {error}", label("association_failed"))
-                        });
-                        cx.notify();
-                    }
-                }
-            });
-        })
-        .detach();
     }
 
     fn browse(&self, i: usize, win: &mut Window, cx: &mut Context<Self>) {
@@ -305,9 +325,6 @@ impl Editor {
             };
             let Some(path) = paths.first() else { return };
             let _ = owner.update_in(cx, |editor, win, cx| {
-                if editor.saving {
-                    return;
-                }
                 if let Some(value) = path.to_str() {
                     input.update(cx, |field, cx| field.set_value(value.to_owned(), win, cx));
                 } else {
@@ -334,7 +351,6 @@ impl Editor {
                 .icon(image)
                 .tooltip(label(key))
                 .accessibility_label(label(key))
-                .disabled(self.saving)
         };
         let field = |key: &'static str, state: &Entity<InputState>| {
             div()
@@ -348,8 +364,7 @@ impl Editor {
                     Input::new(state)
                         .id((key, i))
                         .small()
-                        .aria_label(label(key))
-                        .disabled(self.saving),
+                        .aria_label(label(key)),
                 )
         };
         let controls = div()
@@ -361,7 +376,6 @@ impl Editor {
             .child(
                 Checkbox::new(("association_active", i))
                     .checked(row.enabled)
-                    .disabled(self.saving)
                     .label(label("association_active"))
                     .on_change(cx.listener(move |editor, enabled, _, cx| {
                         editor.rows[i].enabled = *enabled;
@@ -373,7 +387,6 @@ impl Editor {
                     .small()
                     .label(label(key))
                     .selected(row.kind == kind)
-                    .disabled(self.saving)
                     .on_click(cx.listener(move |editor, _, _, cx| {
                         editor.rows[i].kind = kind;
                         cx.notify();
@@ -388,7 +401,7 @@ impl Editor {
                 .map(|(key, image, by)| {
                     let target = i.checked_add_signed(by).filter(|n| *n < self.rows.len());
                     icon(key, image)
-                        .disabled(self.saving || target.is_none())
+                        .disabled(target.is_none())
                         .on_click(cx.listener(move |editor, _, _, cx| {
                             if let Some(other) = target {
                                 editor.rows.swap(i, other);
@@ -413,8 +426,7 @@ impl Editor {
             .gap_2()
             .flex_shrink_0()
             .p_2()
-            .rounded_md()
-            .border_1()
+            .border_b_1()
             .border_color(cx.theme().border)
             .child(controls)
             .child(
@@ -432,17 +444,19 @@ impl Editor {
 }
 
 impl Render for Editor {
-    fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex()
             .flex_col()
             .gap_2()
             .text_sm()
-            .child(label("association_hint"))
             .child(
                 div()
-                    .max_h(win.viewport_size().height * 0.48)
-                    .overflow_y_scrollbar()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(label("association_hint")),
+            )
+            .child(
+                div()
                     .flex()
                     .flex_col()
                     .gap_2()
@@ -457,7 +471,7 @@ impl Render for Editor {
                         Button::new("association_add")
                             .small()
                             .label(label("association_add"))
-                            .disabled(self.config.is_none() || self.saving)
+                            .disabled(self.config.is_none())
                             .on_click(cx.listener(|editor, _, win, cx| {
                                 let row = Row::new(Rule::default(), win, cx);
                                 let input = row.extensions.clone();
@@ -477,38 +491,13 @@ impl Render for Editor {
                             .child(label("association_save_hint")),
                     ),
             )
-            .when(
-                self.saving || (self.config.is_none() && self.error.is_none()),
-                |d| d.child(label("working")),
-            )
+            .when(self.config.is_none() && self.error.is_none(), |d| {
+                d.child(label("working"))
+            })
             .when_some(self.error.clone(), |d, error| {
                 d.child(div().text_color(cx.theme().danger).child(error))
             })
     }
-}
-
-pub(super) fn open(win: &mut Window, cx: &mut App) {
-    let form = cx.new(|_| Editor::default());
-    let content = form.clone();
-    let id = win.open_alert_dialog(cx, move |dialog, win, _| {
-        let cancel = content.clone();
-        let submit = content.clone();
-        dialog
-            .confirm()
-            .width((win.viewport_size().width - px(64.)).min(px(860.)))
-            .title(label("association_editor"))
-            .child(content.clone())
-            .button_props(commands::buttons("doc_save"))
-            .on_cancel(move |_, _, cx| !cancel.read(cx).saving)
-            .on_ok(move |_, win, cx| {
-                submit.update(cx, |editor, cx| editor.submit(win, cx));
-                false
-            })
-    });
-    form.update(cx, |editor, cx| {
-        editor.dialog = Some(id);
-        editor.load(win, cx);
-    });
 }
 
 #[cfg(test)]
@@ -652,8 +641,36 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "# External edit");
     }
 
+    #[test]
+    fn failed_apply_restores_the_original_file_unless_another_editor_changed_it() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("viewers.conf");
+        for previous in [None, Some("# Existing\r\n")] {
+            if let Some(text) = previous {
+                fs::write(&path, text).unwrap();
+            }
+            let config = Config::read(path.clone()).unwrap();
+            let pending = config.save(&[example()]).unwrap().unwrap();
+            pending.restore().unwrap();
+            assert_eq!(
+                Config::read(path.clone()).unwrap().previous.as_deref(),
+                previous
+            );
+        }
+        let config = Config::read(path.clone()).unwrap();
+        let pending = config.save(&[example()]).unwrap().unwrap();
+        fs::write(&path, "# Newer file").unwrap();
+        assert_eq!(
+            pending.restore().unwrap_err().kind(),
+            io::ErrorKind::ResourceBusy
+        );
+        assert_eq!(fs::read_to_string(path).unwrap(), "# Newer file");
+    }
+
     #[gpui_kit::test]
-    async fn modal_edits_rules_only_on_save(cx: &mut gpui_kit::TestAppContext) {
+    async fn association_page_shares_apply_and_cancel_with_preferences(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
         use crate::{Workspace, bind_keys, settings};
         use gpui_kit::{AppContext, px, size, test::TestWindowExt};
         use itinavis_files::{LocalFiles, Location};
@@ -683,8 +700,10 @@ mod tests {
             cx.update_window(window, |_, win, cx| {
                 win.render_frame(cx);
                 match key {
-                    "open" => super::open(win, cx),
-                    "cancel" | "ok" | "association_add" => win.click(key, cx),
+                    "open" => win.press("ctrl-,", cx),
+                    "association_editor" | "cancel" | "ok" | "apply" | "association_add" => {
+                        win.click(key, cx)
+                    }
                     other => win.click((other, 0usize), cx),
                 }
             })
@@ -693,14 +712,29 @@ mod tests {
                 .advance_clock(Duration::from_millis(300));
             cx.run_until_parked();
         };
-        for key in ["open", "association_remove", "association_add", "cancel"] {
+        for key in [
+            "open",
+            "association_editor",
+            "association_remove",
+            "association_add",
+            "cancel",
+        ] {
             step(cx, key);
         }
         assert_eq!(fs::read_to_string(&file).unwrap(), initial);
-        for key in ["open", "association_blocks", "association_active", "ok"] {
+        for key in [
+            "open",
+            "association_editor",
+            "association_blocks",
+            "association_active",
+            "apply",
+        ] {
             step(cx, key);
         }
         let saved = fs::read_to_string(&file).unwrap();
+        step(cx, "association_remove");
+        step(cx, "cancel");
+        assert_eq!(fs::read_to_string(&file).unwrap(), saved);
         assert!(
             saved.starts_with("# User note\n# itinavis-disabled: txt, LOG=itinavis-viewer-v2|"),
             "{saved}"

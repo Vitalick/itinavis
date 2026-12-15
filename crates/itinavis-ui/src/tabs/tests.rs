@@ -119,9 +119,11 @@ async fn long_restored_paths_share_space_with_the_connection_and_keep_the_alias(
                 terminal: false,
                 files: true,
                 folder: Some(path.clone().into()),
+                plugin: Some("sftp".into()),
                 caption: Some(crate::remote::ProfileLabel {
                     name: "Сервис".into(),
                     storage: None,
+                    storage_plugin: None,
                 }),
             });
             assert_eq!(w.display_name(0, cx), format!("develop · {path}"));

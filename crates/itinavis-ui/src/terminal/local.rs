@@ -17,6 +17,8 @@ pub(super) struct Launch {
     pub(super) command: Command,
     emulation: Emulation,
     title: String,
+    /// Stable manifest ID. An add-on title must never be treated as a system shell.
+    addon: Option<String>,
     integration: bool,
     linked_files: Option<EntityId>,
     axis: SplitAxis,
@@ -131,6 +133,7 @@ impl Defaults {
     fn launch(&self, title: String, path: PathBuf, cwd: PathBuf) -> Launch {
         Launch {
             title,
+            addon: None,
             command: Command::new(path),
             emulation: self.emulation,
             cwd,
@@ -437,6 +440,13 @@ impl Shell {
 
     pub(crate) fn resume(&self) -> Option<tabs::Resume> {
         if let Some(local) = &self.local {
+            if let Some(plugin) = &local.addon {
+                return Some(tabs::Resume::AddonTerminal {
+                    plugin: plugin.clone(),
+                    folder: self.local_folder().filter(|path| !network_path(path)),
+                    emulation: local.emulation,
+                });
+            }
             return Some(tabs::Resume::Local {
                 program: local.title.clone(),
                 folder: self.local_folder().filter(|path| !network_path(path)),
@@ -478,18 +488,63 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.files.is_empty() {
+        let empty = self.files.is_empty();
+        if empty {
             self.first_tab(remote::channels::terminal_location(), win, cx);
-            self.files.get_mut(&self.active).unwrap().resume = Some(tabs::Resume::Local {
-                program: addon.title.clone(),
+            self.files.get_mut(&self.active).unwrap().resume = Some(tabs::Resume::AddonTerminal {
+                plugin: addon.id.clone(),
                 folder: Some(self.local.path.clone()),
                 emulation: Default::default(),
-                missing: false,
             });
         }
-        let cwd = self.local_directory(self.active, cx);
-        let mut launch =
-            Defaults::default().launch(addon.title.clone(), addon.program.clone(), cwd);
+        self.launch_addon(addon, empty, win, cx);
+    }
+
+    /// A restored extension may only run from an explicit click. Always use
+    /// the program from the current registry, never a path from the layout.
+    pub(crate) fn launch_addon(
+        &mut self,
+        addon: &itinavis_plugins::Addon,
+        restore: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let slot = &self.files[&self.active];
+        let (cwd, emulation) = if restore {
+            let Some(tabs::Resume::AddonTerminal {
+                plugin,
+                folder,
+                emulation,
+            }) = &slot.resume
+            else {
+                return;
+            };
+            if plugin != &addon.id || slot.resume_state.get().is_some() {
+                return;
+            }
+            let cwd = folder
+                .as_ref()
+                .filter(|p| p.is_absolute() && !network_path(p))
+                .unwrap_or(&self.local.path)
+                .clone();
+            (cwd, *emulation)
+        } else {
+            (
+                self.local_directory(self.active, cx),
+                Defaults::default().emulation,
+            )
+        };
+        let mut launch = Defaults::default().launch(
+            addon.name(self.settings.language).to_owned(),
+            addon.program.clone(),
+            cwd,
+        );
+        launch.addon = Some(addon.id.clone());
+        launch.restore = restore;
+        if restore {
+            launch.linked_files = slot.resume_view.as_ref().and_then(|v| v.linked_files);
+        }
+        launch.emulation = emulation;
         launch.integration = false;
         self.launch_local(self.active, launch, None, None, win, cx);
     }
@@ -774,7 +829,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let anchor = self.files[&id].pane.entity_id();
-        let resuming = self.files[&id].resumes_terminal(split);
+        let resuming = launch.restore || self.files[&id].resumes_terminal(split);
         if resuming {
             self.files[&id].set_resume_state(Some(tabs::TabState::Connecting), cx);
         }
@@ -812,7 +867,15 @@ impl Workspace {
                     w.settings_error = Some(e.to_string());
                 }
                 let restore = launch.restore;
-                if restore && !matches!(w.files[&id].resume, Some(tabs::Resume::Local { .. })) {
+                if restore
+                    && !match (&w.files[&id].resume, &launch.addon) {
+                        (Some(tabs::Resume::Local { .. }), None) => true,
+                        (Some(tabs::Resume::AddonTerminal { plugin, .. }), Some(id)) => {
+                            plugin == id
+                        }
+                        _ => false,
+                    }
+                {
                     return;
                 }
                 let parent = cx.weak_entity();
@@ -836,6 +899,7 @@ impl Workspace {
                 if restore {
                     let slot = w.files.get_mut(&id).unwrap();
                     slot.resume = None;
+                    slot.resume_view = None;
                     slot.terminal_tab = true;
                     slot.shell = Some(shell);
                     if id == w.active {

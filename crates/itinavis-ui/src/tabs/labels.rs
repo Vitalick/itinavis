@@ -117,6 +117,10 @@ impl Workspace {
                 }
                 | Resume::Local {
                     folder: Some(path), ..
+                }
+                | Resume::AddonFiles { folder: path, .. }
+                | Resume::AddonTerminal {
+                    folder: Some(path), ..
                 } => Some(path.display().to_string()),
                 _ => None,
             }

@@ -10,7 +10,9 @@ mod labels;
 mod lift;
 pub(crate) use create::{TabPopup, TabTrigger};
 mod persistence;
-pub(crate) use persistence::{LayoutWriter, Resume, SavedLayout, WindowPlacement, initial_bounds};
+pub(crate) use persistence::{
+    LayoutWriter, Resume, ResumeView, SavedLayout, WindowPlacement, initial_bounds,
+};
 mod strip;
 #[cfg(test)]
 mod tests;

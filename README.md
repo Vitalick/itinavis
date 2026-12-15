@@ -64,7 +64,7 @@ The command bar at the bottom follows the active tab. In a local folder it uses 
 
 Use the search button on a size map to filter the snapshot by name, path, extension, size or UTC date. Selecting a result locates it on the map. **Show in folder** checks the live location before moving the file cursor.
 
-For table previews install the table helper, then add `csv,tsv,jsonl,ndjson=itinavis-viewer-v1|plugins/itinavis-table` to `viewers.conf`. Only register trusted programs.
+For table previews install the table helper, then add `csv,tsv,jsonl,ndjson=itinavis-viewer-v1|plugins/itinavis-table/itinavis-table` to `viewers.conf`. Only register trusted programs.
 
 ## Set up the workspace
 
@@ -278,13 +278,13 @@ Ctrl+Q opens a preview beside the file list and follows the cursor. F3 uses this
 
 On a folder, Ctrl+Q shows the scan status. Choose **Calculate size** to start without marking it. The list, preview and size map reuse the same scan. Moving the cursor alone never starts a recursive scan.
 
-The built-in viewer shows the first 16 KiB of text or hex. It highlights source code without an extra plugin. The `lister-image` plugin detects PNG, JPEG, GIF, WebP, BMP, ICO and TIFF by file signature and shows a still frame. On Windows, `lister-pdf` shows PDF files with previous and next page buttons. Use **100%** for the rendered pixels and **Fit** to see the whole image or page. For a password-protected PDF, open your PDF reader.
+The built-in viewer shows the first 16 KiB of text or hex. It highlights source code without an extra plugin. The `viewer-image` plugin detects PNG, JPEG, GIF, WebP, BMP, ICO and TIFF by file signature and shows a still frame. On Windows, `viewer-pdf` shows PDF files with previous and next page buttons. Use **100%** for the rendered pixels and **Fit** to see the whole image or page. For a password-protected PDF, open your PDF reader.
 
-The `lister-markdown`, `lister-json`, `lister-toml` and `lister-yaml` plugins each support **Source**, **Formatted** and **Side by side** modes. Use the outline or filter, collapse a subtree, copy a path or click a row to locate its source. For larger text files, **Load source** requests up to 256 KiB. When a plugin is missing or a document is incomplete or invalid, the source stays visible. Under **Settings > File operations**, select the extensions, names, order, local or remote scope and default view. `*` is the fallback for any text. F4 edits the original.
+The `viewer-markdown`, `viewer-json`, `viewer-toml` and `viewer-yaml` plugins each support **Source**, **Formatted** and **Side by side** modes. Use the outline or filter, collapse a subtree, copy a path or click a row to locate its source. For larger text files, **Load source** requests up to 256 KiB. When a plugin is missing or a document is incomplete or invalid, the source stays visible. Under **Settings > Tools > Viewer**, select the extensions, names, order, local or remote scope and default view. `*` is the fallback for any text. F4 edits the original.
 
 Files over 64 MiB, images over 16,777,216 pixels or 16,384 pixels per side, and large decoded buffers can exceed the preview limits. If the remote prefix is incomplete, choose **Load preview** to request the full image or PDF. Changing PDF pages reuses the downloaded file.
 
-Open **Settings > File operations > Viewer associations**. Add comma-separated extensions, select an external program or a v1, v2 or v3 plugin, and enter its absolute path or a portable SDK path under `plugins/`. Reorder or disable rules as needed. Save the list separately to `viewers.conf`. F3 uses the first enabled match when external associations are on. Otherwise it opens the built-in viewer.
+Open **Settings > Tools > F3 associations**. Add comma-separated extensions, select an external program or a v1, v2 or v3 plugin, and enter its absolute path or a portable SDK path under `plugins/`. Reorder or disable rules as needed. **Apply** or **OK** saves the rules in `viewers.conf` with the other settings. F3 uses the first enabled match when external associations are on. Otherwise it opens the built-in viewer.
 
 ```ini
 pdf,djvu=C:\Viewers\reader.wlx64
@@ -296,7 +296,7 @@ Use only trusted programs and plugins. An ordinary external viewer receives the 
 **Itinavis preview plugins** run in a separate process and return text to the preview pane. Install the outline module or build it with `cargo build --locked -p itinavis-outline` and copy its executable to `plugins/` beside Itinavis. Add the following line to `viewers.conf`. Press F3 on a Markdown file to see its headings and line numbers. Comment out the line with `#` to disable the association.
 
 ```ini
-md,markdown=itinavis-viewer-v1|plugins/itinavis-outline
+md,markdown=itinavis-viewer-v1|plugins/itinavis-outline/itinavis-outline
 ```
 
 The [viewer SDK](sdk/itinavis-viewer-sdk) accepts a temporary copy of the first 16 KiB, including for remote files. The host allows five seconds for the reply and accepts up to 64 KiB of UTF-8 output. It rejects unknown protocol versions before launching the program. The process runs with your permissions.
@@ -319,6 +319,8 @@ Include each file and directory with its parent and the root. Rows may be out of
 
 ## Components and tests
 
+The host lives in `crates/`, the SDK in `sdk/`, built-in plugins in `internal_plugins/` and separately installed plugins in `plugins/`. See the [plugin guide](PLUGINS.md) for metadata, translations, settings and dependencies.
+
 | Crate | Responsibility |
 | --- | --- |
 | `itinavis-ui` | GPUI Kit window, keyboard commands, transfer panel, preferences and terminal display. |
@@ -332,7 +334,7 @@ Include each file and directory with its parent and the root. Rows may be out of
 | `itinavis-s3-plugin` / `itinavis-s3` | Signed S3 requests and object key projection into file panes. |
 | `itinavis-import-plugin` / `itinavis-sql-plugin` | XML session parsing and read-only database queries. |
 | `itinavis-ftp` / `itinavis-webdav` / `itinavis-rclone` | FTP, FTPS, WebDAV, HTTP and external storage. |
-| `itinavis-local` | Local shells, pipes, network connections and serial devices. |
+| `itinavis-terminal-local` | Local shells, pipes, network connections and serial devices. |
 | `itinavis-cli` | Command line, synchronization plans, monitoring and scheduled jobs. |
 | `itinavis-plugins` / `itinavis-plugin-sdk` | Runtime registry and SDK for executable plugins. |
 | `itinavis-table` | CSV, TSV and JSON Lines previews. |

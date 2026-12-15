@@ -1,0 +1,19 @@
+[package]
+name = "itinavis-s3-client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+itinavis-fs-sdk = { path = "../../sdk/itinavis-fs-sdk" }
+itinavis-files = { path = "../../internal_plugins/files" }
+itinavis-plugins.workspace = true
+serde.workspace = true
+zeroize = { version = "1", features = ["serde"] }
+http = "1"
+
+[dev-dependencies]
+serde_json = "1"
+itinavis-s3 = { path = "../s3" }
+tempfile = "3"

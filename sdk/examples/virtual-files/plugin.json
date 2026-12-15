@@ -3,7 +3,8 @@
   "id": "example-virtual-files",
   "kind": "filesystem",
   "program": "example-virtual-files",
-  "title": "Virtual files",
+  "name": { "en": "Virtual files", "ru": "Виртуальные файлы" },
+  "description": { "en": "Open a read-only sample file tree.", "ru": "Пример виртуального дерева файлов, открытого для чтения." },
   "extensions": [],
   "requires": [],
   "optional": []

@@ -2,7 +2,7 @@ English | [Русский](README.ru.md)
 
 # Itinavis viewer SDK
 
-A `lister` can display generated text, add a formatted view or highlight the original source. Choose the simplest option that covers your file format.
+A `viewer` can display generated text, add a formatted view or highlight the original source. Choose the simplest option that covers your file format.
 
 | Goal | API | Protocol |
 | --- | --- | --- |
@@ -19,7 +19,9 @@ Create `plugins/python-sample/plugin.json` beside the application, then restart 
 {
   "api": 1,
   "id": "python-sample",
-  "kind": "lister",
+  "kind": "viewer",
+  "name": { "en": "Python samples", "ru": "Примеры Python" },
+  "description": { "en": "Highlight Python sample files.", "ru": "Подсветка кода в примерах Python." },
   "extensions": ["pysample", "pyexample"],
   "syntax": "python"
 }

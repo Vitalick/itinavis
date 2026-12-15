@@ -233,15 +233,8 @@ impl Preferences {
                 ),
                 self.check("buttons", draft.buttons, |p, v| p.draft.buttons = v, cx),
                 self.check("cmdline", draft.command, |p, v| p.draft.command = v, cx),
-                Field::new(
-                    "plugins_status",
-                    Button::new("preferences-plugins")
-                        .label(label("plugins_status"))
-                        .on_click(cx.listener(|form, _, win, cx| {
-                            let _ = form.owner.update(cx, |w, cx| w.show_plugins(win, cx));
-                        })),
-                ),
             ],
+            Section::Plugins | Section::PluginOptions => Vec::new(),
             Section::Appearance => {
                 let mode = if draft.appearance == Appearance::System {
                     self.manual_appearance
@@ -554,6 +547,30 @@ impl Preferences {
             Section::Servers => self.server_page(cx),
             Section::Import => self.import_page(cx),
             Section::Files => self.viewer_fields(cx),
+            Section::Associations => vec![
+                self.check(
+                    "doc_plugins",
+                    draft.viewers.external,
+                    |p, value| p.draft.viewers.external = value,
+                    cx,
+                ),
+                Field {
+                    keys: vec![
+                        "association_editor",
+                        "association_extensions",
+                        "association_add",
+                        "association_program",
+                        "association_text",
+                        "association_blocks",
+                        "association_syntax",
+                        "doc_plugins",
+                        "association_hint",
+                        "association_pick",
+                        "local_program_path",
+                    ],
+                    element: self.associations.clone().into_any_element(),
+                },
+            ],
             Section::Terminal => {
                 let mut fields = vec![
                     self.choice(

@@ -262,6 +262,7 @@ async fn restored_connect_button_targets_only_the_requested_saved_tab(cx: &mut T
                         terminal: !files,
                         folder: files.then(|| "/home/demo".into()),
                         caption: None,
+                        plugin: None,
                     });
                 }
                 w.settings.restore_layout = true;
@@ -286,6 +287,12 @@ async fn restored_connect_button_targets_only_the_requested_saved_tab(cx: &mut T
         .unwrap();
     cx.run_until_parked();
     for (id, files) in tabs {
+        let provider = if files {
+            itinavis_plugins::Plugin::Sftp
+        } else {
+            itinavis_plugins::Plugin::Ssh
+        };
+        let blocked = !itinavis_plugins::enabled(provider);
         cx.update_window(window, |_, win, cx| {
             owner.update(cx, |w, cx| {
                 assert!(
@@ -311,6 +318,14 @@ async fn restored_connect_button_targets_only_the_requested_saved_tab(cx: &mut T
                     .iter()
                     .any(|q| q.bounds.contains(&center) && q.background.as_solid() == Some(red))
             );
+            if blocked {
+                assert!(win.find(("snapshot-plugin", id)).visible());
+                assert!(win.try_find(("snapshot-connect", id)).is_none());
+                let slot = &owner.read(cx).files[&id];
+                assert_eq!(slot.resume.as_ref().unwrap().blocker(), Some(provider.id()));
+                owner.update(cx, |w, cx| w.connect_restored_tab(id, win, cx));
+                return;
+            }
             win.click(("snapshot-connect", id), cx);
             assert!(
                 owner
@@ -328,6 +343,11 @@ async fn restored_connect_button_targets_only_the_requested_saved_tab(cx: &mut T
             assert_eq!(w.active, id);
             assert_eq!(w.files.len(), count);
             let slot = &w.files[&id];
+            if blocked {
+                assert!(!w.connecting && w.server_queue.is_empty());
+                assert!(slot.resume_state.get().is_none() && slot.attempt.is_none());
+                return;
+            }
             let attempt = slot.attempt.as_ref().unwrap().read(cx);
             assert!(attempt.replacing);
             assert!(
@@ -413,11 +433,17 @@ async fn startup_reuses_pinned_sftp_tab_and_keeps_remote_folder(cx: &mut TestApp
                     terminal: false,
                     folder: Some("/home/demo".into()),
                     caption: None,
+                    plugin: None,
                 });
                 w.select_tab(0, win, cx);
                 w.settings.startup.mode = WorkMode::Both;
                 let mut req =
                     Request::from_profile(&profile, &catalog::Catalog::default(), w.active);
+                if !itinavis_plugins::enabled(itinavis_plugins::Plugin::Sftp) {
+                    assert!(!w.resume_target(&mut req, None));
+                    assert!(w.files[&id].resume.is_some() && w.files[&id].attempt.is_none());
+                    return None;
+                }
                 assert!(w.resume_target(&mut req, None));
                 assert!(req.target == Destination::Active);
                 assert_eq!(req.anchor, id);
@@ -427,10 +453,11 @@ async fn startup_reuses_pinned_sftp_tab_and_keeps_remote_folder(cx: &mut TestApp
                 w.queue_connections(vec![req], win, cx);
                 assert_eq!(w.active, id);
                 assert!(w.files[&id].attempt.is_some());
-                (id, n)
+                Some((id, n))
             })
         })
         .unwrap();
+    let Some(before) = before else { return };
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
@@ -1083,6 +1110,7 @@ async fn restored_ftp_prompts_before_connecting_and_rechecks_the_tab(cx: &mut Te
                     terminal: false,
                     folder: None,
                     caption: None,
+                    plugin: None,
                 });
                 w.save_layout(cx);
                 assert!(w.restore_layout(false, win, cx));
@@ -1091,6 +1119,25 @@ async fn restored_ftp_prompts_before_connecting_and_rechecks_the_tab(cx: &mut Te
         })
         .unwrap();
     cx.run_until_parked();
+    if !itinavis_plugins::enabled(itinavis_plugins::Plugin::Ftp) {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.find(("snapshot-plugin", id)).visible());
+            assert!(win.try_find(("snapshot-connect", id)).is_none());
+            let slot = &owner.read(cx).files[&id];
+            assert_eq!(slot.resume.as_ref().unwrap().blocker(), Some("ftp"));
+            owner.update(cx, |w, cx| w.connect_restored_tab(id, win, cx));
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            assert!(!win.has_active_dialog(cx));
+            let slot = &owner.read(cx).files[&id];
+            assert!(slot.resume_state.get().is_none() && slot.attempt.is_none());
+        })
+        .unwrap();
+        return;
+    }
     for cancel in [true, false] {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);

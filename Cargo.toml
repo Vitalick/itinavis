@@ -1,7 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "sdk/itinavis-viewer-sdk", "sdk/itinavis-plugin-sdk", "plugins/outline", "plugins/table"]
-default-members = ["crates/*"]
+members = ["crates/*", "sdk/itinavis-*", "internal_plugins/*", "plugins/*"]
 exclude = ["vendor/gpui-fast-windows"]
 
 [workspace.package]

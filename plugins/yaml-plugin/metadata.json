@@ -1,0 +1,13 @@
+{
+  "name": {
+    "en": "YAML",
+    "ru": "YAML"
+  },
+  "description": {
+    "en": "Browse YAML mappings and sequences as a tree.",
+    "ru": "Просмотр полей и последовательностей YAML в виде дерева."
+  },
+  "kinds": [
+    "viewer"
+  ]
+}

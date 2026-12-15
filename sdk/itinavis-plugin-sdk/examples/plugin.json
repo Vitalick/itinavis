@@ -2,10 +2,59 @@
   "api": 1,
   "id": "file-info",
   "kind": "interface",
-  "title": "File information",
+  "name": {
+    "en": "File information",
+    "ru": "Сведения о файле"
+  },
+  "description": {
+    "en": "Show the path and size of a selected local file.",
+    "ru": "Показ пути и размера выбранного локального файла."
+  },
   "program": "file-info",
   "requires": [
     "files"
   ],
-  "optional": []
+  "optional": [],
+  "settings": [
+    {
+      "key": "prefix",
+      "name": {
+        "en": "File label",
+        "ru": "Подпись перед именем"
+      },
+      "default": ""
+    },
+    {
+      "key": "file_name_only",
+      "name": {
+        "en": "Omit the parent directory",
+        "ru": "Скрывать путь к папке"
+      },
+      "default": false
+    },
+    {
+      "key": "units",
+      "name": {
+        "en": "File size units",
+        "ru": "Единицы размера файла"
+      },
+      "default": "bytes",
+      "choices": [
+        {
+          "value": "bytes",
+          "name": {
+            "en": "Bytes",
+            "ru": "Байты"
+          }
+        },
+        {
+          "value": "kib",
+          "name": {
+            "en": "KiB",
+            "ru": "КиБ"
+          }
+        }
+      ]
+    }
+  ]
 }

@@ -34,6 +34,7 @@ try {
         s3 = @('itinavis-s3', 'aws-sigv4', 'aws-credential-types')
         sql = @('rusqlite', 'libsqlite3-sys')
         ftp = @()
+        http = @()
         webdav = @()
         analysis = @()
         import = @()

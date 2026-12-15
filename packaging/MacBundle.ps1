@@ -45,6 +45,7 @@ function New-ItinavisMacIcon([string]$Destination) {
 
 function Get-ItinavisMacExecutablePath([string]$Name) {
     if ($Name -in 'itinavis-ui','itinavis-cli') { return $Name }
+    if ($Name -in 'itinavis-outline','itinavis-table') { return "plugins/$Name/$Name" }
     return "plugins/$Name"
 }
 
@@ -61,6 +62,13 @@ function New-ItinavisMacBundle([string]$Stage, [string]$Release, [string]$Versio
     foreach ($name in ($Binaries + $Modules)) {
         $relative = Get-ItinavisMacExecutablePath $name
         $file = Join-Path $executables $relative
+        if ($name -in 'itinavis-outline','itinavis-table') {
+            $id = $name -creplace '^itinavis-', ''
+            [IO.Directory]::CreateDirectory((Split-Path -Parent $file)) | Out-Null
+            $manifest = "$app/MacOS/plugins/$name/plugin.json"
+            Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) "plugins/$id/plugin.json") -Destination (Join-Path $Stage $manifest)
+            $manifest
+        }
         $source = if ($name -in $Modules) { "plugins/$name" } else { $name }
         Copy-Item -LiteralPath (Join-Path $Release $source) -Destination $file
         "$app/MacOS/$relative"

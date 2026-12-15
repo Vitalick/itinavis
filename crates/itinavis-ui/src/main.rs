@@ -135,6 +135,7 @@ const WORKSPACE_CONTEXT: &str = "Workspace";
 struct FileSlot {
     attempt: Option<Entity<remote::Attempt>>,
     resume: Option<tabs::Resume>,
+    resume_view: Option<Box<tabs::ResumeView>>,
     // Transient startup and credential work before a shell or connection attempt exists.
     resume_state: std::cell::Cell<Option<tabs::TabState>>,
     pane: Entity<FilePane>,
@@ -367,6 +368,7 @@ impl Workspace {
             id,
             FileSlot {
                 resume: None,
+                resume_view: None,
                 resume_state: Default::default(),
                 attempt: None,
                 pane,

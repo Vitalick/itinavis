@@ -22,18 +22,15 @@ impl Workspace {
         else {
             return;
         };
+        let title = addon.name(self.settings.language).to_owned();
         let path = self
             .addon_file_available(cx)
             .then(|| self.active_pane(cx).selected_file_path().map(PathBuf::from))
             .flatten();
-        if matches!(addon.kind.as_str(), "archive" | "content" | "lister")
+        if matches!(addon.kind.as_str(), "archive" | "content" | "viewer")
             && path.as_ref().is_none_or(|file| !addon.matches_path(file))
         {
-            self.notice = Some(format!(
-                "{} · {}",
-                addon.title,
-                label("plugin_file_required")
-            ));
+            self.notice = Some(format!("{} · {}", title, label("plugin_file_required")));
             cx.notify();
             return;
         }
@@ -49,16 +46,16 @@ impl Workspace {
                             self.create_tab(self.active, Some(folder), win, cx);
                         }
                         if let Some(slot) = self.files.get_mut(&self.active) {
-                            slot.title = Some(addon.title.clone());
+                            slot.title = Some(title);
                         }
                     }
                     Err(e) => {
-                        self.notice = Some(format!("{} · {e}", label("plugin_error")));
+                        self.notice = Some(format!("{} · {title} · {e}", label("addon_error")));
                         cx.notify();
                     }
                 }
             }
-            "lister" => {
+            "viewer" => {
                 if let Some(viewer) = path.and_then(|path| ViewerPlugin::from_addon(addon, &path)) {
                     self.show_preview(Some(viewer), cx);
                 }
@@ -79,10 +76,11 @@ impl Workspace {
                 cx.spawn_in(win, async move |owner, cx| {
                     let result = job.await;
                     let _ = owner.update_in(cx, |_, win, cx| {
-                        let text =
-                            result.unwrap_or_else(|e| format!("{} · {e}", label("plugin_error")));
+                        let text = result.unwrap_or_else(|e| {
+                            format!("{} · {title} · {e}", label("addon_error"))
+                        });
                         win.open_alert_dialog(cx, move |dialog, win, _| {
-                            dialog.title(addon.title.clone()).child(
+                            dialog.title(title.clone()).child(
                                 div()
                                     .max_h(win.viewport_size().height * 0.6)
                                     .overflow_y_scrollbar()
