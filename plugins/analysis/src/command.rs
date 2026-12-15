@@ -270,6 +270,9 @@ impl Snapshot<'_> {
         let entry = parent.entry(path, kind, size);
         let id = report.add_node(Some(parent.id), &entry);
         report.nodes[id].complete = complete;
+        if parent.id == 0 {
+            self.scan.exported_row(&report.nodes[id]);
+        }
         if kind == Kind::Folder {
             self.parents.push(Parent::new(entry.path, id));
         }
@@ -427,6 +430,12 @@ mod tests {
         let scan = Scan::default();
         let report = csv_snapshot(rows, &scan).unwrap();
         assert_eq!(report.progress, scan.progress());
+        assert_eq!(scan.row_count(), 2);
+        let folder = scan.row(0).unwrap();
+        assert_eq!(folder.name, "A");
+        assert_eq!(folder.status, crate::RowStatus::Partial);
+        assert_eq!(folder.bytes, 600);
+        assert_eq!(scan.row(1).unwrap().status, crate::RowStatus::Complete);
         assert_eq!(report.progress.skipped, 1);
         assert_eq!(report.issues[0].path, Path::new("root/A/denied"));
         assert_eq!(report.nodes[0].bytes, 1000);

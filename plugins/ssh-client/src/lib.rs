@@ -109,6 +109,22 @@ fn attach(stream: channel::Stream) -> Result<Location, ConnectError> {
     };
     // SAFETY: these callbacks come from the lifetime-pinned SSH provider.
     unsafe { bind(channels()) };
+    // Older versions of either plugin can still use the normal SFTP walker.
+    // SAFETY: the two versioned exports agree on the tree-only channel ABI.
+    unsafe {
+        if let (Some(tree), Some(bind_tree)) = (
+            itinavis_plugins::native_symbol::<channel::Tree>(
+                Plugin::Ssh,
+                b"itinavis_ssh_tree_v1\0",
+            ),
+            itinavis_plugins::native_symbol::<channel::BindTree>(
+                Plugin::Sftp,
+                b"itinavis_sftp_bind_tree_v1\0",
+            ),
+        ) {
+            bind_tree(tree);
+        }
+    }
     let id = client.request::<Result<u64, ConnectError>>(None, stream)??;
     Ok(client.handle(id)?.into_location()?)
 }

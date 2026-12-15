@@ -12,6 +12,7 @@ use tokio::io::ReadBuf;
 struct Source {
     connection: Connection,
     stream: Mutex<Option<itinavis_ssh::Stream>>,
+    elevated: bool,
 }
 impl Drop for Source {
     fn drop(&mut self) {
@@ -31,6 +32,7 @@ pub(super) fn publish(c: FileChannel) -> Stream {
     let id = store(Source {
         connection: c.connection,
         stream: Mutex::new(Some(c.stream)),
+        elevated: c.elevated,
     });
     Stream {
         id,
@@ -114,6 +116,7 @@ extern "C" fn copy(id: u64) -> u64 {
         Some(store(Source {
             connection: src.connection.clone(),
             stream: Mutex::new(Some(stream)),
+            elevated: src.elevated,
         }))
     })
     .ok()
@@ -132,4 +135,41 @@ pub extern "C" fn itinavis_ssh_channels_v1() -> Channels {
         copy,
         release,
     }
+}
+
+/// # Safety
+/// The caller lends a readable UTF-8 path and a valid synchronous callback
+/// with exclusive access to its context for the duration of this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn itinavis_ssh_tree_v1(
+    id: u64,
+    path: *const u8,
+    len: usize,
+    sink: TreeSink,
+) -> bool {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(src) = get::<Source>(id) else {
+            return false;
+        };
+        // Never substitute a non-elevated shell for the sudo SFTP view.
+        if src.elevated || path.is_null() || len > TREE_PATH_LIMIT {
+            return false;
+        }
+        // SAFETY: the caller keeps the path borrowed through this request.
+        let Ok(path) = str::from_utf8(unsafe { std::slice::from_raw_parts(path, len) }) else {
+            return false;
+        };
+        let emit = |data: &[u8]| {
+            // SAFETY: emit is called serially on this thread, never retained.
+            if unsafe { (sink.write)(sink.context, data.as_ptr(), data.len()) } {
+                Ok(())
+            } else {
+                Err(std::io::ErrorKind::Interrupted.into())
+            }
+        };
+        src.connection
+            .stream_tree(path, &|| emit(&[]), emit)
+            .is_ok()
+    }))
+    .unwrap_or(false)
 }

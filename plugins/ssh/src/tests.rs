@@ -800,7 +800,22 @@ impl server::Handler for Echo {
 struct Memory {
     fail_io: Arc<AtomicBool>,
     files: HashMap<String, Vec<u8>>,
-    listed: bool,
+    // Each OPENDIR has an independent cursor, including two opens of the
+    // same path. A single shared EOF flag loses concurrent scan branches.
+    directories: HashMap<String, String>,
+}
+
+#[tokio::test]
+async fn overlapping_directory_reads_have_independent_cursors() {
+    use russh_sftp::server::Handler;
+    let mut fs = Memory::default();
+    let first = fs.opendir(1, "/map".into()).await.unwrap().handle;
+    let next = fs.opendir(2, "/map/A".into()).await.unwrap().handle;
+    let again = fs.opendir(3, "/map".into()).await.unwrap().handle;
+    assert_eq!(fs.readdir(4, first.clone()).await.unwrap().files.len(), 4);
+    assert_eq!(fs.readdir(5, next).await.unwrap().files.len(), 2);
+    assert!(matches!(fs.readdir(6, first).await, Err(StatusCode::Eof)));
+    assert_eq!(fs.readdir(7, again).await.unwrap().files.len(), 4);
 }
 
 fn ok(id: u32) -> Status {
@@ -838,16 +853,14 @@ impl russh_sftp::server::Handler for Memory {
             files: vec![File::dummy("/home/test")],
         })
     }
-    async fn opendir(&mut self, id: u32, handle: String) -> Result<Handle, StatusCode> {
-        self.listed = false;
+    async fn opendir(&mut self, id: u32, path: String) -> Result<Handle, StatusCode> {
+        let handle = format!("dir-{id}");
+        self.directories.insert(handle.clone(), path);
         Ok(Handle { id, handle })
     }
     async fn readdir(&mut self, id: u32, handle: String) -> Result<Name, StatusCode> {
-        if self.listed {
-            return Err(StatusCode::Eof);
-        }
-        self.listed = true;
-        if handle.starts_with("/map") {
+        let folder = self.directories.remove(&handle).ok_or(StatusCode::Eof)?;
+        if folder.starts_with("/map") {
             let files: Vec<_> = MAP
                 .iter()
                 .filter_map(|(path, size)| {
@@ -859,7 +872,7 @@ impl russh_sftp::server::Handler for Memory {
                         },
                         None => directory(),
                     };
-                    (parent == handle).then(|| File::new(name, attrs))
+                    (parent == folder).then(|| File::new(name, attrs))
                 })
                 .collect();
             if files.is_empty() {
@@ -898,7 +911,8 @@ impl russh_sftp::server::Handler for Memory {
         }
         Ok(Handle { id, handle })
     }
-    async fn close(&mut self, id: u32, _: String) -> Result<Status, StatusCode> {
+    async fn close(&mut self, id: u32, handle: String) -> Result<Status, StatusCode> {
+        self.directories.remove(&handle);
         Ok(ok(id))
     }
     async fn lstat(&mut self, id: u32, path: String) -> Result<Attrs, StatusCode> {

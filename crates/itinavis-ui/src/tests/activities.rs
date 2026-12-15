@@ -6,6 +6,16 @@ use gpui_kit::{
 use itinavis_files::{LocalFiles, Location};
 use std::sync::Arc;
 
+fn assert_report_layout(win: &gpui_kit::Window) {
+    let list = win.find("space-list");
+    let map = win.find("space-map");
+    assert!(list.visible() && map.visible());
+    let (list, map) = (list.bounds(), map.bounds());
+    assert!(list.bottom() <= map.top(), "list {list:?}, map {map:?}");
+    assert_eq!(list.left(), map.left());
+    assert_eq!(list.right(), map.right());
+}
+
 #[gpui_kit::test]
 async fn folder_preview_opens_a_regular_report_tab_and_keeps_the_source(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -43,8 +53,7 @@ async fn folder_preview_opens_a_regular_report_tab_and_keeps_the_source(cx: &mut
                     assert!(w.active_pane(cx).is_analysis());
                     assert_eq!(w.active_pane(cx).folder().path, target);
                     assert!(win.find(("tab", w.active)).visible());
-                    assert!(win.find("space-map").visible());
-                    assert!(win.find("space-list").visible());
+                    assert_report_layout(win);
                     assert!(win.find("space-inspector").visible());
                     assert!(win.try_find("activity-strip").is_none());
                 }
@@ -79,6 +88,11 @@ async fn folder_preview_opens_a_regular_report_tab_and_keeps_the_source(cx: &mut
         "source",
     ] {
         step(cx, action);
+        if action == "space-root" {
+            // Return to the same report below the wide desktop layout threshold.
+            cx.simulate_window_resize(window, size(px(840.), px(680.)));
+            cx.run_until_parked();
+        }
     }
     cx.update(|cx| {
         let w = workspace.read(cx);
@@ -141,7 +155,7 @@ async fn mac_file_commands_and_background_tabs_share_the_original_folder(cx: &mu
                 }
                 "search-tab" => win.click(("activity-tab", 0usize), cx),
                 "map-tab" => win.click(("activity-tab", 1usize), cx),
-                "analysis" => assert!(win.find("space-map").visible()),
+                "analysis" => assert_report_layout(win),
                 "closed" => assert!(win.try_find("activity-strip").is_none()),
                 "job-close" | "search-mode" | "job-hide" | "job-expand" | "job_current" => {
                     win.click(action, cx)

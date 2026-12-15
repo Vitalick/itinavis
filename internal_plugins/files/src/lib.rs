@@ -31,6 +31,18 @@ pub struct Listing {
 /// Immediate children grouped by parent from a single recursive query.
 pub type TreeListing = std::collections::HashMap<PathBuf, Vec<Entry>>;
 
+/// Provisional totals for one immediate child of the scanned root.
+/// Each update replaces the previous totals for this name.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TreeUpdate {
+    pub name: String,
+    pub kind: Kind,
+    pub bytes: u64,
+    pub files: u64,
+    pub folders: u64,
+    pub complete: bool,
+}
+
 pub trait FileSource: Send + Sync + std::any::Any {
     /// Only the native filesystem supports durable, locked staging files.
     fn local_staging(&self) -> bool {
@@ -137,6 +149,12 @@ pub trait FileSource: Send + Sync + std::any::Any {
         self.finish_listing(&mut entries)?;
         Ok(entries)
     }
+    /// Opt in only if concurrent `list_checked` calls on this session provide
+    /// tree metadata without following links. A returned `flat_tree` must
+    /// already have excluded traversal through links at every depth.
+    fn parallel_tree_reads(&self) -> bool {
+        false
+    }
     /// Flat-list providers may avoid one network round trip per directory.
     fn flat_tree(
         &self,
@@ -144,6 +162,17 @@ pub trait FileSource: Send + Sync + std::any::Any {
         _check: &dyn Fn() -> io::Result<()>,
     ) -> io::Result<Option<TreeListing>> {
         Ok(None)
+    }
+    /// Report provisional branch totals during a recursive query. Providers
+    /// should call `check` regularly to flush updates and observe cancellation.
+    /// Discard provisional totals on fallback, failure or final listing.
+    fn flat_tree_observed(
+        &self,
+        root: &Path,
+        check: &dyn Fn() -> io::Result<()>,
+        _report: &mut dyn FnMut(TreeUpdate),
+    ) -> io::Result<Option<TreeListing>> {
+        self.flat_tree(root, check)
     }
     fn preview(&self, file: &Path, _limit: u64) -> io::Result<Box<dyn Read + Send>> {
         self.open(file)
@@ -321,6 +350,10 @@ impl Location {
 /// Metadata delivered with the directory listing, with no additional owner lookups.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct EntryMetadata {
+    /// A no-follow listing may distinguish links from special files.
+    /// None means an entry of unknown type still needs an is_link query.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symlink: Option<bool>,
     #[serde(with = "file_time")]
     pub modified: Option<std::time::SystemTime>,
     /// Native Windows file attribute bits.

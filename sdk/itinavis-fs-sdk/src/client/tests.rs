@@ -71,6 +71,42 @@ impl FileSource for Fixture {
         check()?;
         Ok(Some(TreeListing::default()))
     }
+    fn flat_tree_observed(
+        &self,
+        root: &Path,
+        check: &dyn Fn() -> io::Result<()>,
+        report: &mut dyn FnMut(TreeUpdate),
+    ) -> io::Result<Option<TreeListing>> {
+        check()?;
+        let branch = TreeUpdate {
+            name: "папка\n1".into(),
+            kind: Kind::Folder,
+            bytes: 42,
+            files: 1,
+            folders: 2,
+            complete: false,
+        };
+        report(branch.clone());
+        report(TreeUpdate {
+            name: "данные.txt".into(),
+            kind: Kind::File,
+            bytes: 3,
+            files: 1,
+            folders: 0,
+            complete: true,
+        });
+        check()?;
+        if root.ends_with("blocked") {
+            return Err(io::Error::new(ErrorKind::PermissionDenied, "blocked"));
+        }
+        report(TreeUpdate {
+            bytes: 63,
+            files: 2,
+            complete: true,
+            ..branch
+        });
+        Ok(Some(TreeListing::from([(root.into(), self.list(root)?)])))
+    }
 }
 
 unsafe extern "C" fn invoke(call: *mut Call) -> u32 {
@@ -114,6 +150,85 @@ fn listing_callback_stops_a_provider_inside_one_page() {
             .len(),
         1
     );
+}
+
+#[test]
+fn tree_frames_flush_at_checks_and_before_the_final_listing() {
+    let (_, loc) = mount(Plugin::Sftp);
+    let checks = std::cell::Cell::new(0);
+    let mut rows = Vec::new();
+    let listing = loc
+        .source
+        .flat_tree_observed(
+            &loc.path,
+            &|| {
+                checks.set(checks.get() + 1);
+                Ok(())
+            },
+            &mut |row| rows.push((checks.get(), row)),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(listing[&loc.path][0].size, Some(3));
+    assert_eq!(rows.len(), 3);
+    assert_eq!((rows[0].0, rows[1].0, rows[2].0), (2, 2, 3));
+    assert_eq!(rows[0].1.name, "папка\n1");
+    assert_eq!(rows[0].1.kind, Kind::Folder);
+    assert_eq!(rows[0].1.bytes, 42);
+    assert!(!rows[0].1.complete);
+    assert_eq!(rows[1].1.kind, Kind::File);
+    assert_eq!(rows[2].1.name, rows[0].1.name);
+    assert_eq!(rows[2].1.bytes, 63);
+    assert_eq!(rows[2].1.files, 2);
+    assert_eq!(rows[2].1.folders, 2);
+    assert!(rows[2].1.complete);
+}
+
+#[test]
+fn tree_frames_preserve_cancellation_and_provider_diagnostics() {
+    let (_, loc) = mount(Plugin::Sftp);
+    let count = std::cell::Cell::new(0);
+    let err = loc
+        .source
+        .flat_tree_observed(
+            &loc.path,
+            &|| {
+                if count.get() > 0 {
+                    return Err(io::Error::new(ErrorKind::Interrupted, "cancel tree"));
+                }
+                Ok(())
+            },
+            &mut |_| count.set(count.get() + 1),
+        )
+        .unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::Interrupted);
+    assert_eq!(err.to_string(), "cancel tree");
+    assert_eq!(count.get(), 2);
+    let err = loc
+        .source
+        .flat_tree_observed(Path::new("/blocked"), &|| Ok(()), &mut |_| {})
+        .unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::PermissionDenied);
+    assert_eq!(err.to_string(), "blocked");
+}
+
+#[test]
+fn older_descriptors_use_the_original_flat_request() {
+    let id = store(Location {
+        path: "/".into(),
+        source: Arc::new(Fixture),
+    });
+    let handle = client(Plugin::Sftp).handle(id).unwrap();
+    let mut legacy: serde_json::Value = handle.call(Request::Describe).unwrap();
+    legacy.as_object_mut().unwrap().remove("tree_updates");
+    let remote = Remote(handle, serde_json::from_value(legacy).unwrap());
+    let listing = remote
+        .flat_tree_observed(Path::new("/"), &|| Ok(()), &mut |_| {
+            panic!("unexpected update")
+        })
+        .unwrap()
+        .unwrap();
+    assert!(listing.is_empty());
 }
 
 #[test]

@@ -1,0 +1,252 @@
+//! A single set of columns for the live scan and the interactive snapshot.
+use super::*;
+use gpui_kit::component::{progress::Progress, scroll::ScrollableElement, spinner::Spinner};
+use itinavis_analysis::{RowStatus, Scan, ScanRow};
+
+fn number(text: String) -> Div {
+    div()
+        .w_20()
+        .flex_shrink_0()
+        .text_right()
+        .truncate()
+        .child(text)
+}
+
+impl SpaceAnalysis {
+    pub(super) fn live_scan(&self, cx: &App) -> Option<&Scan> {
+        let pending = self.pending.as_ref()?;
+        // A shared traversal of an ancestor/subfolder has different rows.
+        (pending.run.read(cx).path == self.path).then_some(&pending.scan)
+    }
+
+    pub(super) fn file_list(&self, count: usize, width: f32, cx: &Context<Self>) -> Div {
+        let counts = width >= 48. && self.map.is_some();
+        let bars = width >= 24.;
+        let live = self.map.is_none();
+        let header = div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .h_7()
+            .gap_2()
+            .px_2()
+            .text_xs()
+            .bg(cx.theme().list_head)
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(div().min_w_0().flex_1().truncate().child(label("name")))
+            .when(counts, |d| {
+                d.child(number(label("space_files")))
+                    .child(number(label("space_folders")))
+            })
+            .when(bars, |d| {
+                d.child(
+                    div()
+                        .w(relative(0.26))
+                        .flex_shrink_0()
+                        .truncate()
+                        .child(label("space_usage")),
+                )
+            })
+            .child(
+                div()
+                    .w(rems(3.5))
+                    .flex_shrink_0()
+                    .text_right()
+                    .child(label("space_share")),
+            )
+            .child(
+                div()
+                    .w_24()
+                    .flex_shrink_0()
+                    .text_right()
+                    .child(label("size")),
+            );
+        let rows = uniform_list(
+            "space-files",
+            count,
+            cx.processor(move |view, range: Range<usize>, _, cx| {
+                range
+                    .map(|i| view.row_element(i, counts, bars, cx))
+                    .collect::<Vec<_>>()
+            }),
+        )
+        .track_scroll(&self.scroll)
+        .size_full();
+        let list = div()
+            .id("space-list")
+            .test_support()
+            .role(Role::ListBox)
+            .aria_label(label("files"))
+            .relative()
+            .min_h_0()
+            .flex_1()
+            .when(count > 0, |d| {
+                d.child(rows).vertical_scrollbar(&self.scroll)
+            })
+            .when(count == 0, |d| {
+                d.flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(label(if live {
+                        "folder_running"
+                    } else {
+                        "space_empty"
+                    }))
+            });
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .min_w_0()
+            .min_h_0()
+            .child(header)
+            .child(list)
+    }
+
+    fn row_element(&self, i: usize, counts: bool, bars: bool, cx: &Context<Self>) -> AnyElement {
+        let (row, total, id) = if let Some(map) = self.map.as_ref() {
+            let Some(&id) = Self::children(map).get(i) else {
+                return div().into_any_element();
+            };
+            let node = &map.report.nodes[id];
+            (
+                ScanRow {
+                    name: node.name.clone(),
+                    kind: node.kind,
+                    bytes: node.bytes,
+                    status: if node.complete {
+                        RowStatus::Complete
+                    } else {
+                        RowStatus::Partial
+                    },
+                },
+                map.viewport().bytes,
+                Some(id),
+            )
+        } else {
+            let Some(scan) = self.live_scan(cx) else {
+                return div().into_any_element();
+            };
+            let Some(row) = scan.row(i) else {
+                return div().into_any_element();
+            };
+            (row, scan.progress().bytes, None)
+        };
+        let name = row.name.to_string_lossy().into_owned();
+        let percent = row.bytes as f64 / total.max(1) as f64 * 100.;
+        let pending = row.status == RowStatus::Pending;
+        let size = if pending {
+            String::new()
+        } else {
+            format_size(row.bytes, self.exact)
+        };
+        let selected =
+            id.is_some() && self.row == i && matches!(self.selected, Some(Target::Entry(_)));
+        let share = if pending {
+            String::new()
+        } else {
+            format!("{}%", decimal(percent))
+        };
+        let folder = row.kind == Kind::Folder;
+        let icon = if folder {
+            IconName::Folder
+        } else {
+            IconName::File
+        };
+        let status = label(match row.status {
+            RowStatus::Pending => "space_waiting",
+            RowStatus::Running => "folder_running",
+            RowStatus::Complete => "complete",
+            RowStatus::Partial => "folder_partial",
+        });
+        let metric = label(if id.is_none() {
+            "space_running_share"
+        } else {
+            "map_parent"
+        });
+        let hint = if id.is_none() && !pending {
+            format!("{name} · {status}\n{metric} · {share}")
+        } else {
+            format!("{name} · {status}")
+        };
+        div()
+            .id(("space-row", i))
+            .test_support()
+            .role(Role::ListBoxOption)
+            .aria_selected(selected)
+            .aria_label(format!("{hint} · {size} · {metric} {share}"))
+            .w_full()
+            .h_7()
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_2()
+            .when(selected, |d| d.bg(cx.theme().list_active))
+            .when(!selected, |d| d.hover(|d| d.bg(cx.theme().list_hover)))
+            .child(Icon::new(icon).small())
+            .child(div().min_w_0().flex_1().truncate().child(name))
+            .when(pending, |d| {
+                d.child(Icon::new(assets::IconName::Clock).small())
+            })
+            .when(row.status == RowStatus::Running, |d| {
+                d.child(Spinner::new().small())
+            })
+            .when(row.status == RowStatus::Partial, |d| {
+                d.child(Icon::new(assets::IconName::TriangleAlert).small())
+            })
+            .when(counts, |d| {
+                let values = id
+                    .filter(|_| folder)
+                    .map(|key| self.counts.get(&key).copied().unwrap_or_default());
+                d.child(number(values.map(|v| v.0.to_string()).unwrap_or_default()))
+                    .child(number(values.map(|v| v.1.to_string()).unwrap_or_default()))
+            })
+            .when(bars, |d| {
+                d.child(
+                    div().w(relative(0.26)).flex_shrink_0().child(
+                        Progress::new(("space-percent", i))
+                            .xsmall()
+                            .accessibility_label(metric)
+                            .value(percent as f32),
+                    ),
+                )
+            })
+            .child(
+                div()
+                    .w(rems(3.5))
+                    .flex_shrink_0()
+                    .text_right()
+                    .text_xs()
+                    .child(share),
+            )
+            .child(
+                div()
+                    .w_24()
+                    .flex_shrink_0()
+                    .text_right()
+                    .truncate()
+                    .child(size),
+            )
+            .tooltip(move |win, cx| Tooltip::new(hint.clone()).build(win, cx))
+            .when_some(id, |d, id| {
+                d.on_click(cx.listener(move |view, event: &ClickEvent, win, cx| {
+                    if !view
+                        .map
+                        .as_ref()
+                        .is_some_and(|map| Self::children(map).get(i) == Some(&id))
+                    {
+                        return;
+                    }
+                    view.focus.focus(win, cx);
+                    view.select_row(i);
+                    if event.click_count() == 2 {
+                        view.zoom();
+                    }
+                    cx.notify();
+                }))
+            })
+            .into_any_element()
+    }
+}

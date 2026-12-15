@@ -10,6 +10,7 @@ struct Context<'a> {
     output: Vec<u8>,
     input: Option<&'a mut dyn Read>,
     advance: Option<&'a mut dyn FnMut(u64) -> io::Result<()>>,
+    tree: Option<&'a mut dyn FnMut(TreeUpdate)>,
     failure: Option<io::Error>,
 }
 
@@ -52,7 +53,20 @@ unsafe extern "C" fn progress(ptr: *mut c_void, n: u64) -> bool {
         return false;
     }
     match catch_unwind(AssertUnwindSafe(|| {
-        cx.advance.as_mut().ok_or_else(invalid)?(n)
+        cx.advance.as_mut().ok_or_else(invalid)?(n)?;
+        // FlatObserved uses each progress call as a frame boundary. Only
+        // the final listing (or diagnostic) remains for Client::invoke.
+        if let Some(report) = &mut cx.tree
+            && !cx.output.is_empty()
+        {
+            let batch: Vec<TreeUpdate> =
+                serde_json::from_slice(&cx.output).map_err(|_| invalid())?;
+            cx.output.clear();
+            for update in batch {
+                report(update);
+            }
+        }
+        Ok(())
     })) {
         Ok(Ok(())) => true,
         Ok(Err(err)) => {
@@ -328,6 +342,9 @@ impl FileSource for Remote {
     fn list_tree(&self, p: &Path) -> io::Result<Vec<Entry>> {
         self.0.call(Request::Tree(p.into()))
     }
+    fn parallel_tree_reads(&self) -> bool {
+        self.0.client.plugin == Plugin::Sftp
+    }
     fn flat_tree(
         &self,
         p: &Path,
@@ -337,6 +354,24 @@ impl FileSource for Remote {
             Request::Flat(p.into()),
             Context {
                 advance: Some(&mut |_| check()),
+                ..Default::default()
+            },
+        )
+    }
+    fn flat_tree_observed(
+        &self,
+        root: &Path,
+        check: &dyn Fn() -> io::Result<()>,
+        report: &mut dyn FnMut(TreeUpdate),
+    ) -> io::Result<Option<TreeListing>> {
+        if !self.1.tree_updates {
+            return self.flat_tree(root, check);
+        }
+        self.0.with(
+            Request::FlatObserved(root.into()),
+            Context {
+                advance: Some(&mut |_| check()),
+                tree: Some(report),
                 ..Default::default()
             },
         )

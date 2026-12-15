@@ -17,6 +17,7 @@ use tokio::{
 };
 mod copy;
 mod listing;
+mod tree;
 
 // Classify a failure for callers without losing the server's diagnostic.
 // Decisions about exclusive creation and overwrite always use raw replies.
@@ -97,6 +98,7 @@ fn listed_entry(path: PathBuf, metadata: &FileAttributes) -> Entry {
     };
     let mut entry = Entry::posix(path, kind, size);
     entry.metadata = itinavis_files::EntryMetadata {
+        symlink: (metadata.file_type() == FileType::Symlink).then_some(true),
         modified: metadata.mtime.and_then(|s| {
             std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_secs(u64::from(s)))
         }),
@@ -227,6 +229,39 @@ impl FileSource for Remote {
     fn list_tree(&self, folder: &Path) -> io::Result<Vec<Entry>> {
         // READDIR already classified links without following them.
         self.list(folder)
+    }
+
+    fn parallel_tree_reads(&self) -> bool {
+        true
+    }
+
+    fn flat_tree(
+        &self,
+        root: &Path,
+        check: &dyn Fn() -> io::Result<()>,
+    ) -> io::Result<Option<itinavis_files::TreeListing>> {
+        self.flat_tree_observed(root, check, &mut |_| {})
+    }
+
+    fn flat_tree_observed(
+        &self,
+        root: &Path,
+        check: &dyn Fn() -> io::Result<()>,
+        report: &mut dyn FnMut(itinavis_files::TreeUpdate),
+    ) -> io::Result<Option<itinavis_files::TreeListing>> {
+        if self.elevated {
+            return Ok(None);
+        }
+        check()?;
+        let result = tree::snapshot(self, root, check, report);
+        // Unsupported tools, a restricted shell or any incomplete output
+        // must fall back to ordinary SFTP. Cancellation always wins.
+        check()?;
+        match result {
+            Ok(tree) => Ok(Some(tree)),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => Err(error),
+            Err(_) => Ok(None),
+        }
     }
 
     fn is_link(&self, path: &Path) -> io::Result<bool> {

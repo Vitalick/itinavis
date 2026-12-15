@@ -5,6 +5,7 @@ use crate::activity::Status;
 use itinavis_files::FileSource;
 use std::{sync::Weak, time::Instant};
 
+mod list;
 mod view;
 
 type Tree = (Arc<Report>, Arc<preview::Counts>);
@@ -36,6 +37,7 @@ pub(crate) struct SpaceAnalysis {
     selected: Option<Target>,
     row: usize,
     scroll: UniformListScrollHandle,
+    split: Entity<gpui_kit::component::resizable::ResizableState>,
 }
 
 impl Focusable for SpaceAnalysis {
@@ -100,6 +102,7 @@ impl SpaceAnalysis {
             selected: None,
             row: 0,
             scroll: UniformListScrollHandle::default(),
+            split: cx.new(|_| Default::default()),
         };
         view.begin(view.plan(pane, false), cx);
         view
@@ -251,6 +254,7 @@ impl SpaceAnalysis {
             self.started = Instant::now();
             self.elapsed = Duration::ZERO;
             self.selected = None;
+            self.scroll = UniformListScrollHandle::default();
             self.counts = Arc::default();
             // A forced recount must not join an older in-flight walk. Its
             // existing consumers may finish, but cannot publish stale sizes.

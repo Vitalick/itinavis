@@ -712,6 +712,10 @@ fn filtered_grouped_and_unaccounted_bytes_stay_in_their_own_folder() {
     let filtered = map.layout(50., 14.);
     assert_eq!(group(&filtered).bytes, 89);
     assert_eq!(filtered[0].rect, tiles[0].rect);
+    map.update(&[], PaneOptions::default());
+    let hidden = map.layout(50., 14.);
+    assert_eq!(group(&hidden).bytes, 5099);
+    assert_eq!(hidden.iter().map(|t| t.bytes).sum::<u64>(), 5150);
 }
 
 #[test]

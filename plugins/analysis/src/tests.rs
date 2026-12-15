@@ -56,6 +56,7 @@ fn large_flat_folder_retains_no_entries_or_snapshot_allocations() {
     assert_eq!(report.progress, scan.progress());
     assert_eq!(report.progress.bytes, 300 * 31);
     assert_eq!(report.progress.files, 300);
+    assert_eq!(scan.row_count(), 0);
     assert_eq!(report.nodes.capacity(), 0);
     assert_eq!(report.sizes.capacity(), 0);
     assert_eq!(report.omitted.capacity(), 0);
@@ -398,6 +399,122 @@ fn cancellation_during_listing_discards_the_response() {
         io::ErrorKind::Interrupted
     );
     assert_eq!(scan.progress(), Progress::default());
+}
+
+struct LiveTree {
+    scan: Scan,
+    cancel: bool,
+}
+
+impl FileSource for LiveTree {
+    fn is_remote(&self) -> bool {
+        true
+    }
+
+    fn is_link(&self, _: &Path) -> io::Result<bool> {
+        Ok(false)
+    }
+
+    fn list(&self, _: &Path) -> io::Result<Vec<Entry>> {
+        panic!("live progress must not request another listing")
+    }
+
+    fn open(&self, _: &Path) -> io::Result<Box<dyn Read + Send>> {
+        panic!("live progress must not read file contents")
+    }
+
+    fn list_tree(&self, path: &Path) -> io::Result<Vec<Entry>> {
+        let scan = &self.scan;
+        if path == Path::new("root") {
+            assert_eq!(scan.row_count(), 0);
+            return Ok(vec![
+                Entry::posix(path.join("file"), Kind::File, Some(11)),
+                Entry::posix(path.join("empty"), Kind::Folder, None),
+                Entry::posix(path.join("data"), Kind::Folder, None),
+            ]);
+        }
+        assert_eq!(scan.row_count(), 3);
+        assert!(scan.row(3).is_none());
+        let data = scan.row(0).unwrap();
+        let empty = scan.row(1).unwrap();
+        let file = scan.row(2).unwrap();
+        assert_eq!(data.name, "data");
+        assert_eq!(empty.name, "empty");
+        assert_eq!(file.name, "file");
+        assert_eq!(file.kind, Kind::File);
+        assert_eq!((file.bytes, file.status), (11, RowStatus::Complete));
+        if path.ends_with("empty") {
+            assert_eq!((data.bytes, data.status), (257, RowStatus::Partial));
+            assert_eq!(empty.status, RowStatus::Running);
+            return Ok(Vec::new());
+        }
+        assert_eq!(data.status, RowStatus::Running);
+        assert_eq!(empty.status, RowStatus::Pending);
+        if path.ends_with("denied") {
+            assert_eq!(data.bytes, 257);
+            if self.cancel {
+                scan.cancel();
+            }
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        assert!(path.ends_with("data"));
+        assert_eq!(data.bytes, 0);
+        let mut entries = vec![Entry::posix(path.join("denied"), Kind::Folder, None)];
+        entries
+            .extend((0..257).map(|i| Entry::posix(path.join(i.to_string()), Kind::File, Some(1))));
+        Ok(entries)
+    }
+}
+
+#[test]
+fn live_rows_track_pending_partial_and_empty_folders_during_the_same_walk() {
+    for cancel in [false, true] {
+        let scan = Scan::default();
+        let root = Location {
+            source: Arc::new(LiveTree {
+                scan: scan.clone(),
+                cancel,
+            }),
+            path: "root".into(),
+        };
+        let result = Snapshots::default().scan(&root, &scan, true);
+        let data = scan.row(0).unwrap();
+        assert_eq!((data.bytes, data.status), (257, RowStatus::Partial));
+        let empty = scan.row(1).unwrap();
+        if cancel {
+            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Interrupted);
+            assert_eq!(empty.status, RowStatus::Pending);
+        } else {
+            assert_eq!((empty.bytes, empty.status), (0, RowStatus::Complete));
+            let report = result.unwrap();
+            assert_eq!(report.progress.bytes, 268);
+            assert_eq!(report.progress, scan.progress());
+            assert_eq!(report.sizes[&data.name], data.bytes);
+        }
+    }
+}
+
+#[test]
+fn live_rows_include_the_reused_branch_once() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let child = root.at(root.path.join("cache"));
+    fs::create_dir(&child.path).unwrap();
+    fs::write(child.path.join("file"), [0; 31]).unwrap();
+    let mut snapshots = Snapshots::default();
+    let cached = FolderSize.breakdown(&child, &Scan::default()).unwrap();
+    snapshots.insert(child.clone(), Arc::new(cached));
+    fs::write(child.path.join("file"), [0; 62]).unwrap();
+    let scan = Scan::default();
+    let report = snapshots.scan(&root, &scan, true).unwrap();
+    assert_eq!(scan.row_count(), 1);
+    let row = scan.row(0).unwrap();
+    assert_eq!(row.name, "cache");
+    assert_eq!((row.bytes, row.status), (31, RowStatus::Complete));
+    assert_eq!(report.progress.bytes, row.bytes);
 }
 
 #[test]

@@ -4,6 +4,7 @@ use itinavis_fs_sdk::{get, release, store};
 use itinavis_ssh_api::channel::*;
 use std::{
     io,
+    panic::{AssertUnwindSafe, catch_unwind},
     pin::Pin,
     sync::Arc,
     task::{Context, Poll, Waker},
@@ -22,6 +23,45 @@ struct Lease {
     api: &'static Channels,
     id: u64,
 }
+struct TreeOutput<'a> {
+    remaining: usize,
+    emit: &'a mut dyn FnMut(&[u8]) -> io::Result<()>,
+    check: &'a dyn Fn() -> io::Result<()>,
+    error: Option<io::Error>,
+}
+
+unsafe extern "C" fn receive_tree(
+    context: *mut std::ffi::c_void,
+    data: *const u8,
+    len: usize,
+) -> bool {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: tree lends this output exclusively for each synchronous call.
+        let out = unsafe { &mut *context.cast::<TreeOutput<'_>>() };
+        if out.error.is_some() {
+            return false;
+        }
+        if let Err(e) = (out.check)() {
+            out.error = Some(e);
+            return false;
+        }
+        if len != 0 {
+            if data.is_null() || len > out.remaining {
+                out.error = Some(io::ErrorKind::InvalidData.into());
+                return false;
+            }
+            out.remaining -= len;
+            // SAFETY: the SSH provider lends a readable chunk until return.
+            let bytes = unsafe { std::slice::from_raw_parts(data, len) };
+            if let Err(e) = (out.emit)(bytes) {
+                out.error = Some(e);
+                return false;
+            }
+        }
+        true
+    }))
+    .unwrap_or(false)
+}
 impl Drop for Lease {
     fn drop(&mut self) {
         (self.api.release)(self.id)
@@ -35,6 +75,35 @@ impl Pipe {
     }
     pub fn same_scope(&self, other: &Self) -> bool {
         (self.0.api.same)(self.0.id, other.0.id)
+    }
+    pub fn tree(
+        &self,
+        path: &str,
+        check: &dyn Fn() -> io::Result<()>,
+        emit: &mut dyn FnMut(&[u8]) -> io::Result<()>,
+    ) -> io::Result<()> {
+        check()?;
+        let tree = super::TREE.get().ok_or(io::ErrorKind::Unsupported)?;
+        let mut out = TreeOutput {
+            remaining: TREE_LIMIT,
+            emit,
+            check,
+            error: None,
+        };
+        let sink = TreeSink {
+            context: std::ptr::from_mut(&mut out).cast(),
+            write: receive_tree,
+        };
+        // SAFETY: path, lease and sink are alive until the synchronous return.
+        let complete = unsafe { tree(self.0.id, path.as_ptr(), path.len(), sink) };
+        if let Some(error) = out.error {
+            return Err(error);
+        }
+        check()?;
+        if !complete {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        Ok(())
     }
     pub fn copy_stream(&self) -> io::Result<Self> {
         let id = (self.0.api.copy)(self.0.id);

@@ -9,7 +9,7 @@ mod stream;
 use itinavis_files::Location;
 use itinavis_fs_sdk::{Reply, store};
 use itinavis_ssh_api::{
-    channel::{Channels, Stream},
+    channel::{Channels, Stream, Tree},
     wire::ConnectError,
 };
 use russh_sftp::client::SftpSession;
@@ -22,6 +22,7 @@ use stream::Pipe;
 use tokio::runtime::Runtime;
 
 static CHANNELS: OnceLock<Channels> = OnceLock::new();
+static TREE: OnceLock<Tree> = OnceLock::new();
 
 /// # Safety
 /// The host supplies the permanent table of the active SSH engine.
@@ -30,12 +31,27 @@ pub unsafe extern "C" fn itinavis_sftp_bind_v1(api: Channels) {
     let _ = CHANNELS.set(api);
 }
 
+/// # Safety
+/// The host pins the tree export from the same SSH provider as CHANNELS.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn itinavis_sftp_bind_tree_v1(tree: Tree) {
+    let _ = TREE.set(tree);
+}
+
 struct Connection {
     endpoint: (String, u16),
     runtime: Arc<Runtime>,
     stream: Pipe,
 }
 impl Connection {
+    fn tree(
+        &self,
+        path: &str,
+        check: &dyn Fn() -> io::Result<()>,
+        emit: &mut dyn FnMut(&[u8]) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.stream.tree(path, check, emit)
+    }
     fn same_scope(&self, other: &Self) -> bool {
         self.stream.same_scope(&other.stream)
     }

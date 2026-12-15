@@ -106,6 +106,7 @@ impl Call {
                 versions: fs.versions().is_some(),
                 recycle: fs.can_recycle(),
                 checked_page: true,
+                tree_updates: true,
             }),
             Resolve(uri) => Reply::json(fs.resolve_uri(&uri)),
             Storage(p) => Reply::json(fs.storage_path(&p)),
@@ -125,6 +126,26 @@ impl Call {
             }
             Tree(p) => Reply::json(fs.list_tree(&p)?),
             Flat(p) => Reply::json(fs.flat_tree(&p, &|| self.progress(0))?),
+            FlatObserved(p) => {
+                // Both callbacks run on this thread. Batch rows between
+                // cancellation checks to avoid a round trip for every file.
+                let pending = std::cell::RefCell::new(Vec::new());
+                let check = || {
+                    let mut batch = pending.borrow_mut();
+                    if !batch.is_empty() {
+                        self.send(&serde_json::to_vec(&*batch).map_err(|_| invalid())?);
+                        batch.clear();
+                    }
+                    self.progress(0)
+                };
+                let listing = fs.flat_tree_observed(&p, &check, &mut |update| {
+                    pending.borrow_mut().push(update);
+                })?;
+                if !pending.borrow().is_empty() {
+                    check()?;
+                }
+                Reply::json(listing)
+            }
             Link(p) => Reply::json(fs.is_link(&p)?),
             Info(p) => Reply::json(fs.transfer_info(&p)?),
             Identity(p) => Reply::json(fs.transfer_id(&p)?),

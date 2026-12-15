@@ -215,6 +215,64 @@ fn watch_observes_new_files_and_cancel_interrupts_the_job() {
 }
 
 #[test]
+#[ignore = "Use testing/docker/Test-OpenSSH.ps1 with the disposable loopback fixture"]
+fn sftp_analysis_keeps_all_nested_folders_and_matches_quick_totals() {
+    use std::{env, path::PathBuf};
+
+    let workspace = PathBuf::from(env::var_os("ITINAVIS_WORKSPACE").unwrap());
+    assert!(workspace.join("known_hosts").is_file());
+    assert_eq!(env::var("ITINAVIS_TEST_SSH_HOST").unwrap(), "127.0.0.1");
+    assert_eq!(env::var("ITINAVIS_TEST_SSH_USER").unwrap(), "itinavis");
+    let port: u16 = env::var("ITINAVIS_TEST_SSH_PORT").unwrap().parse().unwrap();
+    let target = format!("itinavis@127.0.0.1:{port}");
+    let uri = format!("sftp://{target}");
+    let run = |args: &[&str]| -> Value {
+        let output = Command::new(env!("CARGO_BIN_EXE_itinavis-cli"))
+            .env_remove("ITINAVIS_SSH_KEY")
+            .env_remove("ITINAVIS_SSH_AGENT")
+            .env("ITINAVIS_SSH_TARGET", &target)
+            .env(
+                "ITINAVIS_SSH_PASSWORD",
+                env::var_os("ITINAVIS_TEST_SSH_PASSWORD").unwrap(),
+            )
+            .arg("--workspace")
+            .arg(&workspace)
+            .args(args)
+            .output()
+            .unwrap();
+        let result = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(output.status.success(), "{args:?}: {result}");
+        result
+    };
+    // Work entirely inside the disposable container. One link points back to
+    // the root so following it would duplicate the tree.
+    let setup = "set -e; mkdir /tmp/itinavis-analysis; cd /tmp/itinavis-analysis; \
+                 mkdir empty; printf x > top; ln -s . loop; \
+                 for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do \
+                 mkdir -p d$i/sub; printf abc > d$i/a; printf 1234 > d$i/sub/b; done";
+    run(&["exec", &uri, setup, "--apply"]);
+    let root = format!("{uri}/tmp/itinavis-analysis");
+    for depth in ["0", "1"] {
+        let result = run(&["analyze", &root, "--depth", depth]);
+        let report = &result["roots"][0];
+        assert_eq!(report["complete"], true);
+        assert_eq!(report["files"], 33);
+        assert_eq!(report["folders"], 34);
+        assert_eq!(report["bytes"], 113);
+        if depth == "1" {
+            let rows = report["rows"].as_array().unwrap();
+            assert_eq!(rows.len(), 18);
+            for i in 1..=16 {
+                let name = format!("d{i}");
+                let row = rows.iter().find(|r| r["path"] == name).unwrap();
+                assert_eq!(row["bytes"], 7);
+                assert_eq!(row["complete"], true);
+            }
+        }
+    }
+}
+
+#[test]
 fn nested_roots_share_one_report_and_export_without_overwrite() {
     let dir = tempdir().unwrap();
     let root = dir.path();

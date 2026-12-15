@@ -1,0 +1,233 @@
+//! A single consumer owns the tree and its counters. Providers that support
+//! independent checked reads may overlap directory round trips on one mount.
+use super::{Location, Pending, Report, Scan};
+use itinavis_files::{Entry, FileSource, TreeListing};
+use std::{
+    collections::HashMap,
+    io,
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, RecvTimeoutError, SyncSender},
+    },
+    thread,
+    time::Duration,
+};
+
+#[cfg(test)]
+mod tests;
+
+pub(super) enum Listing {
+    Entries(Vec<Entry>),
+    Cached,
+}
+
+type Reply = (Pending, io::Result<Listing>);
+
+pub(super) struct Listings<'a> {
+    source: &'a dyn FileSource,
+    scan: &'a Scan,
+    flat: Option<TreeListing>,
+    pool: Option<Pool>,
+}
+
+impl<'a> Listings<'a> {
+    pub(super) fn new(
+        root: &'a Location,
+        scan: &'a Scan,
+        has_cache: bool,
+        details: bool,
+    ) -> io::Result<Self> {
+        let parallel = root.source.parallel_tree_reads();
+        // A whole-tree export cannot skip the subtrees already in the cache.
+        let flat = if parallel && has_cache {
+            None
+        } else if parallel && details {
+            let tree = root
+                .source
+                .flat_tree_observed(&root.path, &|| scan.check(), &mut |row| scan.receive(row));
+            if !matches!(tree, Ok(Some(_))) || scan.is_cancelled() {
+                scan.clear_incoming();
+            }
+            tree?
+        } else {
+            root.source.flat_tree(&root.path, &|| scan.check())?
+        };
+        scan.check()?;
+        let pool = if parallel && flat.is_none() {
+            Some(Pool::new(&root.source, scan)?)
+        } else {
+            None
+        };
+        Ok(Self {
+            source: root.source.as_ref(),
+            scan,
+            flat,
+            pool,
+        })
+    }
+
+    pub(super) fn next(
+        &mut self,
+        pending: &mut Vec<Pending>,
+        cached: &HashMap<&Path, &Report>,
+    ) -> io::Result<Option<Reply>> {
+        self.scan.check()?;
+        let reuse = |item: &Pending| {
+            item.parent.is_some() && cached.contains_key(item.directory.path.as_path())
+        };
+        if let Some(pool) = &mut self.pool {
+            let result = pool.next(pending, self.scan, reuse)?;
+            if let Some((item, _)) = &result {
+                self.scan.processing(item.row);
+            }
+            return Ok(result);
+        }
+        Ok(pending.pop().map(|item| {
+            self.scan.processing(item.row);
+            let path = &item.directory.path;
+            let listing = if self.source.parallel_tree_reads() {
+                // This provider's flat export already verified every path.
+                Ok(())
+            } else {
+                check_folder(self.source, path)
+            }
+            .and_then(|()| {
+                if reuse(&item) {
+                    return Ok(Listing::Cached);
+                }
+                match &mut self.flat {
+                    Some(tree) => tree
+                        .remove(path)
+                        .ok_or_else(|| io::ErrorKind::InvalidData.into()),
+                    None => self.source.list_tree(path),
+                }
+                .map(Listing::Entries)
+            });
+            (item, listing)
+        }))
+    }
+}
+
+impl Drop for Listings<'_> {
+    fn drop(&mut self) {
+        if self.flat.is_some() {
+            self.scan.clear_incoming();
+        }
+    }
+}
+
+// A directory may have been replaced with a link after its parent was read.
+fn check_folder(source: &dyn FileSource, path: &Path) -> io::Result<()> {
+    if source.is_link(path)? {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    Ok(())
+}
+
+const WORKERS: usize = 4;
+
+struct Pool {
+    requests: Vec<SyncSender<(Pending, bool)>>,
+    replies: Receiver<(usize, Reply)>,
+    idle: Vec<usize>,
+    stopped: Arc<AtomicBool>,
+}
+
+impl Pool {
+    fn new(source: &Arc<dyn FileSource>, scan: &Scan) -> io::Result<Self> {
+        let (send, replies) = mpsc::sync_channel(WORKERS);
+        let mut requests = Vec::with_capacity(WORKERS);
+        let stopped = Arc::new(AtomicBool::new(false));
+        for id in 0..WORKERS {
+            let source = source.clone();
+            let scan = scan.clone();
+            let stopped = stopped.clone();
+            let send = send.clone();
+            let (request, work) = mpsc::sync_channel::<(Pending, bool)>(1);
+            thread::Builder::new()
+                .name("tree-reader".into())
+                .spawn(move || {
+                    let check = || {
+                        if stopped.load(Ordering::Relaxed) {
+                            return Err(io::ErrorKind::Interrupted.into());
+                        }
+                        scan.check()
+                    };
+                    while let Ok((item, cached)) = work.recv() {
+                        let path = &item.directory.path;
+                        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            check()?;
+                            check_folder(source.as_ref(), path)?;
+                            check()?;
+                            if cached {
+                                Ok(Listing::Cached)
+                            } else {
+                                source.list_checked(path, &check).map(Listing::Entries)
+                            }
+                        }))
+                        .unwrap_or_else(|_| Err(io::Error::other("directory reader failed")));
+                        if send.send((id, (item, result))).is_err() {
+                            break;
+                        }
+                    }
+                })?;
+            requests.push(request);
+        }
+        Ok(Self {
+            requests,
+            replies,
+            idle: (0..WORKERS).collect(),
+            stopped,
+        })
+    }
+
+    fn next(
+        &mut self,
+        pending: &mut Vec<Pending>,
+        scan: &Scan,
+        reuse: impl Fn(&Pending) -> bool,
+    ) -> io::Result<Option<Reply>> {
+        // A slot remains busy until its reply is consumed, so even a fast
+        // producer can never queue more than WORKERS directory listings.
+        let mut fill = |idle: &mut Vec<usize>| -> io::Result<()> {
+            while let Some(&id) = idle.last()
+                && let Some(item) = pending.pop()
+            {
+                scan.check()?;
+                idle.pop();
+                scan.start_row(item.row);
+                let cached = reuse(&item);
+                self.requests[id]
+                    .send((item, cached))
+                    .map_err(|_| io::ErrorKind::BrokenPipe)?;
+            }
+            Ok(())
+        };
+        fill(&mut self.idle)?;
+        if self.idle.len() == WORKERS {
+            return Ok(None);
+        }
+        loop {
+            scan.check()?;
+            match self.replies.recv_timeout(Duration::from_millis(25)) {
+                Ok((id, reply)) => {
+                    self.idle.push(id);
+                    fill(&mut self.idle)?;
+                    return Ok(Some(reply));
+                }
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => return Err(io::ErrorKind::BrokenPipe.into()),
+            }
+        }
+    }
+}
+
+impl Drop for Pool {
+    fn drop(&mut self) {
+        // Never block a cancelled request on a provider stalled in a
+        // network call. Dropping the senders also wakes every idle reader.
+        self.stopped.store(true, Ordering::Relaxed);
+    }
+}

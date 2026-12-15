@@ -23,6 +23,7 @@ mod openssh;
 mod terminal;
 #[cfg(test)]
 mod tests;
+mod tree;
 
 use std::{
     io,

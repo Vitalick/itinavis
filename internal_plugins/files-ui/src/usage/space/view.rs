@@ -1,5 +1,8 @@
 use super::*;
-use gpui_kit::component::{progress::Progress, scroll::ScrollableElement};
+use gpui_kit::component::{
+    progress::Progress,
+    resizable::{resizable_panel, v_resizable},
+};
 
 impl TileHost for SpaceAnalysis {
     fn map(&self) -> Option<&SizeMap> {
@@ -86,7 +89,7 @@ impl SpaceAnalysis {
         }
     }
 
-    fn children(map: &SizeMap) -> &[usize] {
+    pub(super) fn children(map: &SizeMap) -> &[usize] {
         let region = map.viewport();
         &map.report.nodes[region.folder].children[region.start..]
     }
@@ -101,7 +104,7 @@ impl SpaceAnalysis {
             .scroll_to_item(self.row, ScrollStrategy::Nearest);
     }
 
-    fn zoom(&mut self) {
+    pub(super) fn zoom(&mut self) {
         let (Some(map), Some(target)) = (&mut self.map, self.selected) else {
             return;
         };
@@ -292,77 +295,7 @@ impl SpaceAnalysis {
         cx.notify();
     }
 
-    fn row_element(&self, i: usize, cx: &Context<Self>) -> AnyElement {
-        let Some(map) = &self.map else {
-            return div().into_any_element();
-        };
-        let id = Self::children(map)[i];
-        let node = &map.report.nodes[id];
-        let name = node.name.to_string_lossy().into_owned();
-        let percent = node.bytes as f64 / map.viewport().bytes.max(1) as f64 * 100.;
-        let size = format_size(node.bytes, self.exact);
-        let selected = self.row == i && matches!(self.selected, Some(Target::Entry(_)));
-        let share = format!("{}%", decimal(percent));
-        let icon = if node.kind == Kind::Folder {
-            IconName::Folder
-        } else {
-            IconName::File
-        };
-        div()
-            .id(("space-row", i))
-            .test_support()
-            .role(Role::ListBoxOption)
-            .aria_selected(selected)
-            .aria_label(format!("{name} · {size} · {share}"))
-            .w_full()
-            .h_7()
-            .flex()
-            .items_center()
-            .gap_2()
-            .px_2()
-            .when(selected, |d| d.bg(cx.theme().list_active))
-            .when(!selected, |d| d.hover(|d| d.bg(cx.theme().list_hover)))
-            .child(Icon::new(icon).small())
-            .child(div().min_w_0().flex_1().truncate().child(name))
-            .when(!node.complete, |d| {
-                d.child(Icon::new(assets::IconName::TriangleAlert).small())
-            })
-            .child(
-                div().w(relative(0.32)).flex_shrink_0().child(
-                    Progress::new(("space-percent", i))
-                        .xsmall()
-                        .accessibility_label(label("map_parent"))
-                        .value(percent as f32),
-                ),
-            )
-            .child(
-                div()
-                    .w(rems(3.5))
-                    .flex_shrink_0()
-                    .text_right()
-                    .text_xs()
-                    .child(share),
-            )
-            .child(
-                div()
-                    .w_24()
-                    .flex_shrink_0()
-                    .text_right()
-                    .truncate()
-                    .child(size),
-            )
-            .on_click(cx.listener(move |view, event: &ClickEvent, win, cx| {
-                view.focus.focus(win, cx);
-                view.select_row(i);
-                if event.click_count() == 2 {
-                    view.zoom();
-                }
-                cx.notify();
-            }))
-            .into_any_element()
-    }
-
-    fn results(&self, map: &SizeMap, wide: bool, cx: &Context<Self>) -> Div {
+    fn results(&self, map: &SizeMap, width: f32, cx: &Context<Self>) -> Div {
         let region = map.viewport();
         let parent = self.display(
             &self
@@ -469,15 +402,7 @@ impl SpaceAnalysis {
                     .disabled(selected.is_none() || self.pane.upgrade().is_none())
                     .on_click(cx.listener(|view, _, win, cx| view.reveal(win, cx))),
             );
-        let rows = uniform_list(
-            "space-files",
-            Self::children(map).len(),
-            cx.processor(|view, range: Range<usize>, _, cx| {
-                range.map(|i| view.row_element(i, cx)).collect::<Vec<_>>()
-            }),
-        )
-        .track_scroll(&self.scroll)
-        .size_full();
+
         let chart = div()
             .id("space-map")
             .test_support()
@@ -502,39 +427,7 @@ impl SpaceAnalysis {
                     })
                 },
             )));
-        let list = div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .h_7()
-                    .gap_2()
-                    .px_2()
-                    .text_xs()
-                    .bg(cx.theme().list_head)
-                    .child(div().min_w_0().flex_1().truncate().child(label("name")))
-                    .child(div().w(rems(3.5)).text_right().child(label("space_share")))
-                    .child(div().w_24().text_right().child(label("size"))),
-            )
-            .child(
-                div()
-                    .id("space-list")
-                    .test_support()
-                    .role(Role::ListBox)
-                    .aria_label(label("files"))
-                    .relative()
-                    .min_h_0()
-                    .flex_1()
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .child(rows)
-                    .vertical_scrollbar(&self.scroll),
-            );
+        let list = self.file_list(Self::children(map).len(), width, cx);
         div()
             .flex()
             .flex_col()
@@ -543,15 +436,12 @@ impl SpaceAnalysis {
             .gap_1()
             .child(toolbar)
             .child(
-                div()
-                    .flex()
-                    .when(!wide, |d| d.flex_col())
-                    .min_h_0()
-                    .min_w_0()
-                    .flex_1()
-                    .gap_2()
-                    .child(list)
-                    .child(chart),
+                div().min_h_0().min_w_0().flex_1().child(
+                    v_resizable("space-split")
+                        .with_state(&self.split)
+                        .child(resizable_panel().child(list))
+                        .child(resizable_panel().child(chart.size_full())),
+                ),
             )
             .child(
                 div()
@@ -737,7 +627,7 @@ impl Render for SpaceAnalysis {
             .when(self.status() == Status::Stopped, |d| {
                 d.child(label("cancelled"))
             })
-            .when(self.map.is_some(), |d| {
+            .when(running || self.map.is_some(), |d| {
                 d.child(
                     div()
                         .flex_1()
@@ -745,13 +635,14 @@ impl Render for SpaceAnalysis {
                         .min_w_0()
                         .child(container_query(cx.processor(
                             |view, size: Size<Pixels>, win, cx| {
-                                view.map.as_ref().map_or_else(div, |map| {
-                                    view.results(
-                                        map,
-                                        view.in_tab && size.width >= win.rem_size() * 63.,
-                                        cx,
-                                    )
-                                })
+                                let width = size.width / win.rem_size();
+                                if let Some(map) = &view.map {
+                                    view.results(map, width, cx)
+                                } else if let Some(scan) = view.live_scan(cx) {
+                                    view.file_list(scan.row_count(), width, cx)
+                                } else {
+                                    div()
+                                }
                             },
                         ))),
                 )

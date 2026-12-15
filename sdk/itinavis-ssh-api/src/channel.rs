@@ -36,3 +36,20 @@ pub struct Channels {
 }
 pub type Export = extern "C" fn() -> Channels;
 pub type Bind = unsafe extern "C" fn(Channels);
+
+/// Optional sibling ABI, independent of the original stream table. A tree
+/// request accepts only a UTF-8 absolute path on an ordinary SFTP channel.
+/// The emitter receives NUL-delimited type, bytes, mtime and relative path.
+/// Empty chunks poll for cancellation. A false return invalidates the entire
+/// result. Neither side may retain pointers or invoke callbacks after return.
+pub const TREE_LIMIT: usize = 64 << 20;
+pub const TREE_PATH_LIMIT: usize = 4096;
+pub type Tree = unsafe extern "C" fn(u64, *const u8, usize, TreeSink) -> bool;
+pub type BindTree = unsafe extern "C" fn(Tree);
+
+#[repr(C)]
+pub struct TreeSink {
+    pub context: *mut std::ffi::c_void,
+    /// Synchronous, serialized calls on the requesting thread.
+    pub write: unsafe extern "C" fn(*mut std::ffi::c_void, *const u8, usize) -> bool,
+}

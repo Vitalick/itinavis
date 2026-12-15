@@ -106,3 +106,70 @@ fn large_snapshots_only_expose_the_visible_prefix_and_zoomed_children() {
         viewport = tail;
     }
 }
+
+#[test]
+fn dense_early_folders_do_not_hide_their_peers_or_the_second_half_after_zoom() {
+    // Four similar projects. Each has two builds, both containing an
+    // assets folder with hundreds of files and a deeply nested directory.
+    struct Projects;
+    impl Snapshot for Projects {
+        fn node(&self, id: usize) -> Node {
+            let bytes = match id {
+                0 => 8 * 1024,
+                1..=4 => 2 * 1024,
+                5..=20 => 1024,
+                21..=60 => 512,
+                _ => 1,
+            };
+            Node {
+                bytes,
+                unknown: 0,
+                folder: id <= 52,
+            }
+        }
+        fn child(&self, folder: usize, index: usize) -> Option<usize> {
+            match folder {
+                0 if index < 4 => Some(index + 1),
+                1..=4 if index < 2 => Some(5 + (folder - 1) * 2 + index),
+                5..=52 if index == 0 => Some(folder + 8),
+                13..=20 if index <= 512 => Some(60 + (folder - 13) * 512 + index),
+                _ => None,
+            }
+        }
+    }
+
+    for folder in [0, 3] {
+        let region = Region {
+            folder,
+            start: 0,
+            bytes: Projects.node(folder).bytes,
+        };
+        let tiles = layout(&Projects, region, 120., 96., MAX_DEPTH);
+        assert!(tiles.len() <= MAX_TILES);
+        let expanded = |id| {
+            tiles
+                .iter()
+                .any(|t| t.target == Target::Entry(id) && t.expanded)
+        };
+        if folder == 0 {
+            assert!((1..=4).all(expanded));
+        }
+        let builds = if folder == 0 { 5..=12 } else { 9..=10 };
+        for id in builds {
+            assert!(expanded(id), "missing build {id}");
+            assert!(expanded(id + 8), "missing assets in build {id}");
+            assert!(expanded(id + 16), "missing subfolder in build {id}");
+            let sum = tiles
+                .iter()
+                .filter_map(|t| match t.target {
+                    Target::Others(r) if r.folder == id + 8 => Some(t.bytes),
+                    Target::Entry(n) if n == id + 16 || (n > 60 && (n - 61) / 512 == id - 5) => {
+                        Some(t.bytes)
+                    }
+                    _ => None,
+                })
+                .sum::<u64>();
+            assert_eq!(sum, 1024);
+        }
+    }
+}

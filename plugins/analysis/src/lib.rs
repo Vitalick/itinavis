@@ -12,9 +12,12 @@ use std::{
 };
 
 mod command;
+mod listings;
+mod live;
 pub mod map;
 pub mod search;
 mod snapshots;
+pub use live::{RowStatus, ScanRow};
 pub use snapshots::Snapshots;
 
 #[cfg(test)]
@@ -179,12 +182,15 @@ impl Report {
             let mut children = std::mem::take(&mut self.nodes[id].children);
             let mut known = 0u64;
             let mut complete = self.nodes[id].complete;
-            for &child in &children {
+            for (index, &child) in children.iter().enumerate() {
                 let node = &self.nodes[child];
                 known = known
                     .checked_add(node.bytes)
                     .ok_or(io::ErrorKind::InvalidData)?;
                 complete &= node.complete;
+                if imported && id == 0 && node.kind == Kind::Folder {
+                    scan.verify_exported_folder(index, node.complete);
+                }
             }
             children.sort_unstable_by(|&a, &b| {
                 let (a, b) = (&self.nodes[a], &self.nodes[b]);
@@ -215,7 +221,7 @@ impl Report {
 #[derive(Debug, Default)]
 struct State {
     cancelled: AtomicBool,
-    progress: Mutex<Progress>,
+    live: Mutex<live::Live>,
 }
 
 /// Create a fresh handle per job, cloning it to poll or cancel from the UI.
@@ -229,15 +235,6 @@ impl Scan {
 
     pub fn is_cancelled(&self) -> bool {
         self.0.cancelled.load(Ordering::Relaxed)
-    }
-
-    pub fn progress(&self) -> Progress {
-        *self.0.progress.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    /// Publish an inexpensive snapshot, never holding the lock across I/O.
-    pub fn publish(&self, progress: Progress) {
-        *self.0.progress.lock().unwrap_or_else(|e| e.into_inner()) = progress;
     }
 
     fn check(&self) -> io::Result<()> {
@@ -327,6 +324,13 @@ fn count_local(root: &Location, scan: &Scan) -> io::Result<Report> {
     Ok(report)
 }
 
+struct Pending {
+    directory: Entry,
+    parent: Option<usize>,
+    /// Immediate child of the scan root, shared by all its descendants.
+    row: Option<usize>,
+}
+
 fn walk<const DETAILS: bool>(
     root: &Location,
     scan: &Scan,
@@ -334,48 +338,47 @@ fn walk<const DETAILS: bool>(
 ) -> io::Result<Report> {
     scan.check()?;
     let start = Entry::posix(root.path.clone(), Kind::Folder, None);
-    let mut flat = root.source.flat_tree(&root.path, &|| scan.check())?;
-    let mut pending = vec![(start, None::<usize>)];
+    let mut listings = listings::Listings::new(root, scan, !cached.is_empty(), DETAILS)?;
+    let mut pending = vec![Pending {
+        directory: start,
+        parent: None,
+        row: None,
+    }];
     let mut report = Report::default();
-    while let Some((directory, parent)) = pending.pop() {
+    while let Some((
+        Pending {
+            directory,
+            parent,
+            row,
+        },
+        listing,
+    )) = listings.next(&mut pending, cached)?
+    {
         let folder = &directory.path;
         scan.check()?;
-        // Recheck the directory immediately before descent. Queued folders
-        // may have been replaced by links since their parent was listed.
-        let listing = match root.source.is_link(folder) {
-            Ok(false) => {
-                if DETAILS
-                    && let Some(parent) = parent
-                    && let Some(branch) = cached.get(folder.as_path())
-                {
-                    report.attach(parent, &directory, branch, scan)?;
-                    continue;
-                }
-                match &mut flat {
-                    Some(listing) => listing
-                        .remove(folder)
-                        .ok_or_else(|| io::ErrorKind::InvalidData.into()),
-                    None => root.source.list_tree(folder),
-                }
-            }
-            Ok(true) => Err(io::ErrorKind::InvalidInput.into()),
-            Err(error) => Err(error),
-        };
-        scan.check()?;
         let entries = match listing {
-            Ok(entries) => entries,
+            Ok(listings::Listing::Entries(entries)) => entries,
+            Ok(listings::Listing::Cached) => {
+                let parent = parent.ok_or(io::ErrorKind::InvalidData)?;
+                let branch = cached[folder.as_path()];
+                report.attach(parent, &directory, branch, scan)?;
+                scan.end_row(report.progress, 0, !branch.nodes[0].complete);
+                continue;
+            }
             Err(error) if *folder == root.path => return Err(error),
             Err(error) => {
                 if let Some(id) = parent {
                     report.nodes[id].complete = false;
                 }
                 report.skip(directory.path, error);
+                scan.end_row(report.progress, 0, true);
                 continue;
             }
         };
         report.progress.folders += 1;
         let id = DETAILS.then(|| report.add_node(parent, &directory));
         let skipped = report.progress.skipped;
+        let queued = pending.len();
         for entry in entries {
             scan.check()?;
             if entry.path.parent() != Some(folder.as_path()) || entry.path.file_name().is_none() {
@@ -383,13 +386,14 @@ fn walk<const DETAILS: bool>(
                 continue;
             }
             match (entry.kind, entry.size) {
-                (Kind::Folder, _) => pending.push((
-                    Entry {
+                (Kind::Folder, _) => pending.push(Pending {
+                    directory: Entry {
                         size: None,
                         ..entry
                     },
-                    id,
-                )),
+                    parent: id,
+                    row,
+                }),
                 (Kind::File, Some(bytes)) => {
                     if id.is_some() {
                         report.add_node(id, &entry);
@@ -397,7 +401,11 @@ fn walk<const DETAILS: bool>(
                     report.count_file(bytes, scan)?;
                 }
                 (Kind::File, None) => report.skip(entry.path, io::ErrorKind::InvalidData.into()),
-                (Kind::Other, _) => match root.source.is_link(&entry.path) {
+                (Kind::Other, _) => match entry
+                    .metadata
+                    .symlink
+                    .map_or_else(|| root.source.is_link(&entry.path), Ok)
+                {
                     Ok(true) => {
                         if let Some(id) = id {
                             *report.omitted.entry(id).or_default() += 1;
@@ -410,8 +418,11 @@ fn walk<const DETAILS: bool>(
         }
         if let Some(id) = id {
             report.nodes[id].complete = report.progress.skipped == skipped;
+            if id == 0 {
+                scan.start_rows(&mut pending, &report)?;
+            }
         }
-        scan.publish(report.progress);
+        scan.end_row(report.progress, pending.len() - queued, false);
     }
     scan.check()?;
     if DETAILS {

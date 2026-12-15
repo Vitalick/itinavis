@@ -61,6 +61,85 @@ fn live_openssh() {
 }
 
 #[test]
+#[ignore = "Use testing/docker/Test-OpenSSH.ps1 with a disposable GNU find server"]
+fn live_openssh_tree() {
+    let (_, options) = fixture();
+    let connection = login_with_prompt(options);
+    let home = connection.files().unwrap();
+    let source = &home.source;
+    // Create the names through SFTP, where they are literal. A shell that
+    // expanded $HOME or evaluated the substitution would find no such root.
+    let root = home.path.join(format!(
+        "tree-{:032x} ' $HOME; $(printf other)",
+        rand::random::<u128>()
+    ));
+    let child = root.join("файлы");
+    let empty = child.join("empty");
+    let file = child.join("data with spaces");
+    for path in [&root, &child, &empty] {
+        source.create_dir(path).unwrap();
+    }
+    source.write_new(&file, &mut &b"bytes"[..]).unwrap();
+
+    let polls = std::cell::Cell::new(0);
+    let result = source.flat_tree(&root, &|| {
+        polls.set(polls.get() + 1);
+        if polls.get() >= 3 {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        Ok(())
+    });
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Interrupted);
+    let mut progress = Vec::new();
+    let tree = source
+        .flat_tree_observed(&root, &|| Ok(()), &mut |update| progress.push(update))
+        .unwrap()
+        .expect("GNU find should supply the complete tree without SFTP fallback");
+    let branch = progress.last().unwrap();
+    assert_eq!(branch.name, "файлы");
+    assert_eq!((branch.bytes, branch.files, branch.folders), (5, 1, 2));
+    assert!(branch.complete);
+    assert_eq!(tree.len(), 3);
+    assert_eq!(tree[&root].len(), 1);
+    assert_eq!(tree[&root][0].path, child);
+    assert_eq!(tree[&root][0].kind, Kind::Folder);
+    assert_eq!(tree[&child].len(), 2);
+    assert!(tree[&empty].is_empty());
+    let item = tree[&child].iter().find(|e| e.path == file).unwrap();
+    assert_eq!(item.kind, Kind::File);
+    assert_eq!(item.size, Some(5));
+    assert!(item.metadata.modified.is_some());
+    // The stdin protocol deliberately declines a multi-line root. Scan the
+    // same metadata through both routes on the same connection.
+    use itinavis_analysis::{Analyzer, FolderSize, Scan};
+    let start = std::time::Instant::now();
+    let fast = FolderSize
+        .breakdown(&home.at(root.clone()), &Scan::default())
+        .unwrap();
+    let fast_elapsed = start.elapsed();
+    let fallback = home.path.join("ordinary\nsftp");
+    source.rename_new(&root, &fallback).unwrap();
+    assert!(source.flat_tree(&fallback, &|| Ok(())).unwrap().is_none());
+    let start = std::time::Instant::now();
+    let plain = FolderSize
+        .breakdown(&home.at(fallback.clone()), &Scan::default())
+        .unwrap();
+    eprintln!(
+        "Tree via SSH: {fast_elapsed:?}, SFTP: {:?}",
+        start.elapsed()
+    );
+    assert_eq!(plain.progress, fast.progress);
+    assert_eq!(plain.sizes, fast.sizes);
+    assert_eq!(plain.progress.bytes, 5);
+    assert_eq!(plain.progress.folders, 3);
+    source.rename_new(&fallback, &root).unwrap();
+    source.remove(&file, Kind::File).unwrap();
+    for path in [&empty, &child, &root] {
+        source.remove(path, Kind::Folder).unwrap();
+    }
+}
+
+#[test]
 #[ignore = "Use testing/docker/Test-OpenSSH.ps1 -WithSudo with the disposable server only"]
 fn live_sudo_sftp() {
     let (_, options) = fixture();

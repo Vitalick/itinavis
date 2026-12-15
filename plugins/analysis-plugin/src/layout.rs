@@ -31,7 +31,7 @@ pub unsafe extern "C" fn itinavis_analysis_layout_v1(
     };
     let tiles = std::panic::catch_unwind(|| {
         let mut tiles = Vec::new();
-        Map { view: &view }.fill(view.viewport, area, view.depth, &mut tiles);
+        Map { view: &view }.fill(view.viewport, area, view.depth, MAX_TILES, &mut tiles);
         tiles
     })
     .unwrap_or_default();
@@ -64,37 +64,45 @@ impl Map<'_> {
         // SAFETY: the host lends this context to its accessors for this call.
         unsafe { (self.view.node)(self.view.context, id) }
     }
-    fn fill(&self, region: Region, area: Rect, depth: u8, tiles: &mut Vec<Tile>) {
+    fn fill(&self, region: Region, area: Rect, depth: u8, budget: usize, tiles: &mut Vec<Tile>) {
         let start = tiles.len();
         let Region {
             folder,
             start: offset,
             bytes,
         } = region;
-        // Reserve room for the grouped tail and unaccounted bytes separately.
-        let limit = (MAX_TILES - start).saturating_sub(2);
-        if bytes == 0 || limit == 0 {
+        if bytes == 0 || budget == 0 {
             return;
         }
         let root = depth == self.view.depth;
-        let limit = if root { ROOT_ITEMS } else { limit };
         let unknown = if offset == 0 {
             self.node(folder).unknown.min(bytes)
         } else {
             0
         };
         let mut rest = bytes - unknown;
+        // Keep room for a grouped tail and unknown bytes. A folder with
+        // just one child can still expand into its last available slot.
+        let slots = budget - usize::from(unknown > 0);
+        let limit = if root { ROOT_ITEMS } else { slots };
+        let mut has_folders = false;
         for index in offset..offset.saturating_add(limit) {
             // SAFETY: the host lends an immutable snapshot during this call.
             let id = unsafe { (self.view.child)(self.view.context, folder, index) };
             if id == usize::MAX {
                 break;
             }
-            let size = self.node(id).bytes;
+            let child = self.node(id);
+            let size = child.bytes;
+            let used = tiles.len() - start;
             // Children are sorted by descending weight. Keep at least one real
             // item so that zooming into the tail always makes progress.
             if size == 0
                 || size > rest
+                || (used + 1 == slots && size < rest)
+                // In a dense mixed directory keep room below its largest
+                // folders. Hundreds of tiny files otherwise hide all of them.
+                || (!root && depth > 1 && has_folders && used >= slots.div_ceil(3) && size < rest)
                 || (!root
                     && tiles.len() > start
                     && area.width * area.height * (size as f32 / bytes as f32) < 1.)
@@ -102,7 +110,11 @@ impl Map<'_> {
                 break;
             }
             tiles.push(Tile::new(Target::Entry(id), size));
+            has_folders |= child.folder;
             rest -= size;
+        }
+        if rest > 0 && start == tiles.len() && slots <= 1 {
+            return;
         }
         if rest > 0 {
             let others = Region {
@@ -138,29 +150,44 @@ impl Map<'_> {
         } else {
             partition(items, bytes, area, 1.);
         }
-        if depth <= 1 {
+        if depth <= 1 || !has_folders {
             return;
         }
-        // All siblings are fixed before any folder gets to spend the remaining budget.
-        for ix in start..tiles.len() {
-            let tile = tiles[ix];
+        // Divide the remaining tile budget among visible siblings by area,
+        // with a small minimum even for the last branch. Unused slots from
+        // a sparse branch flow to the remaining ones. This also applies
+        // within a zoomed subtree.
+        let mut folders = Vec::new();
+        for (ix, tile) in tiles.iter().enumerate().skip(start) {
             if let Target::Entry(id) = tile.target
                 && self.node(id).folder
                 && let Some(inner) = tile.rect.inset()
             {
-                let before = tiles.len();
-                self.fill(
-                    Region {
-                        folder: id,
-                        start: 0,
-                        bytes: tile.bytes,
-                    },
-                    inner,
-                    depth - 1,
-                    tiles,
-                );
-                tiles[ix].expanded = tiles.len() > before;
+                folders.push((ix, id, inner));
             }
+        }
+        let mut weight: u64 = folders.iter().map(|(ix, _, _)| tiles[*ix].bytes).sum();
+        let mut count = folders.len();
+        for (ix, folder, inner) in folders {
+            let bytes = tiles[ix].bytes;
+            let before = tiles.len();
+            let remaining = budget - (before - start);
+            let base = (remaining / count).min(3);
+            let extra = (remaining - base * count) as u128 * u128::from(bytes) / u128::from(weight);
+            self.fill(
+                Region {
+                    folder,
+                    start: 0,
+                    bytes,
+                },
+                inner,
+                depth - 1,
+                base + extra as usize,
+                tiles,
+            );
+            tiles[ix].expanded = tiles.len() > before;
+            count -= 1;
+            weight -= bytes;
         }
     }
 }
