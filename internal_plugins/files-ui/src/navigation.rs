@@ -38,7 +38,7 @@ struct Column {
     entries: Vec<Entry>,
     visible: Vec<usize>,
     scroll: UniformListScrollHandle,
-    load: Option<Task<()>>,
+    load: Option<(Task<()>, Arc<()>)>,
     error: Option<String>,
 }
 
@@ -165,14 +165,15 @@ impl Side {
     }
 
     pub(super) fn take_child(&mut self, path: &Path) -> Option<Vec<Entry>> {
+        if let Self::Tree(tree) = self {
+            tree.cancel_listing(path);
+        }
         let Self::Columns(columns) = self else {
             return None;
         };
-        if columns.child.as_ref()?.path.as_ref() != path {
-            return None;
-        }
         let child = columns.child.take()?;
-        (child.load.is_none() && child.error.is_none()).then_some(child.entries)
+        (child.path.as_ref() == path && child.load.is_none() && child.error.is_none())
+            .then_some(child.entries)
     }
 
     pub(super) fn filter_columns(&mut self, mask: &str, options: PaneOptions) {
@@ -261,6 +262,9 @@ impl FilePane {
     }
 
     pub(super) fn preview_folder(&mut self, cx: &mut Context<Self>) {
+        if self.pending_visit().is_some() {
+            return;
+        }
         let Side::Columns(columns) = &mut self.side else {
             return;
         };
@@ -285,10 +289,12 @@ impl FilePane {
         let path = Arc::<Path>::from(entry.path.as_path());
         let mut column = Column::new(path.clone());
         let source = self.folder.source.clone();
-        column.load = Some(cx.spawn(async move |owner, cx| {
+        let lifetime = Arc::new(());
+        let check = listing_probe(&lifetime);
+        let task = cx.spawn(async move |owner, cx| {
             let folder = path.clone();
             let result = cx
-                .background_spawn(async move { source.list(&folder) })
+                .background_spawn(async move { source.list_checked(&folder, &check) })
                 .await;
             let _ = owner.update(cx, |pane, cx| {
                 let Side::Columns(columns) = &mut pane.side else {
@@ -307,7 +313,8 @@ impl FilePane {
                 }
                 cx.notify();
             });
-        }));
+        });
+        column.load = Some((task, lifetime));
         columns.child = Some(column);
     }
 
@@ -386,6 +393,7 @@ impl FilePane {
         let body = div().flex().items_stretch().flex_1().min_w_0().min_h_0();
         match &self.side {
             Side::Panels => listing.into_any_element(),
+            Side::Columns(_) if self.pending_visit().is_some() => listing.into_any_element(),
             Side::Tree(tree) => body
                 .child(tree.render(cx))
                 .child(listing)

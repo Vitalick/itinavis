@@ -71,7 +71,7 @@ impl FilePane {
     pub fn edit_path(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         cx.emit(PaneEvent::Activate);
         if self.address.is_none() {
-            let path = self.path_label(&self.folder.path);
+            let path = self.path_label(self.displayed_path());
             let field = cx.new(|cx| InputState::new(win, cx).default_value(path));
             let events =
                 cx.subscribe_in(
@@ -94,7 +94,9 @@ impl FilePane {
                                     cx.emit(PaneEvent::OpenServer(text.to_owned()));
                                     return;
                                 }
-                            } else if let Some(path) = directory(&pane.folder, text) {
+                            } else if let Some(path) =
+                                directory(&pane.folder.at(pane.displayed_path().to_owned()), text)
+                            {
                                 if let Some(editor) = &mut pane.address {
                                     editor.pending = true;
                                 }

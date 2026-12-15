@@ -165,7 +165,7 @@ impl Workspace {
             }
             return title;
         }
-        let path = &slot.pane.read(cx).folder().path;
+        let path = slot.pane.read(cx).displayed_path();
         path.file_name()
             .unwrap_or(path.as_os_str())
             .to_string_lossy()

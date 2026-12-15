@@ -46,6 +46,27 @@ async fn file_keys_cancel_pending_remote_visits(cx: &mut TestAppContext) {
         .await
         .unwrap();
     cx.run_until_parked();
+    for (destination, key, expected) in [
+        ("/srv/log", "backspace", "/srv"),
+        ("/backup/log", "backspace", "/backup"),
+        ("/backup", "escape", "/srv"),
+        ("/backup", "f8", "/srv"),
+    ] {
+        cx.update_window(window, |_, win, cx| {
+            let w = workspace.read(cx);
+            let pane = w.files[&w.active].pane.clone();
+            pane.update(cx, |p, cx| p.go_to(destination.into(), cx));
+            win.render_frame(cx);
+            assert!(win.find("remote-listing-progress").visible());
+            assert_eq!(pane.read(cx).displayed_path(), Path::new(destination));
+            win.press(key, cx);
+            assert_eq!(pane.read(cx).displayed_path(), Path::new(expected));
+            assert!(!win.has_active_dialog(cx));
+            pane.update(cx, |p, cx| p.interrupt_navigation(cx));
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
     for (key, marked) in [("space", true), ("escape", true), ("insert", false)] {
         cx.update_window(window, |_, win, cx| {
             let w = workspace.read(cx);
@@ -155,10 +176,20 @@ async fn live_file_tabs_follow_folder_history_and_keep_each_servers_path(cx: &mu
     };
 
     verify(cx, 0, "/srv", "/backup");
-    primary.update(cx, |p, cx| {
-        p.step(1, cx);
-        p.open(cx);
-    });
+    cx.update_window(window, |_, win, cx| {
+        primary.update(cx, |p, cx| {
+            p.step(1, cx);
+            p.open(cx);
+        });
+        win.render_frame(cx);
+        assert!(win.find("remote-listing-progress").visible());
+        assert_eq!(
+            win.find(("tab", 0usize)).label(),
+            Some("Primary · /srv/log")
+        );
+        assert_eq!(workspace.read(cx).tab_tooltip(0, cx), "Primary\n/srv/log");
+    })
+    .unwrap();
     verify(cx, 0, "/srv/log", "/backup");
     primary.update(cx, |p, cx| p.history(false, cx));
     verify(cx, 0, "/srv", "/backup");

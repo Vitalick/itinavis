@@ -178,12 +178,12 @@ impl FilePane {
         let name = if self.is_computer() {
             label("all_drives").into()
         } else {
-            self.short_root(&self.folder.path)
+            self.short_root(self.displayed_path())
         };
         let path = if self.is_computer() {
             label("all_drives")
         } else {
-            self.path_label(&self.folder.path).to_string()
+            self.path_label(self.displayed_path()).to_string()
         };
         Button::new("browser-folder")
             .ghost()

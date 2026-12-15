@@ -459,10 +459,16 @@ impl Workspace {
         if !cmd.available() {
             return;
         }
-        // A gesture belongs to the folder still visible on screen. Cancel the
-        // pending visit before checking the selection, never on a menu repaint.
-        if Self::file_action(cmd) {
-            self.interrupt_listing(cx);
+        // A pending remote destination has no rows. Never apply a file
+        // operation to the invisible selection restored by cancellation.
+        if Self::file_action(cmd) && !matches!(cmd, Path | Refresh) && self.interrupt_listing(cx) {
+            match cmd {
+                // Keep Space's selection behavior after restoring the old
+                // cursor, without starting another SFTP traversal.
+                Measure => return self.update_pane(cx, FilePane::mark),
+                Mark | MarkRange | Filter | ClearFilter | Bookmarks | Drive => {}
+                _ => return,
+            }
         }
         if let Some(reason) = self.reason(cmd, cx) {
             self.notice = Some(label(reason));

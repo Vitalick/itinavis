@@ -142,7 +142,9 @@ impl Workspace {
             cx.propagate();
             return;
         }
-        self.interrupt_listing(cx);
+        if self.interrupt_listing(cx) {
+            return;
+        }
         let pane = slot.pane.read(cx);
         let items = pane.selected_items();
         if items.is_empty() || !pane.ready() || pane.is_computer() {
@@ -192,7 +194,9 @@ impl Workspace {
             cx.propagate();
             return;
         }
-        self.interrupt_listing(cx);
+        if self.interrupt_listing(cx) {
+            return;
+        }
         if self.file_target(id, cx).is_none() {
             cx.propagate();
             return;

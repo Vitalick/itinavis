@@ -111,8 +111,8 @@ impl FilePane {
     }
 
     pub(crate) fn drive_header(&self, options: PaneOptions, cx: &Context<Self>) -> Div {
-        let current = self.drives.current(&self.folder.path);
-        let root = current.map_or_else(|| self.drives.root(&self.folder.path), |d| &d.root);
+        let current = self.drives.current(self.displayed_path());
+        let root = current.map_or_else(|| self.drives.root(self.displayed_path()), |d| &d.root);
         let title = current.map_or_else(
             || self.path_label(root).to_string(),
             |d| self.drive_title(d, cx),
@@ -340,7 +340,7 @@ impl FilePane {
                     .accessibility_label(label("root"))
                     .disabled(
                         !self.is_computer()
-                            && self.drives.root(&self.folder.path) == self.folder.path,
+                            && self.drives.root(self.displayed_path()) == self.displayed_path(),
                     )
                     .on_click(cx.listener(|p, _, _, cx| {
                         cx.emit(PaneEvent::Activate);
@@ -442,7 +442,7 @@ impl FilePane {
         let path = if self.is_computer() {
             label("all_drives").into()
         } else {
-            self.path_label(&self.folder.path)
+            self.path_label(self.displayed_path())
         };
         div()
             .id("current-path")
@@ -551,10 +551,10 @@ impl FilePane {
                     .min_w_0()
                     .truncate()
                     .text_ellipsis_middle()
-                    .child(self.path_label(&self.folder.path)),
+                    .child(self.path_label(self.displayed_path())),
             );
         }
-        let mut path = self.folder.path.ancestors();
+        let mut path = self.displayed_path().ancestors();
         let mut visible: Vec<_> = path.by_ref().take((width / 6.) as usize + 1).collect();
         visible.reverse();
         let ellipsis = path.next().is_some();
@@ -601,7 +601,7 @@ impl FilePane {
             })
             .children(visible.into_iter().enumerate().map(|(i, folder)| {
                 let folder = folder.to_owned();
-                let current = folder == self.folder.path;
+                let current = folder == self.displayed_path();
                 let mut title = self.short_root(&folder);
                 if matches!(title.as_ref(), "/" | "\\") {
                     title = label("drive_root_name").into();
@@ -655,12 +655,16 @@ impl FilePane {
     fn jump_up(&mut self, folder: &Path, cx: &mut Context<Self>) {
         cx.stop_propagation();
         cx.emit(PaneEvent::Activate);
-        if folder == self.folder.path {
+        if folder == self.displayed_path() {
             cx.emit(PaneEvent::OpenPath);
+        } else if folder == self.folder.path
+            && self.can_interrupt_navigation()
+            && !self.history.is_empty()
+        {
+            self.interrupt_navigation(cx);
         } else {
             let cursor = self
-                .folder
-                .path
+                .displayed_path()
                 .ancestors()
                 .find(|p| p.parent() == Some(folder));
             self.navigate(folder.to_owned(), cursor.map(Path::to_owned), cx);

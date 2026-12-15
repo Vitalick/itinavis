@@ -17,7 +17,7 @@ struct Node {
 
 enum Branch {
     Closed,
-    Loading { _task: Task<()> },
+    Loading { _task: Task<()>, _lifetime: Arc<()> },
     Open,
     Empty,
 }
@@ -35,6 +35,14 @@ fn folders<'a>(
 }
 
 impl FolderTree {
+    pub(super) fn cancel_listing(&mut self, path: &Path) {
+        if let Some(node) = self.rows.iter_mut().find(|r| r.path.as_ref() == path)
+            && matches!(node.state, Branch::Loading { .. })
+        {
+            node.state = Branch::Closed;
+        }
+    }
+
     fn collapse(&mut self, ix: usize) {
         let depth = self.rows[ix].depth;
         let count = self.rows[ix + 1..]
@@ -153,9 +161,11 @@ impl FilePane {
                 let source = self.folder.source.clone();
                 let options = self.options;
                 let folder = path.clone();
+                let lifetime = Arc::new(());
+                let check = listing_probe(&lifetime);
                 let job = cx.background_spawn(async move {
                     source
-                        .list(&folder)
+                        .list_checked(&folder, &check)
                         .map(|entries| folders(entries.iter(), options))
                 });
                 self.error = None;
@@ -180,7 +190,10 @@ impl FilePane {
                         cx.notify();
                     });
                 });
-                tree.rows[ix].state = Branch::Loading { _task: task };
+                tree.rows[ix].state = Branch::Loading {
+                    _task: task,
+                    _lifetime: lifetime,
+                };
             }
         }
         cx.notify();
@@ -199,7 +212,7 @@ impl FilePane {
             .filter_map(|ix| {
                 let row = tree.rows.get(ix)?;
                 let path = row.path.clone();
-                let selected = *path == self.folder.path;
+                let selected = path.as_ref() == self.displayed_path();
                 let expanded = matches!(row.state, Branch::Open);
                 let hover = cx.theme().list_hover;
                 let action = label(if expanded {
@@ -267,7 +280,12 @@ impl FilePane {
                                 return;
                             }
                             cx.emit(PaneEvent::Activate);
-                            if *path != pane.folder.path {
+                            if path.as_ref() == pane.displayed_path() {
+                                return;
+                            }
+                            if *path == pane.folder.path && !pane.history.is_empty() {
+                                pane.interrupt_navigation(cx);
+                            } else {
                                 pane.go_to(path.to_path_buf(), cx);
                             }
                         }))

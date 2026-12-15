@@ -30,7 +30,7 @@ impl FileSlot {
     pub(super) fn connected_caption(&self, cx: &App) -> String {
         let mut name = self.connection_label().expect("connected tab");
         if !self.terminal_tab {
-            name = with_folder(&name, &self.pane.read(cx).folder().path);
+            name = with_folder(&name, self.pane.read(cx).displayed_path());
         }
         name
     }
@@ -135,11 +135,12 @@ impl Workspace {
                 .and_then(|shell| shell.read(cx).reported_folder().ok().flatten())
                 .map(|path| path.display().to_string())
         } else {
-            let folder = slot.pane.read(cx).folder();
+            let pane = slot.pane.read(cx);
+            let folder = pane.folder();
             Some(if folder.source.virtual_directories() {
-                folder.source.display_path(&folder.path)
+                folder.source.display_path(pane.displayed_path())
             } else {
-                folder.path.display().to_string()
+                pane.displayed_path().display().to_string()
             })
         };
         if let Some(mut path) = path {

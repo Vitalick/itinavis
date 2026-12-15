@@ -175,7 +175,20 @@ struct Load {
     history_ix: Option<usize>,
     result: Option<search::Reveal>,
     lifetime: Arc<()>,
-    message: Option<SharedString>,
+    remote: Option<Visit>,
+}
+
+/// Dropping the owner stops the provider at its next request boundary, even
+/// when the worker is already running on the background executor.
+fn listing_probe(lifetime: &Arc<()>) -> impl Fn() -> std::io::Result<()> + Send + use<> {
+    let alive = Arc::downgrade(lifetime);
+    move || {
+        if alive.strong_count() == 0 {
+            Err(std::io::ErrorKind::Interrupted.into())
+        } else {
+            Ok(())
+        }
+    }
 }
 
 pub fn format_size(bytes: u64, exact: bool) -> String {
@@ -257,6 +270,17 @@ impl FilePane {
 
     pub fn folder(&self) -> &Location {
         &self.folder
+    }
+
+    /// Keep the committed folder for rollback and operations. Show the pending
+    /// destination in navigation controls as soon as its request starts.
+    pub fn displayed_path(&self) -> &Path {
+        self.pending_visit()
+            .map_or(&self.folder.path, |visit| visit.path.as_path())
+    }
+
+    fn pending_visit(&self) -> Option<&Visit> {
+        self.load.as_ref()?.remote.as_ref()
     }
 
     pub fn path_locked(&self) -> bool {
@@ -350,7 +374,7 @@ impl FilePane {
     }
 
     pub fn current(&self) -> Option<&Entry> {
-        if self.is_computer() {
+        if self.is_computer() || self.pending_visit().is_some() {
             return None;
         }
         let Row::Entry(ix) = self.selected? else {
@@ -360,7 +384,7 @@ impl FilePane {
     }
 
     pub fn on_parent(&self) -> bool {
-        !self.is_computer() && self.selected == Some(Row::Parent)
+        !self.is_computer() && self.pending_visit().is_none() && self.selected == Some(Row::Parent)
     }
 
     pub fn on_folder(&self) -> bool {
@@ -521,6 +545,12 @@ impl FilePane {
         if self.is_analysis() {
             return;
         }
+        if let Some(load) = &self.load
+            && let Some(target) = &load.remote
+        {
+            self.load_directory(target.clone(), load.history_ix, cx);
+            return;
+        }
         if self.folder.source.local_staging() && !self.folder.source.is_remote() {
             system_icons::refresh_folder(&self.folder.path, cx);
         }
@@ -566,12 +596,20 @@ impl FilePane {
     // Both the next step and the jump list start at an in-flight history
     // destination. A slow listing must not make repeated clicks skip a visit.
     fn history_indices(&self, forward: bool) -> impl Iterator<Item = usize> + use<> {
+        let entering = self.pending_visit().is_some()
+            && self
+                .load
+                .as_ref()
+                .is_some_and(|job| job.history_ix.is_none())
+            && !self.history.is_empty();
         let current = self
             .load
             .as_ref()
             .and_then(|job| job.history_ix)
-            .unwrap_or(self.history_ix);
-        let indices = if forward {
+            .unwrap_or(self.history_ix + usize::from(entering));
+        let indices = if forward && entering {
+            0..0
+        } else if forward {
             current + 1..self.history.len()
         } else {
             0..current
@@ -591,7 +629,9 @@ impl FilePane {
 
     fn visit_history(&mut self, ix: usize, cx: &mut Context<Self>) {
         if ix == self.history_ix {
-            if self
+            if self.can_interrupt_navigation() {
+                self.interrupt_navigation(cx);
+            } else if self
                 .load
                 .as_ref()
                 .and_then(|job| job.history_ix)
@@ -662,15 +702,19 @@ impl FilePane {
         }
     }
 
-    /// There must be a previously accepted folder to return to.
     pub fn can_interrupt_navigation(&self) -> bool {
-        !self.history.is_empty() && self.load.as_ref().is_some_and(|job| job.message.is_some())
+        self.pending_visit().is_some()
     }
 
     /// Cancel only the tentative visit, keeping the visible folder, cursor and marks.
     pub fn interrupt_navigation(&mut self, cx: &mut Context<Self>) {
-        if !self.can_interrupt_navigation() {
+        let Some(visit) = self.pending_visit() else {
             return;
+        };
+        if self.history.is_empty() {
+            self.retry = Some((visit.clone(), None));
+            self.last_listing = ListingStatus::Failed;
+            self.error = Some(label("cancelled"));
         }
         self.load = None;
         self.sizes.map_after_open = None;
@@ -680,7 +724,8 @@ impl FilePane {
     }
 
     fn loading_message(&self) -> Option<SharedString> {
-        self.load.as_ref()?.message.clone()
+        let target = self.pending_visit()?;
+        Some(format!("{} · {}", label("loading"), self.path_label(&target.path)).into())
     }
 
     fn load_directory(&mut self, target: Visit, history_ix: Option<usize>, cx: &mut Context<Self>) {
@@ -706,19 +751,12 @@ impl FilePane {
         }
         cx.emit(PaneEvent::Selection);
         let source = self.folder.source.clone();
-        let message = source
-            .is_remote()
-            .then(|| format!("{} · {}", label("loading"), self.path_label(&target.path)).into());
+        let remote = source.is_remote().then(|| target.clone());
         let lifetime = Arc::new(());
-        let alive = Arc::downgrade(&lifetime);
-        let owner = alive.clone();
+        let check = listing_probe(&lifetime);
+        let owner = Arc::downgrade(&lifetime);
         let job = cx.background_spawn(async move {
-            let result = source.list_checked(&target.path, &|| {
-                if alive.strong_count() == 0 {
-                    return Err(std::io::ErrorKind::Interrupted.into());
-                }
-                Ok(())
-            });
+            let result = source.list_checked(&target.path, &check);
             (target, result)
         });
         // Replacing this foreground task cancels delivery even if LIST is still running.
@@ -756,7 +794,7 @@ impl FilePane {
             history_ix,
             result: None,
             lifetime,
-            message,
+            remote,
         });
         cx.notify();
     }
@@ -764,15 +802,26 @@ impl FilePane {
     pub fn parent(&mut self, cx: &mut Context<Self>) {
         if self.is_computer() {
             self.history(false, cx);
-        } else if let Some(parent) = self.folder.path.parent() {
-            self.navigate(parent.to_owned(), Some(self.folder.path.clone()), cx);
+        } else if let Some(parent) = self.displayed_path().parent() {
+            if self.pending_visit().is_some()
+                && parent == self.folder.path
+                && !self.history.is_empty()
+            {
+                self.interrupt_navigation(cx);
+            } else {
+                self.navigate(
+                    parent.to_owned(),
+                    Some(self.displayed_path().to_owned()),
+                    cx,
+                );
+            }
         } else if self.can_parent() {
             self.show_computer(cx);
         }
     }
 
     fn can_parent(&self) -> bool {
-        self.folder.path.parent().is_some()
+        self.displayed_path().parent().is_some()
             || (self.options.parent_at_root && !self.folder.source.is_remote())
     }
 
@@ -786,8 +835,8 @@ impl FilePane {
     }
 
     fn root(&mut self, cx: &mut Context<Self>) {
-        let root = self.drives.root(&self.folder.path);
-        if root != self.folder.path || self.is_computer() {
+        let root = self.drives.root(self.displayed_path());
+        if root != self.displayed_path() || self.is_computer() {
             self.navigate(root.to_owned(), None, cx);
         }
     }
@@ -857,7 +906,10 @@ impl FilePane {
     }
 
     pub fn open(&mut self, cx: &mut Context<Self>) {
-        self.interrupt_navigation(cx);
+        if self.can_interrupt_navigation() {
+            self.interrupt_navigation(cx);
+            return;
+        }
         if self.is_computer() {
             self.open_place(cx);
             return;
@@ -1187,67 +1239,42 @@ impl FilePane {
     }
 
     fn listing(&self, cx: &Context<Self>) -> Div {
-        let content = div()
-            .flex_1()
-            .min_h_0()
-            .min_w_0()
-            .overflow_hidden()
-            .child(container_query(cx.processor(
+        let listing = div().flex_1().min_h_0().min_w_0().overflow_hidden();
+        let Some(message) = self.loading_message() else {
+            return listing.child(container_query(cx.processor(
                 |pane, size: Size<Pixels>, window, cx| pane.render_listing(size, window, cx),
             )));
-        let Some(message) = self.loading_message() else {
-            return content;
         };
-        let can_cancel = self.can_interrupt_navigation();
-        div()
-            .relative()
-            .flex()
-            .flex_1()
-            .min_h_0()
-            .min_w_0()
-            .overflow_hidden()
-            .child(
-                content
-                    .capture_any_mouse_down(
-                        cx.listener(|pane, _, _, cx| pane.interrupt_navigation(cx)),
-                    )
-                    .on_scroll(cx.listener(|pane, _, _, cx| pane.interrupt_navigation(cx))),
-            )
-            .child(
-                div()
-                    .id("remote-listing-progress")
-                    .test_support()
-                    .role(Role::Status)
-                    .aria_label(message.clone())
-                    .absolute()
-                    .bottom_2()
-                    .right_2()
-                    .max_w(relative(0.94))
-                    .occlude()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .shadow_md()
-                    .bg(cx.theme().popover)
-                    .text_color(cx.theme().popover_foreground)
-                    .text_sm()
-                    .child(gpui_kit::component::spinner::Spinner::new().small())
-                    .child(div().min_w_0().truncate().child(message))
-                    .when(can_cancel, |d| {
-                        d.child(
-                            Button::new("cancel-remote-listing")
-                                .small()
-                                .ghost()
-                                .label(label("cancel"))
-                                .on_click(
-                                    cx.listener(|pane, _, _, cx| pane.interrupt_navigation(cx)),
-                                ),
-                        )
-                    }),
-            )
+        // Mount only the pending folder, never actionable rows from the
+        // previous one. The compact horizontal layout also fits short splits.
+        listing.flex().items_center().justify_center().px_3().child(
+            div()
+                .id("remote-listing-progress")
+                .test_support()
+                .role(Role::Status)
+                .aria_label(message.clone())
+                .flex()
+                .min_w_0()
+                .max_w_full()
+                .items_center()
+                .gap_3()
+                .text_color(cx.theme().foreground)
+                .text_sm()
+                .child(gpui_kit::component::spinner::Spinner::new())
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_ellipsis_middle()
+                        .child(message),
+                )
+                .child(
+                    Button::new("cancel-remote-listing")
+                        .small()
+                        .label(label("cancel"))
+                        .on_click(cx.listener(|pane, _, _, cx| pane.interrupt_navigation(cx))),
+                ),
+        )
     }
 }
 
@@ -1292,9 +1319,12 @@ impl FilePane {
             options.show_path = true;
         }
         let share = compact && options.show_path && self.address.is_none();
-        let status = (options.status_bar && !compact && !self.is_computer())
-            .then(|| self.item_status())
-            .flatten();
+        let status = (options.status_bar
+            && !compact
+            && !self.is_computer()
+            && self.pending_visit().is_none())
+        .then(|| self.item_status())
+        .flatten();
         let panel = div()
             .flex()
             .flex_col()
@@ -1380,7 +1410,10 @@ impl FilePane {
                 d.child(panel)
             })
             .child(self.content(sidebar && !tall_sidebar, cx))
-            .when_some(self.map.as_ref(), |d, map| d.child(map.render(self, cx)))
+            .when_some(
+                self.map.as_ref().filter(|_| self.pending_visit().is_none()),
+                |d, map| d.child(map.render(self, cx)),
+            )
             .when(
                 finder && options.show_path && (!compact || self.address.is_some()),
                 |d| d.child(self.finder_path(cx)),

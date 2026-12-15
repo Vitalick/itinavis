@@ -98,7 +98,7 @@ impl FilePane {
                             pane.places(cx)
                                 .filter_map(|place| {
                                     place
-                                        .matching_depth(&pane.folder.path)
+                                        .matching_depth(pane.displayed_path())
                                         .map(|depth| (depth, place))
                                 })
                                 .max_by_key(|(depth, _)| *depth)
@@ -404,6 +404,13 @@ mod tests {
             );
             pane.update(cx, |p, cx| p.set_path_locked(false, cx));
             win.click(root(), cx);
+            win.render_frame(cx);
+            assert_eq!(win.find(root()).selected(), Some(true));
+            assert_eq!(
+                win.find(path_id(Path::new("/work"), "volume")).selected(),
+                Some(false)
+            );
+            assert!(win.find("remote-listing-progress").visible());
         })
         .unwrap();
         cx.run_until_parked();

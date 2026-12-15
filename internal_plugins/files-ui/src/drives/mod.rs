@@ -277,7 +277,7 @@ impl FilePane {
     }
 
     fn drive_items(&self, mut menu: PopupMenu, owner: WeakEntity<FilePane>, cx: &App) -> PopupMenu {
-        let current = self.drives.current(&self.folder.path);
+        let current = self.drives.current(self.displayed_path());
         if let Some(server) = &self.drives.server {
             menu = menu.label(server.clone());
         } else {

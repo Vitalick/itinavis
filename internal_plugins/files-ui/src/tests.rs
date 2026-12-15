@@ -216,10 +216,18 @@ async fn remote_listing_has_a_cancellable_loader_and_preserves_the_old_folder(
             p.step(1, cx);
             p.go_to("/blocked".into(), cx);
             assert!(p.loading_message().unwrap().contains("/blocked"));
+            assert_eq!(p.displayed_path(), Path::new("/blocked"));
+            assert!(p.current().is_none() && !p.has_selection());
+            assert_eq!(p.history_target(false), Some(p.history_ix));
             Arc::downgrade(&p.load.as_ref().unwrap().lifetime)
         });
         win.render_frame(cx);
         assert!(win.find("remote-listing-progress").visible());
+        assert!(win.try_find("parent-row").is_none());
+        let progress = win.find("remote-listing-progress").bounds();
+        let center = win.viewport_size() / 2.;
+        assert!((progress.center().x - center.width).abs() < px(2.));
+        assert!((progress.center().y - center.height).abs() < px(65.));
         assert!(win.find("cancel-remote-listing").visible());
         win.click("cancel-remote-listing", cx);
         assert!(token.upgrade().is_none());
@@ -230,6 +238,16 @@ async fn remote_listing_has_a_cancellable_loader_and_preserves_the_old_folder(
         assert!(p.loading_message().is_none());
         assert!(p.error.is_none());
         assert_eq!(cursor(p), Path::new("/root/alpha"));
+        p.go_to("/root/alpha".into(), cx);
+        p.parent(cx);
+        assert!(p.ready());
+        assert_eq!(cursor(p), Path::new("/root/alpha"));
+        p.go_to("/other/child".into(), cx);
+        p.parent(cx);
+        assert_eq!(p.displayed_path(), Path::new("/other"));
+        p.history(false, cx);
+        assert_eq!(p.displayed_path(), Path::new("/root"));
+        assert!(p.ready());
         p.go_to("/blocked".into(), cx);
         p.step(1, cx);
         assert!(p.ready());
@@ -248,6 +266,31 @@ async fn remote_listing_has_a_cancellable_loader_and_preserves_the_old_folder(
         assert_eq!(p.listing_status(), ListingStatus::Ready);
         assert!(p.error.is_none());
         assert_eq!(p.filter(), "*.log");
+    });
+}
+
+#[gpui_kit::test]
+fn initial_remote_listing_can_be_cancelled_and_retried(cx: &mut TestAppContext) {
+    let pane = cx.new(|cx| FilePane::new(root(Arc::default()), PaneOptions::default(), cx));
+    pane.update(cx, |p, cx| {
+        assert!(p.can_interrupt_navigation());
+        p.interrupt_navigation(cx);
+        assert!(!p.ready());
+        assert!(p.retry.is_some());
+        assert_eq!(p.listing_status(), ListingStatus::Failed);
+        p.reload(cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert!(p.ready());
+        p.go_to("/blocked".into(), cx);
+        assert_eq!(p.displayed_path(), Path::new("/blocked"));
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, _| {
+        assert!(p.ready() && p.error.is_some());
+        assert_eq!(p.displayed_path(), Path::new("/root"));
+        assert_eq!(p.retry.as_ref().unwrap().0.path, Path::new("/blocked"));
     });
 }
 
@@ -907,6 +950,22 @@ async fn tree_expansion_and_column_navigation_preserve_the_active_listing(cx: &m
         let mut tree = win.within("folders");
         assert!(tree.find(path("/root/alpha/beta")).visible());
         tree.click(path("/root/alpha"), cx);
+        win.render_frame(cx);
+        let token = Arc::downgrade(&pane.read(cx).load.as_ref().unwrap().lifetime);
+        let mut tree = win.within("folders");
+        assert_eq!(tree.find(path("/root/alpha")).selected(), Some(true));
+        assert_eq!(tree.find(path("/root")).selected(), Some(false));
+        tree.click(path("/root/alpha"), cx);
+        assert!(
+            token.upgrade().is_some(),
+            "duplicate click restarted the listing"
+        );
+        win.render_frame(cx);
+        win.within("folders").click(path("/root"), cx);
+        assert!(token.upgrade().is_none());
+        assert!(pane.read(cx).ready());
+        win.render_frame(cx);
+        win.within("folders").click(path("/root/alpha"), cx);
     })
     .unwrap();
     cx.run_until_parked();
