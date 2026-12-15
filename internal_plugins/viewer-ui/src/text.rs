@@ -388,6 +388,9 @@ impl PreviewPane {
     }
 
     fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
+        if self.text.web.generated() {
+            cx.notify();
+        }
         if self.text.mode == mode {
             return;
         }
@@ -520,7 +523,9 @@ impl PreviewPane {
             header = header.child(label("preview_fallback"));
         }
         if let Some(language) = syntax
-            && (self.text.mode != Mode::Formatted || !matches!(document, Some(Ok(_))))
+            && (self.text.mode == Mode::Both
+                || (self.text.mode == Mode::Source && !self.text.web.selected)
+                || !matches!(document, Some(Ok(_))))
         {
             let enabled = editor.read(cx).language_name().as_ref() == language.token;
             let hint = label(if enabled {
@@ -617,7 +622,7 @@ impl PreviewPane {
                     .small()
                     .ghost()
                     .label(label(key))
-                    .selected(self.text.mode == mode)
+                    .selected(!self.text.web.selected && self.text.mode == mode)
                     .on_click(cx.listener(move |p, _, _, cx| p.set_mode(mode, cx))),
             );
         }

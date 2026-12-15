@@ -1,7 +1,7 @@
 //! Load only adjacent source maps. Embedded source URLs never trigger requests.
 use super::*;
 use itinavis_viewer::document::{
-    web::{Source, Web, sources},
+    web::{Source, Web, mapped_source},
     wire::web::MAX_MAP,
 };
 use std::ffi::{OsStr, OsString};
@@ -11,8 +11,9 @@ pub(super) struct State {
     editor: Option<Entity<EditorState>>,
     task: Option<Task<()>>,
     map: Map,
-    loaded_name: Option<OsString>,
-    selected: Option<usize>,
+    checked: bool,
+    pub(super) selected: bool,
+    chose_mode: bool,
 }
 
 #[derive(Default)]
@@ -20,7 +21,10 @@ enum Map {
     #[default]
     Idle,
     Confirm(OsString),
-    Ready(Arc<Vec<Source>>),
+    Ready {
+        name: OsString,
+        source: Source,
+    },
     Error(String),
 }
 
@@ -30,73 +34,64 @@ fn sibling(path: &Path) -> Option<std::ffi::OsString> {
     Some(name)
 }
 
-fn target(path: &Path, web: &Web) -> Option<OsString> {
-    web.map_name
-        .as_deref()
-        .map(OsString::from)
-        .or_else(|| sibling(path))
-}
-
 fn load(
     file: &Location,
-    declared: Option<&str>,
     limit: usize,
     approved: Option<&OsStr>,
     active: &impl Fn() -> bool,
 ) -> io::Result<Map> {
     let parent = file.path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-    // The provider may encode names in paths (object storage in particular).
-    let mut sibling = file.source.transfer_name(&file.path)?;
-    sibling.push(".map");
-    let named = declared.map(OsStr::new).filter(|name| *name != sibling);
-    for name in named.into_iter().chain([sibling.as_os_str()]) {
-        if !active() {
-            return Err(io::ErrorKind::Interrupted.into());
-        }
-        let path = file.source.child(parent, name)?;
-        let info = match file.source.transfer_info(&path) {
-            Ok(Some(info)) if info.kind == itinavis_files::Kind::File => info,
-            Ok(_) => continue,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e),
-        };
-        let limit = if approved == Some(name) {
-            MAX_MAP
-        } else {
-            limit
-        };
-        let overflow = |size: u64| {
-            if size > MAX_MAP as u64 {
-                Some(Map::Error("limit".into()))
-            } else if size > limit as u64 {
-                Some(Map::Confirm(name.to_owned()))
-            } else {
-                None
-            }
-        };
-        if let Some(result) = info.size.and_then(overflow) {
-            return Ok(result);
-        }
-        if !active() {
-            return Err(io::ErrorKind::Interrupted.into());
-        }
-        let mut input = file.source.preview(&path, (limit + 1) as u64)?;
-        let mut bytes = Vec::new();
-        media::extend(&mut input, &mut bytes, limit + 1, active)?;
-        if let Some(result) = overflow(bytes.len() as u64) {
-            return Ok(result);
-        }
-        if !active() {
-            return Err(io::ErrorKind::Interrupted.into());
-        }
-        let source = str::from_utf8(&bytes).map_err(|_| io::ErrorKind::InvalidData)?;
-        return Ok(match sources(source) {
-            Ok(files) if !files.is_empty() => Map::Ready(Arc::new(files)),
-            Ok(_) => Map::Error("missing".into()),
-            Err(reason) => Map::Error(reason),
-        });
+    // Let object storage decode the actual entry name. Only <asset>.map
+    // is eligible, even if a bundle declares another sourceMappingURL.
+    let asset = file.source.transfer_name(&file.path)?;
+    let mut name = asset.clone();
+    name.push(".map");
+    if !active() {
+        return Err(io::ErrorKind::Interrupted.into());
     }
-    Ok(Map::Idle)
+    let path = file.source.child(parent, &name)?;
+    let info = match file.source.transfer_info(&path) {
+        Ok(Some(info)) if info.kind == itinavis_files::Kind::File => info,
+        Ok(_) => return Ok(Map::Idle),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Map::Idle),
+        Err(e) => return Err(e),
+    };
+    let limit = if approved == Some(&name) {
+        MAX_MAP
+    } else {
+        limit
+    };
+    let overflow = |size: u64| {
+        if size > MAX_MAP as u64 {
+            Some(Map::Error("limit".into()))
+        } else if size > limit as u64 {
+            Some(Map::Confirm(name.clone()))
+        } else {
+            None
+        }
+    };
+    if let Some(result) = info.size.and_then(overflow) {
+        return Ok(result);
+    }
+    if !active() {
+        return Err(io::ErrorKind::Interrupted.into());
+    }
+    let mut input = file.source.preview(&path, (limit + 1) as u64)?;
+    let mut bytes = Vec::new();
+    media::extend(&mut input, &mut bytes, limit + 1, active)?;
+    if let Some(result) = overflow(bytes.len() as u64) {
+        return Ok(result);
+    }
+    if !active() {
+        return Err(io::ErrorKind::Interrupted.into());
+    }
+    let source = str::from_utf8(&bytes).map_err(|_| io::ErrorKind::InvalidData)?;
+    Ok(
+        match mapped_source(asset.to_str().ok_or(io::ErrorKind::InvalidData)?, source) {
+            Ok(source) => Map::Ready { name, source },
+            Err(reason) => Map::Error(reason),
+        },
+    )
 }
 
 fn display_name(name: &str) -> String {
@@ -119,16 +114,13 @@ impl PreviewPane {
         else {
             return;
         };
-        let Some(web) = &doc.web else { return };
-        let state = &mut self.text.web;
-        state.reconcile(&file.path, web);
-        if state.task.is_some() || (!manual && state.loaded_name.is_some()) {
+        if doc.web.is_none() {
             return;
         }
-        let Some(name) = target(&file.path, web) else {
+        let state = &mut self.text.web;
+        if state.task.is_some() || (!manual && state.checked) {
             return;
-        };
-        let declared = web.map_name.clone();
+        }
         let limit = if file.source.is_remote() {
             media::Policy::new(None, self.rules.download_mib)
                 .threshold
@@ -140,7 +132,10 @@ impl PreviewPane {
             Map::Confirm(name) if manual => Some(name.clone()),
             _ => None,
         };
-        state.loaded_name = Some(name);
+        state.checked = true;
+        if manual {
+            state.chose_mode = false;
+        }
         let lifetime = Arc::new(());
         let request = Arc::downgrade(&lifetime);
         let task = cx.background_spawn(async move {
@@ -148,13 +143,9 @@ impl PreviewPane {
             if request.strong_count() == 0 {
                 return Map::Idle;
             }
-            match load(
-                &file,
-                declared.as_deref(),
-                limit,
-                approved.as_deref(),
-                &|| request.strong_count() > 0,
-            ) {
+            match load(&file, limit, approved.as_deref(), &|| {
+                request.strong_count() > 0
+            }) {
                 Ok(Map::Idle) if manual => {
                     Map::Error(io::Error::from(io::ErrorKind::NotFound).to_string())
                 }
@@ -171,8 +162,8 @@ impl PreviewPane {
                 let state = &mut pane.text.web;
                 state.task = None;
                 state.map = map;
-                if manual && matches!(state.map, Map::Ready(_)) {
-                    pane.select_source(Some(0), cx);
+                if matches!(state.map, Map::Ready { .. }) && !state.chose_mode {
+                    state.select(true);
                 }
                 cx.notify();
             });
@@ -181,87 +172,60 @@ impl PreviewPane {
             cx.notify();
         }
     }
-
-    fn select_source(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
-        self.text.web.selected = index;
-        self.text.web.editor = None;
-        if self.text.mode == Mode::Source {
-            self.set_mode(Mode::Both, cx);
-        }
-        cx.notify();
-    }
 }
 
 impl State {
-    // Reading the rest of the same bundle can overlap map discovery. Keep
-    // both pending lookups and misses until we know the final directive.
-    pub(super) fn reload(&mut self) -> Self {
-        self.editor = None;
-        std::mem::take(self)
-    }
-
-    fn reconcile(&mut self, path: &Path, web: &Web) {
-        // The end of the generated file can declare a different sibling.
-        // Keep a selected embedded source only when it belongs to that map.
-        if self.loaded_name.is_some() && self.loaded_name != target(path, web) {
-            *self = Self::default();
+    fn select(&mut self, selected: bool) {
+        if self.selected != selected {
+            self.editor = None;
+            self.selected = selected;
         }
     }
 
-    fn controls(&self, mut modes: Div, path: &Path, web: &Web, cx: &Context<PreviewPane>) -> Div {
+    /// Explicit mode changes take precedence over a late remote reply.
+    pub(super) fn generated(&mut self) -> bool {
+        self.chose_mode = true;
+        let changed = self.selected;
+        self.select(false);
+        changed
+    }
+
+    // Reading the rest of the same bundle can overlap map discovery. Keep
+    // pending lookups, misses and the user's choice of view for this file.
+    pub(super) fn reload(&mut self) -> Self {
+        // Extending the generated asset does not change the mapped text.
+        // Preserve the user's selection, search and scroll position there.
+        if !self.selected {
+            self.editor = None;
+        }
+        std::mem::take(self)
+    }
+
+    fn controls(&self, mut modes: Div, path: &Path, cx: &Context<PreviewPane>) -> Div {
         match &self.map {
-            Map::Ready(files) => {
-                let owner = cx.weak_entity();
-                let files = files.clone();
-                let selected = self.selected;
-                let title = selected.and_then(|i| files.get(i)).map_or_else(
-                    || format!(".map · {}", files.len()),
-                    |f| display_name(&f.name),
-                );
-                let brief = if title.chars().count() > 38 {
-                    let start = title.char_indices().rev().nth(35).map_or(0, |(i, _)| i);
-                    format!("…{}", &title[start..])
+            Map::Ready { name, source } => {
+                let name = display_name(&name.to_string_lossy());
+                let brief = if name.chars().count() > 38 {
+                    let start = name.char_indices().rev().nth(35).map_or(0, |(i, _)| i);
+                    format!("…{}", &name[start..])
                 } else {
-                    title.clone()
+                    name.clone()
                 };
                 modes.child(
-                    Button::new("web-sources")
+                    Button::new("web-source")
                         .small()
-                        .icon(IconName::ChevronDown)
+                        .ghost()
+                        .selected(self.selected)
                         .label(brief)
-                        .tooltip(title)
-                        .dropdown_menu(move |mut menu, _, _| {
-                            let pick = |index| {
-                                let owner = owner.clone();
-                                let snapshot = Arc::downgrade(&files);
-                                move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-                                    let _ = owner.update(cx, |pane, cx| {
-                                        if let Map::Ready(current) = &pane.text.web.map
-                                            && snapshot.ptr_eq(&Arc::downgrade(current))
-                                        {
-                                            pane.select_source(index, cx);
-                                        }
-                                    });
-                                }
-                            };
-                            menu = menu.item(
-                                PopupMenuItem::new(label("doc_rich"))
-                                    .checked(selected.is_none())
-                                    .on_click(pick(None)),
-                            );
-                            for (i, source) in files.iter().enumerate() {
-                                menu = menu.item(
-                                    PopupMenuItem::new(display_name(&source.name))
-                                        .checked(selected == Some(i))
-                                        .on_click(pick(Some(i))),
-                                );
-                            }
-                            menu.scrollable(true)
-                        }),
+                        .tooltip(format!("{name} · {}", display_name(&source.name)))
+                        .on_click(cx.listener(|pane, _, _, cx| {
+                            pane.text.web.select(true);
+                            cx.notify();
+                        })),
                 )
             }
             status => {
-                let Some(target) = target(path, web) else {
+                let Some(target) = sibling(path) else {
                     return modes;
                 };
                 let name = match status {
@@ -306,16 +270,15 @@ impl State {
         cx: &mut Context<PreviewPane>,
     ) -> (Div, Option<AnyElement>) {
         if let Some(path) = path {
-            modes = self.controls(modes, path, web, cx);
+            modes = self.controls(modes, path, cx);
         }
-        if mode == Mode::Source {
+        if mode == Mode::Source && !self.selected {
             return (modes, None);
         }
         if self.editor.is_none() {
             let (body, language) = match (&self.map, self.selected) {
-                (Map::Ready(files), Some(i)) if i < files.len() => {
-                    let source = &files[i];
-                    let name = source.name.split(['?', '#']).next().unwrap_or_default();
+                (Map::Ready { source, .. }, true) => {
+                    let name = source.file_name();
                     (
                         source.text.as_str(),
                         syntax::detect(Path::new(name), &source.text),

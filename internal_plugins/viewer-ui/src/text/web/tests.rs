@@ -1,4 +1,4 @@
-use super::{Map, Source, State, Web, sibling};
+use super::{Map, OsStr, sibling};
 use crate::{Mode, PreviewPane};
 use gpui_kit::{
     AnyWindowHandle, AppContext, Entity, TestAppContext, px, size, test::TestWindowExt,
@@ -98,30 +98,34 @@ fn click(window: AnyWindowHandle, button: &'static str, cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
-async fn discovers_web_maps_without_selecting_a_source_or_changing_modes(cx: &mut TestAppContext) {
+async fn opens_only_the_exact_asset_map_and_selects_it_automatically(cx: &mut TestAppContext) {
     let (window, pane) = viewer(cx).await;
     let _guard = WEB_PREVIEW.lock().unwrap();
-    for (name, body, map, mode) in [
-        ("main.js", "let n=1;", "main.js.map", Mode::Source),
-        ("main.css", "a{color:red}", "main.css.map", Mode::Formatted),
+    for (name, body, mode) in [
+        ("index.js", "let n=1;", Mode::Source),
+        ("index.min.css", "a{color:red}", Mode::Formatted),
         (
-            "main.js",
-            "let n=1;\n//# sourceMappingURL=build.map",
-            "build.map",
+            "index.js",
+            "let n=1;\n//# sourceMappingURL=index1.js.map",
             Mode::Both,
         ),
         (
             "main.css",
             "a{color:red}/*# sourceMappingURL=./style.map */",
-            "style.map",
             Mode::Source,
         ),
     ] {
         let files = Arc::new(Files::default());
         let asset = format!("/dist/{name}");
-        let adjacent = format!("/dist/{map}");
+        let adjacent = format!("{asset}.map");
         files.put(&asset, body);
-        files.put(&adjacent, MAP);
+        files.put("/dist/index1.js.map", MAP);
+        files.put("/dist/index2.js.map", MAP);
+        files.put("/dist/style.map", MAP);
+        let map = format!(
+            r#"{{"version":3,"sources":["index1.js","src/{name}","index2.js"],"sourcesContent":["wrong","original","wrong"]}}"#
+        );
+        files.put(&adjacent, &map);
         pane.update(cx, |p, cx| {
             for rule in &mut p.rules.formats {
                 rule.mode = mode;
@@ -131,17 +135,36 @@ async fn discovers_web_maps_without_selecting_a_source_or_changing_modes(cx: &mu
         cx.run_until_parked();
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            assert!(win.find("web-sources").visible());
             let p = pane.read(cx);
-            assert_eq!(p.text.mode, mode);
-            assert_eq!(p.text.web.selected, None);
-            let Map::Ready(sources) = &p.text.web.map else {
+            assert_eq!(p.text.mode, mode, "must not rewrite the saved preference");
+            assert!(p.text.web.selected);
+            let Map::Ready {
+                name: file_name,
+                source,
+            } = &p.text.web.map
+            else {
                 panic!("expected {adjacent}");
             };
-            assert_eq!(sources[0].name, "../src/app.ts");
-            assert_eq!(sources[0].text, "let n: number = 1;");
+            assert_eq!(file_name.to_str().unwrap(), format!("{name}.map"));
+            assert_eq!(source.text, "original");
+            assert!(win.find("web-source").visible());
+            assert_eq!(
+                p.text
+                    .web
+                    .editor
+                    .as_ref()
+                    .unwrap()
+                    .read(cx)
+                    .value()
+                    .as_ref(),
+                "original"
+            );
         })
         .unwrap();
+        click(window, "doc_rich", cx);
+        cx.update(|cx| assert!(!pane.read(cx).text.web.selected));
+        click(window, "web-source", cx);
+        cx.update(|cx| assert!(pane.read(cx).text.web.selected));
         assert_eq!(*files.probes.lock().unwrap(), [PathBuf::from(&adjacent)]);
         assert_eq!(
             *files.reads.lock().unwrap(),
@@ -177,8 +200,8 @@ async fn missing_map_stays_quiet_until_an_explicit_retry(cx: &mut TestAppContext
     click(window, "web-map", cx);
     cx.update(|cx| {
         let state = &pane.read(cx).text.web;
-        assert!(matches!(state.map, Map::Ready(_)));
-        assert_eq!(state.selected, Some(0));
+        assert!(matches!(state.map, Map::Ready { .. }));
+        assert!(state.selected);
     });
     assert_eq!(
         *files.reads.lock().unwrap(),
@@ -200,7 +223,7 @@ async fn remote_map_larger_than_threshold_waits_for_its_own_confirmation(cx: &mu
         p.show(Some(files.file("/dist/app.css")), cx);
     });
     cx.run_until_parked();
-    cx.update(|cx| assert!(matches!(pane.read(cx).text.web.map, Map::Ready(_))));
+    cx.update(|cx| assert!(matches!(pane.read(cx).text.web.map, Map::Ready { .. })));
     bytes.push(b' ');
     files.put("/dist/app.css.map", &bytes);
     files.reads.lock().unwrap().clear();
@@ -217,7 +240,7 @@ async fn remote_map_larger_than_threshold_waits_for_its_own_confirmation(cx: &mu
         [PathBuf::from("/dist/app.css")]
     );
     click(window, "web-map", cx);
-    cx.update(|cx| assert!(matches!(pane.read(cx).text.web.map, Map::Ready(_))));
+    cx.update(|cx| assert!(matches!(pane.read(cx).text.web.map, Map::Ready { .. })));
     assert_eq!(
         *files.reads.lock().unwrap(),
         [
@@ -227,62 +250,35 @@ async fn remote_map_larger_than_threshold_waits_for_its_own_confirmation(cx: &mu
     );
 }
 
-#[test]
-fn extending_source_keeps_the_selected_member_only_for_the_same_map() {
-    let path = Path::new("x.js");
-    let mut state = State {
-        map: Map::Ready(Arc::new(vec![Source {
-            name: "test.ts".into(),
-            text: "let a".into(),
-        }])),
-        loaded_name: sibling(path),
-        selected: Some(0),
-        ..Default::default()
-    };
-    let mut next = state.reload();
-    let mut web = Web {
-        language: "javascript",
-        formatted: Ok(String::new()),
-        map_name: None,
-    };
-    next.reconcile(path, &web);
-    assert_eq!(next.selected, Some(0));
-    assert!(matches!(next.map, Map::Ready(_)));
-    web.map_name = Some("original.map".into());
-    next.reconcile(path, &web);
-    assert_eq!(next.selected, None);
-    assert!(matches!(next.map, Map::Idle));
-}
-
 #[gpui_kit::test]
-async fn reading_the_tail_rechecks_the_map_only_if_the_name_changes(cx: &mut TestAppContext) {
+async fn reading_the_tail_never_fetches_a_second_map(cx: &mut TestAppContext) {
     let (window, pane) = viewer(cx).await;
     let _guard = WEB_PREVIEW.lock().unwrap();
-    for (directive, expected) in [
-        ("", vec!["/dist/bundle.js.map"]),
-        (
-            "\n//# sourceMappingURL=full.map",
-            vec!["/dist/bundle.js.map", "/dist/full.map"],
-        ),
-    ] {
+    for directive in ["", "\n//# sourceMappingURL=full.map"] {
         let files = Arc::new(Files::default());
         let prefix = "// bundle\n".repeat(itinavis_viewer::PREVIEW_LIMIT / 10 + 1);
         files.put("/dist/bundle.js", format!("{prefix}let n=1;{directive}"));
-        for path in &expected {
-            files.put(path, MAP);
-        }
+        files.put("/dist/bundle.js.map", MAP);
+        files.put("/dist/full.map", MAP);
         pane.update(cx, |p, cx| p.show(Some(files.file("/dist/bundle.js")), cx));
         cx.run_until_parked();
-        cx.update(|cx| assert!(matches!(pane.read(cx).text.web.map, Map::Ready(_))));
+        cx.update(|cx| assert!(matches!(pane.read(cx).text.web.map, Map::Ready { .. })));
+        let editor = cx
+            .update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                pane.read(cx).text.web.editor.as_ref().unwrap().entity_id()
+            })
+            .unwrap();
         click(window, "text-load", cx);
         cx.update(|cx| {
             let state = &pane.read(cx).text.web;
-            assert!(matches!(state.map, Map::Ready(_)));
-            assert_eq!(state.selected, None);
+            assert!(matches!(state.map, Map::Ready { .. }));
+            assert!(state.selected);
+            assert_eq!(state.editor.as_ref().unwrap().entity_id(), editor);
         });
         assert_eq!(
             *files.probes.lock().unwrap(),
-            expected.into_iter().map(PathBuf::from).collect::<Vec<_>>()
+            [PathBuf::from("/dist/bundle.js.map")]
         );
     }
 }
@@ -297,17 +293,23 @@ fn only_a_fixed_sibling_can_be_requested() {
 }
 
 #[test]
-fn a_missing_declared_map_falls_back_but_consent_never_moves_to_another_file() {
+fn the_download_approval_and_lookups_are_bound_to_the_exact_sibling() {
     let files = Arc::new(Files::default());
-    files.put("/dist/app.js.map", MAP);
-    let file = files.file("/dist/app.js");
-    let check =
-        |approved| super::load(&file, Some("declared.map"), 32, approved, &|| true).unwrap();
-    let Map::Confirm(fallback) = check(None) else {
-        panic!("missing confirmation for the default sibling");
-    };
-    assert_eq!(fallback, "app.js.map");
     files.put("/dist/declared.map", MAP);
-    assert!(matches!(check(Some(&fallback)), Map::Confirm(name) if name == "declared.map"));
+    let file = files.file("/dist/app.js");
+    let check = |approved| super::load(&file, 32, approved, &|| true).unwrap();
+    assert!(matches!(check(None), Map::Idle));
+    files.put("/dist/app.js.map", MAP);
+    assert!(
+        matches!(check(Some(OsStr::new("declared.map"))), Map::Confirm(name) if name == "app.js.map")
+    );
     assert!(files.reads.lock().unwrap().is_empty());
+    assert!(matches!(
+        check(Some(OsStr::new("app.js.map"))),
+        Map::Ready { .. }
+    ));
+    assert_eq!(
+        *files.reads.lock().unwrap(),
+        [PathBuf::from("/dist/app.js.map")]
+    );
 }

@@ -1,5 +1,5 @@
 //! Host-side web document adapter. A map operation never requests a file by
-//! name. The host supplies the bytes of an explicitly selected sibling.
+//! name. The host supplies the bytes of a single same-name sibling.
 use super::{
     Document, Kind,
     wire::{MAX_PATH, Text, web::*},
@@ -13,45 +13,66 @@ use std::{
 pub struct Web {
     pub language: &'static str,
     pub formatted: Result<String, String>,
-    pub map_name: Option<String>,
-}
-
-// Only a final JS/CSS comment naming a plain sibling can override <file>.map.
-// Never resolve URLs, paths, alternate streams, escapes or device names.
-fn map_name(source: &str) -> Option<&str> {
-    let (leading, name) = source.trim_end().rsplit_once("sourceMappingURL=")?;
-    let leading = leading.trim_end();
-    let name = if leading.ends_with("/*#") || leading.ends_with("/*@") {
-        name.strip_suffix("*/")?.trim()
-    } else if leading.ends_with("//#") || leading.ends_with("//@") {
-        name.trim()
-    } else {
-        return None;
-    };
-    let name = name.strip_prefix("./").unwrap_or(name);
-    if name.len() > 255
-        || name.starts_with('.')
-        || !name.ends_with(".map")
-        || !name
-            .chars()
-            .all(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_'))
-    {
-        return None;
-    }
-    let stem = name.split('.').next()?.to_ascii_uppercase();
-    if matches!(stem.as_str(), "AUX" | "CON" | "PRN" | "NUL")
-        || (stem.starts_with("COM") || stem.starts_with("LPT"))
-            && stem.chars().nth(3).is_some_and(char::is_numeric)
-    {
-        return None;
-    }
-    Some(name)
 }
 
 #[derive(Debug)]
 pub struct Source {
     pub name: String,
     pub text: String,
+}
+
+impl Source {
+    /// Source-map names are labels, never paths to read. A bundler may use
+    /// either kind of separator and append a query or a module fragment.
+    pub fn file_name(&self) -> &str {
+        self.name
+            .split(['?', '#'])
+            .next()
+            .unwrap_or_default()
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or_default()
+    }
+}
+
+/// Only a unique full filename can identify the entry point of a bundle.
+fn matching_source(asset: &str, files: &[Source]) -> Option<usize> {
+    let mut matches = files
+        .iter()
+        .enumerate()
+        .filter(|(_, file)| file.file_name() == asset);
+    let (index, _) = matches.next()?;
+    matches.next().is_none().then_some(index)
+}
+
+/// One neighboring map produces one read-only view. Some bundles have no
+/// namesake, so retain their embedded units in map order, with boundaries.
+pub fn mapped_source(asset: &str, map: &str) -> Result<Source, String> {
+    let mut files = sources(map)?;
+    if files.is_empty() {
+        return Err("missing".into());
+    }
+    if files.len() == 1 {
+        return Ok(files.remove(0));
+    }
+    if let Some(index) = matching_source(asset, &files) {
+        return Ok(files.swap_remove(index));
+    }
+    let mut text = String::new();
+    for file in files {
+        if !text.is_empty() {
+            text.push_str("\n\n");
+        }
+        let name = file.name.replace(char::is_control, "").replace("*/", "* /");
+        text.push_str("/* ");
+        text.push_str(&name);
+        text.push_str(" */\n");
+        text.push_str(&file.text);
+    }
+    Ok(Source {
+        name: asset.to_owned(),
+        text,
+    })
 }
 
 struct Output {
@@ -167,11 +188,6 @@ pub(super) fn read(source: &str, extension: &str, truncated: bool) -> Result<Doc
     Ok(Document {
         title: Kind::Web.name().into(),
         web: Some(Web {
-            map_name: if truncated {
-                None
-            } else {
-                map_name(source).map(str::to_owned)
-            },
             language: if extension == "css" {
                 "css"
             } else {
@@ -187,30 +203,49 @@ pub(super) fn read(source: &str, extension: &str, truncated: bool) -> Result<Doc
 mod tests {
     use super::*;
 
+    fn pick(asset: &str, names: &[&str]) -> Option<String> {
+        let files: Vec<_> = names
+            .iter()
+            .map(|name| Source {
+                name: name.to_string(),
+                text: String::new(),
+            })
+            .collect();
+        matching_source(asset, &files).map(|i| files[i].name.clone())
+    }
+
     #[test]
-    fn only_a_plain_map_filename_from_the_final_comment_is_used() {
-        assert_eq!(
-            map_name("alert(1);\n//# sourceMappingURL=dist.12.map\n"),
-            Some("dist.12.map")
-        );
-        assert_eq!(
-            map_name("a{}/*# sourceMappingURL=./style.map */"),
-            Some("style.map")
-        );
-        for invalid in [
-            "../other.map",
-            "sub/file.map",
-            r"..\other.map",
-            "https://host/x.map",
-            "data:other.map",
-            "CON.map",
-            "%2f.map",
-            "foo:bar.map",
-            "secret.txt",
-            ".hidden.map",
-        ] {
-            assert_eq!(map_name(&format!("//# sourceMappingURL={invalid}")), None);
+    fn exact_name_outranks_other_bundle_members_in_either_order() {
+        let exact = "webpack:///src/main.js?abc#part";
+        let mut names = ["main.jsx", "main.ts", exact, "lib/main.js.old"];
+        for _ in 0..2 {
+            assert_eq!(pick("main.js", &names).as_deref(), Some(exact));
+            names.reverse();
         }
-        assert!(map_name("sourceMappingURL=x.map").is_none());
+        let css = r"..\styles\тема.min.css";
+        assert_eq!(
+            pick("тема.min.css", &["тема.ts", css]).as_deref(),
+            Some(css)
+        );
+        assert!(pick("main.js", &["main.ts", "utils.js"]).is_none());
+    }
+
+    #[test]
+    fn a_bundle_without_one_matching_unit_opens_as_one_ordered_document() {
+        let map = r#"{"version":3,"sources":["index1.js","index2.js","*/index3.js"],"sourcesContent":["one","two","three"]}"#;
+        let view = mapped_source("index.js", map).unwrap();
+        assert_eq!(view.name, "index.js");
+        assert_eq!(
+            view.text,
+            "/* index1.js */\none\n\n/* index2.js */\ntwo\n\n/* * /index3.js */\nthree"
+        );
+    }
+
+    #[test]
+    fn ambiguous_and_unrelated_names_never_select_a_random_file() {
+        assert!(pick("one.js", &["a/one.js", "b/one.js", "one.ts"]).is_none());
+        assert!(pick("one.js", &["one.ts", "one.tsx"]).is_none());
+        assert!(pick("one.js", &["unrelated.ts"]).is_none());
+        assert!(pick("one.js", &["One.js", "one.js.map", "one.css", "tone.js"]).is_none());
     }
 }
