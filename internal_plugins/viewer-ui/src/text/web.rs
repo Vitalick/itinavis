@@ -1,11 +1,10 @@
-//! Web previews never resolve source URLs. A user action requests only the
-//! neighboring map, through the same file source and download policy.
+//! Load only adjacent source maps. Embedded source URLs never trigger requests.
 use super::*;
 use itinavis_viewer::document::{
     web::{Source, Web, sources},
     wire::web::MAX_MAP,
 };
-use std::{ffi::OsString, io::Read};
+use std::ffi::{OsStr, OsString};
 
 #[derive(Default)]
 pub(super) struct State {
@@ -20,7 +19,7 @@ pub(super) struct State {
 enum Map {
     #[default]
     Idle,
-    Confirm,
+    Confirm(OsString),
     Ready(Arc<Vec<Source>>),
     Error(String),
 }
@@ -38,35 +37,66 @@ fn target(path: &Path, web: &Web) -> Option<OsString> {
         .or_else(|| sibling(path))
 }
 
-fn load(file: Location, name: &std::ffi::OsStr, limit: usize) -> io::Result<Map> {
+fn load(
+    file: &Location,
+    declared: Option<&str>,
+    limit: usize,
+    approved: Option<&OsStr>,
+    active: &impl Fn() -> bool,
+) -> io::Result<Map> {
     let parent = file.path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-    let path = file.source.child(parent, name)?;
-    // Local file previews may otherwise follow a symlink outside this folder.
-    if file.source.local_staging() {
-        let metadata = std::fs::symlink_metadata(&path)?;
-        if !metadata.is_file() || metadata.is_symlink() {
-            return Err(io::ErrorKind::InvalidInput.into());
+    // The provider may encode names in paths (object storage in particular).
+    let mut sibling = file.source.transfer_name(&file.path)?;
+    sibling.push(".map");
+    let named = declared.map(OsStr::new).filter(|name| *name != sibling);
+    for name in named.into_iter().chain([sibling.as_os_str()]) {
+        if !active() {
+            return Err(io::ErrorKind::Interrupted.into());
         }
-    }
-    let budget = (limit + 1) as u64;
-    let mut bytes = Vec::new();
-    file.source
-        .preview(&path, budget)?
-        .take(budget)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() > limit {
-        return Ok(if limit < MAX_MAP {
-            Map::Confirm
+        let path = file.source.child(parent, name)?;
+        let info = match file.source.transfer_info(&path) {
+            Ok(Some(info)) if info.kind == itinavis_files::Kind::File => info,
+            Ok(_) => continue,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        };
+        let limit = if approved == Some(name) {
+            MAX_MAP
         } else {
-            Map::Error("limit".into())
+            limit
+        };
+        let overflow = |size: u64| {
+            if size > MAX_MAP as u64 {
+                Some(Map::Error("limit".into()))
+            } else if size > limit as u64 {
+                Some(Map::Confirm(name.to_owned()))
+            } else {
+                None
+            }
+        };
+        if let Some(result) = info.size.and_then(overflow) {
+            return Ok(result);
+        }
+        if !active() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        let mut input = file.source.preview(&path, (limit + 1) as u64)?;
+        let mut bytes = Vec::new();
+        media::extend(&mut input, &mut bytes, limit + 1, active)?;
+        if let Some(result) = overflow(bytes.len() as u64) {
+            return Ok(result);
+        }
+        if !active() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        let source = str::from_utf8(&bytes).map_err(|_| io::ErrorKind::InvalidData)?;
+        return Ok(match sources(source) {
+            Ok(files) if !files.is_empty() => Map::Ready(Arc::new(files)),
+            Ok(_) => Map::Error("missing".into()),
+            Err(reason) => Map::Error(reason),
         });
     }
-    let source = str::from_utf8(&bytes).map_err(|_| io::ErrorKind::InvalidData)?;
-    Ok(match sources(source) {
-        Ok(files) if !files.is_empty() => Map::Ready(Arc::new(files)),
-        Ok(_) => Map::Error("missing".into()),
-        Err(reason) => Map::Error(reason),
-    })
+    Ok(Map::Idle)
 }
 
 fn display_name(name: &str) -> String {
@@ -74,40 +104,82 @@ fn display_name(name: &str) -> String {
 }
 
 impl PreviewPane {
-    fn request_map(&mut self, name: OsString, cx: &mut Context<Self>) {
-        let Some(file) = self.file.clone() else {
+    pub(crate) fn autoload_map(&mut self, cx: &mut Context<Self>) {
+        self.request_map(false, cx);
+    }
+
+    fn request_map(&mut self, manual: bool, cx: &mut Context<Self>) {
+        let (
+            Some(file),
+            Content::Ready {
+                document: Some(Ok(doc)),
+                ..
+            },
+        ) = (self.file.clone(), &self.content)
+        else {
             return;
         };
+        let Some(web) = &doc.web else { return };
         let state = &mut self.text.web;
-        if state.task.is_some() {
+        state.reconcile(&file.path, web);
+        if state.task.is_some() || (!manual && state.loaded_name.is_some()) {
             return;
         }
-        let limit = if file.source.is_remote() && !matches!(state.map, Map::Confirm) {
+        let Some(name) = target(&file.path, web) else {
+            return;
+        };
+        let declared = web.map_name.clone();
+        let limit = if file.source.is_remote() {
             media::Policy::new(None, self.rules.download_mib)
                 .threshold
                 .min(MAX_MAP)
         } else {
             MAX_MAP
         };
-        state.loaded_name = Some(name.clone());
+        let approved = match &state.map {
+            Map::Confirm(name) if manual => Some(name.clone()),
+            _ => None,
+        };
+        state.loaded_name = Some(name);
+        let lifetime = Arc::new(());
+        let request = Arc::downgrade(&lifetime);
         let task = cx.background_spawn(async move {
             let _slot = DECODERS.acquire().await;
-            load(file, &name, limit).unwrap_or_else(|e| Map::Error(e.to_string()))
+            if request.strong_count() == 0 {
+                return Map::Idle;
+            }
+            match load(
+                &file,
+                declared.as_deref(),
+                limit,
+                approved.as_deref(),
+                &|| request.strong_count() > 0,
+            ) {
+                Ok(Map::Idle) if manual => {
+                    Map::Error(io::Error::from(io::ErrorKind::NotFound).to_string())
+                }
+                Ok(map) => map,
+                Err(e) if manual => Map::Error(e.to_string()),
+                Err(_) => Map::Idle,
+            }
         });
         state.map = Map::Idle;
         state.task = Some(cx.spawn(async move |owner, cx| {
             let map = task.await;
+            drop(lifetime);
             let _ = owner.update(cx, |pane, cx| {
                 let state = &mut pane.text.web;
                 state.task = None;
                 state.map = map;
-                if matches!(state.map, Map::Ready(_)) {
+                if manual && matches!(state.map, Map::Ready(_)) {
                     pane.select_source(Some(0), cx);
                 }
                 cx.notify();
             });
         }));
-        cx.notify();
+        if manual {
+            cx.notify();
+        }
     }
 
     fn select_source(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
@@ -121,16 +193,11 @@ impl PreviewPane {
 }
 
 impl State {
-    pub(super) fn reload(&self) -> Self {
-        match &self.map {
-            Map::Ready(files) => Self {
-                map: Map::Ready(files.clone()),
-                loaded_name: self.loaded_name.clone(),
-                selected: self.selected,
-                ..Self::default()
-            },
-            _ => Self::default(),
-        }
+    // Reading the rest of the same bundle can overlap map discovery. Keep
+    // both pending lookups and misses until we know the final directive.
+    pub(super) fn reload(&mut self) -> Self {
+        self.editor = None;
+        std::mem::take(self)
     }
 
     fn reconcile(&mut self, path: &Path, web: &Web) {
@@ -147,9 +214,10 @@ impl State {
                 let owner = cx.weak_entity();
                 let files = files.clone();
                 let selected = self.selected;
-                let title = selected
-                    .and_then(|i| files.get(i))
-                    .map_or_else(|| ".map".into(), |f| display_name(&f.name));
+                let title = selected.and_then(|i| files.get(i)).map_or_else(
+                    || format!(".map · {}", files.len()),
+                    |f| display_name(&f.name),
+                );
                 let brief = if title.chars().count() > 38 {
                     let start = title.char_indices().rev().nth(35).map_or(0, |(i, _)| i);
                     format!("…{}", &title[start..])
@@ -163,25 +231,29 @@ impl State {
                         .label(brief)
                         .tooltip(title)
                         .dropdown_menu(move |mut menu, _, _| {
-                            let original = owner.clone();
+                            let pick = |index| {
+                                let owner = owner.clone();
+                                let snapshot = Arc::downgrade(&files);
+                                move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                                    let _ = owner.update(cx, |pane, cx| {
+                                        if let Map::Ready(current) = &pane.text.web.map
+                                            && snapshot.ptr_eq(&Arc::downgrade(current))
+                                        {
+                                            pane.select_source(index, cx);
+                                        }
+                                    });
+                                }
+                            };
                             menu = menu.item(
                                 PopupMenuItem::new(label("doc_rich"))
                                     .checked(selected.is_none())
-                                    .on_click(move |_, _, cx| {
-                                        let _ = original
-                                            .update(cx, |pane, cx| pane.select_source(None, cx));
-                                    }),
+                                    .on_click(pick(None)),
                             );
                             for (i, source) in files.iter().enumerate() {
-                                let owner = owner.clone();
                                 menu = menu.item(
                                     PopupMenuItem::new(display_name(&source.name))
                                         .checked(selected == Some(i))
-                                        .on_click(move |_, _, cx| {
-                                            let _ = owner.update(cx, |pane, cx| {
-                                                pane.select_source(Some(i), cx)
-                                            });
-                                        }),
+                                        .on_click(pick(Some(i))),
                                 );
                             }
                             menu.scrollable(true)
@@ -192,9 +264,13 @@ impl State {
                 let Some(target) = target(path, web) else {
                     return modes;
                 };
-                let name = target.to_string_lossy();
+                let name = match status {
+                    Map::Confirm(name) => name,
+                    _ => &target,
+                }
+                .to_string_lossy();
                 let title = match status {
-                    Map::Confirm => format!("{} · {name}", label("preview_media_load")),
+                    Map::Confirm(_) => format!("{} · {name}", label("preview_media_load")),
                     _ if self.task.is_some() => label("loading"),
                     _ => ".map".into(),
                 };
@@ -214,9 +290,7 @@ impl State {
                         .disabled(self.task.is_some())
                         .label(title)
                         .tooltip(format!("{} · {name}", label("open")))
-                        .on_click(
-                            cx.listener(move |pane, _, _, cx| pane.request_map(target.clone(), cx)),
-                        ),
+                        .on_click(cx.listener(move |pane, _, _, cx| pane.request_map(true, cx))),
                 )
             }
         }
@@ -232,7 +306,6 @@ impl State {
         cx: &mut Context<PreviewPane>,
     ) -> (Div, Option<AnyElement>) {
         if let Some(path) = path {
-            self.reconcile(path, web);
             modes = self.controls(modes, path, web, cx);
         }
         if mode == Mode::Source {
@@ -293,43 +366,4 @@ impl State {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{Map, Path, Source, State, Web, sibling};
-    use std::sync::Arc;
-
-    #[test]
-    fn extending_source_keeps_the_selected_member_only_for_the_same_map() {
-        let path = Path::new("x.js");
-        let state = State {
-            map: Map::Ready(Arc::new(vec![Source {
-                name: "test.ts".into(),
-                text: "let a".into(),
-            }])),
-            loaded_name: sibling(path),
-            selected: Some(0),
-            ..Default::default()
-        };
-        let mut next = state.reload();
-        let mut web = Web {
-            language: "javascript",
-            formatted: Ok(String::new()),
-            map_name: None,
-        };
-        next.reconcile(path, &web);
-        assert_eq!(next.selected, Some(0));
-        assert!(matches!(next.map, Map::Ready(_)));
-        web.map_name = Some("original.map".into());
-        next.reconcile(path, &web);
-        assert_eq!(next.selected, None);
-        assert!(matches!(next.map, Map::Idle));
-    }
-
-    #[test]
-    fn only_a_fixed_sibling_can_be_requested() {
-        assert_eq!(sibling(Path::new("/x/main.js")).unwrap(), "main.js.map");
-        assert_eq!(
-            sibling(Path::new("/x/сайт.min.css")).unwrap(),
-            "сайт.min.css.map"
-        );
-    }
-}
+mod tests;

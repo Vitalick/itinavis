@@ -6,6 +6,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 struct Output {
     rows: Vec<Row>,
+    grid_widths: std::collections::BTreeMap<usize, Vec<usize>>,
     error: Option<String>,
     remaining: usize,
 }
@@ -53,6 +54,7 @@ impl Output {
                     children,
                     style,
                     links: Vec::new(),
+                    grid: None,
                 };
                 self.rows.push(row);
             }
@@ -76,6 +78,67 @@ impl Output {
         }
         Some(())
     }
+
+    fn grid(&mut self, part: grid::Part) -> Option<()> {
+        let index = self.rows.len().checked_sub(1)?;
+        let row = self.rows.last_mut()?;
+        if self.error.is_some() || row.style != Style::Table {
+            return None;
+        }
+        match part {
+            grid::Part::Cell {
+                header,
+                start,
+                end,
+                align,
+            } => {
+                self.remaining = self.remaining.checked_sub(size_of::<grid::Cell>())?;
+                let text = row.text.get(start..end)?;
+                let grid = row.grid.get_or_insert_with(|| {
+                    Box::new(grid::Grid {
+                        header,
+                        cells: Vec::new(),
+                    })
+                });
+                // A page must always fit at least one row and a repeated
+                // heading within the viewer's live cell budget.
+                if grid.cells.len() >= grid::PAGE_CELLS / 2
+                    || header != grid.header
+                    || header > index
+                    || grid.cells.last().is_some_and(|cell| start < cell.range.end)
+                {
+                    return None;
+                }
+                let widths = self.grid_widths.entry(header).or_default();
+                if header == index {
+                    widths.push(0);
+                }
+                let width = widths.get_mut(grid.cells.len())?;
+                let longest = text
+                    .lines()
+                    .map(|line| line.chars().count())
+                    .max()
+                    .unwrap_or_default();
+                *width = (*width).max(longest);
+                grid.cells.push(grid::Cell {
+                    range: start..end,
+                    align,
+                    marks: Vec::new(),
+                });
+            }
+            grid::Part::Mark(mark) => {
+                self.remaining = self.remaining.checked_sub(size_of::<grid::Mark>())?;
+                let cell = row.grid.as_mut()?.cells.last_mut()?;
+                let previous = cell.marks.last().map_or(cell.range.start, |m| m.end);
+                if mark.start < previous || mark.start >= mark.end || mark.end > cell.range.end {
+                    return None;
+                }
+                row.text.get(mark.start..mark.end)?;
+                cell.marks.push(mark);
+            }
+        }
+        Some(())
+    }
 }
 
 /// # Safety
@@ -83,11 +146,21 @@ impl Output {
 /// callback or host code accesses this context until this call returns.
 unsafe extern "C" fn emit(context: *mut c_void, item: Item<'_>) -> bool {
     // SAFETY: the provider invokes this callback synchronously and exclusively.
+    unsafe { receive(context, |output| output.accept(item)) }
+}
+
+unsafe extern "C" fn emit_grid(context: *mut c_void, part: grid::Part) -> bool {
+    // SAFETY: the grid callback shares the same exclusive context as emit.
+    unsafe { receive(context, |output| output.grid(part)) }
+}
+
+unsafe fn receive(context: *mut c_void, apply: impl FnOnce(&mut Output) -> Option<()>) -> bool {
+    // SAFETY: the provider invokes this callback synchronously and exclusively.
     let Some(output) = (unsafe { context.cast::<Output>().as_mut() }) else {
         return false;
     };
     if matches!(
-        catch_unwind(AssertUnwindSafe(|| output.accept(item))),
+        catch_unwind(AssertUnwindSafe(|| apply(output))),
         Ok(Some(()))
     ) {
         return true;
@@ -105,6 +178,7 @@ pub(super) fn read(kind: Kind, src: &str) -> Result<Document, String> {
         .ok_or("plugin_unavailable")?;
     let mut output = Output {
         rows: Vec::new(),
+        grid_widths: Default::default(),
         error: None,
         // Structured paths repeat parent names. Markdown tables may expand
         // small source cells into longer display separators.
@@ -114,8 +188,17 @@ pub(super) fn read(kind: Kind, src: &str) -> Result<Document, String> {
         context: std::ptr::from_mut(&mut output).cast(),
         emit,
     };
-    // SAFETY: the source and exclusive output slot outlive the entire parse.
-    let success = unsafe { parse(src.as_ptr(), src.len(), sink) };
+    // SAFETY: the optional grid reader adds only the synchronous cell callback.
+    // The source and exclusive output slot outlive either parsing function.
+    let success = unsafe {
+        if let Some(rich) =
+            itinavis_plugins::native_symbol::<grid::Parse>(kind.plugin(), grid::SYMBOL)
+        {
+            rich(src.as_ptr(), src.len(), sink, emit_grid)
+        } else {
+            parse(src.as_ptr(), src.len(), sink)
+        }
+    };
     if let Some(error) = output.error {
         return Err(error);
     }
@@ -134,6 +217,7 @@ pub(super) fn read(kind: Kind, src: &str) -> Result<Document, String> {
     Ok(Document {
         title: kind.name().to_owned(),
         rows: output.rows,
+        grid_widths: output.grid_widths,
         outline,
         ..Document::default()
     })

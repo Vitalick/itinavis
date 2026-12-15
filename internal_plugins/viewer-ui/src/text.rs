@@ -5,12 +5,14 @@ use gpui_kit::{
         input::{Editor, EditorState, Input, InputEvent, InputState},
         menu::{DropdownMenu, PopupMenuItem},
         resizable::{ResizableState, h_resizable, resizable_panel, v_resizable},
+        scroll::{ScrollableElement, ScrollbarAxis},
     },
     prelude::FluentBuilder,
 };
 use itinavis_viewer::document::{Kind, Row, Style};
 use std::{collections::BTreeSet, path::Path};
 
+mod grid;
 mod syntax;
 mod table;
 #[cfg(test)]
@@ -169,7 +171,7 @@ impl State {
     }
 
     /// Keep view choices while rebuilding the editor for an extended source.
-    pub(super) fn reload(&self) -> Self {
+    pub(super) fn reload(&mut self) -> Self {
         Self {
             mode: self.mode,
             outline: self.outline,
@@ -320,16 +322,17 @@ impl PreviewPane {
             });
         if let Some((position, index)) = target {
             self.text.selected = Some(index);
-            self.text.more = position / 300 * 300;
+            let page_size = grid::page_size(doc);
+            self.text.more = position / page_size * page_size;
             if doc.table.is_some() {
                 self.text
                     .table
                     .scroll
                     .scroll_to_item(position, ScrollStrategy::Nearest);
             } else if moved {
-                self.text.scroll.scroll_to_item(position % 300);
+                self.text.scroll.scroll_to_item(position % page_size);
             } else {
-                self.text.scroll.scroll_to_top_of_item(position % 300);
+                self.text.scroll.scroll_to_top_of_item(position % page_size);
             }
             cx.notify();
         }
@@ -376,8 +379,9 @@ impl PreviewPane {
                 .unwrap_or_default();
             let matches = doc.matching(&query, &self.text.collapsed);
             let target = matches.iter().position(|&i| i == index).unwrap_or_default();
-            self.text.more = target / 300 * 300;
-            self.text.scroll.scroll_to_top_of_item(target % 300);
+            let page_size = grid::page_size(doc);
+            self.text.more = target / page_size * page_size;
+            self.text.scroll.scroll_to_top_of_item(target % page_size);
         }
         self.text.selected = Some(index);
         cx.notify();
@@ -674,11 +678,12 @@ impl PreviewPane {
             indices.retain(|i| matches!(doc.rows[*i].style, Style::Heading(_)));
         }
         // Render bounded pages even after jumping to the last heading.
+        let page_size = grid::page_size(doc);
         let start = self
             .text
             .more
-            .min(indices.len().saturating_sub(1) / 300 * 300);
-        let count = (start + 300).min(indices.len());
+            .min(indices.len().saturating_sub(1) / page_size * page_size);
+        let count = (start + page_size).min(indices.len());
         let mut tools = div()
             .flex()
             .gap_1()
@@ -709,7 +714,7 @@ impl PreviewPane {
                     })),
             );
         }
-        if indices.len() > 300 {
+        if indices.len() > page_size {
             tools = tools
                 .child(
                     Button::new("previous-blocks")
@@ -718,15 +723,15 @@ impl PreviewPane {
                         .accessibility_label(label("preview_page_back"))
                         .disabled(start == 0)
                         .on_click(cx.listener(move |p, _, _, cx| {
-                            p.text.more = start.saturating_sub(300);
+                            p.text.more = start.saturating_sub(page_size);
                             p.text.scroll.set_offset(Point::default());
                             cx.notify();
                         })),
                 )
                 .child(format!(
                     "{}/{}",
-                    start / 300 + 1,
-                    indices.len().div_ceil(300)
+                    start / page_size + 1,
+                    indices.len().div_ceil(page_size)
                 ))
                 .child(
                     Button::new("next-blocks")
@@ -783,18 +788,19 @@ impl PreviewPane {
         let rows = if let Some(table) = &doc.table {
             self.text.table.render(table, &query, cx)
         } else {
+            let page = &indices[start..count];
             div()
                 .id("doc-tree")
                 .flex_1()
+                .min_w_0()
                 .min_h_0()
                 .overflow_scroll()
                 .track_scroll(&self.text.scroll)
                 .p_2()
-                .children(
-                    indices[start..count]
-                        .iter()
-                        .map(|&i| self.row(i, &doc.rows[i], doc.outline.line_numbers, cx)),
-                )
+                .children((0..page.len()).map(|pos| self.document_item(doc, page, pos, cx)))
+                .when(!doc.grid_widths.is_empty(), |d| {
+                    d.scrollbar(&self.text.scroll, ScrollbarAxis::Both)
+                })
                 .into_any_element()
         };
         let formatted = div()

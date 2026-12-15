@@ -189,6 +189,8 @@ pub struct Document {
     /// Blocks supplied by a prefix-only external SDK viewer cannot be regenerated.
     pub prefix_blocks: bool,
     pub outline: wire::Outline,
+    /// Longest line in each inline table column, keyed by its heading row.
+    pub grid_widths: std::collections::BTreeMap<usize, Vec<usize>>,
     pub table: Option<Table>,
     pub web: Option<web::Web>,
 }

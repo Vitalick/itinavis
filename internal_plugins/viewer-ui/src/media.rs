@@ -123,7 +123,7 @@ pub(super) fn svg(xml: gpui_kit::SharedString) -> Content {
     }
 }
 
-fn extend(
+pub(super) fn extend(
     input: &mut dyn Read,
     bytes: &mut Vec<u8>,
     limit: usize,

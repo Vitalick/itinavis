@@ -8,8 +8,23 @@ use provider::Document;
 mod source;
 use source::Source;
 
-use document::{MAX_BYTES, MAX_DEPTH, MAX_LINKS, Row, Style};
-use pulldown_cmark::{CodeBlockKind, Event as MdEvent, Options, Parser as MdParser, Tag, TagEnd};
+use document::{MAX_BYTES, MAX_DEPTH, MAX_LINKS, Row, Style, grid};
+use pulldown_cmark::{
+    Alignment, CodeBlockKind, Event as MdEvent, Options, Parser as MdParser, Tag, TagEnd,
+};
+
+/// # Safety
+/// The host lends the same live input and synchronous context to both sinks.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn itinavis_document_grid_v1(
+    bytes: *const u8,
+    len: usize,
+    sink: document::Sink,
+    cells: grid::Emit,
+) -> bool {
+    // SAFETY: all parts are emitted within this one call.
+    unsafe { provider::parse(bytes, len, sink, Some(cells)) }
+}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn itinavis_outline_v1() -> document::Outline {
@@ -28,7 +43,7 @@ fn build(doc: &mut Document, src: &str) -> Result<(), String> {
 
 fn flush(doc: &mut Document, row: &mut Row) -> Result<(), String> {
     let mut row = std::mem::take(row);
-    if !row.text.is_empty() || !row.links.is_empty() {
+    if !row.text.is_empty() || !row.links.is_empty() || row.grid.is_some() {
         if row.style == Style::Code && row.text.ends_with('\n') {
             row.text.pop();
         }
@@ -50,7 +65,10 @@ fn markdown(doc: &mut Document, src: &Source) -> Result<(), String> {
     let mut lists = Vec::new();
     let mut link = None;
     let mut link_bytes = 0;
-    let mut cells = 0usize;
+    let mut columns = Vec::new();
+    let mut header = 0;
+    let mut cell_budget = MAX_BYTES;
+    let mut marks = Vec::<u8>::new();
     let mut row = Row::default();
     for (event, span) in MdParser::new_ext(src.text, flags).into_offset_iter() {
         if let MdEvent::Start(_) = event {
@@ -69,6 +87,14 @@ fn markdown(doc: &mut Document, src: &Source) -> Result<(), String> {
                 | TagEnd::Item
                 | TagEnd::TableHead
                 | TagEnd::TableRow => flush(doc, &mut row)?,
+                TagEnd::TableCell => {
+                    if let Some(cell) = row.grid.as_mut().and_then(|g| g.cells.last_mut()) {
+                        cell.range.end = row.text.len();
+                    }
+                }
+                TagEnd::Strong | TagEnd::Emphasis | TagEnd::Strikethrough => {
+                    marks.pop();
+                }
                 TagEnd::List(_) => {
                     lists.pop();
                 }
@@ -99,7 +125,11 @@ fn markdown(doc: &mut Document, src: &Source) -> Result<(), String> {
                 quotes += 1;
                 continue;
             }
-            MdEvent::Start(Tag::Table(_)) => continue,
+            MdEvent::Start(Tag::Table(align)) => {
+                columns = align;
+                header = doc.rows.len();
+                continue;
+            }
             _ => {}
         }
         if row.line == 0 {
@@ -111,6 +141,7 @@ fn markdown(doc: &mut Document, src: &Source) -> Result<(), String> {
             row.depth = lists.len() + quotes.saturating_sub(1);
             src.locate(&mut row, span.clone());
         }
+        let inline_code = matches!(event, MdEvent::Code(_));
         match event {
             MdEvent::Start(Tag::Item) => {
                 row.title = match lists.last_mut() {
@@ -134,14 +165,38 @@ fn markdown(doc: &mut Document, src: &Source) -> Result<(), String> {
             }
             MdEvent::Start(Tag::HtmlBlock) => row.style = Style::Code,
             MdEvent::Start(Tag::TableHead | Tag::TableRow) => {
-                cells = 0;
                 row.style = Style::Table;
+                row.grid = Some(Box::new(grid::Grid {
+                    header,
+                    cells: Vec::new(),
+                }));
             }
             MdEvent::Start(Tag::TableCell) => {
-                if cells > 0 {
+                // GFM fills in absent trailing cells. Bound that expansion
+                // even for very wide tables with many short rows.
+                cell_budget = cell_budget.checked_sub(1).ok_or("limit")?;
+                let cells = &mut row.grid.as_mut().ok_or("invalid")?.cells;
+                if !cells.is_empty() {
                     row.text.push_str("   │   ");
                 }
-                cells += 1;
+                let align = match columns.get(cells.len()) {
+                    Some(Alignment::Center) => grid::Align::Center,
+                    Some(Alignment::Right) => grid::Align::Right,
+                    _ => grid::Align::Left,
+                };
+                cells.push(grid::Cell {
+                    range: row.text.len()..row.text.len(),
+                    align,
+                    marks: Vec::new(),
+                });
+            }
+            MdEvent::Start(tag @ (Tag::Strong | Tag::Emphasis | Tag::Strikethrough)) => {
+                let bit = match tag {
+                    Tag::Strong => grid::BOLD,
+                    Tag::Emphasis => grid::ITALIC,
+                    _ => grid::STRIKE,
+                };
+                marks.push(marks.last().copied().unwrap_or_default() | bit);
             }
             MdEvent::Start(Tag::Image { .. }) => images += 1,
             MdEvent::Start(Tag::Link { dest_url, .. })
@@ -158,8 +213,33 @@ fn markdown(doc: &mut Document, src: &Source) -> Result<(), String> {
                 link = Some((row.text.len(), dest_url.into_string()));
             }
             MdEvent::TaskListMarker(checked) => row.title = if checked { "☑" } else { "☐" }.into(),
+            MdEvent::InlineHtml(s)
+                if row.grid.is_some()
+                    && matches!(s.to_ascii_lowercase().as_str(), "<br>" | "<br />" | "<br/>") =>
+            {
+                row.text.push('\n');
+            }
             MdEvent::Text(s) | MdEvent::Code(s) | MdEvent::Html(s) | MdEvent::InlineHtml(s) => {
-                row.text.push_str(&s)
+                let start = row.text.len();
+                row.text.push_str(&s);
+                if let Some(cell) = row.grid.as_mut().and_then(|g| g.cells.last_mut()) {
+                    let mut flags = marks.last().copied().unwrap_or_default();
+                    if inline_code {
+                        flags |= grid::CODE;
+                    }
+                    if (flags != 0 || link.is_some()) && start < row.text.len() {
+                        cell.marks.push(grid::Mark {
+                            start,
+                            end: row.text.len(),
+                            flags,
+                            link: if link.is_some() {
+                                (row.links.len() + 1) as u8
+                            } else {
+                                0
+                            },
+                        });
+                    }
+                }
             }
             MdEvent::SoftBreak => row.text.push(' '),
             MdEvent::HardBreak => row.text.push('\n'),
@@ -176,6 +256,29 @@ fn markdown(doc: &mut Document, src: &Source) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn table_cells_follow_the_parser_including_escaped_pipes_and_empty_values() {
+        let src = "# Тест\n\n| A | B | C |\n|:--|:-:|--:|\n| **я\\|ты** | x   │   y | 42 |\n| a<br>b ||\n";
+        let mut doc = Document::default();
+        build(&mut doc, src).unwrap();
+        assert_eq!(doc.rows.len(), 4);
+        let row = &doc.rows[2];
+        let grid = row.grid.as_ref().unwrap();
+        assert_eq!((grid.header, row.line), (1, 5));
+        assert_eq!(grid.cells.len(), 3);
+        let [a, b, c] = [&grid.cells[0], &grid.cells[1], &grid.cells[2]];
+        assert_eq!(&row.text[a.range.clone()], "я|ты");
+        assert_eq!(&row.text[b.range.clone()], "x   │   y");
+        assert_eq!(&row.text[c.range.clone()], "42");
+        assert_eq!(a.marks[0].flags, grid::BOLD);
+        assert_eq!(b.align, grid::Align::Center);
+        assert_eq!(c.align, grid::Align::Right);
+        let row = &doc.rows[3];
+        let cells = &row.grid.as_ref().unwrap().cells;
+        assert_eq!(&row.text[cells[0].range.clone()], "a\nb");
+        assert!(cells[1].range.is_empty() && cells[2].range.is_empty());
+    }
 
     #[test]
     fn outline_uses_real_headings_their_nesting_and_original_positions() {

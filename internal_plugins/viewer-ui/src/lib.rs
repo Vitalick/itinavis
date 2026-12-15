@@ -255,6 +255,7 @@ impl PreviewPane {
             drop(lifetime);
             let _ = pane.update(cx, |pane, cx| {
                 pane.content = result.unwrap_or_else(|e| Content::Error(e.to_string().into()));
+                pane.autoload_map(cx);
                 if pane.can_edit() {
                     cx.emit(EditabilityChanged);
                 }

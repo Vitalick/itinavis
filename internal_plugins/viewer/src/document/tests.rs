@@ -66,6 +66,32 @@ fn markdown_omits_incomplete_headings_in_a_partial_preview() {
 }
 
 #[test]
+fn markdown_grid_limits_extreme_width_even_with_tiny_cells() {
+    let columns = 1801;
+    let src = format!("{}|\n{}|\n", "|x".repeat(columns), "|---".repeat(columns));
+    assert_eq!(
+        Document::parse(Kind::Markdown, &src).err().as_deref(),
+        Some("limit")
+    );
+}
+
+#[test]
+fn markdown_grid_keeps_source_rows_in_a_filtered_or_truncated_document() {
+    let src = "# Тест\n\n|Field|Rate|\n|:--|--:|\n|**alpha**|10|\n|a\\|б|20|\n\n| Next |\n| -- |\n| data |\n| unfinished";
+    let doc = Document::preview(Kind::Markdown, src, "md", true).unwrap();
+    assert_eq!(doc.grid_widths[&1], [5, 4]);
+    assert_eq!(doc.grid_widths[&4], [4]);
+    assert_eq!(doc.rows.len(), 6);
+    let row = &doc.rows[3];
+    let grid = row.grid.as_ref().unwrap();
+    assert_eq!(grid.header, 1);
+    assert_eq!(row.line, 6);
+    assert_eq!(grid.cells[1].align, wire::grid::Align::Right);
+    assert_eq!(&row.text[grid.cells[0].range.clone()], "a|б");
+    assert_eq!(doc.matching("A|Б", &Default::default()), [3]);
+}
+
+#[test]
 fn csv_and_map_visitors_transfer_the_full_data_through_the_native_abi() {
     if Kind::Table.available() {
         let doc =

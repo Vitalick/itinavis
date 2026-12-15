@@ -2,6 +2,8 @@
 //! synchronous call. The receiving side owns any copies it retains.
 use std::{ffi::c_void, marker::PhantomData};
 
+#[path = "document/grid.rs"]
+pub mod grid;
 #[path = "document/table.rs"]
 pub mod table;
 #[path = "document/web.rs"]
@@ -38,6 +40,7 @@ pub struct Row {
     pub children: usize,
     pub style: Style,
     pub links: Vec<(String, String)>,
+    pub grid: Option<Box<grid::Grid>>,
 }
 
 #[repr(C)]
