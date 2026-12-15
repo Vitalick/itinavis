@@ -81,6 +81,14 @@ pub enum PaneCommand {
     Delete,
 }
 
+/// Outcome of the main directory listing, independent of sidebar and search errors.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ListingStatus {
+    Pending,
+    Ready,
+    Failed,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Row {
     Parent,
@@ -109,6 +117,7 @@ pub struct FilePane {
     error: Option<String>,
     retry: Option<(Visit, Option<usize>)>,
     load: Option<Load>,
+    last_listing: ListingStatus,
     marked: HashSet<PathBuf>,
     gestures: selection::Gestures,
     cursor_menu: FocusHandle,
@@ -199,6 +208,7 @@ impl FilePane {
             error: None,
             retry: None,
             load: None,
+            last_listing: ListingStatus::Pending,
             options,
             columns: ColumnSettings::default(),
             table: columns::Table::default(),
@@ -299,6 +309,16 @@ impl FilePane {
 
     pub fn ready(&self) -> bool {
         self.load.is_none() && !self.history.is_empty() && !self.is_computer()
+    }
+
+    /// A failed navigation can leave a usable previous folder (`ready()`).
+    /// Deriving Pending from the task lets cancellation restore the last outcome.
+    pub fn listing_status(&self) -> ListingStatus {
+        if self.load.is_some() {
+            ListingStatus::Pending
+        } else {
+            self.last_listing
+        }
     }
 
     pub fn current(&self) -> Option<&Entry> {
@@ -560,6 +580,7 @@ impl FilePane {
         entries: Vec<Entry>,
         cx: &mut Context<Self>,
     ) {
+        self.last_listing = ListingStatus::Ready;
         // A descent in columns mode moves the current entries into a side column.
         let cursor = self.current().map(|e| e.path.clone());
         self.prepare_columns(&target.path);
@@ -652,6 +673,7 @@ impl FilePane {
                         }
                     }
                     Err(error) => {
+                        pane.last_listing = ListingStatus::Failed;
                         pane.failed_address();
                         pane.error = Some(format!("{} · {error}", pane.path_label(&target.path)));
                         pane.retry = Some((target, history_ix));

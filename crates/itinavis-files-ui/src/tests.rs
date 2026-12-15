@@ -77,7 +77,7 @@ async fn cursor_glides_over_one_row_without_delaying_selection(cx: &mut TestAppC
     assert_eq!(sample(cx).0, start);
 }
 
-use super::{FilePane, Navigation, PaneOptions};
+use super::{FilePane, ListingStatus, Navigation, PaneOptions};
 use gpui_kit::{
     AppContext, ScrollDelta, TestAppContext, point, px, size,
     test::{TestQueryExt, TestWindowExt},
@@ -150,6 +150,52 @@ fn cursor(pane: &FilePane) -> &Path {
 }
 
 #[gpui_kit::test]
+fn listing_status_tracks_results_reloads_and_cancelled_navigation(cx: &mut TestAppContext) {
+    use ListingStatus::{Failed, Pending, Ready};
+    let pane = cx.new(|cx| {
+        let folder = root(Arc::default()).at("/blocked".into());
+        let pane = FilePane::new(folder, PaneOptions::default(), cx);
+        assert_eq!(pane.listing_status(), Pending);
+        pane
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.listing_status(), Failed);
+        p.go_to("/empty".into(), cx);
+        assert_eq!(p.listing_status(), Pending);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.listing_status(), Ready);
+        p.reload(cx);
+        assert_eq!(p.listing_status(), Pending);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.listing_status(), Ready);
+        p.go_to("/blocked".into(), cx);
+        assert_eq!(p.listing_status(), Pending);
+        p.set_path_locked(true, cx);
+        assert_eq!(p.listing_status(), Ready);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.listing_status(), Ready);
+        p.set_path_locked(false, cx);
+        p.go_to("/blocked".into(), cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert!(p.ready());
+        assert_eq!(p.listing_status(), Failed);
+        p.go_to("/another".into(), cx);
+        p.set_path_locked(true, cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, _| assert_eq!(p.listing_status(), Failed));
+}
+
+#[gpui_kit::test]
 async fn inline_address_keeps_invalid_input_and_cancels_without_navigation(
     cx: &mut TestAppContext,
 ) {
@@ -187,11 +233,13 @@ async fn inline_address_keeps_invalid_input_and_cancels_without_navigation(
     edit(cx, "/root/beta", "escape");
     pane.update(cx, |p, _| {
         assert!(p.address.is_none());
-        assert!(p.error.is_none());
+        assert!(p.error.is_none() && p.retry.is_none());
+        assert_eq!(p.listing_status(), ListingStatus::Failed);
         assert_eq!(p.folder.path, Path::new("/root"));
     });
     edit(cx, "/root/папка с пробелами", "enter");
     pane.update(cx, |p, _| {
+        assert_eq!(p.listing_status(), ListingStatus::Ready);
         assert!(p.address.is_none());
         assert!(p.on_parent());
         assert_eq!(p.folder.path, Path::new("/root/папка с пробелами"));
