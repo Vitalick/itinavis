@@ -82,6 +82,21 @@ impl SavedTab {
 }
 
 impl SavedLayout {
+    /// Blank windows are live drop targets. Only keep one when the entire
+    /// desktop is empty. Promote a populated window with its own placement
+    /// before creating any native window, including for older profiles.
+    fn with_desktop_windows(mut self, windows: impl Iterator<Item = Self>) -> Self {
+        let mut populated = windows.filter(|window| !window.groups.is_empty());
+        if self.groups.is_empty()
+            && let Some(mut first) = populated.next()
+        {
+            first.startup = self.startup;
+            self = first;
+        }
+        self.others = populated.take(63).collect();
+        self
+    }
+
     fn valid(&self) -> bool {
         // An empty window has no tab groups. An empty group inside a split
         // still indicates a broken snapshot and must trigger backup recovery.
@@ -273,24 +288,14 @@ impl Workspace {
     }
 
     fn desktop_snapshot(&self, cx: &Context<Self>) -> SavedLayout {
-        let mut all = self.closed_windows.clone();
-        // Keep the empty window first so a launch folder can fill it without
-        // replacing a real tab in a window that was closed before it.
-        if self.files.is_empty() {
-            all.insert(0, self.snapshot(cx));
-        } else {
-            all.push(self.snapshot(cx));
-        }
-        all.extend(
-            Self::other_workspaces(cx)
-                .iter()
-                .filter(|w| w.read(cx).secondary_window)
-                .take(64_usize.saturating_sub(all.len()))
-                .map(|w| w.read(cx).snapshot(cx)),
-        );
-        let mut saved = all.remove(0);
-        saved.others = all;
-        saved
+        let mut saved = self.closed_windows.clone();
+        saved.push(self.snapshot(cx));
+        let primary = saved.remove(0);
+        let others = Self::other_workspaces(cx)
+            .into_iter()
+            .filter(|w| w.read(cx).secondary_window)
+            .map(|w| w.read(cx).snapshot(cx));
+        primary.with_desktop_windows(saved.into_iter().chain(others))
     }
 
     /// Keep a single writer after the first window closes. Retain its panes
@@ -316,7 +321,7 @@ impl Workspace {
             .find(|other| other.read(cx).secondary_window)
         {
             let mut closed = std::mem::take(&mut self.closed_windows);
-            if self.should_save_layout() && closed.len() < 63 {
+            if !self.files.is_empty() && self.should_save_layout() && closed.len() < 63 {
                 closed.push(self.snapshot(cx));
             }
             next.update(cx, |w, _| {

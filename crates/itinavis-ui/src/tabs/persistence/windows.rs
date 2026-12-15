@@ -73,7 +73,7 @@ pub(crate) fn initial_bounds(cx: &App) -> WindowBounds {
 }
 
 fn decode(bytes: &[u8]) -> io::Result<SavedLayout> {
-    let layout: SavedLayout = serde_json::from_slice(bytes)?;
+    let mut layout: SavedLayout = serde_json::from_slice(bytes)?;
     if layout.version != 1 {
         return Err(io::ErrorKind::Unsupported.into());
     }
@@ -86,7 +86,10 @@ fn decode(bytes: &[u8]) -> io::Result<SavedLayout> {
     {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    Ok(layout)
+    // Validate the full snapshot first, so a malformed split still triggers
+    // recovery from the backup instead of being mistaken for a blank window.
+    let others = std::mem::take(&mut layout.others);
+    Ok(layout.with_desktop_windows(others.into_iter()))
 }
 
 pub(super) fn read_layout() -> Option<SavedLayout> {

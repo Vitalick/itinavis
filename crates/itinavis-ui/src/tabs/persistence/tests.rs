@@ -1,6 +1,14 @@
-use super::{Arc, Layout, LocalFiles, Location, SavedGroup, Workspace, windows};
+use super::{
+    Arc, Layout, LocalFiles, Location, SavedGroup, SavedLayout, Workspace, settings, windows,
+};
 use gpui_kit::{AppContext, TestAppContext};
 use itinavis_files_ui::{FileDesign, FileLayout};
+
+// Inspect the saved file itself so legacy-layout recovery cannot mask a bad write.
+fn saved_desktop() -> SavedLayout {
+    let path = settings::config_file("workspace.json").unwrap();
+    serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+}
 
 async fn close_pair(cx: &mut TestAppContext, empty_first: bool) {
     let temp = tempfile::tempdir().unwrap();
@@ -42,9 +50,9 @@ async fn close_pair(cx: &mut TestAppContext, empty_first: bool) {
         });
     })
     .unwrap();
-    let saved = windows::read_layout().unwrap();
-    assert!(saved.groups.is_empty());
-    assert_eq!(saved.others.len(), 1);
+    let saved = saved_desktop();
+    assert_eq!(saved.groups[&0].tabs[0].path.as_ref(), Some(&child));
+    assert!(saved.others.is_empty());
     let mut order = [(main, empty), (other, real)];
     if !empty_first {
         order.reverse();
@@ -58,13 +66,9 @@ async fn close_pair(cx: &mut TestAppContext, empty_first: bool) {
         drop(workspace);
         cx.run_until_parked();
     }
-    let mut saved = windows::read_layout().unwrap();
-    assert!(saved.groups.is_empty());
-    assert_eq!(saved.others.len(), 1);
-    assert_eq!(
-        saved.others[0].groups[&0].tabs[0].path.as_ref(),
-        Some(&child)
-    );
+    let saved = saved_desktop();
+    assert_eq!(saved.groups[&0].tabs[0].path.as_ref(), Some(&child));
+    assert!(saved.others.is_empty());
 
     let (window, reopened) = cx
         .update(|cx| {
@@ -76,32 +80,17 @@ async fn close_pair(cx: &mut TestAppContext, empty_first: bool) {
         .await
         .unwrap();
     cx.run_until_parked();
-    cx.update_window(window, |_, win, cx| {
+    cx.update_window(window, |_, _, cx| {
         reopened.update(cx, |w, cx| {
-            assert!(w.restored && w.files.is_empty() && w.groups.is_empty());
-            assert!(w.ratios.is_empty() && w.recent.is_empty());
-            assert_eq!(w.layout, Layout::Pane(0));
-            assert_eq!(w.active, 0);
-            let others = Workspace::other_workspaces(cx);
-            assert_eq!(others.len(), 1);
+            assert!(w.restored);
+            assert!(Workspace::other_workspaces(cx).is_empty());
+            assert_eq!(w.files.len(), 1);
             assert_eq!(
-                others[0].read(cx).active_pane(cx).design_override(),
+                w.active_pane(cx).design_override(),
                 Some(FileDesign::Finder)
             );
-            assert_eq!(
-                others[0].read(cx).active_pane(cx).layout(),
-                FileLayout::Gallery
-            );
-            assert_eq!(others[0].read(cx).active_pane(cx).folder().path, child);
-
-            // A launch folder populates the empty primary only. Do not mutate
-            // the process-wide CLI state in a test.
-            saved.use_launch_folder();
-            assert!(saved.valid());
-            w.install_layout(saved, false, win, cx);
-            assert_eq!(w.files.len(), 1);
-            assert_eq!(w.active_pane(cx).folder().path, root.path);
-            assert_eq!(others[0].read(cx).active_pane(cx).folder().path, child);
+            assert_eq!(w.active_pane(cx).layout(), FileLayout::Gallery);
+            assert_eq!(w.active_pane(cx).folder().path, child);
         });
     })
     .unwrap();
@@ -115,6 +104,72 @@ async fn closing_empty_primary_first_keeps_the_other_window(cx: &mut TestAppCont
 #[gpui_kit::test]
 async fn closing_empty_primary_last_keeps_the_other_window(cx: &mut TestAppContext) {
     close_pair(cx, false).await;
+}
+
+#[gpui_kit::test]
+async fn empty_drop_targets_are_live_only_and_legacy_blanks_are_ignored(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let root = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (main, owner) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            let folder = root.clone();
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.update_window(main, |_, win, cx| {
+        owner.update(cx, |w, cx| w.new_window(None, win, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let (first, blank) = cx.update(|cx| {
+        owner.update(cx, |w, cx| {
+            let others = Workspace::other_workspaces(cx);
+            assert_eq!(others.len(), 1);
+            assert!(others[0].read(cx).files.is_empty());
+            w.save_layout(cx);
+            (w.snapshot(cx), others[0].read(cx).snapshot(cx))
+        })
+    });
+    assert!(saved_desktop().others.is_empty());
+
+    cx.update_window(main, |_, win, cx| {
+        owner.update(cx, |w, cx| {
+            w.close_group(0, win, cx);
+            w.save_layout(cx);
+        });
+    })
+    .unwrap();
+    let mut saved = saved_desktop();
+    assert!(saved.groups.is_empty() && saved.others.is_empty());
+    saved.use_launch_folder();
+    assert!(saved.valid() && !saved.groups.is_empty());
+
+    // Both the primary and additional windows of an older profile can be blank.
+    let path = settings::config_file("workspace.json").unwrap();
+    let mut second = first.clone();
+    second.groups.get_mut(&0).unwrap().tabs[0].title = Some("Second".into());
+    let mut old = blank.clone();
+    old.others = vec![blank.clone(), first, blank.clone(), second, blank.clone()];
+    std::fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
+    let desktop = windows::read_layout().unwrap();
+    assert_eq!(desktop.groups[&0].tabs[0].path.as_ref(), Some(&root.path));
+    assert_eq!(desktop.others.len(), 1);
+    assert_eq!(
+        desktop.others[0].groups[&0].tabs[0].title.as_deref(),
+        Some("Second")
+    );
+    old.others = vec![blank];
+    std::fs::write(path, serde_json::to_vec(&old).unwrap()).unwrap();
+    let desktop = windows::read_layout().unwrap();
+    assert!(desktop.groups.is_empty() && desktop.others.is_empty());
 }
 
 #[gpui_kit::test]
