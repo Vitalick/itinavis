@@ -1623,7 +1623,7 @@ plugins_restart: "Отметьте плагины для загрузки пос
 plugins_trust: "Нативные плагины получают права приложения. Устанавливайте их только из доверенных источников."
 plugins_filesystem: "Файловая система"
 plugins_terminal: "Терминал"
-plugins_menu: "Меню"
+plugins_interface: "Интерфейс"
 plugins_lister: "Просмотрщик"
 plugins_archive: "Архив"
 plugins_content: "Содержимое"

@@ -58,8 +58,12 @@ impl Addon {
         if addon.api != 1 {
             return Err("incompatible");
         }
+        // Keep v1 manifests working and expose one name throughout the registry.
+        if addon.kind == "menu" {
+            addon.kind = "interface".into();
+        }
         let kind = match addon.kind.as_str() {
-            "menu" => "menu",
+            "interface" => "interface",
             "content" => "content",
             "lister" => "lister",
             "terminal" => "terminal",
@@ -129,7 +133,7 @@ impl Addon {
         }
         let base = match kind {
             "terminal" => Some(Plugin::Terminal),
-            "menu" => None,
+            "interface" => None,
             _ => Some(Plugin::Files),
         };
         if let Some(base) = base {
@@ -251,7 +255,7 @@ pub(super) fn discover(
         }
         let mut entry = Entry {
             id: id.into(),
-            kind: "menu",
+            kind: "interface",
             version: 0,
             builtin: false,
             enabled: false,

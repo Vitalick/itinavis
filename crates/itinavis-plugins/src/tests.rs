@@ -23,7 +23,8 @@ fn executable_dependencies_order_optional_cycles_and_bad_manifests() {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
         }
-        let manifest = serde_json::json!({"api": if id=="broken-api" {2} else {1},"id":id,"kind":"menu",
+        let kind = if id == "early" { "menu" } else { "interface" };
+        let manifest = serde_json::json!({"api": if id=="broken-api" {2} else {1},"id":id,"kind":kind,
             "program":if id=="bad-path" {"../tool"} else {&name}, "requires":[dependency],"optional":["absent"]});
         std::fs::write(dir.join("plugin.json"), manifest.to_string()).unwrap();
     }
@@ -37,6 +38,12 @@ fn executable_dependencies_order_optional_cycles_and_bad_manifests() {
         ["early", "late"]
     );
     let entry = |id: &str| loaded.entries.iter().find(|e| e.id == id).unwrap();
+    assert_eq!(entry("import").kind, "interface");
+    for addon in loaded.addons() {
+        assert_eq!(addon.kind, "interface");
+        assert_eq!(entry(&addon.id).kind, "interface");
+    }
+    assert_eq!(entry("early").requires, ["late"]);
     assert_eq!(entry("bad-path").status, "invalid");
     assert_eq!(entry("broken-api").status, "incompatible");
     assert_eq!(entry("cycle-one").blocked_by, ["cycle-two"]);

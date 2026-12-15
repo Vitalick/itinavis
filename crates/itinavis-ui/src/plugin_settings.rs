@@ -59,7 +59,7 @@ fn kind(entry: &Entry) -> String {
     label(match entry.kind {
         "filesystem" => "plugins_filesystem",
         "terminal" => "plugins_terminal",
-        "menu" => "plugins_menu",
+        "interface" => "plugins_interface",
         "lister" => "plugins_lister",
         "archive" => "plugins_archive",
         "content" => "plugins_content",
@@ -98,7 +98,7 @@ fn matches(entry: &Entry, addon: Option<&Addon>, query: &str) -> bool {
 }
 
 fn can_run(kind: &str, has_file: bool) -> bool {
-    has_file || matches!(kind, "menu" | "terminal" | "filesystem")
+    has_file || matches!(kind, "interface" | "terminal" | "filesystem")
 }
 
 struct PluginSettings {
@@ -513,7 +513,7 @@ mod tests {
 
     #[test]
     fn only_file_providers_require_a_local_selection() {
-        for kind in ["menu", "terminal", "filesystem"] {
+        for kind in ["interface", "terminal", "filesystem"] {
             assert!(can_run(kind, false));
         }
         for kind in ["lister", "archive", "content"] {

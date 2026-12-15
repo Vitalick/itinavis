@@ -1623,7 +1623,7 @@ plugins_restart: "Select plugins to load after restarting Itinavis. The status o
 plugins_trust: "Native plugins run with the app’s permissions. Install them only from trusted sources."
 plugins_filesystem: "File system"
 plugins_terminal: "Terminal"
-plugins_menu: "Menu"
+plugins_interface: "Interface"
 plugins_lister: "Viewer"
 plugins_archive: "Archive"
 plugins_content: "Content"

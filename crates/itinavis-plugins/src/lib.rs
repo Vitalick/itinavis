@@ -31,7 +31,7 @@ impl Plugin {
             Terminal | LocalTerminal | Ssh | Raw | Serial | Telnet => "terminal",
             Viewer => "lister",
             Analysis => "content",
-            Search | Editor | Sql | Import | Transfers => "menu",
+            Search | Editor | Sql | Import | Transfers => "interface",
         }
     }
 }

@@ -32,7 +32,7 @@ Place a directory named after the plugin ID under `plugins/`. Include a UTF-8 `p
 {
   "api": 1,
   "id": "file-info",
-  "kind": "menu",
+  "kind": "interface",
   "title": "File information",
   "program": "file-info",
   "requires": ["files"],
@@ -46,14 +46,16 @@ IDs use lowercase ASCII letters, digits and hyphens, up to 64 characters. They m
 
 | Kind | Invocation and result |
 | --- | --- |
-| `menu` | A Tools command receives `{"op":"menu","path":null}` or the current local file path. Returns UTF-8 text. |
+| `interface` | A Tools command receives `{"op":"menu","path":null}` or the current local file path. Returns UTF-8 text. |
 | `content` | An explicit file inspector receives `{"op":"content","path":"..."}`. Returns UTF-8 text for a dialog. The optional size-map adapter is described below. |
 | `archive` | Specify `extensions`, for example `["zip"]`. Opens the selected local archive as a read-only tab. |
 | `filesystem` | Opens a read-only virtual root in a file tab. |
 | `terminal` | Runs the local program in an interactive PTY. It receives terminal I/O directly. |
 | `lister` | Requires `viewer`. Uses the existing `itinavis-viewer-v1` preview protocol. F3 honors explicit associations first when external viewers are enabled. See the [viewer guide](README.md). |
 
-Menu, content, archive and filesystem programs receive the argument `itinavis-plugin-v1`, one JSON request on standard input and EOF. Return bytes on standard output and exit with code 0. Requests are limited to 64 KiB, text replies to 256 KiB and each call to 15 seconds. The host treats response text as data. It does not execute it.
+The `interface` kind covers extensions to the user interface. API v1 supports menu commands. Themes and other appearance settings are planned for this kind. Existing manifests with `"kind":"menu"` still load and appear as `interface`.
+
+Interface, content, archive and filesystem programs receive the argument `itinavis-plugin-v1`, one JSON request on standard input and EOF. Return bytes on standard output and exit with code 0. Requests are limited to 64 KiB, text replies to 256 KiB and each call to 15 seconds. The host treats response text as data. It does not execute it.
 
 Virtual folders receive `{"op":"list","path":"/"}` and return a JSON array such as `[{"name":"docs","kind":"folder"},{"name":"note.txt","kind":"file","size":3}]`. Names must be unique direct children. A request such as `{"op":"read","path":"/note.txt"}` returns the raw bytes. Archive requests also contain an absolute local `archive` path. Limits are 100,000 rows, 8 MiB per listing, 64 MiB per file and 4,096 UTF-8 bytes per path. See `sdk/examples/zip` and `sdk/examples/virtual-files`. Run `./packaging/Test-PluginSdk.ps1` to build both examples and read their data through the application adapter.
 

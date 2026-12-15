@@ -7,7 +7,7 @@ use std::io;
 
 impl Workspace {
     pub(crate) fn addon_ready(&self, addon: &itinavis_plugins::Addon, cx: &App) -> bool {
-        matches!(addon.kind.as_str(), "menu" | "terminal" | "filesystem")
+        matches!(addon.kind.as_str(), "interface" | "terminal" | "filesystem")
             || (self.addon_file_available(cx)
                 && self
                     .active_pane(cx)
@@ -63,9 +63,15 @@ impl Workspace {
                     self.show_preview(Some(viewer), cx);
                 }
             }
-            "content" | "menu" => {
+            "content" | "interface" => {
+                // A menu command is one operation of an interface extension.
+                let op = if addon.kind == "interface" {
+                    "menu"
+                } else {
+                    "content"
+                };
                 let job = cx.background_spawn(async move {
-                    let request = serde_json::json!({"op":addon.kind,"path":path});
+                    let request = serde_json::json!({"op":op,"path":path});
                     let output = addon.invoke(request, 256 * 1024)?;
                     String::from_utf8(output)
                         .map_err(|_| io::Error::from(io::ErrorKind::InvalidData))

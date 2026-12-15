@@ -1,4 +1,4 @@
-//! A single invocation of a menu, content, archive or filesystem provider.
+//! A single invocation of an interface, content, archive or filesystem provider.
 pub use serde_json::{Value, json};
 use std::io::{self, Read, Write};
 

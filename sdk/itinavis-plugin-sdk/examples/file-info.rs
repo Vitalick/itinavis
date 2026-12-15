@@ -1,4 +1,4 @@
-//! Build this example as a menu command or a content inspector.
+//! An interface plugin handling a menu command, also usable as a content inspector.
 use itinavis_plugin_sdk::run;
 use std::{io, path::Path};
 
