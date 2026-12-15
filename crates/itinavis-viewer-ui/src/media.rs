@@ -9,7 +9,7 @@ use itinavis_viewer::{PREVIEW_LIMIT, raster};
 use std::io::{self, ErrorKind, Read};
 use std::sync::Arc;
 
-const MEDIA_LIMIT: usize = 64 * 1024 * 1024;
+const MEDIA_LIMIT: usize = raster::api::MAX_DOCUMENT;
 const SNIFF: usize = PREVIEW_LIMIT + 1;
 
 pub(super) struct Document {
@@ -26,18 +26,23 @@ pub(super) struct Picture {
 }
 
 impl Picture {
-    fn new(mut pixels: RgbaImage, document: Option<Document>) -> Self {
-        let (width, height) = pixels.dimensions();
+    fn new(pixels: raster::Pixels, document: Option<Document>) -> io::Result<Self> {
+        let raster::Pixels {
+            width,
+            height,
+            rgba,
+        } = pixels;
+        let mut pixels = RgbaImage::from_raw(width, height, rgba).ok_or(ErrorKind::InvalidData)?;
         // GPUI expects BGRA, including on the Windows D3D renderer.
         for pixel in pixels.pixels_mut() {
             pixel.0.swap(0, 2);
         }
-        Self {
+        Ok(Self {
             image: Arc::new(RenderImage::new(vec![Frame::new(pixels)])),
             width,
             height,
             document,
-        }
+        })
     }
 }
 
@@ -60,8 +65,9 @@ pub(super) fn page(data: Arc<Vec<u8>>, index: u32) -> Content {
     #[cfg(windows)]
     {
         display(
-            itinavis_viewer::pdf::render(&data, index)
-                .map(|(pixels, count)| Picture::new(pixels, Some(Document { data, index, count }))),
+            itinavis_viewer::pdf::render(&data, index).and_then(|(pixels, count)| {
+                Picture::new(pixels, Some(Document { data, index, count }))
+            }),
         )
     }
     #[cfg(not(windows))]
@@ -133,15 +139,11 @@ pub(super) fn load(
         }
     }
 
-    let pdf = bytes.starts_with(b"%PDF-");
-    // The BMP detector checks only "BM". Every supported BMP has zero
-    // bytes in its header (even a 64 MiB length or pixel offset has one).
-    // Do not mistake ordinary text like "BMP notes" for a remote image.
-    let bitmap_text = bytes.starts_with(b"BM") && !bytes.contains(&0);
-    if !fallback && !bitmap_text && (pdf || raster::supports(&bytes)) {
-        if pdf && !cfg!(windows) {
-            return Ok(display(Err(ErrorKind::Unsupported.into())));
-        }
+    #[cfg(windows)]
+    let pdf = !fallback && itinavis_viewer::pdf::supports(&bytes);
+    #[cfg(not(windows))]
+    let pdf = false;
+    if !fallback && (pdf || raster::supports(&bytes)) {
         if bytes.len() == SNIFF {
             if mode == ReadMode::Text || (remote && mode == ReadMode::Initial) {
                 return Ok(Content::Request(file));
@@ -157,7 +159,7 @@ pub(super) fn load(
         return Ok(if pdf {
             page(Arc::new(bytes), 0)
         } else {
-            display(raster::decode(&bytes).map(|pixels| Picture::new(pixels, None)))
+            display(raster::decode(&bytes).and_then(|pixels| Picture::new(pixels, None)))
         });
     }
     let mut preview = viewer.read(&file.path, bytes.as_slice())?;
@@ -208,15 +210,20 @@ mod tests {
     }
 
     fn sample(remote: bool) -> (Arc<Source>, Location) {
-        let color = image::Rgba([31, 127, 255, 255]);
-        let pixels = RgbaImage::from_pixel(100, 100, color);
-        let mut bytes = Cursor::new(Vec::new());
-        pixels
-            .write_to(&mut bytes, image::ImageFormat::Bmp)
-            .unwrap();
-        assert!(bytes.get_ref().len() > SNIFF);
+        // A 100x100, 24-bit BMP fixture needs no encoder in the host.
+        let mut bytes = vec![0; 54];
+        bytes[..2].copy_from_slice(b"BM");
+        bytes[2..6].copy_from_slice(&30_054u32.to_le_bytes());
+        bytes[10] = 54;
+        bytes[14] = 40;
+        bytes[18] = 100;
+        bytes[22] = 100;
+        bytes[26] = 1;
+        bytes[28] = 24;
+        bytes.extend([255, 127, 31].repeat(10_000));
+        assert!(bytes.len() > SNIFF);
         let source = Arc::new(Source {
-            bytes: bytes.into_inner(),
+            bytes,
             requests: Mutex::default(),
             remote,
         });
@@ -225,6 +232,47 @@ mod tests {
             source: source.clone(),
         };
         (source, file)
+    }
+
+    #[test]
+    fn disabled_listers_leave_remote_files_in_the_prefix_viewer() {
+        const DISABLED: &str = "image,pdf";
+        // The plugin registry is initialized once per process. Isolate this
+        // test from other tests without mutating their environment.
+        if std::env::var("ITINAVIS_DISABLE_PLUGINS").as_deref() != Ok(DISABLED) {
+            let result = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "media::tests::disabled_listers_leave_remote_files_in_the_prefix_viewer",
+                ])
+                .env("ITINAVIS_DISABLE_PLUGINS", DISABLED)
+                .status()
+                .unwrap();
+            assert!(result.success());
+            return;
+        }
+        for prefix in [b"BM".as_slice(), b"%PDF-1.4\n"] {
+            let mut bytes = vec![0; SNIFF + 100];
+            bytes[..prefix.len()].copy_from_slice(prefix);
+            let source = Arc::new(Source {
+                bytes,
+                requests: Mutex::default(),
+                remote: true,
+            });
+            let file = Location {
+                path: "binary".into(),
+                source: source.clone(),
+            };
+            assert!(matches!(
+                load(file, &Viewer::default(), None, ReadMode::Initial, || true),
+                Ok(Content::Ready {
+                    format: itinavis_viewer::Format::Hex,
+                    truncated: true,
+                    ..
+                })
+            ));
+            assert_eq!(*source.requests.lock().unwrap(), [SNIFF as u64]);
+        }
     }
 
     #[test]
@@ -260,6 +308,25 @@ mod tests {
             Ok(Content::Picture(_))
         ));
         assert_eq!(source.requests.lock().unwrap().len(), 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn remote_pdf_waits_for_confirmation_without_decoding() {
+        let source = Arc::new(Source {
+            bytes: b"%PDF-1.4\n".repeat(SNIFF),
+            requests: Mutex::default(),
+            remote: true,
+        });
+        let file = Location {
+            path: "document.bin".into(),
+            source: source.clone(),
+        };
+        assert!(matches!(
+            load(file, &Viewer::default(), None, ReadMode::Initial, || true),
+            Ok(Content::Request(_))
+        ));
+        assert_eq!(*source.requests.lock().unwrap(), [SNIFF as u64]);
     }
 
     #[test]

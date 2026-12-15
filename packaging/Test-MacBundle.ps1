@@ -12,7 +12,7 @@ $binaries = 'itinavis-ui','itinavis-cli','itinavis-outline','itinavis-table'
 foreach ($name in $binaries) {
     [IO.File]::WriteAllText((Join-Path $release $name), "fixture $name")
 }
-$modules = 'itinavis-ssh.dylib','itinavis-sftp.dylib','itinavis-s3.dylib'
+$modules = 'terminal-ssh.dylib','filesystem-sftp.dylib','filesystem-s3.dylib'
 [IO.Directory]::CreateDirectory((Join-Path $release 'plugins')) | Out-Null
 foreach ($name in $modules) {
     [IO.File]::WriteAllText((Join-Path $release "plugins/$name"), "module $name")

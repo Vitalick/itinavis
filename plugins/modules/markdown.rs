@@ -2,10 +2,10 @@
 pub mod sdk;
 
 register! {
-    Rclone, 1,
-    requires: [Files],
+    Markdown, 1,
+    requires: [Viewer],
     optional: [],
-    schemes: ["rclone"],
+    schemes: [],
     commands: [],
     menu: [],
 }

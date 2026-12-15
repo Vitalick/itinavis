@@ -18,7 +18,7 @@ impl Workspace {
         let Some(addon) = registry()
             .addons()
             .iter()
-            .find(|a| a.id == id && a.adapter.is_none())
+            .find(|a| a.id == id && a.can_launch())
         else {
             return;
         };

@@ -32,7 +32,9 @@ if (!$Target) {
 }
 $extension = if ($Target -match '-windows-') { 'dll' } elseif ($Target -match '-apple-darwin$') { 'dylib' } else { 'so' }
 $directory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
-$nameOnDisk = "itinavis-$Name.$extension"
+. "$PSScriptRoot/PluginNames.ps1"
+$nameOnDisk = (Get-ItinavisModuleNames $extension)[$Name]
+if (!$nameOnDisk) { throw "Plugin '$Name' is unavailable for $Target." }
 $output = Join-Path $directory $nameOnDisk
 if (!$PSCmdlet.ShouldProcess($output, "Build native plugin for $Target")) { return }
 [IO.Directory]::CreateDirectory($directory) | Out-Null

@@ -2,10 +2,10 @@
 pub mod sdk;
 
 register! {
-    Search, 1,
-    requires: [Files],
+    Toml, 1,
+    requires: [Viewer],
     optional: [],
     schemes: [],
-    commands: ["search"],
-    menu: [Search],
+    commands: [],
+    menu: [],
 }

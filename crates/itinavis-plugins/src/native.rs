@@ -34,11 +34,7 @@ impl Module {
         if !directory.is_absolute() {
             return Err("missing");
         }
-        let path = directory.join(format!(
-            "itinavis-{}.{}",
-            id.id(),
-            std::env::consts::DLL_EXTENSION
-        ));
+        let path = directory.join(id.library_name());
         if !path.symlink_metadata().is_ok_and(|m| m.is_file()) {
             return Err("missing");
         }
@@ -65,10 +61,9 @@ impl Module {
                 id,
                 Plugin::Ssh | Plugin::Sftp | Plugin::Ftp | Plugin::S3 | Plugin::Import
             ) && (module.query(sdk::REVISION, 0) < 2 || module.bytes.is_none()))
-            // These adapters need another engine even when installed alone.
-            // Reject stale registration-only copies that omit the dependency.
-            || (id == Plugin::Http && module.query(sdk::REQUIRES, 0) & Plugin::WebDav.bit() == 0)
-            || (id == Plugin::Sftp && module.query(sdk::REQUIRES, 0) & Plugin::Ssh.bit() == 0)
+            // Replacements can require extra modules, but cannot drop a
+            // dependency the host relies on (e.g. Viewer for all listers).
+            || super::bundled_dependencies(id).0 & !module.query(sdk::REQUIRES, 0) != 0
             || module.query(sdk::REQUIRES, 0)
                 & !Plugin::ALL.iter().fold(0, |mask, p| mask | p.bit())
                 != 0

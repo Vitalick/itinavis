@@ -1,152 +1,175 @@
-//! Bounded still previews. The caller limits the encoded file before reading it.
-use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader, Limits, RgbaImage};
-use std::io::{self, Cursor, ErrorKind};
+//! Host adapter shared by the independent raster and PDF listers.
+#[path = "../../../sdk/native/media.rs"]
+pub mod api;
 
-const MAX_SIDE: u32 = 16_384;
-const MAX_PIXELS: u64 = 4096 * 4096;
-const MAX_DECODED_BYTES: u64 = MAX_PIXELS * 4;
+use api::{Frame, Render, Request};
+use itinavis_plugins::{Plugin, native_symbol};
+use std::{
+    ffi::c_void,
+    io::{self, ErrorKind},
+};
 
-fn format(bytes: &[u8]) -> Option<ImageFormat> {
-    use ImageFormat::{Bmp, Gif, Ico, Jpeg, Png, Tiff, WebP};
-    image::guess_format(bytes)
-        .ok()
-        .filter(|f| matches!(f, Bmp | Gif | Ico | Jpeg | Png | Tiff | WebP))
+/// Tightly packed, top-down pixels copied from a provider into host memory.
+#[derive(Debug)]
+pub struct Pixels {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
 }
 
-/// Check the file signature without decoding or trusting a file extension.
-pub fn supports(bytes: &[u8]) -> bool {
-    format(bytes).is_some()
+struct Output {
+    page: u32,
+    pdf: bool,
+    frame: Option<(Pixels, u32)>,
+    invalid: bool,
 }
 
-fn decode_error(error: ImageError) -> io::Error {
-    let kind = match error {
-        ImageError::Limits(_) => ErrorKind::FileTooLarge,
-        ImageError::Unsupported(_) => ErrorKind::Unsupported,
-        _ => ErrorKind::InvalidData,
+unsafe extern "C" fn receive(context: *mut c_void, frame: Frame) {
+    // SAFETY: render lends its unique output until the synchronous call ends.
+    let out = unsafe { &mut *context.cast::<Output>() };
+    let max = if out.pdf {
+        api::PDF_MAX_SIDE
+    } else {
+        api::MAX_SIDE
     };
-    io::Error::new(kind, error)
+    if out.frame.is_some() || !frame.valid(out.page, max) || (!out.pdf && frame.pages != 1) {
+        out.invalid = true;
+        return;
+    }
+    let mut rgba = Vec::new();
+    if rgba.try_reserve_exact(frame.len).is_err() {
+        out.invalid = true;
+        return;
+    }
+    // SAFETY: the provider lends this buffer for the callback. Its checked
+    // byte count equals width * height * 4 and fits the host's pixel budget.
+    rgba.extend_from_slice(unsafe { std::slice::from_raw_parts(frame.pixels, frame.len) });
+    out.frame = Some((
+        Pixels {
+            width: frame.width,
+            height: frame.height,
+            rgba,
+        },
+        frame.pages,
+    ));
 }
 
-fn check_size((width, height): (u32, u32), bytes: u64) -> io::Result<()> {
-    if width == 0 || height == 0 {
-        return Err(ErrorKind::InvalidData.into());
-    }
-    // Both the decoder's native buffer (possibly 16-bit or float) and the
-    // converted RGBA8 output (possibly larger than grayscale) must fit.
-    if u64::from(width) * u64::from(height) > MAX_PIXELS || bytes > MAX_DECODED_BYTES {
+fn provider(plugin: Plugin) -> Option<Render> {
+    let name = match plugin {
+        Plugin::Image => api::IMAGE_SYMBOL,
+        Plugin::Pdf => api::PDF_SYMBOL,
+        _ => return None,
+    };
+    // SAFETY: both v1 exports have signature Render. The registry admits
+    // enabled providers only and holds their libraries for the process.
+    unsafe { native_symbol::<Render>(plugin, name) }
+}
+
+pub(crate) fn probe(plugin: Plugin, bytes: &[u8]) -> bool {
+    let Some(render) = provider(plugin) else {
+        return false;
+    };
+    let request = Request {
+        data: bytes.as_ptr(),
+        len: bytes.len(),
+        page: 0,
+        context: std::ptr::null_mut(),
+        receive: None,
+    };
+    // SAFETY: the probe only borrows bytes during the synchronous call.
+    unsafe { render(request) == api::OK }
+}
+
+pub(crate) fn render(plugin: Plugin, bytes: &[u8], page: u32) -> io::Result<(Pixels, u32)> {
+    let render = provider(plugin).ok_or(ErrorKind::Unsupported)?;
+    if bytes.len() > api::MAX_DOCUMENT {
         return Err(ErrorKind::FileTooLarge.into());
     }
-    Ok(())
+    let mut out = Output {
+        page,
+        pdf: plugin == Plugin::Pdf,
+        frame: None,
+        invalid: false,
+    };
+    let request = Request {
+        data: bytes.as_ptr(),
+        len: bytes.len(),
+        page,
+        context: std::ptr::from_mut(&mut out).cast(),
+        receive: Some(receive),
+    };
+    // SAFETY: bytes and the exclusive callback context live through this call.
+    match unsafe { render(request) } {
+        api::OK if !out.invalid => out.frame.ok_or_else(|| ErrorKind::InvalidData.into()),
+        api::LIMIT => Err(ErrorKind::FileTooLarge.into()),
+        api::UNSUPPORTED => Err(ErrorKind::Unsupported.into()),
+        api::NO_PAGE => Err(ErrorKind::InvalidInput.into()),
+        api::PROTECTED => Err(ErrorKind::PermissionDenied.into()),
+        _ => Err(ErrorKind::InvalidData.into()),
+    }
 }
 
-/// Decode one frame with EXIF orientation applied, preserving straight alpha.
-///
-/// # Errors
-/// Rejects unsupported, invalid or oversized images before returning pixels.
-pub fn decode(bytes: &[u8]) -> io::Result<RgbaImage> {
-    let format = format(bytes).ok_or(ErrorKind::Unsupported)?;
-    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
-    let mut limits = Limits::default();
-    limits.max_image_width = Some(MAX_SIDE);
-    limits.max_image_height = Some(MAX_SIDE);
-    limits.max_alloc = Some(MAX_DECODED_BYTES);
-    reader.limits(limits);
-    let mut decoder = reader.into_decoder().map_err(decode_error)?;
-    check_size(decoder.dimensions(), decoder.total_bytes())?;
-    let orientation = decoder.orientation().map_err(decode_error)?;
-    // The non-animating decoder reads only the first image of a GIF or WebP.
-    let mut image = DynamicImage::from_decoder(decoder).map_err(decode_error)?;
-    image.apply_orientation(orientation);
-    Ok(image.into_rgba8())
+/// Missing and disabled listers decline the prefix, so the normal viewer
+/// can display text or hex without requesting the entire file.
+pub fn supports(bytes: &[u8]) -> bool {
+    probe(Plugin::Image, bytes)
+}
+
+pub fn decode(bytes: &[u8]) -> io::Result<Pixels> {
+    render(Plugin::Image, bytes, 0).map(|(frame, _)| frame)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use image::codecs::{gif::GifEncoder, jpeg::JpegEncoder};
-    use image::{Frame, ImageEncoder, Rgba};
-
-    fn encode(pixels: RgbaImage, format: ImageFormat) -> Vec<u8> {
-        let mut bytes = Cursor::new(Vec::new());
-        DynamicImage::ImageRgba8(pixels)
-            .write_to(&mut bytes, format)
-            .unwrap();
-        bytes.into_inner()
-    }
 
     #[test]
-    fn preserves_color_and_alpha_without_swapping_channels() {
-        let pixels = RgbaImage::from_raw(2, 1, vec![241, 24, 10, 128, 12, 4, 192, 255]).unwrap();
-        for format in [
-            ImageFormat::Png,
-            ImageFormat::WebP,
-            ImageFormat::Bmp,
-            ImageFormat::Ico,
-            ImageFormat::Tiff,
+    fn callback_validates_dimensions_page_count_and_duplicate_replies() {
+        let rgba = [1, 2, 3, 4];
+        let frame = || Frame {
+            width: 1,
+            height: 1,
+            pages: 1,
+            pixels: rgba.as_ptr(),
+            len: 4,
+        };
+        let mut out = Output {
+            page: 0,
+            pdf: false,
+            frame: None,
+            invalid: false,
+        };
+        for bad in [
+            Frame {
+                width: u32::MAX,
+                height: u32::MAX,
+                ..frame()
+            },
+            Frame {
+                pages: 0,
+                ..frame()
+            },
+            Frame {
+                pages: 2,
+                ..frame()
+            },
+            Frame { len: 3, ..frame() },
+            Frame {
+                pixels: std::ptr::null(),
+                ..frame()
+            },
         ] {
-            let bytes = encode(pixels.clone(), format);
-            assert!(supports(&bytes[..12]));
-            assert_eq!(decode(&bytes).unwrap(), pixels, "{format:?}");
+            // SAFETY: all non-null buffers are live and bounded by rgba.
+            unsafe { receive(std::ptr::from_mut(&mut out).cast(), bad) };
+            assert!(out.invalid && out.frame.is_none());
+            out.invalid = false;
         }
-    }
-
-    #[test]
-    fn gif_returns_first_frame() {
-        let mut bytes = Vec::new();
-        let first = RgbaImage::from_pixel(2, 1, Rgba([255, 0, 0, 255]));
-        {
-            let mut encoder = GifEncoder::new(&mut bytes);
-            encoder.encode_frame(Frame::new(first.clone())).unwrap();
-            let second = RgbaImage::from_pixel(2, 1, Rgba([0, 0, 255, 255]));
-            encoder.encode_frame(Frame::new(second)).unwrap();
+        // SAFETY: each call exclusively borrows out and reads four live bytes.
+        unsafe {
+            receive(std::ptr::from_mut(&mut out).cast(), frame());
+            receive(std::ptr::from_mut(&mut out).cast(), frame());
         }
-        assert_eq!(decode(&bytes).unwrap(), first);
-    }
-
-    #[test]
-    fn jpeg_uses_exif_orientation() {
-        let mut bytes = Vec::new();
-        let mut encoder = JpegEncoder::new(&mut bytes);
-        // Little-endian TIFF directory with tag 0x0112 set to 6 (90° clockwise).
-        let exif = b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0";
-        encoder.set_exif_metadata(exif.to_vec()).unwrap();
-        encoder
-            .encode(&[0, 255], 2, 1, image::ExtendedColorType::L8)
-            .unwrap();
-        let pixels = decode(&bytes).unwrap();
-        assert_eq!(pixels.dimensions(), (1, 2));
-        assert!(pixels[(0, 0)][0] < pixels[(0, 1)][0]);
-    }
-
-    #[test]
-    fn rejects_unknown_formats_and_broken_headers() {
-        for bytes in [b"".as_slice(), b"note.png", b"<svg/>", b"P6\n1 1\n255\nabc"] {
-            assert!(!supports(bytes));
-            assert_eq!(decode(bytes).unwrap_err().kind(), ErrorKind::Unsupported);
-        }
-        for bytes in [
-            b"\x89PNG\r\n\x1a\n".as_slice(),
-            b"GIF89a",
-            b"\xff\xd8\xff",
-            b"RIFF\0\0\0\0WEBP",
-            b"BM",
-            b"\0\0\x01\0",
-            b"II*\0",
-        ] {
-            assert!(supports(bytes));
-            assert!(decode(bytes).is_err());
-        }
-    }
-
-    #[test]
-    fn bounds_both_dimensions_pixels_and_native_bytes() {
-        for (w, h) in [(MAX_SIDE + 1, 1), (1, MAX_SIDE + 1)] {
-            let bytes = encode(RgbaImage::new(w, h), ImageFormat::Png);
-            assert_eq!(decode(&bytes).unwrap_err().kind(), ErrorKind::FileTooLarge);
-        }
-        assert!(check_size((0, 1), 0).is_err());
-        assert!(check_size((4096, 4096), MAX_DECODED_BYTES).is_ok());
-        assert!(check_size((4096, 4097), MAX_PIXELS + 4096).is_err());
-        assert!(check_size((4096, 4096), MAX_PIXELS * 8).is_err());
+        assert!(out.invalid);
+        assert_eq!(out.frame.unwrap().0.rgba, rgba);
     }
 }

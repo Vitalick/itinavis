@@ -27,8 +27,8 @@ try {
     $binaries = @('itinavis-ui','itinavis-cli') + $plugins
     $ext = if ($IsWindows) { 'dll' } elseif ($IsMacOS) { 'dylib' } else { 'so' }
     # Package the source-controlled list, never a user's third-party modules.
-    $modules = @(Get-ChildItem -LiteralPath 'plugins/modules' -Filter '*.rs' -File |
-        Sort-Object Name | ForEach-Object { "itinavis-$($_.BaseName).$ext" })
+    . "$PSScriptRoot/PluginNames.ps1"
+    $modules = @((Get-ItinavisModuleNames $ext).Values | Sort-Object)
     if (!$modules.Count) { throw 'No native plugin sources.' }
     if ($CoreOnly) {
         $plugins = @()
@@ -39,7 +39,7 @@ try {
     # library must match the Cargo provider even when packaging for macOS.
     $prefix = if ($IsWindows) { '' } else { 'lib' }
     foreach ($name in $modules) {
-        $id = [IO.Path]::GetFileNameWithoutExtension($name).Substring('itinavis-'.Length)
+        $id = [IO.Path]::GetFileNameWithoutExtension($name) -creplace '^[a-z]+-', ''
         $staged = Join-Path $metadata.target_directory "release/plugins/$name"
         if (!(Test-Path -LiteralPath $staged -PathType Leaf) -or
             ((Get-Item -LiteralPath $staged).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
@@ -63,7 +63,9 @@ try {
             Add-ItinavisPackageFile (Join-Path $metadata.target_directory "release/plugins/$name") "plugins/$name"
         }
     }
-    foreach ($path in 'README.md', 'README.ru.md', 'PLUGINS.md', 'PLUGINS.ru.md', 'crates/itinavis-cli/README.md', 'crates/itinavis-cli/README.ru.md') {
+    foreach ($path in 'README.md', 'README.ru.md', 'PLUGINS.md', 'PLUGINS.ru.md', 'crates/itinavis-cli/README.md', 'crates/itinavis-cli/README.ru.md',
+        'sdk/itinavis-viewer-sdk/README.md','sdk/itinavis-viewer-sdk/README.ru.md','sdk/itinavis-viewer-sdk/src/languages.rs',
+        'sdk/itinavis-viewer-sdk/examples/flow-syntax.rs','sdk/itinavis-viewer-sdk/examples/plugin.json') {
         Add-ItinavisPackageFile $path $path
     }
     if ($IsWindows) {

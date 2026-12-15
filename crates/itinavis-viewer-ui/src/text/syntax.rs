@@ -2,31 +2,62 @@
 //! inspect identities or execute a shebang to choose a presentation.
 use gpui_kit::{Context, component::input::EditorState};
 use itinavis::label;
-use std::{path::Path, rc::Rc};
+use itinavis_viewer::{Format, Syntax, language};
+use std::path::Path;
 
+mod semantic;
 mod ssh;
 #[cfg(test)]
 mod tests;
 
+const CUSTOM: &str = "viewer_tokens";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Language {
     pub(super) token: &'static str,
-    name: &'static str,
 }
 
 impl Language {
-    pub(super) fn title(self) -> String {
-        match self.token {
-            "ssh_config" | "ssh_keys" => label(self.name),
-            _ => self.name.to_owned(),
+    pub(super) fn for_format(format: &Format) -> Option<Self> {
+        match format {
+            Format::Syntax(Syntax::Language(id)) => language(id).map(|(token, _)| Self { token }),
+            Format::Syntax(Syntax::Tokens { .. }) => Some(Self { token: CUSTOM }),
+            _ => None,
         }
     }
 
-    pub(super) fn enable(self, editor: &mut EditorState, cx: &mut Context<EditorState>) {
-        // GPUI uses its built-in syntect adapter unless this particular
-        // read-only document needs one of the SSH grammars.
-        if matches!(self.token, "ssh_config" | "ssh_keys") {
-            editor.set_highlighter_factory(Rc::new(ssh::create), cx);
+    pub(super) fn title(self, format: &Format) -> String {
+        match self.token {
+            "ssh_config" => label("doc_ssh_config"),
+            "ssh_keys" => label("doc_ssh_key"),
+            CUSTOM if let Format::Syntax(Syntax::Tokens { title, .. }) = format => title.clone(),
+            id => language(id).map_or(id, |(_, title)| title).to_owned(),
+        }
+    }
+
+    pub(super) fn enable(
+        self,
+        format: &Format,
+        text: &str,
+        editor: &mut EditorState,
+        cx: &mut Context<EditorState>,
+    ) {
+        // Source editors are read-only. Keep semantic offsets for this document
+        // and resolve them against the active theme whenever the editor paints.
+        let spans = match format {
+            Format::Syntax(Syntax::Tokens { tokens, .. }) => Some(
+                tokens
+                    .iter()
+                    .map(|t| (t.range.clone(), t.kind.name()))
+                    .collect(),
+            ),
+            _ if matches!(self.token, "ssh_config" | "ssh_keys") => {
+                Some(ssh::parse(text, self.token == "ssh_keys"))
+            }
+            _ => None,
+        };
+        if let Some(spans) = spans {
+            editor.set_highlighter_factory(semantic::factory(self.token, spans), cx);
         }
         editor.set_highlighter(self.token, cx);
     }
@@ -60,74 +91,74 @@ pub(super) fn detect(path: &Path, text: &str) -> Option<Language> {
             .next()
             .is_some_and(ssh::key_type);
     let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
-    let (token, name) = match name.as_str() {
-        _ if ssh_config => ("ssh_config", "doc_ssh_config"),
-        _ if ssh_key => ("ssh_keys", "doc_ssh_key"),
+    let token = match name.as_str() {
+        _ if ssh_config => "ssh_config",
+        _ if ssh_key => "ssh_keys",
         ".bashrc" | ".bash_profile" | ".bash_login" | ".bash_logout" | ".bash_aliases"
         | ".profile" | ".zshrc" | ".zprofile" | ".zshenv" | ".zlogin" | ".kshrc" | "bashrc"
-        | "bash.bashrc" | "profile" | "zshrc" => ("bash", "Bash"),
-        "makefile" | "gnumakefile" => ("make", "Makefile"),
-        "cmakelists.txt" => ("cmake", "CMake"),
-        "dockerfile" | "containerfile" => ("Dockerfile", "Dockerfile"),
-        ".gitconfig" | ".gitmodules" => ("gitconfig", "Git"),
-        ".gitignore" => ("gitignore", "Git"),
-        ".env" => ("env", ".env"),
-        _ if name.starts_with(".env.") => ("env", ".env"),
-        _ if file.ends_with(".C") => ("cpp", "C++"),
+        | "bash.bashrc" | "profile" | "zshrc" => "bash",
+        "makefile" | "gnumakefile" => "make",
+        "cmakelists.txt" => "cmake",
+        "dockerfile" | "containerfile" => "Dockerfile",
+        ".gitconfig" | ".gitmodules" => "gitconfig",
+        ".gitignore" => "gitignore",
+        ".env" => "env",
+        _ if name.starts_with(".env.") => "env",
+        _ if file.ends_with(".C") => "cpp",
         _ if let Some(language) = shebang(first) => language,
         _ => match ext {
-            "c" => ("c", "C"),
+            "c" => "c",
             "cpp" | "cc" | "cxx" | "c++" | "h" | "hpp" | "hh" | "hxx" | "ipp" | "ixx" | "inl" => {
-                ("cpp", "C++")
+                "cpp"
             }
-            "cs" => ("cs", "C#"),
-            "go" => ("go", "Go"),
-            "py" | "pyi" | "pyw" => ("python", "Python"),
-            "rs" => ("rust", "Rust"),
-            "java" => ("java", "Java"),
-            "kt" | "kts" => ("kotlin", "Kotlin"),
-            "swift" => ("swift", "Swift"),
-            "scala" => ("scala", "Scala"),
-            "dart" => ("dart", "Dart"),
-            "rb" => ("ruby", "Ruby"),
-            "php" | "phtml" => ("php", "PHP"),
-            "pl" | "pm" => ("perl", "Perl"),
-            "lua" => ("lua", "Lua"),
-            "r" => ("r", "R"),
-            "zig" => ("zig", "Zig"),
-            "js" | "mjs" | "cjs" | "jsx" => ("javascript", "JavaScript"),
-            "ts" | "mts" | "cts" => ("typescript", "TypeScript"),
-            "tsx" => ("tsx", "TSX"),
-            "vue" => ("vue", "Vue"),
-            "svelte" => ("svelte", "Svelte"),
-            "html" | "htm" => ("html", "HTML"),
-            "css" => ("css", "CSS"),
-            "scss" => ("scss", "SCSS"),
-            "sass" => ("sass", "Sass"),
-            "less" => ("less", "Less"),
-            "sh" | "bash" | "zsh" | "ksh" => ("bash", "Bash"),
-            "fish" => ("fish", "Fish"),
-            "ps1" | "psm1" | "psd1" => ("powershell", "PowerShell"),
-            "bat" | "cmd" => ("bat", "Batch"),
-            "sql" => ("sql", "SQL"),
-            "json" | "jsonc" | "jsonl" => ("json", "JSON"),
-            "toml" => ("toml", "TOML"),
-            "xml" | "xsl" | "xslt" | "svg" => ("xml", "XML"),
-            "yml" | "yaml" => ("yaml", "YAML"),
-            "md" | "mdx" | "markdown" => ("markdown", "Markdown"),
-            "ini" => ("ini", "INI"),
-            "diff" | "patch" => ("diff", "Diff"),
-            "tf" => ("terraform", "Terraform"),
-            "cmake" => ("cmake", "CMake"),
-            "proto" => ("proto", "Protobuf"),
-            "graphql" | "gql" => ("graphql", "GraphQL"),
+            "cs" => "cs",
+            "go" => "go",
+            "py" | "pyi" | "pyw" => "python",
+            "rs" => "rust",
+            "java" => "java",
+            "kt" | "kts" => "kotlin",
+            "swift" => "swift",
+            "scala" => "scala",
+            "dart" => "dart",
+            "rb" => "ruby",
+            "php" | "phtml" => "php",
+            "pl" | "pm" => "perl",
+            "lua" => "lua",
+            "r" => "r",
+            "zig" => "zig",
+            "js" | "mjs" | "cjs" | "jsx" => "javascript",
+            "ts" | "mts" | "cts" => "typescript",
+            "tsx" => "tsx",
+            "vue" => "vue",
+            "svelte" => "svelte",
+            "html" | "htm" => "html",
+            "css" => "css",
+            "scss" => "scss",
+            "sass" => "sass",
+            "less" => "less",
+            "sh" | "bash" | "zsh" | "ksh" => "bash",
+            "fish" => "fish",
+            "ps1" | "psm1" | "psd1" => "powershell",
+            "bat" | "cmd" => "bat",
+            "sql" => "sql",
+            "json" | "jsonc" | "jsonl" => "json",
+            "toml" => "toml",
+            "xml" | "xsl" | "xslt" | "svg" => "xml",
+            "yml" | "yaml" => "yaml",
+            "md" | "mdx" | "markdown" => "markdown",
+            "ini" => "ini",
+            "diff" | "patch" => "diff",
+            "tf" => "terraform",
+            "cmake" => "cmake",
+            "proto" => "proto",
+            "graphql" | "gql" => "graphql",
             _ => return None,
         },
     };
-    Some(Language { token, name })
+    Some(Language { token })
 }
 
-fn shebang(first: &str) -> Option<(&'static str, &'static str)> {
+fn shebang(first: &str) -> Option<&'static str> {
     let mut fields = first.strip_prefix("#!")?.split_ascii_whitespace();
     let mut executable = fields.next()?.rsplit('/').next()?;
     if executable == "env" {
@@ -138,15 +169,15 @@ fn shebang(first: &str) -> Option<(&'static str, &'static str)> {
     }
     Some(
         match executable.trim_end_matches(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.']) {
-            "bash" | "sh" | "zsh" | "ksh" | "dash" => ("bash", "Bash"),
-            "fish" => ("fish", "Fish"),
-            "python" | "pypy" => ("python", "Python"),
-            "node" | "nodejs" => ("javascript", "JavaScript"),
-            "pwsh" => ("powershell", "PowerShell"),
-            "ruby" => ("ruby", "Ruby"),
-            "perl" => ("perl", "Perl"),
-            "php" => ("php", "PHP"),
-            "lua" => ("lua", "Lua"),
+            "bash" | "sh" | "zsh" | "ksh" | "dash" => "bash",
+            "fish" => "fish",
+            "python" | "pypy" => "python",
+            "node" | "nodejs" => "javascript",
+            "pwsh" => "powershell",
+            "ruby" => "ruby",
+            "perl" => "perl",
+            "php" => "php",
+            "lua" => "lua",
             _ => return None,
         },
     )

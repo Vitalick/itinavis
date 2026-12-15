@@ -1,28 +1,7 @@
 //! SSH files have no grammar in the bundled syntax set. Treat each directive
 //! or key line independently, keeping only byte offsets and semantic names.
-use gpui_kit::{
-    Context, HighlightStyle, SharedString, Window,
-    base::input::{
-        EditorState, FoldRange, HighlightStyleResolver, InputEdit, InputHighlighter, Rope,
-    },
-};
+use super::semantic::Spans;
 use std::ops::Range;
-
-type Spans = Vec<(Range<usize>, &'static str)>;
-
-struct Ssh {
-    language: SharedString,
-    spans: Spans,
-}
-
-pub(super) fn create(language: &str) -> Option<Box<dyn InputHighlighter>> {
-    matches!(language, "ssh_config" | "ssh_keys").then(|| {
-        Box::new(Ssh {
-            language: language.to_owned().into(),
-            spans: Vec::new(),
-        }) as Box<dyn InputHighlighter>
-    })
-}
 
 pub(super) fn key_type(word: &str) -> bool {
     matches!(word, "ssh-rsa" | "ssh-dss" | "ssh-ed25519")
@@ -32,58 +11,7 @@ pub(super) fn key_type(word: &str) -> bool {
         || word.ends_with("-cert-v01@openssh.com")
 }
 
-impl InputHighlighter for Ssh {
-    fn language(&self) -> SharedString {
-        self.language.clone()
-    }
-
-    fn update(
-        &mut self,
-        _: Option<InputEdit>,
-        text: &Rope,
-        _: bool,
-        _: &mut Window,
-        _: &mut Context<EditorState>,
-    ) {
-        self.spans = parse(&text.to_string(), self.language == "ssh_keys");
-    }
-
-    fn styles(
-        &self,
-        range: &Range<usize>,
-        resolver: &dyn HighlightStyleResolver,
-    ) -> Vec<(Range<usize>, HighlightStyle)> {
-        let start = self
-            .spans
-            .partition_point(|(span, _)| span.end <= range.start);
-        let mut runs = Vec::new();
-        let mut at = range.start;
-        for (span, name) in &self.spans[start..] {
-            if span.start >= range.end {
-                break;
-            }
-            if at < span.start {
-                runs.push((at..span.start, HighlightStyle::default()));
-            }
-            let end = span.end.min(range.end);
-            runs.push((
-                span.start.max(at)..end,
-                resolver.style(name).unwrap_or_default(),
-            ));
-            at = end;
-        }
-        if at < range.end {
-            runs.push((at..range.end, HighlightStyle::default()));
-        }
-        runs
-    }
-
-    fn fold_ranges(&self, _: &Rope) -> Vec<FoldRange> {
-        Vec::new()
-    }
-}
-
-fn parse(text: &str, keys: bool) -> Spans {
+pub(super) fn parse(text: &str, keys: bool) -> Spans {
     let mut spans = Vec::new();
     let mut offset = 0;
     for raw in text.split_inclusive('\n') {
@@ -189,10 +117,7 @@ mod tests {
             ["attribute", "keyword", "string", "comment"]
         );
         assert_eq!(&keys[names[2].0.clone()], "AAAA");
-        let parser = Ssh {
-            language: "ssh_config".into(),
-            spans,
-        };
+        let parser = super::super::semantic::factory("ssh_config", spans)("ssh_config").unwrap();
         for theme in [
             HighlightTheme::default_light(),
             HighlightTheme::default_dark(),

@@ -13,6 +13,7 @@ use std::{
 
 const EXAMPLES: &str = r"# md,markdown=itinavis-viewer-v1|plugins/itinavis-outline
 # csv,tsv,jsonl,ndjson=itinavis-viewer-v1|plugins/itinavis-table
+# flow=itinavis-viewer-v3|plugins/flow-syntax/flow-syntax
 # pdf,djvu=C:\Viewers\reader.wlx64
 # log=C:\Viewers\text.exe
 # txt=/opt/viewers/text
@@ -39,8 +40,7 @@ pub fn ensure_plugin_config() -> io::Result<PathBuf> {
 pub struct ViewerPlugin {
     program: PathBuf,
     extension: String,
-    preview: bool,
-    blocks: bool,
+    protocol: Option<&'static str>,
 }
 
 fn extension(path: &Path) -> Option<&str> {
@@ -71,6 +71,17 @@ fn relocated_viewer(program: &Path, app: &Path) -> Option<PathBuf> {
 }
 
 impl ViewerPlugin {
+    /// Resolve only declarative syntax associations. Never starts a process.
+    pub fn syntax_for_file(file: &Path) -> Option<&'static str> {
+        itinavis_plugins::registry()
+            .addons()
+            .iter()
+            .find_map(|addon| {
+                let token = addon.syntax.as_deref()?;
+                (addon.kind == "lister" && addon.matches_path(file)).then_some(token)
+            })
+    }
+
     /// Resolve the first explicitly configured association. A missing file or
     /// unknown extension leaves the built-in viewer in charge.
     pub fn for_file(file: &Path) -> io::Result<Option<Self>> {
@@ -82,14 +93,13 @@ impl ViewerPlugin {
             registry
                 .addons()
                 .iter()
-                .find(|a| a.kind == "lister" && a.matches_path(file))
-                .and_then(|a| Self::from_addon(a, file))
+                .find_map(|a| Self::from_addon(a, file))
         };
         match fs::read_to_string(plugin_config_path()?) {
             Ok(config) => {
                 let mut selected = Self::resolve(file, &config)?;
                 if let Some(plugin) = &mut selected
-                    && plugin.preview
+                    && plugin.is_preview()
                     && let Ok(exe) = std::env::current_exe()
                     && let Some(app) = exe.parent()
                     && let Some(moved) = relocated_viewer(&plugin.program, app)
@@ -106,11 +116,14 @@ impl ViewerPlugin {
     }
 
     pub fn from_addon(addon: &itinavis_plugins::Addon, file: &Path) -> Option<Self> {
-        (addon.kind == "lister" && addon.matches_path(file)).then(|| Self {
+        (addon.kind == "lister" && addon.can_launch() && addon.matches_path(file)).then(|| Self {
             program: addon.program.clone(),
             extension: extension(file).unwrap_or_default().into(),
-            preview: true,
-            blocks: false,
+            protocol: Some(if addon.adapter.as_deref() == Some("syntax") {
+                sdk::SYNTAX_VERSION
+            } else {
+                sdk::VERSION
+            }),
         })
     }
 
@@ -143,21 +156,25 @@ impl ViewerPlugin {
                 continue;
             }
             let viewer = viewer.trim();
-            let (preview, program) = match viewer.split_once('|') {
-                Some((sdk::VERSION | sdk::BLOCKS_VERSION, path)) => {
-                    (true, itinavis_config::plugin_path(Path::new(path))?)
+            let (protocol, program) = match viewer.split_once('|') {
+                Some((version, path)) if !Path::new(viewer).is_absolute() => {
+                    let protocol = [sdk::VERSION, sdk::BLOCKS_VERSION, sdk::SYNTAX_VERSION]
+                        .into_iter()
+                        .find(|&v| v == version)
+                        .ok_or(io::ErrorKind::Unsupported)?;
+                    (
+                        Some(protocol),
+                        itinavis_config::plugin_path(Path::new(path))?,
+                    )
                 }
-                Some(_) if !Path::new(viewer).is_absolute() => {
-                    return Err(io::ErrorKind::Unsupported.into());
-                }
-                _ => (false, PathBuf::from(viewer)),
+                _ => (None, PathBuf::from(viewer)),
             };
             if !program.is_absolute() {
                 return Err(io::ErrorKind::InvalidInput.into());
             }
             // In particular, never route file names through a command interpreter.
             if is_wlx(&program) {
-                if preview || !cfg!(windows) {
+                if protocol.is_some() || !cfg!(windows) {
                     return Err(io::ErrorKind::Unsupported.into());
                 }
             } else if cfg!(windows)
@@ -168,10 +185,7 @@ impl ViewerPlugin {
             return Ok(Some(Self {
                 program,
                 extension: ext.to_owned(),
-                preview,
-                blocks: viewer
-                    .split_once('|')
-                    .is_some_and(|(version, _)| version == sdk::BLOCKS_VERSION),
+                protocol,
             }));
         }
         Ok(None)
@@ -179,7 +193,7 @@ impl ViewerPlugin {
 
     /// Whether this association returns an in-app preview using the SDK.
     pub fn is_preview(&self) -> bool {
-        self.preview
+        self.protocol.is_some()
     }
 
     /// Run a trusted preview plugin on a worker. Only a temporary file with
@@ -201,16 +215,14 @@ impl ViewerPlugin {
             .map(|(preview, _)| preview)
     }
 
-    /// Like the v1 preview, with optional inert, validated blocks from a v2 helper.
+    /// Accept text (v1), source-linked blocks (v2) or source highlighting (v3).
     pub fn document_while(
         &self,
         input: impl Read,
         active: impl Fn() -> bool,
     ) -> io::Result<(Preview, Option<crate::document::Document>)> {
         use crate::document::{Document, Row, Style};
-        if !self.preview {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
+        let protocol = self.protocol.ok_or(io::ErrorKind::InvalidInput)?;
         if !active() {
             return Err(io::ErrorKind::Interrupted.into());
         }
@@ -219,15 +231,22 @@ impl ViewerPlugin {
         let mut command = itinavis_plugins::helper_command(&self.program);
         command
             .current_dir(self.program.parent().ok_or(io::ErrorKind::InvalidInput)?)
-            .arg(if self.blocks {
-                sdk::BLOCKS_VERSION
-            } else {
-                sdk::VERSION
-            })
+            .arg(protocol)
             .arg(std::path::absolute(&temp)?)
             .arg(if truncated { "truncated" } else { "complete" });
         let output = run_preview(command, Duration::from_secs(5), active)?;
-        if self.blocks {
+        if protocol == sdk::SYNTAX_VERSION {
+            let (source, syntax) = sdk::decode_syntax(&output, &bytes, truncated)?;
+            return Ok((
+                Preview {
+                    body: source.to_owned(),
+                    format: Format::Syntax(syntax),
+                    truncated,
+                },
+                None,
+            ));
+        }
+        if protocol == sdk::BLOCKS_VERSION {
             let (title, blocks) = sdk::decode_blocks(&output, &bytes)?;
             let source =
                 crate::text_fragment(&bytes, truncated).ok_or(io::ErrorKind::InvalidData)?;
@@ -270,7 +289,7 @@ impl ViewerPlugin {
     /// Pass a stream for remote files and None only for a local path. Changes
     /// to the temporary copy are discarded when the viewer process exits.
     pub fn open(&self, file: &Path, remote: Option<Box<dyn Read + Send>>) -> io::Result<()> {
-        if self.preview || extension(file) != Some(&self.extension) {
+        if self.is_preview() || extension(file) != Some(&self.extension) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         #[cfg(windows)]
@@ -510,9 +529,17 @@ mod tests {
             io::ErrorKind::InvalidInput
         );
 
-        let v2 = format!("md={}|{}", sdk::BLOCKS_VERSION, demo().display());
-        assert!(ViewerPlugin::resolve(file, &v2).unwrap().unwrap().blocks);
-        for version in ["itinavis-viewer-v3", "itinavis-viewer-v1 ", ""] {
+        for protocol in [sdk::BLOCKS_VERSION, sdk::SYNTAX_VERSION] {
+            let rule = format!("md={protocol}|{}", demo().display());
+            assert_eq!(
+                ViewerPlugin::resolve(file, &rule)
+                    .unwrap()
+                    .unwrap()
+                    .protocol,
+                Some(protocol)
+            );
+        }
+        for version in ["itinavis-viewer-v4", "itinavis-viewer-v1 ", ""] {
             let config = format!("md={version}|{}", demo().display());
             assert_eq!(
                 ViewerPlugin::resolve(file, &config).unwrap_err().kind(),

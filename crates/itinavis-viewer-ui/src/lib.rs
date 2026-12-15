@@ -11,7 +11,7 @@ use gpui_kit::{
 };
 use itinavis::label;
 use itinavis_files::Location;
-use itinavis_viewer::{Format, Viewer, ViewerPlugin};
+use itinavis_viewer::{Format, Syntax, Viewer, ViewerPlugin};
 use media::Picture;
 use std::{
     io,
@@ -90,7 +90,10 @@ impl PreviewPane {
             body: body.into(),
             truncated: false,
             fallback: false,
-            document: Some(Document::parse(rule.kind, body)),
+            document: rule
+                .kind
+                .available()
+                .then(|| Document::parse(rule.kind, body)),
         };
         pane
     }
@@ -152,8 +155,22 @@ impl PreviewPane {
             .choose(&file.path, file.source.is_remote())
             .cloned();
         let mode = rule.as_ref().map_or(Mode::Formatted, |r| r.mode);
+        // A named grammar can reparse the whole file. Token offsets apply only
+        // to the exact prefix that the helper saw and must never be reused.
+        let previous = match (&self.content, read_mode) {
+            (
+                Content::Ready {
+                    format: Format::Syntax(Syntax::Language(id)),
+                    ..
+                },
+                media::ReadMode::Text,
+            ) => Some(id.clone()),
+            _ => None,
+        };
         self.start(
             move |request| {
+                let syntax = previous
+                    .or_else(|| ViewerPlugin::syntax_for_file(&file.path).map(str::to_owned));
                 let mut result = media::load(file, &viewer, plugin, read_mode, || {
                     request.strong_count() > 0
                 })?;
@@ -168,6 +185,12 @@ impl PreviewPane {
                     && document.is_none()
                 {
                     *document = Some(Document::parse(rule.kind, body));
+                }
+                if let Some(id) = syntax
+                    && let Content::Ready { format, .. } = &mut result
+                    && *format == Format::Text
+                {
+                    *format = Format::Syntax(Syntax::Language(id));
                 }
                 Ok(result)
             },
@@ -310,7 +333,7 @@ impl Render for PreviewPane {
         let (summary, body) = match &self.content {
             Content::Picture(picture) => return self.media_view(picture, window, cx),
             Content::Ready {
-                format: Format::Text,
+                format: Format::Text | Format::Syntax(_),
                 ..
             } => return self.text_view(window, cx),
             Content::Request(file) => {
@@ -344,7 +367,7 @@ impl Render for PreviewPane {
                 ..
             } => {
                 let mut summary = match format {
-                    Format::Text => label("text"),
+                    Format::Text | Format::Syntax(_) => label("text"),
                     Format::Hex => label("hex"),
                     Format::Custom(name) => name.clone(),
                 };

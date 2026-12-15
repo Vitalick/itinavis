@@ -2,10 +2,10 @@
 pub mod sdk;
 
 register! {
-    Raw, 1,
-    requires: [Terminal],
+    Json, 1,
+    requires: [Viewer],
     optional: [],
-    schemes: ["tcp"],
+    schemes: [],
     commands: [],
-    menu: [Stream],
+    menu: [],
 }

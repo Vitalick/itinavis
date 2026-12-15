@@ -2,27 +2,29 @@ English | [Русский](PLUGINS.ru.md)
 
 # Itinavis plugins
 
-The core package runs with an empty `plugins` directory. It supports local folders, folder totals and local shells. The full package adds providers and tools. Put trusted modules next to the executable in `plugins/`, or in `Itinavis.app/Contents/MacOS/plugins/` on macOS. Close the application before replacing a library. Restart after changing the directory or the enabled list.
+The core package runs with an empty `plugins/` directory. Put trusted modules in `plugins/` beside the executable, or in `Itinavis.app/Contents/MacOS/plugins/` on macOS. Close the application before replacing a library. Restart after changing the directory or the enabled list.
 
 ## Choose a set
 
 - **Settings > Plugins** shows each module, its state, required dependencies, optional integrations and any blockers. A missing requirement or dependency cycle disables the affected modules. A missing optional integration leaves the other operations available. Saving applies to the next start of that workspace.
 - Run `itinavis-cli plugins` to print the same registry. `--workspace DIRECTORY` or `--portable` selects the profile. For a single process, `ITINAVIS_DISABLE_PLUGINS=ssh,s3` disables the named modules.
-- On Windows, run `.\Install-Itinavis.ps1 -CoreOnly` in the extracted package for a new local installation. With a full archive, `.\Install-Itinavis.ps1 -Plugins sftp,viewer,outline` installs those modules and SSH. Selecting HTTP also installs WebDAV. Selective updates retain other installed modules. Use Settings to disable them.
+- On Windows, run `.\Install-Itinavis.ps1 -CoreOnly` in the extracted package for a new local installation. With a full archive, `.\Install-Itinavis.ps1 -Plugins sftp,json,outline` installs those modules and SSH. Selecting HTTP also installs WebDAV. Selective updates retain other installed modules. Use Settings to disable them.
 - To build a package from source, build the release applications and helpers as described in the README. For the full set, run `./packaging/Build-Plugins.ps1 -Release` and then `./packaging/Package.ps1`. Run `./packaging/Package.ps1 -CoreOnly` to omit the optional binaries.
 
-Both packages ship the same UI and CLI executables. The host manages the local file and terminal views, profiles, dialogs and plugin adapters. Native libraries provide SSH, SFTP, S3, FTP/FTPS and WebDAV clients, SQLite queries, XML session parsing and disk usage maps. Removing a library also disables any operations that depend on it at the next launch.
+Both packages ship the same UI and CLI executables. Local files, local shells, text and hex previews, syntax highlighting, search, editing, transfers, serial ports, TCP, Telnet and the rclone adapter are built in. The adapter needs a separate rclone executable. You can still disable built-in tools under **Settings > Plugins**. The local file and terminal surfaces always remain available there.
 
-| ID | Purpose |
-| --- | --- |
-| `files`, `terminal`, `local-terminal` | Built-in local surfaces |
-| `ssh`, `sftp` | SSH sessions and commands, optional SFTP files. SFTP needs SSH. |
-| `s3`, `ftp`, `webdav`, `http`, `rclone` | Filesystem providers. HTTP needs WebDAV. |
-| `serial`, `raw`, `telnet` | Additional terminal transports |
-| `transfers`, `search`, `editor`, `sql` | Transfer queue, search, editing and database tools |
-| `viewer`, `itinavis-outline`, `itinavis-table` | Preview surface and optional F3 helpers |
-| `analysis` | Detailed disk usage map |
-| `import` | XML session parsing and menu commands for importing settings and server profiles |
+| Module ID | Installed library name without the extension | Purpose |
+| --- | --- | --- |
+| `ssh` | `terminal-ssh` | SSH sessions and commands |
+| `sftp` | `filesystem-sftp` | Remote files over SSH. Requires `ssh`. |
+| `s3`, `ftp`, `webdav` | `filesystem-s3`, `filesystem-ftp`, `filesystem-webdav` | Object storage, FTP/FTPS and WebDAV |
+| `http` | `filesystem-http` | HTTP and HTTPS files. Requires `webdav`. |
+| `sql`, `import` | `interface-sql`, `interface-import` | SQLite queries and XML session import |
+| `analysis` | `multi-analysis` | Disk usage data and map layout |
+| `json`, `toml`, `yaml`, `markdown` | `lister-json`, `lister-toml`, `lister-yaml`, `lister-markdown` | Independent formatted document previews |
+| `image`, `pdf` | `lister-image`, `lister-pdf` | Still images and PDF pages. PDF is available on Windows. |
+
+Each lister depends on the built-in `viewer`. With a formatter disabled, F3 and Ctrl+Q keep the source view and syntax highlighting. With a media plugin missing, the viewer can still show the file prefix as text or hex. The optional `itinavis-outline` and `itinavis-table` programs use explicit F3 associations. See the [viewer SDK](sdk/itinavis-viewer-sdk/README.md) to associate custom extensions with existing languages or supply your own syntax tokens.
 
 **Network > Import servers from XML** opens a preview. Each skipped profile names its unavailable provider. A combined session can use its remaining channel. Review the selected rows and apply the changes explicitly. Opening the preview never connects to a server.
 
@@ -53,7 +55,7 @@ IDs use lowercase ASCII letters, digits and hyphens, up to 64 characters. They m
 | `archive` | Specify `extensions`, for example `["zip"]`. Opens the selected local archive as a read-only tab. |
 | `filesystem` | Opens a read-only virtual root in a file tab. |
 | `terminal` | Runs the local program in an interactive PTY. It receives terminal I/O directly. |
-| `lister` | Requires `viewer`. Uses the existing `itinavis-viewer-v1` preview protocol. F3 honors explicit associations first when external viewers are enabled. See the [viewer guide](README.md). |
+| `lister` | Requires `viewer`. Supports text, structured previews and syntax highlighting. F3 honors explicit associations first when external viewers are enabled. See the [viewer guide](README.md). |
 
 The `interface` kind covers extensions to the user interface. API v1 supports menu commands. Themes and other appearance settings are planned for this kind. Existing manifests with `"kind":"menu"` still load and appear as `interface`.
 
@@ -71,7 +73,7 @@ To install a map provider, use `"kind":"content","adapter":"size-map"` with the 
 
 Run `./packaging/Build-Plugins.ps1` before testing. Add `-Release` for release builds or `-Offline` to use cached dependencies. The script installs libraries under the selected Cargo profile in `plugins/`. To replace a single release module, run `./packaging/Build-Plugin.ps1 -Name ssh -Destination ./target/release/plugins`. Restart Itinavis to load the new version.
 
-The registration for each module lives in `plugins/modules/<id>.rs`. When `crates/itinavis-<id>-plugin/Cargo.toml` exists, Cargo builds the full library and its dependencies. Smaller standalone modules compile directly with rustc. The installed filename is `itinavis-<id>.dll` on Windows, `itinavis-<id>.dylib` on macOS and `itinavis-<id>.so` on Linux.
+Each native module registers in `plugins/modules/<id>.rs`. Its type and stable ID are defined in `sdk/native/plugin.rs`. Installed libraries use `<type>-<id>` with `.dll` on Windows, `.dylib` on macOS or `.so` on Linux. A module spanning multiple types uses `multi`. For example, the JSON viewer installs as `lister-json.dll` on Windows. Keep using the ID `json` in settings, dependencies and build commands. The Windows installer migrates managed libraries during an update and preserves customized files.
 
 The registration ABI and module contracts live in `sdk/native/`. The filesystem ABI is defined in `crates/itinavis-fs-sdk/src/lib.rs`. The channel interface in `crates/itinavis-ssh-api/src/channel.rs` lets SFTP use an authenticated SSH connection.
 

@@ -14,6 +14,7 @@ enum Kind {
     Program,
     Text,
     Blocks,
+    Syntax,
 }
 
 impl Kind {
@@ -22,6 +23,7 @@ impl Kind {
             Self::Program => "",
             Self::Text => "itinavis-viewer-v1|",
             Self::Blocks => "itinavis-viewer-v2|",
+            Self::Syntax => "itinavis-viewer-v3|",
         }
     }
 }
@@ -47,7 +49,7 @@ impl Rule {
         // Show malformed entries for repair instead of silently dropping them.
         let (extensions, viewer) = line.split_once('=').unwrap_or((line, ""));
         let viewer = viewer.trim();
-        let kind = [Kind::Text, Kind::Blocks]
+        let kind = [Kind::Text, Kind::Blocks, Kind::Syntax]
             .into_iter()
             .find(|kind| viewer.starts_with(kind.prefix()))
             .unwrap_or_default();
@@ -323,6 +325,7 @@ impl Editor {
             ("association_program", Kind::Program),
             ("association_text", Kind::Text),
             ("association_blocks", Kind::Blocks),
+            ("association_syntax", Kind::Syntax),
         ];
         let icon = |key: &'static str, image| {
             Button::new((key, i))
@@ -566,7 +569,7 @@ mod tests {
             kind: Kind::Blocks,
             ..example()
         });
-        for kind in [Kind::Text, Kind::Blocks] {
+        for kind in [Kind::Text, Kind::Blocks, Kind::Syntax] {
             rows[1].kind = kind;
             rows[1].validate().unwrap();
             let rules = encode(&disabled, &rows);

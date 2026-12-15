@@ -2,10 +2,10 @@
 pub mod sdk;
 
 register! {
-    Viewer, 1,
-    requires: [Files],
-    optional: [Analysis],
+    Image, 1,
+    requires: [Viewer],
+    optional: [],
     schemes: [],
     commands: [],
-    menu: [View, Quick, Gallery],
+    menu: [],
 }

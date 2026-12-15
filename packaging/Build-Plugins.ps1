@@ -59,7 +59,10 @@ function Install-ItinavisLibrary([string]$Source, [string]$Output) {
 
 Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 try {
-    $sources = @(Get-ChildItem -LiteralPath 'plugins/modules' -File -Filter '*.rs' | Sort-Object Name)
+    . "$PSScriptRoot/PluginNames.ps1"
+    $moduleNames = Get-ItinavisModuleNames $extension
+    $sources = @(Get-ChildItem -LiteralPath 'plugins/modules' -File -Filter '*.rs' |
+        Where-Object { $moduleNames.ContainsKey($_.BaseName) } | Sort-Object Name)
     $providers = @($sources | Where-Object {
         (!$Name -or $_.BaseName -cin $Name) -and (Test-Path -LiteralPath "crates/itinavis-$($_.BaseName)-plugin/Cargo.toml" -PathType Leaf)
     })
@@ -93,7 +96,7 @@ try {
         $paths = @($artifacts[$library] | Where-Object { $_ -and [IO.Path]::GetFileName($_) -ceq "$prefix$library.$extension" })
         if ($paths.Count -ne 1) { throw "Expected a unique $library.$extension Cargo artifact." }
         if (!$Destination) { $Destination = Join-Path (Split-Path -Parent $paths[0]) 'plugins' }
-        [pscustomobject]@{ Source = $paths[0]; Output = (Join-Path $Destination "itinavis-$id.$extension") }
+        [pscustomobject]@{ Source = $paths[0]; Output = (Join-Path $Destination $moduleNames[$id]) }
     }
     [IO.Directory]::CreateDirectory($Destination) | Out-Null
     if ([IO.File]::GetAttributes($Destination) -band [IO.FileAttributes]::ReparsePoint) {
@@ -108,7 +111,7 @@ try {
         # developer removed a standalone module from the target directory.
         foreach ($module in $sources) {
             if (Test-Path -LiteralPath "crates/itinavis-$($module.BaseName)-plugin/Cargo.toml" -PathType Leaf) { continue }
-            $path = Join-Path $Destination "itinavis-$($module.BaseName).$extension"
+            $path = Join-Path $Destination $moduleNames[$module.BaseName]
             if (!(Test-Path -LiteralPath $path -PathType Leaf)) {
                 & "$PSScriptRoot/Build-Plugin.ps1" -Name $module.BaseName -Destination $Destination -Target $platform -Rustc $Rustc -Linker $Linker
             }

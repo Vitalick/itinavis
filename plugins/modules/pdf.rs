@@ -2,10 +2,10 @@
 pub mod sdk;
 
 register! {
-    Editor, 1,
-    requires: [Files],
+    Pdf, 1,
+    requires: [Viewer],
     optional: [],
     schemes: [],
     commands: [],
-    menu: [Edit, NewFile],
+    menu: [],
 }

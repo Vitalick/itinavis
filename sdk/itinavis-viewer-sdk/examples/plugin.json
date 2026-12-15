@@ -1,0 +1,9 @@
+{
+  "api": 1,
+  "id": "flow-syntax",
+  "kind": "lister",
+  "title": "Flow",
+  "program": "flow-syntax",
+  "adapter": "syntax",
+  "extensions": ["flow"]
+}

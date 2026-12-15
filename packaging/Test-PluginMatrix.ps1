@@ -1,26 +1,30 @@
 #Requires -Version 7.2
 # Run the same GUI, file pane and SSH binaries beside different physical
 # module sets. Omitted libraries stay in the original build directory.
+param([string]$PluginDirectory)
 $ErrorActionPreference = 'Stop'
+if ($PluginDirectory) { $PluginDirectory = (Resolve-Path -LiteralPath $PluginDirectory).Path }
 Push-Location (Split-Path -Parent $PSScriptRoot)
 $previous = $env:ITINAVIS_DISABLE_PLUGINS
 try {
-    & "$PSScriptRoot/Build-Plugins.ps1" -Offline | Out-Null
+    if (!$PluginDirectory) { & "$PSScriptRoot/Build-Plugins.ps1" -Offline | Out-Null }
     $buildCli = cargo build --offline --locked --message-format json -p itinavis-cli --bin itinavis-cli
     if ($LASTEXITCODE) {throw 'Failed to build inventory command'}
     $cli = @($buildCli | ForEach-Object { $_ | ConvertFrom-Json } |
         Where-Object { $_.reason -eq 'compiler-artifact' -and $_.executable -and $_.target.name -eq 'itinavis-cli' })
     if ($cli.Count -ne 1) {throw 'Expected one CLI inventory command'}
-    $build = cargo test --offline --locked --no-run --message-format json -p itinavis-ui -p itinavis-files-ui -p itinavis-ssh
+    $build = cargo test --offline --locked --no-run --message-format json -p itinavis-ui -p itinavis-files-ui -p itinavis-ssh -p itinavis-viewer -p itinavis-viewer-ui
     if ($LASTEXITCODE) {throw 'Failed to build test programs'}
     $programs = @($build | ForEach-Object { $_ | ConvertFrom-Json } |
-        Where-Object { $_.reason -eq 'compiler-artifact' -and $_.executable -and $_.profile.test -and $_.target.name -in 'itinavis-ui','itinavis_files_ui','itinavis_ssh' })
-    if ($programs.Count -ne 3) {throw 'Expected three test programs'}
+        Where-Object { $_.reason -eq 'compiler-artifact' -and $_.executable -and $_.profile.test -and $_.target.name -in 'itinavis-ui','itinavis_files_ui','itinavis_ssh','itinavis_viewer','itinavis_viewer_ui' })
+    if ($programs.Count -ne 5) {throw 'Expected five test programs'}
     $metadata = cargo metadata --format-version 1 --no-deps --locked | ConvertFrom-Json -AsHashtable
     $base = Join-Path $metadata.target_directory "plugin-tests" ([guid]::NewGuid().ToString('N'))
     $ext = if ($IsWindows) { 'dll' } elseif ($IsMacOS) { 'dylib' } else { 'so' }
-    $modules = @(Get-ChildItem -LiteralPath 'plugins/modules' -File -Filter '*.rs' | ForEach-Object {
-        Get-Item -LiteralPath (Join-Path $metadata.target_directory "debug/plugins/itinavis-$($_.BaseName).$ext")
+    . "$PSScriptRoot/PluginNames.ps1"
+    if (!$PluginDirectory) { $PluginDirectory = Join-Path $metadata.target_directory "debug/plugins" }
+    $modules = @((Get-ItinavisModuleNames $ext).Values | ForEach-Object {
+        Get-Item -LiteralPath (Join-Path $PluginDirectory $_)
     })
     if (!$modules.Count) {throw 'Build did not stage native modules'}
     $cases = @(
@@ -33,18 +37,23 @@ try {
         @{Name='http-only'; Include=@('http')},
         @{Name='http-with-webdav'; Include=@('http','webdav')},
         @{Name='disabled-ssh'; Disable='ssh'},
-        @{Name='partial'; Omit=@('ftp','s3','ssh','viewer')},
+        @{Name='partial'; Omit=@('ftp','s3','ssh','image','pdf','yaml','markdown')},
+        @{Name='json-only'; Include=@('json')},
+        @{Name='image-only'; Include=@('image')},
+        $(if ($IsWindows) { @{Name='pdf-only'; Include=@('pdf')} }),
+        @{Name='no-viewer'; Disable='viewer'; Omit=@('ssh','sftp')},
         @{Name='no-shell'; Disable='terminal'},
         @{Name='full'}
     )
     foreach ($case in $cases) {
+        if (!$case) { continue }
         $env:ITINAVIS_DISABLE_PLUGINS = $case['Disable']
         Write-Output "Testing $($case.Name)"
         $folder = Join-Path $base $case.Name
         $plugins = Join-Path $folder 'plugins'
         [IO.Directory]::CreateDirectory($plugins) | Out-Null
         foreach ($module in $modules) {
-            $id = $module.BaseName -replace '^itinavis-', ''
+            $id = $module.BaseName -creplace '^[a-z]+-', ''
             if ($case.ContainsKey('Include') -and $id -notin $case.Include) {continue}
             if ($id -in $case['Omit']) {continue}
             Copy-Item -LiteralPath $module.FullName -Destination $plugins
@@ -75,6 +84,12 @@ try {
         if ($case.Name -eq 'full' -and @($registry.plugins | Where-Object { !$_.enabled }).Count) {
             throw 'The full installation has disabled providers.'
         }
+        foreach ($lister in ($registry.plugins | Where-Object { $_.kind -eq 'lister' -and !$_.builtin })) {
+            $present = Test-Path -LiteralPath (Join-Path $plugins "lister-$($lister.id).$ext")
+            if ('viewer' -notin $lister.requires -or $lister.enabled -ne ($present -and $case.Name -ne 'no-viewer')) {
+                throw "Unexpected availability of $($lister.id) in $($case.Name)"
+            }
+        }
         foreach ($program in $programs) {
             $filters = @(switch ($program.target.name) {
                 'itinavis-ui' {
@@ -86,6 +101,12 @@ try {
                     if ($case.Name -eq 'sql-only') { 'plugin_returns_utf8_and_rejects_writes_before_execution' }
                 }
                 'itinavis_files_ui' {'restored_gallery_and_finder_controls_follow_viewer_availability'}
+                'itinavis_viewer' {'document_plugins_follow_availability_without_losing_rules'}
+                'itinavis_viewer_ui' {
+                    if ($case.Name -eq 'core') { 'disabled_listers_leave_remote_files_in_the_prefix_viewer' }
+                    if ($case.Name -eq 'image-only') { 'large_remote_picture_waits_for_confirmation_then_converts_to_bgra' }
+                    if ($case.Name -eq 'pdf-only') { 'remote_pdf_waits_for_confirmation_without_decoding' }
+                }
                 'itinavis_ssh' {
                     if ($case.Name -eq 'ssh-only') {'ssh_channel_policy_is_independent_of_the_file_service'}
                     if ($case.Name -eq 'sftp-with-ssh') {'each_service_can_be_used_when_the_other_is_disabled'}

@@ -1,6 +1,48 @@
 use super::*;
 
 #[test]
+fn document_plugins_follow_availability_without_losing_rules() {
+    let mut rules = Rules::default();
+    rules.formats[0].patterns.push_str(", *");
+    for (index, (kind, file)) in [
+        (Kind::Markdown, "README"),
+        (Kind::Json, "items.json"),
+        (Kind::Toml, "config.toml"),
+        (Kind::Yaml, "settings.yml"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        rules.formats[index].mode = Mode::Both;
+        let expected = kind.available().then_some((kind, Mode::Both));
+        for remote in [false, true] {
+            let selected = rules.choose(Path::new(file), remote);
+            assert_eq!(selected.map(|r| (r.kind, r.mode)), expected);
+        }
+        let result = Document::parse(kind, kind.sample());
+        if kind.available() {
+            let doc = result.unwrap();
+            assert_eq!(doc.title, kind.name());
+            assert!(!doc.rows.is_empty());
+        } else {
+            assert_eq!(result.unwrap_err(), "plugin_unavailable");
+        }
+        let rule = &rules.formats[index];
+        assert!(rule.enabled);
+        assert_eq!(rule.mode, Mode::Both);
+        assert!(!rule.patterns.is_empty());
+    }
+}
+
+#[test]
+fn oversized_sources_never_reach_a_parser() {
+    let large = " ".repeat(MAX_BYTES + 1);
+    for rule in Rules::default().formats {
+        assert_eq!(Document::parse(rule.kind, &large).unwrap_err(), "limit");
+    }
+}
+
+#[test]
 fn markdown_limits_apply_to_quotes_and_inline_formatting() {
     let quotes = format!("{}body", "> ".repeat(4096));
     let emphasis = format!("{0}body{0}", "*".repeat(256));

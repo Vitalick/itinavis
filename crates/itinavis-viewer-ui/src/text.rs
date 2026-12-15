@@ -206,6 +206,7 @@ impl PreviewPane {
 
     pub(super) fn text_view(&mut self, win: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Content::Ready {
+            format,
             body,
             truncated,
             document,
@@ -216,10 +217,11 @@ impl PreviewPane {
             unreachable!()
         };
         if self.text.editor.is_none() {
-            self.text.syntax = self
-                .file
-                .as_ref()
-                .and_then(|file| syntax::detect(&file.path, body));
+            self.text.syntax = syntax::Language::for_format(format).or_else(|| {
+                self.file
+                    .as_ref()
+                    .and_then(|file| syntax::detect(&file.path, body))
+            });
         }
         let syntax = self.text.syntax;
         let editor = self
@@ -233,7 +235,7 @@ impl PreviewPane {
                         .soft_wrap(true)
                         .default_value(body.clone());
                     if let Some(language) = syntax {
-                        language.enable(&mut state, cx);
+                        language.enable(format, body, &mut state, cx);
                     }
                     state
                 });
@@ -291,13 +293,14 @@ impl PreviewPane {
             } else {
                 "doc_highlight_on"
             });
+            let title = language.title(format);
             header = header.child(
                 Button::new("preview-highlight")
                     .xsmall()
                     .ghost()
                     .selected(enabled)
-                    .label(language.title())
-                    .accessibility_label(format!("{} · {hint}", language.title()))
+                    .label(title.clone())
+                    .accessibility_label(format!("{title} · {hint}"))
                     .tooltip(hint)
                     .on_click(cx.listener(move |pane, _, _, cx| {
                         if let Some(editor) = &pane.text.editor {

@@ -1,4 +1,5 @@
 //! Read-only document models. All paths refer to keys inside a document.
+use itinavis_plugins::Plugin;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -6,9 +7,9 @@ mod parse;
 #[cfg(test)]
 mod tests;
 
-pub const MAX_BYTES: usize = 256 * 1024;
-const MAX_ROWS: usize = 8192;
-const MAX_DEPTH: usize = 48;
+#[path = "../../../sdk/native/document.rs"]
+pub mod wire;
+pub use wire::{MAX_BYTES, Row, Style};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -47,6 +48,19 @@ pub enum Scope {
 }
 
 impl Kind {
+    pub fn plugin(self) -> Plugin {
+        match self {
+            Self::Markdown => Plugin::Markdown,
+            Self::Json => Plugin::Json,
+            Self::Toml => Plugin::Toml,
+            Self::Yaml => Plugin::Yaml,
+        }
+    }
+
+    pub fn available(self) -> bool {
+        itinavis_plugins::enabled(self.plugin())
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Markdown => "Markdown",
@@ -128,37 +142,14 @@ impl Rules {
                             .trim_start_matches('.')
                             .eq_ignore_ascii_case(ext))
                 {
-                    return Some(r);
+                    // A missing explicit association must not send this file
+                    // to a different format's wildcard rule.
+                    return r.kind.available().then_some(r);
                 }
             }
         }
-        fallback
+        fallback.filter(|rule| rule.kind.available())
     }
-}
-
-#[derive(Default, Debug, PartialEq, Eq)]
-pub enum Style {
-    #[default]
-    Value,
-    Group,
-    Heading(u8),
-    Quote,
-    Code,
-    Table,
-    Paragraph,
-}
-
-#[derive(Debug, Default)]
-pub struct Row {
-    pub title: String,
-    pub text: String,
-    pub path: String,
-    pub line: usize,
-    pub end_line: Option<usize>,
-    pub depth: usize,
-    pub children: usize,
-    pub style: Style,
-    pub links: Vec<(String, String)>,
 }
 
 #[derive(Debug)]
@@ -168,23 +159,7 @@ pub struct Document {
 }
 impl Document {
     pub fn parse(kind: Kind, src: &str) -> Result<Self, String> {
-        if src.len() > MAX_BYTES {
-            return Err("limit".into());
-        }
-        let mut doc = Self {
-            title: kind.name().to_owned(),
-            rows: Vec::new(),
-        };
-        parse::build(&mut doc, kind, src)?;
-        Ok(doc)
-    }
-    fn push(&mut self, row: Row) -> Result<usize, String> {
-        if self.rows.len() >= MAX_ROWS || row.depth > MAX_DEPTH || row.path.len() > 2048 {
-            return Err("limit".into());
-        }
-        let index = self.rows.len();
-        self.rows.push(row);
-        Ok(index)
+        parse::read(kind, src)
     }
     pub fn matching(
         &self,

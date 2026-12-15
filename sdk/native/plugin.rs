@@ -14,7 +14,7 @@ pub const PROBE: u32 = 7;
 pub const OPTIONAL: u32 = 8;
 
 macro_rules! slots {
-    ($($name:ident = $slot:literal => $id:literal),+ $(,)?) => {
+    ($($name:ident = $slot:literal => $id:literal, $kind:literal),+ $(,)?) => {
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
         #[repr(u8)]
         pub enum Plugin { $($name = $slot),+ }
@@ -23,32 +23,41 @@ macro_rules! slots {
             pub const fn id(self) -> &'static str {
                 match self { $(Self::$name => $id),+ }
             }
+            pub const fn kind(self) -> &'static str {
+                match self { $(Self::$name => $kind),+ }
+            }
             pub const fn bit(self) -> u64 { 1 << (self as u8) }
         }
     };
 }
 
 slots! {
-    Files = 0 => "files",
-    Terminal = 1 => "terminal",
-    LocalTerminal = 2 => "local-terminal",
-    Ssh = 3 => "ssh",
-    Sftp = 5 => "sftp",
-    Ftp = 6 => "ftp",
-    S3 = 7 => "s3",
-    WebDav = 8 => "webdav",
-    Http = 9 => "http",
-    Rclone = 10 => "rclone",
-    Serial = 11 => "serial",
-    Telnet = 12 => "telnet",
-    Raw = 13 => "raw",
-    Search = 14 => "search",
-    Analysis = 15 => "analysis",
-    Viewer = 16 => "viewer",
-    Editor = 17 => "editor",
-    Sql = 18 => "sql",
-    Import = 19 => "import",
-    Transfers = 20 => "transfers",
+    Files = 0 => "files", "filesystem",
+    Terminal = 1 => "terminal", "terminal",
+    LocalTerminal = 2 => "local-terminal", "terminal",
+    Ssh = 3 => "ssh", "terminal",
+    Sftp = 5 => "sftp", "filesystem",
+    Ftp = 6 => "ftp", "filesystem",
+    S3 = 7 => "s3", "filesystem",
+    WebDav = 8 => "webdav", "filesystem",
+    Http = 9 => "http", "filesystem",
+    Rclone = 10 => "rclone", "filesystem",
+    Serial = 11 => "serial", "terminal",
+    Telnet = 12 => "telnet", "terminal",
+    Raw = 13 => "raw", "terminal",
+    Search = 14 => "search", "interface",
+    Analysis = 15 => "analysis", "multi",
+    Viewer = 16 => "viewer", "lister",
+    Editor = 17 => "editor", "interface",
+    Sql = 18 => "sql", "interface",
+    Import = 19 => "import", "interface",
+    Transfers = 20 => "transfers", "interface",
+    Pdf = 21 => "pdf", "lister",
+    Image = 22 => "image", "lister",
+    Markdown = 23 => "markdown", "lister",
+    Json = 24 => "json", "lister",
+    Yaml = 25 => "yaml", "lister",
+    Toml = 26 => "toml", "lister",
 }
 
 // Intern the small, fixed vocabulary of host actions. The host still checks

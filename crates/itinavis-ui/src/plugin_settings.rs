@@ -24,7 +24,7 @@ impl Choices {
     }
 
     fn change(&mut self, entry: &Entry, load: bool) {
-        if entry.builtin {
+        if !entry.configurable() {
             return;
         }
         if load {
@@ -63,6 +63,7 @@ fn kind(entry: &Entry) -> String {
         "lister" => "plugins_lister",
         "archive" => "plugins_archive",
         "content" => "plugins_content",
+        "multi" => "plugins_multi",
         _ => return entry.kind.to_owned(),
     })
 }
@@ -87,6 +88,9 @@ pub(crate) fn status(entry: &Entry) -> String {
 fn matches(entry: &Entry, addon: Option<&Addon>, query: &str) -> bool {
     query.is_empty()
         || entry.id.to_lowercase().contains(query)
+        || entry
+            .native_plugin()
+            .is_some_and(|p| p.library_name().contains(query))
         || kind(entry).to_lowercase().contains(query)
         || status(entry).to_lowercase().contains(query)
         || addon.is_some_and(|a| a.title.to_lowercase().contains(query))
@@ -212,9 +216,13 @@ impl PluginSettings {
         };
         let id = &entry.id;
         let addon = self.addons.get(id.as_str());
-        let name = addon
-            .filter(|a| a.title != *id)
-            .map_or_else(|| id.clone(), |a| format!("{} · {id}", a.title));
+        let name = if let Some(plugin) = entry.native_plugin() {
+            format!("{}-{id}", plugin.kind())
+        } else {
+            addon
+                .filter(|a| a.title != *id)
+                .map_or_else(|| id.clone(), |a| format!("{} · {id}", a.title))
+        };
         let mut metadata = kind(entry);
         if entry.version != 0 {
             metadata.push_str(&format!(" · v{}", entry.version));
@@ -267,7 +275,7 @@ impl PluginSettings {
             .child(
                 Checkbox::new(SharedString::from(format!("plugin-check-{id}")))
                     .checked(enabled)
-                    .disabled(entry.builtin || self.saving || self.choices.is_none())
+                    .disabled(!entry.configurable() || self.saving || self.choices.is_none())
                     .accessibility_label(format!("{} · {id}", label("plugins_load")))
                     .on_change(cx.listener(move |form, checked, _, cx| {
                         if let Some(choices) = &mut form.choices {
@@ -283,7 +291,7 @@ impl PluginSettings {
                     .text_color(color),
             )
             .when(
-                entry.enabled && addon.is_some_and(|a| a.adapter.is_none()),
+                entry.enabled && addon.is_some_and(|a| a.can_launch()),
                 |row| {
                     let matching =
                         file.is_some_and(|path| addon.is_some_and(|a| a.matches_path(path)));
@@ -499,6 +507,12 @@ mod tests {
         entry.builtin = true;
         draft.change(&entry, false);
         assert!(!draft.changed());
+        entry.id = "viewer".to_owned();
+        draft.change(&entry, false);
+        assert!(draft.excluded.contains("viewer"));
+        entry.id = "json".to_owned();
+        entry.builtin = false;
+        assert!(matches(&entry, None, "lister-json"));
     }
 
     #[test]

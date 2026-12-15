@@ -2,10 +2,10 @@
 pub mod sdk;
 
 register! {
-    Telnet, 1,
-    requires: [Terminal],
+    Yaml, 1,
+    requires: [Viewer],
     optional: [],
-    schemes: ["telnet"],
+    schemes: [],
     commands: [],
-    menu: [Stream],
+    menu: [],
 }

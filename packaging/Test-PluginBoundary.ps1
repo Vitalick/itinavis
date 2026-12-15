@@ -17,10 +17,17 @@ try {
     }
     foreach ($hostPackage in 'itinavis-ui', 'itinavis-cli') {
         $names = Get-ItinavisDependencies $hostPackage
-        $leaks = @($names | Where-Object { $_ -in $engines -or $_ -like 'itinavis-*-plugin' })
+        $leaks = @($names | Where-Object { $_ -in $engines -or $_ -like 'itinavis-*-plugin' -or
+            $_ -in 'pulldown-cmark','yaml-rust' })
         if ($leaks.Count) { throw "$hostPackage links plugin implementations: $($leaks -join ', ')" }
         Write-Output "$hostPackage has no embedded SQL, SSH, S3 or native plugin engine dependency."
     }
+    # GPUI needs images for the app itself. Only the viewer's direct
+    # dependencies must stay independent of all six document decoders.
+    $deps = cargo tree --locked -p itinavis-viewer --depth 1 --edges normal --prefix none --format '{p}'
+    if ($LASTEXITCODE) { throw 'Cannot inspect viewer dependencies' }
+    $decoders = @($deps | Where-Object { $_ -match '^(image|windows|pulldown-cmark|yaml-rust|serde_json|toml_edit) ' })
+    if ($decoders.Count) { throw "Viewer embeds decoders: $($decoders -join ', ')" }
     $providers = @{
         ssh = @('itinavis-ssh', 'russh', 'ssh-key')
         sftp = @('russh-sftp')
@@ -30,6 +37,12 @@ try {
         webdav = @()
         analysis = @()
         import = @()
+        json = @()
+        yaml = @('yaml-rust')
+        markdown = @('pulldown-cmark')
+        toml = @('toml_edit')
+        image = @('image')
+        pdf = @()
     }
     foreach ($id in $providers.Keys) {
         $name = "itinavis-$id-plugin"

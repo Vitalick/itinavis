@@ -13,23 +13,34 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $Destination = [System.IO.Path]::GetFullPath($Destination)
-$legacyPlugins = 'itinavis-outline.exe', 'itinavis-table.exe'
-$moduleIds = 'analysis','editor','ftp','http','import','raw','rclone','s3','search',
-    'serial','sftp','sql','ssh','telnet','transfers','viewer','webdav'
-$modules = @($moduleIds | ForEach-Object { "plugins\itinavis-$_.dll" })
-$pluginFiles = @($legacyPlugins | ForEach-Object { "plugins\$_" }) + $modules
+$helpers = 'itinavis-outline.exe', 'itinavis-table.exe'
+$native = @{}
+foreach ($base in 'multi-analysis','filesystem-ftp','filesystem-http','filesystem-s3','filesystem-sftp',
+        'filesystem-webdav','interface-import','interface-sql','terminal-ssh','lister-image','lister-json',
+        'lister-markdown','lister-pdf','lister-toml','lister-yaml') {
+    $native.Add(($base -split '-', 2)[1], "plugins\$base.dll")
+}
+$builtins = 'editor','raw','rclone','search','serial','telnet','transfers','viewer'
+$legacy = @{}
+foreach ($id in $builtins + @('analysis','ftp','http','import','s3','sftp','sql','ssh','webdav')) {
+    $legacy.Add("plugins\itinavis-$id.dll", $native[$id])
+}
+$legacyPlugins = $helpers + @($legacy.Keys)
+$modules = @($native.Values | Sort-Object)
+$pluginFiles = @($helpers | ForEach-Object { "plugins\$_" }) + $modules
 $requested = @($Plugins -split ',' | ForEach-Object { $_.Trim() -replace '^itinavis-(outline|table)$','$1' } | Where-Object { $_ })
 if ($Plugins -and !$requested.Count) { throw 'Specify plugin identifiers or use -CoreOnly.' }
 if ('sftp' -in $requested) { $requested += 'ssh' }
 if ('http' -in $requested) { $requested += 'webdav' }
-if ('outline' -in $requested -or 'table' -in $requested) { $requested += 'viewer' }
 $selected = foreach ($id in $requested) {
-    if ($id -in $moduleIds) { "plugins\itinavis-$id.dll" }
+    if ($native.ContainsKey($id)) { $native[$id] }
     elseif ($id -in 'outline','table') { "plugins\itinavis-$id.exe" }
-    else { throw "Unknown plugin: $id" }
+    elseif ($id -notin $builtins) { throw "Unknown plugin: $id" }
 }
 $files = @('itinavis-ui.exe', 'itinavis-cli.exe') + $pluginFiles + @(
     'README.md', 'README.ru.md', 'PLUGINS.md', 'PLUGINS.ru.md', 'crates\itinavis-cli\README.md', 'crates\itinavis-cli\README.ru.md',
+    'sdk\itinavis-viewer-sdk\README.md','sdk\itinavis-viewer-sdk\README.ru.md','sdk\itinavis-viewer-sdk\src\languages.rs',
+    'sdk\itinavis-viewer-sdk\examples\flow-syntax.rs','sdk\itinavis-viewer-sdk\examples\plugin.json',
     'ThirdPartyNotices.txt', 'Install-Itinavis.ps1', 'Portable.cmd', 'SHA256SUMS')
 $marker = Join-Path $Destination '.itinavis-install'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Itinavis.lnk'
@@ -41,8 +52,9 @@ function Assert-ItinavisManagedPath([string]$Path) {
         }
     }
 }
-foreach ($dir in @($Destination, (Join-Path $Destination 'plugins'), (Join-Path $Destination 'crates'), (Join-Path $Destination 'crates\itinavis-cli'))) {
-    Assert-ItinavisManagedPath $dir
+Assert-ItinavisManagedPath $Destination
+foreach ($dir in 'plugins','crates','crates\itinavis-cli','sdk','sdk\itinavis-viewer-sdk','sdk\itinavis-viewer-sdk\src','sdk\itinavis-viewer-sdk\examples') {
+    Assert-ItinavisManagedPath (Join-Path $Destination $dir)
 }
 Assert-ItinavisManagedPath $marker
 foreach ($name in $files) {
@@ -63,6 +75,16 @@ if ($installed -and (Test-Path -LiteralPath $manifest -PathType Leaf)) {
     }
 }
 $preserve = @{}
+# Carry forward deliberate removals when migrating an existing module to
+# its type-prefixed name. Never infer ownership of third-party libraries.
+foreach ($old in $legacy.Keys) {
+    $new = $legacy[$old]
+    if ($new -and $previousHashes.ContainsKey($old) -and !$previousHashes.ContainsKey($new) -and
+        !(Test-Path -LiteralPath (Join-Path $Destination $old)) -and
+        !(Test-Path -LiteralPath (Join-Path $Destination $new)) -and $new -notin $selected) {
+        $preserve[$new] = $true
+    }
+}
 $managedPlugins = foreach ($name in ($pluginFiles + $legacyPlugins)) {
     if ($name -in $legacyPlugins -and !$previousHashes.ContainsKey($name)) { continue }
     $target = Join-Path $Destination $name
@@ -138,9 +160,18 @@ foreach ($name in $preserve.Keys) {
         $installedHashes.Remove($name)
     }
 }
+$migrate = @{}
 foreach ($name in $legacyPlugins) {
-    if ($name -in $managedPlugins -and $preserve.ContainsKey("plugins\$name")) {
+    if ($name -notin $managedPlugins) { continue }
+    if ($name -in $helpers -and $preserve.ContainsKey("plugins\$name")) {
         $installedHashes[$name] = $previousHashes[$name]
+    }
+    # For a partial update without a replacement in the archive, rename the
+    # previously verified library inside the same rollback journal.
+    $new = $legacy[$name]
+    if ($new -and $preserve.ContainsKey($new) -and !(Test-Path -LiteralPath (Join-Path $Destination $new))) {
+        $migrate[$name] = $new
+        $installedHashes[$new] = $previousHashes[$name]
     }
 }
 if (!$PSCmdlet.ShouldProcess($Destination, 'Install or update Itinavis')) { return }
@@ -152,11 +183,16 @@ try {
     # as replacements. A locked executable must leave the old layout usable.
     foreach ($name in $legacyPlugins) {
         if ($name -notin $managedPlugins) { continue }
-        if ($preserve.ContainsKey("plugins\$name")) { continue }
+        if ($name -in $helpers -and $preserve.ContainsKey("plugins\$name")) { continue }
         $target = Join-Path $Destination $name
         $backup = Join-Path $Destination ([guid]::NewGuid().ToString('N') + '.bak')
         [IO.File]::Move($target, $backup)
         $changes.Push(@{ Path = $target; Previous = $backup; Retired = $true })
+        if ($migrate.ContainsKey($name)) {
+            $new = Join-Path $Destination $migrate[$name]
+            [IO.File]::Copy($backup, $new)
+            $changes.Push(@{ Path = $new; Previous = $null; Retired = $false })
+        }
     }
     foreach ($name in $files) {
         if ($preserve.ContainsKey($name)) { continue }

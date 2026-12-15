@@ -2,7 +2,7 @@ use super::detect;
 use crate::{Content, PreviewPane};
 use gpui_kit::{AppContext, TestAppContext, test::TestWindowExt};
 use itinavis_files::{LocalFiles, Location};
-use itinavis_viewer::Format;
+use itinavis_viewer::{Format, Syntax, Token, TokenKind};
 use std::{path::Path, sync::Arc};
 
 #[test]
@@ -63,6 +63,12 @@ async fn source_editor_uses_the_bundled_grammars_and_keeps_its_selection(cx: &mu
         ("style.css", "css", "body {\n    color: blue;\n}\n"),
         ("~/.ssh/config", "ssh_config", "Host test\n   Port 22\n"),
         ("authorized_keys", "ssh_keys", "ssh-ed25519 AAAA test\n"),
+        (
+            "named.flow",
+            "python",
+            "data = {\r\n    'sample': 42,\r\n}\r\n",
+        ),
+        ("custom.flow", super::CUSTOM, "step тест 42\r\n"),
     ] {
         pane.update(cx, |pane, cx| {
             pane.discard(cx);
@@ -70,8 +76,19 @@ async fn source_editor_uses_the_bundled_grammars_and_keeps_its_selection(cx: &mu
                 source: Arc::new(LocalFiles),
                 path: file.into(),
             });
+            let format = match file {
+                "named.flow" => Format::Syntax(Syntax::Language("python".into())),
+                "custom.flow" => Format::Syntax(Syntax::Tokens {
+                    title: "Flow".into(),
+                    tokens: vec![Token {
+                        range: 0..4,
+                        kind: TokenKind::Keyword,
+                    }],
+                }),
+                _ => Format::Text,
+            };
             pane.content = Content::Ready {
-                format: Format::Text,
+                format,
                 body: code.into(),
                 truncated: false,
                 fallback: false,
@@ -90,7 +107,7 @@ async fn source_editor_uses_the_bundled_grammars_and_keeps_its_selection(cx: &mu
                     if enabled { token } else { "text" }
                 );
                 assert_eq!(state.value().as_ref(), code);
-                if enabled && !token.starts_with("ssh_") {
+                if enabled && !token.starts_with("ssh_") && token != super::CUSTOM {
                     // Syntect only supplies brace folds when the named syntax
                     // actually exists and the editor ran its adapter.
                     assert!(!state.fold_candidates().is_empty(), "{file}");

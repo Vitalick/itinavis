@@ -5,7 +5,13 @@
 //! that copy and removes it when the process exits.
 
 mod blocks;
+mod languages;
+mod syntax;
 pub use blocks::{BLOCKS_VERSION, Block, BlockKind, decode_blocks, run_blocks};
+pub use languages::language;
+pub use syntax::{
+    SYNTAX_VERSION, Syntax, TOKEN_LIMIT, Token, TokenKind, decode_syntax, run_syntax,
+};
 
 use std::{
     env,
@@ -58,12 +64,16 @@ pub fn run(handler: impl FnOnce(&[u8], bool) -> io::Result<(String, String)>) ->
 }
 
 fn request(args: &[OsString]) -> io::Result<(Vec<u8>, bool)> {
+    request_for(args, VERSION)
+}
+
+fn request_for(args: &[OsString], protocol: &str) -> io::Result<(Vec<u8>, bool)> {
     let invalid = || io::Error::new(ErrorKind::InvalidInput, "invalid preview request");
     let [version, path, status] = args else {
         return Err(invalid());
     };
     let path = Path::new(path);
-    if version != VERSION || !path.is_absolute() {
+    if version != protocol || !path.is_absolute() {
         return Err(invalid());
     }
     let truncated = match status.to_str() {

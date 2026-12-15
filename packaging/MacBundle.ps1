@@ -102,11 +102,11 @@ function New-ItinavisMacBundle([string]$Stage, [string]$Release, [string]$Versio
 
 function Assert-ItinavisMacPlugins([string[]]$Modules, [object[]]$Plugins, [string[]]$Binaries = @()) {
     $external = @($Plugins | Where-Object { !$_.builtin })
-    $expected = @($Modules | ForEach-Object { $_ -creplace '^itinavis-|\.dylib$', '' })
+    $expected = @($Modules | ForEach-Object { $_ -creplace '^[a-z]+-|\.dylib$', '' })
     $expected += @($Binaries | Where-Object { $_ -notin 'itinavis-ui','itinavis-cli' })
     if (!$expected.Count -and $Binaries.Count -eq 2) {
         if (@($external | Where-Object { $_.enabled -or $_.status -cne 'missing' }).Count -or
-            @($Plugins | Where-Object { $_.builtin -and $_.enabled }).Count -ne 3) {
+            @($Plugins | Where-Object { $_.builtin -and $_.enabled }).Count -ne 11) {
             throw 'Unexpected plugin state for a core installation.'
         }
         return

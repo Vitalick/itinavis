@@ -26,7 +26,7 @@ impl Menu {
         } else {
             &[]
         };
-        addons.iter().filter(|addon| addon.adapter.is_none())
+        addons.iter().filter(|addon| addon.can_launch())
     }
 
     pub fn group(&self, row: &MenuRow) -> usize {

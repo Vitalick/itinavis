@@ -76,6 +76,11 @@ pub(super) fn bind(module: &Module, id: Plugin) -> Result<(), &'static str> {
     // The old registration-only modules cannot implement the new operations.
     let operations: &[&[u8]] = match id {
         Plugin::Sql => &[b"itinavis_sql_query_v1\0"],
+        Plugin::Markdown | Plugin::Json | Plugin::Yaml | Plugin::Toml => {
+            &[b"itinavis_document_v1\0"]
+        }
+        Plugin::Pdf => &[b"itinavis_pdf_render_v1\0"],
+        Plugin::Image => &[b"itinavis_image_render_v1\0"],
         Plugin::Import => &[b"itinavis_import_xml_v1\0"],
         Plugin::Ssh => &[b"itinavis_fs_v1\0", b"itinavis_ssh_channels_v1\0"],
         Plugin::Sftp => &[b"itinavis_fs_v1\0", b"itinavis_sftp_bind_v1\0"],

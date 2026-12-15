@@ -1,6 +1,7 @@
 use super::*;
 use crate::controls::Checkbox;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::tooltip::Tooltip;
 use itinavis_viewer::document::{Mode, Scope};
 
 impl Preferences {
@@ -17,6 +18,7 @@ impl Preferences {
         ];
         for (i, rule) in rules.formats.iter().enumerate() {
             let name = rule.kind.name();
+            let available = rule.kind.available();
             let top = div()
                 .flex()
                 .flex_wrap()
@@ -33,6 +35,26 @@ impl Preferences {
                             })),
                     ),
                 )
+                .when(!available, |bar| {
+                    let plugin = rule.kind.plugin();
+                    let status = itinavis_plugins::registry()
+                        .entries()
+                        .iter()
+                        .find(|entry| entry.id == plugin.id())
+                        .map(crate::plugin_settings::status)
+                        .unwrap_or_else(|| label("plugins_missing"));
+                    let hint = format!("{} · {status}", plugin.library_name());
+                    bar.child(
+                        div()
+                            .id(("viewer-status", i))
+                            .max_w(px(144.))
+                            .truncate()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(status)
+                            .tooltip(move |win, cx| Tooltip::new(hint.clone()).build(win, cx)),
+                    )
+                })
                 .children([("↑", -1isize, "bar_earlier"), ("↓", 1, "bar_later")].map(
                     |(arrow, by, key)| {
                         let other = i
@@ -55,6 +77,7 @@ impl Preferences {
                     Button::new(("test-viewer", i))
                         .small()
                         .label(label("doc_sample"))
+                        .disabled(!available)
                         .on_click(cx.listener(move |p, _, win, cx| {
                             let sample =
                                 cx.new(|_| PreviewPane::sample(&p.draft.viewers.formats[i]));

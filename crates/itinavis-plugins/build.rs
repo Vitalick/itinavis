@@ -2,6 +2,10 @@
 //! command can replace one module without invoking Cargo or linking either app.
 use std::{env, fs, path::PathBuf, process::Command};
 
+#[allow(dead_code)]
+#[path = "../../sdk/native/plugin.rs"]
+mod sdk;
+
 fn main() {
     let source = PathBuf::from("../../plugins/modules");
     let sdk = PathBuf::from("../../sdk/native");
@@ -34,7 +38,11 @@ fn main() {
             continue;
         }
         let name = path.file_stem().unwrap().to_str().unwrap();
-        let module = format!("itinavis-{name}.{extension}");
+        let plugin = sdk::Plugin::ALL
+            .iter()
+            .find(|p| p.id() == name)
+            .unwrap_or_else(|| panic!("missing SDK slot for {name}"));
+        let module = format!("{}-{name}.{extension}", plugin.kind());
         let installed = dest.join(&module);
         let built = out.join(&module);
         let definition = fs::read_to_string(&path).unwrap();
@@ -122,6 +130,11 @@ fn main() {
         assert!(status.success(), "failed to build {name}");
         fs::copy(&built, installed).unwrap();
     }
-    catalog.push_str("Plugin::LocalTerminal => (Plugin::Terminal.bit(), 0), Plugin::Files | Plugin::Terminal => (0,0) } }");
+    catalog.push_str("
+        Plugin::LocalTerminal | Plugin::Telnet | Plugin::Serial | Plugin::Raw => (Plugin::Terminal.bit(), 0),
+        Plugin::Transfers | Plugin::Editor | Plugin::Search | Plugin::Rclone => (Plugin::Files.bit(), 0),
+        Plugin::Viewer => (Plugin::Files.bit(), Plugin::Analysis.bit()),
+        Plugin::Files | Plugin::Terminal => (0,0)
+    } }");
     fs::write(out.join("catalog.rs"), catalog).unwrap();
 }

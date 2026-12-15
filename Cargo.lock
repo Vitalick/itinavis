@@ -4686,6 +4686,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "itinavis-image-plugin"
+version = "0.2.0"
+dependencies = [
+ "image",
+]
+
+[[package]]
 name = "itinavis-import"
 version = "0.2.0"
 dependencies = [
@@ -4707,6 +4714,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "itinavis-json-plugin"
+version = "0.2.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "itinavis-local"
 version = "0.2.0"
 dependencies = [
@@ -4723,6 +4738,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "itinavis-markdown-plugin"
+version = "0.2.0"
+dependencies = [
+ "pulldown-cmark",
+]
+
+[[package]]
 name = "itinavis-outline"
 version = "0.2.0"
 dependencies = [
@@ -4730,6 +4752,13 @@ dependencies = [
  "image",
  "itinavis-viewer",
  "itinavis-viewer-sdk",
+]
+
+[[package]]
+name = "itinavis-pdf-plugin"
+version = "0.2.0"
+dependencies = [
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -4928,6 +4957,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "itinavis-toml-plugin"
+version = "0.2.0"
+dependencies = [
+ "serde_json",
+ "toml_edit 0.22.27",
+]
+
+[[package]]
 name = "itinavis-ui"
 version = "0.2.0"
 dependencies = [
@@ -4975,19 +5012,13 @@ dependencies = [
 name = "itinavis-viewer"
 version = "0.2.0"
 dependencies = [
- "image",
  "itinavis-config",
  "itinavis-plugins",
  "itinavis-viewer-sdk",
  "libloading",
- "pulldown-cmark",
  "serde",
- "serde_json",
  "tempfile",
- "toml_edit 0.22.27",
- "windows 0.62.2",
  "windows-sys 0.61.2",
- "yaml-rust",
 ]
 
 [[package]]
@@ -5044,6 +5075,14 @@ dependencies = [
  "tokio-util",
  "url",
  "zeroize",
+]
+
+[[package]]
+name = "itinavis-yaml-plugin"
+version = "0.2.0"
+dependencies = [
+ "serde_json",
+ "yaml-rust",
 ]
 
 [[package]]

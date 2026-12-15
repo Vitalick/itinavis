@@ -1,5 +1,5 @@
-//! Application module registry. Only the local file and terminal surfaces
-//! belong to the host. A native module owns its routes and dependency edges.
+//! Built-in application features and optional native providers share one
+//! dependency graph. Only providers need a library in the plugins directory.
 mod addon;
 mod bridge;
 #[doc(hidden)]
@@ -24,17 +24,45 @@ use std::{
 
 impl Plugin {
     pub fn builtin(self) -> bool {
-        matches!(self, Self::Files | Self::Terminal | Self::LocalTerminal)
+        use Plugin::*;
+        matches!(
+            self,
+            Files
+                | Terminal
+                | LocalTerminal
+                | Raw
+                | Serial
+                | Telnet
+                | Rclone
+                | Viewer
+                | Editor
+                | Transfers
+                | Search
+        )
     }
 
-    pub fn kind(self) -> &'static str {
+    pub fn library_name(self) -> String {
+        format!(
+            "{}-{}.{}",
+            self.kind(),
+            self.id(),
+            std::env::consts::DLL_EXTENSION
+        )
+    }
+
+    fn supported(self) -> bool {
+        self != Self::Pdf || cfg!(windows)
+    }
+
+    fn routes(self, op: u32, route: &str) -> bool {
         use Plugin::*;
-        match self {
-            Files | Sftp | Ftp | S3 | WebDav | Http | Rclone => "filesystem",
-            Terminal | LocalTerminal | Ssh | Raw | Serial | Telnet => "terminal",
-            Viewer => "lister",
-            Analysis => "content",
-            Search | Editor | Sql | Import | Transfers => "interface",
+        match (self, op) {
+            (Search, sdk::CLI) => route == "search",
+            (Transfers, sdk::CLI) => matches!(route, "copy" | "move" | "compare" | "sync" | "run"),
+            (Rclone, sdk::SCHEME) => route == "rclone",
+            (Raw, sdk::SCHEME) => route == "tcp",
+            (Telnet, sdk::SCHEME) => route == "telnet",
+            _ => false,
         }
     }
 }
@@ -50,6 +78,24 @@ pub struct Entry {
     pub requires: Vec<String>,
     pub optional: Vec<String>,
     pub blocked_by: Vec<String>,
+}
+
+impl Entry {
+    /// Keep the ID independent of the platform filename and the displayed name.
+    pub fn native_plugin(&self) -> Option<Plugin> {
+        Plugin::ALL
+            .iter()
+            .copied()
+            .find(|p| !p.builtin() && p.id() == self.id)
+    }
+
+    pub fn configurable(&self) -> bool {
+        !self.builtin
+            || Plugin::ALL.iter().any(|p| {
+                p.id() == self.id
+                    && !matches!(p, Plugin::Files | Plugin::Terminal | Plugin::LocalTerminal)
+            })
+    }
 }
 
 pub struct Registry {
@@ -200,7 +246,7 @@ pub fn require(plugin: Plugin) -> io::Result<()> {
         .entries
         .iter()
         .find(|e| e.id == plugin.id())
-        .unwrap();
+        .ok_or(io::ErrorKind::Unsupported)?;
     let mut message = format!("plugin {}: {}", entry.id, entry.status);
     if !entry.blocked_by.is_empty() {
         message.push_str(&format!(" ({})", entry.blocked_by.join(", ")));
@@ -209,11 +255,11 @@ pub fn require(plugin: Plugin) -> io::Result<()> {
 }
 
 pub fn provider(scheme: &str) -> Option<Plugin> {
-    let key = sdk::symbol(scheme);
     let loaded = registry();
-    loaded.modules.iter().find_map(|(id, module)| {
-        (enabled(*id) && module.query(sdk::SCHEME, key) == 1).then_some(*id)
-    })
+    Plugin::ALL
+        .iter()
+        .copied()
+        .find(|&id| loaded.handles(id, sdk::SCHEME, scheme))
 }
 
 pub fn supports(plugin: Plugin, command: &str) -> bool {
@@ -244,18 +290,23 @@ impl Registry {
     }
 
     fn handles(&self, plugin: Plugin, kind: u32, action: &str) -> bool {
-        self.active & plugin.bit() != 0
-            && self
-                .modules
-                .iter()
-                .any(|(id, module)| *id == plugin && module.query(kind, sdk::symbol(action)) == 1)
+        if self.active & plugin.bit() == 0 {
+            return false;
+        }
+        if plugin.builtin() {
+            return plugin.routes(kind, action);
+        }
+        self.modules
+            .iter()
+            .any(|(id, module)| *id == plugin && module.query(kind, sdk::symbol(action)) == 1)
     }
 
     fn load(directory: PathBuf, disabled: &BTreeSet<String>) -> Self {
         let mut entries = Vec::new();
         let mut modules = Vec::new();
         let mut pending = Vec::new();
-        for &id in Plugin::ALL {
+        let supported = Plugin::ALL.iter().copied().filter(|id| id.supported());
+        for id in supported.clone() {
             let (mut required, mut optional) = bundled_dependencies(id);
             let mut version = 0;
             let status = if disabled.contains(id.id()) || (!id.builtin() && disabled.contains("*"))
@@ -291,7 +342,7 @@ impl Registry {
             });
         }
         let active = resolve(&pending);
-        for (entry, id) in entries.iter_mut().zip(Plugin::ALL) {
+        for (entry, id) in entries.iter_mut().zip(supported) {
             entry.enabled = active & id.bit() != 0;
             if !entry.enabled && entry.status == "ready" {
                 entry.status = "dependency";

@@ -1,6 +1,8 @@
 //! Executable providers use versioned JSON requests. Discovery reads manifests
 //! only. Installing a provider is a trust decision, not a sandbox boundary.
 use super::{Entry, Plugin};
+#[path = "../../../sdk/itinavis-viewer-sdk/src/languages.rs"]
+mod languages;
 use serde::Deserialize;
 use std::{
     collections::BTreeSet,
@@ -18,6 +20,7 @@ pub struct Addon {
     pub api: u32,
     pub id: String,
     pub kind: String,
+    #[serde(default)]
     pub program: PathBuf,
     #[serde(default)]
     pub title: String,
@@ -28,6 +31,8 @@ pub struct Addon {
     #[serde(default)]
     pub optional: Vec<String>,
     pub adapter: Option<String>,
+    /// A declarative language for the listed extensions, even in quick preview.
+    pub syntax: Option<String>,
 }
 
 fn identifier(s: &str) -> bool {
@@ -74,7 +79,7 @@ impl Addon {
         let name = addon.program.to_str().ok_or("invalid")?;
         if addon.id != id
             || !identifier(id)
-            || name.is_empty()
+            || (name.is_empty() && (addon.syntax.is_none() || addon.adapter.is_some()))
             || name.len() > 128
             || name.starts_with('.')
             || name.ends_with('.')
@@ -96,40 +101,21 @@ impl Addon {
                         .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
             })
             || (kind == "archive" && addon.extensions.is_empty())
-            || addon
-                .adapter
-                .as_deref()
-                .is_some_and(|adapter| adapter != "size-map" || kind != "content")
+            || addon.syntax.as_ref().is_some_and(|id| {
+                kind != "lister" || addon.extensions.is_empty() || languages::language(id).is_none()
+            })
+            || !matches!(
+                (kind, addon.adapter.as_deref()),
+                (_, None) | ("content", Some("size-map")) | ("lister", Some("syntax"))
+            )
         {
             return Err("invalid");
         }
         if addon.title.is_empty() {
             addon.title.clone_from(&addon.id);
         }
-        if cfg!(windows) {
-            if addon.program.extension().is_none() {
-                addon.program.set_extension("exe");
-            }
-            if addon.program.extension() != Some(std::ffi::OsStr::new("exe")) {
-                return Err("invalid");
-            }
-        }
-        addon.program = path.join(addon.program);
-        if !regular(&addon.program) {
-            return Err("missing");
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            if fs::metadata(&addon.program)
-                .map_err(|_| "invalid")?
-                .permissions()
-                .mode()
-                & 0o111
-                == 0
-            {
-                return Err("invalid");
-            }
+        if !name.is_empty() {
+            addon.resolve_program(path)?;
         }
         let base = match kind {
             "terminal" => Some(Plugin::Terminal),
@@ -142,12 +128,46 @@ impl Addon {
         if kind == "lister" {
             addon.requires.push(Plugin::Viewer.id().into());
         }
-        if addon.adapter.is_some() {
+        if addon.adapter.as_deref() == Some("size-map") {
             addon.requires.push(Plugin::Analysis.id().into());
         }
         addon.requires.sort();
         addon.requires.dedup();
         Ok((addon, kind))
+    }
+
+    fn resolve_program(&mut self, path: &Path) -> Result<(), &'static str> {
+        if cfg!(windows) {
+            if self.program.extension().is_none() {
+                self.program.set_extension("exe");
+            }
+            if self.program.extension() != Some(std::ffi::OsStr::new("exe")) {
+                return Err("invalid");
+            }
+        }
+        self.program = path.join(&self.program);
+        if !regular(&self.program) {
+            return Err("missing");
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if fs::metadata(&self.program)
+                .map_err(|_| "invalid")?
+                .permissions()
+                .mode()
+                & 0o111
+                == 0
+            {
+                return Err("invalid");
+            }
+        }
+        Ok(())
+    }
+
+    /// Static aliases and providers embedded in another tool have no menu command.
+    pub fn can_launch(&self) -> bool {
+        !self.program.as_os_str().is_empty() && self.adapter.as_deref() != Some("size-map")
     }
 
     pub fn matches_path(&self, path: &Path) -> bool {
@@ -310,4 +330,54 @@ pub(super) fn discover(
     }
     addons.retain(|a| ready.contains(&a.id));
     addons
+}
+
+#[test]
+fn syntax_rules_are_declarative_and_executable_providers_remain_explicit() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("dsl");
+    fs::create_dir(&dir).unwrap();
+    let manifest = |fields: serde_json::Value| {
+        let mut data =
+            serde_json::json!({"api":1, "id":"dsl", "kind":"lister", "extensions":["dsl"]});
+        for (key, value) in fields.as_object().unwrap() {
+            data[key] = value.clone();
+        }
+        fs::write(dir.join("plugin.json"), data.to_string()).unwrap();
+    };
+    manifest(serde_json::json!({"syntax":"python"}));
+    let loaded = super::Registry::load(temp.path().into(), &BTreeSet::new());
+    let addon = &loaded.addons()[0];
+    assert!(addon.matches_path(Path::new("source.DSL")));
+    assert!(!addon.matches_path(Path::new("file.rs")));
+    assert!(!addon.can_launch());
+    assert_eq!(addon.requires, ["files", "viewer"]);
+    assert!(
+        super::Registry::load(temp.path().into(), &BTreeSet::from(["dsl".into()]))
+            .addons()
+            .is_empty()
+    );
+    for fields in [
+        serde_json::json!({}),
+        serde_json::json!({"syntax":"bad"}),
+        serde_json::json!({"syntax":"rust","kind":"content"}),
+        serde_json::json!({"syntax":"rust","extensions":[]}),
+        serde_json::json!({"syntax":"rust","adapter":"syntax"}),
+        serde_json::json!({"adapter":"syntax","kind":"content","program":"tool"}),
+    ] {
+        manifest(fields);
+        assert_eq!(Addon::read(&dir, "dsl").unwrap_err(), "invalid");
+    }
+    let file = format!("tool{}", std::env::consts::EXE_SUFFIX);
+    let program = dir.join(&file);
+    fs::write(&program, b"not run on discovery").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    manifest(serde_json::json!({"adapter":"syntax","program":file,"syntax":"rust"}));
+    let (addon, _) = Addon::read(&dir, "dsl").unwrap();
+    assert!(addon.can_launch());
+    assert_eq!(addon.requires, ["files", "viewer"]);
 }

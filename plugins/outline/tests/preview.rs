@@ -1,5 +1,5 @@
 use itinavis_viewer::{Format, ViewerPlugin};
-use itinavis_viewer_sdk::{BLOCKS_VERSION, LIMIT, VERSION};
+use itinavis_viewer_sdk::{BLOCKS_VERSION, LIMIT, SYNTAX_VERSION, VERSION};
 use std::path::Path;
 
 #[test]
@@ -27,10 +27,12 @@ fn association_runs_an_outline_on_a_bounded_stream_and_can_be_disabled() {
             .unwrap()
             .is_none()
     );
-    // The association is valid, but this v1 helper must reject a v2 request.
-    let blocks = ViewerPlugin::resolve(file, &format!("md={BLOCKS_VERSION}|{program}"))
-        .unwrap()
-        .unwrap();
-    assert!(blocks.preview(doc.as_slice()).is_err());
-    assert!(ViewerPlugin::resolve(file, &format!("md=itinavis-viewer-v3|{program}")).is_err());
+    // Both protocols are valid for the host. This helper implements v1 only.
+    for version in [BLOCKS_VERSION, SYNTAX_VERSION] {
+        let newer = ViewerPlugin::resolve(file, &format!("md={version}|{program}"))
+            .unwrap()
+            .unwrap();
+        assert!(newer.preview(doc.as_slice()).is_err());
+    }
+    assert!(ViewerPlugin::resolve(file, &format!("md=itinavis-viewer-v4|{program}")).is_err());
 }

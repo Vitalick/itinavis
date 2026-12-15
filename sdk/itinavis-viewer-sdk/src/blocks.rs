@@ -1,5 +1,5 @@
 //! Optional structured response. No paths, resources, actions or executable markup.
-use super::{LIMIT, OUTPUT_LIMIT, VERSION, request, validate};
+use super::{LIMIT, OUTPUT_LIMIT, request_for, validate};
 use std::io::{self, Write};
 
 pub const BLOCKS_VERSION: &str = "itinavis-viewer-v2";
@@ -41,15 +41,8 @@ fn invalid() -> io::Error {
 pub fn run_blocks(
     handler: impl FnOnce(&[u8], bool) -> io::Result<(String, Vec<Block>)>,
 ) -> io::Result<()> {
-    let mut args = std::env::args_os().skip(1).collect::<Vec<_>>();
-    let Some(version) = args.first_mut() else {
-        return Err(invalid());
-    };
-    if version != BLOCKS_VERSION {
-        return Err(invalid());
-    }
-    *version = VERSION.into();
-    let (prefix, truncated) = request(&args)?;
+    let args = std::env::args_os().skip(1).collect::<Vec<_>>();
+    let (prefix, truncated) = request_for(&args, BLOCKS_VERSION)?;
     let (title, rows) = handler(&prefix, truncated)?;
     validate(&title, "")?;
     let mut output = format!("{BLOCKS_VERSION}\n{title}\n").into_bytes();

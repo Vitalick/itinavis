@@ -15,7 +15,7 @@ use std::{
     path::Path,
 };
 
-pub use itinavis_viewer_sdk::LIMIT as PREVIEW_LIMIT;
+pub use itinavis_viewer_sdk::{LIMIT as PREVIEW_LIMIT, Syntax, Token, TokenKind, language};
 
 fn read_prefix(input: impl Read) -> io::Result<(Vec<u8>, bool)> {
     let mut bytes = Vec::new();
@@ -36,6 +36,8 @@ pub struct Preview {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Format {
     Text,
+    /// Validated metadata for the original text, rendered by the source editor.
+    Syntax(Syntax),
     Hex,
     Custom(String),
 }

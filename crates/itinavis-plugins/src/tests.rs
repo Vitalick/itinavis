@@ -66,13 +66,29 @@ fn missing_and_cyclic_prerequisites_are_isolated() {
 }
 
 #[test]
-fn empty_installation_keeps_only_local_surfaces() {
+fn empty_installation_keeps_builtins_and_source_viewer() {
     let dir = tempfile::tempdir().unwrap();
     let loaded = Registry::load(dir.path().to_owned(), &BTreeSet::new());
-    assert_eq!(
-        loaded.active,
-        Plugin::Files.bit() | Plugin::Terminal.bit() | Plugin::LocalTerminal.bit()
+    for &id in Plugin::ALL {
+        assert_eq!(loaded.active & id.bit() != 0, id.builtin(), "{}", id.id());
+    }
+    assert!(loaded.handles(Plugin::Search, sdk::CLI, "search"));
+    assert!(loaded.handles(Plugin::Transfers, sdk::CLI, "copy"));
+    assert!(loaded.handles(Plugin::Rclone, sdk::SCHEME, "rclone"));
+    assert!(loaded.handles(Plugin::Telnet, sdk::SCHEME, "telnet"));
+    assert!(loaded.handles(Plugin::Raw, sdk::SCHEME, "tcp"));
+    assert!(!loaded.handles(Plugin::Ssh, sdk::SCHEME, "ssh"));
+    assert!(
+        loaded
+            .entries
+            .iter()
+            .any(|e| e.id == "viewer" && e.builtin && e.enabled)
     );
+    assert_eq!(
+        Plugin::Json.library_name(),
+        format!("lister-json.{}", std::env::consts::DLL_EXTENSION)
+    );
+    assert_eq!(Plugin::Analysis.kind(), "multi");
 }
 
 #[test]

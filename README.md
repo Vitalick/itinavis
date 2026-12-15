@@ -19,7 +19,7 @@ Append `-- "path/to/folder"` to choose a starting directory. See the [GPUI Kit b
 
 ## Profiles, portable use and installation
 
-The [plugin guide](PLUGINS.md) covers installation, dependencies and the two SDKs. The core package opens local folders and local terminals. The full package also includes network, viewer and tool modules in `plugins/`. In **Settings > Plugins**, review the loaded providers and enable or disable them for the next launch. Run `itinavis-cli plugins` to see the same information as JSON.
+The [plugin guide](PLUGINS.md) covers installation, dependencies and the two SDKs. The core package includes local files and shells, search, transfers, editing and a text and hex viewer with syntax highlighting. The full package also includes network, viewer and tool modules in `plugins/`. In **Settings > Plugins**, review the loaded providers and enable or disable them for the next launch. Run `itinavis-cli plugins` to see the same information as JSON.
 
 Run `itinavis-ui --portable` or `Portable.cmd` to keep application data in the `data` folder beside the executable. Use `itinavis-ui --workspace "D:\Itinavis\Lab"` to select a separate directory. Both options also work in [Itinavis CLI](crates/itinavis-cli/README.md). Custom workspaces keep their own SSH host trust file, settings, connections, bookmarks and viewer associations. External AWS profiles, rclone connections and SSH agents belong to the operating system.
 
@@ -64,7 +64,7 @@ The command bar at the bottom follows the active tab. In a local folder it uses 
 
 Use the search button on a size map to filter the snapshot by name, path, extension, size or UTC date. Selecting a result locates it on the map. **Show in folder** checks the live location before moving the file cursor.
 
-For table previews install the viewer and table modules, then add `csv,tsv,jsonl,ndjson=itinavis-viewer-v1|plugins/itinavis-table` to `viewers.conf`. Only register trusted programs.
+For table previews install the table helper, then add `csv,tsv,jsonl,ndjson=itinavis-viewer-v1|plugins/itinavis-table` to `viewers.conf`. Only register trusted programs.
 
 ## Set up the workspace
 
@@ -278,13 +278,13 @@ Ctrl+Q opens a preview beside the file list and follows the cursor. F3 uses this
 
 On a folder, Ctrl+Q shows the scan status. Choose **Calculate size** to start without marking it. The list, preview and size map reuse the same scan. Moving the cursor alone never starts a recursive scan.
 
-The built-in viewer shows the first 16 KiB of text or hex. It detects PNG, JPEG, GIF, WebP, BMP, ICO and TIFF by file signature and shows a still frame. Windows also supports PDF with previous and next page buttons. Use **100%** for the rendered pixels and **Fit** to see the whole image or page. For a password-protected PDF, open your PDF reader.
+The built-in viewer shows the first 16 KiB of text or hex. It highlights source code without an extra plugin. The `lister-image` plugin detects PNG, JPEG, GIF, WebP, BMP, ICO and TIFF by file signature and shows a still frame. On Windows, `lister-pdf` shows PDF files with previous and next page buttons. Use **100%** for the rendered pixels and **Fit** to see the whole image or page. For a password-protected PDF, open your PDF reader.
 
-Markdown, JSON, TOML and YAML have **Source**, **Formatted** and **Side by side** modes. Use the outline or filter, collapse a subtree, copy a path or click a row to locate its source. For larger text files, **Load source** requests up to 256 KiB. Incomplete or invalid documents keep the source view. Under **Settings > File operations**, select the extensions, names, order, local or remote scope and default view. `*` is the fallback for any text. F4 edits the original.
+The `lister-markdown`, `lister-json`, `lister-toml` and `lister-yaml` plugins each support **Source**, **Formatted** and **Side by side** modes. Use the outline or filter, collapse a subtree, copy a path or click a row to locate its source. For larger text files, **Load source** requests up to 256 KiB. When a plugin is missing or a document is incomplete or invalid, the source stays visible. Under **Settings > File operations**, select the extensions, names, order, local or remote scope and default view. `*` is the fallback for any text. F4 edits the original.
 
 Files over 64 MiB, images over 16,777,216 pixels or 16,384 pixels per side, and large decoded buffers can exceed the preview limits. If the remote prefix is incomplete, choose **Load preview** to request the full image or PDF. Changing PDF pages reuses the downloaded file.
 
-Open **Settings > File operations > Viewer associations**. Add comma-separated extensions, select an external program or a v1 or v2 plugin, and enter its absolute path or a portable SDK path under `plugins/`. Reorder or disable rules as needed. Save the list separately to `viewers.conf`. F3 uses the first enabled match when external associations are on. Otherwise it opens the built-in viewer.
+Open **Settings > File operations > Viewer associations**. Add comma-separated extensions, select an external program or a v1, v2 or v3 plugin, and enter its absolute path or a portable SDK path under `plugins/`. Reorder or disable rules as needed. Save the list separately to `viewers.conf`. F3 uses the first enabled match when external associations are on. Otherwise it opens the built-in viewer.
 
 ```ini
 pdf,djvu=C:\Viewers\reader.wlx64
@@ -302,6 +302,8 @@ md,markdown=itinavis-viewer-v1|plugins/itinavis-outline
 The [viewer SDK](sdk/itinavis-viewer-sdk) accepts a temporary copy of the first 16 KiB, including for remote files. The host allows five seconds for the reply and accepts up to 64 KiB of UTF-8 output. It rejects unknown protocol versions before launching the program. The process runs with your permissions.
 
 For structured previews use `itinavis-viewer-v2` in the same association and implement `run_blocks` in the SDK. It accepts up to 1,024 single-line headings, paragraphs, code blocks or quotes with one-based source line ranges. The size and time limits also apply to this protocol. Existing `itinavis-viewer-v1` plugins continue to return plain text.
+
+Use the [viewer SDK](sdk/itinavis-viewer-sdk/README.md) to map extensions to a built-in language using a manifest. A plugin can also use `itinavis-viewer-v3` to select a language for the current text or mark tokens with roles such as keywords, comments or strings. The viewer applies the current theme.
 
 **From a folder size to a map.** With the default settings, select a folder and press Space for a fast total. Itinavis keeps only the summary for this operation. With the analysis plugin installed, press Ctrl+Shift+S and choose **Analyze selected folder** or **Analyze current folder**. The first detailed scan builds the tree. A completed map can also supply totals. Use **Recalculate** to refresh a map after external changes.
 

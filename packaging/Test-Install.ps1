@@ -36,6 +36,17 @@ foreach ($name in $helpers) {
 }
 $manifest = Join-Path $target 'SHA256SUMS'
 $legacyManifest = (Get-Content -LiteralPath $manifest) -replace '  plugins[/\\](itinavis-(outline|table)\.exe)$', '  $1'
+# Simulate the old native layout, including one standalone registration
+# that is now built in and a locally replaced library that we must retain.
+$oldSsh = Join-Path $plugins 'itinavis-ssh.dll'
+$oldViewer = Join-Path $plugins 'itinavis-viewer.dll'
+$oldCustom = Join-Path $plugins 'itinavis-telnet.dll'
+Move-Item -LiteralPath (Join-Path $plugins 'terminal-ssh.dll') -Destination $oldSsh
+Set-Content -LiteralPath $oldViewer -Value 'obsolete'
+Set-Content -LiteralPath $oldCustom -Value 'manual replacement'
+$legacyManifest = $legacyManifest -replace 'plugins/terminal-ssh.dll$', 'plugins/itinavis-ssh.dll'
+$legacyManifest += "$((Get-FileHash -LiteralPath $oldViewer).Hash)  plugins/itinavis-viewer.dll"
+$legacyManifest += "$((Get-FileHash -LiteralPath $oldViewer).Hash)  plugins/itinavis-telnet.dll"
 Set-Content -LiteralPath $manifest -Value $legacyManifest -Encoding ascii
 $oldOutline = Join-Path $target 'itinavis-outline.exe'
 $originalOutline = (Get-FileHash -LiteralPath $oldOutline).Hash
@@ -58,12 +69,15 @@ try {
     if (!$failed) { throw 'Update should fail with a locked executable' }
     if ((Get-FileHash -LiteralPath $binary).Hash -ne $previous) { throw 'Update rollback failed' }
     if ((Get-FileHash -LiteralPath $oldOutline).Hash -ne $originalOutline) { throw 'Legacy plugin rollback failed' }
+    if (!(Test-Path -LiteralPath $oldSsh) -or !(Test-Path -LiteralPath $oldViewer)) { throw 'Native rollback failed' }
 } finally {
     $lock.Dispose()
 }
 & $setup -NoShortcut -Destination $target
 if ((Get-FileHash -LiteralPath $binary).Hash -ne $original) { throw 'Update did not replace the previous binary' }
 if (Test-Path -LiteralPath $oldOutline) { throw 'Obsolete root helper left behind' }
+if ((Test-Path -LiteralPath $oldSsh) -or (Test-Path -LiteralPath $oldViewer)) { throw 'Obsolete native module left behind' }
+if ((Get-Content -LiteralPath $oldCustom -Raw).Trim() -ne 'manual replacement') { throw 'Overwrote custom legacy module' }
 $conflict = Join-Path $plugins 'itinavis-outline.exe'
 Set-Content -LiteralPath $conflict -Value 'local override'
 try {
@@ -126,10 +140,15 @@ foreach ($test in @(
         throw "Preview failed for $($test.file)"
     }
 }
-$nativeIds = @(Get-ChildItem -LiteralPath (Join-Path $source 'plugins') -File -Filter 'itinavis-*.dll' | ForEach-Object {
-    $_.BaseName.Substring('itinavis-'.Length)
-})
-if (!$nativeIds.Count -or ($nativeIds | Where-Object { $_ -in 'files','terminal','local-terminal','ssh-terminal' })) {
+$libraries = @{}
+foreach ($file in Get-ChildItem -LiteralPath (Join-Path $source 'plugins') -File -Filter '*.dll') {
+    if ($file.BaseName -cnotmatch '^(filesystem|terminal|lister|interface|content|archive|multi)-([a-z0-9-]+)$') {
+        throw "Unexpected plugin filename: $file"
+    }
+    $libraries.Add($Matches[2], $file.Name)
+}
+$nativeIds = @($libraries.Keys)
+if ($nativeIds.Count -ne 15 -or $libraries['json'] -ne 'lister-json.dll' -or $libraries['analysis'] -ne 'multi-analysis.dll') {
     throw 'Unexpected native module layout'
 }
 function Get-ItinavisTestModules([string]$Path) {
@@ -140,7 +159,7 @@ function Get-ItinavisTestModules([string]$Path) {
         if (!$module.id -or $index.ContainsKey($module.id)) { throw 'Unexpected module identity' }
         $index[$module.id] = $module
     }
-    foreach ($id in 'files','terminal','local-terminal') {
+    foreach ($id in 'files','terminal','local-terminal','raw','serial','telnet','viewer','editor','rclone','transfers','search') {
         $module = $index[$id]
         if (!$module.builtin -or !$module.enabled -or $module.status -ne 'ready') {
             throw "Unavailable built-in module: $id"
@@ -151,6 +170,7 @@ function Get-ItinavisTestModules([string]$Path) {
 $modules = Get-ItinavisTestModules $target
 foreach ($id in $nativeIds) {
     $module = $modules[$id]
+    if ($libraries[$id] -cne "$($module.kind)-$id.dll") { throw "Unexpected type for $id" }
     if ($module.builtin -or !$module.enabled -or $module.status -ne 'ready') { throw "Unavailable packaged module: $id" }
 }
 $minimal = Join-Path $base 'minimal'
@@ -171,8 +191,13 @@ $inventory = Get-ItinavisTestModules $minimal
 foreach ($id in $nativeIds) {
     if ($inventory[$id].enabled -ne ($id -in 'ssh','sftp','http','webdav')) { throw "Unexpected HTTP dependencies: $id" }
 }
+& $setup -NoShortcut -Destination $minimal -Plugins viewer,json
+$inventory = Get-ItinavisTestModules $minimal
+foreach ($id in 'json','toml','yaml','markdown','pdf','image') {
+    if ($inventory[$id].enabled -ne ($id -eq 'json')) { throw "Unexpected viewer state: $id" }
+}
 & $setup -NoShortcut -Destination $minimal -Uninstall
-$ssh = Join-Path $plugins 'itinavis-ssh.dll'
+$ssh = Join-Path $plugins 'terminal-ssh.dll'
 $detached = Join-Path $base 'detached-ssh.dll'
 Move-Item -LiteralPath $ssh -Destination $detached
 & $setup -NoShortcut -Destination $target
@@ -191,7 +216,7 @@ foreach ($id in 'ssh','sftp') {
 }
 # An independently replaced module and a third-party file must survive
 # both update and uninstall. Do not execute test placeholders.
-$customModule = Join-Path $plugins 'itinavis-sql.dll'
+$customModule = Join-Path $plugins 'interface-sql.dll'
 $extraModule = Join-Path $plugins 'third-party.dll'
 Set-Content -LiteralPath $customModule -Value 'custom SQL module'
 Set-Content -LiteralPath $extraModule -Value 'additional plugin'
@@ -206,8 +231,8 @@ if ((Get-Content -LiteralPath $customTable -Raw).Trim() -ne 'custom table') { th
 if ((Get-Content -LiteralPath $customAnalyzer -Raw).Trim() -ne 'custom analyzer') { throw 'Third-party plugin lost' }
 if ((Get-Content -LiteralPath $customModule -Raw).Trim() -ne 'custom SQL module') { throw 'Customized module lost' }
 if ((Get-Content -LiteralPath $extraModule -Raw).Trim() -ne 'additional plugin') { throw 'Third-party module lost' }
-foreach ($id in $modules.Keys) {
-    if ($id -ne 'sql' -and (Test-Path -LiteralPath (Join-Path $plugins "itinavis-$id.dll"))) {
+foreach ($id in $nativeIds) {
+    if ($id -ne 'sql' -and (Test-Path -LiteralPath (Join-Path $plugins $libraries[$id]))) {
         throw "Installed module left behind: $id"
     }
 }
