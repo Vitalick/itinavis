@@ -22,6 +22,14 @@ pub enum ActivityKind {
 }
 
 impl ActivityKind {
+    pub(crate) fn enabled(self) -> bool {
+        use itinavis_plugins::Plugin;
+        itinavis_plugins::enabled(match self {
+            Self::Search => Plugin::Search,
+            Self::Space => Plugin::Analysis,
+        })
+    }
+
     fn title(self) -> &'static str {
         match self {
             Self::Search => "search_files",
@@ -304,7 +312,7 @@ impl Activities {
         cx: &mut App,
     ) -> Entity<PopupMenu> {
         PopupMenu::build(win, cx, |menu, win, cx| {
-            let ready = source.is_some();
+            let ready = source.is_some() && kind.enabled();
             let selected = source.as_ref().is_some_and(|(_, selected)| *selected);
             let pane = source.map(|(pane, _)| pane);
             let mut menu = menu
@@ -356,7 +364,7 @@ impl Activities {
 
 impl FilePane {
     pub(crate) fn open_analysis(&self, selected: bool, win: &mut Window, cx: &mut Context<Self>) {
-        if !self.ready() || (selected && !self.on_folder()) {
+        if !ActivityKind::Space.enabled() || !self.ready() || (selected && !self.on_folder()) {
             return;
         }
         let owner = cx.weak_entity();
@@ -369,6 +377,9 @@ impl FilePane {
     }
 
     pub fn analysis_menu(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if !ActivityKind::Space.enabled() {
+            return;
+        }
         let source = self.ready().then(|| (cx.weak_entity(), self.on_folder()));
         let menu = self
             .activities

@@ -142,7 +142,7 @@ impl SpaceAnalysis {
         let snapshots = if refresh {
             Snapshots::default()
         } else {
-            pane.snapshots.clone()
+            pane.snapshots.trees_only()
         };
         Plan::Start(location, snapshots, pane.sizes.runs.clone())
     }
@@ -159,6 +159,7 @@ impl SpaceAnalysis {
             location,
             snapshots,
             runs,
+            true,
             cx,
             move |view, run, cx| {
                 if view.pending.as_ref().is_none_or(|p| p.run != run) {

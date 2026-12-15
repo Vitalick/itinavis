@@ -27,7 +27,9 @@ impl Search {
     }
 
     pub(super) fn preview(&mut self, i: usize, win: &mut Window, cx: &mut Context<Self>) {
-        self.open_result(i, true, win, cx);
+        if PaneCommand::View.available() {
+            self.open_result(i, true, win, cx);
+        }
     }
 
     fn open_result(&mut self, i: usize, preview: bool, win: &mut Window, cx: &mut Context<Self>) {

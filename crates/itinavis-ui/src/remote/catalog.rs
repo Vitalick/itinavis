@@ -283,9 +283,10 @@ impl Profile {
         if self.storage.is_some() {
             Mode::Files
         } else {
-            self.prefs
-                .double_click
-                .or(defaults.double_click)
+            let mode = self.prefs.double_click.or(defaults.double_click);
+            SshChannels::current()
+                .resolve(mode)
+                .or(mode)
                 .unwrap_or_default()
         }
     }
@@ -299,7 +300,7 @@ impl Profile {
     }
 
     pub fn unavailable(&self) -> bool {
-        matches!(self.storage, Some(Storage::Unavailable(_)))
+        self.disabled_reason().is_some()
     }
     /// Leaving the name empty keeps the profile portable between OS accounts.
     pub fn effective_user(&self) -> String {

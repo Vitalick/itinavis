@@ -19,6 +19,32 @@ pub fn portable_dir() -> io::Result<PathBuf> {
     Ok(exe.parent().ok_or(io::ErrorKind::NotFound)?.join("data"))
 }
 
+/// Resolve an explicitly selected plugin independently of the working directory.
+/// An external program keeps its absolute path. Portable paths must start with
+/// `plugins/` and name an executable under the application directory.
+pub fn plugin_path(path: &Path) -> io::Result<PathBuf> {
+    if path.is_absolute() {
+        return Ok(path.to_owned());
+    }
+    let tail = path
+        .strip_prefix("plugins")
+        .map_err(|_| io::ErrorKind::InvalidInput)?;
+    if tail.file_name().is_none()
+        || !tail
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+        || (cfg!(windows) && tail.as_os_str().as_encoded_bytes().contains(&b':'))
+    {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let exe = std::env::current_exe()?;
+    let path = exe.with_file_name("plugins").join(tail);
+    if cfg!(windows) && path.extension().is_none() {
+        return Ok(path.with_extension("exe"));
+    }
+    Ok(path)
+}
+
 /// Select an isolated data directory before initializing any user settings.
 pub fn set_workspace(path: PathBuf) -> io::Result<()> {
     if !path.is_absolute() {
@@ -92,6 +118,41 @@ pub fn write_config(path: &Path, bytes: &[u8]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plugin_paths_are_explicit_and_relative_only_to_the_app() {
+        let exe = std::env::current_exe().unwrap();
+        let name = format!("sample{}", std::env::consts::EXE_SUFFIX);
+        let expected = exe.with_file_name("plugins").join("tools").join(&name);
+        assert_eq!(
+            plugin_path(Path::new("plugins/tools/sample")).unwrap(),
+            expected
+        );
+        assert_eq!(
+            plugin_path(&Path::new("plugins/tools").join(&name)).unwrap(),
+            expected
+        );
+        assert_eq!(plugin_path(&exe).unwrap(), exe);
+        for invalid in [
+            "",
+            "plugins",
+            "plugins/",
+            "viewer",
+            "./plugins/tools",
+            "plugins/../app",
+            "plugins/tools/../../app",
+        ] {
+            assert!(plugin_path(Path::new(invalid)).is_err(), "{invalid}");
+        }
+        #[cfg(windows)]
+        for invalid in [
+            r"plugins\..\app.exe",
+            "plugins/C:/app.exe",
+            "plugins/app:stream.exe",
+        ] {
+            assert!(plugin_path(Path::new(invalid)).is_err(), "{invalid}");
+        }
+    }
 
     #[test]
     fn config_distinguishes_a_missing_file_from_corrupt_data() {

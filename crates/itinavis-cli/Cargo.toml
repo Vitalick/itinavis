@@ -11,6 +11,7 @@ embed-resource.workspace = true
 image.workspace = true
 
 [dependencies]
+itinavis-plugins.workspace = true
 itinavis-files = { path = "../itinavis-files" }
 itinavis-analysis = { path = "../itinavis-analysis" }
 csv = "1"

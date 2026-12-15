@@ -39,6 +39,9 @@ fn local_entries(paths: &[PathBuf]) -> io::Result<BTreeMap<PathBuf, Vec<Entry>>>
 
 impl Workspace {
     pub(crate) fn file_target(&self, id: TabId, cx: &App) -> Option<Location> {
+        if !itinavis_plugins::enabled(itinavis_plugins::Plugin::Transfers) {
+            return None;
+        }
         let slot = self.files.get(&id)?;
         let pane = slot.pane.read(cx);
         if slot.terminal_tab
@@ -122,6 +125,12 @@ impl Workspace {
     }
 
     pub(crate) fn copy_files_to_clipboard(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if !itinavis_plugins::enabled(itinavis_plugins::Plugin::Transfers)
+            || !self.files.contains_key(&self.active)
+        {
+            cx.propagate();
+            return;
+        }
         let slot = &self.files[&self.active];
         if !self.focus.is_focused(win)
             || slot.terminal_tab

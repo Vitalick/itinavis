@@ -60,6 +60,13 @@ pub enum FileLayout {
     Gallery,
 }
 
+impl FileLayout {
+    pub(crate) fn available(self) -> bool {
+        self != Self::Gallery
+            || itinavis_plugins::menu_action(itinavis_plugins::Plugin::Viewer, "Gallery")
+    }
+}
+
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FileColors {
@@ -319,7 +326,9 @@ impl FilePane {
     }
 
     pub fn layout(&self) -> FileLayout {
-        if self.navigation() == Navigation::Columns {
+        // Keep a saved gallery preference intact for when the viewer returns.
+        // All rendering, cursor movement and preview creation use this value.
+        if self.navigation() == Navigation::Columns || !self.set().layout.available() {
             FileLayout::List
         } else {
             self.set().layout
@@ -327,7 +336,9 @@ impl FilePane {
     }
 
     pub fn set_layout(&mut self, layout: FileLayout, cx: &mut Context<Self>) {
-        self.change_layout(layout, false, cx);
+        if layout.available() {
+            self.change_layout(layout, false, cx);
+        }
     }
 
     fn change_layout(&mut self, layout: FileLayout, brief: bool, cx: &mut Context<Self>) {

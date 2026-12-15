@@ -1,0 +1,94 @@
+//! User-invoked extensions. Untrusted response text is never interpreted as
+//! a command, URL or destination. Providers never receive remote credentials.
+use super::*;
+use gpui_kit::component::scroll::ScrollableElement;
+use itinavis_plugins::registry;
+use std::io;
+
+impl Workspace {
+    pub(crate) fn addon_ready(&self, addon: &itinavis_plugins::Addon, cx: &App) -> bool {
+        matches!(addon.kind.as_str(), "menu" | "terminal" | "filesystem")
+            || (self.addon_file_available(cx)
+                && self
+                    .active_pane(cx)
+                    .selected_file_path()
+                    .is_some_and(|p| addon.matches_path(p)))
+    }
+    pub(crate) fn run_addon(&mut self, id: &str, win: &mut Window, cx: &mut Context<Self>) {
+        let Some(addon) = registry()
+            .addons()
+            .iter()
+            .find(|a| a.id == id && a.adapter.is_none())
+        else {
+            return;
+        };
+        let path = self
+            .addon_file_available(cx)
+            .then(|| self.active_pane(cx).selected_file_path().map(PathBuf::from))
+            .flatten();
+        if matches!(addon.kind.as_str(), "archive" | "content" | "lister")
+            && path.as_ref().is_none_or(|file| !addon.matches_path(file))
+        {
+            self.notice = Some(format!(
+                "{} · {}",
+                addon.title,
+                label("plugin_file_required")
+            ));
+            cx.notify();
+            return;
+        }
+        match addon.kind.as_str() {
+            "terminal" => self.addon_terminal(addon, win, cx),
+            "filesystem" | "archive" => {
+                let archive = if addon.kind == "archive" { path } else { None };
+                match itinavis_files::addon::open(addon.clone(), archive) {
+                    Ok(folder) => {
+                        if self.files.is_empty() {
+                            self.first_tab(folder, win, cx);
+                        } else {
+                            self.create_tab(self.active, Some(folder), win, cx);
+                        }
+                        if let Some(slot) = self.files.get_mut(&self.active) {
+                            slot.title = Some(addon.title.clone());
+                        }
+                    }
+                    Err(e) => {
+                        self.notice = Some(format!("{} · {e}", label("plugin_error")));
+                        cx.notify();
+                    }
+                }
+            }
+            "lister" => {
+                if let Some(viewer) = path.and_then(|path| ViewerPlugin::from_addon(addon, &path)) {
+                    self.show_preview(Some(viewer), cx);
+                }
+            }
+            "content" | "menu" => {
+                let job = cx.background_spawn(async move {
+                    let request = serde_json::json!({"op":addon.kind,"path":path});
+                    let output = addon.invoke(request, 256 * 1024)?;
+                    String::from_utf8(output)
+                        .map_err(|_| io::Error::from(io::ErrorKind::InvalidData))
+                });
+                cx.spawn_in(win, async move |owner, cx| {
+                    let result = job.await;
+                    let _ = owner.update_in(cx, |_, win, cx| {
+                        let text =
+                            result.unwrap_or_else(|e| format!("{} · {e}", label("plugin_error")));
+                        win.open_alert_dialog(cx, move |dialog, win, _| {
+                            dialog.title(addon.title.clone()).child(
+                                div()
+                                    .max_h(win.viewport_size().height * 0.6)
+                                    .overflow_y_scrollbar()
+                                    .text_sm()
+                                    .child(text.clone()),
+                            )
+                        });
+                    });
+                })
+                .detach();
+            }
+            _ => {}
+        }
+    }
+}

@@ -5,6 +5,7 @@ edition.workspace = true
 authors.workspace = true
 
 [dependencies]
+itinavis-plugins.workspace = true
 itinavis-config = { path = "../itinavis-config" }
 itinavis-files = { path = "../itinavis-files" }
 itinavis-terminal = { path = "../itinavis-terminal" }

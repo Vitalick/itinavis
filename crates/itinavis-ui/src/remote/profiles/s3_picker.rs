@@ -115,6 +115,11 @@ impl Manager {
     }
 
     fn open_s3_picker(&mut self, kind: FieldKind, win: &mut Window, cx: &mut Context<Self>) {
+        if !enabled(Plugin::S3) {
+            self.error = Some("plugin_unavailable");
+            cx.notify();
+            return;
+        }
         let account = if kind == FieldKind::Bucket {
             let Some(Storage::S3 { settings, .. }) = self.storage.settings(cx) else {
                 return;

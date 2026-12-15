@@ -1,4 +1,5 @@
 use itinavis_files::{LocalFiles, Location};
+use itinavis_plugins::{Plugin, require};
 use itinavis_storage::S3Profile;
 use percent_encoding::percent_decode_str;
 use std::{env, io, path::PathBuf, sync::Arc};
@@ -13,7 +14,7 @@ fn invalid() -> io::Error {
 
 /// Keep credentials out of arguments and saved jobs. Decode only once, without
 /// feeding a storage key through URL path normalization.
-pub fn validate(address: &str) -> io::Result<()> {
+fn scheme(address: &str) -> io::Result<Option<&str>> {
     if address.is_empty() || address.chars().any(char::is_control) {
         return Err(invalid());
     }
@@ -46,8 +47,50 @@ pub fn validate(address: &str) -> io::Result<()> {
             }
             _ => return Err(invalid()),
         }
+        return Ok(Some(scheme));
     }
-    Ok(())
+    Ok(None)
+}
+
+fn provider(address: &str) -> io::Result<Plugin> {
+    let plugin = match scheme(address)? {
+        None => Plugin::Files,
+        Some(scheme) => {
+            let Some(provider) = itinavis_plugins::provider(scheme) else {
+                // This table only diagnoses a missing registration. Never
+                // fall back to a built-in connection for an unclaimed URI.
+                let expected = match scheme {
+                    "webdav+http" | "webdav+https" => Plugin::WebDav,
+                    "https" | "http" => Plugin::Http,
+                    "ftp" | "ftps" | "ftpsi" => Plugin::Ftp,
+                    "sftp" => Plugin::Sftp,
+                    "s3" => Plugin::S3,
+                    "rclone" => Plugin::Rclone,
+                    _ => return Err(invalid()),
+                };
+                require(expected)?;
+                return Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    format!("plugin {} did not register {scheme}", expected.id()),
+                ));
+            };
+            provider
+        }
+    };
+    require(plugin)?;
+    Ok(plugin)
+}
+
+pub fn validate(address: &str) -> io::Result<()> {
+    provider(address).map(|_| ())
+}
+
+// SSH exec shares SFTP's URI syntax but only needs the SSH transport.
+pub fn validate_ssh(address: &str) -> io::Result<()> {
+    if scheme(address)? != Some("sftp") {
+        return Err(invalid());
+    }
+    require(Plugin::Ssh)
 }
 
 pub fn absolute(address: &str) -> io::Result<String> {
@@ -62,11 +105,8 @@ pub fn absolute(address: &str) -> io::Result<String> {
 }
 
 pub fn open(address: &str, item: bool) -> io::Result<Location> {
-    validate(address)?;
-    if matches!(
-        address.split_once("://"),
-        Some(("ftp" | "ftps" | "ftpsi" | "webdav+http" | "webdav+https", _))
-    ) {
+    let plugin = provider(address)?;
+    if matches!(plugin, Plugin::Ftp | Plugin::WebDav) {
         let url = address.strip_prefix("webdav+").unwrap_or(address);
         let (folder, name) = if item {
             let (folder, raw) = url
@@ -83,7 +123,7 @@ pub fn open(address: &str, item: bool) -> io::Result<Location> {
         } else {
             (url, None)
         };
-        let mut root = if address.starts_with("webdav+") {
+        let mut root = if plugin == Plugin::WebDav {
             let (user, password) = web_credentials(url)?;
             itinavis_webdav::connect(folder, &user, &password, false)?
         } else {
@@ -107,14 +147,12 @@ pub fn open(address: &str, item: bool) -> io::Result<Location> {
         }
         return Ok(root);
     }
-    if address.starts_with("https://") || address.starts_with("http://") {
+    if plugin == Plugin::Http {
         let (user, password) = web_credentials(address)?;
         return itinavis_webdav::resource(address, &user, &password);
     }
-    if let Some(rest) = address
-        .strip_prefix("s3://")
-        .or_else(|| address.strip_prefix("rclone://"))
-    {
+    if matches!(plugin, Plugin::S3 | Plugin::Rclone) {
+        let (_, rest) = address.split_once("://").ok_or_else(invalid)?;
         let (bucket, key) = rest.split_once('/').unwrap_or((rest, ""));
         let key = percent_decode_str(key)
             .decode_utf8()
@@ -130,7 +168,7 @@ pub fn open(address: &str, item: bool) -> io::Result<Location> {
         } else {
             (key.as_ref(), None)
         };
-        let mut root = if address.starts_with("rclone://") {
+        let mut root = if plugin == Plugin::Rclone {
             itinavis_rclone::connect(bucket, prefix, true)?
         } else {
             S3Profile {
@@ -151,7 +189,8 @@ pub fn open(address: &str, item: bool) -> io::Result<Location> {
             root.path = root.source.child(&root.path, name.as_ref())?;
         }
         Ok(root)
-    } else if let Some(sftp) = address.strip_prefix("sftp://") {
+    } else if plugin == Plugin::Sftp {
+        let sftp = address.strip_prefix("sftp://").ok_or_else(invalid)?;
         let uri = Url::parse(address).map_err(|_| invalid())?;
         let host = uri.host_str().ok_or_else(invalid)?.trim_matches(['[', ']']);
         let path = sftp
@@ -186,11 +225,13 @@ pub fn open(address: &str, item: bool) -> io::Result<Location> {
             return Err(invalid());
         }
         Ok(location)
-    } else {
+    } else if plugin == Plugin::Files && !address.contains("://") {
         Ok(Location {
             source: Arc::new(LocalFiles),
             path: std::path::absolute(address)?,
         })
+    } else {
+        Err(invalid())
     }
 }
 
@@ -210,10 +251,7 @@ fn web_credentials(url: &str) -> io::Result<(String, String)> {
 }
 
 pub fn connect_ssh(address: &str) -> io::Result<itinavis_ssh::Connection> {
-    validate(address)?;
-    if !address.starts_with("sftp://") {
-        return Err(invalid());
-    }
+    validate_ssh(address)?;
     let uri = Url::parse(address).map_err(|_| invalid())?;
     let host = uri.host_str().ok_or_else(invalid)?.trim_matches(['[', ']']);
     let port = uri.port().unwrap_or(22);
@@ -250,4 +288,30 @@ pub fn connect_ssh(address: &str) -> io::Result<itinavis_ssh::Connection> {
             "SSH connection failed, check host key and credentials",
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn storage_addresses_select_the_matching_provider_before_connecting() {
+        for (address, plugin) in [
+            ("local", Plugin::Files),
+            ("sftp://u@host/folder", Plugin::Sftp),
+            ("webdav+http://host", Plugin::WebDav),
+            ("webdav+https://host", Plugin::WebDav),
+            ("http://host", Plugin::Http),
+            ("https://host", Plugin::Http),
+            ("ftp://host", Plugin::Ftp),
+            ("ftps://host", Plugin::Ftp),
+            ("ftpsi://host", Plugin::Ftp),
+            ("s3://bucket", Plugin::S3),
+            ("rclone://archive", Plugin::Rclone),
+        ] {
+            assert_eq!(provider(address).unwrap(), plugin);
+        }
+        assert!(provider("other://host").is_err());
+        assert!(provider("sftp://u:password@host").is_err());
+    }
 }

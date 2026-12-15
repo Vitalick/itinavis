@@ -1,4 +1,5 @@
 //! SSH transport shared by SFTP and an interactive terminal.
+mod channel_policy;
 mod exec;
 pub use exec::{CommandOutput, public_key_fingerprint};
 mod files;
@@ -26,6 +27,7 @@ use std::{
 };
 
 use itinavis_files::Location;
+use itinavis_plugins::{Plugin, require};
 use russh::{
     Channel, ChannelMsg, client,
     keys::{self, HashAlg, PrivateKeyWithHashAlg, PublicKey, known_hosts},
@@ -474,6 +476,7 @@ impl Connection {
     }
 
     fn open_sftp(&self, elevated: bool) -> Result<Location, ConnectError> {
+        require(Plugin::Sftp)?;
         let (sftp, path) = self.wait(async {
             let mut channel = self.ssh.channel_open_session().await?;
             let sftp = if elevated {
@@ -525,6 +528,7 @@ impl Connection {
         cols: u16,
         rows: u16,
     ) -> Result<Terminal, ConnectError> {
+        let policy = channel_policy::pty()?;
         let shell = self.wait(async {
             let mut shell = self.ssh.channel_open_session().await?;
             shell
@@ -548,6 +552,7 @@ impl Connection {
             shell,
             emulation,
             self.via.clone(),
+            policy,
         ))
     }
 
@@ -596,6 +601,7 @@ where
     if !valid_host(&host) || options.port == 0 || options.user.is_empty() {
         return Err(io::Error::from(io::ErrorKind::InvalidInput).into());
     }
+    require(Plugin::Ssh)?;
     let endpoint = (host.clone(), options.port);
     let (forwarding, listeners) = forward::prepare(transport.forwards);
     let verified_host = Arc::new(OnceLock::new());

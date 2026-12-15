@@ -423,10 +423,10 @@ impl Render for Form {
 impl FileSlot {
     pub(super) fn resumes_terminal(&self, split: Option<SplitAxis>) -> bool {
         split.is_none()
-            && matches!(
-                self.resume,
-                Some(tabs::Resume::Local { .. } | tabs::Resume::Stream { .. })
-            )
+            && self.resume.as_ref().is_some_and(|r| {
+                matches!(r, tabs::Resume::Local { .. } | tabs::Resume::Stream { .. })
+                    && r.terminal_blocker().is_none()
+            })
     }
 }
 
@@ -472,6 +472,28 @@ enum OpenMode {
 }
 
 impl Workspace {
+    pub(crate) fn addon_terminal(
+        &mut self,
+        addon: &itinavis_plugins::Addon,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.files.is_empty() {
+            self.first_tab(remote::channels::terminal_location(), win, cx);
+            self.files.get_mut(&self.active).unwrap().resume = Some(tabs::Resume::Local {
+                program: addon.title.clone(),
+                folder: Some(self.local.path.clone()),
+                emulation: Default::default(),
+                missing: false,
+            });
+        }
+        let cwd = self.local_directory(self.active, cx);
+        let mut launch =
+            Defaults::default().launch(addon.title.clone(), addon.program.clone(), cwd);
+        launch.integration = false;
+        self.launch_local(self.active, launch, None, None, win, cx);
+    }
+
     fn local_directory(&self, id: PaneId, cx: &App) -> PathBuf {
         let slot = &self.files[&id];
         let folder = slot.pane.read(cx).folder();
@@ -522,7 +544,7 @@ impl Workspace {
         else {
             return;
         };
-        if !cwd.is_absolute() || network_path(&cwd) {
+        if !slot.resumes_terminal(None) || !cwd.is_absolute() || network_path(&cwd) {
             return;
         }
         let anchor = slot.pane.entity_id();
@@ -631,6 +653,9 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !itinavis_plugins::enabled(itinavis_plugins::Plugin::LocalTerminal) {
+            return;
+        }
         let cwd = directory.unwrap_or_else(|| self.local_directory(id, cx));
         let anchor = self.files[&id].pane.entity_id();
         let job = cx.background_spawn(async { (programs(), Defaults::load()) });

@@ -7,6 +7,7 @@ use itinavis_local::transport::{
     self, CharSize, Endpoint, FlowControl, LineEnding, Parity, Profile, Protocol, Serial, StopBits,
     Terminal,
 };
+use itinavis_plugins::{Plugin, require};
 use local::{Choices, OptionName};
 
 const TLS: &str = "Telnet/TLS";
@@ -18,6 +19,33 @@ const PIPE: &str = if cfg!(windows) {
 } else {
     "Unix socket"
 };
+
+const PROTOCOLS: [(&str, Plugin); 5] = [
+    (TLS, Plugin::Telnet),
+    (TELNET, Plugin::Telnet),
+    (RAW, Plugin::Raw),
+    (SERIAL, Plugin::Serial),
+    (PIPE, Plugin::Raw),
+];
+
+fn protocols(has: impl Fn(Plugin) -> bool) -> Vec<&'static str> {
+    PROTOCOLS
+        .into_iter()
+        .filter_map(|(name, provider)| has(provider).then_some(name))
+        .collect()
+}
+
+fn offers_stream(plugin: Plugin) -> bool {
+    itinavis_plugins::menu_action(plugin, "Stream")
+}
+
+fn default_port(protocol: Option<&str>) -> &'static str {
+    match protocol {
+        Some(TLS) => "992",
+        Some(TELNET) => "23",
+        _ => "",
+    }
+}
 
 struct Form {
     protocol: Choices,
@@ -45,7 +73,9 @@ impl Form {
                 .collect::<Vec<_>>();
             cx.new(|cx| SelectState::new(items, selected, win, cx))
         };
-        let protocol = choices(vec![TLS, TELNET, RAW, SERIAL, PIPE]);
+        let names = protocols(offers_stream);
+        let port = default_port(names.first().copied());
+        let protocol = choices(names);
         let device = choices(ports.iter().filter_map(|p| p.to_str()).collect());
         let bits = choices(vec!["8", "7", "6", "5"]);
         let parity = choices(vec!["N", "E", "O"]);
@@ -57,14 +87,9 @@ impl Form {
             &protocol,
             win,
             |form, state, _: &SelectEvent<_>, win, cx| {
-                let kind = state.read(cx).selected_value().map(String::as_str);
-                let default = match kind {
-                    Some(TLS) => "992",
-                    Some(TELNET) => "23",
-                    _ => "",
-                };
+                let port = default_port(state.read(cx).selected_value().map(String::as_str));
                 form.port
-                    .update(cx, |field, cx| field.set_value(default, win, cx));
+                    .update(cx, |field, cx| field.set_value(port, win, cx));
                 form.error = None;
                 cx.notify();
             },
@@ -80,7 +105,7 @@ impl Form {
             emulation,
             ending,
             host: cx.new(|cx| InputState::new(win, cx)),
-            port: cx.new(|cx| InputState::new(win, cx).default_value("992")),
+            port: cx.new(|cx| InputState::new(win, cx).default_value(port)),
             pipe: cx.new(|cx| {
                 InputState::new(win, cx).default_value(if cfg!(windows) {
                     r"\\.\pipe\"
@@ -247,6 +272,12 @@ impl Render for Form {
 }
 
 impl Shell {
+    pub(crate) fn stream_provider(protocol: &str) -> Option<Plugin> {
+        PROTOCOLS
+            .into_iter()
+            .find_map(|(name, provider)| (name == protocol).then_some(provider))
+    }
+
     fn stream_kind(&self) -> Option<(&'static str, Option<&PathBuf>)> {
         Some(match &self.stream.as_ref()?.endpoint {
             Endpoint::Tcp { protocol, .. } => (
@@ -290,21 +321,51 @@ impl Shell {
 
 impl Workspace {
     pub(crate) fn stream_dialog(&self, id: PaneId, win: &mut Window, cx: &mut Context<Self>) {
-        let ports = cx.background_spawn(async { transport::ports().unwrap_or_default() });
+        self.stream_dialog_at(id, None, win, cx);
+    }
+
+    pub(crate) fn stream_dialog_at(
+        &self,
+        id: PaneId,
+        split: Option<SplitAxis>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !menus::Item::Stream.available() {
+            return;
+        }
+        let empty = self.files.is_empty().then_some(self.next_id);
+        let ports = cx.background_spawn(async {
+            if offers_stream(Plugin::Serial) {
+                transport::ports().unwrap_or_default()
+            } else {
+                Vec::new()
+            }
+        });
         cx.spawn_in(win, async move |owner, cx| {
             let ports = ports.await;
             let _ = owner.update_in(cx, |w, win, cx| {
-                if !w.files.contains_key(&id) {
+                if empty.map_or_else(
+                    || !w.files.contains_key(&id),
+                    |next| !w.files.is_empty() || w.next_id != next,
+                ) {
                     return;
                 }
                 let form = cx.new(|cx| Form::new(ports, win, cx));
                 if let Some(tabs::Resume::Stream {
                     protocol, device, ..
-                }) = &w.files[&id].resume
+                }) = w
+                    .files
+                    .get(&id)
+                    .filter(|s| s.resumes_terminal(split))
+                    .and_then(|s| s.resume.as_ref())
                 {
                     form.update(cx, |f, cx| {
                         f.protocol
                             .update(cx, |field, cx| field.set_selected_value(protocol, win, cx));
+                        f.port.update(cx, |field, cx| {
+                            field.set_value(default_port(Some(protocol)), win, cx)
+                        });
                         if let Some(device) = device {
                             f.device.update(cx, |field, cx| {
                                 field.set_selected_value(&device.display().to_string(), win, cx)
@@ -329,8 +390,8 @@ impl Workspace {
                                 });
                                 return false;
                             };
-                            let _ =
-                                owner.update(cx, |w, cx| w.open_stream(id, profile, None, win, cx));
+                            let _ = owner
+                                .update(cx, |w, cx| w.open_stream(id, profile, split, win, cx));
                             true
                         })
                 });
@@ -347,12 +408,14 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(slot) = self.files.get(&id) else {
+        let slot = self.files.get(&id);
+        if slot.is_none() && !self.files.is_empty() {
             return;
-        };
-        let anchor = slot.pane.entity_id();
-        let resuming = slot.resumes_terminal(split);
-        if resuming {
+        }
+        let anchor = slot.map(|s| s.pane.entity_id());
+        let empty_id = self.next_id;
+        let resuming = slot.is_some_and(|s| s.resumes_terminal(split));
+        if let Some(slot) = slot.filter(|_| resuming) {
             slot.set_resume_state(Some(tabs::TabState::Connecting), cx);
         }
         let title = match &profile.endpoint {
@@ -373,14 +436,23 @@ impl Workspace {
                 format!("{} · {}", settings.device.display(), settings.baud)
             }
         };
-        let job = cx
-            .background_spawn(async move { Terminal::open(profile.clone()).map(|t| (t, profile)) });
+        let job = cx.background_spawn(async move {
+            require(match &profile.endpoint {
+                Endpoint::Serial(_) => Plugin::Serial,
+                Endpoint::Pipe(_)
+                | Endpoint::Tcp {
+                    protocol: Protocol::Raw,
+                    ..
+                } => Plugin::Raw,
+                Endpoint::Tcp { .. } => Plugin::Telnet,
+            })?;
+            Terminal::open(profile.clone()).map(|t| (t, profile))
+        });
         cx.spawn_in(win, async move |owner, cx| {
             let result = job.await;
             let _ = owner.update_in(cx, |w, win, cx| {
-                if w.files
-                    .get(&id)
-                    .is_none_or(|s| s.pane.entity_id() != anchor)
+                if w.files.get(&id).map(|s| s.pane.entity_id()) != anchor
+                    || (anchor.is_none() && (!w.files.is_empty() || w.next_id != empty_id))
                 {
                     return;
                 }
@@ -396,7 +468,18 @@ impl Workspace {
                             shell.scheme = w.settings.scheme;
                             shell
                         });
-                        w.add_terminal_tab(id, shell, split, win, cx);
+                        if anchor.is_none() {
+                            // Allocate the first tab only after the user has
+                            // confirmed and a connection has actually opened.
+                            w.first_tab(remote::channels::terminal_location(), win, cx);
+                            let slot = w.files.get_mut(&w.active).unwrap();
+                            slot.terminal_tab = true;
+                            slot.shell = Some(shell);
+                            w.focus_command(win, cx);
+                            cx.notify();
+                        } else {
+                            w.add_terminal_tab(id, shell, split, win, cx);
+                        }
                         transfer::signal(w.settings.transfer.sound_connected);
                     }
                     Err(error) => {
@@ -408,5 +491,24 @@ impl Workspace {
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod plugin_tests {
+    use super::{PIPE, Plugin, RAW, SERIAL, TELNET, TLS, default_port, protocols};
+    #[test]
+    fn stream_choices_follow_available_transports_and_their_own_default_ports() {
+        assert!(protocols(|_| false).is_empty());
+        for (plugin, expected, port) in [
+            (Plugin::Telnet, vec![TLS, TELNET], "992"),
+            (Plugin::Raw, vec![RAW, PIPE], ""),
+            (Plugin::Serial, vec![SERIAL], ""),
+        ] {
+            let names = protocols(|p| p == plugin);
+            assert_eq!(names, expected);
+            assert_eq!(default_port(names.first().copied()), port);
+        }
+        assert_eq!(default_port(Some(TELNET)), "23");
     }
 }

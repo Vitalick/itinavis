@@ -1,0 +1,10 @@
+{
+  "api": 1,
+  "id": "example-virtual-files",
+  "kind": "filesystem",
+  "program": "example-virtual-files",
+  "title": "Virtual files",
+  "extensions": [],
+  "requires": [],
+  "optional": []
+}

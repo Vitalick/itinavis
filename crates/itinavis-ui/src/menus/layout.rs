@@ -20,6 +20,15 @@ impl Menu {
         self.id == "tools-menu"
     }
 
+    pub(super) fn addons(&self) -> impl Iterator<Item = &'static itinavis_plugins::Addon> {
+        let addons = if self.has_launchers() {
+            itinavis_plugins::registry().addons()
+        } else {
+            &[]
+        };
+        addons.iter().filter(|addon| addon.adapter.is_none())
+    }
+
     pub fn group(&self, row: &MenuRow) -> usize {
         // User commands form the final section of Tools.
         row.item()
@@ -89,6 +98,7 @@ pub(crate) const MENUS: &[Menu] = &[
         id: "network-menu",
         sections: &[
             Section(None, &[Servers, QuickConnect, Session]),
+            Section(None, &[ImportXml]),
             Section(None, &[Stream]),
             Section(None, &[Transfers]),
         ],
@@ -134,7 +144,7 @@ pub(crate) const MENUS: &[Menu] = &[
         id: "help-menu",
         sections: &[
             Section(None, &[Handbook, Shortcuts]),
-            Section(None, &[Diagnostics, About]),
+            Section(None, &[Diagnostics, Plugins, About]),
         ],
     },
 ];

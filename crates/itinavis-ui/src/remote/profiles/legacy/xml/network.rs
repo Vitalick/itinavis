@@ -1,6 +1,6 @@
 //! Every imported rule starts disabled and
 //! listeners are restricted to loopback, even for an original wildcard bind.
-use super::{Node, Report, catalog::Preferences, field};
+use super::{Node, Report, catalog::Preferences, field, rules, symbol, translate};
 use itinavis_ssh::PortForward;
 
 fn rule(value: &str, remote: bool, v3: bool) -> Option<(PortForward, bool)> {
@@ -53,10 +53,10 @@ pub(super) fn apply(node: Node<'_, '_>, prefs: &mut Preferences, report: &mut Re
     }
     for name in ["IP Version", "Address Family"] {
         if let Some(value) = field(node, "dword", name).or_else(|| field(node, "string", name)) {
-            prefs.address_family = match value.to_ascii_lowercase().as_str() {
-                "0" | "any" | "auto" => Some(0),
-                "4" | "ipv4" => Some(4),
-                "6" | "ipv6" => Some(6),
+            prefs.address_family = match translate(rules::FAMILY, value) {
+                key if key == symbol("any") => Some(0),
+                key if key == symbol("ipv4") => Some(4),
+                key if key == symbol("ipv6") => Some(6),
                 _ => continue,
             };
             report.review.remove(name);
@@ -75,15 +75,9 @@ pub(super) fn apply(node: Node<'_, '_>, prefs: &mut Preferences, report: &mut Re
         }
     }
     if let Some(value) = field(node, "string", "Compression List") {
-        prefs.compression = match value
-            .to_ascii_lowercase()
-            .split(',')
-            .map(str::trim)
-            .collect::<Vec<_>>()
-            .as_slice()
-        {
-            ["none"] => Some(false),
-            ["zlib@openssh.com", "none"] => Some(true),
+        prefs.compression = match translate(rules::COMPRESSION, value) {
+            key if key == symbol("off") => Some(false),
+            key if key == symbol("on") => Some(true),
             _ => None,
         };
         if let Some(compress) = prefs.compression {

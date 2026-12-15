@@ -166,6 +166,57 @@ fn loopback_profile(listener: &std::net::TcpListener) -> catalog::Profile {
 }
 
 #[gpui_kit::test]
+async fn empty_window_opens_only_available_channels_and_cancels_cleanly(cx: &mut TestAppContext) {
+    use super::{Mode, SshChannels};
+    use itinavis_plugins::{Plugin, enabled};
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, owner) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::init_workspace(folder, true, true, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut profile = loopback_profile(&listener);
+    profile.prefs.mode = Some(Mode::Both);
+    cx.update_window(window, |_, win, cx| {
+        let attempt = owner.update(cx, |w, cx| {
+            assert!(w.files.is_empty());
+            let request = Request::from_profile(&profile, &catalog::Catalog::default(), w.active);
+            w.queue_connections(vec![request], win, cx);
+            if !SshChannels::current().any() {
+                assert!(w.files.is_empty() && w.groups.is_empty());
+                assert_eq!(w.notice, Some(itinavis::label("plugin_unavailable")));
+                return None;
+            }
+            assert_eq!(w.files.len(), 1);
+            Some(w.files[&w.active].attempt.clone().unwrap())
+        });
+        if let Some(attempt) = attempt {
+            attempt.update(cx, |a, cx| {
+                assert_eq!(
+                    a.request.prefs.mode,
+                    SshChannels::current().resolve(Some(Mode::Both))
+                );
+                assert_eq!(a.request.original.prefs.mode, Some(Mode::Both));
+                a.cancel(win, cx);
+            });
+            let w = owner.read(cx);
+            assert_eq!(w.files.len(), usize::from(enabled(Plugin::Files)));
+            assert_eq!(w.groups.len(), w.files.len());
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn restored_connect_button_targets_only_the_requested_saved_tab(cx: &mut TestAppContext) {
     use crate::{
         remote::{Destination, channels},

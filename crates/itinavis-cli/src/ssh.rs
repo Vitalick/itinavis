@@ -15,7 +15,7 @@ pub(super) fn run(cmd: &str, args: &ArgMatches) -> io::Result<Value> {
         }
         "exec" => {
             let target = value(args, "target");
-            address::validate(target)?;
+            address::validate_ssh(target)?;
             if target
                 .strip_prefix("sftp://")
                 .is_none_or(|authority| authority.contains('/'))

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "sdk/itinavis-viewer-sdk", "plugins/outline", "plugins/table"]
+members = ["crates/*", "sdk/itinavis-viewer-sdk", "sdk/itinavis-plugin-sdk", "plugins/outline", "plugins/table"]
 default-members = ["crates/*"]
 exclude = ["vendor/gpui-fast-windows"]
 
@@ -11,6 +11,7 @@ rust-version = "1.100"
 authors = ["Vitalii Neumoin", "Itinavis contributors"]
 
 [workspace.dependencies]
+itinavis-plugins = { path = "crates/itinavis-plugins" }
 embed-resource = "3"
 image = { version = "0.25.10", default-features = false, features = ["ico", "png"] }
 gpui-kit = { version = "1.0.0", default-features = false, features = ["gpui-fast", "component", "assets", "x11", "web-threads"] }

@@ -312,7 +312,6 @@ impl Client {
     /// UploadPartCopy copies bytes only. Bind metadata and tags to the same
     /// revision and set them on the new upload before any part is committed.
     pub(crate) fn copy_headers(&self, object: &Object) -> io::Result<Vec<(String, String)>> {
-        use crate::transport::encode;
         let headers = self.checked_head(object, false)?;
         let mut result = Vec::new();
         for name in headers.keys().map(|n| n.as_str()) {
@@ -334,7 +333,13 @@ impl Client {
         if !tags.is_empty() {
             let encoded = tags
                 .into_iter()
-                .map(|(key, value)| format!("{}={}", encode(&key, false), encode(&value, false)))
+                .map(|(key, value)| {
+                    format!(
+                        "{}={}",
+                        self.encode(&key, false),
+                        self.encode(&value, false)
+                    )
+                })
                 .collect::<Vec<_>>()
                 .join("&");
             result.push(("x-amz-tagging".to_owned(), encoded));

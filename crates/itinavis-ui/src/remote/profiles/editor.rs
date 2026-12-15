@@ -250,8 +250,8 @@ impl Manager {
     }
 
     fn save(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        if self.unavailable(cx) {
-            self.error = Some("storage_unknown");
+        if let Some(reason) = self.disabled_reason(cx) {
+            self.error = Some(reason);
             cx.notify();
             return;
         }
@@ -407,12 +407,18 @@ impl Manager {
     }
 
     pub(super) fn editor(&self, cx: &Context<Self>) -> AnyElement {
-        if self.unavailable(cx) {
+        if let Some(reason) = self.disabled_reason(cx) {
             return div()
                 .flex_1()
                 .p_3()
                 .text_sm()
-                .child(label("storage_unknown"))
+                .child(label(reason))
+                .child(
+                    Button::new("cancel")
+                        .small()
+                        .label(label("cancel"))
+                        .on_click(cx.listener(|m, _, win, cx| m.close_form(win, cx))),
+                )
                 .into_any_element();
         }
         let store = self.store.read(cx);
@@ -485,6 +491,7 @@ impl Manager {
         let form = &self.storage;
         let kind = value(&form.kind, cx);
         let storage = kind != "storage_ssh" && !batch && !defaults;
+        let channels = SshChannels::current();
         if self.page == Page::Account {
             rows = rows
                 .child(row("ssh_name", input("ssh_name", &self.name)))
@@ -696,7 +703,7 @@ impl Manager {
             rows = rows.child(self.vault_bar(busy, cx));
         }
         if self.page != Page::Account {
-            if !storage {
+            if !storage && channels.both() {
                 rows = rows
                     .child(row("server_double_click", self.launch_picker(cx)))
                     .child(
@@ -716,10 +723,14 @@ impl Manager {
                             .child(label("server_group_hint")),
                     );
             }
-            rows = rows.child(row("server_local", input("server_local", &self.local)));
-            if !storage {
+            if storage || channels.files {
+                rows = rows.child(row("server_local", input("server_local", &self.local)));
+            }
+            if !storage && channels.any() {
+                rows = rows.child(row("server_remote", input("server_remote", &self.remote)));
+            }
+            if !storage && channels.terminal {
                 rows = rows
-                    .child(row("server_remote", input("server_remote", &self.remote)))
                     .child(row("ssh_scheme", picker("ssh-scheme", &self.scheme)))
                     .child(row(
                         "terminal_emulation",
@@ -739,7 +750,10 @@ impl Manager {
                             .child(label("server_dimensions_hint")),
                     )
                     .child(self.appearance_rows(row, busy, cx))
-                    .child(self.terminal_rows(row, busy, cx))
+                    .child(self.terminal_rows(row, busy, cx));
+            }
+            if !storage && channels.any() {
+                rows = rows
                     .child(
                         div()
                             .pt_2()
@@ -764,7 +778,9 @@ impl Manager {
                     .when(!defaults, |d| d.child(self.forward_editor(batch, busy, cx)));
             }
             rows = rows
-                .child(row("server_view", picker("server_view", &self.view)))
+                .when(storage || channels.files, |d| {
+                    d.child(row("server_view", picker("server_view", &self.view)))
+                })
                 .child(
                     div()
                         .text_xs()
@@ -772,8 +788,17 @@ impl Manager {
                         .child(label("server_defaults_hint")),
                 );
         }
-        if !storage {
+        if !storage && channels.both() {
             rows = rows.child(row("server_mode", picker("server_mode", &self.mode)));
+        } else if !storage
+            && !batch
+            && !defaults
+            && let Some(mode) = channels.resolve(None)
+        {
+            rows = rows.child(row(
+                "server_mode",
+                div().child(mode.list_label()).into_any_element(),
+            ));
         }
         if !batch && !defaults {
             rows = rows.child(row("server_target", picker("server_target", &self.target)));

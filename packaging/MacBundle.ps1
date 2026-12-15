@@ -43,7 +43,12 @@ function New-ItinavisMacIcon([string]$Destination) {
     }
 }
 
-function New-ItinavisMacBundle([string]$Stage, [string]$Release, [string]$Version, [string[]]$Binaries) {
+function Get-ItinavisMacExecutablePath([string]$Name) {
+    if ($Name -in 'itinavis-ui','itinavis-cli') { return $Name }
+    return "plugins/$Name"
+}
+
+function New-ItinavisMacBundle([string]$Stage, [string]$Release, [string]$Version, [string[]]$Binaries, [string[]]$Modules = @()) {
     # Channel and prerelease information belongs in the archive name. Apple
     # requires the two version fields to contain only digits and periods.
     $number = ($Version -split '[-+]', 2)[0]
@@ -52,16 +57,18 @@ function New-ItinavisMacBundle([string]$Stage, [string]$Release, [string]$Versio
     $resources = Join-Path $Stage "$app/Resources"
     $executables = Join-Path $Stage "$app/MacOS"
     [IO.Directory]::CreateDirectory($resources) | Out-Null
-    [IO.Directory]::CreateDirectory($executables) | Out-Null
-    foreach ($name in $Binaries) {
-        $file = Join-Path $executables $name
-        Copy-Item -LiteralPath (Join-Path $Release $name) -Destination $file
-        "$app/MacOS/$name"
+    [IO.Directory]::CreateDirectory((Join-Path $executables 'plugins')) | Out-Null
+    foreach ($name in ($Binaries + $Modules)) {
+        $relative = Get-ItinavisMacExecutablePath $name
+        $file = Join-Path $executables $relative
+        $source = if ($name -in $Modules) { "plugins/$name" } else { $name }
+        Copy-Item -LiteralPath (Join-Path $Release $source) -Destination $file
+        "$app/MacOS/$relative"
         if ($IsMacOS) {
             & /bin/chmod 755 $file
             if ($LASTEXITCODE) { throw "Cannot set executable mode for $name." }
-            # Relative aliases retain the old tarball entry points when the
-            # whole unpacked directory moves. The app itself needs no links.
+            # Only the desktop application and CLI have top-level launchers.
+            if ($relative -ne $name) { continue }
             [IO.File]::CreateSymbolicLink((Join-Path $Stage $name), "$app/MacOS/$name") | Out-Null
             $name
         }
@@ -93,9 +100,30 @@ function New-ItinavisMacBundle([string]$Stage, [string]$Release, [string]$Versio
     "$app/Info.plist"
 }
 
+function Assert-ItinavisMacPlugins([string[]]$Modules, [object[]]$Plugins, [string[]]$Binaries = @()) {
+    $external = @($Plugins | Where-Object { !$_.builtin })
+    $expected = @($Modules | ForEach-Object { $_ -creplace '^itinavis-|\.dylib$', '' })
+    $expected += @($Binaries | Where-Object { $_ -notin 'itinavis-ui','itinavis-cli' })
+    if (!$expected.Count -and $Binaries.Count -eq 2) {
+        if (@($external | Where-Object { $_.enabled -or $_.status -cne 'missing' }).Count -or
+            @($Plugins | Where-Object { $_.builtin -and $_.enabled }).Count -ne 3) {
+            throw 'Unexpected plugin state for a core installation.'
+        }
+        return
+    }
+    if (!$expected.Count -or !$external.Count -or (Compare-Object $expected $external.id -CaseSensitive)) {
+        throw 'The packaged macOS module list differs from the CLI registry.'
+    }
+    foreach ($plugin in $Plugins) {
+        if (!$plugin.enabled -or $plugin.status -cne 'ready') {
+            throw "Module $($plugin.id) did not load ($($plugin.status))."
+        }
+    }
+}
+
 # Check the actual archive after extraction. This also verifies that tar kept
 # the executable bits, relative links and original paths in SHA256SUMS.
-function Test-ItinavisMacArchive([string]$Archive, [string]$Scratch, [string[]]$Binaries) {
+function Test-ItinavisMacArchive([string]$Archive, [string]$Scratch, [string[]]$Binaries, [string[]]$Modules) {
     [IO.Directory]::CreateDirectory($Scratch) | Out-Null
     tar -xzf $Archive -C $Scratch
     if ($LASTEXITCODE) { throw 'Unable to unpack the macOS archive.' }
@@ -108,17 +136,34 @@ function Test-ItinavisMacArchive([string]$Archive, [string]$Scratch, [string[]]$
         if ($LASTEXITCODE -or !(Test-Path -LiteralPath 'check.iconset/icon_256x256.png')) {
             throw 'The packaged macOS application icon cannot be decoded.'
         }
-        foreach ($name in $Binaries) {
-            $path = "$contents/MacOS/$name"
+        foreach ($name in ($Binaries + $Modules)) {
+            $relative = Get-ItinavisMacExecutablePath $name
+            $path = "$contents/MacOS/$relative"
             & /bin/test -x $path
-            if ($LASTEXITCODE -or (Get-Item -LiteralPath $name).LinkTarget -cne $path) {
-                throw "Invalid executable or symbolic link for $name."
+            if ($LASTEXITCODE) { throw "Invalid executable $path." }
+            if ($relative -eq $name) {
+                if ((Get-Item -LiteralPath $name).LinkTarget -cne $path) {
+                    throw "Invalid symbolic link for $name."
+                }
+            } elseif ((Test-Path -LiteralPath $name) -or (Test-Path -LiteralPath "$contents/MacOS/$name")) {
+                throw "Unexpected plugin entry point for $name."
             }
         }
         & /usr/bin/shasum -a 256 -c SHA256SUMS | Out-Null
         if ($LASTEXITCODE) { throw 'The macOS package checksum check failed.' }
         & ./itinavis-cli --help | Out-Null
         if ($LASTEXITCODE) { throw 'The packaged CLI failed to start.' }
+        # Invoke through the archive's relative alias, exercising native
+        # discovery next to the executable inside the app bundle.
+        $disabled = $env:ITINAVIS_DISABLE_PLUGINS
+        try {
+            $env:ITINAVIS_DISABLE_PLUGINS = $null
+            $registry = & ./itinavis-cli --workspace (Join-Path $PWD.Path 'profile') plugins | ConvertFrom-Json
+            if ($LASTEXITCODE) { throw 'The packaged CLI failed to list its modules.' }
+            Assert-ItinavisMacPlugins -Modules $Modules -Plugins $registry.plugins -Binaries $Binaries
+        } finally {
+            $env:ITINAVIS_DISABLE_PLUGINS = $disabled
+        }
     } finally {
         Pop-Location
     }

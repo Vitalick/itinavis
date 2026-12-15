@@ -32,6 +32,9 @@ impl<T: TileHost> Drop for Search<T> {
 }
 
 pub(super) fn snapshot_search<T: TileHost>(host: &T, win: &mut Window, cx: &mut Context<T>) {
+    if !crate::ActivityKind::Search.enabled() {
+        return;
+    }
     let Some(map) = host.map() else { return };
     let root = map.root;
     let owner = cx.weak_entity();

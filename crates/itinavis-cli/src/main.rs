@@ -1,6 +1,7 @@
 mod address;
 mod analysis;
 mod api;
+mod availability;
 mod job;
 mod operations;
 mod ssh;
@@ -48,6 +49,7 @@ fn cli() -> Command {
         .arg(flag("portable","Use the workspace next to this executable").global(true))
         .subcommand_required(true)
         .subcommand(api::command())
+        .subcommand(Command::new("plugins").about("List installed modules, dependencies and load errors"))
         .subcommand(analysis::command("analyze"))
         .subcommand(analysis::command("search"))
         .subcommand(Command::new("exec").about("Run one explicit SSH command on sftp://user@host with no PTY")
@@ -280,7 +282,9 @@ fn dispatch(
     max_rows: usize,
 ) -> io::Result<Value> {
     p.checkpoint()?;
+    availability::check(cmd, args)?;
     match cmd {
+        "plugins" => Ok(json!({"plugins": itinavis_plugins::registry().entries()})),
         "key" | "exec" | "sftp" => ssh::run(cmd, args),
         "analyze" | "search" => analysis::run(cmd, args, scan),
         "compare" | "sync" => {
@@ -355,6 +359,7 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     let result = configure(args).and_then(|()| {
+        itinavis_plugins::registry();
         if cmd == "api" {
             return api::run(args);
         }

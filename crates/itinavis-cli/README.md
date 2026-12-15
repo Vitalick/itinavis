@@ -4,6 +4,8 @@ English | [Русский](README.ru.md)
 
 Build with `cargo build -p itinavis-cli`. Run `itinavis-cli --help` or `itinavis-cli sync --help` for command syntax. Operations return JSON on stdout. Help and version output are plain text. Set `--workspace DIRECTORY` or `--portable` to select the same workspace as the desktop client.
 
+Run `itinavis-cli plugins` to inspect module IDs, kinds, required and optional dependencies, status and blocking IDs. A command that needs a missing module stops before it opens a connection. See the [plugin guide](../../PLUGINS.md).
+
 ## First run
 
 ```text

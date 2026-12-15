@@ -1,0 +1,12 @@
+{
+  "api": 1,
+  "id": "example-zip",
+  "kind": "archive",
+  "program": "example-zip",
+  "title": "ZIP",
+  "extensions": [
+    "zip"
+  ],
+  "requires": [],
+  "optional": []
+}

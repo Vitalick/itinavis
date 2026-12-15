@@ -170,7 +170,9 @@ impl Search {
         menu.item(item("search_result_reveal", "Enter", |s, i, win, cx| {
             s.reveal(i, win, cx)
         }))
-        .item(item("preview", "F3", |s, i, win, cx| s.preview(i, win, cx)))
+        .when(PaneCommand::View.available(), |menu| {
+            menu.item(item("preview", "F3", |s, i, win, cx| s.preview(i, win, cx)))
+        })
         .item(item("search_show_panel", "", |s, _, win, cx| {
             s.show_results(win, cx)
         }))

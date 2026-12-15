@@ -5,6 +5,7 @@ use gpui_kit::{
     component::{Icon, scroll::ScrollableElement},
 };
 use itinavis_config::bookmarks::{Bookmark, Owner, load_bookmarks};
+use itinavis_plugins::{Plugin, enabled};
 
 #[derive(Default)]
 pub(crate) struct StartPage {
@@ -15,6 +16,11 @@ pub(crate) struct StartPage {
 
 impl Workspace {
     pub(crate) fn show_start_page(&mut self, cx: &mut Context<Self>) {
+        if !enabled(Plugin::Files) {
+            self.start_page = None;
+            cx.notify();
+            return;
+        }
         self.start_page = Some(StartPage::default());
         let file = settings::config_file("bookmarks.json");
         let load = cx.background_spawn(async move {
@@ -39,6 +45,9 @@ impl Workspace {
     }
 
     pub(crate) fn pick_start_folder(&self, win: &mut Window, cx: &mut Context<Self>) {
+        if !enabled(Plugin::Files) {
+            return;
+        }
         let selection = cx.prompt_for_paths(super::folder_prompt());
         cx.spawn_in(win, async move |w, cx| {
             let Ok(result) = selection.await else { return };
@@ -138,6 +147,8 @@ impl Workspace {
                     .gap_3()
                     .flex_1()
                     .min_w_0()
+                    .max_h_full()
+                    .overflow_y_scrollbar()
                     .child(
                         div()
                             .flex()

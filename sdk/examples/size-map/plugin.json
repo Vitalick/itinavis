@@ -1,0 +1,11 @@
+{
+  "api": 1,
+  "id": "size-map",
+  "kind": "content",
+  "adapter": "size-map",
+  "program": "size-map",
+  "title": "Directory map",
+  "requires": [
+    "analysis"
+  ]
+}

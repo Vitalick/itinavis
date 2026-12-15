@@ -14,13 +14,29 @@ pub(super) enum Command {
 }
 
 impl Command {
-    pub(super) const FILES: [Self; 5] = [
+    const FILES: [Self; 5] = [
         Self::NewFolder,
         Self::Copy,
         Self::Paste,
         Self::Rename,
         Self::Delete,
     ];
+
+    pub(super) fn files() -> impl Iterator<Item = Self> {
+        Self::FILES
+            .into_iter()
+            .filter(|command| command.available())
+    }
+
+    pub(super) fn available(self) -> bool {
+        match self {
+            Self::Preview => PaneCommand::Quick.available(),
+            Self::Search => crate::ActivityKind::Search.enabled(),
+            Self::Copy | Self::Paste => PaneCommand::Copy.available(),
+            Self::Delete => PaneCommand::Delete.available(),
+            Self::NewFolder | Self::Rename => true,
+        }
+    }
 
     fn info(self) -> (&'static str, &'static str, Asset, &'static str) {
         match self {
@@ -59,7 +75,7 @@ impl Command {
     }
 
     fn run(self, pane: &mut FilePane, win: &mut Window, cx: &mut Context<FilePane>) {
-        if !self.enabled(pane) {
+        if !self.available() || !self.enabled(pane) {
             return;
         }
         cx.emit(PaneEvent::Activate);
@@ -120,6 +136,13 @@ impl View {
         Self::Tree,
     ];
 
+    fn visible() -> impl Iterator<Item = Self> {
+        Self::ALL.into_iter().filter(|view| match view {
+            Self::Tiles(layout) => layout.available(),
+            _ => true,
+        })
+    }
+
     fn info(self) -> (&'static str, Asset) {
         match self {
             Self::List | Self::Tiles(FileLayout::List) => ("menu_detailed", Asset::List),
@@ -171,7 +194,7 @@ impl FilePane {
             .small()
             .compact()
             .ghost()
-            .children(View::ALL.map(|view| {
+            .children(View::visible().map(|view| {
                 let (key, icon) = view.info();
                 Button::new(key)
                     .icon(icon)
@@ -181,7 +204,7 @@ impl FilePane {
                     .tooltip(label(key))
             }))
             .on_click(cx.listener(|p, choices: &Vec<usize>, _, cx| {
-                if let Some(view) = choices.first().and_then(|i| View::ALL.get(*i)) {
+                if let Some(view) = choices.first().and_then(|i| View::visible().nth(*i)) {
                     view.apply(p, cx);
                 }
             }))
@@ -209,7 +232,7 @@ impl FilePane {
 
     pub(super) fn view_menu(&self, mut menu: PopupMenu, owner: WeakEntity<FilePane>) -> PopupMenu {
         let selected = View::selected(self);
-        for view in View::ALL {
+        for view in View::visible() {
             let owner = owner.clone();
             let (key, icon) = view.info();
             menu = menu.item(

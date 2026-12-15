@@ -61,14 +61,16 @@ impl Manager {
         let add = owner.clone();
         let create = owner.clone();
         let group = group.to_owned();
-        menu.item(
-            PopupMenuItem::new(label("ssh_new"))
-                .icon(assets::IconName::Plus)
-                .disabled(disabled)
-                .on_click(move |_, win, cx| {
-                    let _ = add.update(cx, |m, cx| m.open_profile_in(group.clone(), win, cx));
-                }),
-        )
+        menu.when(storage_form::available_kinds().next().is_some(), |menu| {
+            menu.item(
+                PopupMenuItem::new(label("ssh_new"))
+                    .icon(assets::IconName::Plus)
+                    .disabled(disabled)
+                    .on_click(move |_, win, cx| {
+                        let _ = add.update(cx, |m, cx| m.open_profile_in(group.clone(), win, cx));
+                    }),
+            )
+        })
         .item(
             PopupMenuItem::new(label("server_group_new"))
                 .icon(assets::IconName::FolderPlus)
@@ -110,7 +112,7 @@ impl Manager {
         let can_undo = store.can_undo_import;
         let details = store.show_details;
         menu = Self::creation_items(menu, owner, "", disabled);
-        if include_import && !disabled {
+        if include_import && !disabled && enabled(Plugin::Import) {
             let weak = owner.clone();
             menu = menu.submenu(label("legacy_menu"), win, cx, move |menu, _, _| {
                 Self::import_items(menu, &weak, can_undo)
@@ -128,15 +130,17 @@ impl Manager {
                 })
                 .checked(details),
             )
-            .when(!disabled, |menu| {
+            .when(!disabled && SshChannels::current().any(), |menu| {
                 Self::launch_menu(menu, owner, None, win, cx)
             })
-            .item(action("server_default_settings", !disabled, |m, w, cx| {
-                m.open_editor(None, Page::Defaults, w, cx);
-            }))
-            .item(action("keyring_title", true, |m, w, cx| {
-                m.keyring(false, w, cx)
-            }));
+            .when(SshChannels::current().any(), |menu| {
+                menu.item(action("server_default_settings", !disabled, |m, w, cx| {
+                    m.open_editor(None, Page::Defaults, w, cx);
+                }))
+                .item(action("keyring_title", true, |m, w, cx| {
+                    m.keyring(false, w, cx)
+                }))
+            });
         if side {
             menu = menu
                 .separator()
@@ -202,11 +206,13 @@ impl Manager {
                         )
                     }),
             )
-            .child(
-                icon("ssh-new", assets::IconName::Plus, "ssh_new")
-                    .disabled(disabled)
-                    .on_click(cx.listener(|m, _, win, cx| m.open_profile(None, win, cx))),
-            )
+            .when(storage_form::available_kinds().next().is_some(), |d| {
+                d.child(
+                    icon("ssh-new", assets::IconName::Plus, "ssh_new")
+                        .disabled(disabled)
+                        .on_click(cx.listener(|m, _, win, cx| m.open_profile(None, win, cx))),
+                )
+            })
             .child(
                 icon(
                     "server_group_new",
@@ -248,7 +254,7 @@ impl Manager {
             .pt_1()
             .border_t_1()
             .border_color(cx.theme().border)
-            .child(self.legacy_menu(cx))
+            .when(enabled(Plugin::Import), |d| d.child(self.legacy_menu(cx)))
             .child(div().flex_1())
             .child(
                 Button::new("server-manage")

@@ -76,8 +76,7 @@ impl Rule {
             return Err("association_bad_extensions");
         }
         let program = Path::new(&self.program);
-        if !program.is_absolute()
-            || program.file_name().is_none()
+        if program.file_name().is_none()
             || self.program.contains(char::is_control)
             || self.program.trim() != self.program
             || (cfg!(windows) && self.program.contains(['"', '|', '?', '*', '<', '>']))
@@ -524,6 +523,19 @@ mod tests {
                 .display()
                 .to_string(),
         }
+    }
+
+    #[test]
+    fn portable_sdk_paths_round_trip_without_enabling_relative_programs() {
+        let text = "md,markdown=itinavis-viewer-v1|plugins/itinavis-outline";
+        let mut rule = Rule::parse(text).unwrap();
+        rule.validate().unwrap();
+        assert_eq!(rule.line(), text);
+        rule.kind = Kind::Program;
+        assert_eq!(rule.validate(), Err("association_bad_path"));
+        rule.kind = Kind::Text;
+        rule.program = "plugins/../viewer.exe".into();
+        assert_eq!(rule.validate(), Err("association_bad_path"));
     }
 
     #[test]

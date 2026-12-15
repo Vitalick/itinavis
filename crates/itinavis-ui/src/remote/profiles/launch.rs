@@ -41,7 +41,12 @@ fn choices(defaults: bool, global: Mode) -> impl Iterator<Item = (Option<Mode>, 
             )
         })
         .into_iter()
-        .chain(MODES.map(|mode| (Some(mode), mode.list_label())))
+        .chain(
+            MODES
+                .into_iter()
+                .filter(|mode| SshChannels::current().resolve(Some(*mode)) == Some(*mode))
+                .map(|mode| (Some(mode), mode.list_label())),
+        )
 }
 
 impl Manager {
@@ -58,6 +63,13 @@ impl Manager {
         };
         if storage {
             return button(Mode::Files).into_any_element();
+        }
+        let channels = SshChannels::current();
+        if !channels.both() {
+            return channels.resolve(None).map_or_else(
+                || div().into_any_element(),
+                |mode| button(mode).into_any_element(),
+            );
         }
         ButtonGroup::new(("server-launch", id as usize))
             .flex_shrink_0()
@@ -122,7 +134,9 @@ impl Manager {
                 if store.busy || store.path.is_none() {
                     return sub;
                 }
-                let global = store.data.defaults.double_click.unwrap_or_default();
+                let global = SshChannels::current()
+                    .resolve(store.data.defaults.double_click)
+                    .unwrap_or_default();
                 let selected = match profile {
                     None => Some(global),
                     Some(id) => store.data.profile(id).and_then(|p| p.prefs.double_click),

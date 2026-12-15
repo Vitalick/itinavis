@@ -1,4 +1,5 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod addons;
 mod bookmarks;
 mod commands;
 mod controls;
@@ -6,6 +7,7 @@ mod editor;
 mod linked;
 mod menus;
 mod migration;
+mod plugin_settings;
 mod preferences;
 mod properties;
 mod remote;
@@ -293,6 +295,11 @@ impl Workspace {
         })
         .detach();
         cx.observe_self(|w, cx| w.schedule_layout_save(cx)).detach();
+        if !itinavis_plugins::enabled(itinavis_plugins::Plugin::Files) && !secondary_window {
+            workspace.groups.clear();
+            workspace.recent.clear();
+            return workspace;
+        }
         if secondary_window {
             workspace.mode = view::WorkMode::Files;
             workspace.solo = false;
@@ -304,12 +311,17 @@ impl Workspace {
             }
             return workspace;
         }
-        workspace.load_recovery(cx);
+        if itinavis_plugins::enabled(itinavis_plugins::Plugin::Transfers) {
+            workspace.load_recovery(cx);
+        }
         workspace.open_startup_folders(startup::explicit_folder(), window, cx);
         workspace
     }
 
     fn setup_gallery(&self, pane: &mut FilePane) {
+        if !itinavis_plugins::enabled(itinavis_plugins::Plugin::Viewer) {
+            return;
+        }
         let viewer = self.viewer.clone();
         let rules = self.settings.viewers.clone();
         pane.set_gallery_factory(move || {
@@ -514,6 +526,11 @@ impl Workspace {
     }
 
     fn show_preview(&mut self, plugin: Option<ViewerPlugin>, cx: &mut Context<Self>) {
+        if !itinavis_plugins::enabled(itinavis_plugins::Plugin::Viewer) {
+            self.notice = Some(label("plugin_unavailable"));
+            cx.notify();
+            return;
+        }
         if self.dismiss_preview() == Some(self.active) && plugin.is_none() {
             cx.notify();
             return;
@@ -663,7 +680,10 @@ impl Workspace {
         let mut area = window.viewport_size();
         area.height -= window.rem_size() * 6.;
         area.width -= self.server_width(window);
-        if self.settings.bars.vertical && !self.divider_toolbar() {
+        if self.settings.bars.vertical
+            && self.has_toolbar(menus::Bar::Side)
+            && !self.divider_toolbar()
+        {
             area.width -= window.rem_size() * 2.5;
         }
         div()
@@ -985,9 +1005,10 @@ impl Render for Workspace {
             })
             .child(self.menu_bar(window, cx))
             .children(self.activities.tab_strip(window, cx))
-            .when(!self.expanded && self.settings.bars.top, |d| {
-                d.child(self.toolbar(menus::Bar::Top, window, cx))
-            })
+            .when(
+                !self.expanded && self.settings.bars.top && self.has_toolbar(menus::Bar::Top),
+                |d| d.child(self.toolbar(menus::Bar::Top, window, cx)),
+            )
             .child(
                 div()
                     .flex_1()
@@ -1003,7 +1024,10 @@ impl Render for Workspace {
                     )
                     .flex()
                     .when(
-                        !self.expanded && self.settings.bars.vertical && !self.divider_toolbar(),
+                        !self.expanded
+                            && self.settings.bars.vertical
+                            && self.has_toolbar(menus::Bar::Side)
+                            && !self.divider_toolbar(),
                         |d| d.child(self.toolbar(menus::Bar::Side, window, cx)),
                     )
                     .child(self.with_servers(body, window, cx)),
@@ -1043,9 +1067,10 @@ impl Render for Workspace {
                 )
             })
             .children(command_bar)
-            .when(!self.expanded && self.settings.buttons, |d| {
-                d.child(self.toolbar(menus::Bar::Bottom, window, cx))
-            })
+            .when(
+                !self.expanded && self.settings.buttons && self.has_toolbar(menus::Bar::Bottom),
+                |d| d.child(self.toolbar(menus::Bar::Bottom, window, cx)),
+            )
             .children(self.operations_panel(cx))
     }
 }
@@ -1187,6 +1212,7 @@ fn main() {
         std::process::exit(2)
     });
     let initial_error = startup::initialize_profile().err().map(|e| e.to_string());
+    itinavis_plugins::registry();
     application().with_assets(assets::AllAssets).run(move |cx| {
         gpui_kit::init(cx);
         bind_keys(cx);

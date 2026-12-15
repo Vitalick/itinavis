@@ -1,4 +1,5 @@
 //! A bounded SSH exec request with independent output streams and no PTY.
+use super::channel_policy::{self, Extended};
 use super::{ChannelMsg, ConnectError, Connection, HashAlg, keys};
 use std::{io, path::Path, time::Duration};
 
@@ -23,6 +24,7 @@ impl Connection {
         if command.trim().is_empty() || command.contains('\0') || timeout.is_zero() {
             return Err(io::Error::from(io::ErrorKind::InvalidInput).into());
         }
+        let extended = channel_policy::exec()?;
         self.runtime.block_on(async {
             let deadline = tokio::time::Instant::now()
                 .checked_add(timeout)
@@ -36,6 +38,7 @@ impl Connection {
                 let mut stdout = Vec::new();
                 let mut stderr = Vec::new();
                 let mut status = None;
+                let mut signal = None;
                 let mut accepted = false;
                 while let Some(message) = channel.wait().await {
                     match message {
@@ -45,8 +48,15 @@ impl Connection {
                         }
                         ChannelMsg::Failure => return Err(ConnectError::Rejected("exec")),
                         ChannelMsg::Data { data } => stdout.extend_from_slice(&data),
-                        ChannelMsg::ExtendedData { data, .. } => stderr.extend_from_slice(&data),
+                        ChannelMsg::ExtendedData { data, .. } => match extended {
+                            Extended::Stdout => stdout.extend_from_slice(&data),
+                            Extended::Stderr => stderr.extend_from_slice(&data),
+                            Extended::Ignore => {}
+                        },
                         ChannelMsg::ExitStatus { exit_status } => status = Some(exit_status),
+                        ChannelMsg::ExitSignal { signal_name, .. } => {
+                            signal = channel_policy::signal_status(&signal_name);
+                        }
                         ChannelMsg::Close => break,
                         _ => {}
                     }
@@ -61,7 +71,7 @@ impl Connection {
                 if !accepted {
                     return Err(ConnectError::Rejected("exec"));
                 }
-                let status = status.ok_or_else(|| {
+                let status = status.or(signal).ok_or_else(|| {
                     io::Error::new(io::ErrorKind::UnexpectedEof, "server sent no exit status")
                 })?;
                 Ok(CommandOutput {

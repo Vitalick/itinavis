@@ -1,6 +1,6 @@
 #Requires -Version 7.2
 [CmdletBinding()]
-param([ValidateSet("preview", "stable")][string]$Channel = "preview")
+param([ValidateSet("preview", "stable")][string]$Channel = "preview", [switch]$CoreOnly)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
@@ -11,6 +11,7 @@ try {
     if ($LASTEXITCODE) { throw 'Build the release with cargo first.' }
     $version = ($metadata.packages | Where-Object name -eq 'itinavis-ui').version
     $base = "Itinavis-$version-$Channel-$platform"
+    if ($CoreOnly) { $base = "Itinavis-$version-$Channel-core-$platform" }
     $output = Join-Path $metadata.target_directory "packages"
     [System.IO.Directory]::CreateDirectory($output) | Out-Null
     $stage = Join-Path $metadata.target_directory "release/package-staging" ([guid]::NewGuid().ToString('N'))
@@ -22,14 +23,29 @@ try {
         Copy-Item -LiteralPath $Path -Destination $target
         $names.Add($Name)
     }
-    $binaries = 'itinavis-ui','itinavis-cli','itinavis-outline','itinavis-table'
+    $plugins = 'itinavis-outline','itinavis-table'
+    $binaries = @('itinavis-ui','itinavis-cli') + $plugins
+    $ext = if ($IsWindows) { 'dll' } elseif ($IsMacOS) { 'dylib' } else { 'so' }
+    # Package the source-controlled list, never a user's third-party modules.
+    $modules = @(Get-ChildItem -LiteralPath 'plugins/modules' -Filter '*.rs' -File |
+        Sort-Object Name | ForEach-Object { "itinavis-$($_.BaseName).$ext" })
+    if (!$modules.Count) { throw 'No native plugin sources.' }
+    if ($CoreOnly) {
+        $plugins = @()
+        $binaries = @('itinavis-ui','itinavis-cli')
+        $modules = @()
+    }
     if (!$IsMacOS) {
         foreach ($binary in $binaries) {
-            if ($IsWindows) { $binary += '.exe' }
-            Add-ItinavisPackageFile (Join-Path $metadata.target_directory "release/$binary") $binary
+            $file = if ($IsWindows) { "$binary.exe" } else { $binary }
+            $destination = if ($binary -in $plugins) { "plugins/$file" } else { $file }
+            Add-ItinavisPackageFile (Join-Path $metadata.target_directory "release/$file") $destination
+        }
+        foreach ($name in $modules) {
+            Add-ItinavisPackageFile (Join-Path $metadata.target_directory "release/plugins/$name") "plugins/$name"
         }
     }
-    foreach ($path in 'README.md', 'README.ru.md', 'crates/itinavis-cli/README.md', 'crates/itinavis-cli/README.ru.md') {
+    foreach ($path in 'README.md', 'README.ru.md', 'PLUGINS.md', 'PLUGINS.ru.md', 'crates/itinavis-cli/README.md', 'crates/itinavis-cli/README.ru.md') {
         Add-ItinavisPackageFile $path $path
     }
     if ($IsWindows) {
@@ -65,7 +81,7 @@ try {
     if ($IsMacOS) {
         . (Join-Path $PSScriptRoot 'MacBundle.ps1')
         $release = Join-Path $metadata.target_directory 'release'
-        $macFiles = New-ItinavisMacBundle -Stage $stage -Release $release -Version $version -Binaries $binaries
+        $macFiles = New-ItinavisMacBundle -Stage $stage -Release $release -Version $version -Binaries $binaries -Modules $modules
         $names.AddRange([string[]]$macFiles)
     }
     $sums = foreach ($name in $names) {
@@ -89,7 +105,7 @@ try {
     }
     if (Compare-Object @($names) @($entries)) { throw 'Unexpected archive contents.' }
     if ($IsMacOS) {
-        Test-ItinavisMacArchive -Archive $artifact -Scratch "$stage-check" -Binaries $binaries
+        Test-ItinavisMacArchive -Archive $artifact -Scratch "$stage-check" -Binaries $binaries -Modules $modules
     }
     $sha = (Get-FileHash -LiteralPath $artifact -Algorithm SHA256).Hash
     Set-Content -LiteralPath "$artifact.sha256" -Value "$sha  $(Split-Path -Leaf $artifact)" -Encoding ascii

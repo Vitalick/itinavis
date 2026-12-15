@@ -27,13 +27,23 @@ jobs:
       - run: cargo check --locked --workspace --no-default-features
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --locked --workspace --all-features
+      - name: Test SDK examples and partial installations
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo fetch --locked --manifest-path sdk/examples/zip/Cargo.toml
+          cargo fetch --locked --manifest-path sdk/examples/virtual-files/Cargo.toml
+          ./packaging/Test-PluginSdk.ps1
+          ./packaging/Test-PluginMatrix.ps1
       - run: cargo test --locked -p itinavis-local --test stream -- --ignored
       - run: cargo tree --locked --duplicates
       - run: cargo build --locked --release -p itinavis-ui -p itinavis-cli -p itinavis-outline -p itinavis-table
       - run: ./target/release/itinavis-cli --help
       - name: Package the native build
         shell: pwsh
-        run: ./packaging/Package.ps1
+        run: |
+          ./packaging/Package.ps1 -CoreOnly
+          ./packaging/Package.ps1
       - name: Test per-user installation
         if: runner.os == 'Windows'
         shell: pwsh

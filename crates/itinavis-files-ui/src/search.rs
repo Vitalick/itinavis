@@ -112,6 +112,9 @@ const FIELDS: [&str; 10] = [
 
 impl FilePane {
     pub fn search_files(&self, win: &mut Window, cx: &mut Context<Self>) {
+        if !crate::ActivityKind::Search.enabled() {
+            return;
+        }
         let owner = cx.entity();
         let pane = owner.downgrade();
         let search = cx.new(|cx: &mut Context<Search>| {
@@ -351,7 +354,9 @@ impl Render for Search {
             .gap_2()
             .text_sm()
             .capture_key_down(cx.listener(|s, event: &KeyDownEvent, win, cx| {
-                if event.keystroke.key == "f3" && event.keystroke.modifiers == Modifiers::default()
+                if event.keystroke.key == "f3"
+                    && event.keystroke.modifiers == Modifiers::default()
+                    && PaneCommand::View.available()
                 {
                     if let Some(i) = s.cursor.or_else(|| s.first_result()) {
                         s.preview(i, win, cx);
@@ -398,19 +403,24 @@ impl Render for Search {
                             })),
                     )
                     .child(div().min_w_0().flex_1().truncate().text_xs().child(state))
+                    .when(
+                        self.first_result().is_some() && PaneCommand::View.available(),
+                        |d| {
+                            d.child(
+                                Button::new("result-preview")
+                                    .small()
+                                    .ghost()
+                                    .label(format!("{}  F3", label("preview")))
+                                    .on_click(cx.listener(|s, _, win, cx| {
+                                        if let Some(i) = s.cursor.or_else(|| s.first_result()) {
+                                            s.preview(i, win, cx);
+                                        }
+                                    })),
+                            )
+                        },
+                    )
                     .when(self.first_result().is_some(), |d| {
                         d.child(
-                            Button::new("result-preview")
-                                .small()
-                                .ghost()
-                                .label(format!("{}  F3", label("preview")))
-                                .on_click(cx.listener(|s, _, win, cx| {
-                                    if let Some(i) = s.cursor.or_else(|| s.first_result()) {
-                                        s.preview(i, win, cx);
-                                    }
-                                })),
-                        )
-                        .child(
                             Button::new("search-show-panel")
                                 .small()
                                 .label(label("search_show_panel"))

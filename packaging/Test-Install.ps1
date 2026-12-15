@@ -4,7 +4,7 @@ param([string]$Archive)
 $ErrorActionPreference = 'Stop'
 if (!$Archive) {
     $packages = Join-Path (Split-Path -Parent $PSScriptRoot) 'target/packages'
-    $Archive = (Get-ChildItem -LiteralPath $packages -Filter '*.zip' | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
+    $Archive = (Get-ChildItem -LiteralPath $packages -Filter '*.zip' | Where-Object Name -NotLike '*-core-*' | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
 }
 $base = Join-Path (Split-Path -Parent $PSScriptRoot) 'target/release/install-test' ([guid]::NewGuid().ToString('N'))
 $source = Join-Path $base 'extracted'
@@ -19,6 +19,30 @@ if ($IsWindows -and ($notices -notmatch 'Itinavis Windows frame scheduling patch
 }
 $setup = Join-Path $source 'Install-Itinavis.ps1'
 & $setup -NoShortcut -Destination $target
+$plugins = Join-Path $target 'plugins'
+$helpers = 'itinavis-outline.exe','itinavis-table.exe'
+foreach ($name in $helpers) {
+    if ((Test-Path -LiteralPath (Join-Path $source $name)) -or (Test-Path -LiteralPath (Join-Path $target $name))) {
+        throw "Unexpected root plugin: $name"
+    }
+    if (!(Test-Path -LiteralPath (Join-Path $plugins $name) -PathType Leaf)) {
+        throw "Missing installed plugin: $name"
+    }
+}
+# Simulate an older installation. Keep one unmodified helper, one customized
+# helper and an independent third-party analyzer alongside the new files.
+foreach ($name in $helpers) {
+    Move-Item -LiteralPath (Join-Path $plugins $name) -Destination (Join-Path $target $name)
+}
+$manifest = Join-Path $target 'SHA256SUMS'
+$legacyManifest = (Get-Content -LiteralPath $manifest) -replace '  plugins[/\\](itinavis-(outline|table)\.exe)$', '  $1'
+Set-Content -LiteralPath $manifest -Value $legacyManifest -Encoding ascii
+$oldOutline = Join-Path $target 'itinavis-outline.exe'
+$originalOutline = (Get-FileHash -LiteralPath $oldOutline).Hash
+$customTable = Join-Path $target 'itinavis-table.exe'
+$customAnalyzer = Join-Path $plugins 'custom-analyzer.exe'
+Set-Content -LiteralPath $customTable -Value 'custom table'
+Set-Content -LiteralPath $customAnalyzer -Value 'custom analyzer'
 $testData = Join-Path $target 'data'
 [System.IO.Directory]::CreateDirectory($testData) | Out-Null
 $settings = Join-Path $testData 'appearance'
@@ -33,14 +57,27 @@ try {
     try { & $setup -NoShortcut -Destination $target } catch { $failed = $true }
     if (!$failed) { throw 'Update should fail with a locked executable' }
     if ((Get-FileHash -LiteralPath $binary).Hash -ne $previous) { throw 'Update rollback failed' }
+    if ((Get-FileHash -LiteralPath $oldOutline).Hash -ne $originalOutline) { throw 'Legacy plugin rollback failed' }
 } finally {
     $lock.Dispose()
 }
 & $setup -NoShortcut -Destination $target
 if ((Get-FileHash -LiteralPath $binary).Hash -ne $original) { throw 'Update did not replace the previous binary' }
+if (Test-Path -LiteralPath $oldOutline) { throw 'Obsolete root helper left behind' }
+$conflict = Join-Path $plugins 'itinavis-outline.exe'
+Set-Content -LiteralPath $conflict -Value 'local override'
+try {
+    & $setup -NoShortcut -Destination $target
+    throw 'Modified plugin overwritten'
+} catch {
+    if ($_.Exception.Message -notlike 'Move the existing custom plugin*') { throw }
+}
+if ((Get-Content -LiteralPath $conflict -Raw).Trim() -ne 'local override') { throw 'Modified plugin lost' }
+Copy-Item -LiteralPath (Join-Path $source 'plugins\itinavis-outline.exe') -Destination $conflict -Force
+& $setup -NoShortcut -Destination $target
 # Read the first icon group directly. Shell association lookups can return
 # the generic Windows executable icon even when no resources were embedded.
-foreach ($name in 'itinavis-ui.exe','itinavis-cli.exe','itinavis-outline.exe','itinavis-table.exe') {
+foreach ($name in 'itinavis-ui.exe','itinavis-cli.exe','plugins\itinavis-outline.exe','plugins\itinavis-table.exe') {
     foreach ($edge in 16,20,24,32,40,48,64,96,128,256) {
         $icon = [System.Drawing.Icon]::ExtractIcon((Join-Path $target $name), 0, [int]$edge)
         if ($null -eq $icon) { throw "Missing embedded icon in $name" }
@@ -84,14 +121,91 @@ foreach ($test in @(
 )) {
     $sample = Join-Path $testData $test.file
     Set-Content -LiteralPath $sample -Value $test.body -Encoding utf8NoBOM
-    $reply = & (Join-Path $target $test.name) itinavis-viewer-v1 $sample complete
+    $reply = & (Join-Path $plugins $test.name) itinavis-viewer-v1 $sample complete
     if ($LASTEXITCODE -or $reply[0] -ne 'itinavis-viewer-v1' -or !($reply -match $test.text)) {
         throw "Preview failed for $($test.file)"
     }
 }
+$nativeIds = @(Get-ChildItem -LiteralPath (Join-Path $source 'plugins') -File -Filter 'itinavis-*.dll' | ForEach-Object {
+    $_.BaseName.Substring('itinavis-'.Length)
+})
+if (!$nativeIds.Count -or ($nativeIds | Where-Object { $_ -in 'files','terminal','local-terminal','ssh-terminal' })) {
+    throw 'Unexpected native module layout'
+}
+function Get-ItinavisTestModules([string]$Path) {
+    $result = & (Join-Path $Path 'itinavis-cli.exe') --portable plugins | ConvertFrom-Json
+    if ($LASTEXITCODE -or !$result.plugins) { throw 'Unexpected module inventory' }
+    $index = @{}
+    foreach ($module in $result.plugins) {
+        if (!$module.id -or $index.ContainsKey($module.id)) { throw 'Unexpected module identity' }
+        $index[$module.id] = $module
+    }
+    foreach ($id in 'files','terminal','local-terminal') {
+        $module = $index[$id]
+        if (!$module.builtin -or !$module.enabled -or $module.status -ne 'ready') {
+            throw "Unavailable built-in module: $id"
+        }
+    }
+    return $index
+}
+$modules = Get-ItinavisTestModules $target
+foreach ($id in $nativeIds) {
+    $module = $modules[$id]
+    if ($module.builtin -or !$module.enabled -or $module.status -ne 'ready') { throw "Unavailable packaged module: $id" }
+}
+$minimal = Join-Path $base 'minimal'
+& $setup -NoShortcut -Destination $minimal -CoreOnly
+if (Test-Path -LiteralPath (Join-Path $minimal 'plugins')) { throw 'Core-only install copied plugins' }
+$inventory = Get-ItinavisTestModules $minimal
+foreach ($id in $nativeIds) {
+    if ($inventory[$id].enabled -or $inventory[$id].status -ne 'missing') { throw "Unexpected core-only module: $id" }
+}
+& $setup -NoShortcut -Destination $minimal -Plugins sftp
+& $setup -NoShortcut -Destination $minimal
+$inventory = Get-ItinavisTestModules $minimal
+foreach ($id in $nativeIds) {
+    if ($inventory[$id].enabled -ne ($id -in 'ssh','sftp')) { throw "Unexpected selective installation: $id" }
+}
+& $setup -NoShortcut -Destination $minimal -Uninstall
+$ssh = Join-Path $plugins 'itinavis-ssh.dll'
+$detached = Join-Path $base 'detached-ssh.dll'
+Move-Item -LiteralPath $ssh -Destination $detached
+& $setup -NoShortcut -Destination $target
+if (Test-Path -LiteralPath $ssh) { throw 'Update restored a deliberately removed module' }
+$modules = Get-ItinavisTestModules $target
+if ($modules.ssh.status -ne 'missing' -or $modules.ssh.enabled -or !$modules.s3.enabled) {
+    throw 'Removing SSH did not leave S3 available'
+}
+if ($modules.sftp.enabled -or $modules.sftp.status -ne 'dependency' -or 'ssh' -notin $modules.sftp.blocked_by) {
+    throw 'Unexpected SFTP dependency state'
+}
+Move-Item -LiteralPath $detached -Destination $ssh
+$modules = Get-ItinavisTestModules $target
+foreach ($id in 'ssh','sftp') {
+    if (!$modules[$id].enabled -or $modules[$id].status -ne 'ready') { throw "Module did not recover: $id" }
+}
+# An independently replaced module and a third-party file must survive
+# both update and uninstall. Do not execute test placeholders.
+$customModule = Join-Path $plugins 'itinavis-sql.dll'
+$extraModule = Join-Path $plugins 'third-party.dll'
+Set-Content -LiteralPath $customModule -Value 'custom SQL module'
+Set-Content -LiteralPath $extraModule -Value 'additional plugin'
+& $setup -NoShortcut -Destination $target
 & $setup -NoShortcut -Destination $target -Uninstall
 if ((Get-Content -LiteralPath $settings -Raw).Trim() -ne 'preserve') {throw 'Settings lost'}
 if (Test-Path -LiteralPath (Join-Path $target 'itinavis-ui.exe')) {throw 'Binary left behind'}
+foreach ($name in $helpers) {
+    if (Test-Path -LiteralPath (Join-Path $plugins $name)) { throw "Installed plugin left behind: $name" }
+}
+if ((Get-Content -LiteralPath $customTable -Raw).Trim() -ne 'custom table') { throw 'Modified legacy helper lost' }
+if ((Get-Content -LiteralPath $customAnalyzer -Raw).Trim() -ne 'custom analyzer') { throw 'Third-party plugin lost' }
+if ((Get-Content -LiteralPath $customModule -Raw).Trim() -ne 'custom SQL module') { throw 'Customized module lost' }
+if ((Get-Content -LiteralPath $extraModule -Raw).Trim() -ne 'additional plugin') { throw 'Third-party module lost' }
+foreach ($id in $modules.Keys) {
+    if ($id -ne 'sql' -and (Test-Path -LiteralPath (Join-Path $plugins "itinavis-$id.dll"))) {
+        throw "Installed module left behind: $id"
+    }
+}
 Add-Content -LiteralPath (Join-Path $source 'README.md') -Value 'checksum test'
 try {
     & $setup -NoShortcut -Destination (Join-Path $base 'broken')
@@ -99,4 +213,4 @@ try {
 } catch {
     if ($_.Exception.Message -notlike 'Checksum mismatch*') {throw}
 }
-Write-Output 'Installation, update, executable icon, uninstall and integrity checks passed.'
+Write-Output 'Installation, plugin migration, rollback, update, executable icon, uninstall and integrity checks passed.'

@@ -41,6 +41,63 @@ fn tab_protocol_comes_from_the_storage_kind_and_scheme() {
 }
 
 #[test]
+fn catalog_roundtrips_with_disabled_network_plugins() {
+    use super::catalog::{self, Catalog, Profile};
+    use itinavis_plugins::enabled;
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    let s3 = Storage::S3 {
+        settings: S3Profile {
+            endpoint: "https://store.example.org".into(),
+            bucket: "archive".into(),
+            region: "us-east-1".into(),
+            prefix: "docs".into(),
+            path_style: true,
+            ..Default::default()
+        },
+        ask: true,
+    };
+    let ftp = Storage::Ftp {
+        url: "ftps://ftp.example.org/".into(),
+        user: "demo".into(),
+    };
+    let mut before = Catalog::default();
+    for (name, storage) in [("S3", Some(s3)), ("FTP", Some(ftp)), ("SSH", None)] {
+        before.profiles.push(Profile {
+            id: before.new_id(),
+            name: name.into(),
+            storage,
+            group: String::new(),
+            favorite: false,
+            host: "demo.example.org".into(),
+            port: 22,
+            user: "demo".into(),
+            private_key: String::new(),
+            agent: None,
+            prefs: Default::default(),
+        });
+    }
+    // Simulate a catalogue written while all providers were installed.
+    std::fs::write(&path, serde_json::to_vec(&before).unwrap()).unwrap();
+    let mut edited = catalog::load(&path).unwrap();
+    assert_eq!(edited, before);
+    for profile in &edited.profiles {
+        if let Some(storage) = &profile.storage
+            && !enabled(storage.plugin().unwrap())
+        {
+            assert!(profile.unavailable());
+            assert_eq!(
+                storage.connect(None).err().unwrap().kind(),
+                io::ErrorKind::Unsupported
+            );
+        }
+    }
+    edited.profiles[2].favorite = true;
+    catalog::save(&path, &before, edited.clone()).unwrap();
+    assert_eq!(catalog::load(&path).unwrap(), edited);
+}
+
+#[test]
 fn unknown_storage_remains_inert_and_round_trips_without_losing_options() {
     let payload = serde_json::json!({"type":"future","settings":{"label":"future","v":[1,2]}});
     let value: Storage = serde_json::from_value(payload.clone()).unwrap();
@@ -206,6 +263,9 @@ impl Storage {
     }
 
     pub(super) fn connect(&self, credentials: Option<Login>) -> io::Result<Location> {
+        if let Some(plugin) = self.plugin() {
+            itinavis_plugins::require(plugin)?;
+        }
         self.validate()
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, label(e)))?;
         match self {

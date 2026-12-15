@@ -164,6 +164,11 @@ impl Attempt {
     }
 
     fn run(&mut self, initial: bool, win: &mut Window, cx: &mut Context<Self>) {
+        if let Err(key) = self.request.prepare_plugins() {
+            self.problem = Some(key);
+            cx.notify();
+            return;
+        }
         self.worker.take();
         self.tick.take();
         self.pending = None;
@@ -630,7 +635,10 @@ impl Attempt {
             {
                 slot.attempt = None;
                 if !self.replacing {
-                    if w.files.len() == 1 {
+                    if w.files.len() == 1 && !enabled(Plugin::Files) {
+                        w.files.remove(&id);
+                        w.reset_empty_window(win, cx);
+                    } else if w.files.len() == 1 {
                         w.add_files(id, w.local.clone(), win, cx);
                     } else {
                         w.close_tab(id, win, cx);
@@ -763,6 +771,7 @@ impl Opened {
         req: &mut Request,
         events: async_channel::Sender<LoginEvent>,
     ) -> Result<Self, ConnectError> {
+        req.prepare_plugins().map_err(ConnectError::Rejected)?;
         if let Some(storage) = req.storage.take() {
             let _ = events.send_blocking(LoginEvent::Stage(Stage::Files));
             return Ok(Self {
@@ -845,6 +854,7 @@ fn problem(error: &ConnectError, stage: Stage) -> &'static str {
             Stage::Interactive | Stage::SecondFactor => "ssh_factor_error",
             _ => "auth_failed",
         },
+        ConnectError::Rejected("plugin_unavailable") => "plugin_unavailable",
         ConnectError::Rejected("PTY") => "ssh_pty_error",
         ConnectError::Rejected("shell") => "ssh_shell_error",
         ConnectError::Rejected("SFTP") | ConnectError::Sftp(_) => "ssh_files_error",

@@ -1,7 +1,66 @@
 use super::*;
-use itinavis_files::{FileSource, LocalFiles};
+use itinavis_files::FileSource;
 use std::{fs, io::Read, path::Path};
 
+#[test]
+fn quick_totals_never_build_a_map_or_run_an_external_provider() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let child = root.at(root.path.join("a"));
+    let nested = child.at(child.path.join("b"));
+    fs::create_dir_all(&nested.path).unwrap();
+    fs::write(nested.path.join("data"), b"abcd").unwrap();
+    let mut scans = Snapshots::default();
+    let fast = Arc::new(scans.scan(&child, &Scan::default(), false).unwrap());
+    let command = command::SizeCommand(root.path.join("does-not-exist"));
+    let direct = command.analyze(&child, &Scan::default()).unwrap();
+    assert_eq!(fast.progress, direct.progress);
+    assert_eq!(fast.progress.bytes, 4);
+    assert!(fast.nodes.is_empty() && fast.sizes.is_empty());
+    assert_eq!(fast.nodes.capacity(), 0);
+    assert_eq!(fast.sizes.capacity(), 0);
+    assert_eq!(fast.omitted.capacity(), 0);
+    scans.insert(child.clone(), fast.clone());
+    assert!(scans.get(&child).is_none());
+    assert!(scans.total(&nested).is_none());
+    assert!(Arc::ptr_eq(&fast, &scans.total(&child).unwrap()));
+    let mut rows = root.source.list(&root.path).unwrap();
+    scans.fill_sizes(&root, &mut rows);
+    assert_eq!(rows[0].size, Some(4));
+    assert!(scans.invalidate(&nested));
+    assert!(scans.total(&child).is_none());
+    scans.insert(child.clone(), fast.clone());
+    let tree = Arc::new(FolderSize.breakdown(&root, &Scan::default()).unwrap());
+    scans.insert(root.clone(), tree);
+    scans.insert(child.clone(), fast);
+    assert!(scans.total(&child).is_none());
+    let (tree, id) = scans.get(&nested).unwrap();
+    assert_eq!(tree.nodes[id].bytes, 4);
+}
+
+#[test]
+fn large_flat_folder_retains_no_entries_or_snapshot_allocations() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    for i in 0..300 {
+        fs::write(root.path.join(i.to_string()), [0; 31]).unwrap();
+    }
+    let scan = Scan::default();
+    let report = size_analyzer().analyze(&root, &scan).unwrap();
+    assert_eq!(report.progress, scan.progress());
+    assert_eq!(report.progress.bytes, 300 * 31);
+    assert_eq!(report.progress.files, 300);
+    assert_eq!(report.nodes.capacity(), 0);
+    assert_eq!(report.sizes.capacity(), 0);
+    assert_eq!(report.omitted.capacity(), 0);
+    assert_eq!(report.issues.capacity(), 0);
+}
 #[test]
 #[ignore = "set ITINAVIS_SIZE_ANALYZER to the trusted CLI and run this timing test in release mode"]
 fn compare_scanners_on_the_same_tree() {

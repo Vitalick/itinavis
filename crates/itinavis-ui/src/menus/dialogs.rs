@@ -116,7 +116,7 @@ impl Workspace {
                 let mut first = true;
                 for item in menu.items() {
                     let shortcut = item.shortcut(legacy);
-                    if shortcut.is_empty() || shown.contains(&item) {
+                    if shortcut.is_empty() || !item.available() || shown.contains(&item) {
                         continue;
                     }
                     if first {
@@ -128,17 +128,19 @@ impl Workspace {
                 }
             }
             rows = rows.child(heading("menu_extra_keys"));
-            for (key, binding) in [
-                ("menu_rename", "Shift+F6"),
-                ("search_files", "Alt+F7"),
-                ("right_menu", "Shift+F10"),
-                ("menu_delete", "Delete"),
-                ("drive_choose", "Alt+F1 / Alt+F2"),
-                ("pref_switch_tabs", "Ctrl+Tab / Ctrl+Shift+Tab"),
-                ("next", "Tab"),
-                ("menu_activate", "Alt / F10"),
+            for (key, binding, command) in [
+                ("menu_rename", "Shift+F6", Some(Item::Rename)),
+                ("search_files", "Alt+F7", Some(Item::Search)),
+                ("right_menu", "Shift+F10", Some(Item::Open)),
+                ("menu_delete", "Delete", Some(Item::Delete)),
+                ("drive_choose", "Alt+F1 / Alt+F2", Some(Item::Drive)),
+                ("pref_switch_tabs", "Ctrl+Tab / Ctrl+Shift+Tab", None),
+                ("next", "Tab", None),
+                ("menu_activate", "Alt / F10", None),
             ] {
-                rows = rows.child(shortcut_row(label(key), binding, cx));
+                if command.is_none_or(Item::available) {
+                    rows = rows.child(shortcut_row(label(key), binding, cx));
+                }
             }
             dialog.child(rows)
         });

@@ -1,4 +1,5 @@
 mod attempt;
+mod availability;
 mod catalog;
 mod key_picker;
 mod sidebar;
@@ -12,13 +13,20 @@ mod storage;
 use storage::{Login, Storage};
 
 use super::*;
+use availability::SshChannels;
 use catalog::{FileView, Mode, Preferences};
 use commands::buttons;
+use itinavis_plugins::{Plugin, enabled};
 use itinavis_ssh::{ConnectError, Connection, Options};
 use itinavis_terminal::Emulation;
 use std::sync::OnceLock;
 
 pub(super) use profiles::{Manager, ServerStore};
+
+/// SSH also serves file-only connections, even without the terminal core.
+pub(crate) fn ssh_terminal_available(has: impl Fn(Plugin) -> bool) -> bool {
+    has(Plugin::Terminal) && has(Plugin::Ssh)
+}
 
 /// Only canonical POSIX paths belong in session snapshots. In particular a
 /// storage URL or an alternate transport's display string must never be saved.
@@ -132,8 +140,12 @@ impl Live {
         self.diagnostics.storage
     }
 
-    pub(crate) fn has_terminal(&self) -> bool {
+    pub(crate) fn has_ssh_transport(&self) -> bool {
         self.connection.is_some()
+    }
+
+    pub(crate) fn has_terminal(&self) -> bool {
+        self.has_ssh_transport() && ssh_terminal_available(enabled)
     }
 
     pub(crate) fn disconnected(&self) -> bool {
@@ -255,12 +267,17 @@ impl Workspace {
         // A storage password dialog or a previous request can outlive a tab.
         // Never apply its credentials to a replacement or fall back to a new tab.
         let req = loop {
-            let Some(req) = self.server_queue.pop_front() else {
+            let Some(mut req) = self.server_queue.pop_front() else {
                 return;
             };
-            if !req.restored || self.restored_target_exists(&req, cx) {
-                break req;
+            if req.restored && !self.restored_target_exists(&req, cx) {
+                continue;
             }
+            if let Err(key) = req.prepare_plugins() {
+                self.notice = Some(label(key));
+                continue;
+            }
+            break req;
         };
         self.connecting = true;
         if req.target == Destination::Active
@@ -317,6 +334,10 @@ impl Workspace {
         self.dismiss_preview();
         self.expanded = false;
         self.dismiss_servers(win, cx);
+        let first = self.files.is_empty();
+        if first {
+            self.first_tab(channels::terminal_location(), win, cx);
+        }
         let anchor = if self.files.contains_key(&req.anchor) {
             req.anchor
         } else {
@@ -334,7 +355,7 @@ impl Workspace {
             && !self.locked(anchor, cx)
             && !self.files[&anchor].pane.read(cx).path_locked()
             && req.replace == Some(self.files[&anchor].pane.entity_id());
-        let id = if replace {
+        let id = if first || replace {
             anchor
         } else if matches!(req.target, Destination::Split(_))
             || (req.target == Destination::Neighbor && neighbor.is_none())
@@ -373,7 +394,7 @@ impl Workspace {
     // Watch the shared transport once, including sessions with only an SFTP
     // pane. Never hold the last strong reference over an await.
     fn watch_disconnect(&self, session: &Arc<Live>, cx: &mut Context<Self>) {
-        if !session.has_terminal() {
+        if !session.has_ssh_transport() {
             return;
         }
         let session = Arc::downgrade(session);

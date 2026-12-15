@@ -308,7 +308,7 @@ impl FilePane {
             actions
                 .iter()
                 .copied()
-                .filter(|&a| !hidden(a))
+                .filter(|&a| a.available() && !hidden(a))
                 .map(|a| a.button(self, cx))
         };
         div()
@@ -389,7 +389,7 @@ impl FilePane {
                                 Action::Refresh,
                             ]
                             .into_iter()
-                            .filter(|&a| hidden(a))
+                            .filter(|&a| a.available() && hidden(a))
                             {
                                 let owner = owner.clone();
                                 let (_, key, icon) = action.info();
@@ -682,6 +682,10 @@ enum Action {
 }
 
 impl Action {
+    fn available(self) -> bool {
+        !matches!(self, Self::Map) || ActivityKind::Space.enabled()
+    }
+
     fn info(self) -> (&'static str, &'static str, assets::IconName) {
         use assets::IconName as Asset;
         match self {
@@ -699,7 +703,10 @@ impl Action {
         match self {
             Self::Back => pane.history_target(false).is_none(),
             Self::Forward => pane.history_target(true).is_none(),
-            Self::Map => !pane.ready() && !pane.activities.has(ActivityKind::Space),
+            Self::Map => {
+                !ActivityKind::Space.enabled()
+                    || (!pane.ready() && !pane.activities.has(ActivityKind::Space))
+            }
             Self::Filter => pane.is_computer(),
             _ => false,
         }

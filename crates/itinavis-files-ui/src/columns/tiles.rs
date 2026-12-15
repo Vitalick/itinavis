@@ -35,7 +35,9 @@ impl FileLayout {
 
 impl FilePane {
     pub fn set_gallery_factory(&mut self, create: impl Fn() -> PreviewPane + 'static) {
-        self.table.tiles.create = Some(Box::new(create));
+        if FileLayout::Gallery.available() {
+            self.table.tiles.create = Some(Box::new(create));
+        }
     }
 
     pub(crate) fn invalidate_gallery(&mut self) {

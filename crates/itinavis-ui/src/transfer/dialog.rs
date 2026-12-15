@@ -692,7 +692,9 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if action != TaskAction::Copy && source.source.publication() == Publication::ReadOnly {
+        if !itinavis_plugins::enabled(itinavis_plugins::Plugin::Transfers)
+            || (action != TaskAction::Copy && source.source.publication() == Publication::ReadOnly)
+        {
             return;
         }
         let mut selected = None;

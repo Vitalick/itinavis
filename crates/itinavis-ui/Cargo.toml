@@ -10,6 +10,7 @@ build = "../../packaging/windows-icon.rs"
 embed-resource.workspace = true
 
 [dependencies]
+itinavis-plugins.workspace = true
 rusqlite = { version = "0.37", features = ["bundled", "hooks", "limits"] }
 toml = "0.8"
 roxmltree = "0.21"

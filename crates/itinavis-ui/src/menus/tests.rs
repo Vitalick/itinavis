@@ -1,4 +1,84 @@
 use super::{Bar, Bars, Item, MENUS, bars::Launcher};
+use itinavis_plugins::{Plugin, enabled};
+
+#[test]
+fn module_menu_policy_keeps_core_actions_and_independent_connectors() {
+    let files = |p| p == Plugin::Files;
+    for item in [Item::Measure, Item::Open, Item::New, Item::Columns] {
+        assert!(item.available_with(files), "{item:?}");
+    }
+    for item in [
+        Item::Search,
+        Item::Map,
+        Item::Details,
+        Item::Gallery,
+        Item::Edit,
+        Item::Copy,
+    ] {
+        assert!(!item.available_with(files), "{item:?}");
+    }
+    for item in [Item::Settings, Item::Plugins, Item::About] {
+        assert!(item.available_with(|_| false), "{item:?}");
+    }
+    assert!(!Item::New.available_with(|_| false));
+    let files_only = |p| matches!(p, Plugin::Ssh | Plugin::Sftp | Plugin::Files);
+    assert!(Item::Session.available_with(files_only));
+    assert!(!Item::QuickConnect.available_with(files_only));
+    assert!(!Item::Session.available_with(|p| p == Plugin::Ssh));
+    assert!(Item::Servers.available_with(|p| p == Plugin::Import));
+    assert!(!Item::Session.available_with(|p| p == Plugin::Import));
+    for plugin in [
+        Plugin::Ssh,
+        Plugin::Sftp,
+        Plugin::Ftp,
+        Plugin::S3,
+        Plugin::Http,
+        Plugin::Rclone,
+        Plugin::WebDav,
+    ] {
+        let only = |p| p == plugin || p == Plugin::Terminal;
+        assert!(Item::Servers.available_with(only));
+        assert!(Item::New.available_with(only));
+        assert_eq!(
+            Item::QuickConnect.available_with(only),
+            plugin == Plugin::Ssh
+        );
+        assert!(!Item::LocalShell.available_with(only));
+    }
+    for plugin in [Plugin::Serial, Plugin::Telnet, Plugin::Raw] {
+        assert!(Item::Stream.available_with(|p| p == plugin));
+        assert!(Item::Rows.available_with(|p| p == plugin));
+        assert!(!Item::Servers.available_with(|p| p == plugin));
+    }
+}
+
+#[test]
+fn registered_commands_and_customized_menu_visibility_agree() {
+    let mut bars = Bars::default();
+    for &item in Item::ALL {
+        assert_eq!(item.available(), item.available_with(enabled), "{item:?}");
+    }
+    for (index, menu) in MENUS.iter().enumerate() {
+        let saved = bars.menu(index);
+        let visible = bars.visible_menu(index);
+        assert_eq!(
+            bars.has_menu(index),
+            !visible.is_empty() || menu.addons().next().is_some(),
+            "{}",
+            menu.id
+        );
+        assert!(visible.iter().all(|row| row.item().unwrap().available()));
+        assert_eq!(saved, bars.menu(index));
+    }
+    let index = MENUS.iter().position(|m| m.id == "select-menu").unwrap();
+    let mut rows = bars.menu(index);
+    for row in &mut rows {
+        row.hidden = true;
+    }
+    bars.set_menu(index, rows);
+    assert!(!bars.has_menu(index));
+    assert!(bars.visible_menu(index).is_empty());
+}
 
 #[test]
 fn file_actions_are_grouped_in_function_key_order() {

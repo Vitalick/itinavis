@@ -100,7 +100,11 @@ impl PartialScan {
             return None;
         }
         // The issue sample describes the whole original scan, even in a subtree.
-        let depth = report.relative_path(id).components().count();
+        let depth = if id == 0 {
+            0
+        } else {
+            report.relative_path(id).components().count()
+        };
         let root = path.ancestors().nth(depth)?.to_owned();
         Some(Self {
             root,
@@ -519,6 +523,7 @@ impl SizeMap {
             .small()
             .ghost()
             .icon(assets::IconName::Search)
+            .disabled(!crate::ActivityKind::Search.enabled())
             .tooltip(label("snapshot_search"))
             .accessibility_label(label("snapshot_search"))
             .on_click(cx.listener(|host, _, win, cx| search::snapshot_search(host, win, cx)))

@@ -1,6 +1,6 @@
 //! Import an explicitly selected session export. No paths or commands from
 //! the source are executed. Account secrets and private keys stay out of JSON.
-use super::{Catalog, Manager, Profile, Storage, catalog};
+use super::{Catalog, Manager, Plugin, Profile, Storage, catalog, enabled};
 
 mod options;
 mod review;
@@ -40,8 +40,13 @@ use gpui_kit::{
     px, rems,
 };
 use itinavis::label;
+use itinavis_plugins::{dispatch, dispatch_bytes, import as rules, symbol};
 use serde::Deserialize;
-use std::{collections::BTreeSet, io::Read, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io::Read,
+    path::Path,
+};
 
 #[derive(Deserialize)]
 struct Folder {
@@ -71,8 +76,39 @@ struct Bucket {
     region: String,
 }
 
+fn translate(operation: u32, text: &str) -> u64 {
+    dispatch_bytes(Plugin::Import, operation, text.as_bytes()).unwrap_or_default()
+}
+
+fn check_format() -> Result<(), &'static str> {
+    if translate(rules::FORMAT, rules::VERSION) == 1 {
+        Ok(())
+    } else {
+        Err("plugin_unavailable")
+    }
+}
+
+fn classify(protocol: &str) -> u64 {
+    translate(rules::PROTOCOL, protocol)
+}
+
+fn blocker(plugin: Plugin) -> Option<&'static str> {
+    if enabled(plugin) {
+        return None;
+    }
+    let dependency = itinavis_plugins::registry()
+        .entries()
+        .iter()
+        .find(|entry| entry.id == plugin.id())
+        .and_then(|entry| entry.blocked_by.first())
+        .map(String::as_str);
+    Some(dependency.unwrap_or(plugin.id()))
+}
+
 #[derive(Default)]
 struct Report {
+    missing: Option<&'static str>,
+    also_sftp: bool,
     omitted: BTreeSet<options::Part>,
     original_auth: Option<String>,
     inherited: bool,
@@ -102,6 +138,13 @@ struct Choice {
 }
 
 impl Choice {
+    fn issue_label(&self) -> Option<String> {
+        self.reason.map(|key| match self.report.missing {
+            Some(plugin) => format!("{plugin} · {}", label(key)),
+            None => label(key),
+        })
+    }
+
     // Unknown authentication can be fixed in the preview. Keep the selection
     // independent of readiness, so a bulk edit never selects an excluded row.
     fn selectable(&self) -> bool {
@@ -124,7 +167,7 @@ struct Plan {
 }
 
 impl Session {
-    fn profile(self, group: &str, catalog: &Catalog) -> Result<Profile, &'static str> {
+    fn profile(self, group: &str, catalog: &Catalog, class: u64) -> Result<Profile, &'static str> {
         let mut p = Profile {
             id: catalog.new_id(),
             name: self.name.trim().to_owned(),
@@ -138,16 +181,16 @@ impl Session {
             agent: None,
             prefs: Default::default(),
         };
-        match self.protocol.to_ascii_lowercase().as_str() {
-            "sftp" | "ssh" | "ssh2" => {
-                p.prefs.mode = Some(if self.protocol.eq_ignore_ascii_case("sftp") {
+        match class {
+            rules::SFTP | rules::SSH => {
+                p.prefs.mode = Some(if class == rules::SFTP {
                     catalog::Mode::Files
                 } else {
                     catalog::Mode::Terminal
                 });
                 p.prefs.remote_dir = self.initial_directory.filter(|s| !s.is_empty());
             }
-            "s3" => {
+            rules::S3 => {
                 let bucket = self.s3.ok_or("s3_invalid")?;
                 let prefix = self.initial_directory.unwrap_or_default();
                 let settings = itinavis_storage::S3Profile {
@@ -167,10 +210,10 @@ impl Session {
                     ask: true,
                 });
             }
-            "ftp" | "ftps" if itinavis_ssh::valid_host(&p.host) && p.port != 0 => {
+            rules::FTP | rules::FTPS if itinavis_ssh::valid_host(&p.host) && p.port != 0 => {
                 let mut url = format!(
                     "{}://{}:{}/",
-                    self.protocol.to_ascii_lowercase(),
+                    if class == rules::FTPS { "ftps" } else { "ftp" },
                     p.host,
                     p.port
                 );
@@ -195,7 +238,60 @@ impl Session {
 }
 
 impl Plan {
+    // Keep unavailable entries visible in the tree and in the issue filter.
+    // A transfer-only session must never become an SSH terminal by accident.
+    fn filter_plugins(mut self, missing: impl Fn(Plugin) -> Option<&'static str>) -> Self {
+        for row in &mut self.rows {
+            let Some(profile) = &mut row.profile else {
+                continue;
+            };
+            let unavailable = match &profile.storage {
+                Some(storage) => storage.plugin().and_then(&missing),
+                None if profile.prefs.mode == Some(catalog::Mode::Files) => missing(Plugin::Sftp),
+                None => missing(Plugin::Ssh).or_else(|| {
+                    let cause = missing(Plugin::Terminal)?;
+                    if row.report.also_sftp && missing(Plugin::Sftp).is_none() {
+                        profile.prefs.mode = Some(catalog::Mode::Files);
+                        row.protocol = "SFTP".to_owned();
+                        None
+                    } else {
+                        Some(cause)
+                    }
+                }),
+            };
+            if let Some(plugin) = unavailable {
+                row.checked = false;
+                row.profile = None;
+                row.reason = Some("plugin_unavailable");
+                row.report.missing = Some(plugin);
+            }
+        }
+        self
+    }
+
+    fn skipped_plugins(&self) -> BTreeMap<&'static str, usize> {
+        let mut counts = BTreeMap::new();
+        for plugin in self.rows.iter().filter_map(|row| row.report.missing) {
+            *counts.entry(plugin).or_default() += 1;
+        }
+        counts
+    }
+
+    fn plugin_notice(&self) -> Option<String> {
+        let skipped = self.skipped_plugins();
+        if skipped.is_empty() {
+            return None;
+        }
+        let modules = skipped
+            .into_iter()
+            .map(|(id, count)| format!("{id} ({count})"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        Some(format!("{} · {modules}", label("legacy_skipped_plugins")))
+    }
+
     fn read(path: &Path, base: &Catalog) -> Result<Self, &'static str> {
+        check_format()?;
         let mut text = zeroize::Zeroizing::new(String::new());
         std::fs::File::open(path)
             .map_err(|_| "legacy_invalid")?
@@ -211,7 +307,7 @@ impl Plan {
         if plan.rows.is_empty() {
             return Err("legacy_invalid");
         }
-        Ok(plan)
+        Ok(plan.filter_plugins(blocker))
     }
 
     fn walk(
@@ -233,7 +329,7 @@ impl Plan {
                 if !self.ids.insert(id) {
                     return Err("legacy_duplicate");
                 }
-                let p = session.profile(group, draft)?;
+                let p = session.profile(group, draft, classify(&protocol))?;
                 if draft.profiles.iter().any(|other| {
                     p.group == other.group && p.name.to_lowercase() == other.name.to_lowercase()
                 }) {
@@ -280,8 +376,11 @@ impl Plan {
     fn apply(&self, base: &Catalog) -> Result<Catalog, &'static str> {
         let mut next = base.clone();
         for row in self.rows.iter().filter(|row| row.checked) {
+            if let Some(reason) = row.reason {
+                return Err(reason);
+            }
             if let Some(p) = row.effective() {
-                if let Some(reason) = row.reason.or_else(|| row.report.issue(&p)) {
+                if let Some(reason) = row.report.issue(&p) {
                     return Err(reason);
                 }
                 if next.profile(p.id).is_some() {
@@ -372,7 +471,48 @@ s3={bucket="archive",region="us-east-1",use_env_credentials=true}
     assert_eq!(catalog::save(&path, &saved, restored).unwrap(), original);
 }
 
+impl crate::Workspace {
+    pub(crate) fn import_server_xml(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if !enabled(Plugin::Import) {
+            self.notice = Some(label("plugin_unavailable"));
+            cx.notify();
+            return;
+        }
+        // The preview holds a weak owner. Keep its manager alive even when
+        // the sidebar is hidden or the window has no tabs.
+        if self.servers.is_none() {
+            self.servers = Some(Manager::sidebar(self, None, win, cx));
+        }
+        if let Some(manager) = &self.servers {
+            manager.update(cx, |m, cx| m.request_xml(win, cx));
+        }
+    }
+}
+
 impl Manager {
+    pub(super) fn request_xml(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.pending_xml = self.store.read(cx).busy;
+        if !self.pending_xml {
+            self.open_legacy(Source::Xml, win, cx);
+        }
+    }
+
+    fn import_error(&mut self, key: &'static str, cx: &mut Context<Self>) {
+        self.error = Some(key);
+        if self.sidebar {
+            let owner = self.owner.clone();
+            cx.defer(move |cx| {
+                let _ = owner.update(cx, |w, cx| {
+                    if !w.servers_visible() {
+                        w.notice = Some(label(key));
+                        cx.notify();
+                    }
+                });
+            });
+        }
+        cx.notify();
+    }
+
     pub(super) fn legacy_menu(&self, cx: &Context<Self>) -> impl IntoElement {
         let weak = cx.weak_entity();
         let can_undo = self.store.read(cx).can_undo_import;
@@ -409,7 +549,12 @@ impl Manager {
     }
 
     fn open_legacy(&mut self, source: Source, win: &mut Window, cx: &mut Context<Self>) {
+        if !enabled(Plugin::Import) {
+            self.import_error("plugin_unavailable", cx);
+            return;
+        }
         let Some(path) = self.store.read(cx).path.clone() else {
+            self.import_error("ssh_read_error", cx);
             return;
         };
         let before = self.store.read(cx).data.clone();
@@ -432,7 +577,7 @@ impl Manager {
                 None
             };
             let base = before.clone();
-            let identities = if matches!(source, Source::Xml) {
+            let identities = if matches!(source, Source::Xml) && enabled(Plugin::Ssh) {
                 cx.background_spawn(async move {
                     super::keyring::identities()
                         .into_iter()
@@ -459,10 +604,7 @@ impl Manager {
             let _ = owner.update_in(cx, |m, win, cx| {
                 let weak = cx.weak_entity();
                 match result {
-                    Err(key) => {
-                        m.error = Some(key);
-                        cx.notify()
-                    }
+                    Err(key) => m.import_error(key, cx),
                     Ok(Ok(plan)) => {
                         Preview::open(weak, before, plan, identities, source, win, cx);
                     }
@@ -506,8 +648,7 @@ impl Manager {
     ) {
         let store = self.store.read(cx);
         if &store.data != base || store.busy {
-            self.error = Some("ssh_conflict");
-            cx.notify();
+            self.import_error("ssh_conflict", cx);
             return;
         }
         self.save_catalog(next, None, import, win, cx);
@@ -659,6 +800,9 @@ impl Render for Preview {
                     .child(div().flex_1().min_w_0())
                     .when(self.plan.xml, |d| d.child(self.source_bar(cx))),
             )
+            .when_some(self.plan.plugin_notice(), |d, notice| {
+                d.child(div().text_xs().text_color(cx.theme().danger).child(notice))
+            })
             .child(self.tree_view(cx))
             .child(
                 div()

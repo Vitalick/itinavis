@@ -70,6 +70,9 @@ impl Workspace {
     }
 
     pub(crate) fn sudo_button(&self, id: PaneId, cx: &Context<Self>) -> AnyElement {
+        if !enabled(Plugin::Sftp) {
+            return div().into_any_element();
+        }
         let slot = &self.files[&id];
         let elevated = slot.is_elevated(cx);
         let busy = self.sudo_opening.contains(&slot.pane.entity_id());
@@ -91,6 +94,11 @@ impl Workspace {
     }
 
     pub(crate) fn toggle_sudo(&mut self, id: PaneId, win: &mut Window, cx: &mut Context<Self>) {
+        if !enabled(Plugin::Sftp) {
+            self.notice = Some(label("plugin_unavailable"));
+            cx.notify();
+            return;
+        }
         let Some(slot) = self.files.get(&id) else {
             return;
         };
@@ -102,7 +110,7 @@ impl Workspace {
             || slot.direct_root()
             || slot.attempt.is_some()
             || slot.resume.is_some()
-            || !session.has_terminal()
+            || !session.has_ssh_transport()
             || self.sudo_opening.contains(&source)
         {
             return;

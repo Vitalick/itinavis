@@ -314,6 +314,11 @@ impl Workspace {
 
     /// Switching focus doesn't ask the shell to report its current directory.
     pub(crate) fn focus_files(&mut self, id: PaneId, win: &mut Window, cx: &mut Context<Self>) {
+        if !self.terminal_files_enabled(id) {
+            self.notice = Some(label("plugin_unavailable"));
+            cx.notify();
+            return;
+        }
         let Some(shell) = self.files.get(&id).and_then(|slot| slot.shell.as_ref()) else {
             return;
         };
@@ -395,7 +400,22 @@ impl Workspace {
         }
     }
 
+    fn terminal_files_enabled(&self, id: PaneId) -> bool {
+        self.files.get(&id).is_some_and(|slot| {
+            enabled(if slot.session.is_some() {
+                Plugin::Sftp
+            } else {
+                Plugin::Files
+            })
+        })
+    }
+
     fn shell_files(&mut self, id: PaneId, both: bool, win: &mut Window, cx: &mut Context<Self>) {
+        if !self.terminal_files_enabled(id) {
+            self.notice = Some(label("plugin_unavailable"));
+            cx.notify();
+            return;
+        }
         let Some(slot) = self.files.get(&id) else {
             return;
         };
@@ -544,9 +564,21 @@ impl Workspace {
             return;
         };
         let Some(live) = slot.session.clone() else {
-            self.clone_local_terminal(id, split, win, cx);
+            if enabled(Plugin::LocalTerminal) {
+                self.clone_local_terminal(id, split, win, cx);
+            } else {
+                self.notice = Some(label("plugin_unavailable"));
+                cx.notify();
+            }
             return;
         };
+        if live.has_ssh_transport()
+            && ((terminal && !live.has_terminal()) || (!terminal && !enabled(Plugin::Sftp)))
+        {
+            self.notice = Some(label("plugin_unavailable"));
+            cx.notify();
+            return;
+        }
         if terminal && !live.has_terminal() {
             return;
         }
@@ -653,8 +685,8 @@ impl Workspace {
     pub(crate) fn terminal_tab_view(&self, id: tabs::TabId, cx: &Context<Self>) -> AnyElement {
         let shell = self.files[&id].shell.as_ref().unwrap();
         let linked = self.terminal_target(id, cx).is_some();
-        let files =
-            shell.read(cx).has_files() && !shell.read(cx).loading_files && !shell.read(cx).locked();
+        let show_files = self.terminal_files_enabled(id) && shell.read(cx).has_files();
+        let files = show_files && !shell.read(cx).loading_files && !shell.read(cx).locked();
         let focus = shell.read(cx).focus.clone();
         div()
             .size_full()
@@ -675,7 +707,7 @@ impl Workspace {
                 if !(command || (mods.control && !mods.platform)) {
                     return;
                 }
-                if mods.alt && key.key == "p" {
+                if mods.alt && key.key == "p" && enabled(Plugin::LocalTerminal) {
                     w.local_terminal_dialog(id, win, cx);
                 } else if mods.alt && key.key == "l" {
                     w.environment_dialog(view::Purpose::Startup, win, cx);
@@ -731,26 +763,28 @@ impl Workspace {
                             .child(self.display_name(id, cx))
                             .tooltip(Self::tab_hint(id, cx)),
                     )
-                    .child(
-                        Button::new(("term-files", id))
-                            .disabled(!files)
-                            .small()
-                            .ghost()
-                            .tooltip(format!(
-                                "{}  {}",
-                                label("shell_files_hint"),
-                                itinavis::shortcut("Ctrl+Shift+F")
-                            ))
-                            .label(label(if shell.read(cx).loading_files {
-                                "terminal_folder_loading"
-                            } else {
-                                "shell_files"
-                            }))
-                            .on_click(
-                                cx.listener(move |w, _, win, cx| w.open_linked_files(id, win, cx)),
-                            ),
-                    )
-                    .when(linked, |bar| {
+                    .when(show_files, |bar| {
+                        bar.child(
+                            Button::new(("term-files", id))
+                                .disabled(!files)
+                                .small()
+                                .ghost()
+                                .tooltip(format!(
+                                    "{}  {}",
+                                    label("shell_files_hint"),
+                                    itinavis::shortcut("Ctrl+Shift+F")
+                                ))
+                                .label(label(if shell.read(cx).loading_files {
+                                    "terminal_folder_loading"
+                                } else {
+                                    "shell_files"
+                                }))
+                                .on_click(cx.listener(move |w, _, win, cx| {
+                                    w.open_linked_files(id, win, cx)
+                                })),
+                        )
+                    })
+                    .when(show_files && linked, |bar| {
                         bar.child(
                             Button::new(("term-cd", id))
                                 .disabled(!files || !shell.read(cx).running())
@@ -764,22 +798,24 @@ impl Workspace {
                                 })),
                         )
                     })
-                    .child(
-                        Button::new(("term-both", id))
-                            .disabled(!files)
-                            .small()
-                            .ghost()
-                            .icon(if shell.read(cx).file_axis == SplitAxis::Rows {
-                                IconName::PanelBottom
-                            } else {
-                                IconName::PanelRight
-                            })
-                            .accessibility_label(label("terminal_files_beside"))
-                            .tooltip(label("terminal_files_beside"))
-                            .on_click(cx.listener(move |w, _, win, cx| {
-                                w.show_files_and_terminal(id, win, cx)
-                            })),
-                    )
+                    .when(show_files, |bar| {
+                        bar.child(
+                            Button::new(("term-both", id))
+                                .disabled(!files)
+                                .small()
+                                .ghost()
+                                .icon(if shell.read(cx).file_axis == SplitAxis::Rows {
+                                    IconName::PanelBottom
+                                } else {
+                                    IconName::PanelRight
+                                })
+                                .accessibility_label(label("terminal_files_beside"))
+                                .tooltip(label("terminal_files_beside"))
+                                .on_click(cx.listener(move |w, _, win, cx| {
+                                    w.show_files_and_terminal(id, win, cx)
+                                })),
+                        )
+                    })
                     .child(self.new_tab_button(id, tabs::TabTrigger::Terminal, cx))
                     .child(
                         Button::new(("term-max", id))

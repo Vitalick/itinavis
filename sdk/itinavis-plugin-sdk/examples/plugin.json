@@ -1,0 +1,11 @@
+{
+  "api": 1,
+  "id": "file-info",
+  "kind": "menu",
+  "title": "File information",
+  "program": "file-info",
+  "requires": [
+    "files"
+  ],
+  "optional": []
+}

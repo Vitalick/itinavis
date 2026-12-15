@@ -124,7 +124,7 @@ impl FilePane {
                                     .child(self.drive_picker(cx))
                                     .child(self.path_crumbs(cx)),
                             )
-                            .when(width >= 34., |d| {
+                            .when(width >= 34. && Command::Search.available(), |d| {
                                 d.child(self.search_button(width >= 42., cx))
                             })
                     });
@@ -280,11 +280,12 @@ impl FilePane {
         let show_sort = !self.is_computer() && if split { width >= 17. } else { width >= 34. };
         let show_view = !self.is_computer() && (split || width >= 18.);
         let segmented = finder && width >= 42.;
-        let show_quick = (split && width >= 25.) || (!split && width >= 42.);
-        let show_search = !split && width >= 25.;
+        let show_quick =
+            Command::Preview.available() && ((split && width >= 25.) || (!split && width >= 42.));
+        let show_search = Command::Search.available() && !split && width >= 25.;
         let show_bookmarks = width >= if split { 14. } else { 30. };
         let show_filter = split && width >= 20.;
-        let show_map = split && width >= 39.;
+        let show_map = Action::Map.available() && split && width >= 39.;
         let named = split && width >= 45.;
         let mut row = div()
             .flex()
@@ -294,7 +295,7 @@ impl FilePane {
             .when(split, |d| d.flex_1())
             .when(!split, |d| d.flex_shrink_0());
         if show_files {
-            for command in Command::FILES {
+            for command in Command::files() {
                 row = row.child(command.button(self, command == Command::NewFolder && named, cx));
                 if command == Command::NewFolder {
                     row = row.child(divider(cx));
@@ -323,15 +324,15 @@ impl FilePane {
                 };
                 let pane = entity.read(cx);
                 if !show_files {
-                    for command in Command::FILES {
+                    for command in Command::files() {
                         menu = menu.item(command.item(pane, owner.clone()));
                     }
                     menu = menu.separator();
                 }
-                if !show_quick {
+                if !show_quick && Command::Preview.available() {
                     menu = menu.item(Command::Preview.item(pane, owner.clone()));
                 }
-                if !(show_search || split && width >= 34.) {
+                if !(show_search || split && width >= 34.) && Command::Search.available() {
                     menu = menu.item(Command::Search.item(pane, owner.clone()));
                 }
                 let listing = !pane.is_computer();
@@ -371,7 +372,7 @@ impl FilePane {
                     Action::Filter,
                     Action::Map,
                 ] {
-                    if visible(action) {
+                    if visible(action) || !action.available() {
                         continue;
                     }
                     let owner = owner.clone();

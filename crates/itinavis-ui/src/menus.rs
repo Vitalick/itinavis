@@ -6,6 +6,7 @@ use gpui_kit::component::{
     menu::{PopupMenu, PopupMenuItem},
 };
 use itinavis_files_ui::{ActivityKind, FileDesign, FileLayout, PaneCommand};
+use itinavis_plugins::{Plugin, enabled};
 use serde::{Deserialize, Serialize};
 mod bars;
 mod dialogs;
@@ -36,6 +37,7 @@ macro_rules! items {
         impl Item {
             pub(super) const ALL:&[Self]=&[$(Self::$item),+];
             pub(super) fn label(self)->&'static str { match self { $(Self::$item=>$label),+ } }
+            fn plugin_action(self) -> &'static str { match self { $(Self::$item=>stringify!($item)),+ } }
             fn default_key(self)->&'static str { match self { $(Self::$item=>$key),+ } }
         }
     }
@@ -119,6 +121,7 @@ items! {
     Settings => ("settings", "Ctrl+,"),
     Bars => ("custom_bars", ""),
     Import => ("import_settings", ""),
+    ImportXml => ("plugins_import_xml", ""),
     Undo => ("undo_import", ""),
     Theme => ("switch_theme", ""),
     Appearance => ("pref_theme", ""),
@@ -128,6 +131,7 @@ items! {
     Shortcuts => ("menu_keys", "F1"),
     Handbook => ("manual", ""),
     Diagnostics => ("diagnostics", ""),
+    Plugins => ("plugins_status", ""),
     About => ("menu_about", ""),
 }
 impl From<PaneCommand> for Item {
@@ -144,6 +148,69 @@ impl From<PaneCommand> for Item {
     }
 }
 impl Item {
+    // Keep saved layouts intact when a module is removed. This gate applies
+    // both to commands reached by keyboard and to every rendered menu/bar.
+    pub(crate) fn available(self) -> bool {
+        use Item::*;
+        match self {
+            Servers | Sidebar | Session | Focus | New | Columns | Rows => {
+                self.available_with(enabled)
+            }
+            _ => self.available_with(|p| itinavis_plugins::menu_action(p, self.plugin_action())),
+        }
+    }
+
+    fn available_with(self, has: impl Fn(Plugin) -> bool + Copy) -> bool {
+        use Item::*;
+        match self {
+            Servers | Sidebar if has(Plugin::Import) => true,
+            Servers | Sidebar | Session => {
+                remote::ssh_terminal_available(has)
+                    || [
+                        Plugin::Sftp,
+                        Plugin::Ftp,
+                        Plugin::S3,
+                        Plugin::WebDav,
+                        Plugin::Http,
+                        Plugin::Rclone,
+                    ]
+                    .into_iter()
+                    .any(has)
+            }
+            QuickConnect => remote::ssh_terminal_available(has),
+            Stream => [Plugin::Telnet, Plugin::Raw, Plugin::Serial]
+                .into_iter()
+                .any(has),
+            LocalShell => has(Plugin::LocalTerminal),
+            SendCommand | TerminalLock | LockAll | Colors => has(Plugin::Terminal),
+            Focus => has(Plugin::Terminal) || has(Plugin::Files),
+            New | Columns | Rows => {
+                has(Plugin::Files)
+                    || has(Plugin::LocalTerminal)
+                    || Servers.available_with(has)
+                    || Stream.available_with(has)
+            }
+            Search => has(Plugin::Search),
+            Map | Details => has(Plugin::Analysis),
+            View | Quick | Gallery => has(Plugin::Viewer),
+            Edit | NewFile => has(Plugin::Editor),
+            Sqlite => has(Plugin::Sql),
+            Import | ImportXml | Undo => has(Plugin::Import),
+            Copy | CopyTo | Move | MoveTo | Delete | Synchronize | Transfers => {
+                has(Plugin::Transfers)
+            }
+            Versions => has(Plugin::S3),
+            Rename | Properties | ExternalEditor | Create | Open | Path | Refresh | LinkFolders
+            | Mark | MarkRange | All | Invert | MarkMask | UnmarkMask | Filter | ClearFilter
+            | QuickFind | Next | Measure | Bookmarks | Drive | Computer | Design | List | Brief
+            | Detailed | SmallIcons | LargeIcons | Hidden | Brackets | ResetTab | Reopen
+            | Launch | Manage => has(Plugin::Files),
+            Workspace | Remember | Startup | NewWindow | SaveWorkspace | OpenWorkspace | Detach
+            | CloseTab | CloseWindow | Swap | Close | Settings | Bars | Theme | Appearance
+            | Language | Shortcuts | Handbook | Diagnostics | Plugins | About => true,
+        }
+    }
+
     pub(super) fn for_layout(self, legacy: bool) -> Self {
         match (self, legacy) {
             (Self::New, true) => Self::Columns,
@@ -236,7 +303,17 @@ impl Workspace {
         let Some(slot) = self.files.get(&self.active) else {
             return (!matches!(
                 cmd,
-                NewWindow | Theme | Transfers | About | Shortcuts | Handbook | Diagnostics
+                NewWindow
+                    | Theme
+                    | Transfers
+                    | About
+                    | Shortcuts
+                    | Handbook
+                    | Diagnostics
+                    | Plugins
+                    | ImportXml
+                    | Servers
+                    | Sidebar
             ))
             .then_some("window_empty");
         };
@@ -374,6 +451,9 @@ impl Workspace {
 
     pub(super) fn perform(&mut self, cmd: Item, win: &mut Window, cx: &mut Context<Self>) {
         use Item::*;
+        if !cmd.available() {
+            return;
+        }
         if let Some(reason) = self.reason(cmd, cx) {
             self.notice = Some(label(reason));
             cx.notify();
@@ -476,6 +556,7 @@ impl Workspace {
             Settings => self.preferences(win, cx),
             Bars => self.customize(win, cx),
             Import => self.import_dialog(win, cx),
+            ImportXml => self.import_server_xml(win, cx),
             Undo => self.undo_import_dialog(win, cx),
             Theme => {
                 self.settings.appearance = settings::Appearance::opposite(cx.theme().is_dark());
@@ -485,6 +566,7 @@ impl Workspace {
             Appearance => self.appearance_settings(win, cx),
             Language => self.preferences(win, cx),
             Launch | Manage => self.launch_dialog((cmd == Manage).then_some(0), win, cx),
+            Plugins => self.show_plugins(win, cx),
             Shortcuts | About | Handbook | Diagnostics => self.help_dialog(cmd, win, cx),
         }
     }
@@ -555,6 +637,10 @@ impl Workspace {
     }
 
     fn open_menu(&mut self, index: usize, win: &mut Window, cx: &mut Context<Self>) {
+        let items = self.settings.bars.visible_menu(index);
+        if items.is_empty() && MENUS[index].addons().next().is_none() {
+            return;
+        }
         let animate = self.menus.popup.is_none();
         let previous = self
             .menus
@@ -563,9 +649,8 @@ impl Workspace {
             .and_then(|v| v.previous)
             .or_else(|| win.focused(cx));
         let layout = &MENUS[index];
-        let items = self.settings.bars.menu(index);
         let mut submenus = Vec::new();
-        for cmd in items.iter().filter(|r| !r.hidden).filter_map(MenuRow::item) {
+        for cmd in items.iter().filter_map(MenuRow::item) {
             let available = self.reason(cmd, cx).is_none();
             let submenu = match cmd {
                 Item::New => self.tab_choices(self.active, None, previous.clone(), win, cx),
@@ -614,11 +699,8 @@ impl Workspace {
             if let Some(f) = &previous {
                 menu = menu.action_context(f.clone());
             }
-            if items.iter().all(|row| row.hidden) {
-                menu = menu.item(PopupMenuItem::new(label("bar_menu_empty")).disabled(true));
-            }
             let mut last_group = None;
-            for row in items.iter().filter(|row| !row.hidden) {
+            for row in &items {
                 let group = layout.group(row);
                 if last_group != Some(group) {
                     if last_group.is_some() {
@@ -661,6 +743,32 @@ impl Workspace {
                                 let _ = owner.update(cx, |w, cx| {
                                     w.close_menu(win, cx);
                                     w.confirm_run(action.clone(), win, cx);
+                                });
+                            }),
+                    );
+                }
+            }
+            let mut addons = layout.addons().peekable();
+            if addons.peek().is_some() {
+                if last_group.is_some() {
+                    menu = menu.separator();
+                }
+                menu = menu.label(label(if self.addon_file_available(cx) {
+                    "plugins_commands_file"
+                } else {
+                    "plugins_commands"
+                }));
+                for addon in addons {
+                    let id = addon.id.as_str();
+                    let ready = self.addon_ready(addon, cx);
+                    let owner = owner.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(addon.title.clone())
+                            .disabled(!ready)
+                            .on_click(move |_, win, cx| {
+                                let _ = owner.update(cx, |w, cx| {
+                                    w.close_menu(win, cx);
+                                    w.run_addon(id, win, cx);
                                 });
                             }),
                     );
@@ -730,12 +838,29 @@ impl Workspace {
         if self.menus.popup.is_some() {
             self.close_menu(win, cx);
         } else {
-            self.open_menu(0, win, cx);
+            self.first_menu(win, cx);
         }
     }
 
     pub(super) fn first_menu(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        self.open_menu(0, win, cx);
+        self.adjacent_menu(MENUS.len() - 1, true, win, cx);
+    }
+
+    fn adjacent_menu(
+        &mut self,
+        current: usize,
+        forward: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let n = MENUS.len();
+        for offset in 1..=n {
+            let index = (current + if forward { offset } else { n - offset }) % n;
+            if self.settings.bars.has_menu(index) {
+                self.open_menu(index, win, cx);
+                break;
+            }
+        }
     }
 
     pub(super) fn menu_bar(&self, win: &Window, cx: &Context<Self>) -> AnyElement {
@@ -745,6 +870,10 @@ impl Workspace {
             .foreground(ink)
             .hover(hover)
             .active(active);
+        let menus = MENUS
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| self.settings.bars.has_menu(*i));
         div()
             .id("main-menu")
             .role(Role::MenuBar)
@@ -753,14 +882,14 @@ impl Workspace {
             .on_action(
                 cx.listener(|w, _: &gpui_kit::base::actions::SelectLeft, win, cx| {
                     if let Some(menu) = &w.menus.popup {
-                        w.open_menu((menu.index + MENUS.len() - 1) % MENUS.len(), win, cx);
+                        w.adjacent_menu(menu.index, false, win, cx);
                     }
                 }),
             )
             .on_action(
                 cx.listener(|w, _: &gpui_kit::base::actions::SelectRight, win, cx| {
                     if let Some(menu) = &w.menus.popup {
-                        w.open_menu((menu.index + 1) % MENUS.len(), win, cx);
+                        w.adjacent_menu(menu.index, true, win, cx);
                     }
                 }),
             )
@@ -770,7 +899,7 @@ impl Workspace {
             .flex_shrink_0()
             .px_1()
             .bg(cx.theme().title_bar)
-            .children(MENUS.iter().enumerate().map(|(i, menu)| {
+            .children(menus.map(|(i, menu)| {
                 let (caption, id) = (menu.title, menu.id);
                 let open = self.menus.popup.as_ref().filter(|m| m.index == i);
                 div()

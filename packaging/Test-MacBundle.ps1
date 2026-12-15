@@ -12,14 +12,61 @@ $binaries = 'itinavis-ui','itinavis-cli','itinavis-outline','itinavis-table'
 foreach ($name in $binaries) {
     [IO.File]::WriteAllText((Join-Path $release $name), "fixture $name")
 }
+$modules = 'itinavis-ssh.dylib','itinavis-sftp.dylib','itinavis-s3.dylib'
+[IO.Directory]::CreateDirectory((Join-Path $release 'plugins')) | Out-Null
+foreach ($name in $modules) {
+    [IO.File]::WriteAllText((Join-Path $release "plugins/$name"), "module $name")
+}
 [IO.File]::WriteAllText((Join-Path $stage 'ThirdPartyNotices.txt'), 'fixture notices')
 $version = '0.2.0'
-$files = New-ItinavisMacBundle -Stage $stage -Release $release -Version $version -Binaries $binaries
+$files = New-ItinavisMacBundle -Stage $stage -Release $release -Version $version -Binaries $binaries -Modules $modules
+$plugins = @(
+    [pscustomobject]@{ id = 'sftp'; builtin = $false; enabled = $true; status = 'ready' }
+    [pscustomobject]@{ id = 'ssh'; builtin = $false; enabled = $true; status = 'ready' }
+    [pscustomobject]@{ id = 's3'; builtin = $false; enabled = $true; status = 'ready' }
+    [pscustomobject]@{ id = 'files'; builtin = $true; enabled = $true; status = 'ready' }
+    [pscustomobject]@{ id = 'itinavis-outline'; builtin = $false; enabled = $true; status = 'ready' }
+    [pscustomobject]@{ id = 'itinavis-table'; builtin = $false; enabled = $true; status = 'ready' }
+)
+Assert-ItinavisMacPlugins -Modules $modules -Plugins $plugins -Binaries $binaries
+foreach ($index in 0,4) {
+    $plugin = $plugins[$index]
+    $plugin.status = 'dependency'
+    $rejected = $false
+    try {
+        Assert-ItinavisMacPlugins -Modules $modules -Plugins $plugins -Binaries $binaries
+    } catch {
+        if ($_.Exception.Message -notlike "*$($plugin.id)*dependency*") { throw }
+        $rejected = $true
+    }
+    $plugin.status = 'ready'
+    if (!$rejected) { throw "A broken plugin was accepted ($($plugin.id))." }
+}
+$missingRejected = $false
+try {
+    Assert-ItinavisMacPlugins -Modules $modules -Plugins $plugins[0..4] -Binaries $binaries
+} catch {
+    if ($_.Exception.Message -notlike '*differs*') { throw }
+    $missingRejected = $true
+}
+if (!$missingRejected) { throw 'A missing viewer was accepted.' }
 $contents = Join-Path $stage 'Itinavis.app/Contents'
-foreach ($name in $binaries) {
-    $expected = (Get-FileHash -LiteralPath (Join-Path $release $name)).Hash
-    $actual = (Get-FileHash -LiteralPath (Join-Path $contents "MacOS/$name")).Hash
-    if ($expected -ne $actual -or "Itinavis.app/Contents/MacOS/$name" -notin $files) {
+foreach ($name in ($binaries + $modules)) {
+    $plugin = ($name -in 'itinavis-outline','itinavis-table') -or ($name -in $modules)
+    $path = if ($plugin) { "Itinavis.app/Contents/MacOS/plugins/$name" } else { "Itinavis.app/Contents/MacOS/$name" }
+    if ($plugin) {
+        foreach ($legacy in $name,"Itinavis.app/Contents/MacOS/$name") {
+            if ($legacy -in $files -or (Test-Path -LiteralPath (Join-Path $stage $legacy))) {
+                throw "Unexpected plugin entry point $legacy."
+            }
+        }
+    } elseif ($IsMacOS -and ($name -notin $files -or (Get-Item -LiteralPath (Join-Path $stage $name)).LinkTarget -cne $path)) {
+        throw "Missing or incorrect launch alias for $name."
+    }
+    $source = if ($name -in $modules) { "plugins/$name" } else { $name }
+    $expected = (Get-FileHash -LiteralPath (Join-Path $release $source)).Hash
+    $actual = (Get-FileHash -LiteralPath (Join-Path $stage $path)).Hash
+    if ($expected -ne $actual -or $path -cnotin $files) {
         throw "Missing or modified $name in test bundle."
     }
 }
@@ -72,4 +119,4 @@ for ($offset = 8; $offset -lt $icon.Length; $offset += $length) {
     $required.Remove($type)
 }
 if ($required.Count) { throw "ICNS is missing images for $($required.Keys -join ', ')." }
-'Checked the macOS bundle layout, manifest, executable names, notices and seven ICNS representations.'
+'Checked the macOS bundle layout, plugins, manifest, launchers, notices and seven ICNS representations.'

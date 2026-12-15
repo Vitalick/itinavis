@@ -1,5 +1,7 @@
 //! Recent scans for one pane. A subtree view shares the original node array.
-use super::{Analyzer, Entry, Kind, Location, Report, Scan, command::SizeCommand, walk};
+use super::{
+    Analyzer, Entry, FolderSize, Kind, Location, Report, Scan, command::SizeCommand, walk,
+};
 use std::{
     collections::{HashMap, VecDeque},
     io,
@@ -10,10 +12,18 @@ use std::{
 #[derive(Clone, Default)]
 pub struct Snapshots {
     trees: VecDeque<(Location, Arc<Report>)>,
-    summary_only: bool,
+    totals: VecDeque<(Location, Arc<Report>)>,
 }
 
 impl Snapshots {
+    /// Workers can reuse branches, but never need copies of individual totals.
+    pub fn trees_only(&self) -> Self {
+        Self {
+            trees: self.trees.clone(),
+            totals: VecDeque::new(),
+        }
+    }
+
     /// Locate a directory by source identity and path, without touching the source.
     pub fn get(&self, location: &Location) -> Option<(Arc<Report>, usize)> {
         self.trees.iter().find_map(|(base, report)| {
@@ -31,10 +41,27 @@ impl Snapshots {
         })
     }
 
+    /// A fast measurement applies to one exact folder. It cannot answer
+    /// queries about descendants and must never be treated as a map.
+    pub fn total(&self, location: &Location) -> Option<Arc<Report>> {
+        self.totals
+            .iter()
+            .find(|(base, _)| {
+                Arc::ptr_eq(&base.source, &location.source) && base.path == location.path
+            })
+            .map(|(_, report)| report.clone())
+    }
+
     /// Remember a completed scan only after its owner accepts the result.
     pub fn insert(&mut self, location: Location, report: Arc<Report>) {
         if report.nodes.is_empty() {
-            self.summary_only = true;
+            if self.get(&location).is_none() {
+                self.totals.retain(|(base, _)| {
+                    !Arc::ptr_eq(&base.source, &location.source) || base.path != location.path
+                });
+                self.totals.push_front((location, report));
+                self.totals.truncate(512);
+            }
             return;
         }
         self.invalidate(&location);
@@ -49,12 +76,14 @@ impl Snapshots {
 
     /// Drop affected roots and their descendants, retaining independent sources.
     pub fn invalidate(&mut self, change: &Location) -> bool {
-        let before = self.trees.len();
-        self.trees.retain(|(base, _)| {
+        let before = self.trees.len() + self.totals.len();
+        let keep = |(base, _): &(Location, Arc<Report>)| {
             !Arc::ptr_eq(&base.source, &change.source)
                 || !(base.path.starts_with(&change.path) || change.path.starts_with(&base.path))
-        });
-        before != self.trees.len()
+        };
+        self.trees.retain(keep);
+        self.totals.retain(keep);
+        before != self.trees.len() + self.totals.len()
     }
 
     /// Compare a fresh, unfiltered listing with its cached directory before restoring sizes.
@@ -95,22 +124,33 @@ impl Snapshots {
 
     /// Restore individually measured sizes to a subset of the listing.
     pub fn fill_sizes(&self, location: &Location, entries: &mut [Entry]) {
-        for (base, report) in &self.trees {
-            if Arc::ptr_eq(&base.source, &location.source)
-                && base.path.parent() == Some(&location.path)
-                && let Some(entry) = entries
-                    .iter_mut()
-                    .find(|e| e.kind == Kind::Folder && e.path == base.path)
-            {
-                entry.size = Some(report.progress.bytes);
+        let sizes: HashMap<_, _> = self
+            .totals
+            .iter()
+            .chain(&self.trees)
+            .filter(|(base, _)| {
+                Arc::ptr_eq(&base.source, &location.source)
+                    && base.path.parent() == Some(&location.path)
+            })
+            .map(|(base, report)| (base.path.as_path(), report.progress.bytes))
+            .collect();
+        if sizes.is_empty() {
+            return;
+        }
+        for entry in entries.iter_mut().filter(|e| e.kind == Kind::Folder) {
+            if let Some(&size) = sizes.get(entry.path.as_path()) {
+                entry.size = Some(size);
             }
         }
     }
 
     /// Scan a missing root on a worker. For a partially covered tree the built-in
     /// walker can skip cached branches, which a full external scan cannot do.
-    /// Only a legacy local scanner may return just a total for a measurement.
+    /// Summary requests never build, import or merge a tree.
     pub fn scan(&self, location: &Location, scan: &Scan, require_tree: bool) -> io::Result<Report> {
+        if !require_tree {
+            return FolderSize.analyze(location, scan);
+        }
         let cached = self
             .trees
             .iter()
@@ -124,18 +164,12 @@ impl Snapshots {
         if cached.is_empty()
             && !location.source.is_remote()
             && let Some(program) = SizeCommand::configured()
+            && let Some(report) = program.export(location, scan)?
+            && !report.nodes.is_empty()
         {
-            if !self.summary_only
-                && let Some(report) = program.export(location, scan)?
-            {
-                if !require_tree || !report.nodes.is_empty() {
-                    return Ok(report);
-                }
-            } else if !require_tree {
-                return program.analyze(location, scan);
-            }
+            return Ok(report);
         }
-        walk(location, scan, true, &cached)
+        walk::<true>(location, scan, &cached)
     }
 }
 

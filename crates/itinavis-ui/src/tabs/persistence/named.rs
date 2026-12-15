@@ -3,6 +3,7 @@
 use super::*;
 #[cfg(test)]
 mod tests;
+use itinavis_plugins::{Plugin, enabled};
 use itinavis_terminal::Emulation;
 use std::io;
 
@@ -35,6 +36,31 @@ pub(crate) enum Resume {
 }
 
 impl Resume {
+    fn terminal_blocker_with(&self, has: impl Fn(Plugin) -> bool) -> Option<&'static str> {
+        if !matches!(self, Self::Local { .. } | Self::Stream { .. }) {
+            return None;
+        }
+        if !has(Plugin::Terminal) {
+            return Some(Plugin::Terminal.id());
+        }
+        match self {
+            Self::Local { .. } if !has(Plugin::LocalTerminal) => Some(Plugin::LocalTerminal.id()),
+            Self::Stream { protocol, .. } => match Shell::stream_provider(protocol) {
+                Some(provider) if has(provider) => None,
+                Some(provider) => Some(provider.id()),
+                None => Some("stream"),
+            },
+            _ => None,
+        }
+    }
+
+    pub(crate) fn terminal_blocker(&self) -> Option<&'static str> {
+        self.terminal_blocker_with(|plugin| match plugin {
+            Plugin::Terminal | Plugin::LocalTerminal => enabled(plugin),
+            _ => itinavis_plugins::menu_action(plugin, "Stream"),
+        })
+    }
+
     pub(crate) fn capture(slot: &FileSlot, cx: &App) -> Option<Self> {
         // Never save a privileged tab or its path in automatic or named layouts.
         if slot.is_elevated(cx) {
@@ -51,7 +77,9 @@ impl Resume {
                 profile: session.profile,
                 files: !slot.terminal_tab,
                 terminal: slot.shell.is_some(),
-                folder: (session.profile.is_some() && session.has_terminal() && !slot.terminal_tab)
+                folder: (session.profile.is_some()
+                    && session.has_ssh_transport()
+                    && !slot.terminal_tab)
                     .then(|| remote::saved_sftp_path(&slot.pane.read(cx).folder().path))
                     .flatten(),
                 caption: None,
@@ -112,13 +140,14 @@ impl Resume {
             } => Some((remote::saved_mode_key(*files, *terminal), profile.is_some())),
             _ => None,
         };
+        let blocker = self.terminal_blocker();
         let restore = self.clone();
         let review = Button::new(("snapshot-review", id))
             .small()
-            .disabled(progress.is_some())
+            .disabled(progress.is_some() || blocker.is_some())
             .label(label("snapshot_review"))
             .on_click(cx.listener(move |w, _, win, cx| {
-                if !w.files.contains_key(&id) {
+                if blocker.is_some() || !w.files.contains_key(&id) {
                     return;
                 }
                 w.activate(id, cx);
@@ -195,7 +224,20 @@ impl Resume {
                     )
                 },
             )
-            .when(!matches!(self, Self::Hidden), |d| {
+            .when_some(blocker, |d, id| {
+                let reason = itinavis_plugins::registry()
+                    .entries()
+                    .iter()
+                    .find(|e| e.id == id && e.status != "ready")
+                    .map(crate::plugin_settings::status)
+                    .unwrap_or_else(|| label("plugin_unavailable"));
+                d.child(
+                    div()
+                        .text_color(cx.theme().danger)
+                        .child(format!("{id} · {reason}")),
+                )
+            })
+            .when(blocker.is_none() && !matches!(self, Self::Hidden), |d| {
                 d.when(server.is_none(), |d| {
                     d.child(label(if progress.is_some() {
                         "connecting"
@@ -245,8 +287,8 @@ fn store(path: &std::path::Path, name: String, windows: Vec<SavedLayout>) -> io:
 fn load(path: &std::path::Path, catalog: &std::path::Path) -> io::Result<Library> {
     let mut data: Library = settings::read_json(path)?;
     let names = remote::profile_labels(catalog).unwrap_or_default();
-    let ports = itinavis_local::transport::ports().unwrap_or_default();
-    let programs = Shell::program_names();
+    let ports = std::cell::OnceCell::new();
+    let programs = std::cell::OnceCell::new();
     for windows in data.values_mut() {
         if windows.is_empty()
             || windows.len() > 64
@@ -264,6 +306,13 @@ fn load(path: &std::path::Path, catalog: &std::path::Path) -> io::Result<Library
             .flat_map(|w| w.groups.values_mut())
             .flat_map(|g| &mut g.tabs)
         {
+            if tab
+                .resume
+                .as_ref()
+                .is_some_and(|r| r.terminal_blocker().is_some())
+            {
+                continue;
+            }
             match &mut tab.resume {
                 Some(Resume::Server {
                     profile: Some(id),
@@ -272,12 +321,16 @@ fn load(path: &std::path::Path, catalog: &std::path::Path) -> io::Result<Library
                 }) => *caption = names.get(id).cloned(),
                 Some(Resume::Local {
                     program, missing, ..
-                }) => *missing = !programs.contains(program),
+                }) => *missing = !programs.get_or_init(Shell::program_names).contains(program),
                 Some(Resume::Stream {
+                    protocol,
                     device: Some(port),
                     missing,
-                    ..
-                }) => *missing = !ports.contains(port),
+                }) if Shell::stream_provider(protocol) == Some(Plugin::Serial) => {
+                    *missing = !ports
+                        .get_or_init(|| itinavis_local::transport::ports().unwrap_or_default())
+                        .contains(port);
+                }
                 _ => {}
             }
         }

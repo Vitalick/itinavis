@@ -1,6 +1,103 @@
 use super::{Arc, LocalFiles, Location, Resume, Workspace, load, store};
 use gpui_kit::{AppContext, TestAppContext, test::TestWindowExt};
 use itinavis_files_ui::{FileDesign, FileLayout};
+use itinavis_plugins::Plugin;
+
+#[test]
+fn restored_terminals_require_the_exact_provider_and_terminal_core() {
+    let local = Resume::Local {
+        program: "test".into(),
+        folder: None,
+        emulation: Default::default(),
+        missing: false,
+    };
+    assert_eq!(
+        local.terminal_blocker_with(|p| p != Plugin::LocalTerminal),
+        Some("local-terminal")
+    );
+    assert_eq!(
+        local.terminal_blocker_with(|p| p != Plugin::Terminal),
+        Some("terminal")
+    );
+    assert_eq!(local.terminal_blocker_with(|_| true), None);
+    for (name, provider) in [
+        ("Telnet/TLS", Plugin::Telnet),
+        ("Telnet", Plugin::Telnet),
+        ("Serial", Plugin::Serial),
+        ("Raw TCP", Plugin::Raw),
+        (
+            if cfg!(windows) {
+                "Named pipe"
+            } else {
+                "Unix socket"
+            },
+            Plugin::Raw,
+        ),
+    ] {
+        let stream = Resume::Stream {
+            protocol: name.into(),
+            device: None,
+            missing: false,
+        };
+        assert_eq!(
+            stream.terminal_blocker_with(|p| p != provider),
+            Some(provider.id())
+        );
+        assert_eq!(
+            stream.terminal_blocker_with(|p| p != Plugin::Terminal),
+            Some("terminal")
+        );
+        assert_eq!(
+            stream.terminal_blocker_with(|p| p == Plugin::Terminal || p == provider),
+            None
+        );
+    }
+}
+
+#[gpui_kit::test]
+async fn offline_stream_preserves_only_protocol_across_restart(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, owner) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::open_workspace(folder, true, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.update_window(window, |_, win, cx| {
+        owner.update(cx, |w, cx| {
+            let slot = w.files.get_mut(&w.active).unwrap();
+            slot.title = Some("private-name".into());
+            slot.resume = Some(Resume::Stream {
+                protocol: "Serial".into(),
+                device: Some("private-device".into()),
+                missing: true,
+            });
+            let named = serde_json::to_string(&w.capture_layout(true, cx)).unwrap();
+            assert!(named.contains("private-name") && named.contains("private-device"));
+            let saved = w.snapshot(cx);
+            assert!(!serde_json::to_string(&saved).unwrap().contains("private-"));
+            w.install_layout(saved, false, win, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let w = owner.read(cx);
+        let slot = &w.files[&w.active];
+        assert!(slot.shell.is_none() && slot.attempt.is_none());
+        assert!(matches!(
+            &slot.resume,
+            Some(Resume::Stream { protocol, device: None, missing: false }) if protocol == "Serial"
+        ));
+    });
+}
 
 #[gpui_kit::test]
 async fn restored_local_badge_tracks_launch_and_returns_to_offline_on_failure(

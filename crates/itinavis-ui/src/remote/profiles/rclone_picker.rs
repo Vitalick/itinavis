@@ -18,7 +18,12 @@ struct RemoteList {
 }
 
 impl Manager {
-    pub(super) fn pick_remote(&self, win: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn pick_remote(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if !enabled(Plugin::Rclone) {
+            self.error = Some("plugin_unavailable");
+            cx.notify();
+            return;
+        }
         let owner = cx.weak_entity();
         let generation = self.storage.generation;
         let current = text(&self.storage.bucket, cx);

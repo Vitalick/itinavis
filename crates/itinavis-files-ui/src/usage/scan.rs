@@ -1,4 +1,4 @@
-//! Space and the map share one cancellable scan and its immutable result.
+//! Space counts bytes. Only an explicit map request needs an indexed tree.
 use super::*;
 
 impl FilePane {
@@ -69,9 +69,9 @@ impl FilePane {
             }
             self.next_measurement(cx);
             cx.notify();
-        } else if self.ready() {
+        } else if self.ready() && crate::ActivityKind::Space.enabled() {
             if let Some(job) = &mut self.scan {
-                // Finish the measurement first, even if the requested map is its parent.
+                job.pending.run.read(cx).request_tree();
                 job.show_map = true;
                 cx.notify();
             } else {
@@ -99,12 +99,22 @@ impl FilePane {
             cx.notify();
             return;
         }
+        if !show_map && let Some(report) = self.snapshots.total(&location) {
+            self.partial = PartialScan::new(&location.path, &report, 0);
+            if let Some(entry) = self.entries.iter_mut().find(|e| e.path == location.path) {
+                entry.size = Some(report.progress.bytes);
+                self.sizes_changed(cx);
+            }
+            cx.notify();
+            return;
+        }
         self.map = None;
         let path = location.path.clone();
         let pending = Pending::watch(
             location,
-            self.snapshots.clone(),
+            self.snapshots.trees_only(),
             self.sizes.runs.clone(),
+            show_map,
             cx,
             |pane, run, cx| {
                 if pane.scan.as_ref().is_none_or(|job| job.pending.run != run) {
@@ -169,13 +179,28 @@ impl FilePane {
     ) {
         self.partial = PartialScan::new(&job.path, &report, 0);
         let location = self.folder.at(job.path.clone());
+        if report.nodes.is_empty() && self.snapshots.get(&location).is_some() {
+            // A detached map finished while we were still counting bytes.
+            self.start_scan(
+                if job.show_map {
+                    self.folder.clone()
+                } else {
+                    location
+                },
+                job.show_map,
+                cx,
+            );
+            return;
+        }
         if self
             .snapshots
             .get(&location)
             .is_none_or(|(r, _)| !Arc::ptr_eq(&r, &report))
         {
             self.snapshots.insert(location, report.clone());
-            self.sizes.record_shared(&report, counts);
+            if !report.nodes.is_empty() {
+                self.sizes.record_shared(&report, counts);
+            }
         }
         let mut rows = self.entries.iter_mut().chain(&mut self.hidden);
         if job.path == self.folder.path && !report.nodes.is_empty() {

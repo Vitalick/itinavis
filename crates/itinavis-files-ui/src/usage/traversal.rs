@@ -1,10 +1,14 @@
-//! A single walk feeds the listing, quick view and detached analysis windows.
+//! Quick walks count bytes. A detailed walk can also serve quick requests.
 //! The last consumer dropping its lease cancels immediately, even before GPUI
 //! flushes the entity-release queue. A scan invalidated by a refresh is never
 //! borrowed by requests made after the refresh.
 use super::*;
 use itinavis_files::FileSource;
-use std::{cell::RefCell, rc::Rc, sync::Weak};
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    sync::{OnceLock, Weak},
+};
 
 type Tree = (Arc<Report>, Arc<preview::Counts>);
 
@@ -37,6 +41,7 @@ impl Drop for Lease {
 pub(super) struct Traversal {
     source: Weak<dyn FileSource>,
     pub path: PathBuf,
+    details: Arc<OnceLock<bool>>,
     pub result: Option<Result<Tree, String>>,
     lease: std::rc::Weak<Lease>,
     _ticker: Task<()>,
@@ -54,10 +59,11 @@ impl Pending {
         location: Location,
         snapshots: Snapshots,
         runs: Traversals,
+        details: bool,
         cx: &mut Context<T>,
         observe: impl Fn(&mut T, Entity<Traversal>, &mut Context<T>) + 'static,
     ) -> Self {
-        let (run, lease) = Traversal::acquire(location, snapshots, runs, cx);
+        let (run, lease) = Traversal::acquire(location, snapshots, runs, details, cx);
         Self {
             scan: lease.0.clone(),
             _lease: lease,
@@ -68,6 +74,12 @@ impl Pending {
 }
 
 impl Traversal {
+    // A map can upgrade a queued measurement until its worker commits to
+    // counting alone. Once started, a summary cannot provide any branches.
+    pub(super) fn request_tree(&self) -> bool {
+        *self.details.get_or_init(|| true)
+    }
+
     fn overlaps(&self, path: &Path) -> bool {
         self.path.starts_with(path) || path.starts_with(&self.path)
     }
@@ -76,6 +88,7 @@ impl Traversal {
         location: Location,
         snapshots: Snapshots,
         runs: Traversals,
+        details: bool,
         cx: &mut App,
     ) -> (Entity<Self>, Rc<Lease>) {
         let source = Arc::downgrade(&location.source);
@@ -91,6 +104,13 @@ impl Traversal {
                     && run.source.ptr_eq(&source)
                 {
                     let lease = run.lease.upgrade()?;
+                    if details {
+                        if !run.request_tree() {
+                            return None;
+                        }
+                    } else if run.path != location.path && run.details.get() != Some(&true) {
+                        return None;
+                    }
                     return Some((entity, lease));
                 }
                 None
@@ -102,9 +122,20 @@ impl Traversal {
         let task = cx.new(|cx| {
             let path = location.path.clone();
             let worker = lease.0.clone();
+            let details = Arc::new(if details {
+                OnceLock::from(true)
+            } else {
+                OnceLock::new()
+            });
+            let mode = details.clone();
             let job = cx.background_spawn(async move {
-                snapshots.scan(&location, &worker, true).map(|report| {
-                    let counts = preview::counts(&report);
+                let detailed = *mode.get_or_init(|| false);
+                snapshots.scan(&location, &worker, detailed).map(|report| {
+                    let counts = if detailed {
+                        preview::counts(&report)
+                    } else {
+                        Default::default()
+                    };
                     (Arc::new(report), Arc::new(counts))
                 })
             });
@@ -129,6 +160,7 @@ impl Traversal {
             Self {
                 source,
                 path,
+                details,
                 lease: Rc::downgrade(&lease),
                 result: None,
                 _ticker: ticker,

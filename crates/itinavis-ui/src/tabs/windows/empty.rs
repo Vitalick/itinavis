@@ -1,5 +1,6 @@
 //! An empty window is a drop target. It owns no hidden file or terminal tabs.
 use super::*;
+use crate::menus::Item;
 use gpui_kit::component::{Icon, button::ButtonCustomVariant};
 
 #[derive(Clone, Copy)]
@@ -7,7 +8,30 @@ enum Start {
     Files,
     Computer,
     Terminal,
+    Servers,
+    Ssh,
+    Stream,
     Reopen,
+}
+
+impl Start {
+    fn available(self) -> bool {
+        match self {
+            Self::Files | Self::Computer => Item::Computer,
+            Self::Terminal => Item::LocalShell,
+            Self::Servers => Item::Servers,
+            Self::Ssh => Item::QuickConnect,
+            Self::Stream => Item::Stream,
+            Self::Reopen => Item::Reopen,
+        }
+        .available()
+    }
+
+    fn default_action() -> Option<Self> {
+        [Self::Files, Self::Terminal, Self::Servers, Self::Stream]
+            .into_iter()
+            .find(|action| action.available())
+    }
 }
 
 impl Workspace {
@@ -31,27 +55,30 @@ impl Workspace {
     }
 
     fn start_tab(&mut self, action: Start, win: &mut Window, cx: &mut Context<Self>) {
-        if !self.files.is_empty() {
+        if !self.files.is_empty() || !action.available() {
             return;
         }
-        let folder = match action {
-            Start::Files | Start::Computer => self.local.clone(),
+        match action {
+            Start::Servers => self.toggle_servers(win, cx),
+            Start::Ssh => self.quick_connect(win, cx),
+            Start::Stream => self.stream_dialog(self.active, win, cx),
+            Start::Files | Start::Computer => {
+                self.first_tab(self.local.clone(), win, cx);
+                if matches!(action, Start::Computer) {
+                    self.update_pane(cx, FilePane::show_computer);
+                }
+            }
             Start::Reopen => {
                 let Some(tab) = self.closed.pop_front() else {
                     return;
                 };
                 self.first_tab(self.local.at(tab.path), win, cx);
                 self.update_pane(cx, |p, cx| tab.view.apply(p, cx));
-                return;
             }
-            Start::Terminal => remote::channels::terminal_location(),
-        };
-        self.first_tab(folder, win, cx);
-        match action {
-            Start::Computer => self.update_pane(cx, FilePane::show_computer),
             Start::Terminal => {
                 // The normal local launcher replaces a waiting terminal slot
                 // in place, keeping the window at exactly one tab.
+                self.first_tab(remote::channels::terminal_location(), win, cx);
                 let id = self.active;
                 let slot = self.files.get_mut(&id).unwrap();
                 slot.resume = Some(Resume::Local {
@@ -62,7 +89,6 @@ impl Workspace {
                 });
                 self.new_local_shell(id, None, win, cx);
             }
-            Start::Files | Start::Reopen => {}
         }
     }
 
@@ -110,6 +136,11 @@ impl Workspace {
     ) -> Div {
         let narrow = win.viewport_size().width < win.rem_size() * 58.;
         let (ink, hover, pressed) = menus::menu_button_colors(cx.theme());
+        let variant = ButtonCustomVariant::new(cx)
+            .foreground(ink)
+            .hover(hover)
+            .active(pressed);
+        let transfers = Item::Transfers.available();
         let button = |action| {
             let (id, icon, key, shortcut) = match action {
                 Start::Files => (
@@ -128,6 +159,24 @@ impl Workspace {
                     "empty-terminal",
                     assets::IconName::SquareTerminal,
                     "new_shell",
+                    "Ctrl+Alt+P",
+                ),
+                Start::Ssh => (
+                    "empty-ssh",
+                    assets::IconName::Terminal,
+                    "ssh_quick_connect",
+                    "",
+                ),
+                Start::Servers => (
+                    "empty-servers",
+                    assets::IconName::Network,
+                    "ssh_servers",
+                    "Ctrl+N",
+                ),
+                Start::Stream => (
+                    "empty-stream",
+                    assets::IconName::MonitorDot,
+                    "stream_session",
                     "",
                 ),
                 Start::Reopen => (
@@ -139,6 +188,7 @@ impl Workspace {
             };
             let title = label(key);
             Button::new(id)
+                .occlude()
                 .w_full()
                 .h_9()
                 .icon(icon)
@@ -198,12 +248,24 @@ impl Workspace {
                         win.focus(&w.focus, cx);
                         cx.notify();
                     }
-                    ("j", true, false, false, false) => w.toggle_transfers(cx),
-                    (",", true, false, false, false) => w.startup_settings(win, cx),
-                    ("o", true, false, false, false) => w.pick_start_folder(win, cx),
+                    ("j", true, false, false, false) if Item::Transfers.available() => {
+                        w.toggle_transfers(cx)
+                    }
+                    (",", true, false, false, false) => w.preferences(win, cx),
+                    ("o", true, false, false, false) if Start::Files.available() => {
+                        w.pick_start_folder(win, cx)
+                    }
                     ("n", true, false, true, false) if !command => w.new_window(None, win, cx),
                     _ if new_window => w.new_window(None, win, cx),
-                    ("t", true, false, false, false) => w.start_tab(Start::Files, win, cx),
+                    ("n", true, false, false, false) => w.start_tab(Start::Servers, win, cx),
+                    ("p", true, false, true, false) => w.start_tab(Start::Terminal, win, cx),
+                    ("t", true, false, false, false) => {
+                        if let Some(action) = Start::default_action() {
+                            w.start_tab(action, win, cx);
+                        } else {
+                            w.show_plugins(win, cx);
+                        }
+                    }
                     ("t", true, true, false, false) | ("t", true, false, true, false) => {
                         w.start_tab(Start::Reopen, win, cx)
                     }
@@ -222,13 +284,27 @@ impl Workspace {
                     .px_1()
                     .bg(cx.theme().title_bar)
                     .child(
-                        self.operations_button(cx).compact().custom(
-                            ButtonCustomVariant::new(cx)
-                                .foreground(ink)
-                                .hover(hover)
-                                .active(pressed),
-                        ),
+                        Button::new("empty-plugins")
+                            .small()
+                            .compact()
+                            .custom(variant)
+                            .label(label("plugins_status"))
+                            .on_click(cx.listener(|w, _, win, cx| w.show_plugins(win, cx))),
                     )
+                    .child(
+                        Button::new("empty-settings")
+                            .small()
+                            .compact()
+                            .custom(variant)
+                            .icon(assets::IconName::Settings)
+                            .when(!narrow, |b| b.label(label("settings")))
+                            .accessibility_label(label("settings"))
+                            .tooltip(label("settings"))
+                            .on_click(cx.listener(|w, _, win, cx| w.preferences(win, cx))),
+                    )
+                    .when(transfers, |d| {
+                        d.child(self.operations_button(cx).compact().custom(variant))
+                    })
                     .child(self.window_button(narrow, cx)),
             )
             .child(
@@ -251,14 +327,28 @@ impl Workspace {
                             .flex()
                             .flex_col()
                             .gap_2()
-                            .child(button(Start::Files))
-                            .child(button(Start::Computer))
-                            .child(button(Start::Terminal))
-                            .when_some(self.closed.front(), |d, tab| {
-                                d.child(
-                                    button(Start::Reopen).tooltip(tab.path.display().to_string()),
-                                )
-                            });
+                            .children(
+                                [
+                                    Start::Files,
+                                    Start::Computer,
+                                    Start::Terminal,
+                                    Start::Servers,
+                                    Start::Ssh,
+                                    Start::Stream,
+                                ]
+                                .into_iter()
+                                .filter(|action| action.available())
+                                .map(&button),
+                            )
+                            .when_some(
+                                self.closed.front().filter(|_| Start::Reopen.available()),
+                                |d, tab| {
+                                    d.child(
+                                        button(Start::Reopen)
+                                            .tooltip(tab.path.display().to_string()),
+                                    )
+                                },
+                            );
                         if let Some(page) = &self.start_page {
                             return body.child(self.start_content(page, actions, win, cx));
                         }
@@ -282,17 +372,99 @@ impl Workspace {
                                 .text_color(cx.theme().danger)
                                 .child(message),
                         )
+                    })
+                    .map(|body| {
+                        if self.servers_visible() && Start::Servers.available() {
+                            self.with_servers(body.size_full().into_any_element(), win, cx)
+                        } else {
+                            body.into_any_element()
+                        }
                     }),
             )
-            .children(self.operations_panel(cx))
+            .when(transfers, |root| root.children(self.operations_panel(cx)))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Arc, LocalFiles, Location, Workspace, bind_keys};
-    use gpui_kit::{AppContext, TestAppContext, test::TestWindowExt};
+    use super::{Arc, Item, LocalFiles, Location, Workspace, bind_keys};
+    use gpui_kit::{AppContext, TestAppContext, component::WindowExt, test::TestWindowExt};
     use itinavis_files_ui::{FileDesign, FileLayout};
+    use itinavis_plugins::{Plugin, enabled};
+
+    #[gpui_kit::test]
+    async fn empty_window_offers_installed_modules_and_preferences(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = Location {
+            source: Arc::new(LocalFiles),
+            path: dir.path().to_owned(),
+        };
+        let (window, workspace) = cx
+            .update(|cx| {
+                gpui_kit::init(cx);
+                cx.set_reduce_motion(true);
+                bind_keys(cx);
+                gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                    cx.new(|cx| Workspace::init_workspace(folder, true, true, win, cx))
+                })
+            })
+            .await
+            .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.activate_window();
+            win.render_frame(cx);
+            for (id, available) in [
+                ("empty-files", enabled(Plugin::Files)),
+                ("empty-computer", enabled(Plugin::Files)),
+                ("empty-terminal", enabled(Plugin::LocalTerminal)),
+                ("empty-ssh", Item::QuickConnect.available()),
+                ("empty-servers", Item::Servers.available()),
+                ("empty-stream", Item::Stream.available()),
+                ("operations", enabled(Plugin::Transfers)),
+                ("empty-plugins", true),
+                ("empty-settings", true),
+            ] {
+                assert_eq!(win.try_find(id).is_some(), available, "{id}");
+            }
+            win.click("empty-settings", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.has_active_dialog(cx));
+            assert!(win.find("preferences-plugins").visible());
+            assert!(workspace.read(cx).files.is_empty());
+            win.click("preferences-plugins", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.find("plugins-dialog").visible());
+            assert!(win.find("plugin-row-files").visible());
+            win.click("plugins-filter", cx);
+            win.input("SFTP", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.try_find("plugin-row-files").is_none());
+            assert!(win.find("plugin-row-sftp").visible());
+            win.click("plugins-cancel", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.try_find("plugins-dialog").is_none());
+            assert!(win.find("preferences-plugins").visible());
+            assert!(workspace.read(cx).files.is_empty());
+        })
+        .unwrap();
+    }
 
     #[gpui_kit::test]
     async fn empty_window_starts_only_the_requested_tab_and_keeps_undo(cx: &mut TestAppContext) {

@@ -179,6 +179,7 @@ impl Serialize for Rows {
 
 struct Analysis {
     snapshots: Snapshots,
+    use_map_provider: bool,
     scan: Scan,
     query: Query,
     limit: usize,
@@ -186,23 +187,37 @@ struct Analysis {
 }
 impl Analysis {
     fn group(&mut self, root: Location) -> io::Result<Group> {
-        let cached = self
-            .snapshots
-            .get(&root)
-            .filter(|(report, id)| *id == 0 || report.nodes[*id].complete);
+        let detailed = self.depth != Some(0);
+        let cached = if detailed {
+            self.snapshots
+                .get(&root)
+                .filter(|(report, id)| *id == 0 || report.nodes[*id].complete)
+        } else {
+            self.snapshots.total(&root).map(|report| (report, 0))
+        };
         let reused = cached.is_some();
         let (report, base) = match cached {
             Some(found) => found,
             None => {
-                let report = Arc::new(FolderSize.breakdown(&root, &self.scan)?);
-                if report.nodes.is_empty() {
+                let report = Arc::new(if detailed && !self.use_map_provider {
+                    // Search needs native metadata such as modification dates.
+                    FolderSize.breakdown(&root, &self.scan)?
+                } else {
+                    self.snapshots.scan(&root, &self.scan, detailed)?
+                });
+                if detailed && report.nodes.is_empty() {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
                 self.snapshots.insert(root.clone(), report.clone());
                 (report, 0)
             }
         };
-        let node = &report.nodes[base];
+        let (bytes, complete) = if detailed {
+            let node = &report.nodes[base];
+            (node.bytes, node.complete)
+        } else {
+            (report.progress.bytes, report.progress.skipped == 0)
+        };
         let (files, folders, skipped, issues) = if base == 0 {
             let progress = report.progress;
             let issues=report.issues.iter().map(|issue|json!({"path":root.source.display_path(&issue.path),"error":issue.error.to_string()})).collect::<Vec<_>>();
@@ -223,7 +238,7 @@ impl Analysis {
             }
             (files, folders, 0, vec![])
         };
-        let mut ids = if self.depth == Some(0) {
+        let mut ids = if !detailed {
             vec![]
         } else {
             Index::build(report.clone(), base, &self.scan)?.search(&self.query, &self.scan)?
@@ -234,7 +249,7 @@ impl Analysis {
         let matches = ids.len();
         ids.truncate(self.limit);
         let summary = json!({
-            "root":root.source.display_path(&root.path),"bytes":node.bytes,"complete":node.complete&&skipped==0,
+            "root":root.source.display_path(&root.path),"bytes":bytes,"complete":complete&&skipped==0,
             "files":files,"folders":folders,"skipped":skipped,"issues":issues,"matches":matches,"shown":ids.len(),"reused":reused
         });
         Ok(Group {
@@ -306,6 +321,7 @@ pub fn run(cmd: &str, args: &ArgMatches, scan: Scan) -> io::Result<Value> {
     };
     let mut analysis = Analysis {
         snapshots: Snapshots::default(),
+        use_map_provider: cmd == "analyze",
         scan: scan.clone(),
         query,
         limit: args

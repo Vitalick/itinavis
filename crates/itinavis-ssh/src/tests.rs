@@ -433,6 +433,21 @@ fn verified_replacement(
 }
 
 #[test]
+fn ssh_channel_policy_is_independent_of_the_file_service() {
+    let pty = channel_policy::pty().unwrap();
+    assert!(pty.merge_extended && pty.input > 0 && pty.output > 0);
+    assert!(matches!(
+        channel_policy::exec(),
+        Ok(channel_policy::Extended::Stderr)
+    ));
+    assert_eq!(channel_policy::signal_status(&russh::Sig::INT), Some(130));
+    assert_eq!(
+        channel_policy::signal_status(&russh::Sig::Custom("unknown".into())),
+        None
+    );
+}
+
+#[test]
 fn each_service_can_be_used_when_the_other_is_disabled() {
     let temp = tempfile::tempdir().unwrap();
     let host = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
@@ -478,6 +493,13 @@ fn each_service_can_be_used_when_the_other_is_disabled() {
         assert_eq!(output.stdout, b"echo 'a b'");
         assert_eq!(output.stderr, b"warning");
         assert_eq!(output.status, 12);
+        assert_eq!(
+            connection
+                .execute("signal", Duration::from_secs(5))
+                .unwrap()
+                .status,
+            143
+        );
         assert!(matches!(
             connection.execute("reject", Duration::from_secs(5)),
             Err(ConnectError::Rejected("exec"))
@@ -504,6 +526,20 @@ fn each_service_can_be_used_when_the_other_is_disabled() {
                     .unwrap()
             });
             assert_eq!(received, b"independent");
+            terminal.send(b"signal\r".to_vec()).unwrap();
+            connection.runtime.block_on(async {
+                let receive = async {
+                    assert_eq!(
+                        terminal.recv().await.as_deref(),
+                        Some(b"warning".as_slice())
+                    );
+                    assert!(terminal.recv().await.is_none());
+                };
+                tokio::time::timeout(Duration::from_secs(5), receive)
+                    .await
+                    .unwrap();
+            });
+            assert_eq!(itinavis_terminal::Session::exit_code(&terminal), Some(137));
         }
     }
 }
@@ -707,7 +743,11 @@ impl server::Handler for Echo {
         session.data(id, data.to_vec())?;
         session.extended_data(id, 1, "warning")?;
         session.eof(id)?;
-        session.exit_status_request(id, 12)?;
+        if data == b"signal" {
+            session.exit_signal_request(id, russh::Sig::TERM, false, "", "")?;
+        } else {
+            session.exit_status_request(id, 12)?;
+        }
         session.close(id)
     }
     async fn shell_request(
@@ -742,6 +782,12 @@ impl server::Handler for Echo {
             if bytes == b"exit 23\r" {
                 session.eof(id)?;
                 session.exit_status_request(id, 23)?;
+                return session.close(id);
+            }
+            if bytes == b"signal\r" {
+                session.extended_data(id, 1, "warning")?;
+                session.eof(id)?;
+                session.exit_signal_request(id, russh::Sig::KILL, false, "", "")?;
                 return session.close(id);
             }
             session.data(id, bytes.to_vec())?;

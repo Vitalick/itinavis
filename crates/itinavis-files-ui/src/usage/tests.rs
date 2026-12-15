@@ -322,7 +322,7 @@ async fn space_dialog_preserves_zoom_and_selection_across_background_and_recheck
 }
 
 #[gpui_kit::test]
-async fn folder_preview_is_lazy_and_details_open_the_same_tree(cx: &mut TestAppContext) {
+async fn folder_preview_counts_first_and_builds_a_tree_only_on_request(cx: &mut TestAppContext) {
     use gpui_kit::{Context, Entity, IntoElement, ParentElement, Render, Styled, Window, div};
     struct Preview(Entity<FilePane>);
     impl Render for Preview {
@@ -361,8 +361,12 @@ async fn folder_preview_is_lazy_and_details_open_the_same_tree(cx: &mut TestAppC
     let report = pane.update(cx, |p, _| {
         assert_eq!(p.current().unwrap().size, Some(600));
         assert!(p.marked.is_empty());
-        p.snapshots.get(&p.folder.at("/root/A".into())).unwrap().0
+        let folder = p.folder.at("/root/A".into());
+        assert!(p.snapshots.get(&folder).is_none());
+        p.snapshots.total(&folder).unwrap()
     });
+    assert!(report.nodes.is_empty());
+    assert_eq!(source.scans.load(Relaxed), 2);
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         win.click("folder-details", cx);
@@ -372,13 +376,15 @@ async fn folder_preview_is_lazy_and_details_open_the_same_tree(cx: &mut TestAppC
     pane.update(cx, |p, _| {
         assert_eq!(p.folder.path, Path::new("/root/A"));
         assert!(p.on_parent());
-        assert!(Arc::ptr_eq(&report, &p.map.as_ref().unwrap().report));
+        let map = p.map.as_ref().unwrap();
+        assert!(!Arc::ptr_eq(&report, &map.report));
+        assert_eq!(map.viewport().bytes, 600);
     });
-    assert_eq!(source.scans.load(Relaxed), 2);
+    assert_eq!(source.scans.load(Relaxed), 4);
 }
 
 #[gpui_kit::test]
-fn measurement_map_navigation_and_return_reuse_one_tree(cx: &mut TestAppContext) {
+fn totals_and_detailed_maps_are_cached_separately(cx: &mut TestAppContext) {
     let source = Arc::new(Source::default());
     let pane = cx.new(|cx| FilePane::new(root(source.clone()), measure_settings(), cx));
     cx.run_until_parked();
@@ -390,12 +396,19 @@ fn measurement_map_navigation_and_return_reuse_one_tree(cx: &mut TestAppContext)
     assert_eq!(source.scans.load(Relaxed), 2);
     pane.update(cx, |p, cx| {
         assert_eq!(p.current().unwrap().size, Some(600));
+        p.measure(cx);
+        assert!(p.scan.is_none());
         p.open(cx);
     });
     cx.run_until_parked();
     pane.update(cx, |p, cx| {
-        assert_eq!(p.entries[0].size, Some(150));
+        assert_eq!(p.entries[0].size, None);
         p.toggle_map(cx);
+        assert!(p.scan.is_some());
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.entries[0].size, Some(150));
         assert!(p.scan.is_none());
         let report = p.map.as_ref().unwrap().report.clone();
         p.toggle_map(cx);
@@ -410,7 +423,7 @@ fn measurement_map_navigation_and_return_reuse_one_tree(cx: &mut TestAppContext)
     });
     cx.run_until_parked();
     // The parent itself needed one listing. Neither A nor C was scanned again.
-    assert_eq!(source.scans.load(Relaxed), 3);
+    assert_eq!(source.scans.load(Relaxed), 5);
     let duplicate = cx.new(|cx| {
         let mut tab = FilePane::new(root(source.clone()), PaneOptions::default(), cx);
         tab.inherit_sizes(pane.read(cx));
@@ -459,7 +472,7 @@ fn measurement_map_navigation_and_return_reuse_one_tree(cx: &mut TestAppContext)
     pane.update(cx, |p, _| {
         assert_eq!(p.selected_file_path(), Some(Path::new("/root/A/C/little")));
     });
-    assert_eq!(source.scans.load(Relaxed), 3);
+    assert_eq!(source.scans.load(Relaxed), 5);
 }
 
 #[gpui_kit::test]
@@ -476,13 +489,14 @@ fn incomplete_measurements_keep_their_warning_and_retry_after_refresh(cx: &mut T
     pane.update(cx, |p, cx| {
         assert_eq!(p.current().unwrap().size, Some(450));
         assert!(p.partial.is_some());
+        assert!(p.size_state(p.current().unwrap()).unwrap().starts_with('≥'));
         p.toggle_map(cx);
     });
     cx.run_until_parked();
     pane.update(cx, |p, cx| {
         p.toggle_map(cx);
         p.toggle_map(cx);
-        assert_eq!(source.scans.load(Relaxed), 3);
+        assert_eq!(source.scans.load(Relaxed), 5);
         assert_eq!(p.map.as_ref().unwrap().viewport().bytes, 850);
         let report = &p.partial.as_ref().unwrap().report;
         assert_eq!(report.progress.skipped, 1);
@@ -499,7 +513,7 @@ fn incomplete_measurements_keep_their_warning_and_retry_after_refresh(cx: &mut T
     pane.update(cx, |p, cx| {
         assert_eq!(p.current().unwrap().size, Some(450));
         assert!(p.partial.is_some());
-        assert_eq!(source.scans.load(Relaxed), 3);
+        assert_eq!(source.scans.load(Relaxed), 5);
         source.denied.store(false, Relaxed);
         p.reload(cx);
     });

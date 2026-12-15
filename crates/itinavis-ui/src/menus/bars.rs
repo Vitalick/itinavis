@@ -74,7 +74,11 @@ impl MenuRow {
     }
 
     pub(crate) fn required(&self) -> bool {
-        self.item() == Some(Item::Settings)
+        matches!(self.item(), Some(Item::Settings | Item::Plugins))
+    }
+
+    fn visible(&self) -> bool {
+        !self.hidden && self.item().unwrap_or(Item::Launch).available()
     }
 }
 
@@ -235,6 +239,24 @@ impl Bars {
         }
     }
 
+    pub(super) fn visible_menu(&self, index: usize) -> Vec<MenuRow> {
+        let mut rows = self.menu(index);
+        rows.retain(MenuRow::visible);
+        rows
+    }
+
+    pub(super) fn has_menu(&self, index: usize) -> bool {
+        let layout = &MENUS[index];
+        if layout.has_launchers() && layout.addons().next().is_some() {
+            return true;
+        }
+        if self.menus.contains_key(layout.id) {
+            self.menu(index).iter().any(MenuRow::visible)
+        } else {
+            layout.items().any(Item::available)
+        }
+    }
+
     pub(crate) fn entries(&self, which: Bar) -> &[Item] {
         match which {
             Bar::Top => &self.top_items,
@@ -262,8 +284,18 @@ impl Bars {
 }
 
 impl Workspace {
+    pub(crate) fn has_toolbar(&self, bar: Bar) -> bool {
+        self.settings
+            .bars
+            .entries(bar)
+            .iter()
+            .copied()
+            .any(Item::available)
+    }
+
     pub(crate) fn divider_toolbar(&self) -> bool {
         self.settings.bars.vertical
+            && self.has_toolbar(Bar::Side)
             && !self.solo
             && matches!(
                 self.layout,
@@ -536,11 +568,18 @@ impl Workspace {
 
     pub(crate) fn toolbar(&self, bar: Bar, window: &Window, cx: &Context<Self>) -> AnyElement {
         let side = bar == Bar::Side;
-        let items = self.settings.bars.entries(bar);
+        let items = self
+            .settings
+            .bars
+            .entries(bar)
+            .iter()
+            .copied()
+            .filter(|item| item.available());
         // A customized bar can run out of space even in a wide window.
         // Badge-only actions keep their accessible name at every width.
         let narrow = if bar == Bar::Bottom {
-            window.viewport_size().width < window.rem_size() * (9. * items.len() as f32 + 0.5)
+            window.viewport_size().width
+                < window.rem_size() * (9. * items.clone().count() as f32 + 0.5)
         } else {
             window.viewport_size().width < window.rem_size() * 55.
         };
@@ -578,7 +617,7 @@ impl Workspace {
                     .border_t_1()
                     .bg(cx.theme().sidebar.opacity(0.72))
             })
-            .children(items.iter().map(|&item| {
+            .children(items.map(|item| {
                 div()
                     .when(bar == Bar::Bottom, |d| d.flex_1().min_w(rems(2.5)))
                     .when(bar != Bar::Bottom, |d| d.flex_shrink_0())

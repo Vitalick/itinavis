@@ -1,4 +1,5 @@
 //! File sources supply directory entries and readable content to independent features.
+pub mod addon;
 pub mod document;
 pub mod drives;
 pub mod transfer;

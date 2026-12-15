@@ -4,6 +4,7 @@ use itinavis_files::{
     CopyProgress, Kind, Location, Publication,
     transfer::{Action, Collision, Manifest, Options},
 };
+use itinavis_plugins::{Plugin, require};
 use scan::{Record, Tree, invalid, project};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -114,6 +115,7 @@ pub fn compare(
     progress: &CopyProgress,
 ) -> io::Result<Plan> {
     progress.checkpoint()?;
+    require(Plugin::Transfers)?;
     if left.same_storage(&right) {
         let l = storage_root(&left)?;
         let r = storage_root(&right)?;

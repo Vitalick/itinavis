@@ -1,0 +1,11 @@
+[workspace]
+
+[package]
+name = "example-zip"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+itinavis-plugin-sdk = { path = "../../itinavis-plugin-sdk" }
+zip = { version = "6", default-features = false, features = ["deflate"] }

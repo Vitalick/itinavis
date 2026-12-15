@@ -5,6 +5,7 @@ use std::{
 };
 
 use itinavis_files::{Entry, EntryMetadata, FileSource, Kind};
+use itinavis_plugins::{Plugin, dispatch};
 use russh_sftp::{
     client::{SftpSession, error::Error, fs::File},
     protocol::{FileAttributes, FileType, OpenFlags, StatusCode},
@@ -13,10 +14,31 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     runtime::Runtime,
 };
+#[path = "../../../sdk/native/sftp.rs"]
+mod abi;
 mod copy;
 mod sudo;
 pub(super) use sudo::sudo_challenge;
 pub use sudo::{SudoAccess, SudoPassword};
+
+// Classify a failure for callers without losing the server's diagnostic.
+// Decisions about exclusive creation and overwrite always use raw replies.
+fn sftp_error(error: Error) -> io::Error {
+    let Error::Status(status) = &error else {
+        return error.into();
+    };
+    let kind = match dispatch(Plugin::Sftp, abi::STATUS, status.status_code as u64) {
+        Ok(abi::UNEXPECTED_EOF) => io::ErrorKind::UnexpectedEof,
+        Ok(abi::NOT_FOUND) => io::ErrorKind::NotFound,
+        Ok(abi::PERMISSION_DENIED) => io::ErrorKind::PermissionDenied,
+        Ok(abi::INVALID_DATA) => io::ErrorKind::InvalidData,
+        Ok(abi::NOT_CONNECTED) => io::ErrorKind::NotConnected,
+        Ok(abi::CONNECTION_LOST) => io::ErrorKind::ConnectionReset,
+        Ok(abi::UNSUPPORTED) => io::ErrorKind::Unsupported,
+        _ => io::ErrorKind::Other,
+    };
+    io::Error::new(kind, error)
+}
 
 pub(super) struct Remote {
     pub connection: super::Connection,
@@ -102,7 +124,7 @@ impl Remote {
         match self.runtime.block_on(self.sftp.symlink_metadata(&target)) {
             Ok(_) => Err(io::ErrorKind::AlreadyExists.into()),
             Err(Error::Status(s)) if s.status_code == StatusCode::NoSuchFile => Ok(target),
-            Err(error) => Err(error.into()),
+            Err(error) => Err(sftp_error(error)),
         }
     }
 }
@@ -155,7 +177,7 @@ impl FileSource for Remote {
         {
             Ok(meta) => Ok(Some(listed_entry(path.to_owned(), &meta))),
             Err(Error::Status(s)) if s.status_code == StatusCode::NoSuchFile => Ok(None),
-            Err(error) => Err(error.into()),
+            Err(error) => Err(sftp_error(error)),
         }
     }
 
@@ -178,7 +200,8 @@ impl FileSource for Remote {
         let path = wire(path)?;
         let atime = if mtime.is_some() {
             self.runtime
-                .block_on(self.sftp.symlink_metadata(&path))?
+                .block_on(self.sftp.symlink_metadata(&path))
+                .map_err(sftp_error)?
                 .atime
                 .or(mtime)
         } else {
@@ -190,9 +213,9 @@ impl FileSource for Remote {
             permissions,
             ..Default::default()
         };
-        Ok(self
-            .runtime
-            .block_on(self.sftp.set_metadata(path, attributes))?)
+        self.runtime
+            .block_on(self.sftp.set_metadata(path, attributes))
+            .map_err(sftp_error)
     }
 
     fn replace_file(&self, staged: &Path, target: &Path) -> io::Result<()> {
@@ -221,7 +244,11 @@ impl FileSource for Remote {
 
     fn list(&self, folder: &Path) -> io::Result<Vec<Entry>> {
         let mut entries = Vec::new();
-        for item in self.runtime.block_on(self.sftp.read_dir(wire(folder)?))? {
+        for item in self
+            .runtime
+            .block_on(self.sftp.read_dir(wire(folder)?))
+            .map_err(sftp_error)?
+        {
             let path = child(folder, &item.file_name())?;
             entries.push(listed_entry(path, &item.metadata()));
         }
@@ -246,7 +273,8 @@ impl FileSource for Remote {
     fn is_link(&self, path: &Path) -> io::Result<bool> {
         let meta = self
             .runtime
-            .block_on(self.sftp.symlink_metadata(wire(path)?))?;
+            .block_on(self.sftp.symlink_metadata(wire(path)?))
+            .map_err(sftp_error)?;
         match meta.file_type() {
             FileType::Dir | FileType::File => Ok(false),
             FileType::Symlink => Ok(true),
@@ -255,31 +283,38 @@ impl FileSource for Remote {
     }
 
     fn create_dir(&self, path: &Path) -> io::Result<()> {
-        Ok(self.runtime.block_on(self.sftp.create_dir(wire(path)?))?)
+        self.runtime
+            .block_on(self.sftp.create_dir(wire(path)?))
+            .map_err(sftp_error)
     }
 
     fn rename_new(&self, from: &Path, to: &Path) -> io::Result<()> {
         let from = wire(from)?;
         let target = self.new_target(to)?;
         // Standard v3 RENAME must also reject a target created after the LSTAT.
-        Ok(self.runtime.block_on(self.sftp.rename(from, target))?)
+        self.runtime
+            .block_on(self.sftp.rename(from, target))
+            .map_err(sftp_error)
     }
 
     fn remove(&self, path: &Path, kind: Kind) -> io::Result<()> {
         let path = wire(path)?;
         match kind {
-            Kind::Folder => self.runtime.block_on(self.sftp.remove_dir(path))?,
-            Kind::File => self.runtime.block_on(self.sftp.remove_file(path))?,
+            Kind::Folder => self.runtime.block_on(self.sftp.remove_dir(path)),
+            Kind::File => self.runtime.block_on(self.sftp.remove_file(path)),
             Kind::Other => return Err(io::ErrorKind::Unsupported.into()),
         }
-        Ok(())
+        .map_err(sftp_error)
     }
 
     fn open(&self, path: &Path) -> io::Result<Box<dyn Read + Send>> {
         Ok(Box::new(io::BufReader::with_capacity(
             64 * 1024,
             Stream {
-                file: self.runtime.block_on(self.sftp.open(wire(path)?))?,
+                file: self
+                    .runtime
+                    .block_on(self.sftp.open(wire(path)?))
+                    .map_err(sftp_error)?,
                 runtime: self.runtime.clone(),
             },
         )))
@@ -295,10 +330,13 @@ impl FileSource for Remote {
             ..Default::default()
         };
         let mut output = Stream {
-            file: self.runtime.block_on(
-                self.sftp
-                    .open_with_flags_and_attributes(&temp, flags, attrs),
-            )?,
+            file: self
+                .runtime
+                .block_on(
+                    self.sftp
+                        .open_with_flags_and_attributes(&temp, flags, attrs),
+                )
+                .map_err(sftp_error)?,
             runtime: self.runtime.clone(),
         };
         // Keep the synchronous source outside block_on: it may be a stream from
@@ -313,7 +351,7 @@ impl FileSource for Remote {
             // the POSIX rename extension, which would replace the target.
             self.runtime
                 .block_on(self.sftp.rename(&temp, &target))
-                .map_err(Into::into)
+                .map_err(sftp_error)
         });
         if result.is_err() {
             let _ = self.runtime.block_on(self.sftp.remove_file(temp));
@@ -346,6 +384,31 @@ impl Write for Stream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn module_classifies_sftp_failures_and_preserves_server_diagnostics() {
+        use io::ErrorKind;
+        for (status_code, kind) in [
+            (StatusCode::NoSuchFile, ErrorKind::NotFound),
+            (StatusCode::PermissionDenied, ErrorKind::PermissionDenied),
+            (StatusCode::Failure, ErrorKind::Other),
+            (StatusCode::Eof, ErrorKind::UnexpectedEof),
+            (StatusCode::BadMessage, ErrorKind::InvalidData),
+            (StatusCode::NoConnection, ErrorKind::NotConnected),
+            (StatusCode::ConnectionLost, ErrorKind::ConnectionReset),
+            (StatusCode::OpUnsupported, ErrorKind::Unsupported),
+        ] {
+            let err = sftp_error(Error::Status(russh_sftp::protocol::Status {
+                id: 8,
+                status_code,
+                error_message: "server diagnostic".into(),
+                language_tag: "en".into(),
+            }));
+            assert_eq!(err.kind(), kind);
+            assert!(err.to_string().contains("server diagnostic"));
+        }
+        assert_eq!(sftp_error(Error::Timeout).kind(), ErrorKind::TimedOut);
+    }
 
     #[test]
     fn readdir_fields_keep_root_ids_epoch_and_absent_values_distinct() {

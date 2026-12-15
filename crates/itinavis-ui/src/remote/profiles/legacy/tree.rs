@@ -193,8 +193,8 @@ impl Preview {
 
     fn session_row(&self, i: usize, level: usize, cx: &Context<Self>) -> Stateful<Div> {
         let row = &self.plan.rows[i];
-        let detail = if let Some(reason) = row.reason {
-            label(reason)
+        let detail = if let Some(reason) = row.issue_label() {
+            reason
         } else {
             row.effective()
                 .as_ref()

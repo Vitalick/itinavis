@@ -114,6 +114,7 @@ pub fn open_at(
 }
 
 fn mount(url: &str, user: &str, password: &str, account: &str) -> io::Result<Mount> {
+    itinavis_plugins::require(itinavis_plugins::Plugin::Ftp)?;
     let (url, prefix, mode) = parse(url)?;
     let host = url
         .host_str()

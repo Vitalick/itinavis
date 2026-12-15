@@ -2,12 +2,14 @@
 //! Only the explicit split commands request a different pane.
 use super::*;
 use gpui_kit::base::Popup;
+use itinavis_plugins::{Plugin, enabled};
 
 #[derive(Clone, Copy)]
 enum Content {
     Files,
     Drives,
     LocalShell,
+    Stream,
     Sftp,
     Ssh,
     Servers,
@@ -156,12 +158,21 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<Entity<PopupMenu>> {
         let slot = self.files.get(&id)?;
+        if !menus::Item::New.available() {
+            return None;
+        }
         let source = slot.pane.entity_id();
+        let files = enabled(Plugin::Files);
+        let local = enabled(Plugin::LocalTerminal);
+        let servers = menus::Item::Servers.available();
+        // Keep the normal four-item popup compact. Without a file browser,
+        // direct serial/TCP sessions must remain reachable from the plus.
+        let stream = !files && menus::Item::Stream.available();
         let channels = !self.locked(id, cx)
             && slot
                 .session
                 .as_ref()
-                .is_some_and(|s| s.has_terminal() && !s.disconnected());
+                .is_some_and(|s| s.has_ssh_transport() && !s.disconnected());
         let owner = cx.weak_entity();
         Some(PopupMenu::build(win, cx, |menu, win, _| {
             let item = |what, key: &'static str, icon: assets::IconName| {
@@ -202,35 +213,49 @@ impl Workspace {
                 .min_w((win.rem_size() * 14.).min(win.viewport_size().width - px(16.)))
                 .scrollable(true)
                 .max_h((win.viewport_size().height - px(24.)).max(px(64.)))
-                .item(item(Content::Files, "new_files", assets::IconName::Folder))
-                .item(item(
-                    Content::Drives,
-                    "all_drives",
-                    assets::IconName::Monitor,
-                ))
-                .item(item(
-                    Content::LocalShell,
-                    "new_shell",
-                    assets::IconName::SquareTerminal,
-                ))
-                .separator()
-                .when(channels, |menu| {
+                .when(files, |menu| {
+                    menu.item(item(Content::Files, "new_files", assets::IconName::Folder))
+                        .item(item(
+                            Content::Drives,
+                            "all_drives",
+                            assets::IconName::Monitor,
+                        ))
+                })
+                .when(local, |menu| {
+                    menu.item(item(
+                        Content::LocalShell,
+                        "new_shell",
+                        assets::IconName::SquareTerminal,
+                    ))
+                })
+                .when((files || local) && (servers || stream), |menu| {
+                    menu.separator()
+                })
+                .when(stream, |menu| {
+                    menu.item(item(
+                        Content::Stream,
+                        "stream_session",
+                        assets::IconName::Terminal,
+                    ))
+                })
+                .when(channels && enabled(Plugin::Sftp), |menu| {
                     menu.item(item(
                         Content::Sftp,
                         "new_sftp",
                         assets::IconName::FolderOpen,
                     ))
-                    .item(item(
-                        Content::Ssh,
-                        "new_ssh",
-                        assets::IconName::Terminal,
+                })
+                .when(
+                    channels && remote::ssh_terminal_available(enabled),
+                    |menu| menu.item(item(Content::Ssh, "new_ssh", assets::IconName::Terminal)),
+                )
+                .when(servers, |menu| {
+                    menu.item(item(
+                        Content::Servers,
+                        "ssh_servers",
+                        assets::IconName::Network,
                     ))
                 })
-                .item(item(
-                    Content::Servers,
-                    "ssh_servers",
-                    assets::IconName::Network,
-                ))
         }))
     }
 
@@ -244,6 +269,7 @@ impl Workspace {
     ) {
         match what {
             Content::LocalShell => self.new_local_shell(id, split, win, cx),
+            Content::Stream => self.stream_dialog_at(id, split, win, cx),
             Content::Servers => self.choose_server_at(id, split, win, cx),
             Content::Sftp | Content::Ssh => {
                 self.open_channel(id, matches!(what, Content::Ssh), split, win, cx)
@@ -295,7 +321,8 @@ impl Workspace {
     ) {
         let slot = &self.files[&self.active];
         let p = slot.pane.read(cx);
-        if slot.session.is_none()
+        if enabled(Plugin::Files)
+            && slot.session.is_none()
             && slot.attempt.is_none()
             && slot.resume.is_none()
             && !slot.terminal_tab

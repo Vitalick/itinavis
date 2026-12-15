@@ -81,6 +81,21 @@ pub enum PaneCommand {
     Delete,
 }
 
+impl PaneCommand {
+    fn available(self) -> bool {
+        use itinavis_plugins::{Plugin, menu_action};
+        match self {
+            Self::View => menu_action(Plugin::Viewer, "View"),
+            Self::Quick => menu_action(Plugin::Viewer, "Quick"),
+            Self::Edit => menu_action(Plugin::Editor, "Edit"),
+            Self::Copy => menu_action(Plugin::Transfers, "Copy"),
+            Self::Move => menu_action(Plugin::Transfers, "Move"),
+            Self::Delete => menu_action(Plugin::Transfers, "Delete"),
+            Self::Create => menu_action(Plugin::Files, "Create"),
+        }
+    }
+}
+
 /// Outcome of the main directory listing, independent of sidebar and search errors.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ListingStatus {
@@ -804,8 +819,8 @@ impl FilePane {
         };
         match entry.kind {
             Kind::Folder => self.navigate(entry.path.clone(), None, cx),
-            Kind::File => cx.emit(PaneEvent::OpenFile),
-            Kind::Other => {}
+            Kind::File if PaneCommand::Quick.available() => cx.emit(PaneEvent::OpenFile),
+            Kind::File | Kind::Other => {}
         }
     }
 
@@ -1029,6 +1044,9 @@ impl FilePane {
             ("mkdir", "F7", Some(PaneCommand::Create)),
             ("delete", "F8", Some(PaneCommand::Delete)),
         ] {
+            if action.is_some_and(|command| !command.available()) {
+                continue;
+            }
             let path = path.clone();
             let marks = marks.clone();
             let owner = cx.weak_entity();
@@ -1047,7 +1065,10 @@ impl FilePane {
                     }),
             );
         }
-        if !self.folder.source.is_remote() && self.entries[i].kind == Kind::Folder {
+        if !self.folder.source.is_remote()
+            && self.entries[i].kind == Kind::Folder
+            && itinavis_plugins::enabled(itinavis_plugins::Plugin::LocalTerminal)
+        {
             let owner = cx.weak_entity();
             menu = menu.item(PopupMenuItem::new(label("terminal_here")).on_click(
                 move |_, _, cx| {
@@ -1072,6 +1093,9 @@ impl FilePane {
     }
 
     fn command_enabled(&self, action: Option<PaneCommand>, path: &Path) -> bool {
+        if action.is_some_and(|command| !command.available()) {
+            return false;
+        }
         match action {
             None => {
                 self.writable()

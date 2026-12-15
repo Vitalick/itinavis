@@ -1,6 +1,6 @@
 //! Interactive SFTP with one live session and an independent local directory.
 //! Only known verbs enter the CLI dispatcher. A path is never a CLI option.
-use crate::{address, cli, error_code, invalid, operations};
+use crate::{address, availability, cli, error_code, invalid, operations};
 use itinavis_files::{CopyProgress, Kind, Location};
 use serde_json::{Value, json};
 use std::{
@@ -150,22 +150,31 @@ fn parse(line: &str) -> io::Result<Vec<String>> {
 
 impl Session {
     fn help(&self, topic: Option<&str>) -> io::Result<Value> {
+        let transfers = availability::available("copy");
         let commands = HELP
             .iter()
             .filter(|(cmd, _)| topic.is_none_or(|name| name == *cmd))
+            .filter(|(cmd, _)| transfers || !matches!(*cmd, "get" | "put"))
             .map(|(cmd, usage)| format!("{cmd} {usage}").trim_end().to_owned())
             .collect::<Vec<_>>();
         if commands.is_empty() {
             return Err(invalid("unknown command, type help"));
         }
-        Ok(
-            json!({"commands":commands,"apply":self.apply,"paths":"Use / remotely and quote spaces. get and put take existing destination folders.",
-            "approval":"rm deletes recursively and permanently. rm and chmod require --apply on startup and --approve TOKEN after review."}),
-        )
+        let paths = if transfers {
+            "Use / remotely and quote spaces. get and put take existing destination folders."
+        } else {
+            "Use / remotely and quote spaces."
+        };
+        Ok(json!({"commands":commands,"apply":self.apply,"paths":paths,
+            "approval":"rm deletes recursively and permanently. rm and chmod require --apply on startup and --approve TOKEN after review."}))
     }
 
     fn execute(&mut self, words: &[String]) -> io::Result<Value> {
         let parts = words.iter().map(String::as_str).collect::<Vec<_>>();
+        // Interactive commands reuse live endpoints and bypass dispatch.
+        if matches!(parts.as_slice(), ["get" | "put", ..]) {
+            availability::require_action("copy")?;
+        }
         let mut arguments = Vec::new();
         let mut destination = None;
         let (cmd, item) = match parts.as_slice() {

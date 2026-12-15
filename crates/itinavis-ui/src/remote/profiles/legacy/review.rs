@@ -50,6 +50,7 @@ impl Preview {
             label("legacy_attention"),
             attention
         );
+        let skipped = self.plan.plugin_notice();
         let mut excluded = self.plan.excluded.join(", ");
         if self.plan.unknown_sections > 0 {
             excluded.push_str(&format!(" (+{})", self.plan.unknown_sections));
@@ -74,6 +75,9 @@ impl Preview {
                 .width(px(820.).min(win.viewport_size().width * 0.94))
                 .margin_top(win.viewport_size().height * 0.06)
                 .child(status.clone())
+                .when_some(skipped.clone(), |d, notice| {
+                    d.child(div().text_sm().child(notice))
+                })
                 .child(
                     div()
                         .flex()
@@ -263,8 +267,8 @@ impl Preview {
         let row = &self.plan.rows[i];
         let report = &row.report;
         let mut applied = vec![];
-        if let Some(reason) = row.reason {
-            applied.push(label(reason));
+        if let Some(reason) = row.issue_label() {
+            applied.push(reason);
         }
         let mut source = None;
         if let Some(profile) = &row.effective() {

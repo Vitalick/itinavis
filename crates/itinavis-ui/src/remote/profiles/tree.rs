@@ -158,15 +158,19 @@ impl Manager {
         let store = self.store.read(cx);
         let selected = store.mark_count() == 0 && self.tree_cursor(cx) == Some(id);
         let checked = self.store.read(cx).checked.contains(&id);
-        let unavailable = profile.unavailable();
+        let reason = profile.disabled_reason();
+        let unavailable = reason.is_some();
         let storage = profile.storage.is_some();
         let primary = profile.list_action(&store.data.defaults);
-        let hint = format!(
-            "{} · {} / Enter - {}",
-            profile.name,
-            label("server_double_click"),
-            primary.list_label()
-        );
+        let hint = match reason {
+            Some(key) => format!("{} · {}", profile.name, label(key)),
+            None => format!(
+                "{} · {} / Enter - {}",
+                profile.name,
+                label("server_double_click"),
+                primary.list_label()
+            ),
+        };
         let manager = cx.weak_entity();
         let reorder = self.filter == Filter::All && !self.store.read(cx).alphabetic;
         div()
@@ -211,14 +215,15 @@ impl Manager {
                     .id(("server", id as usize))
                     .test_support()
                     .role(Role::Button)
-                    .aria_label(if unavailable || storage {
+                    .aria_label(if !unavailable && storage {
                         profile.name.clone()
                     } else {
                         hint.clone()
                     })
-                    .when(!unavailable && !storage, |d| {
+                    .when(unavailable || !storage, |d| {
                         d.tooltip(move |win, cx| Tooltip::new(hint.clone()).build(win, cx))
                     })
+                    .when(unavailable, |d| d.text_color(cx.theme().muted_foreground))
                     .aria_selected(selected || checked)
                     .focusable()
                     .tab_stop(true)

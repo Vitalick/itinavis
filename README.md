@@ -18,6 +18,8 @@ Append `-- "path/to/folder"` to choose a starting directory. See the [GPUI Kit b
 
 ## Profiles, portable use and installation
 
+The [plugin guide](PLUGINS.md) covers installation, dependencies and the two SDKs. The core package opens local folders and local terminals. The full package also includes network, viewer and tool modules in `plugins/`. In **Settings > Plugins**, review the loaded providers and enable or disable them for the next launch. Run `itinavis-cli plugins` to see the same information as JSON.
+
 Run `itinavis-ui --portable` or `Portable.cmd` to keep application data in the `data` folder beside the executable. Use `itinavis-ui --workspace "D:\Itinavis\Lab"` to select a separate directory. Both options also work in [Itinavis CLI](crates/itinavis-cli/README.md). Custom workspaces keep their own SSH host trust file, settings, connections, bookmarks and viewer associations. External AWS profiles, rclone connections and SSH agents belong to the operating system.
 
 On Windows, extract the ZIP to an empty folder. For per-user installation, run `.\Install-Itinavis.ps1` from the extracted folder in PowerShell. Close Itinavis before updating from a new archive. The installer checks the included SHA-256 manifest. Compare the archive hash against one you trust before installation. Run the installed script with `-Uninstall` to remove managed files and retain user data. On Unix, extract the native tar archive and run `./itinavis-ui`. **Help** includes the offline manuals and a diagnostic report limited to build and workspace information.
@@ -61,7 +63,7 @@ The command bar at the bottom follows the active tab. In a local folder it uses 
 
 Use the search button on a size map to filter the snapshot by name, path, extension, size or UTC date. Selecting a result locates it on the map. **Show in folder** checks the live location before moving the file cursor.
 
-The optional `itinavis-table` plugin previews delimited files and JSON Lines. In `viewers.conf` add `csv,tsv,jsonl,ndjson=itinavis-viewer-v1|C:\Tools\itinavis-table.exe` with the actual absolute program path. Only register trusted programs.
+For table previews install the viewer and table modules, then add `csv,tsv,jsonl,ndjson=itinavis-viewer-v1|plugins/itinavis-table` to `viewers.conf`. Only register trusted programs.
 
 ## Set up the workspace
 
@@ -281,7 +283,7 @@ Markdown, JSON, TOML and YAML have **Source**, **Formatted** and **Side by side*
 
 Files over 64 MiB, images over 16,777,216 pixels or 16,384 pixels per side, and large decoded buffers can exceed the preview limits. If the remote prefix is incomplete, choose **Load preview** to request the full image or PDF. Changing PDF pages reuses the downloaded file.
 
-Open **Settings > File operations > Viewer associations**. Add comma-separated extensions, select an external program or a v1 or v2 plugin, and enter the absolute path to the executable. Reorder or disable rules as needed. Save the list separately to `viewers.conf`. F3 uses the first enabled match when external associations are on. Otherwise it opens the built-in viewer.
+Open **Settings > File operations > Viewer associations**. Add comma-separated extensions, select an external program or a v1 or v2 plugin, and enter its absolute path or a portable SDK path under `plugins/`. Reorder or disable rules as needed. Save the list separately to `viewers.conf`. F3 uses the first enabled match when external associations are on. Otherwise it opens the built-in viewer.
 
 ```ini
 pdf,djvu=C:\Viewers\reader.wlx64
@@ -290,17 +292,17 @@ log=C:\Viewers\text.exe
 
 Use only trusted programs and plugins. An ordinary external viewer receives the path as its sole argument. On Windows, Itinavis checks that a WLX plugin matches the application's processor architecture before downloading a remote file. The plugin runs in a separate process without sandboxing. External viewers read remote files from temporary copies. Keep the viewer process open while reading. When it exits, the temporary copy and any edits are discarded.
 
-**Itinavis preview plugins** run in a separate process and return text to the preview pane. Build the [Markdown outline example](plugins/outline) with `cargo build --locked -p itinavis-outline`. Add the following line to `viewers.conf`, replacing the path with the absolute path to the executable. Press F3 on a Markdown file to see its headings and line numbers. Comment out the line with `#` to disable the plugin. Changes apply on the next F3.
+**Itinavis preview plugins** run in a separate process and return text to the preview pane. Install the outline module or build it with `cargo build --locked -p itinavis-outline` and copy its executable to `plugins/` beside Itinavis. Add the following line to `viewers.conf`. Press F3 on a Markdown file to see its headings and line numbers. Comment out the line with `#` to disable the association.
 
 ```ini
-md,markdown=itinavis-viewer-v1|C:\Viewers\itinavis-outline.exe
+md,markdown=itinavis-viewer-v1|plugins/itinavis-outline
 ```
 
 The [viewer SDK](sdk/itinavis-viewer-sdk) accepts a temporary copy of the first 16 KiB, including for remote files. The host allows five seconds for the reply and accepts up to 64 KiB of UTF-8 output. It rejects unknown protocol versions before launching the program. The process runs with your permissions.
 
 For structured previews use `itinavis-viewer-v2` in the same association and implement `run_blocks` in the SDK. It accepts up to 1,024 single-line headings, paragraphs, code blocks or quotes with one-based source line ranges. The size and time limits also apply to this protocol. Existing `itinavis-viewer-v1` plugins continue to return plain text.
 
-**From a folder size to a map.** Select a folder and press Space with the default settings. Press Ctrl+Shift+S and choose **Analyze selected folder** to explore the same scan. You can also choose **Analyze current folder**. The tab keeps recent snapshots in memory, including nested folders. Splitting a pane or duplicating a tab reuses completed scans. Use **Recalculate** to refresh a map after external changes.
+**From a folder size to a map.** With the default settings, select a folder and press Space for a fast total. Itinavis keeps only the summary for this operation. With the analysis plugin installed, press Ctrl+Shift+S and choose **Analyze selected folder** or **Analyze current folder**. The first detailed scan builds the tree. A completed map can also supply totals. Use **Recalculate** to refresh a map after external changes.
 
 The map has its own file list. The progress line shows bytes, file and folder counts and elapsed time. Each folder keeps its share of the total area, with its contents drawn inside in proportion to their logical sizes. Up to 24 items appear individually at the top level. Small items count toward **Other items** in their folder. **Unaccounted** represents bytes missing from a partial breakdown. The results also populate the pane's size column for sorting and searching.
 
@@ -308,7 +310,7 @@ Hover for the path, bytes and shares of the parent folder and the entire map. Se
 
 If a scan is incomplete, click **Skipped** or press Ctrl+Shift+E for the skipped count and up to 32 path errors from the built-in analyzer. An external analyzer may report only the count.
 
-The built-in size analyzer skips links, counts hard links by name and reports incomplete totals. An optional local analyzer can be selected with `ITINAVIS_SIZE_ANALYZER`. Set it to the absolute path of a trusted executable accepting `--no-gui --max-depth 0 --scan <folder>` and printing a line like `5 files, 3 folders, 1234 logical bytes, 0 scan errors`. For a single pass covering both size and map, the program must also accept `--export <file.csv>` with columns `path` (absolute canonical path), `kind` (`file` or `directory`) and `logical_bytes`, including a row for the root. The temporary report is removed after reading. Programs that only return a total can still measure a folder. Opening its map then requires a separate built-in scan. Remote scans use SFTP metadata through the built-in analyzer.
+The built-in analyzer skips links, counts hard links by name and reports incomplete results. A trusted local map provider can use the `size-map` adapter or the `ITINAVIS_SIZE_ANALYZER` override. The [plugin guide](PLUGINS.md) explains the CSV export. Remote folders use the built-in analyzer.
 
 Include each file and directory with its parent and the root. Rows may be out of order. Duplicate paths, missing parents, paths outside the root and contradictory totals invalidate the report.
 
@@ -326,6 +328,7 @@ Include each file and directory with its parent and the root. Rows may be out of
 | `itinavis-ftp` / `itinavis-webdav` / `itinavis-rclone` | FTP, FTPS, WebDAV, HTTP and external storage. |
 | `itinavis-local` | Local shells, pipes, network connections and serial devices. |
 | `itinavis-cli` | Command line, synchronization plans, monitoring and scheduled jobs. |
+| `itinavis-plugins` / `itinavis-plugin-sdk` | Runtime registry and SDK for executable plugins. |
 | `itinavis-table` | CSV, TSV and JSON Lines previews. |
 | `itinavis-terminal` | Terminal color schemes and text styles for the visible screen. |
 | `itinavis-viewer-sdk` / `itinavis-outline` | Preview plugin protocol and optional Markdown outline. |

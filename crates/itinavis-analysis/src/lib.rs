@@ -1,5 +1,5 @@
 //! Background file analysis. Each request carries its own source and cancellation handle.
-use itinavis_files::{Entry, Kind, Location};
+use itinavis_files::{Entry, Kind, LocalFiles, Location};
 use std::{
     collections::HashMap,
     ffi::OsString,
@@ -30,17 +30,26 @@ pub trait Analyzer: Send + Sync {
     }
 }
 
-/// Select the built-in analyzer unless `ITINAVIS_SIZE_ANALYZER` names a trusted
-/// executable by absolute path. Only local folders are passed to it.
+/// Totals always use the built-in metadata walker. For detailed local maps,
+/// `ITINAVIS_SIZE_ANALYZER` can name a trusted executable by absolute path
+/// or a path under the application's `plugins/` directory. It takes precedence
+/// over installed `size-map` adapters.
 ///
-/// The command receives `--no-gui --max-depth 0 --scan <folder>` and must print
+/// The command receives `--no-gui --max-depth 0 --scan <folder> --export <csv>` and must print
 /// one line such as `5 files, 3 folders, 1234 logical bytes, 0 scan errors`.
-/// A breakdown also requests a temporary CSV export. Remote scans always use [FolderSize].
+/// Remote scans always use [FolderSize].
 pub fn size_analyzer() -> Box<dyn Analyzer> {
-    match command::SizeCommand::configured() {
-        Some(command) => Box::new(command),
-        None => Box::new(FolderSize),
+    struct Configured;
+    impl Analyzer for Configured {
+        fn analyze(&self, location: &Location, scan: &Scan) -> io::Result<Report> {
+            FolderSize.analyze(location, scan)
+        }
+
+        fn breakdown(&self, location: &Location, scan: &Scan) -> io::Result<Report> {
+            Snapshots::default().scan(location, scan, true)
+        }
     }
+    Box::new(Configured)
 }
 
 /// Logical bytes per file name. The folder count includes the root.
@@ -96,6 +105,19 @@ pub struct Report {
 }
 
 impl Report {
+    fn count_file(&mut self, bytes: u64, scan: &Scan) -> io::Result<()> {
+        let progress = &mut self.progress;
+        progress.bytes = progress
+            .bytes
+            .checked_add(bytes)
+            .ok_or(io::ErrorKind::InvalidData)?;
+        progress.files += 1;
+        if progress.files.is_multiple_of(256) {
+            scan.publish(*progress);
+        }
+        Ok(())
+    }
+
     /// Return the snapshot path below the root. Revalidate it on the live source before use.
     ///
     /// # Panics
@@ -232,19 +254,84 @@ pub struct FolderSize;
 
 impl Analyzer for FolderSize {
     fn analyze(&self, root: &Location, scan: &Scan) -> io::Result<Report> {
-        walk(root, scan, false, &HashMap::new())
+        if (root.source.as_ref() as &dyn std::any::Any).is::<LocalFiles>() {
+            return count_local(root, scan);
+        }
+        walk::<false>(root, scan, &HashMap::new())
     }
     fn breakdown(&self, root: &Location, scan: &Scan) -> io::Result<Report> {
-        walk(root, scan, true, &HashMap::new())
+        walk::<true>(root, scan, &HashMap::new())
     }
 }
 
-fn walk(
+/// Consume the OS directory iterator in place. Even a directory containing
+/// millions of files only retains queued folder paths and a bounded error sample.
+fn count_local(root: &Location, scan: &Scan) -> io::Result<Report> {
+    let mut report = Report::default();
+    let mut pending = vec![root.path.clone()];
+    while let Some(folder) = pending.pop() {
+        scan.check()?;
+        // A queued directory may have been replaced by a link since listing.
+        let listing = root.source.is_link(&folder).and_then(|link| {
+            if link {
+                Err(io::ErrorKind::InvalidInput.into())
+            } else {
+                std::fs::read_dir(&folder)
+            }
+        });
+        let entries = match listing {
+            Ok(entries) => entries,
+            Err(error) if folder == root.path => return Err(error),
+            Err(error) => {
+                report.skip(folder, error);
+                continue;
+            }
+        };
+        report.progress.folders += 1;
+        for item in entries {
+            scan.check()?;
+            let item = match item {
+                Ok(item) => item,
+                Err(error) => {
+                    report.skip(folder.clone(), error);
+                    continue;
+                }
+            };
+            let meta = match item.metadata() {
+                Ok(meta) => meta,
+                Err(error) => {
+                    report.skip(item.path(), error);
+                    continue;
+                }
+            };
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                // Skip every reparse point, including junctions.
+                if meta.file_attributes() & 0x400 != 0 {
+                    continue;
+                }
+            }
+            if meta.is_file() {
+                report.count_file(meta.len(), scan)?;
+            } else if meta.is_dir() {
+                pending.push(item.path());
+            } else if !meta.is_symlink() {
+                report.skip(item.path(), io::ErrorKind::Unsupported.into());
+            }
+        }
+        scan.publish(report.progress);
+    }
+    scan.check()?;
+    Ok(report)
+}
+
+fn walk<const DETAILS: bool>(
     root: &Location,
     scan: &Scan,
-    details: bool,
     cached: &HashMap<&Path, &Report>,
 ) -> io::Result<Report> {
+    scan.check()?;
     let start = Entry::posix(root.path.clone(), Kind::Folder, None);
     let mut flat = root.source.flat_tree(&root.path, &|| scan.check())?;
     let mut pending = vec![(start, None::<usize>)];
@@ -256,7 +343,8 @@ fn walk(
         // may have been replaced by links since their parent was listed.
         let listing = match root.source.is_link(folder) {
             Ok(false) => {
-                if let Some(parent) = parent
+                if DETAILS
+                    && let Some(parent) = parent
                     && let Some(branch) = cached.get(folder.as_path())
                 {
                     report.attach(parent, &directory, branch, scan)?;
@@ -285,7 +373,7 @@ fn walk(
             }
         };
         report.progress.folders += 1;
-        let id = details.then(|| report.add_node(parent, &directory));
+        let id = DETAILS.then(|| report.add_node(parent, &directory));
         let skipped = report.progress.skipped;
         for entry in entries {
             scan.check()?;
@@ -305,15 +393,7 @@ fn walk(
                     if id.is_some() {
                         report.add_node(id, &entry);
                     }
-                    let progress = &mut report.progress;
-                    progress.bytes = progress
-                        .bytes
-                        .checked_add(bytes)
-                        .ok_or(io::ErrorKind::InvalidData)?;
-                    progress.files += 1;
-                    if progress.files.is_multiple_of(256) {
-                        scan.publish(*progress);
-                    }
+                    report.count_file(bytes, scan)?;
                 }
                 (Kind::File, None) => report.skip(entry.path, io::ErrorKind::InvalidData.into()),
                 (Kind::Other, _) => match root.source.is_link(&entry.path) {
@@ -333,7 +413,7 @@ fn walk(
         scan.publish(report.progress);
     }
     scan.check()?;
-    if details {
+    if DETAILS {
         report.finish_tree(scan, false)?;
     }
     scan.publish(report.progress);

@@ -239,6 +239,14 @@ impl SelectItem for Choice {
         &self.0
     }
     fn title(&self) -> SharedString {
+        if self.0 == "storage_ssh" {
+            let channels = SshChannels::current();
+            if !channels.both()
+                && let Some(mode) = channels.resolve(None)
+            {
+                return mode.short_label().into();
+            }
+        }
         if Emulation::ALL.iter().any(|e| e.term() == self.0) {
             return self.0.into();
         }
@@ -255,6 +263,7 @@ pub(crate) struct Manager {
     store: Entity<Store>,
     anchor: tabs::TabId,
     sidebar: bool,
+    pending_xml: bool,
     dialog_id: Option<DialogId>,
     chooser_id: Option<DialogId>,
     filter: Filter,
@@ -558,6 +567,7 @@ impl Manager {
             store,
             anchor,
             sidebar,
+            pending_xml: false,
             dialog_id: None,
             chooser_id: None,
             filter: Filter::All,
@@ -642,11 +652,14 @@ impl Manager {
             changes: BTreeSet::new(),
             error: None,
         };
-        cx.observe(&manager.store, |m, store, cx| {
+        cx.observe_in(&manager.store, win, |m, store, win, cx| {
             let state = store.read(cx);
 
             if m.sidebar || m.page == Page::Summary {
                 m.selected = state.cursor;
+            }
+            if m.pending_xml && !state.busy {
+                m.request_xml(win, cx);
             }
             cx.notify();
         })
@@ -824,13 +837,20 @@ impl Manager {
         let owner = self.owner.upgrade()?;
         let w = owner.read(cx);
         let session = w.files.get(&self.anchor)?.session.as_ref()?;
-        (session.has_terminal() && !w.locked(self.anchor, cx)).then(|| session.clone())
+        (session.has_ssh_transport() && !w.locked(self.anchor, cx)).then(|| session.clone())
     }
 
-    fn unavailable(&self, cx: &App) -> bool {
-        self.selected
+    fn disabled_reason(&self, cx: &App) -> Option<&'static str> {
+        if let Some(selected) = self
+            .selected
             .and_then(|id| self.store.read(cx).data.profile(id))
-            .is_some_and(Profile::unavailable)
+        {
+            return selected.disabled_reason();
+        }
+        storage_form::available_kinds()
+            .next()
+            .is_none()
+            .then_some("plugin_unavailable")
     }
 
     pub(super) fn set_split(&mut self, axis: SplitAxis, win: &mut Window, cx: &mut Context<Self>) {
@@ -861,8 +881,8 @@ impl Manager {
     }
 
     fn connection(&mut self, cx: &mut Context<Self>) -> Option<Request> {
-        if self.unavailable(cx) {
-            self.error = Some("storage_unknown");
+        if let Some(reason) = self.disabled_reason(cx) {
+            self.error = Some(reason);
             cx.notify();
             return None;
         }
@@ -942,6 +962,13 @@ impl Manager {
         } else {
             String::new()
         };
+        let mut prefs = profile.connection_prefs(&data.defaults);
+        let channels = SshChannels::current();
+        if profile.storage.is_none() && !channels.both() {
+            // The editor displays just the one available channel. Keep the
+            // stored preference for when the other module is enabled again.
+            prefs.mode = channels.resolve(None);
+        }
         Some(Request {
             via,
             method: profile.method(!secret.is_empty()),
@@ -954,7 +981,7 @@ impl Manager {
             credentials,
             options: profile.options(secret),
             profile: id,
-            prefs: profile.connection_prefs(&data.defaults),
+            prefs,
             target,
             restored: false,
             anchor: self.anchor,

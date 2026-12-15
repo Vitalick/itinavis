@@ -114,6 +114,44 @@ async fn icon_grid_reflows_keeps_marks_scrolls_and_opens_folders(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
+async fn restored_gallery_and_finder_controls_follow_viewer_availability(cx: &mut TestAppContext) {
+    use itinavis_plugins::{Plugin, enabled};
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("report.txt"), b"sample").unwrap();
+    let (window, pane) = open(dir.path(), FileDesign::Finder, cx).await;
+    let viewer = enabled(Plugin::Viewer);
+    pane.update(cx, |p, cx| {
+        let mut settings = p.columns().clone();
+        settings.local.layout = FileLayout::Gallery;
+        p.set_columns(settings, cx);
+        p.step(1, cx);
+    });
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(pane.read(cx).columns().local.layout, FileLayout::Gallery);
+        assert_eq!(
+            pane.read(cx).layout(),
+            if viewer {
+                FileLayout::Gallery
+            } else {
+                FileLayout::List
+            }
+        );
+        for id in ["view_gallery", "gallery-strip", "browser-preview"] {
+            assert_eq!(win.try_find(id).is_some(), viewer, "{id}");
+        }
+        assert_eq!(pane.read(cx).table.tiles.preview.is_some(), viewer);
+        // Tree follows Gallery. Filtering the segmented control must not
+        // leave its indices pointing at the original, longer list.
+        win.click("nav_tree", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| assert_eq!(pane.read(cx).navigation(), crate::Navigation::Tree));
+}
+
+#[gpui_kit::test]
 async fn gallery_decodes_selected_picture_reuses_it_and_releases_it_on_exit(
     cx: &mut TestAppContext,
 ) {

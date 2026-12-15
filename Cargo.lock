@@ -4539,7 +4539,9 @@ name = "itinavis-analysis"
 version = "0.2.0"
 dependencies = [
  "csv",
+ "itinavis-config",
  "itinavis-files",
+ "itinavis-plugins",
  "tempfile",
 ]
 
@@ -4556,6 +4558,7 @@ dependencies = [
  "itinavis-config",
  "itinavis-files",
  "itinavis-ftp",
+ "itinavis-plugins",
  "itinavis-rclone",
  "itinavis-ssh",
  "itinavis-storage",
@@ -4586,9 +4589,13 @@ name = "itinavis-files"
 version = "0.2.0"
 dependencies = [
  "chrono",
+ "itinavis-plugin-sdk",
+ "itinavis-plugins",
  "libc",
  "rand 0.10.4",
  "rustix",
+ "serde",
+ "serde_json",
  "tempfile",
  "windows 0.62.2",
  "windows-core 0.62.2",
@@ -4611,6 +4618,7 @@ dependencies = [
  "itinavis-analysis",
  "itinavis-config",
  "itinavis-files",
+ "itinavis-plugins",
  "itinavis-viewer-ui",
  "mime_guess",
  "objc2 0.6.5",
@@ -4636,6 +4644,7 @@ version = "0.2.0"
 dependencies = [
  "chrono",
  "itinavis-files",
+ "itinavis-plugins",
  "percent-encoding",
  "rustls",
  "rustls-native-certs",
@@ -4679,6 +4688,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "itinavis-plugin-sdk"
+version = "0.2.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "itinavis-plugins"
+version = "0.2.0"
+dependencies = [
+ "itinavis-config",
+ "libloading",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "itinavis-rclone"
 version = "0.2.0"
 dependencies = [
@@ -4703,6 +4730,7 @@ dependencies = [
  "hyper",
  "hyper-rustls",
  "hyper-util",
+ "itinavis-plugins",
  "percent-encoding",
  "quick-xml",
  "rustls",
@@ -4720,6 +4748,7 @@ dependencies = [
  "itinavis-analysis",
  "itinavis-config",
  "itinavis-files",
+ "itinavis-plugins",
  "itinavis-terminal",
  "rand 0.10.4",
  "ring",
@@ -4784,6 +4813,7 @@ dependencies = [
  "itinavis-ftp",
  "itinavis-import",
  "itinavis-local",
+ "itinavis-plugins",
  "itinavis-rclone",
  "itinavis-ssh",
  "itinavis-storage",
@@ -4819,6 +4849,7 @@ version = "0.2.0"
 dependencies = [
  "image",
  "itinavis-config",
+ "itinavis-plugins",
  "itinavis-viewer-sdk",
  "libloading",
  "pulldown-cmark",

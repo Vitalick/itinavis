@@ -11,15 +11,12 @@ use std::{
     time::Duration,
 };
 
-/// Adapter for a local disk scanner with a one-line summary on stdout.
+/// Optional local map provider. Plain measurements never start a child process.
 pub(super) struct SizeCommand(pub(super) PathBuf);
 
 impl Analyzer for SizeCommand {
     fn analyze(&self, root: &Location, scan: &Scan) -> io::Result<Report> {
-        if root.source.is_remote() {
-            return FolderSize.analyze(root, scan);
-        }
-        run(self.command(root, scan)?, scan)?.ok_or(io::ErrorKind::Unsupported.into())
+        FolderSize.analyze(root, scan)
     }
 
     fn breakdown(&self, root: &Location, scan: &Scan) -> io::Result<Report> {
@@ -37,6 +34,13 @@ impl SizeCommand {
         std::env::var_os("ITINAVIS_SIZE_ANALYZER")
             .filter(|p| !p.is_empty())
             .map(|path| Self(path.into()))
+            .or_else(|| {
+                itinavis_plugins::registry()
+                    .addons()
+                    .iter()
+                    .find(|addon| addon.adapter.as_deref() == Some("size-map"))
+                    .map(|addon| Self(addon.program.clone()))
+            })
     }
 
     // Older programs either reject the extra argument or ignore it and return a summary.
@@ -50,22 +54,28 @@ impl SizeCommand {
             return Ok(None);
         };
         if export.try_exists()? {
-            read_sizes(&export, &root.path.canonicalize()?, &mut result, scan)?;
+            read_sizes(
+                &export,
+                &root.path.canonicalize()?,
+                &root.path,
+                &mut result,
+                scan,
+            )?;
         }
         Ok(Some(result))
     }
 
     fn command(&self, root: &Location, scan: &Scan) -> io::Result<Command> {
         scan.check()?;
-        if !self.0.is_absolute() || !root.path.is_absolute() || root.source.is_link(&root.path)? {
+        if !root.path.is_absolute() || root.source.is_link(&root.path)? {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let mut command = Command::new(&self.0);
+        let program = itinavis_config::plugin_path(&self.0)?;
+        let mut command = itinavis_plugins::helper_command(&program);
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            if !self
-                .0
+            if !program
                 .extension()
                 .and_then(|s| s.to_str())
                 .is_some_and(|s| s.eq_ignore_ascii_case("exe"))
@@ -131,7 +141,13 @@ impl Parent {
     }
 }
 
-fn read_sizes(path: &Path, root: &Path, report: &mut Report, scan: &Scan) -> io::Result<()> {
+fn read_sizes(
+    path: &Path,
+    root: &Path,
+    requested: &Path,
+    report: &mut Report,
+    scan: &Scan,
+) -> io::Result<()> {
     let mut reader = csv::Reader::from_path(path)?;
     let headers = reader.headers()?;
     let column = |name| headers.iter().position(|v| v == name);
@@ -150,7 +166,12 @@ fn read_sizes(path: &Path, root: &Path, report: &mut Report, scan: &Scan) -> io:
     while reader.read_record(&mut row)? {
         scan.check()?;
         let entry = Path::new(&row[path]);
-        let relative = entry.strip_prefix(root).map_err(|_| invalid)?;
+        // The helper may return the exact path it received. On Windows this
+        // need not have the verbatim prefix added by canonicalize().
+        let relative = entry
+            .strip_prefix(root)
+            .or_else(|_| entry.strip_prefix(requested))
+            .map_err(|_| invalid)?;
         if row[path].contains('\0')
             || relative.components().any(|c| {
                 !matches!(c, Component::Normal(name) if Path::new(name).file_name() == Some(name))
@@ -325,8 +346,38 @@ mod tests {
             },
             ..Report::default()
         };
-        read_sizes(&path, Path::new("root"), &mut report, scan)?;
+        read_sizes(
+            &path,
+            Path::new("root"),
+            Path::new("root"),
+            &mut report,
+            scan,
+        )?;
         Ok(report)
+    }
+
+    #[test]
+    fn export_accepts_the_requested_root_as_well_as_its_canonical_form() {
+        let temp = tempfile::tempdir().unwrap();
+        let requested = temp.path().join("input");
+        std::fs::create_dir(&requested).unwrap();
+        let canonical = requested.canonicalize().unwrap();
+        let path = temp.path().join("tree.csv");
+        for root in [&requested, &canonical] {
+            std::fs::write(
+                &path,
+                format!(
+                    "path,kind,logical_bytes\n\"{}\",directory,0\n",
+                    root.display()
+                ),
+            )
+            .unwrap();
+            let mut report = Report::default();
+            report.progress.folders = 1;
+            read_sizes(&path, &canonical, &requested, &mut report, &Scan::default()).unwrap();
+            assert_eq!(report.nodes.len(), 1);
+            assert!(report.nodes[0].complete);
+        }
     }
 
     #[test]

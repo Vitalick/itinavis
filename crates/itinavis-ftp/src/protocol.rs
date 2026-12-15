@@ -1,4 +1,7 @@
 use super::{invalid, malformed};
+#[path = "../../../sdk/native/ftp.rs"]
+mod abi;
+use itinavis_plugins::{Plugin, dispatch, dispatch_bytes};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned, pki_types::ServerName};
 use std::{
     io::{self, BufRead, BufReader, ErrorKind, Read, Write},
@@ -183,54 +186,35 @@ struct Reply {
     line: String,
 }
 impl Reply {
+    fn error_kind(&self) -> io::Result<ErrorKind> {
+        Ok(
+            match dispatch(Plugin::Ftp, abi::REPLY_CLASS, self.code.into())? {
+                abi::UNSUPPORTED => ErrorKind::Unsupported,
+                abi::DENIED => ErrorKind::PermissionDenied,
+                abi::ABORTED => ErrorKind::ConnectionAborted,
+                _ => ErrorKind::InvalidData,
+            },
+        )
+    }
+
     fn expect(&self, codes: &[u16]) -> io::Result<()> {
         if codes.contains(&self.code) {
             return Ok(());
         }
-        let kind = match self.code {
-            500 | 501 | 502 | 504 | 522 => ErrorKind::Unsupported,
-            332 | 530 | 532 | 550 => ErrorKind::PermissionDenied,
-            421 | 425 | 426 => ErrorKind::ConnectionAborted,
-            _ => ErrorKind::InvalidData,
-        };
+        let kind = self.error_kind()?;
         Err(io::Error::new(kind, format!("FTP response {}", self.code)))
     }
     fn passive_port(&self) -> io::Result<u16> {
-        let value = self
-            .line
-            .split_once('(')
-            .and_then(|(_, rest)| rest.split_once(')'))
-            .map(|(v, _)| v)
-            .ok_or_else(malformed)?;
-        let port = match self.code {
-            229 => {
-                let delim = value
-                    .chars()
-                    .next()
-                    .filter(|c| c.is_ascii_graphic())
-                    .ok_or_else(malformed)?;
-                let fields = value.split(delim).collect::<Vec<_>>();
-                let ["", "", "", number, ""] = &fields[..] else {
-                    return Err(malformed());
-                };
-                decimal(number)?
-            }
-            227 => {
-                let fields = value
-                    .split(',')
-                    .map(|s| decimal(s.trim()))
-                    .collect::<io::Result<Vec<_>>>()?;
-                let [_, _, _, _, hi, lo] = fields[..] else {
-                    return Err(malformed());
-                };
-                u16::from_be_bytes([hi, lo])
-            }
+        let op = match self.code {
+            229 => abi::EPSV_PORT,
+            227 => abi::PASV_PORT,
             _ => return Err(malformed()),
         };
-        if port == 0 {
-            return Err(malformed());
-        }
-        Ok(port)
+        let port = dispatch_bytes(Plugin::Ftp, op, self.line.as_bytes())?;
+        u16::try_from(port)
+            .ok()
+            .filter(|&p| p != 0)
+            .ok_or_else(malformed)
     }
 }
 
@@ -310,7 +294,7 @@ impl Control {
     }
     pub fn data(&mut self, verb: &str, path: &str, offset: u64) -> io::Result<Stream> {
         let mut response = self.command("EPSV", "")?;
-        if self.peer.is_ipv4() && matches!(response.code, 500 | 501 | 502 | 504 | 522) {
+        if self.peer.is_ipv4() && response.error_kind()? == ErrorKind::Unsupported {
             response = self.command("PASV", "")?;
             response.expect(&[227])?;
         } else {
@@ -378,4 +362,39 @@ impl Read for Transfer {
         self.confirmed = true;
         Ok(0)
     }
+}
+
+#[test]
+fn module_decodes_only_well_formed_passive_ports() {
+    let reply = |code, text: &str| Reply {
+        code,
+        line: text.into(),
+    };
+    assert_eq!(
+        reply(229, "229 OK (!!!65535!)").passive_port().unwrap(),
+        65535
+    );
+    assert_eq!(
+        reply(227, "227 OK (192,0,2,4,8,1)").passive_port().unwrap(),
+        2049
+    );
+    for (code, text) in [
+        (229, "229 OK (|||0|)"),
+        (229, "229 OK (|||+21|)"),
+        (229, "229 OK (|||65536|)"),
+        (229, "229 OK (|||1234|extra)"),
+        (227, "227 OK (256,0,2,4,8,1)"),
+        (227, "227 OK (192,0,2,4,8,1,1)"),
+        (227, "227 OK (192,0,2,4,0,0)"),
+    ] {
+        assert_eq!(
+            reply(code, text).passive_port().unwrap_err().kind(),
+            ErrorKind::InvalidData
+        );
+    }
+    assert_eq!(reply(522, "").error_kind().unwrap(), ErrorKind::Unsupported);
+    assert_eq!(
+        reply(530, "").error_kind().unwrap(),
+        ErrorKind::PermissionDenied
+    );
 }

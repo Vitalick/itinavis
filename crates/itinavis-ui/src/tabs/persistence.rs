@@ -139,19 +139,30 @@ impl Workspace {
                     let slot = &self.files[&tab];
                     let pane = slot.pane.read(cx);
                     let folder = pane.folder();
-                    let resume = Resume::capture(slot, cx);
-                    if !named
-                        && ((slot.attempt.is_some() && slot.resume.is_none())
-                            || matches!(
-                                resume,
-                                Some(
-                                    Resume::Server { profile: None, .. }
-                                        | Resume::Hidden
-                                        | Resume::Stream { .. }
-                                )
-                            ))
-                    {
-                        continue;
+                    let mut resume = Resume::capture(slot, cx);
+                    if !named {
+                        if slot.attempt.is_some() && slot.resume.is_none() {
+                            continue;
+                        }
+                        match &mut resume {
+                            Some(Resume::Server { profile: None, .. } | Resume::Hidden) => continue,
+                            Some(Resume::Stream {
+                                protocol,
+                                device,
+                                missing,
+                            }) => {
+                                // Keep only an existing offline placeholder. Live streams,
+                                // custom names and device paths are private to the session.
+                                if slot.resume.is_none()
+                                    || Shell::stream_provider(protocol).is_none()
+                                {
+                                    continue;
+                                }
+                                *device = None;
+                                *missing = false;
+                            }
+                            _ => {}
+                        }
                     }
                     if resume.is_none() && (folder.source.is_remote() || !restorable(&folder.path))
                     {
@@ -185,10 +196,10 @@ impl Workspace {
                             Default::default()
                         },
                         linked_files: None,
-                        title: slot
-                            .title
-                            .clone()
-                            .filter(|_| !matches!(resume, Some(Resume::Hidden))),
+                        title: slot.title.clone().filter(|_| {
+                            !matches!(resume, Some(Resume::Hidden))
+                                && (named || !matches!(resume, Some(Resume::Stream { .. })))
+                        }),
                         pinned: slot.pinned,
                         locked: pane.path_locked(),
                         navigation: pane.navigation(),

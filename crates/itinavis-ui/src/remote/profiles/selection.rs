@@ -357,8 +357,8 @@ impl Manager {
             ) {
                 continue;
             }
-            if profile.unavailable() {
-                self.error = Some("storage_unknown");
+            if let Some(reason) = profile.disabled_reason() {
+                self.error = Some(reason);
                 cx.notify();
                 return;
             }
@@ -370,6 +370,11 @@ impl Manager {
             let mut request = Request::from_profile(profile, &store.data, anchor);
             // Row actions override the resolved mode for this attempt only.
             request.prefs.mode = Some(mode);
+            if let Err(key) = request.prepare_plugins() {
+                self.error = Some(key);
+                cx.notify();
+                return;
+            }
             request.target = self.profile_destination(cx);
             requests.push(request);
         }
@@ -412,11 +417,18 @@ impl Manager {
 
     pub(super) fn selection_actions(&self, cx: &Context<Self>) -> AnyElement {
         let store = self.store.read(cx);
+        let channels = SshChannels::current();
         let storage = store
             .data
             .profiles
             .iter()
             .any(|p| store.checked.contains(&p.id) && p.storage.is_some());
+        let can_open_files = store
+            .data
+            .profiles
+            .iter()
+            .filter(|p| store.checked.contains(&p.id))
+            .all(|p| !p.unavailable() && (p.storage.is_some() || channels.files));
         div()
             .flex()
             .flex_col()
@@ -449,7 +461,7 @@ impl Manager {
                         .items_center()
                         .child(
                             ButtonGroup::new("server-open-selected")
-                                .when(!storage, |g| {
+                                .when(!storage && channels.terminal, |g| {
                                     g.child(self.connect_button(
                                         "server-open-ssh",
                                         None,
@@ -458,14 +470,16 @@ impl Manager {
                                         cx,
                                     ))
                                 })
-                                .child(self.connect_button(
-                                    "server-open-files",
-                                    None,
-                                    Mode::Files,
-                                    storage,
-                                    cx,
-                                ))
-                                .when(!storage, |g| {
+                                .when(can_open_files, |g| {
+                                    g.child(self.connect_button(
+                                        "server-open-files",
+                                        None,
+                                        Mode::Files,
+                                        storage,
+                                        cx,
+                                    ))
+                                })
+                                .when(!storage && channels.both(), |g| {
                                     g.child(self.connect_button(
                                         "server-open-many",
                                         None,
@@ -476,7 +490,11 @@ impl Manager {
                                 }),
                         )
                         .when(storage, |d| {
-                            d.child(div().text_xs().child(label("server_files_only")))
+                            d.child(div().text_xs().child(label(if can_open_files {
+                                "server_files_only"
+                            } else {
+                                "plugin_unavailable"
+                            })))
                         }),
                 )
             })

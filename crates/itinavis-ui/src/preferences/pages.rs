@@ -233,6 +233,14 @@ impl Preferences {
                 ),
                 self.check("buttons", draft.buttons, |p, v| p.draft.buttons = v, cx),
                 self.check("cmdline", draft.command, |p, v| p.draft.command = v, cx),
+                Field::new(
+                    "plugins_status",
+                    Button::new("preferences-plugins")
+                        .label(label("plugins_status"))
+                        .on_click(cx.listener(|form, _, win, cx| {
+                            let _ = form.owner.update(cx, |w, cx| w.show_plugins(win, cx));
+                        })),
+                ),
             ],
             Section::Appearance => {
                 let mode = if draft.appearance == Appearance::System {

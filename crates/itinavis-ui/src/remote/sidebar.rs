@@ -91,7 +91,7 @@ impl Workspace {
         }
         state.width = state.width.max(MIN_WIDTH);
         self.server_view = state;
-        if state.visible && self.servers.is_none() {
+        if state.visible && self.servers.is_none() && crate::menus::Item::Servers.available() {
             self.servers = Some(Manager::sidebar(self, None, win, cx));
         }
         if self.floating_servers() {
@@ -100,6 +100,9 @@ impl Workspace {
     }
 
     pub(crate) fn toggle_servers(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if !crate::menus::Item::Servers.available() {
+            return;
+        }
         self.server_view.visible = !self.servers_visible();
         if self.server_view.visible {
             self.server_dialog_return = None;
@@ -344,7 +347,12 @@ impl Workspace {
         .detach();
     }
 
-    pub(crate) fn quick_connect(&self, win: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn quick_connect(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if !SshChannels::current().terminal {
+            self.notice = Some(label("plugin_unavailable"));
+            cx.notify();
+            return;
+        }
         let host = cx.new(|cx| InputState::new(win, cx).placeholder(label("host")));
         let user = cx.new(|cx| InputState::new(win, cx).placeholder(profiles::system_user()));
         let port = cx.new(|cx| InputState::new(win, cx).default_value("22"));

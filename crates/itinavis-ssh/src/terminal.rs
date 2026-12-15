@@ -8,7 +8,7 @@ use async_channel::{Receiver, Sender, TrySendError};
 use russh::ChannelMsg;
 use tokio::runtime::Runtime;
 
-use super::ChannelHandle;
+use super::{ChannelHandle, channel_policy};
 
 enum Request {
     Data(Vec<u8>),
@@ -32,16 +32,19 @@ impl Terminal {
         channel: ChannelHandle,
         emulation: Emulation,
         via: Option<Arc<super::Connection>>,
+        policy: channel_policy::Pty,
     ) -> Self {
-        let (input, requests) = async_channel::bounded(256);
-        let (responses, output) = async_channel::bounded(64);
+        let (input, requests) = async_channel::bounded(policy.input);
+        let (responses, output) = async_channel::bounded(policy.output);
         let status = Arc::new(OnceLock::new());
         let result = status.clone();
         runtime.spawn(async move {
             let (mut reader, writer) = channel.split();
             let read = async {
+                let mut signal = None;
                 while let Some(message) = reader.wait().await {
                     match message {
+                        ChannelMsg::ExtendedData { .. } if !policy.merge_extended => {}
                         ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
                             if responses.send(data.to_vec()).await.is_err() {
                                 break;
@@ -50,11 +53,17 @@ impl Terminal {
                         ChannelMsg::ExitStatus { exit_status } => {
                             let _ = result.set(exit_status);
                         }
+                        ChannelMsg::ExitSignal { signal_name, .. } => {
+                            signal = channel_policy::signal_status(&signal_name);
+                        }
                         // SSH EOF ends the data stream only. OpenSSH can deliver
                         // exit-status between EOF and channel close.
                         ChannelMsg::Close => break,
                         _ => {}
                     }
+                }
+                if let Some(status) = signal {
+                    let _ = result.set(status);
                 }
             };
             let write = async {

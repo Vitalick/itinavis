@@ -2,6 +2,7 @@ use super::*;
 use crate::settings::{DoubleClick, TabWidth};
 use gpui_kit::base::{Transition, TransitionState, transition};
 use gpui_kit::component::{Icon, menu::ContextMenuExt};
+use itinavis_plugins::{Plugin, enabled};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -322,31 +323,41 @@ impl Workspace {
                 action("tab_title", |w, id, win, cx| w.title_dialog(id, win, cx))
                     .disabled(slot.attempt.is_some()),
             )
-            .item(action("tab_duplicate", |w, id, win, cx| {
-                w.create_tab(id, None, win, cx)
-            }))
+            .when(slot.terminal_tab || enabled(Plugin::Files), |menu| {
+                menu.item(action("tab_duplicate", |w, id, win, cx| {
+                    w.create_tab(id, None, win, cx)
+                }))
+            })
             .item(action("tab_detach", |w, id, win, cx| {
                 w.new_window(Some(id), win, cx)
             }))
-            .item(action("tab_local", |w, id, win, cx| {
-                w.create_tab(id, Some(w.local.clone()), win, cx);
-                w.update_pane(cx, |p, cx| p.edit_path(win, cx));
-            }))
-            .item(action("local_terminal", |w, id, win, cx| {
-                w.local_terminal_dialog(id, win, cx)
-            }))
+            .when(enabled(Plugin::Files), |menu| {
+                menu.item(action("tab_local", |w, id, win, cx| {
+                    w.create_tab(id, Some(w.local.clone()), win, cx);
+                    w.update_pane(cx, |p, cx| p.edit_path(win, cx));
+                }))
+            })
+            .when(enabled(Plugin::LocalTerminal), |menu| {
+                menu.item(action("local_terminal", |w, id, win, cx| {
+                    w.local_terminal_dialog(id, win, cx)
+                }))
+            })
             .when(self.can_cd_here(id, cx), |menu| {
                 menu.item(action("terminal_cd_here_hint", Self::cd_here))
             })
-            .item(action("stream_session", |w, id, win, cx| {
-                w.stream_dialog(id, win, cx)
-            }))
-            .item(
-                action("tab_connect", |w, id, win, cx| {
-                    w.connect_at(Some(id), win, cx)
-                })
-                .disabled(self.connecting),
-            )
+            .when(menus::Item::Stream.available(), |menu| {
+                menu.item(action("stream_session", |w, id, win, cx| {
+                    w.stream_dialog(id, win, cx)
+                }))
+            })
+            .when(menus::Item::Session.available(), |menu| {
+                menu.item(
+                    action("tab_connect", |w, id, win, cx| {
+                        w.connect_at(Some(id), win, cx)
+                    })
+                    .disabled(self.connecting),
+                )
+            })
             .item(
                 action("tab_pin", |w, id, _, cx| {
                     let tab = w.files.get_mut(&id).unwrap();
@@ -355,14 +366,16 @@ impl Workspace {
                 })
                 .checked(slot.pinned),
             )
-            .item(
-                action("tab_lock", |w, id, _, cx| {
-                    w.files[&id]
-                        .pane
-                        .update(cx, |p, cx| p.set_path_locked(!p.path_locked(), cx));
-                })
-                .checked(slot.pane.read(cx).path_locked()),
-            )
+            .when(enabled(Plugin::Files), |menu| {
+                menu.item(
+                    action("tab_lock", |w, id, _, cx| {
+                        w.files[&id]
+                            .pane
+                            .update(cx, |p, cx| p.set_path_locked(!p.path_locked(), cx));
+                    })
+                    .checked(slot.pane.read(cx).path_locked()),
+                )
+            })
             .item(
                 action("tab_close", |w, id, win, cx| w.close_tab(id, win, cx))
                     .disabled(slot.pinned || self.locked(id, cx)),
@@ -378,10 +391,12 @@ impl Workspace {
                     .disabled(self.groups[&group].tabs.last() == Some(&id)),
                 )
             })
-            .item(
-                action("tab_reopen", |w, _, win, cx| w.reopen_tab(win, cx))
-                    .disabled(self.closed.is_empty()),
-            );
+            .when(enabled(Plugin::Files), |menu| {
+                menu.item(
+                    action("tab_reopen", |w, _, win, cx| w.reopen_tab(win, cx))
+                        .disabled(self.closed.is_empty()),
+                )
+            });
         for (caption, target) in Self::other_windows(cx) {
             let owner = cx.weak_entity();
             menu = menu.item(PopupMenuItem::new(caption).on_click(move |_, win, cx| {
@@ -398,15 +413,17 @@ impl Workspace {
                 w.lock_dialog(id, false, win, cx)
             }));
         }
-        if slot.session.as_ref().is_some_and(|s| s.has_terminal()) {
-            menu = menu.item(action("server_new_terminal", |w, id, win, cx| {
-                w.open_terminal(id, win, cx)
-            }));
-            if slot.terminal_tab {
+        if let Some(session) = slot.session.as_ref().filter(|s| s.has_ssh_transport()) {
+            if session.has_terminal() {
+                menu = menu.item(action("server_new_terminal", |w, id, win, cx| {
+                    w.open_terminal(id, win, cx)
+                }));
+            }
+            if slot.terminal_tab && enabled(Plugin::Sftp) {
                 menu = menu.item(action("server_files", |w, id, win, cx| {
                     w.focus_files(id, win, cx)
                 }));
-            } else if !slot.direct_root() {
+            } else if !slot.terminal_tab && enabled(Plugin::Sftp) && !slot.direct_root() {
                 let key = if slot.is_elevated(cx) {
                     "sudo_files_off"
                 } else {

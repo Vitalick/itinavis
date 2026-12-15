@@ -1,6 +1,6 @@
 //! A process-local JSON Lines adapter. A single worker executes operations
 //! in order. The stdin reader remains available to cancel active or queued IDs.
-use super::{cli, dispatch, error_code, flag, invalid, result_code, watch};
+use super::{availability, cli, dispatch, error_code, flag, invalid, result_code, watch};
 use clap::{Arg, ArgMatches, Command, parser::ValueSource};
 use itinavis_analysis::Scan;
 use itinavis_files::CopyProgress;
@@ -29,7 +29,7 @@ const MAX_SCRIPT_CALLS: usize = 128;
 const MAX_PENDING: usize = 32;
 const METHODS: &[&str] = &[
     "list", "stat", "search", "analyze", "compare", "sync", "mkdir", "copy", "move", "rename",
-    "delete", "chmod",
+    "delete", "chmod", "plugins",
 ];
 
 pub fn command() -> Command {
@@ -99,7 +99,13 @@ struct Policy {
 }
 impl Policy {
     fn capabilities(&self) -> Value {
-        json!({"version":1,"methods":METHODS,"controls":["capabilities","cancel","status"],"permissions":self,
+        let methods: Vec<_> = METHODS
+            .iter()
+            .copied()
+            .filter(|m| availability::available(m))
+            .collect();
+        json!({"version":1,"methods":methods,"controls":["capabilities","cancel","status"],"permissions":self,
+            "analysis_details":availability::require_action("analyze").is_ok(),
             "limits":{"line_bytes":MAX_LINE,"reply_bytes":MAX_REPLY,"arguments":MAX_ARGS,"rows":MAX_ROWS,
             "pending":MAX_PENDING,"requests":MAX_CALLS,"script_bytes":MAX_SCRIPT,"script_requests":MAX_SCRIPT_CALLS}})
     }
@@ -204,6 +210,7 @@ impl Policy {
                 return Err(invalid("reduce the per-root --limit or number of roots"));
             }
         }
+        availability::check(&method, &params)?;
         Ok(Call {
             id,
             action: Action::Operation { method, params },

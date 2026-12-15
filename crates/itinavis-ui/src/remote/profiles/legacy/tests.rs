@@ -86,6 +86,59 @@ async fn open_manager(
 }
 
 #[gpui_kit::test]
+async fn xml_menu_waits_for_the_catalog_without_opening_a_tab(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    let xml = temp.path().join("sessions.xml");
+    std::fs::write(
+        &xml,
+        r#"<VanDyke><key name="Sessions"><key name="One">
+        <string name="Protocol Name">SSH2</string><string name="Hostname">demo.test</string>
+        </key></key></VanDyke>"#,
+    )
+    .unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::init_workspace(folder, true, true, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1050.), px(760.)));
+    cx.update_window(window, |_, win, cx| {
+        let store = Store::open(Ok(path.clone()), cx);
+        workspace.update(cx, |w, cx| {
+            assert!(w.server_store.0.set(store).is_ok());
+            w.import_server_xml(win, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(cx.did_prompt_for_paths(), enabled(Plugin::Import));
+    if !enabled(Plugin::Import) {
+        return;
+    }
+    cx.simulate_path_prompt_response(|_| Some(vec![xml.clone()]));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find("legacy-apply").visible());
+        assert!(workspace.read(cx).files.is_empty());
+        assert!(!workspace.read(cx).servers_visible());
+        win.close_dialog(cx);
+    })
+    .unwrap();
+    assert!(!path.exists());
+}
+
+#[gpui_kit::test]
 async fn inspect_xml_before_choosing_an_identity_and_saving(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("profiles.json");

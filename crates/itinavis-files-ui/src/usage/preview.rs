@@ -85,11 +85,18 @@ impl FilePane {
                 format_size(job.scan.progress().bytes, self.options.exact_bytes)
             ));
         }
-        if let Some(bytes) = entry.size
-            && self.partial.is_some()
-            && let Some((report, root)) = self.snapshots.get(&self.folder.at(entry.path.clone()))
-            && !report.nodes[root].complete
-        {
+        if let Some(bytes) = entry.size {
+            let location = self.folder.at(entry.path.clone());
+            let incomplete = if let Some((report, root)) = self.snapshots.get(&location) {
+                !report.nodes[root].complete
+            } else {
+                self.snapshots
+                    .total(&location)
+                    .is_some_and(|report| report.progress.skipped != 0)
+            };
+            if !incomplete {
+                return None;
+            }
             return Some(format!(
                 "≥ {}",
                 format_size(bytes, self.options.exact_bytes)
@@ -117,7 +124,9 @@ impl FilePane {
         self.sizes.errors.remove(&path);
         if self.scan.is_none() {
             self.start_scan(location, false, cx);
-        } else if self.snapshots.get(&location).is_none() {
+        } else if self.snapshots.get(&location).is_none()
+            && self.snapshots.total(&location).is_none()
+        {
             self.sizes.queue.push_back(path);
         }
         cx.emit(PaneEvent::Selection);
@@ -214,7 +223,8 @@ impl FilePane {
             .gap_2()
             .min_w_0();
         let pending = pane.measurement_pending(&path);
-        let cached = pane.snapshots.get(&pane.folder.at(path.clone()));
+        let location = pane.folder.at(path.clone());
+        let cached = pane.snapshots.get(&location);
         let mut details = false;
         let mut refresh = false;
         if let Some(job) = pane.scan.as_ref().filter(|job| job.path == path) {
@@ -284,6 +294,30 @@ impl FilePane {
             }
             details = true;
             refresh = true;
+        } else if let Some(report) = pane.snapshots.total(&location) {
+            let progress = report.progress;
+            info = info
+                .child(
+                    div()
+                        .text_lg()
+                        .child(format_size(progress.bytes, pane.options.exact_bytes)),
+                )
+                .child(format!(
+                    "{} {} · {} {}",
+                    label("files"),
+                    progress.files,
+                    label("folder_tree"),
+                    progress.folders.saturating_sub(1)
+                ));
+            if progress.skipped != 0 {
+                info = info.child(
+                    div()
+                        .text_color(theme.danger)
+                        .child(label("folder_partial")),
+                );
+            }
+            details = true;
+            refresh = true;
         } else {
             info = info.child(if entry.size.is_some() {
                 label("folder_expired")
@@ -299,6 +333,7 @@ impl FilePane {
                     .child(label("folder_remote_hint")),
             );
         }
+        details &= crate::ActivityKind::Space.enabled();
         let owner = source.downgrade();
         let target = path.clone();
         let action = Button::new("folder-measure")

@@ -11,8 +11,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-const EXAMPLES: &str = r"# md=itinavis-viewer-v1|C:\Viewers\itinavis-outline.exe
-# md=itinavis-viewer-v1|/opt/viewers/itinavis-outline
+const EXAMPLES: &str = r"# md,markdown=itinavis-viewer-v1|plugins/itinavis-outline
+# csv,tsv,jsonl,ndjson=itinavis-viewer-v1|plugins/itinavis-table
 # pdf,djvu=C:\Viewers\reader.wlx64
 # log=C:\Viewers\text.exe
 # txt=/opt/viewers/text
@@ -52,15 +52,66 @@ fn is_wlx(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("wlx") || ext.eq_ignore_ascii_case("wlx64"))
 }
 
+// Keep existing F3 rules working after an in-place upgrade. Only the two
+// shipped SDK helpers moved. An existing or custom program always wins.
+fn relocated_viewer(program: &Path, app: &Path) -> Option<PathBuf> {
+    let name = program.file_name()?;
+    let bundled = ["itinavis-outline", "itinavis-table"].iter().any(|stem| {
+        name == std::ffi::OsStr::new(&format!("{stem}{}", std::env::consts::EXE_SUFFIX))
+    });
+    let mut beside_app = program.parent() == Some(app);
+    if cfg!(target_os = "macos") && app.ends_with("Itinavis.app/Contents/MacOS") {
+        beside_app |= program.parent() == app.ancestors().nth(3);
+    }
+    if !bundled || !beside_app || program.try_exists().ok()? {
+        return None;
+    }
+    let moved = app.join("plugins").join(name);
+    moved.is_file().then_some(moved)
+}
+
 impl ViewerPlugin {
     /// Resolve the first explicitly configured association. A missing file or
     /// unknown extension leaves the built-in viewer in charge.
     pub fn for_file(file: &Path) -> io::Result<Option<Self>> {
+        if !itinavis_plugins::enabled(itinavis_plugins::Plugin::Viewer) {
+            return Ok(None);
+        }
+        let registry = itinavis_plugins::registry();
+        let fallback = || {
+            registry
+                .addons()
+                .iter()
+                .find(|a| a.kind == "lister" && a.matches_path(file))
+                .and_then(|a| Self::from_addon(a, file))
+        };
         match fs::read_to_string(plugin_config_path()?) {
-            Ok(config) => Self::resolve(file, &config),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Ok(config) => {
+                let mut selected = Self::resolve(file, &config)?;
+                if let Some(plugin) = &mut selected
+                    && plugin.preview
+                    && let Ok(exe) = std::env::current_exe()
+                    && let Some(app) = exe.parent()
+                    && let Some(moved) = relocated_viewer(&plugin.program, app)
+                {
+                    plugin.program = moved;
+                }
+                Ok(selected
+                    .or_else(fallback)
+                    .filter(|p| registry.viewer_enabled(&p.program)))
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(fallback()),
             Err(e) => Err(e),
         }
+    }
+
+    pub fn from_addon(addon: &itinavis_plugins::Addon, file: &Path) -> Option<Self> {
+        (addon.kind == "lister" && addon.matches_path(file)).then(|| Self {
+            program: addon.program.clone(),
+            extension: extension(file).unwrap_or_default().into(),
+            preview: true,
+            blocks: false,
+        })
     }
 
     /// Resolve a file name against trusted viewer configuration. An association
@@ -93,7 +144,9 @@ impl ViewerPlugin {
             }
             let viewer = viewer.trim();
             let (preview, program) = match viewer.split_once('|') {
-                Some((sdk::VERSION | sdk::BLOCKS_VERSION, path)) => (true, PathBuf::from(path)),
+                Some((sdk::VERSION | sdk::BLOCKS_VERSION, path)) => {
+                    (true, itinavis_config::plugin_path(Path::new(path))?)
+                }
                 Some(_) if !Path::new(viewer).is_absolute() => {
                     return Err(io::ErrorKind::Unsupported.into());
                 }
@@ -163,7 +216,7 @@ impl ViewerPlugin {
         }
         let (bytes, truncated) = read_prefix(input)?;
         let temp = self.stage(bytes.as_slice())?;
-        let mut command = Command::new(&self.program);
+        let mut command = itinavis_plugins::helper_command(&self.program);
         command
             .current_dir(self.program.parent().ok_or(io::ErrorKind::InvalidInput)?)
             .arg(if self.blocks {
@@ -235,10 +288,10 @@ impl ViewerPlugin {
         if !fs::metadata(&path)?.is_file() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let mut command = Command::new(&self.program);
+        let mut command = itinavis_plugins::helper_command(&self.program);
         #[cfg(windows)]
         if is_wlx(&self.program) {
-            command = Command::new(std::env::current_exe()?);
+            command = itinavis_plugins::helper_command(&std::env::current_exe()?);
             command.arg(HOST_MODE);
         }
         let status = command
@@ -374,6 +427,54 @@ mod tests {
 
     fn demo() -> PathBuf {
         std::env::temp_dir().join("Viewer with spaces.exe")
+    }
+
+    #[test]
+    fn portable_viewer_rules_are_anchored_to_the_application_and_opt_in() {
+        let exe = std::env::current_exe().unwrap();
+        for (file, name) in [
+            ("test.md", "itinavis-outline"),
+            ("data.csv", "itinavis-table"),
+        ] {
+            let file = Path::new(file);
+            assert!(ViewerPlugin::resolve(file, EXAMPLES).unwrap().is_none());
+            let rules = EXAMPLES.replace("# ", "");
+            let viewer = ViewerPlugin::resolve(file, &rules).unwrap().unwrap();
+            assert!(viewer.is_preview());
+            assert_eq!(
+                viewer.program,
+                exe.with_file_name("plugins")
+                    .join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
+            );
+        }
+        for invalid in [
+            "md=plugins/app.exe",
+            "md=itinavis-viewer-v1|plugins/../app.exe",
+        ] {
+            assert!(ViewerPlugin::resolve(Path::new("x.md"), invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn legacy_rules_follow_only_missing_bundled_viewers() {
+        let root = tempfile::tempdir().unwrap();
+        let app = root.path();
+        let plugins = app.join("plugins");
+        fs::create_dir(&plugins).unwrap();
+        for name in ["itinavis-outline", "itinavis-table", "other"] {
+            let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+            let old = app.join(&name);
+            let moved = plugins.join(&name);
+            assert!(relocated_viewer(&old, app).is_none());
+            fs::write(&moved, []).unwrap();
+            assert_eq!(
+                relocated_viewer(&old, app),
+                name.starts_with("itinavis-").then_some(moved)
+            );
+            assert!(relocated_viewer(&app.join("custom").join(name), app).is_none());
+            fs::write(&old, []).unwrap();
+            assert!(relocated_viewer(&old, app).is_none());
+        }
     }
 
     #[test]

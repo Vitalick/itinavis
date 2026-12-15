@@ -1,6 +1,24 @@
 use super::*;
 use itinavis_storage::{Credentials, S3Profile};
 
+pub(super) fn available_kinds() -> impl Iterator<Item = &'static str> {
+    SshChannels::current()
+        .any()
+        .then_some("storage_ssh")
+        .into_iter()
+        .chain(
+            [
+                (Plugin::S3, "storage_s3"),
+                (Plugin::Rclone, "storage_rclone"),
+                (Plugin::WebDav, "storage_dav"),
+                (Plugin::Http, "storage_http"),
+                (Plugin::Ftp, "storage_ftp"),
+            ]
+            .into_iter()
+            .filter_map(|(plugin, key)| enabled(plugin).then_some(key)),
+        )
+}
+
 pub(super) struct StorageForm {
     pub kind: Picker,
     pub auth: Picker,
@@ -25,27 +43,17 @@ impl StorageForm {
     pub fn new(win: &mut Window, cx: &mut Context<Manager>) -> Self {
         let picker = |keys: Vec<_>, win: &mut Window, cx: &mut Context<Manager>| {
             cx.new(|cx| {
+                let selected = (!keys.is_empty()).then(|| IndexPath::new(0));
                 SelectState::new(
                     keys.into_iter().map(Choice).collect::<Vec<_>>(),
-                    Some(IndexPath::new(0)),
+                    selected,
                     win,
                     cx,
                 )
             })
         };
         Self {
-            kind: picker(
-                vec![
-                    "storage_ssh",
-                    "storage_s3",
-                    "storage_rclone",
-                    "storage_dav",
-                    "storage_http",
-                    "storage_ftp",
-                ],
-                win,
-                cx,
-            ),
+            kind: picker(available_kinds().collect(), win, cx),
             auth: picker(
                 vec!["s3_env", "s3_profile", "s3_manual", "s3_public"],
                 win,
@@ -123,7 +131,9 @@ impl StorageForm {
                 settings.bucket = url.clone();
                 "storage_ftp"
             }
-            None | Some(Storage::Unavailable(_)) => "storage_ssh",
+            None | Some(Storage::Unavailable(_)) => {
+                available_kinds().next().unwrap_or("storage_ssh")
+            }
         };
         self.path_style = settings.path_style;
         self.read_only = settings.read_only;
@@ -281,10 +291,18 @@ impl Manager {
     pub(super) fn queue_profiles(
         owner: WeakEntity<Workspace>,
         store: Entity<Store>,
-        requests: Vec<Request>,
+        mut requests: Vec<Request>,
         win: &mut Window,
         cx: &mut App,
     ) {
+        // Check the whole selection before asking for a single credential.
+        if let Err(key) = requests.iter_mut().try_for_each(Request::prepare_plugins) {
+            let _ = owner.update(cx, |w, cx| {
+                w.notice = Some(label(key));
+                cx.notify();
+            });
+            return;
+        }
         let Some(index) = requests.iter().position(Request::needs_storage_login) else {
             let _ = owner.update(cx, |w, cx| w.queue_connections(requests, win, cx));
             return;
@@ -402,6 +420,11 @@ impl Manager {
         let Some(s) = self.storage.settings(cx) else {
             return;
         };
+        if let Some(key) = s.disabled_reason() {
+            self.error = Some(key);
+            cx.notify();
+            return;
+        }
         let credentials = match s.validate().and_then(|_| self.storage.credentials(cx)) {
             Ok(c) => c,
             Err(error) => {

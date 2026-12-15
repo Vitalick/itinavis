@@ -1,8 +1,10 @@
 //! Only direct children of the exported Sessions tree are eligible.
 //! Resolve explicit credential references for the user name only. Never
 //! import host trust, scripts, or encrypted third-party secret material.
-use super::Report;
-use super::{Catalog, Choice, Plan, Session, catalog};
+use super::{
+    Catalog, Choice, Plan, Plugin, Report, Session, catalog, classify, dispatch, rules, symbol,
+    translate,
+};
 use itinavis_terminal::{Emulation, Scheme};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -44,29 +46,24 @@ fn credentials(root: Node<'_, '_>) -> Users {
 }
 
 fn scheme(s: &str) -> Option<&'static str> {
-    match s.trim().to_ascii_lowercase().as_str() {
-        "solarized light" | "solarized-light" => Some(Scheme::SolarizedLight),
-        "solarized dark" | "solarized-dark" => Some(Scheme::SolarizedDark),
-        "white / black" | "white on black" | "dark" | "monochrome" => Some(Scheme::Dark),
-        "black / white" | "black on white" | "light" => Some(Scheme::Light),
-        "green / black" | "green on black" => Some(Scheme::Green),
-        "amber / black" | "amber on black" => Some(Scheme::Amber),
-        _ => None,
-    }
-    .map(Scheme::key)
+    let result = translate(rules::COLOR, s);
+    Scheme::ALL
+        .into_iter()
+        .map(Scheme::key)
+        .find(|key| symbol(key) == result)
 }
 
 fn auth_method(value: &str) -> Option<&'static str> {
-    let auth = value.to_ascii_lowercase();
-    let methods = auth.split(',').map(str::trim).collect::<Vec<_>>();
-    match methods.as_slice() {
-        ["publickey"] => Some("ssh_public_auto"),
-        ["publickey", "keyboard-interactive", "password", ..] => Some("ssh_prompts_auto"),
-        ["password"] => Some("ssh_only_password"),
-        ["keyboard-interactive"] => Some("ssh_interactive"),
-        ["none"] => Some("ssh_only_name"),
-        _ => None,
-    }
+    let result = translate(rules::AUTH, value);
+    [
+        "ssh_public_auto",
+        "ssh_prompts_auto",
+        "ssh_only_password",
+        "ssh_interactive",
+        "ssh_only_name",
+    ]
+    .into_iter()
+    .find(|key| symbol(key) == result)
 }
 
 fn local_directory(path: &str) -> Option<String> {
@@ -106,25 +103,7 @@ impl Report {
                 continue;
             }
             // Names only. Never retain script text, private paths or credential blobs.
-            if !matches!(
-                name,
-                "Protocol Name"
-                    | "Transfer Protocol Name"
-                    | "Hostname"
-                    | "Username"
-                    | "[SSH2] Port"
-                    | "Cols"
-                    | "Rows"
-                    | "Scrollback"
-                    | "Is Session"
-                    | "Emulation"
-                    | "Enable Xterm-256color"
-                    | "Credential Title"
-                    | "Sftp Tab Remote Directory"
-                    | "Initial Directory"
-                    | "[FTP] Port"
-                    | "FTP Port"
-            ) {
+            if translate(rules::HANDLED, name) != 1 {
                 self.review.insert(name.to_owned());
             }
         }
@@ -174,9 +153,11 @@ impl Plan {
             Zeroizing::new(String::from_utf8(std::mem::take(&mut *bytes)).map_err(|_| INVALID)?)
         };
         Self::xml(text.trim_start_matches('\u{feff}'), base)
+            .map(|plan| plan.filter_plugins(super::blocker))
     }
 
     fn xml(text: &str, base: &Catalog) -> Result<Self, &'static str> {
+        super::check_format()?;
         let document = Document::parse_with_options(
             text,
             ParsingOptions {
@@ -287,25 +268,28 @@ impl Plan {
                 }
             }
             let files = field(node, "string", "Transfer Protocol Name").unwrap_or("");
-            let protocol = match (
-                terminal.to_ascii_lowercase().as_str(),
-                files.to_ascii_lowercase().as_str(),
-            ) {
-                ("ssh2" | "ssh", _) => "SSH2",
-                ("sftp", _) | (_, "sftp") => "SFTP",
-                (_, "ftp") | ("ftp", _) => "FTP",
-                (_, "ftps") | ("ftps", _) => "FTPS",
+            let transfer = classify(files);
+            let choice = dispatch(
+                Plugin::Import,
+                rules::CHOOSE,
+                rules::pair(classify(terminal), transfer),
+            )
+            .map_err(|_| "plugin_unavailable")?;
+            let class = choice & !rules::REVIEW_TRANSFER;
+            report.also_sftp = class == rules::SSH && transfer == rules::SFTP;
+            let protocol = match class {
+                rules::SSH => "SSH2",
+                rules::SFTP => "SFTP",
+                rules::FTP => "FTP",
+                rules::FTPS => "FTPS",
                 _ => "",
             };
-            if protocol == "SSH2"
-                && !files.is_empty()
-                && !matches!(files.to_ascii_lowercase().as_str(), "sftp" | "none")
-            {
+            if choice & rules::REVIEW_TRANSFER != 0 {
                 report.review.insert("Transfer Protocol Name".into());
             }
             let result = (|| {
                 if protocol.is_empty() {
-                    if terminal.eq_ignore_ascii_case("Local Shell") {
+                    if class == rules::LOCAL {
                         return Err("legacy_local_shell");
                     }
                     return Err("legacy_unsupported");
@@ -317,7 +301,7 @@ impl Plan {
                 {
                     return Err("legacy_duplicate");
                 }
-                let ftp = matches!(protocol, "FTP" | "FTPS");
+                let ftp = matches!(class, rules::FTP | rules::FTPS);
                 let port = if ftp {
                     field(node, "dword", "[FTP] Port")
                         .or_else(|| field(node, "dword", "FTP Port"))
@@ -355,7 +339,7 @@ impl Plan {
                     initial_directory,
                     s3: None,
                 }
-                .profile(group, draft)?;
+                .profile(group, draft, class)?;
                 for key in [
                     "Sftp Tab Local Directory V2",
                     "Initial Local Directory V2",
@@ -469,6 +453,69 @@ mod tests {
     <string name="Transfer Protocol Name">SFTP</string></key><key name="Legacy"><string name="Protocol Name">Telnet</string>
     <string name="Hostname">old.test</string></key></key></key>
     <key name="Other"><key name="Ignored"><string name="Hostname">DO_NOT_IMPORT</string></key></key></VanDyke>"#;
+
+    #[test]
+    fn missing_plugins_exclude_only_affected_sessions_and_explain_every_skip() {
+        let base = Catalog::default();
+        let source = EXPORT.replace(
+            r#"<key name="Legacy">"#,
+            r#"<key name="Ftp"><string name="Hostname">ftp.test</string><string name="Username">user</string><string name="Protocol Name">FTP</string></key>
+            <key name="Ftps"><string name="Hostname">ftps.test</string><string name="Username">user</string><string name="Transfer Protocol Name">FTPS</string></key>
+            <key name="Legacy">"#,
+        );
+        let mut plan = Plan::xml(&source, &base)
+            .unwrap()
+            .filter_plugins(|p| (!matches!(p, Plugin::Ssh | Plugin::Terminal)).then_some(p.id()));
+        assert_eq!(
+            plan.skipped_plugins(),
+            BTreeMap::from([("ftp", 2), ("sftp", 1)])
+        );
+        assert_eq!(plan.rows[4].reason, Some("legacy_unsupported"));
+        let imported = plan.apply(&base).unwrap();
+        assert_eq!(imported.profiles.len(), 1);
+        assert_eq!(
+            imported.profiles[0].prefs.mode,
+            Some(catalog::Mode::Terminal)
+        );
+        for row in &plan.rows[1..4] {
+            assert!(!row.checked && !row.selectable() && !row.in_scope(true));
+            assert_eq!(row.reason, Some("plugin_unavailable"));
+            assert!(row.profile.is_none());
+        }
+        plan.rows[1].checked = true;
+        assert_eq!(plan.apply(&base).err(), Some("plugin_unavailable"));
+    }
+
+    #[test]
+    fn paired_session_uses_sftp_without_a_terminal_and_names_a_missing_transport() {
+        let base = Catalog::default();
+        let plan = Plan::xml(EXPORT, &base)
+            .unwrap()
+            .filter_plugins(|p| (p == Plugin::Terminal).then_some("terminal"));
+        let imported = plan.apply(&base).unwrap();
+        assert_eq!(imported.profiles.len(), 2);
+        assert!(
+            imported
+                .profiles
+                .iter()
+                .all(|p| p.prefs.mode == Some(catalog::Mode::Files))
+        );
+        assert_eq!(plan.rows[0].protocol, "SFTP");
+        let plan = Plan::xml(EXPORT, &base)
+            .unwrap()
+            .filter_plugins(|p| matches!(p, Plugin::Ssh | Plugin::Sftp).then_some("ssh"));
+        assert_eq!(plan.skipped_plugins(), BTreeMap::from([("ssh", 2)]));
+        assert!(plan.apply(&base).unwrap().profiles.is_empty());
+        let terminal_only = EXPORT.replacen(
+            r#"<string name="Transfer Protocol Name">SFTP</string>"#,
+            "",
+            1,
+        );
+        let plan = Plan::xml(&terminal_only, &base)
+            .unwrap()
+            .filter_plugins(|p| (p == Plugin::Terminal).then_some("terminal"));
+        assert_eq!(plan.skipped_plugins(), BTreeMap::from([("terminal", 1)]));
+    }
 
     #[test]
     fn xml_preview_is_scoped_selective_and_repeatable() {

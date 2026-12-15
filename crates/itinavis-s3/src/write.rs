@@ -1,6 +1,6 @@
 //! Conditional publication and server-side copying.
 use crate::object::{header, version};
-use crate::transport::{Reply, encode};
+use crate::transport::Reply;
 use crate::{Client, Object, invalid, malformed, validate_etag, validate_key};
 use http::Method;
 use serde::Deserialize;
@@ -144,10 +144,10 @@ impl Client {
         validate_key(&source.key)?;
         validate_etag(&source.etag)?;
         validate_key(target)?;
-        let mut path = format!("{}/{}", self.bucket(), encode(&source.key, true));
+        let mut path = format!("{}/{}", self.bucket(), self.encode(&source.key, true));
         if let Some(version) = &source.version_id {
             path.push_str("?versionId=");
-            path.push_str(&encode(version, false));
+            path.push_str(&self.encode(version, false));
         }
         let copy = ("x-amz-copy-source", path.as_str());
         let checked = ("x-amz-copy-source-if-match", source.etag.as_str());
