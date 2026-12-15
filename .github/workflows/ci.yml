@@ -25,7 +25,13 @@ jobs:
       - run: rustup default stable
       - run: cargo fmt --all -- --check
       - run: cargo check --locked --workspace --no-default-features
+      - name: Check host and plugin dependencies
+        shell: pwsh
+        run: ./packaging/Test-PluginBoundary.ps1
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Build native plugins for tests
+        shell: pwsh
+        run: ./packaging/Build-Plugins.ps1
       - run: cargo test --locked --workspace --all-features
       - name: Test SDK examples and partial installations
         if: runner.os == 'Windows'
@@ -38,6 +44,9 @@ jobs:
       - run: cargo test --locked -p itinavis-local --test stream -- --ignored
       - run: cargo tree --locked --duplicates
       - run: cargo build --locked --release -p itinavis-ui -p itinavis-cli -p itinavis-outline -p itinavis-table
+      - name: Build release plugins
+        shell: pwsh
+        run: ./packaging/Build-Plugins.ps1 -Release
       - run: ./target/release/itinavis-cli --help
       - name: Package the native build
         shell: pwsh

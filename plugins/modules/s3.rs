@@ -1,6 +1,7 @@
 #[path = "../../sdk/native/s3.rs"]
 mod abi;
 #[path = "../../sdk/native/plugin.rs"]
+#[macro_use]
 pub mod sdk;
 
 register! {

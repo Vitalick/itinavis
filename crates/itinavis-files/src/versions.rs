@@ -5,17 +5,19 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Revision {
     pub id: String,
     pub etag: String,
     pub current: bool,
     /// None denotes a delete marker. Zero bytes is an ordinary empty object.
     pub size: Option<u64>,
+    #[serde(with = "crate::file_time")]
     pub modified: Option<SystemTime>,
     pub storage_class: Option<String>,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct History {
     pub entries: Vec<Revision>,
     pub next: Option<String>,

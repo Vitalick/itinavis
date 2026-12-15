@@ -21,6 +21,7 @@ $pluginFiles = @($legacyPlugins | ForEach-Object { "plugins\$_" }) + $modules
 $requested = @($Plugins -split ',' | ForEach-Object { $_.Trim() -replace '^itinavis-(outline|table)$','$1' } | Where-Object { $_ })
 if ($Plugins -and !$requested.Count) { throw 'Specify plugin identifiers or use -CoreOnly.' }
 if ('sftp' -in $requested) { $requested += 'ssh' }
+if ('http' -in $requested) { $requested += 'webdav' }
 if ('outline' -in $requested -or 'table' -in $requested) { $requested += 'viewer' }
 $selected = foreach ($id in $requested) {
     if ($id -in $moduleIds) { "plugins\itinavis-$id.dll" }

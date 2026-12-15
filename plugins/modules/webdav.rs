@@ -1,4 +1,5 @@
 #[path = "../../sdk/native/plugin.rs"]
+#[macro_use]
 pub mod sdk;
 
 register! {

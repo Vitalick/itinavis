@@ -1,0 +1,174 @@
+use super::*;
+use std::time::{Duration, UNIX_EPOCH};
+
+const ID: u128 = u128::MAX - 1;
+
+struct Fixture;
+impl FileSource for Fixture {
+    fn is_remote(&self) -> bool {
+        true
+    }
+    fn is_elevated(&self) -> bool {
+        true
+    }
+    fn transfer_endpoint(&self) -> Option<(&str, u16)> {
+        Some(("unit-test", 22))
+    }
+    fn transfer_id(&self, _: &Path) -> io::Result<Option<u128>> {
+        Ok(Some(ID))
+    }
+    fn list(&self, folder: &Path) -> io::Result<Vec<Entry>> {
+        let mut item = Entry::posix(folder.join("данные.txt"), Kind::File, Some(3));
+        item.metadata.modified = Some(UNIX_EPOCH - Duration::new(1, 23));
+        item.metadata.permissions = Some(0o600);
+        Ok(vec![item])
+    }
+    fn open(&self, _: &Path) -> io::Result<Box<dyn Read + Send>> {
+        Ok(Box::new(&b"abc"[..]))
+    }
+    fn publish(&self, _: &Path, expected: Option<u128>, input: &mut dyn Read) -> io::Result<()> {
+        if expected != Some(ID) {
+            return Err(ErrorKind::AlreadyExists.into());
+        }
+        let mut buf = Vec::new();
+        input.read_to_end(&mut buf)?;
+        if buf != b"abc" {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        Ok(())
+    }
+    fn copy_from_session(
+        &self,
+        source: &dyn FileSource,
+        _: &Path,
+        _: &Path,
+        advance: &mut dyn FnMut(u64) -> io::Result<()>,
+    ) -> io::Result<bool> {
+        if !(source as &dyn std::any::Any).is::<Fixture>() {
+            return Ok(false);
+        }
+        advance(2)?;
+        advance(1)?;
+        Ok(true)
+    }
+    fn flat_tree(
+        &self,
+        _: &Path,
+        check: &dyn Fn() -> io::Result<()>,
+    ) -> io::Result<Option<TreeListing>> {
+        check()?;
+        Ok(Some(TreeListing::default()))
+    }
+}
+
+unsafe extern "C" fn invoke(call: *mut Call) -> u32 {
+    // SAFETY: this test is both halves of a synchronous provider call.
+    unsafe { dispatch(call, |_, data| Ok(Reply::Json(data.to_vec()))) }
+}
+
+fn client(plugin: Plugin) -> Client {
+    Client { plugin, invoke }
+}
+
+fn mount(plugin: Plugin) -> (u64, Location) {
+    let id = store(Location {
+        path: "/".into(),
+        source: Arc::new(Fixture),
+    });
+    (
+        id,
+        client(plugin).handle(id).unwrap().into_location().unwrap(),
+    )
+}
+
+#[test]
+fn location_metadata_streams_and_lifetimes_roundtrip() {
+    let (id, loc) = mount(Plugin::Ssh);
+    assert!(loc.source.is_elevated());
+    assert_eq!(loc.source.transfer_endpoint(), Some(("unit-test", 22)));
+    let item = loc
+        .source
+        .list_page(&loc.path, None)
+        .unwrap()
+        .entries
+        .pop()
+        .unwrap();
+    assert_eq!(item.path, Path::new("/данные.txt"));
+    assert_eq!(
+        item.metadata.modified,
+        Some(UNIX_EPOCH - Duration::new(1, 23))
+    );
+    assert_eq!(item.metadata.permissions, Some(0o600));
+    let identity = loc.source.transfer_id(&item.path).unwrap();
+    assert_eq!(identity, Some(ID));
+    let mut reader = loc.source.open(&item.path).unwrap();
+    loc.source
+        .publish(&item.path, identity, &mut reader)
+        .unwrap();
+    assert_eq!(
+        loc.source
+            .publish(&item.path, None, &mut reader)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::AlreadyExists
+    );
+    let remaining = loc.source.open(&item.path).unwrap();
+    drop(loc);
+    assert!(get::<Location>(id).is_err());
+    assert_eq!(io::read_to_string(remaining).unwrap(), "abc");
+}
+
+#[test]
+fn server_copy_uses_provider_side_sessions_and_propagates_cancellation() {
+    let (_, source) = mount(Plugin::Ssh);
+    let (_, dest) = mount(Plugin::Ssh);
+    let (_, unrelated) = mount(Plugin::Ftp);
+    let copy = |from: &Location, advance: &mut dyn FnMut(u64) -> io::Result<()>| {
+        dest.source.copy_from_session(
+            from.source.as_ref(),
+            Path::new("/a"),
+            Path::new("/b"),
+            advance,
+        )
+    };
+    let mut deltas = Vec::new();
+    assert!(
+        copy(&source, &mut |n| {
+            deltas.push(n);
+            Ok(())
+        })
+        .unwrap()
+    );
+    assert_eq!(deltas, [2, 1]);
+    assert!(!copy(&unrelated, &mut |_| panic!("cross-provider copy")).unwrap());
+    let cancel = || {
+        Err(io::Error::new(
+            ErrorKind::Interrupted,
+            "cancelled by caller",
+        ))
+    };
+    assert_eq!(
+        copy(&source, &mut |_| cancel()).unwrap_err().to_string(),
+        "cancelled by caller"
+    );
+    assert_eq!(
+        source
+            .source
+            .flat_tree(&source.path, &cancel)
+            .unwrap_err()
+            .to_string(),
+        "cancelled by caller"
+    );
+}
+
+#[test]
+fn binary_extensions_keep_nuls_and_reject_handles_from_other_providers() {
+    let ssh = client(Plugin::Ssh);
+    let id = store("opaque");
+    let handle = ssh.handle(id).unwrap();
+    assert_eq!(ssh.exchange(Some(&handle), b"a\0\xff").unwrap(), b"a\0\xff");
+    assert!(client(Plugin::Ftp).exchange(Some(&handle), b"").is_err());
+    assert!(get::<Location>(id).is_err());
+    drop(handle);
+    assert!(get::<&str>(id).is_err());
+}

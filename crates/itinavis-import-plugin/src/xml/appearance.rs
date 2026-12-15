@@ -1,7 +1,7 @@
 //! Resolve only the requested display settings. Named tables stay in the
 //! preview document and are never installed globally.
-use super::{Node, Report, catalog::Preferences, field, scheme};
-use crate::terminal::Face;
+use super::{Node, Preferences, Report, field, scheme};
+use crate::wire::Face;
 use std::collections::BTreeMap;
 
 fn bytes(value: &str) -> Option<Vec<u8>> {

@@ -125,7 +125,7 @@ fn signed_bucket_listing_and_private_access() -> io::Result<()> {
 #[test]
 #[ignore = "run testing/docker/Test-MinIO.ps1"]
 fn exact_names_marker_range_and_changed_revision() -> io::Result<()> {
-    let (config, auth, client) = setup();
+    let (config, _, client) = setup();
     let profile = S3Profile {
         endpoint: config.endpoint,
         bucket: config.bucket,
@@ -133,7 +133,12 @@ fn exact_names_marker_range_and_changed_revision() -> io::Result<()> {
         prefix: "корень #1/".into(),
         ..Default::default()
     };
-    let root = profile.connect_with(auth)?;
+    // Both account browsing and mounting borrow the same provider-owned credentials.
+    let credentials = itinavis_storage::Credentials::from_env()?;
+    let browser = profile.bucket_browser(Some(credentials.clone()))?;
+    let root = profile.connect_with(credentials)?;
+    let buckets = browser.list(None)?;
+    assert!(buckets.entries.iter().any(|b| b.name == profile.bucket));
     let source = &root.source;
     let folder = source.child(&root.path, "данные + 100%".as_ref())?;
     source.create_dir(&folder)?;
@@ -155,6 +160,15 @@ fn exact_names_marker_range_and_changed_revision() -> io::Result<()> {
     );
     assert!(source.remove_checked(&path, Kind::File, Some(id)).is_err());
     assert_eq!(read(client.open(key)?)?, b"revision 2");
+    let versions = root.version_store()?;
+    let history = versions.history(&path, None)?;
+    let first = history.entries.iter().find(|r| !r.current).unwrap();
+    assert_eq!(
+        read(versions.read_revision(&path, first, Some(3))?)?,
+        b"abc"
+    );
+    assert!(versions.tags(&path, first)?.is_empty());
+    versions.properties(&path, first)?;
     let current = source.transfer_id(&path)?;
     source.remove_checked(&path, Kind::File, current)?;
     let marker = source.transfer_id(&folder)?;

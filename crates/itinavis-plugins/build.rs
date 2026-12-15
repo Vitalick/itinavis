@@ -69,6 +69,11 @@ fn main() {
             edges("requires:"),
             edges("optional:")
         ));
+        // Cargo providers include their registration alongside the actual
+        // engine. Never overwrite them with a standalone registration stub.
+        if PathBuf::from(format!("../itinavis-{name}-plugin/Cargo.toml")).is_file() {
+            continue;
+        }
         let contract = sdk
             .join(format!("{name}.rs"))
             .metadata()

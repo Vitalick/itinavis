@@ -38,7 +38,7 @@ fn bytes(op: u32, input: &[u8]) -> u64 {
 }
 
 register! {
-    Ssh, 2,
+    Ssh, 3,
     requires: [],
     optional: [Terminal, Sftp],
     schemes: ["ssh"],

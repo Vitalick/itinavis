@@ -1,30 +1,44 @@
 #Requires -Version 7.2
 # Run the same GUI, file pane and SSH binaries beside different physical
-# module sets. Never change a developer's installed or Cargo-built plugins.
+# module sets. Omitted libraries stay in the original build directory.
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path -Parent $PSScriptRoot)
 $previous = $env:ITINAVIS_DISABLE_PLUGINS
 try {
+    & "$PSScriptRoot/Build-Plugins.ps1" -Offline | Out-Null
+    $buildCli = cargo build --offline --locked --message-format json -p itinavis-cli --bin itinavis-cli
+    if ($LASTEXITCODE) {throw 'Failed to build inventory command'}
+    $cli = @($buildCli | ForEach-Object { $_ | ConvertFrom-Json } |
+        Where-Object { $_.reason -eq 'compiler-artifact' -and $_.executable -and $_.target.name -eq 'itinavis-cli' })
+    if ($cli.Count -ne 1) {throw 'Expected one CLI inventory command'}
     $build = cargo test --offline --locked --no-run --message-format json -p itinavis-ui -p itinavis-files-ui -p itinavis-ssh
     if ($LASTEXITCODE) {throw 'Failed to build test programs'}
     $programs = @($build | ForEach-Object { $_ | ConvertFrom-Json } |
-        Where-Object { $_.executable -and $_.profile.test -and $_.target.name -in 'itinavis-ui','itinavis_files_ui','itinavis_ssh' })
+        Where-Object { $_.reason -eq 'compiler-artifact' -and $_.executable -and $_.profile.test -and $_.target.name -in 'itinavis-ui','itinavis_files_ui','itinavis_ssh' })
     if ($programs.Count -ne 3) {throw 'Expected three test programs'}
     $metadata = cargo metadata --format-version 1 --no-deps --locked | ConvertFrom-Json -AsHashtable
     $base = Join-Path $metadata.target_directory "plugin-tests" ([guid]::NewGuid().ToString('N'))
-    $modules = Get-ChildItem (Join-Path $metadata.target_directory 'debug/plugins') -File -Filter 'itinavis-*' |
-        Where-Object Extension -In '.dll','.dylib','.so'
+    $ext = if ($IsWindows) { 'dll' } elseif ($IsMacOS) { 'dylib' } else { 'so' }
+    $modules = @(Get-ChildItem -LiteralPath 'plugins/modules' -File -Filter '*.rs' | ForEach-Object {
+        Get-Item -LiteralPath (Join-Path $metadata.target_directory "debug/plugins/itinavis-$($_.BaseName).$ext")
+    })
     if (!$modules.Count) {throw 'Build did not stage native modules'}
     $cases = @(
         @{Name='core'; Include=@()},
         @{Name='import-only'; Include=@('import')},
+        @{Name='sql-only'; Include=@('sql')},
         @{Name='ssh-only'; Include=@('ssh')},
+        @{Name='sftp-without-ssh'; Include=@('sftp')},
+        @{Name='sftp-with-ssh'; Include=@('ssh','sftp')},
+        @{Name='http-only'; Include=@('http')},
+        @{Name='http-with-webdav'; Include=@('http','webdav')},
+        @{Name='disabled-ssh'; Disable='ssh'},
         @{Name='partial'; Omit=@('ftp','s3','ssh','viewer')},
         @{Name='no-shell'; Disable='terminal'},
         @{Name='full'}
     )
     foreach ($case in $cases) {
-        $env:ITINAVIS_DISABLE_PLUGINS = $case.Disable
+        $env:ITINAVIS_DISABLE_PLUGINS = $case['Disable']
         Write-Output "Testing $($case.Name)"
         $folder = Join-Path $base $case.Name
         $plugins = Join-Path $folder 'plugins'
@@ -32,8 +46,34 @@ try {
         foreach ($module in $modules) {
             $id = $module.BaseName -replace '^itinavis-', ''
             if ($case.ContainsKey('Include') -and $id -notin $case.Include) {continue}
-            if ($id -in $case.Omit) {continue}
+            if ($id -in $case['Omit']) {continue}
             Copy-Item -LiteralPath $module.FullName -Destination $plugins
+        }
+        $inventory = Join-Path $folder (Split-Path -Leaf $cli[0].executable)
+        Copy-Item -LiteralPath $cli[0].executable -Destination $inventory
+        $registry = & $inventory --portable plugins | ConvertFrom-Json
+        if ($LASTEXITCODE -or !$registry.plugins) { throw "Cannot inspect $($case.Name)" }
+        $ssh = $registry.plugins | Where-Object id -eq 'ssh'
+        $sftp = $registry.plugins | Where-Object id -eq 'sftp'
+        $http = $registry.plugins | Where-Object id -eq 'http'
+        if (!$http -or 'webdav' -notin $http.requires) { throw 'HTTP must declare its WebDAV dependency' }
+        if ($case.Name -eq 'http-only' -and
+            ($http.enabled -or $http.status -ne 'dependency' -or 'webdav' -notin $http.blocked_by)) {
+            throw 'HTTP did not report the missing WebDAV engine'
+        }
+        if ($case.Name -eq 'http-with-webdav' -and !$http.enabled) { throw 'HTTP failed to load with WebDAV' }
+        if (!$ssh -or !$sftp -or 'ssh' -notin $sftp.requires) { throw 'SFTP must declare its SSH dependency' }
+        $expectedSsh = $case.Name -in 'ssh-only','sftp-with-ssh','no-shell','full'
+        $expectedSftp = $case.Name -in 'sftp-with-ssh','no-shell','full'
+        if ($ssh.enabled -ne $expectedSsh -or $sftp.enabled -ne $expectedSftp) {
+            throw "Unexpected SSH or SFTP state in $($case.Name)"
+        }
+        if ($case.Name -in 'sftp-without-ssh','disabled-ssh','partial' -and
+            ($sftp.status -ne 'dependency' -or 'ssh' -notin $sftp.blocked_by)) {
+            throw "SFTP did not report the missing SSH dependency in $($case.Name)"
+        }
+        if ($case.Name -eq 'full' -and @($registry.plugins | Where-Object { !$_.enabled }).Count) {
+            throw 'The full installation has disabled providers.'
         }
         foreach ($program in $programs) {
             $filters = @(switch ($program.target.name) {
@@ -42,10 +82,13 @@ try {
                     'empty_window_offers_installed_modules_and_preferences'
                     'catalog_roundtrips_with_disabled_network_plugins'
                     'xml_menu_waits_for_the_catalog_without_opening_a_tab'
+                    'xml_import_requires_the_native_reader'
+                    if ($case.Name -eq 'sql-only') { 'plugin_returns_utf8_and_rejects_writes_before_execution' }
                 }
                 'itinavis_files_ui' {'restored_gallery_and_finder_controls_follow_viewer_availability'}
                 'itinavis_ssh' {
                     if ($case.Name -eq 'ssh-only') {'ssh_channel_policy_is_independent_of_the_file_service'}
+                    if ($case.Name -eq 'sftp-with-ssh') {'each_service_can_be_used_when_the_other_is_disabled'}
                 }
             })
             if (!$filters.Count) {continue}

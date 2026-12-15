@@ -595,7 +595,9 @@ impl Workspace {
                 return session
                     .connection
                     .as_ref()
-                    .ok_or(ConnectError::Rejected("No terminal for this storage"))?
+                    .ok_or(ConnectError::Rejected(
+                        "No terminal for this storage".into(),
+                    ))?
                     .terminal(&session.prefs)
                     .map(|t| (terminal_location(), Some(t)));
             }
@@ -603,7 +605,7 @@ impl Workspace {
                 let mut files = session
                     .connection
                     .as_ref()
-                    .ok_or(ConnectError::Rejected("Files unavailable"))?
+                    .ok_or(ConnectError::Rejected("Files unavailable".into()))?
                     .files()?;
                 if let Some(path) = &session.prefs.remote_dir {
                     files.path = path.into();

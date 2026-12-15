@@ -1,0 +1,135 @@
+use super::{Connection, Mutex, get, store};
+use itinavis_ssh::FileChannel;
+use itinavis_ssh_api::channel::*;
+use std::{
+    panic::{AssertUnwindSafe, catch_unwind},
+    pin::Pin,
+    sync::Arc,
+    task::{Context, Poll, Wake, Waker},
+};
+use tokio::io::ReadBuf;
+
+struct Source {
+    connection: Connection,
+    stream: Mutex<Option<itinavis_ssh::Stream>>,
+}
+impl Drop for Source {
+    fn drop(&mut self) {
+        // russh schedules CHANNEL_CLOSE on the transport's runtime even
+        // when the final reference is released by an SFTP worker.
+        let _entered = self.connection.enter_runtime();
+        drop(
+            self.stream
+                .get_mut()
+                .unwrap_or_else(|e| e.into_inner())
+                .take(),
+        );
+    }
+}
+pub(super) fn publish(c: FileChannel) -> Stream {
+    let endpoint = c.connection.endpoint().clone();
+    let id = store(Source {
+        connection: c.connection,
+        stream: Mutex::new(Some(c.stream)),
+    });
+    Stream {
+        id,
+        endpoint,
+        elevated: c.elevated,
+        password: c.password,
+    }
+}
+
+struct Signal(Notification);
+impl Wake for Signal {
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref()
+    }
+    fn wake_by_ref(self: &Arc<Self>) {
+        (self.0.notify)(self.0.token, false)
+    }
+}
+impl Drop for Signal {
+    fn drop(&mut self) {
+        (self.0.notify)(self.0.token, true)
+    }
+}
+
+unsafe extern "C" fn poll(
+    id: u64,
+    op: u32,
+    buf: *mut u8,
+    len: usize,
+    notify: Notification,
+) -> usize {
+    catch_unwind(AssertUnwindSafe(|| {
+        let waker = Waker::from(Arc::new(Signal(notify)));
+        let mut cx = Context::from_waker(&waker);
+        let Ok(src) = get::<Source>(id) else {
+            return FAILED;
+        };
+        if len > isize::MAX as usize || buf.is_null() {
+            return FAILED;
+        }
+        let Ok(mut stream) = src.stream.lock() else {
+            return FAILED;
+        };
+        let Some(stream) = stream.as_deref_mut() else {
+            return FAILED;
+        };
+        let _entered = src.connection.enter_runtime();
+        let io = Pin::new(stream);
+        let polled = match op {
+            READ => {
+                // SAFETY: READ lends an initialized exclusive buffer until return.
+                let mut dst = ReadBuf::new(unsafe { std::slice::from_raw_parts_mut(buf, len) });
+                io.poll_read(&mut cx, &mut dst)
+                    .map_ok(|_| dst.filled().len())
+            }
+            // SAFETY: WRITE lends an immutable buffer until return.
+            WRITE => io.poll_write(&mut cx, unsafe { std::slice::from_raw_parts(buf, len) }),
+            FLUSH => io.poll_flush(&mut cx).map_ok(|_| 0),
+            SHUTDOWN => io.poll_shutdown(&mut cx).map_ok(|_| 0),
+            _ => return FAILED,
+        };
+        match polled {
+            Poll::Ready(Ok(n)) => n,
+            Poll::Ready(Err(_)) => FAILED,
+            Poll::Pending => PENDING,
+        }
+    }))
+    .unwrap_or(FAILED)
+}
+
+extern "C" fn same(a: u64, b: u64) -> bool {
+    match (get::<Source>(a), get::<Source>(b)) {
+        (Ok(a), Ok(b)) => a.connection.same_scope(&b.connection),
+        _ => false,
+    }
+}
+extern "C" fn copy(id: u64) -> u64 {
+    catch_unwind(|| {
+        let src = get::<Source>(id).ok()?;
+        let stream = src.connection.copy_stream().ok()?;
+        Some(store(Source {
+            connection: src.connection.clone(),
+            stream: Mutex::new(Some(stream)),
+        }))
+    })
+    .ok()
+    .flatten()
+    .unwrap_or_default()
+}
+extern "C" fn release(id: u64) {
+    itinavis_fs_sdk::release(id)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn itinavis_ssh_channels_v1() -> Channels {
+    Channels {
+        poll,
+        same,
+        copy,
+        release,
+    }
+}

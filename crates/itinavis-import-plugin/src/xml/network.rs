@@ -1,7 +1,7 @@
 //! Every imported rule starts disabled and
 //! listeners are restricted to loopback, even for an original wildcard bind.
-use super::{Node, Report, catalog::Preferences, field, rules, symbol, translate};
-use itinavis_ssh::PortForward;
+use super::{Node, Preferences, Report, field, rules, symbol, translate};
+use itinavis_ssh_api::PortForward;
 
 fn rule(value: &str, remote: bool, v3: bool) -> Option<(PortForward, bool)> {
     let mut fields = value.split('|').map(str::trim);

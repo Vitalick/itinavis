@@ -2,7 +2,9 @@ English | [Русский](README.ru.md)
 
 # Itinavis CLI
 
-Build with `cargo build -p itinavis-cli`. Run `itinavis-cli --help` or `itinavis-cli sync --help` for command syntax. Operations return JSON on stdout. Help and version output are plain text. Set `--workspace DIRECTORY` or `--portable` to select the same workspace as the desktop client.
+Build the CLI from the repository root with `cargo build --locked -p itinavis-cli`. For SSH, SFTP, detailed disk usage reports and other native providers, also run `./packaging/Build-Plugins.ps1` in PowerShell 7.2 or later. This places the libraries in `target/debug/plugins/` beside the CLI. For a release build, use `--release` with Cargo and `-Release` with the script.
+
+Run `itinavis-cli --help` or `itinavis-cli sync --help` for command syntax. Operations return JSON on stdout. Help and version output are plain text. Set `--workspace DIRECTORY` or `--portable` to select the same workspace as the desktop client.
 
 Run `itinavis-cli plugins` to inspect module IDs, kinds, required and optional dependencies, status and blocking IDs. A command that needs a missing module stops before it opens a connection. See the [plugin guide](../../PLUGINS.md).
 

@@ -459,7 +459,7 @@ impl SizeMap {
             // Paint parents first. A child's hitbox masks only the covered part
             // of its parent, leaving the frame and heading independently clickable.
             div()
-                .id(target.key())
+                .id(layout::key(target))
                 .test_support()
                 .role(Role::ListBoxOption)
                 .aria_selected(selected)

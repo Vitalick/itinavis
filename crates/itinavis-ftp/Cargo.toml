@@ -6,11 +6,8 @@ rust-version.workspace = true
 authors.workspace = true
 
 [dependencies]
+itinavis-fs-sdk = { path = "../itinavis-fs-sdk" }
+itinavis-files = { path = "../itinavis-files" }
 itinavis-plugins.workspace = true
-itinavis-files = {path="../itinavis-files"}
-chrono = {version="0.4",default-features=false,features=["std"]}
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-rustls-native-certs = "0.8"
-percent-encoding = "2"
-url = "2"
-zeroize = "1"
+serde.workspace = true
+zeroize = { version = "1", features = ["serde"] }

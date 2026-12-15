@@ -1,6 +1,5 @@
 use super::{invalid, malformed};
-#[path = "../../../sdk/native/ftp.rs"]
-mod abi;
+use crate::policy::abi;
 use itinavis_plugins::{Plugin, dispatch, dispatch_bytes};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned, pki_types::ServerName};
 use std::{

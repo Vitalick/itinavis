@@ -10,6 +10,7 @@ param(
     [string]$Destination,
     [ValidatePattern('^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$')]
     [string]$Target,
+    [switch]$Offline,
     [string]$Rustc = $env:RUSTC,
     [string]$Linker = $env:RUSTC_LINKER
 )
@@ -18,6 +19,12 @@ $root = Split-Path -Parent $PSScriptRoot
 $modules = Get-ChildItem -LiteralPath (Join-Path $root 'plugins/modules') -File -Filter '*.rs'
 $source = $modules | Where-Object BaseName -CEQ $Name
 if (!$source) { throw "Unknown native plugin '$Name'. Available plugins: $($modules.BaseName -join ', ')" }
+if (Test-Path -LiteralPath (Join-Path $root "crates/itinavis-$Name-plugin/Cargo.toml") -PathType Leaf) {
+    # Cargo-backed providers need their complete engine and dependencies.
+    # Compiling only the registration source would create a nonfunctional stub.
+    & "$PSScriptRoot/Build-Plugins.ps1" -Release @PSBoundParameters
+    return
+}
 if (!$Rustc) { $Rustc = 'rustc' }
 if (!$Target) {
     $Target = ((& $Rustc -vV) -match '^host: ') -replace '^host: ', ''

@@ -3,7 +3,7 @@ pub mod sdk;
 
 register! {
     Http, 1,
-    requires: [Files],
+    requires: [Files, WebDav],
     optional: [],
     schemes: ["http", "https"],
     commands: [],

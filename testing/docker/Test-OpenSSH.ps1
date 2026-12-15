@@ -37,6 +37,14 @@ if ($WithSudo -and $Callback) {
 }
 $Image = 'lscr.io/linuxserver/openssh-server@sha256:46f115de7c251558297e7e87566fc3fc08544b63e55502b5cf294454db5d29d1'
 $Manifest = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../Cargo.toml')).Path
+if (!$CallbackOnly) {
+    $buildPlugins = Join-Path $PSScriptRoot '../../packaging/Build-Plugins.ps1'
+    if ($WithUI) {
+        & $buildPlugins -Offline | Out-Null
+    } else {
+        & $buildPlugins -Offline -Name ssh,sftp | Out-Null
+    }
+}
 $DockerCommand = (Get-Command docker -CommandType Application | Select-Object -First 1).Source
 $ContainerName = 'itinavis-ssh-' + [guid]::NewGuid().ToString('N')
 $ContainerId = $null
@@ -155,6 +163,8 @@ kill -HUP "$pid"
         }
         & cargo test --manifest-path $Manifest --locked --offline -p itinavis-ssh --lib openssh::live_openssh -- --ignored --exact --nocapture
         if ($LASTEXITCODE -ne 0) { throw 'The Itinavis OpenSSH test failed.' }
+        & cargo test --manifest-path $Manifest --locked --offline -p itinavis-ssh-client --lib live::roundtrip -- --ignored --exact
+        if ($LASTEXITCODE -ne 0) { throw 'SSH/SFTP plugin roundtrip failed.' }
         if ($WithUI) {
             & cargo test --manifest-path $Manifest --locked --offline -p itinavis-ui --bin itinavis-ui remote::attempt::tests::live_ssh_channel_modes_and_folder -- --ignored --exact
             if ($LASTEXITCODE -ne 0) { throw 'The SSH channel and working folder test failed.' }
@@ -175,6 +185,8 @@ kill -HUP "$pid"
                 [Environment]::SetEnvironmentVariable('ITINAVIS_TEST_SFTP_SUDO', $Policy)
                 & cargo test --manifest-path $Manifest --locked --offline -p itinavis-ssh --lib openssh::live_sudo_sftp -- --ignored --exact --nocapture
                 if ($LASTEXITCODE -ne 0) { throw "SFTP sudo test failed for policy $Policy." }
+                & cargo test --manifest-path $Manifest --locked --offline -p itinavis-ssh-client --lib live::sudo -- --ignored --exact
+                if ($LASTEXITCODE -ne 0) { throw "SFTP plugin sudo test failed for policy $Policy." }
             }
         }
     }

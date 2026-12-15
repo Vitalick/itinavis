@@ -10,51 +10,6 @@ mod tests;
 
 type Handle = client::Handle<HostKey>;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum AuthMethod {
-    #[default]
-    Auto,
-    /// Try the local agent and user-selected identities only.
-    PublicKey,
-    /// Public key, then interactive prompts, then a password.
-    PreferInteractive,
-    Name,
-    Agent(Agent),
-    Key(PathBuf),
-    Password,
-    Interactive,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Stage {
-    Resolve,
-    Network,
-    Gateway,
-    Handshake,
-    HostKey,
-    Name,
-    Agent,
-    Key,
-    Password,
-    Interactive,
-    SecondFactor,
-    Forward(u16),
-    Terminal,
-    Files,
-}
-
-/// A local key protected by the application. The vault password stays
-/// separate from both the SSH passphrase and the remote password.
-pub type UnlockIdentity = Box<dyn Fn(&str) -> Option<Zeroizing<String>> + Send + Sync>;
-pub struct ManagedKey {
-    pub id: PathBuf,
-    pub name: String,
-    pub fingerprint: Option<String>,
-    pub unlock: UnlockIdentity,
-}
-
-pub const MANAGED_PREFIX: &str = "itinavis-key:";
-
 pub struct Guide {
     pub managed: Vec<ManagedKey>,
     pub method: AuthMethod,
@@ -63,64 +18,6 @@ pub struct Guide {
     pub keys: Vec<PathBuf>,
     pub preferred: Option<String>,
     pub events: Sender<LoginEvent>,
-}
-
-pub struct Candidate {
-    pub name: String,
-    pub fingerprint: Option<String>,
-    pub method: AuthMethod,
-}
-
-pub enum Prompt {
-    Host {
-        algorithm: String,
-        fingerprint: String,
-    },
-    ReplaceHost {
-        previous: String,
-        algorithm: String,
-        fingerprint: String,
-    },
-    Choose(Vec<Candidate>),
-    UnlockVault(String),
-    Passphrase {
-        path: PathBuf,
-        fingerprint: Option<String>,
-    },
-    Password {
-        key_rejected: bool,
-        second_factor: bool,
-    },
-    Challenge {
-        instructions: String,
-        prompts: Vec<String>,
-    },
-}
-
-pub enum Answer {
-    Trust,
-    /// Separate consent, never fulfilled by the initial-trust response.
-    ReplaceHost {
-        previous: String,
-        fingerprint: String,
-    },
-    Choose(usize),
-    Secret(Zeroizing<String>),
-    Responses(Zeroizing<Vec<String>>),
-    Skip,
-}
-
-pub enum LoginEvent {
-    Stage(Stage),
-    /// Hash of the encrypted local key file. It is never sent over SSH.
-    EncryptedKey([u8; 32]),
-    Methods {
-        password: bool,
-        key: bool,
-        interactive: bool,
-    },
-    Prompt(Prompt, Sender<Answer>),
-    Accepted(AuthMethod, Option<String>),
 }
 
 async fn send(tx: &Sender<LoginEvent>, event: LoginEvent) -> Result<(), ConnectError> {

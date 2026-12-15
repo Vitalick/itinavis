@@ -166,6 +166,11 @@ $inventory = Get-ItinavisTestModules $minimal
 foreach ($id in $nativeIds) {
     if ($inventory[$id].enabled -ne ($id -in 'ssh','sftp')) { throw "Unexpected selective installation: $id" }
 }
+& $setup -NoShortcut -Destination $minimal -Plugins http
+$inventory = Get-ItinavisTestModules $minimal
+foreach ($id in $nativeIds) {
+    if ($inventory[$id].enabled -ne ($id -in 'ssh','sftp','http','webdav')) { throw "Unexpected HTTP dependencies: $id" }
+}
 & $setup -NoShortcut -Destination $minimal -Uninstall
 $ssh = Join-Path $plugins 'itinavis-ssh.dll'
 $detached = Join-Path $base 'detached-ssh.dll'

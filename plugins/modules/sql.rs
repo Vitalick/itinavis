@@ -2,7 +2,7 @@
 pub mod sdk;
 
 register! {
-    Sql, 1,
+    Sql, 2,
     requires: [Files],
     optional: [],
     schemes: [],

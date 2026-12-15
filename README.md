@@ -8,9 +8,10 @@ To copy between folders, press **Ctrl+Shift+T** to add a pane, open the destinat
 
 ## Run
 
-Use Rust 1.100 or later to build the desktop application. Run this command from the repository root.
+Use Rust 1.100 or later. Run the following commands from the repository root in PowerShell 7.2 or later. The first command builds the native plugins for the debug profile, including their protocol libraries. Repeat it after changing a plugin or its SDK.
 
-```sh
+```powershell
+./packaging/Build-Plugins.ps1
 cargo run --locked -p itinavis-ui
 ```
 
@@ -323,8 +324,11 @@ Include each file and directory with its parent and the root. Rows may be out of
 | `itinavis-config` | Configuration files, atomic writes and folder bookmarks. |
 | `itinavis-import` | Read-only INI parsing for supported settings, tabs and columns. |
 | `itinavis-files` / `itinavis-files-ui` | File sources, file operations, virtualized lists, filters and navigation. |
-| `itinavis-ssh` | SSH authentication, SFTP and interactive PTY channels. |
-| `itinavis-s3` / `itinavis-storage` | Signed S3 requests and object key projection into file panes. |
+| `itinavis-ssh-client` / `itinavis-ssh-api` | Client adapter and shared SSH types. |
+| `itinavis-ssh-plugin` / `itinavis-ssh` | SSH authentication, commands and interactive PTY channels. |
+| `itinavis-sftp-plugin` | Remote file access over SSH. |
+| `itinavis-s3-plugin` / `itinavis-s3` | Signed S3 requests and object key projection into file panes. |
+| `itinavis-import-plugin` / `itinavis-sql-plugin` | XML session parsing and read-only database queries. |
 | `itinavis-ftp` / `itinavis-webdav` / `itinavis-rclone` | FTP, FTPS, WebDAV, HTTP and external storage. |
 | `itinavis-local` | Local shells, pipes, network connections and serial devices. |
 | `itinavis-cli` | Command line, synchronization plans, monitoring and scheduled jobs. |
@@ -335,7 +339,21 @@ Include each file and directory with its parent and the root. Rows may be out of
 | `itinavis-viewer` / `itinavis-viewer-ui` | Stream previews, external viewers, Windows plugin host and preview pane. |
 | `itinavis-analysis` | Analyzer interface, progress, cancellation and directory size calculation. |
 
-Implement `FileSource` to add storage, `PreviewHandler` to register a stream format with `Viewer::register`, or `Analyzer` to add a scanner. Run tests with `cargo test --locked --workspace`.
+Implement `FileSource` to add storage, `PreviewHandler` to register a stream format with `Viewer::register`, or `Analyzer` to add a scanner. Prepare the native libraries before running the test suite. Use `-Offline` with the build script if Cargo has already cached every dependency.
+
+```powershell
+./packaging/Build-Plugins.ps1
+./packaging/Test-PluginBoundary.ps1
+cargo test --locked --workspace
+```
+
+For a release, build the host programs and providers separately. The packaging script checks that each Cargo provider matches its staged library. Add `-CoreOnly` to the last command to omit all optional modules from the archive.
+
+```powershell
+cargo build --locked --release -p itinavis-ui -p itinavis-cli -p itinavis-outline -p itinavis-table
+./packaging/Build-Plugins.ps1 -Release
+./packaging/Package.ps1
+```
 
 Run local protocol checks from the repository with PowerShell 7.3 or later, Docker running Linux containers and the Cargo dependencies already downloaded. The Azure and GCS checks also need rclone on PATH. The first run downloads images and some test servers install Debian packages. The scripts use temporary credentials, publish ports on loopback and remove the test containers on exit.
 

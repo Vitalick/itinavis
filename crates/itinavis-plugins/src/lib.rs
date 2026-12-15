@@ -1,6 +1,9 @@
 //! Application module registry. Only the local file and terminal surfaces
 //! belong to the host. A native module owns its routes and dependency edges.
 mod addon;
+mod bridge;
+#[doc(hidden)]
+pub use bridge::{HostQuery, install_bridge};
 #[path = "../../../sdk/native/import.rs"]
 pub mod import;
 mod native;
@@ -142,7 +145,21 @@ pub fn registry() -> &'static Registry {
 }
 
 pub fn enabled(plugin: Plugin) -> bool {
+    if let Some(host) = bridge::host() {
+        return host(plugin, 0, 0, None).is_ok();
+    }
     registry().active & plugin.bit() != 0
+}
+
+/// Resolve an operation only in an enabled, ABI-checked module retained
+/// by the process registry for the full lifetime of the program.
+///
+/// # Safety
+/// T must be the exact C function pointer type of the named SDK operation.
+pub unsafe fn native_symbol<T: Copy>(plugin: Plugin, name: &[u8]) -> Option<T> {
+    let module = handler(plugin, 0x100).ok()?;
+    // SAFETY: caller provides the SDK signature. Registry owns the library.
+    unsafe { module.symbol(name) }
 }
 
 fn handler(plugin: Plugin, op: u32) -> io::Result<&'static native::Module> {
@@ -159,16 +176,25 @@ fn handler(plugin: Plugin, op: u32) -> io::Result<&'static native::Module> {
 }
 
 pub fn dispatch(plugin: Plugin, op: u32, key: u64) -> io::Result<u64> {
+    if let Some(host) = bridge::host() {
+        return host(plugin, op, key, None);
+    }
     Ok(handler(plugin, op)?.query(op, key))
 }
 
 pub fn dispatch_bytes(plugin: Plugin, op: u32, input: &[u8]) -> io::Result<u64> {
+    if let Some(host) = bridge::host() {
+        return host(plugin, op, 0, Some(input));
+    }
     handler(plugin, op)?.bytes(op, input)
 }
 
 pub fn require(plugin: Plugin) -> io::Result<()> {
     if enabled(plugin) {
         return Ok(());
+    }
+    if bridge::host().is_some() {
+        return Err(io::ErrorKind::Unsupported.into());
     }
     let entry = registry()
         .entries

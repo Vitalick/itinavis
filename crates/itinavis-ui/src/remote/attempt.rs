@@ -771,7 +771,8 @@ impl Opened {
         req: &mut Request,
         events: async_channel::Sender<LoginEvent>,
     ) -> Result<Self, ConnectError> {
-        req.prepare_plugins().map_err(ConnectError::Rejected)?;
+        req.prepare_plugins()
+            .map_err(|why| ConnectError::Rejected(why.into()))?;
         if let Some(storage) = req.storage.take() {
             let _ = events.send_blocking(LoginEvent::Stage(Stage::Files));
             return Ok(Self {
@@ -854,10 +855,11 @@ fn problem(error: &ConnectError, stage: Stage) -> &'static str {
             Stage::Interactive | Stage::SecondFactor => "ssh_factor_error",
             _ => "auth_failed",
         },
-        ConnectError::Rejected("plugin_unavailable") => "plugin_unavailable",
-        ConnectError::Rejected("PTY") => "ssh_pty_error",
-        ConnectError::Rejected("shell") => "ssh_shell_error",
-        ConnectError::Rejected("SFTP") | ConnectError::Sftp(_) => "ssh_files_error",
+        ConnectError::Rejected(reason) if reason == "plugin_unavailable" => "plugin_unavailable",
+        ConnectError::Rejected(reason) if reason == "PTY" => "ssh_pty_error",
+        ConnectError::Rejected(reason) if reason == "shell" => "ssh_shell_error",
+        ConnectError::Rejected(reason) if reason == "SFTP" => "ssh_files_error",
+        ConnectError::Sftp(_) => "ssh_files_error",
         ConnectError::LocalForward(_) => "ssh_forward_local_error",
         ConnectError::RemoteForward(_) => "ssh_forward_remote_error",
         ConnectError::InvalidForward(_) => "ssh_forward_invalid_error",

@@ -1,15 +1,18 @@
 //! Independent, read-only SQLite query windows. Results stay in the window.
+#[path = "../../../sdk/native/sql.rs"]
+mod api;
 mod query;
 #[cfg(test)]
 mod tests;
 
 use super::*;
 use crate::controls::{Radio, RadioGroup};
+use api::{Failure, LIMITS, Table};
 use gpui_kit::component::{
     input::{Editor, EditorState, Enter},
     tooltip::Tooltip,
 };
-use query::{Failure, LIMITS, Stop, Table};
+use query::Stop;
 
 const SCHEMA: &str = "SELECT type, name, tbl_name, sql\nFROM sqlite_schema\nWHERE type IN ('table', 'view')\nORDER BY type, name;";
 
@@ -157,6 +160,7 @@ impl Console {
                     }
                     Err(error) => {
                         s.message = match error {
+                            Failure::Unavailable => label("plugin_unavailable"),
                             Failure::File => label("sql_file"),
                             Failure::Cancelled => label("sql_stopped"),
                             Failure::TimedOut => label("sql_timeout"),

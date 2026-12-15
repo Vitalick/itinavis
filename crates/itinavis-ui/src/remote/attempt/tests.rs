@@ -477,7 +477,7 @@ fn login_errors_remain_distinguishable() {
         "changed_key"
     );
     assert_eq!(
-        problem(&ConnectError::Rejected("PTY"), Stage::Terminal),
+        problem(&ConnectError::Rejected("PTY".into()), Stage::Terminal),
         "ssh_pty_error"
     );
     assert_eq!(
@@ -868,8 +868,8 @@ async fn transport_failures_only_offer_endpoint_actions(cx: &mut TestAppContext)
             ConnectError::Io(std::io::ErrorKind::ConnectionReset.into()),
         ),
         (Stage::Forward(8080), ConnectError::LocalForward(8080)),
-        (Stage::Terminal, ConnectError::Rejected("PTY")),
-        (Stage::Files, ConnectError::Rejected("SFTP")),
+        (Stage::Terminal, ConnectError::Rejected("PTY".into())),
+        (Stage::Files, ConnectError::Rejected("SFTP".into())),
     ] {
         cx.update_window(window, |_, win, cx| {
             attempt.update(cx, |a, cx| {

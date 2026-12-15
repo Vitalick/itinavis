@@ -4,6 +4,7 @@ use std::{
     sync::Arc,
 };
 
+use crate::sftp as abi;
 use itinavis_files::{Entry, EntryMetadata, FileSource, Kind};
 use itinavis_plugins::{Plugin, dispatch};
 use russh_sftp::{
@@ -14,12 +15,7 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     runtime::Runtime,
 };
-#[path = "../../../sdk/native/sftp.rs"]
-mod abi;
 mod copy;
-mod sudo;
-pub(super) use sudo::sudo_challenge;
-pub use sudo::{SudoAccess, SudoPassword};
 
 // Classify a failure for callers without losing the server's diagnostic.
 // Decisions about exclusive creation and overwrite always use raw replies.
@@ -47,43 +43,6 @@ pub(super) struct Remote {
     pub elevated: bool,
     pub sftp: SftpSession,
     pub runtime: Arc<Runtime>,
-}
-
-// Only known system executables are eligible. No path, command, credential
-// or other data from a server profile is interpolated into the request.
-const SUDO_MARKER: &[u8] = b"ITINAVIS-SFTP";
-
-fn sudo_command(token: Option<&str>) -> String {
-    let options = match token {
-        Some(token) => format!("-k -S -p {token}"),
-        None => "-n".to_owned(),
-    };
-    format!(
-        r#"/bin/sh -c '
-for server in /usr/lib/openssh/sftp-server /usr/libexec/openssh/sftp-server /usr/lib/ssh/sftp-server /usr/libexec/sftp-server; do
-    if [ -x "$server" ]; then
-        printf ITINAVIS-SFTP
-        exec /usr/bin/sudo {options} -u root -- "$server"
-    fi
-done
-exit 127'"#
-    )
-}
-
-pub(super) async fn sudo_sftp(
-    mut channel: super::ChannelHandle,
-) -> Result<SftpSession, super::ConnectError> {
-    channel.exec(true, sudo_command(None).as_bytes()).await?;
-    super::accepted(&mut channel, "sudo SFTP").await?;
-    let mut stream = channel.into_stream();
-    // A forced internal-sftp command can silently ignore exec. In that case
-    // the server must not get an elevated badge for an ordinary session.
-    let mut prefix = [0; SUDO_MARKER.len()];
-    stream.read_exact(&mut prefix).await?;
-    if prefix != SUDO_MARKER {
-        return Err(super::ConnectError::SudoUnavailable);
-    }
-    Ok(SftpSession::new(stream).await?)
 }
 
 pub(super) fn login_path(path: String) -> io::Result<PathBuf> {

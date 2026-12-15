@@ -40,7 +40,7 @@ use gpui_kit::{
     px, rems,
 };
 use itinavis::label;
-use itinavis_plugins::{dispatch, dispatch_bytes, import as rules, symbol};
+use itinavis_plugins::{dispatch_bytes, import as rules};
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -160,7 +160,7 @@ impl Choice {
 struct Plan {
     rows: Vec<Choice>,
     xml: bool,
-    excluded: Vec<&'static str>,
+    excluded: Vec<String>,
     unknown_sections: usize,
     skipped_commands: usize,
     ids: BTreeSet<uuid::Uuid>,

@@ -19,7 +19,7 @@ itinavis-config = { path = "../itinavis-config" }
 shlex = "2"
 base64 = "0.22"
 notify = "9"
-itinavis-ssh = { path = "../itinavis-ssh" }
+itinavis-ssh = { package = "itinavis-ssh-client", path = "../itinavis-ssh-client" }
 itinavis-storage = { path = "../itinavis-storage" }
 itinavis-rclone = { path = "../itinavis-rclone" }
 itinavis-webdav = { path = "../itinavis-webdav" }

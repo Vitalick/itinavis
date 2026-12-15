@@ -11,37 +11,18 @@ mod versions;
 mod write;
 
 use std::io::{self, ErrorKind};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 pub use auth::Credentials;
-pub use buckets::{Bucket, BucketBrowser, BucketPage};
+pub use buckets::BucketBrowser;
 pub use transport::Client;
 pub use versions::{Version, VersionPage};
 
-/// An endpoint without a bucket or a path. Empty selects regional AWS S3.
-/// Only loopback endpoints may use unencrypted HTTP.
-#[derive(Clone, Debug)]
-pub struct Config {
-    pub endpoint: String,
-    pub region: String,
-    pub bucket: String,
-    pub path_style: bool,
-    pub read_only: bool,
-    pub timeout: Duration,
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            endpoint: String::new(),
-            region: "us-east-1".into(),
-            bucket: String::new(),
-            path_style: false,
-            read_only: false,
-            timeout: Duration::from_secs(30),
-        }
-    }
-}
+#[path = "../../../sdk/native/s3.rs"]
+pub mod abi;
+#[path = "../../../sdk/native/s3_config.rs"]
+mod config;
+pub use config::{Bucket, BucketPage, Config};
 
 /// A returned entity tag retains its HTTP quotes. It is not necessarily a hash.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

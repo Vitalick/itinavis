@@ -1,15 +1,16 @@
-//! Session format policy. The application owns the XML parser, validates the
-//! resulting settings and retains control of credentials and host trust.
+//! Session format policy shared by registration and the XML reader.
+//! The host validates profile settings and retains control of credentials and host trust.
 #[path = "../../sdk/native/import.rs"]
 pub mod format;
 #[path = "../../sdk/native/plugin.rs"]
+#[macro_use]
 pub mod sdk;
 
 use format::*;
 use sdk::symbol;
 
 register! {
-    Import, 2,
+    Import, 3,
     requires: [],
     optional: [Ssh, Sftp, Ftp, S3],
     schemes: [],
@@ -19,7 +20,7 @@ register! {
     bytes: translate,
 }
 
-fn route(operation: u32, key: u64) -> u64 {
+pub fn route(operation: u32, key: u64) -> u64 {
     if operation != CHOOSE {
         return 0;
     }
@@ -34,7 +35,7 @@ fn route(operation: u32, key: u64) -> u64 {
     }
 }
 
-fn translate(operation: u32, input: &[u8]) -> u64 {
+pub fn translate(operation: u32, input: &[u8]) -> u64 {
     // Limit temporary storage even for a malformed field in a large export.
     if input.len() > 4096 {
         return 0;

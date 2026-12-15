@@ -1,8 +1,7 @@
 //! Single-use password challenge on a channel independent of every terminal.
-use super::{SUDO_MARKER, login_path, sudo_command};
+use super::FileChannel;
 use crate::{ChannelHandle, ChannelMsg, ConnectError, Connection, accepted};
-use itinavis_files::Location;
-use russh_sftp::client::SftpSession;
+
 use std::{
     io::{self, Cursor},
     pin::{Pin, pin},
@@ -15,11 +14,49 @@ use tokio::{
 };
 use zeroize::Zeroizing;
 
-/// A single answer for the specific channel that issued the prompt. Drop to cancel.
-pub type SudoPassword = Box<dyn FnOnce(&str) -> Result<Location, ConnectError> + Send>;
+// Only known system executables are eligible. No path, command, credential
+// or other data from a server profile is interpolated into the request.
+const SUDO_MARKER: &[u8] = b"ITINAVIS-SFTP";
 
+fn sudo_command(token: Option<&str>) -> String {
+    let options = match token {
+        Some(token) => format!("-k -S -p {token}"),
+        None => "-n".to_owned(),
+    };
+    format!(
+        r#"/bin/sh -c '
+for server in /usr/lib/openssh/sftp-server /usr/libexec/openssh/sftp-server /usr/lib/ssh/sftp-server /usr/libexec/sftp-server; do
+    if [ -x "$server" ]; then
+        printf ITINAVIS-SFTP
+        exec /usr/bin/sudo {options} -u root -- "$server"
+    fi
+done
+exit 127'"#
+    )
+}
+
+pub(super) async fn sudo_sftp(
+    mut channel: super::ChannelHandle,
+) -> Result<super::Stream, super::ConnectError> {
+    channel.exec(true, sudo_command(None).as_bytes()).await?;
+    super::accepted(&mut channel, "sudo SFTP").await?;
+    let mut stream = channel.into_stream();
+    // A forced internal-sftp command can silently ignore exec. In that case
+    // the server must not get an elevated badge for an ordinary session.
+    let mut prefix = [0; SUDO_MARKER.len()];
+    stream.read_exact(&mut prefix).await?;
+    if prefix != SUDO_MARKER {
+        return Err(super::ConnectError::SudoUnavailable);
+    }
+    Ok(Box::new(stream))
+}
+
+/// A single answer for the specific channel that issued the prompt. Drop to cancel.
+pub type SudoPassword = Box<dyn FnOnce(&str) -> Result<FileChannel, ConnectError> + Send>;
+
+#[cfg(test)]
 pub enum SudoAccess {
-    Ready(Location),
+    Ready(FileChannel),
     Password(SudoPassword),
 }
 
@@ -42,7 +79,7 @@ impl Drop for Pending {
 }
 
 impl Pending {
-    fn answer(self, connection: &Connection, password: &str) -> Result<Location, ConnectError> {
+    fn answer(self, connection: &Connection, password: &str) -> Result<FileChannel, ConnectError> {
         if !valid_password(password) {
             return Err(ConnectError::SudoDenied);
         }
@@ -61,15 +98,9 @@ impl Pending {
             // Never answer a second prompt. If sudo refuses the command or
             // asks again, no SFTP handshake completes and this channel closes.
             let reader = Handshake::Waiting(Box::new(self), Vec::new());
-            let sftp = timeout(
-                Duration::from_secs(10),
-                SftpSession::new(join(reader, writer)),
-            )
-            .await
-            .map_err(|_| ConnectError::SudoDenied)?
-            .map_err(|_| ConnectError::SudoDenied)?;
-            let path = login_path(sftp.canonicalize(".").await?)?;
-            Ok(connection.sftp_location(sftp, path, true))
+            connection
+                .channel_ready(Box::new(join(reader, writer)), true, true)
+                .await
         })
     }
 }
@@ -129,7 +160,7 @@ fn valid_password(password: &str) -> bool {
     !password.is_empty() && !password.contains(['\r', '\n', '\0'])
 }
 
-pub(crate) fn sudo_challenge(connection: &Connection) -> Result<SudoAccess, ConnectError> {
+pub(crate) fn sudo_challenge(connection: &Connection) -> Result<SudoPassword, ConnectError> {
     let channel = connection.wait(async { Ok(connection.ssh.channel_open_session().await?) })?;
     let mut pending = Pending {
         channel: Some(channel),
@@ -146,9 +177,9 @@ pub(crate) fn sudo_challenge(connection: &Connection) -> Result<SudoAccess, Conn
         .map_err(|_| ConnectError::SudoUnavailable)?
     })?;
     let connection = connection.clone();
-    Ok(SudoAccess::Password(Box::new(move |password| {
+    Ok(Box::new(move |password| {
         pending.answer(&connection, password)
-    })))
+    }))
 }
 
 async fn wait_for_prompt(channel: &mut ChannelHandle, marker: &str) -> Result<(), ConnectError> {

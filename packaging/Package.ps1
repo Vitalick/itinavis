@@ -35,6 +35,24 @@ try {
         $binaries = @('itinavis-ui','itinavis-cli')
         $modules = @()
     }
+    # Refuse stale registration-only files left by an older build. The staged
+    # library must match the Cargo provider even when packaging for macOS.
+    $prefix = if ($IsWindows) { '' } else { 'lib' }
+    foreach ($name in $modules) {
+        $id = [IO.Path]::GetFileNameWithoutExtension($name).Substring('itinavis-'.Length)
+        $staged = Join-Path $metadata.target_directory "release/plugins/$name"
+        if (!(Test-Path -LiteralPath $staged -PathType Leaf) -or
+            ((Get-Item -LiteralPath $staged).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Missing or linked $name. Run ./packaging/Build-Plugins.ps1 -Release."
+        }
+        if (Test-Path -LiteralPath "crates/itinavis-$id-plugin/Cargo.toml" -PathType Leaf) {
+            $artifact = Join-Path $metadata.target_directory "release/${prefix}itinavis_$($id.Replace('-', '_'))_plugin.$ext"
+            if (!(Test-Path -LiteralPath $artifact -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $artifact).Hash -ne (Get-FileHash -LiteralPath $staged).Hash) {
+                throw "Stale native provider $id. Run ./packaging/Build-Plugins.ps1 -Release."
+            }
+        }
+    }
     if (!$IsMacOS) {
         foreach ($binary in $binaries) {
             $file = if ($IsWindows) { "$binary.exe" } else { $binary }

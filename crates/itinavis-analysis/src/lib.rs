@@ -12,6 +12,7 @@ use std::{
 };
 
 mod command;
+pub mod map;
 pub mod search;
 mod snapshots;
 pub use snapshots::Snapshots;

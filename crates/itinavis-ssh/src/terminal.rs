@@ -46,7 +46,7 @@ impl Terminal {
                     match message {
                         ChannelMsg::ExtendedData { .. } if !policy.merge_extended => {}
                         ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
-                            if responses.send(data.to_vec()).await.is_err() {
+                            if !data.is_empty() && responses.send(data.to_vec()).await.is_err() {
                                 break;
                             }
                         }

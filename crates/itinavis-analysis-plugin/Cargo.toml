@@ -1,0 +1,16 @@
+[package]
+name = "itinavis-analysis-plugin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+[lib]
+name = "itinavis_analysis_plugin"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+csv = "1"
+itinavis-plugins.workspace = true
+tempfile = "3"

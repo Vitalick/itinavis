@@ -1,18 +1,23 @@
 //! SSH transport shared by SFTP and an interactive terminal.
 mod channel_policy;
 mod exec;
-pub use exec::{CommandOutput, public_key_fingerprint};
+pub use exec::public_key_fingerprint;
+pub use itinavis_ssh_api::*;
+mod sudo;
+#[cfg(test)]
+pub use sudo::SudoAccess;
+pub use sudo::SudoPassword;
+#[cfg(test)]
+#[path = "../../itinavis-sftp-plugin/src/files/mod.rs"]
 mod files;
-pub use files::{SudoAccess, SudoPassword};
 mod forward;
-pub use forward::PortForward;
+#[cfg(test)]
+#[path = "../../../sdk/native/sftp.rs"]
+mod sftp;
+
 mod login;
 mod rotation;
-pub use login::{
-    Answer, AuthMethod, Candidate, Guide, LoginEvent, MANAGED_PREFIX, ManagedKey, Prompt, Stage,
-    key_fingerprint,
-};
-pub use rotation::RotationBlock;
+pub use login::{Guide, key_fingerprint};
 #[cfg(test)]
 mod openssh;
 mod terminal;
@@ -26,96 +31,35 @@ use std::{
     time::Duration,
 };
 
+#[cfg(test)]
 use itinavis_files::Location;
 use itinavis_plugins::{Plugin, require};
 use russh::{
     Channel, ChannelMsg, client,
     keys::{self, HashAlg, PrivateKeyWithHashAlg, PublicKey, known_hosts},
 };
+#[cfg(test)]
 use russh_sftp::client::SftpSession;
 pub use terminal::Terminal;
 use thiserror::Error;
 use tokio::runtime::Builder;
 use zeroize::Zeroizing;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Agent {
-    OpenSsh,
-    Pageant,
+pub trait ChannelIo: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin {}
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin> ChannelIo for T {}
+pub type Stream = Box<dyn ChannelIo>;
+
+#[cfg(not(test))]
+pub struct FileChannel {
+    pub connection: Connection,
+    pub stream: Stream,
+    pub elevated: bool,
+    pub password: bool,
 }
+#[cfg(test)]
+type FileChannel = Location;
 
-/// One SSH keyboard-interactive round. Dropping the challenge cancels authentication.
-pub struct Challenge {
-    pub instructions: String,
-    pub prompts: Vec<String>,
-    reply: async_channel::Sender<Zeroizing<Vec<String>>>,
-}
-
-impl Challenge {
-    pub fn answer(&self, answers: Vec<String>) -> bool {
-        let answers = Zeroizing::new(answers);
-        answers.len() == self.prompts.len() && self.reply.try_send(answers).is_ok()
-    }
-}
-
-/// One connection attempt. The password doubles as the passphrase for a key.
-#[derive(Clone)]
-pub struct Options {
-    pub host: String,
-    pub port: u16,
-    pub user: String,
-    pub password: String,
-    pub private_key: Option<PathBuf>,
-    pub agent: Option<Agent>,
-    pub challenges: Option<async_channel::Sender<Challenge>>,
-    /// Set only after the user verifies this exact fingerprint for this endpoint.
-    pub trusted_fingerprint: Option<String>,
-}
-
-impl Drop for Options {
-    fn drop(&mut self) {
-        zeroize::Zeroize::zeroize(&mut self.password);
-    }
-}
-
-/// Optional profile overrides, borrowed until the login completes.
-#[derive(Clone, Copy, Default)]
-pub struct Transport<'a> {
-    /// Seconds to wait for DNS and the TCP connection, or the jump channel.
-    pub connect_timeout_secs: Option<u32>,
-    /// Zero disables SSH keepalive requests.
-    pub keepalive_secs: Option<u32>,
-    /// Number of unanswered keepalives before disconnecting. Zero disables the limit.
-    pub keepalive_max: Option<u8>,
-    /// Override TCP_NODELAY for a direct connection.
-    pub nodelay: Option<bool>,
-    /// Prefer delayed compression, negotiated only after authentication.
-    pub compression: Option<bool>,
-    /// Restrict local name resolution to IPv4 (4) or IPv6 (6).
-    pub address_family: Option<u8>,
-    pub forwards: &'a [PortForward],
-}
-
-impl Transport<'_> {
-    fn accepts(self, address: &std::net::SocketAddr) -> bool {
-        match self.address_family {
-            None | Some(0) => true,
-            Some(4) => address.is_ipv4(),
-            Some(6) => address.is_ipv6(),
-            _ => false,
-        }
-    }
-
-    fn timeout(self) -> Duration {
-        Duration::from_secs(self.connect_timeout_secs.unwrap_or(30).clamp(1, 600).into())
-    }
-
-    fn keepalive(self) -> Option<Duration> {
-        let secs = self.keepalive_secs.unwrap_or(30).min(3600);
-        (secs != 0).then(|| Duration::from_secs(secs.into()))
-    }
-}
-
+#[cfg(test)]
 /// SFTP starts in the server's canonical login directory.
 pub struct Session {
     pub folder: Location,
@@ -173,6 +117,7 @@ pub enum ConnectError {
     Ssh(#[from] russh::Error),
     #[error(transparent)]
     Keys(#[from] keys::Error),
+    #[cfg(test)]
     #[error(transparent)]
     Sftp(#[from] russh_sftp::client::error::Error),
     #[error(transparent)]
@@ -307,14 +252,7 @@ impl HostKey {
     }
 }
 
-/// Check whether a server address can be used as a literal host in known_hosts.
-pub fn valid_host(host: &str) -> bool {
-    !host.is_empty()
-        && host
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b".-_:".contains(&c))
-}
-
+#[cfg(test)]
 /// Connect on a blocking worker, outside of the GUI and any Tokio runtime.
 pub fn connect(options: Options) -> Result<Session, ConnectError> {
     Connection::open(options)?.both()
@@ -361,6 +299,18 @@ impl Connection {
                 .join(".ssh")
                 .join("known_hosts"),
         };
+        Self::open_with_trust(options, gateway, guide, transport, trust)
+    }
+
+    /// The caller selects the trust store. A plugin has separate process-local
+    /// statics and must not silently fall back to another workspace.
+    pub fn open_with_trust(
+        options: Options,
+        gateway: Option<&Self>,
+        guide: Option<Guide>,
+        transport: Transport<'_>,
+        trust: PathBuf,
+    ) -> Result<Self, ConnectError> {
         if let Some(gateway) = gateway {
             return gateway.jump_guided(options, trust, guide, transport);
         }
@@ -455,46 +405,120 @@ impl Connection {
     }
 
     /// Open SFTP even on servers that disallow interactive shells.
-    pub fn files(&self) -> Result<Location, ConnectError> {
+    pub fn files(&self) -> Result<FileChannel, ConnectError> {
         self.open_sftp(false)
     }
 
     /// Explicit one-channel request. Never changes the transport's user,
     /// sends a password or falls back to a normal SFTP channel on failure.
-    pub fn sudo_files(&self) -> Result<Location, ConnectError> {
+    pub fn sudo_files(&self) -> Result<FileChannel, ConnectError> {
         self.open_sftp(true)
     }
 
     /// Try passwordless access first. Only an explicit sudo password prompt
     /// can yield a single-use challenge on a separate, authenticated channel.
+    #[cfg(test)]
     pub fn request_sudo_files(&self) -> Result<SudoAccess, ConnectError> {
         match self.sudo_files() {
             Ok(location) => Ok(SudoAccess::Ready(location)),
-            Err(ConnectError::SudoUnavailable) => files::sudo_challenge(self),
+            Err(ConnectError::SudoUnavailable) => self.sudo_prompt().map(SudoAccess::Password),
             Err(error) => Err(error),
         }
     }
 
-    fn open_sftp(&self, elevated: bool) -> Result<Location, ConnectError> {
+    pub fn sudo_prompt(&self) -> Result<SudoPassword, ConnectError> {
         require(Plugin::Sftp)?;
-        let (sftp, path) = self.wait(async {
-            let mut channel = self.ssh.channel_open_session().await?;
-            let sftp = if elevated {
-                tokio::time::timeout(Duration::from_secs(10), files::sudo_sftp(channel))
+        sudo::sudo_challenge(self)
+    }
+
+    fn open_sftp(&self, elevated: bool) -> Result<FileChannel, ConnectError> {
+        require(Plugin::Sftp)?;
+        self.wait(async {
+            let stream = if elevated {
+                let channel = self.ssh.channel_open_session().await?;
+                tokio::time::timeout(Duration::from_secs(10), sudo::sudo_sftp(channel))
                     .await
                     .map_err(|_| ConnectError::SudoUnavailable)?
                     .map_err(|_| ConnectError::SudoUnavailable)?
             } else {
-                channel.request_subsystem(true, "sftp").await?;
-                accepted(&mut channel, "SFTP").await?;
-                SftpSession::new(channel.into_stream()).await?
+                self.open_subsystem().await?
             };
-            let path = files::login_path(sftp.canonicalize(".").await?)?;
-            Ok((sftp, path))
-        })?;
+            match self.channel_ready(stream, elevated, false).await {
+                Err(_) if elevated => Err(ConnectError::SudoUnavailable),
+                result => result,
+            }
+        })
+    }
+
+    async fn open_subsystem(&self) -> Result<Stream, ConnectError> {
+        let mut channel = self.ssh.channel_open_session().await?;
+        channel.request_subsystem(true, "sftp").await?;
+        accepted(&mut channel, "SFTP").await?;
+        Ok(Box::new(channel.into_stream()))
+    }
+    pub fn copy_stream(&self) -> Result<Stream, ConnectError> {
+        require(Plugin::Sftp)?;
+        self.wait(self.open_subsystem())
+    }
+    pub fn endpoint(&self) -> &(String, u16) {
+        &self.endpoint
+    }
+
+    /// Calls from another DLL do not inherit our Tokio thread-local context.
+    pub fn enter_runtime(&self) -> tokio::runtime::EnterGuard<'_> {
+        self.runtime.enter()
+    }
+    pub fn same_scope(&self, b: &Connection) -> bool {
+        let a = self;
+        a.endpoint == b.endpoint
+            && a.login == b.login
+            && a.verified_host.is_some()
+            && a.verified_host == b.verified_host
+            && match (&a.via, &b.via) {
+                (None, None) => true,
+                // A name like "localhost" is relative to the gateway. Require
+                // the very same authenticated hop, not a matching display name.
+                (Some(a), Some(b)) => Arc::ptr_eq(&a.ssh, &b.ssh),
+                _ => false,
+            }
+    }
+
+    #[cfg(not(test))]
+    async fn channel_ready(
+        &self,
+        stream: Stream,
+        elevated: bool,
+        password: bool,
+    ) -> Result<FileChannel, ConnectError> {
+        Ok(FileChannel {
+            connection: self.clone(),
+            stream,
+            elevated,
+            password,
+        })
+    }
+
+    // Exercise the same provider directly with injectable test transports.
+    #[cfg(test)]
+    async fn channel_ready(
+        &self,
+        stream: Stream,
+        elevated: bool,
+        password: bool,
+    ) -> Result<Location, ConnectError> {
+        let sftp = if password {
+            tokio::time::timeout(Duration::from_secs(10), SftpSession::new(stream))
+                .await
+                .map_err(|_| ConnectError::SudoDenied)?
+                .map_err(|_| ConnectError::SudoDenied)?
+        } else {
+            SftpSession::new(stream).await?
+        };
+        let path = files::login_path(sftp.canonicalize(".").await?)?;
         Ok(self.sftp_location(sftp, path, elevated))
     }
 
+    #[cfg(test)]
     fn sftp_location(&self, sftp: SftpSession, path: PathBuf, elevated: bool) -> Location {
         let source = Arc::new(files::Remote {
             connection: self.clone(),
@@ -556,6 +580,7 @@ impl Connection {
         ))
     }
 
+    #[cfg(test)]
     fn both(&self) -> Result<Session, ConnectError> {
         Ok(Session {
             folder: self.files()?,

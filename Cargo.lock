@@ -4538,9 +4538,17 @@ dependencies = [
 name = "itinavis-analysis"
 version = "0.2.0"
 dependencies = [
- "csv",
  "itinavis-config",
  "itinavis-files",
+ "itinavis-plugins",
+ "tempfile",
+]
+
+[[package]]
+name = "itinavis-analysis-plugin"
+version = "0.2.0"
+dependencies = [
+ "csv",
  "itinavis-plugins",
  "tempfile",
 ]
@@ -4560,7 +4568,7 @@ dependencies = [
  "itinavis-ftp",
  "itinavis-plugins",
  "itinavis-rclone",
- "itinavis-ssh",
+ "itinavis-ssh-client",
  "itinavis-storage",
  "itinavis-webdav",
  "jiff 0.2.46",
@@ -4639,15 +4647,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "itinavis-fs-sdk"
+version = "0.2.0"
+dependencies = [
+ "itinavis-files",
+ "itinavis-plugins",
+ "serde",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
 name = "itinavis-ftp"
+version = "0.2.0"
+dependencies = [
+ "itinavis-files",
+ "itinavis-fs-sdk",
+ "itinavis-plugins",
+ "serde",
+ "zeroize",
+]
+
+[[package]]
+name = "itinavis-ftp-plugin"
 version = "0.2.0"
 dependencies = [
  "chrono",
  "itinavis-files",
+ "itinavis-fs-sdk",
  "itinavis-plugins",
  "percent-encoding",
  "rustls",
  "rustls-native-certs",
+ "serde",
+ "serde_json",
  "url",
  "zeroize",
 ]
@@ -4659,6 +4692,18 @@ dependencies = [
  "encoding_rs",
  "serde",
  "tempfile",
+]
+
+[[package]]
+name = "itinavis-import-plugin"
+version = "0.2.0"
+dependencies = [
+ "itinavis-ssh-api",
+ "itinavis-terminal",
+ "roxmltree 0.21.2",
+ "serde",
+ "serde_json",
+ "zeroize",
 ]
 
 [[package]]
@@ -4741,6 +4786,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "itinavis-s3-plugin"
+version = "0.2.0"
+dependencies = [
+ "itinavis-files",
+ "itinavis-fs-sdk",
+ "itinavis-plugins",
+ "itinavis-s3",
+ "ring",
+ "serde",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
+name = "itinavis-sftp-plugin"
+version = "0.2.0"
+dependencies = [
+ "itinavis-files",
+ "itinavis-fs-sdk",
+ "itinavis-plugins",
+ "itinavis-ssh-api",
+ "rand 0.10.4",
+ "russh-sftp",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "itinavis-sql-plugin"
+version = "0.2.0"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "itinavis-ssh"
 version = "0.2.0"
 dependencies = [
@@ -4749,6 +4832,7 @@ dependencies = [
  "itinavis-config",
  "itinavis-files",
  "itinavis-plugins",
+ "itinavis-ssh-api",
  "itinavis-terminal",
  "rand 0.10.4",
  "ring",
@@ -4762,15 +4846,61 @@ dependencies = [
 ]
 
 [[package]]
+name = "itinavis-ssh-api"
+version = "0.2.0"
+dependencies = [
+ "async-channel",
+ "serde",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
+name = "itinavis-ssh-client"
+version = "0.2.0"
+dependencies = [
+ "async-channel",
+ "itinavis-config",
+ "itinavis-files",
+ "itinavis-fs-sdk",
+ "itinavis-plugins",
+ "itinavis-ssh-api",
+ "itinavis-terminal",
+ "serde",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
+name = "itinavis-ssh-plugin"
+version = "0.2.0"
+dependencies = [
+ "async-channel",
+ "itinavis-files",
+ "itinavis-fs-sdk",
+ "itinavis-plugins",
+ "itinavis-ssh",
+ "itinavis-ssh-api",
+ "itinavis-terminal",
+ "serde",
+ "serde_json",
+ "tokio",
+ "zeroize",
+]
+
+[[package]]
 name = "itinavis-storage"
 version = "0.2.0"
 dependencies = [
+ "http",
  "itinavis-files",
+ "itinavis-fs-sdk",
+ "itinavis-plugins",
  "itinavis-s3",
- "ring",
  "serde",
  "serde_json",
  "tempfile",
+ "zeroize",
 ]
 
 [[package]]
@@ -4815,7 +4945,7 @@ dependencies = [
  "itinavis-local",
  "itinavis-plugins",
  "itinavis-rclone",
- "itinavis-ssh",
+ "itinavis-ssh-client",
  "itinavis-storage",
  "itinavis-terminal",
  "itinavis-viewer",
@@ -4826,8 +4956,6 @@ dependencies = [
  "raw-window-handle",
  "regex",
  "ring",
- "roxmltree 0.21.2",
- "rusqlite",
  "serde",
  "serde_json",
  "ssh-key",
@@ -4882,6 +5010,17 @@ dependencies = [
 name = "itinavis-webdav"
 version = "0.2.0"
 dependencies = [
+ "itinavis-files",
+ "itinavis-fs-sdk",
+ "itinavis-plugins",
+ "serde",
+ "zeroize",
+]
+
+[[package]]
+name = "itinavis-webdav-plugin"
+version = "0.2.0"
+dependencies = [
  "base64 0.22.1",
  "bytes",
  "chrono",
@@ -4892,10 +5031,13 @@ dependencies = [
  "hyper-rustls",
  "hyper-util",
  "itinavis-files",
+ "itinavis-fs-sdk",
+ "itinavis-plugins",
  "percent-encoding",
  "quick-xml",
  "rustls",
  "serde",
+ "serde_json",
  "sha2 0.10.9",
  "tempfile",
  "tokio",
@@ -10966,6 +11108,7 @@ version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 dependencies = [
+ "serde",
  "zeroize_derive",
 ]
 

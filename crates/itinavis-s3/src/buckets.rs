@@ -1,25 +1,11 @@
 //! Explicit account-level listing. This client cannot perform object operations.
-use crate::{Client, Config, Credentials, invalid, malformed};
+use crate::{Bucket, BucketPage, Client, Config, Credentials, invalid, malformed};
 use http::Method;
 use serde::Deserialize;
 use std::io;
 
 #[derive(Clone)]
 pub struct BucketBrowser(Client);
-
-#[derive(Deserialize, Debug)]
-#[serde(rename_all = "PascalCase")]
-pub struct Bucket {
-    pub name: String,
-    #[serde(rename = "BucketRegion")]
-    pub region: Option<String>,
-    pub creation_date: Option<String>,
-}
-
-pub struct BucketPage {
-    pub entries: Vec<Bucket>,
-    pub next: Option<String>,
-}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]

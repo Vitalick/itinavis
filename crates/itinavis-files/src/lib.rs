@@ -14,7 +14,7 @@ use std::{
 pub use transfer::{CopyProgress, child_path, copy_items};
 
 /// Whether writes use a staged sibling or a provider's conditional commit.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub enum Publication {
     #[default]
     Staged,
@@ -22,6 +22,7 @@ pub enum Publication {
     ReadOnly,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Listing {
     pub entries: Vec<Entry>,
     pub next: Option<String>,
@@ -308,8 +309,9 @@ impl Location {
 }
 
 /// Metadata delivered with the directory listing, with no additional owner lookups.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct EntryMetadata {
+    #[serde(with = "file_time")]
     pub modified: Option<std::time::SystemTime>,
     /// Native Windows file attribute bits.
     pub attributes: Option<u32>,
@@ -319,7 +321,7 @@ pub struct EntryMetadata {
     pub gid: Option<u32>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Entry {
     pub path: PathBuf,
     pub kind: Kind,
@@ -427,7 +429,9 @@ impl Entry {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub enum Kind {
     Folder,
     File,
@@ -435,6 +439,39 @@ pub enum Kind {
 }
 
 pub struct LocalFiles;
+
+// serde's standard SystemTime representation rejects files dated before 1970.
+mod file_time {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    pub fn serialize<S: Serializer>(
+        value: &Option<SystemTime>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        value
+            .map(|time| match time.duration_since(UNIX_EPOCH) {
+                Ok(d) => (false, d),
+                Err(error) => (true, error.duration()),
+            })
+            .serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<SystemTime>, D::Error> {
+        Option::<(bool, Duration)>::deserialize(deserializer)?
+            .map(|(before, duration)| {
+                let time = if before {
+                    UNIX_EPOCH.checked_sub(duration)
+                } else {
+                    UNIX_EPOCH.checked_add(duration)
+                };
+                time.ok_or_else(|| serde::de::Error::custom("file timestamp out of range"))
+            })
+            .transpose()
+    }
+}
 
 impl FileSource for LocalFiles {
     fn local_staging(&self) -> bool {

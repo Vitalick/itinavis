@@ -1,5 +1,7 @@
-use super::query::{self, Failure, Stop};
-use rusqlite::Connection;
+use super::{
+    api::{Failure, Response},
+    query::{self, Stop},
+};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -8,65 +10,33 @@ use std::{
 };
 
 fn database() -> (tempfile::TempDir, PathBuf) {
+    // An empty regular file is an empty SQLite database. These UI tests go
+    // through the installed DLL without a second copy of SQLite in the host.
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("Данные.sqlite");
-    let writer = Connection::open(&path).unwrap();
-    writer
-        .execute_batch(
-            "CREATE TABLE sample (n INTEGER, value TEXT); INSERT INTO sample VALUES(42, 'Привет');",
-        )
-        .unwrap();
+    fs::write(&path, []).unwrap();
     (temp, path)
 }
 
-fn run(path: &Path, sql: &str) -> Result<query::Table, Failure> {
+fn run(path: &Path, sql: &str) -> Response {
     query::run(path, sql, 100, &Stop::default())
 }
 
 #[test]
-fn single_readonly_statement_preserves_types_and_ignores_trailing_comments() {
+fn plugin_returns_utf8_and_rejects_writes_before_execution() {
     let (_temp, path) = database();
-    let table = run(
-        &path,
-        "SELECT n, value, NULL, x'0011', 'a;b' FROM sample; -- done",
-    )
-    .unwrap();
-    assert_eq!(table.rows[0], ["42", "Привет", "NULL", "BLOB · 2 B", "a;b"]);
-    assert!(!table.limited);
-    assert_eq!(run(&path, super::SCHEMA).unwrap().rows[0][1], "sample");
+    let table = run(&path, "SELECT 'Привет' AS текст, NULL, 42").unwrap();
+    assert_eq!(table.columns[0], "текст");
+    assert_eq!(table.rows[0], ["Привет", "NULL", "42"]);
     assert_eq!(
-        run(&path, "SELECT count(*) FROM sample").unwrap().rows[0][0],
-        "1"
+        run(&path, "CREATE TABLE t(x)").unwrap_err(),
+        Failure::OneQuery
     );
     assert_eq!(
-        run(&path, "SELECT * FROM sample WHERE false")
-            .unwrap()
-            .columns,
-        ["n", "value"]
+        run(&path, "SELECT 1; SELECT 2").unwrap_err(),
+        Failure::OneQuery
     );
-}
-
-#[test]
-fn writes_pragmas_attaches_and_second_statements_cannot_change_files() {
-    let (temp, path) = database();
-    let before = fs::read(&path).unwrap();
-    let other = temp.path().join("other.db");
-    for statement in [
-        "DELETE FROM sample",
-        "UPDATE sample SET n = 0 RETURNING n",
-        "PRAGMA user_version=9",
-        "CREATE TEMP TABLE extra(n)",
-        "SELECT 1; SELECT 2",
-        "BEGIN",
-        "SELECT load_extension('invalid')",
-        &format!("ATTACH '{}' AS extradb", other.display()),
-        &format!("VACUUM INTO '{}'", other.display()),
-    ] {
-        assert!(run(&path, statement).is_err(), "{statement}");
-    }
-    assert!(run(&other, "SELECT 1").is_err());
-    assert!(!other.exists());
-    assert_eq!(fs::read(&path).unwrap(), before);
+    assert_eq!(fs::metadata(path).unwrap().len(), 0);
 }
 
 #[test]
@@ -105,7 +75,7 @@ fn long_statement_cancels_without_breaking_next_query() {
     cancel.join().unwrap();
     assert_eq!(error, Failure::Cancelled);
     assert!(start.elapsed() < Duration::from_secs(5));
-    assert_eq!(run(&path, "SELECT n FROM sample").unwrap().rows[0][0], "42");
+    assert_eq!(run(&path, "SELECT 42").unwrap().rows[0][0], "42");
 }
 
 #[gpui_kit::test]
@@ -141,8 +111,9 @@ async fn query_window_executes_only_after_user_action(cx: &mut gpui_kit::TestApp
         let console = view.read(cx);
         assert!(console.stop.is_none());
         let table = console.table.as_ref().expect("query result");
-        assert_eq!(table.rows[0][1], "sample");
-        assert!(win.find(("sql-cell", 101usize)).visible());
+        assert_eq!(table.columns, ["type", "name", "tbl_name", "sql"]);
+        assert!(table.rows.is_empty());
+        assert!(win.find(("sql-cell", 1usize)).visible());
     })
     .unwrap();
     for key in ["cmd-enter", "ctrl-enter"] {

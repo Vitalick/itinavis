@@ -1,7 +1,35 @@
 //! Translate named terminal keys and the user's intent to log output only.
 //! Do not retain arbitrary command text, imported paths or log templates.
-use super::{Emulation, Node, Report, catalog::Preferences, field};
-use crate::terminal::{Keymap, Logging};
+use super::{Emulation, Node, Preferences, Report, field};
+use crate::wire::{Keymap, Logging};
+
+const KEYS: &[&str] = &[
+    "backspace",
+    "delete",
+    "insert",
+    "home",
+    "end",
+    "pageup",
+    "pagedown",
+    "up",
+    "down",
+    "left",
+    "right",
+    "tab",
+    "escape",
+    "f1",
+    "f2",
+    "f3",
+    "f4",
+    "f5",
+    "f6",
+    "f7",
+    "f8",
+    "f9",
+    "f10",
+    "f11",
+    "f12",
+];
 
 fn named_key(name: &str) -> Option<&'static str> {
     let name = name.trim();
@@ -11,10 +39,7 @@ fn named_key(name: &str) -> Option<&'static str> {
         "VK_NEXT" => "pagedown",
         _ => name.strip_prefix("VK_").unwrap_or(name),
     };
-    Keymap::KEYS
-        .iter()
-        .copied()
-        .find(|k| k.eq_ignore_ascii_case(name))
+    KEYS.iter().copied().find(|k| k.eq_ignore_ascii_case(name))
 }
 
 fn binding(line: &str) -> Option<(&'static str, &'static str)> {

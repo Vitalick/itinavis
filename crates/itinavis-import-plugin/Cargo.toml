@@ -1,0 +1,18 @@
+[package]
+name = "itinavis-import-plugin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[lib]
+name = "itinavis_import_plugin"
+crate-type = ["cdylib"]
+
+[dependencies]
+itinavis-ssh-api = { path = "../itinavis-ssh-api" }
+itinavis-terminal = { path = "../itinavis-terminal" }
+roxmltree = "0.21"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zeroize = "1"

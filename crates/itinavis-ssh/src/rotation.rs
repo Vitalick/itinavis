@@ -3,25 +3,6 @@
 use super::*;
 use std::fs;
 
-/// Reasons a changed host key cannot be safely replaced in known_hosts.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Error)]
-pub enum RotationBlock {
-    #[error("the host name is hashed")]
-    Hashed,
-    #[error("the entry is shared by several names")]
-    Aliases,
-    #[error("no unique record for this host and key type")]
-    Ambiguous,
-    #[error("known_hosts is not a regular file")]
-    NonRegular,
-    #[error("known_hosts changed during verification")]
-    FileChanged,
-    #[error("the confirmation no longer matches the fingerprints")]
-    StaleConfirmation,
-    #[error("could not update and verify known_hosts")]
-    Storage,
-}
-
 impl HostKey {
     pub(super) async fn replace_verified(
         &self,

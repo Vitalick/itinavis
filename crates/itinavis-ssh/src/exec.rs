@@ -5,11 +5,7 @@ use std::{io, path::Path, time::Duration};
 
 const MAX_OUTPUT: usize = 8 * 1024 * 1024;
 
-pub struct CommandOutput {
-    pub status: u32,
-    pub stdout: Vec<u8>,
-    pub stderr: Vec<u8>,
-}
+use super::CommandOutput;
 
 pub fn public_key_fingerprint(path: &Path) -> Result<String, ConnectError> {
     Ok(keys::load_public_key(path)?

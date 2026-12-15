@@ -77,9 +77,12 @@ function Test-StorageRoundTrip($Ssh) {
 Push-Location $Root
 try {
     if ($WithOpenSSH -and !$Cli) {
+        & ./packaging/Build-Plugins.ps1 -Offline -Name s3,ssh,sftp | Out-Null
         & cargo build --locked --offline --quiet -p itinavis-cli
         if ($LASTEXITCODE) {throw 'CLI build failed'}
         $Cli = Join-Path $Root $(if ($IsWindows) {'target/debug/itinavis-cli.exe'} else {'target/debug/itinavis-cli'})
+    } else {
+        & ./packaging/Build-Plugins.ps1 -Offline -Name s3 | Out-Null
     }
     if ($WithOpenSSH) { $Cli = (Resolve-Path -LiteralPath $Cli).Path }
     $admin = 'iti' + [guid]::NewGuid().ToString('N').Substring(0,12)

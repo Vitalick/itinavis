@@ -2,7 +2,7 @@
 //! listeners and streams. A disconnected transport must release local ports
 //! even when a file pane still holds its SFTP runtime.
 use super::{ChannelHandle, ConnectError, Guide, HostKey, Stage, client, login};
-use serde::{Deserialize, Serialize};
+use super::{PortForward, valid_destination};
 use std::{
     collections::{HashMap, HashSet},
     net::{IpAddr, Ipv4Addr},
@@ -20,47 +20,6 @@ mod socks;
 const LOOPBACK: &str = "127.0.0.1";
 const DIAL_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_STREAMS: usize = 64;
-
-/// Bind IPv4 loopback on the client (local) or SSH server (remote).
-/// Only explicitly enabled rules start listeners. Dynamic rules are local only.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct PortForward {
-    pub enabled: bool,
-    pub remote: bool,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub dynamic: bool,
-    pub listen_port: u16,
-    pub host: String,
-    pub port: u16,
-}
-
-impl PortForward {
-    pub fn validate(&self) -> bool {
-        self.listen_port != 0
-            && if self.dynamic {
-                !self.remote && self.port == 0 && self.host.is_empty()
-            } else {
-                self.port != 0 && valid_destination(&self.host)
-            }
-    }
-}
-
-fn valid_destination(host: &str) -> bool {
-    if host.parse::<IpAddr>().is_ok() {
-        return true;
-    }
-    let name = host.strip_suffix('.').unwrap_or(host);
-    name.len() <= 253
-        && name.split('.').all(|label| {
-            (1..=63).contains(&label.len())
-                && !label.starts_with('-')
-                && !label.ends_with('-')
-                && label
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
-        })
-}
 
 type RemotePorts = Arc<OnceLock<HashMap<u16, PortForward>>>;
 type Ssh = Arc<client::Handle<HostKey>>;

@@ -8,21 +8,21 @@ The core package runs with an empty `plugins` directory. It supports local folde
 
 - **Settings > Plugins** shows each module, its state, required dependencies, optional integrations and any blockers. A missing requirement or dependency cycle disables the affected modules. A missing optional integration leaves the other operations available. Saving applies to the next start of that workspace.
 - Run `itinavis-cli plugins` to print the same registry. `--workspace DIRECTORY` or `--portable` selects the profile. For a single process, `ITINAVIS_DISABLE_PLUGINS=ssh,s3` disables the named modules.
-- On Windows, run `.\Install-Itinavis.ps1 -CoreOnly` in the extracted package for a new local installation. With a full archive, `.\Install-Itinavis.ps1 -Plugins sftp,viewer,outline` installs those modules and SSH. Selective updates retain other installed modules. Use Settings to disable them.
-- To build either package from source, build the release applications and helpers as described in the README, then run `./packaging/Package.ps1` or `./packaging/Package.ps1 -CoreOnly`. The latter omits the optional binaries.
+- On Windows, run `.\Install-Itinavis.ps1 -CoreOnly` in the extracted package for a new local installation. With a full archive, `.\Install-Itinavis.ps1 -Plugins sftp,viewer,outline` installs those modules and SSH. Selecting HTTP also installs WebDAV. Selective updates retain other installed modules. Use Settings to disable them.
+- To build a package from source, build the release applications and helpers as described in the README. For the full set, run `./packaging/Build-Plugins.ps1 -Release` and then `./packaging/Package.ps1`. Run `./packaging/Package.ps1 -CoreOnly` to omit the optional binaries.
 
-Both packages ship the same UI and CLI executables. They contain shared code, including the network clients. Removing a module makes its features unavailable on the next launch. It saves the space occupied by the module itself and leaves the executable sizes unchanged.
+Both packages ship the same UI and CLI executables. The host manages the local file and terminal views, profiles, dialogs and plugin adapters. Native libraries provide SSH, SFTP, S3, FTP/FTPS and WebDAV clients, SQLite queries, XML session parsing and disk usage maps. Removing a library also disables any operations that depend on it at the next launch.
 
 | ID | Purpose |
 | --- | --- |
 | `files`, `terminal`, `local-terminal` | Built-in local surfaces |
 | `ssh`, `sftp` | SSH sessions and commands, optional SFTP files. SFTP needs SSH. |
-| `s3`, `ftp`, `webdav`, `http`, `rclone` | Independent filesystem providers |
+| `s3`, `ftp`, `webdav`, `http`, `rclone` | Filesystem providers. HTTP needs WebDAV. |
 | `serial`, `raw`, `telnet` | Additional terminal transports |
 | `transfers`, `search`, `editor`, `sql` | Transfer queue, search, editing and database tools |
 | `viewer`, `itinavis-outline`, `itinavis-table` | Preview surface and optional F3 helpers |
 | `analysis` | Detailed disk usage map |
-| `import` | Menu commands for importing settings and server profiles |
+| `import` | XML session parsing and menu commands for importing settings and server profiles |
 
 **Network > Import servers from XML** opens a preview. Each skipped profile names its unavailable provider. A combined session can use its remaining channel. Review the selected rows and apply the changes explicitly. Opening the preview never connects to a server.
 
@@ -69,4 +69,10 @@ To install a map provider, use `"kind":"content","adapter":"size-map"` with the 
 
 ## Update a native module
 
-From a source checkout, run `./packaging/Build-Plugin.ps1 -Name ssh -Destination ./target/release/plugins` to rebuild one module. The shared definitions are in `sdk/native/`. The v1 interface uses integer queries and an optional borrowed byte slice, with no Rust object ownership crossing the library boundary. The host checks ID, ABI and required operations. It supplies the network clients, credential handling and UI. Native modules control routes, protocol decisions and import rules. Updating the shared transport implementation still requires rebuilding the host. Third-party providers can use the executable SDK without reserving a native slot.
+Run `./packaging/Build-Plugins.ps1` before testing. Add `-Release` for release builds or `-Offline` to use cached dependencies. The script installs libraries under the selected Cargo profile in `plugins/`. To replace a single release module, run `./packaging/Build-Plugin.ps1 -Name ssh -Destination ./target/release/plugins`. Restart Itinavis to load the new version.
+
+The registration for each module lives in `plugins/modules/<id>.rs`. When `crates/itinavis-<id>-plugin/Cargo.toml` exists, Cargo builds the full library and its dependencies. Smaller standalone modules compile directly with rustc. The installed filename is `itinavis-<id>.dll` on Windows, `itinavis-<id>.dylib` on macOS and `itinavis-<id>.so` on Linux.
+
+The registration ABI and module contracts live in `sdk/native/`. The filesystem ABI is defined in `crates/itinavis-fs-sdk/src/lib.rs`. The channel interface in `crates/itinavis-ssh-api/src/channel.rs` lets SFTP use an authenticated SSH connection.
+
+The host checks the module ID, ABI and required operations. Versioned entry points use integers, borrowed bytes, callbacks and opaque handles. Rust objects stay with the component that owns them. For example, the XML reader borrows the input bytes and sends a structured preview back to the host for review. Third-party providers can use the executable SDK without reserving a native slot.

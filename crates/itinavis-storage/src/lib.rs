@@ -1,12 +1,72 @@
-//! Mount object stores in the same panels used for local and SSH files.
-mod keys;
-mod s3;
+//! Host-side S3 profiles and opaque handles. Credentials and HTTP clients
+//! remain inside the installed provider for their entire lifetime.
+#[path = "../../../sdk/native/s3.rs"]
+pub mod abi;
+#[path = "../../../sdk/native/s3_config.rs"]
+mod config;
+pub use config::{Bucket, BucketPage, Config};
+#[path = "../../../sdk/native/s3_wire.rs"]
+mod wire;
 use itinavis_files::Location;
-pub use itinavis_s3::{BucketBrowser, Credentials};
-use itinavis_s3::{Client, Config};
+use itinavis_fs_sdk::{Client, Handle};
+use itinavis_plugins::Plugin;
 use serde::{Deserialize, Serialize};
-use std::io;
-use std::sync::Arc;
+use std::{io, sync::Arc};
+use wire::Command;
+use zeroize::Zeroizing;
+
+fn provider() -> io::Result<Client> {
+    Client::new(Plugin::S3)
+}
+
+#[derive(Clone)]
+pub struct Credentials(Option<Arc<Handle>>);
+
+impl std::fmt::Debug for Credentials {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("Credentials([redacted])")
+    }
+}
+
+impl Credentials {
+    pub fn anonymous() -> Self {
+        Self(None)
+    }
+    pub fn new(access: &str, secret: &str, token: Option<&str>) -> io::Result<Self> {
+        Self::create(Command::New {
+            access: Zeroizing::new(access.into()),
+            secret: Zeroizing::new(secret.into()),
+            token: token.map(|t| Zeroizing::new(t.into())),
+        })
+    }
+    fn create(command: Command) -> io::Result<Self> {
+        Ok(Self(Some(Arc::new(provider()?.create(None, command)?))))
+    }
+    pub fn from_env() -> io::Result<Self> {
+        Self::create(Command::Environment)
+    }
+    pub fn profile(name: &str) -> io::Result<Self> {
+        Self::create(Command::Profile(name.into()))
+    }
+    pub fn profile_names() -> io::Result<Vec<String>> {
+        provider()?.request(None, Command::ProfileNames)
+    }
+}
+
+#[derive(Clone)]
+pub struct BucketBrowser(Arc<Handle>);
+
+impl BucketBrowser {
+    pub fn new(config: Config, credentials: Credentials) -> io::Result<Self> {
+        Ok(Self(Arc::new(provider()?.create(
+            credentials.0.as_deref(),
+            Command::Browse(config),
+        )?)))
+    }
+    pub fn list(&self, cursor: Option<&str>) -> io::Result<BucketPage> {
+        provider()?.request(Some(&self.0), Command::List(cursor.map(Into::into)))
+    }
+}
 
 /// Connection settings only. Inline access keys and tokens never enter this type.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,29 +134,11 @@ impl S3Profile {
     }
 
     pub fn connect_with(&self, credentials: Credentials) -> io::Result<Location> {
-        let mut prefix = self.prefix.clone();
-        if !prefix.is_empty() && !prefix.ends_with('/') {
-            prefix.push('/');
-        }
-        if prefix.len() > 1024 || prefix.contains('\0') {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        let config = self.config();
-        let namespace = format!(
-            "s3:{}:{}",
-            self.endpoint.trim_end_matches('/').to_ascii_lowercase(),
-            self.bucket
-        );
-        let source = s3::Mount {
-            read_only: config.read_only,
-            client: Client::new(config, credentials)?,
-            bucket: self.bucket.clone(),
-            namespace,
-            prefix,
-        };
-        Ok(Location {
-            source: Arc::new(source),
-            path: "/".into(),
-        })
+        provider()?
+            .create(
+                credentials.0.as_deref(),
+                Command::Connect(self.config(), self.prefix.clone()),
+            )?
+            .into_location()
     }
 }

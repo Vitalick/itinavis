@@ -1,14 +1,16 @@
+//! Resolve the configured local provider and receive validated rows directly
+//! into the host snapshot. The external process and CSV reader live in the DLL.
+use crate::map::export::{self, Bytes, Event, Export, Request, Source, Status, Summary};
 use crate::{Analyzer, FolderSize, Progress, Report, Scan};
 use itinavis_files::{Entry, Kind, Location};
 #[cfg(windows)]
 use itinavis_files::{FileSource, LocalFiles};
+use itinavis_plugins::{Plugin, native_symbol};
 use std::{
-    collections::BTreeMap,
-    io::{self, Read, Seek},
+    borrow::Cow,
+    ffi::c_void,
+    io,
     path::{Component, Path, PathBuf},
-    process::{Command, Stdio},
-    thread,
-    time::Duration,
 };
 
 /// Optional local map provider. Plain measurements never start a child process.
@@ -31,6 +33,9 @@ impl Analyzer for SizeCommand {
 
 impl SizeCommand {
     pub(super) fn configured() -> Option<Self> {
+        if !itinavis_plugins::enabled(Plugin::Analysis) {
+            return None;
+        }
         std::env::var_os("ITINAVIS_SIZE_ANALYZER")
             .filter(|p| !p.is_empty())
             .map(|path| Self(path.into()))
@@ -46,48 +51,212 @@ impl SizeCommand {
     // Older programs either reject the extra argument or ignore it and return a summary.
     // An existing but malformed export must always surface as an error.
     pub(super) fn export(&self, root: &Location, scan: &Scan) -> io::Result<Option<Report>> {
-        let mut command = self.command(root, scan)?;
-        let dir = tempfile::tempdir()?;
-        let export = dir.path().join("sizes.csv");
-        command.arg("--export").arg(&export);
-        let Some(mut result) = run(command, scan)? else {
-            return Ok(None);
-        };
-        if export.try_exists()? {
-            read_sizes(
-                &export,
-                &root.path.canonicalize()?,
-                &root.path,
-                &mut result,
-                scan,
-            )?;
-        }
-        Ok(Some(result))
-    }
-
-    fn command(&self, root: &Location, scan: &Scan) -> io::Result<Command> {
         scan.check()?;
         if !root.path.is_absolute() || root.source.is_link(&root.path)? {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let program = itinavis_config::plugin_path(&self.0)?;
-        let mut command = itinavis_plugins::helper_command(&program);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            if !program
-                .extension()
-                .and_then(|s| s.to_str())
-                .is_some_and(|s| s.eq_ignore_ascii_case("exe"))
-            {
-                return Err(io::ErrorKind::InvalidInput.into());
+        let program = encoded(&program);
+        let mut report = Report::default();
+        let exported = receive(
+            Source::Program(program.as_ref().into()),
+            &root.path.canonicalize()?,
+            &root.path,
+            &mut report,
+            scan,
+        )?;
+        Ok(exported.then_some(report))
+    }
+}
+
+fn encoded(path: &Path) -> Cow<'_, [u8]> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        Cow::Owned(
+            path.as_os_str()
+                .encode_wide()
+                .flat_map(u16::to_le_bytes)
+                .collect(),
+        )
+    }
+    #[cfg(not(windows))]
+    Cow::Borrowed(path.as_os_str().as_encoded_bytes())
+}
+
+fn receive(
+    source: Source,
+    root: &Path,
+    requested: &Path,
+    report: &mut Report,
+    scan: &Scan,
+) -> io::Result<bool> {
+    // SAFETY: this v1 symbol is validated at load time and the registry
+    // retains the module for the duration of this call.
+    let run = unsafe { native_symbol::<Export>(Plugin::Analysis, export::EXPORT_SYMBOL) }
+        .ok_or(io::ErrorKind::Unsupported)?;
+    let canonical = encoded(root);
+    let requested = encoded(requested);
+    let mut sink = Snapshot {
+        root,
+        report,
+        scan,
+        parents: Vec::new(),
+        error: None,
+    };
+    let request = Request {
+        source,
+        canonical: canonical.as_ref().into(),
+        requested: requested.as_ref().into(),
+        context: std::ptr::from_mut(&mut sink).cast(),
+        emit,
+    };
+    // SAFETY: the module borrows the paths and calls emit serially while
+    // sink stays exclusively available to callbacks on this thread.
+    let status = unsafe { run(request) };
+    if let Some(error) = sink.error {
+        return Err(error);
+    }
+    match status {
+        Status::Success => {
+            if !report.nodes.is_empty() {
+                report.finish_tree(scan, true)?;
             }
-            command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+            scan.publish(report.progress);
+            Ok(true)
         }
-        command
-            .args(["--no-gui", "--max-depth", "0", "--scan"])
-            .arg(&root.path);
-        Ok(command)
+        Status::Unsupported => Ok(false),
+        Status::Cancelled => Err(io::ErrorKind::Interrupted.into()),
+        Status::InvalidData => Err(io::ErrorKind::InvalidData.into()),
+        Status::InvalidInput => Err(io::ErrorKind::InvalidInput.into()),
+        Status::Os(code) => Err(io::Error::from_raw_os_error(code)),
+        Status::Failed => Err(io::ErrorKind::Other.into()),
+    }
+}
+
+struct Snapshot<'a> {
+    root: &'a Path,
+    report: &'a mut Report,
+    scan: &'a Scan,
+    parents: Vec<Parent>,
+    error: Option<io::Error>,
+}
+
+unsafe extern "C" fn emit(context: *mut c_void, event: Event) -> bool {
+    // SAFETY: the synchronous export operation lends this context to
+    // only one callback at a time, with no outstanding borrows.
+    let sink = unsafe { &mut *context.cast::<Snapshot<'_>>() };
+    if sink.error.is_some() || sink.scan.is_cancelled() {
+        return false;
+    }
+    if matches!(event, Event::Poll) {
+        return true;
+    }
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| sink.receive(event))) {
+        Ok(Ok(())) => true,
+        Ok(Err(err)) => {
+            sink.error = Some(err);
+            false
+        }
+        Err(_) => {
+            sink.error = Some(io::ErrorKind::InvalidData.into());
+            false
+        }
+    }
+}
+
+impl Snapshot<'_> {
+    fn receive(&mut self, event: Event) -> io::Result<()> {
+        fn text(bytes: &Bytes) -> io::Result<&str> {
+            if bytes.data.is_null() || bytes.len > isize::MAX as usize {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            // SAFETY: the module keeps event buffers live throughout emit.
+            let data = unsafe { std::slice::from_raw_parts(bytes.data, bytes.len) };
+            std::str::from_utf8(data).map_err(|_| io::ErrorKind::InvalidData.into())
+        }
+        match event {
+            Event::Poll => {}
+            Event::Progress(Summary {
+                files,
+                folders,
+                bytes,
+                skipped,
+            }) => {
+                self.report.progress = Progress {
+                    files,
+                    folders,
+                    bytes,
+                    skipped,
+                };
+                self.scan.publish(self.report.progress);
+            }
+            Event::Issue(path, message) => {
+                let message = text(&message)?;
+                let error = if message.is_empty() {
+                    io::ErrorKind::InvalidData.into()
+                } else {
+                    io::Error::other(message.to_owned())
+                };
+                self.report.record_issue(text(&path)?.into(), error);
+            }
+            Event::Row(name, kind, size, complete) => {
+                self.row(Path::new(text(&name)?), kind, size, complete)?
+            }
+            Event::Error(message) => return Err(io::Error::other(text(&message)?.to_owned())),
+        }
+        Ok(())
+    }
+
+    fn row(
+        &mut self,
+        relative: &Path,
+        kind: export::Kind,
+        size: u64,
+        complete: bool,
+    ) -> io::Result<()> {
+        let invalid = io::ErrorKind::InvalidData;
+        let kind = match kind {
+            export::Kind::File => Kind::File,
+            export::Kind::Folder => Kind::Folder,
+            export::Kind::Other => Kind::Other,
+        };
+        let report = &mut self.report;
+        if relative.as_os_str().is_empty() {
+            if !report.nodes.is_empty() || kind != Kind::Folder {
+                return Err(invalid.into());
+            }
+            let id = report.add_node(
+                None,
+                &Entry::from_scan(self.root.into(), Kind::Folder, size),
+            );
+            report.nodes[id].complete = complete;
+            self.parents.push(Parent::new(self.root.to_owned(), id));
+            return Ok(());
+        }
+        if relative.components().any(
+            |c| !matches!(c, Component::Normal(name) if Path::new(name).file_name()==Some(name)),
+        ) {
+            return Err(invalid.into());
+        }
+        let path = self.root.join(relative);
+        let parent = path.parent().ok_or(invalid)?;
+        while self.parents.last().is_some_and(|p| p.path != parent) {
+            self.parents.pop();
+        }
+        let parent = self.parents.last_mut().ok_or(invalid)?;
+        if kind == Kind::Other {
+            *report.omitted.entry(parent.id).or_default() += 1;
+            report.nodes[parent.id].complete &= complete;
+            return Ok(());
+        }
+        let entry = parent.entry(path, kind, size);
+        let id = report.add_node(Some(parent.id), &entry);
+        report.nodes[id].complete = complete;
+        if kind == Kind::Folder {
+            self.parents.push(Parent::new(entry.path, id));
+        }
+        Ok(())
     }
 }
 
@@ -139,194 +308,6 @@ impl Parent {
             }
         }
     }
-}
-
-fn read_sizes(
-    path: &Path,
-    root: &Path,
-    requested: &Path,
-    report: &mut Report,
-    scan: &Scan,
-) -> io::Result<()> {
-    let mut reader = csv::Reader::from_path(path)?;
-    let headers = reader.headers()?;
-    let column = |name| headers.iter().position(|v| v == name);
-    let invalid = io::ErrorKind::InvalidData;
-    let path = column("path").ok_or(invalid)?;
-    let kind = column("kind").ok_or(invalid)?;
-    let bytes = column("logical_bytes").ok_or(invalid)?;
-    let error = column("error");
-    let flags = ["scan_failed", "scan_warning", "depth_limited"].map(column);
-    let mut row = csv::StringRecord::new();
-    // Path order puts each parent before its subtree, even for shuffled rows.
-    let mut rows = BTreeMap::new();
-    let mut files = 0;
-    let mut folders = 0;
-    let mut skipped = 0;
-    while reader.read_record(&mut row)? {
-        scan.check()?;
-        let entry = Path::new(&row[path]);
-        // The helper may return the exact path it received. On Windows this
-        // need not have the verbatim prefix added by canonicalize().
-        let relative = entry
-            .strip_prefix(root)
-            .or_else(|_| entry.strip_prefix(requested))
-            .map_err(|_| invalid)?;
-        if row[path].contains('\0')
-            || relative.components().any(|c| {
-                !matches!(c, Component::Normal(name) if Path::new(name).file_name() == Some(name))
-            })
-        {
-            return Err(invalid.into());
-        }
-        let size = row[bytes].parse().map_err(|_| invalid)?;
-        let kind = match &row[kind] {
-            "file" => {
-                files += 1;
-                Kind::File
-            }
-            "directory" => {
-                folders += 1;
-                Kind::Folder
-            }
-            "symlink" | "other" if size == 0 => Kind::Other,
-            _ => return Err(invalid.into()),
-        };
-        let message = error.map(|i| &row[i]).filter(|s| !s.is_empty());
-        let complete = message.is_none() && !flags.iter().flatten().any(|&i| &row[i] == "true");
-        if !complete {
-            skipped += 1;
-            let error = message.map_or_else(|| invalid.into(), |s| io::Error::other(s.to_owned()));
-            report.record_issue(entry.into(), error);
-        }
-        if rows
-            .insert(relative.to_owned(), (kind, size, complete))
-            .is_some()
-        {
-            return Err(invalid.into());
-        }
-    }
-    let Some((Kind::Folder, bytes, complete)) = rows.remove(Path::new("")) else {
-        return Err(invalid.into());
-    };
-    let summary = report.progress;
-    if bytes != summary.bytes || files > summary.files || folders > summary.folders {
-        return Err(invalid.into());
-    }
-    let root_id = report.add_node(None, &Entry::from_scan(root.into(), Kind::Folder, bytes));
-    report.nodes[root_id].complete =
-        complete && files == summary.files && folders == summary.folders;
-    let mut parents = vec![Parent::new(root.to_owned(), root_id)];
-    for (relative, (kind, size, complete)) in rows {
-        scan.check()?;
-        let path = root.join(relative);
-        let parent = path.parent().ok_or(invalid)?;
-        while parents.last().is_some_and(|p| p.path != parent) {
-            parents.pop();
-        }
-        let parent = parents.last_mut().ok_or(invalid)?;
-        if kind == Kind::Other {
-            *report.omitted.entry(parent.id).or_default() += 1;
-            report.nodes[parent.id].complete &= complete;
-            continue;
-        }
-        let entry = parent.entry(path, kind, size);
-        let id = report.add_node(Some(parent.id), &entry);
-        report.nodes[id].complete = complete;
-        if kind == Kind::Folder {
-            parents.push(Parent::new(entry.path, id));
-        }
-    }
-    report.progress.skipped = summary.skipped.max(skipped);
-    report.finish_tree(scan, true)?;
-    scan.publish(report.progress);
-    Ok(())
-}
-
-// Only an explicit rejection of this particular option permits a legacy retry.
-fn rejects_export(diagnostic: &str) -> bool {
-    diagnostic.lines().any(|line| {
-        let line = line.to_ascii_lowercase();
-        let Some((before, after)) = line.split_once("--export") else {
-            return false;
-        };
-        let before = before.trim_end_matches([' ', '\'', '"', '`', ':']);
-        !after.starts_with(['-', '_'])
-            && !after.starts_with(char::is_alphanumeric)
-            && [
-                "unknown option",
-                "unknown argument",
-                "unknown flag",
-                "unrecognized option",
-                "unrecognized argument",
-                "unrecognized arguments",
-                "unsupported option",
-                "unexpected argument",
-                "no such option",
-            ]
-            .iter()
-            .any(|phrase| before.ends_with(phrase))
-    })
-}
-
-fn run(mut command: Command, scan: &Scan) -> io::Result<Option<Report>> {
-    // A temporary handle avoids blocking on a full stdout pipe while
-    // polling for cancellation. Never persist a directory inventory.
-    let mut summary = tempfile::tempfile()?;
-    let mut diagnostics = tempfile::tempfile()?;
-    scan.check()?;
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(summary.try_clone()?)
-        .stderr(diagnostics.try_clone()?)
-        .spawn()?;
-    let status = loop {
-        if scan.is_cancelled() {
-            let _ = child.kill();
-            child.wait()?;
-            return Err(io::ErrorKind::Interrupted.into());
-        }
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        thread::sleep(Duration::from_millis(10));
-    };
-    scan.check()?;
-    if !status.success() {
-        diagnostics.rewind()?;
-        let mut diagnostic = Vec::new();
-        diagnostics.take(4096).read_to_end(&mut diagnostic)?;
-        if rejects_export(&String::from_utf8_lossy(&diagnostic)) {
-            return Ok(None);
-        }
-        return Err(io::Error::other(status.to_string()));
-    }
-    summary.rewind()?;
-    let mut output = String::new();
-    summary.take(257).read_to_string(&mut output)?;
-    let progress = parse_summary(&output).ok_or(io::ErrorKind::InvalidData)?;
-    scan.check()?;
-    scan.publish(progress);
-    Ok(Some(Report {
-        progress,
-        ..Report::default()
-    }))
-}
-
-fn parse_summary(output: &str) -> Option<Progress> {
-    if output.len() > 256 {
-        return None;
-    }
-    let (files, rest) = output.trim().split_once(" files, ")?;
-    let (folders, rest) = rest.split_once(" folders, ")?;
-    let (bytes, rest) = rest.split_once(" logical bytes, ")?;
-    let skipped = rest.strip_suffix(" scan errors")?;
-    Some(Progress {
-        files: files.parse().ok()?,
-        folders: folders.parse().ok()?,
-        bytes: bytes.parse().ok()?,
-        skipped: skipped.parse().ok()?,
-    })
 }
 
 #[cfg(test)]
@@ -467,63 +448,30 @@ mod tests {
         }
     }
 
-    #[test]
-    #[cfg(any(unix, windows))]
-    fn reads_summary_from_an_external_process() {
-        #[cfg(windows)]
-        let mut command = {
-            use std::os::windows::process::CommandExt;
-            let mut command = Command::new("cmd.exe");
-            command
-                .creation_flags(0x0800_0000)
-                .args(["/d", "/c", "echo"]);
-            command
-        };
-        #[cfg(unix)]
-        let mut command = Command::new("/bin/echo");
-        command
-            .args("2 files, 1 folders, 1234 logical bytes, 0 scan errors".split_ascii_whitespace());
-        let scan = Scan::default();
-        let report = run(command, &scan).unwrap().unwrap();
-        assert_eq!(report.progress.bytes, 1234);
-        assert_eq!(report.progress, scan.progress());
-    }
-
-    #[test]
-    fn only_a_clear_unsupported_export_error_allows_retrying() {
-        for error in [
-            "error: unexpected argument '--export' found",
-            "error: unrecognized arguments: --export sizes.csv",
-            "Unknown option: --export",
-            "No such option: `--export`",
-        ] {
-            assert!(rejects_export(error), "{error}");
-        }
-        for error in [
-            "Cannot write --export",
-            "Unknown option --other\nUsage: --scan --export",
-            "unknown flag --export-json",
-            "Missing argument for --export",
-            "",
-        ] {
-            assert!(!rejects_export(error), "{error}");
-        }
-    }
-
-    #[test]
-    fn summary_includes_large_totals_and_partial_scans() {
-        let output = "5 files, 3 folders, 1099511627776 logical bytes, 2 scan errors\r\n";
-        assert_eq!(
-            parse_summary(output),
-            Some(Progress {
-                files: 5,
-                folders: 3,
-                bytes: 1 << 40,
-                skipped: 2
-            })
+    fn read_sizes(
+        path: &Path,
+        root: &Path,
+        requested: &Path,
+        report: &mut Report,
+        scan: &Scan,
+    ) -> io::Result<()> {
+        let csv = encoded(path);
+        let Progress {
+            bytes,
+            files,
+            folders,
+            skipped,
+        } = report.progress;
+        let source = Source::Inventory(
+            csv.as_ref().into(),
+            Summary {
+                bytes,
+                files,
+                folders,
+                skipped,
+            },
         );
-        assert_eq!(parse_summary("0 files, 0 folders"), None);
-        assert_eq!(parse_summary(&output.replace('5', "-5")), None);
-        assert_eq!(parse_summary(&output.repeat(10)), None);
+        assert!(receive(source, root, requested, report, scan)?);
+        Ok(())
     }
 }

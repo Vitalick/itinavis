@@ -11,6 +11,7 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandArgumentPassing = 'Standard'
 $PSNativeCommandUseErrorActionPreference = $true
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+& (Join-Path $repo 'packaging/Build-Plugins.ps1') -Offline -Name ftp | Out-Null
 $name = 'itinavis-ftp-' + [guid]::NewGuid().ToString('N')
 $last = $FirstPassivePort + 15
 $container = $null

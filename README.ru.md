@@ -8,9 +8,10 @@ Itinavis - настольный файловый менеджер с панел�
 
 ## Запуск
 
-Для сборки настольного приложения нужен Rust 1.100 или новее. Запустите приложение из корня репозитория.
+Для сборки нужен Rust 1.100 или новее. Выполните эти команды из корня репозитория в PowerShell 7.2 или новее. Первая команда собирает нативные плагины вместе с библиотеками протоколов для профиля debug. Повторите её после изменений в плагине или его SDK.
 
-```sh
+```powershell
+./packaging/Build-Plugins.ps1
 cargo run --locked -p itinavis-ui
 ```
 
@@ -323,8 +324,11 @@ md,markdown=itinavis-viewer-v1|plugins/itinavis-outline
 | `itinavis-config` | Файлы настроек, атомарная запись и закладки папок. |
 | `itinavis-import` | Чтение INI и разбор поддерживаемых настроек, вкладок и столбцов. |
 | `itinavis-files` / `itinavis-files-ui` | Источники файлов, файловые операции, виртуализированные списки, фильтры и навигация. |
-| `itinavis-ssh` | Аутентификация SSH, SFTP и каналы интерактивного PTY. |
-| `itinavis-s3` / `itinavis-storage` | Подписанные запросы S3 и представление ключей в файловой панели. |
+| `itinavis-ssh-client` / `itinavis-ssh-api` | Адаптер клиента и общие типы SSH. |
+| `itinavis-ssh-plugin` / `itinavis-ssh` | Аутентификация SSH, команды и каналы интерактивного PTY. |
+| `itinavis-sftp-plugin` | Доступ к удалённым файлам через SSH. |
+| `itinavis-s3-plugin` / `itinavis-s3` | Подписанные запросы S3 и представление ключей в файловой панели. |
+| `itinavis-import-plugin` / `itinavis-sql-plugin` | Разбор XML с подключениями и запросы к базам данных в режиме чтения. |
 | `itinavis-ftp` / `itinavis-webdav` / `itinavis-rclone` | FTP, FTPS, WebDAV, HTTP и подключаемые хранилища. |
 | `itinavis-local` | Локальные оболочки, каналы, сетевые и последовательные подключения. |
 | `itinavis-cli` | Командная строка, планы синхронизации, наблюдение и задания. |
@@ -335,7 +339,21 @@ md,markdown=itinavis-viewer-v1|plugins/itinavis-outline
 | `itinavis-viewer` / `itinavis-viewer-ui` | Просмотр потоков, внешние программы, хост плагинов Windows и панель просмотра. |
 | `itinavis-analysis` | Интерфейс анализатора, ход и отмена работы, подсчёт размеров папок. |
 
-Для подключения хранилища реализуйте `FileSource`, для добавления потокового формата - `PreviewHandler` с регистрацией через `Viewer::register`, для добавления сканера - `Analyzer`. Запуск тестов - `cargo test --locked --workspace`.
+Для подключения хранилища реализуйте `FileSource`, для добавления потокового формата - `PreviewHandler` с регистрацией через `Viewer::register`, для добавления сканера - `Analyzer`. Перед запуском тестов соберите нативные библиотеки. Если в кеше Cargo уже есть все зависимости, для скрипта сборки можно указать `-Offline`.
+
+```powershell
+./packaging/Build-Plugins.ps1
+./packaging/Test-PluginBoundary.ps1
+cargo test --locked --workspace
+```
+
+Для релиза соберите приложения и модули отдельно. Скрипт упаковки сверяет каждую библиотеку Cargo с её копией в каталоге плагинов. Чтобы получить архив без дополнительных модулей, добавьте `-CoreOnly` к последней команде.
+
+```powershell
+cargo build --locked --release -p itinavis-ui -p itinavis-cli -p itinavis-outline -p itinavis-table
+./packaging/Build-Plugins.ps1 -Release
+./packaging/Package.ps1
+```
 
 Для локальных проверок протоколов из репозитория нужны PowerShell 7.3 или новее, Docker с Linux-контейнерами и загруженные зависимости Cargo. Для Azure и GCS нужен также rclone в PATH. При первом запуске скачиваются образы, некоторые тестовые серверы устанавливают пакеты Debian. Скрипты используют временные реквизиты, открывают порты только на локальном интерфейсе и удаляют тестовые контейнеры после работы.
 

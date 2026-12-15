@@ -8,6 +8,8 @@ use std::{
     path::Path,
 };
 mod columns;
+#[path = "../../../sdk/native/import_wire.rs"]
+pub mod sessions;
 mod tabs;
 #[cfg(test)]
 mod tests;

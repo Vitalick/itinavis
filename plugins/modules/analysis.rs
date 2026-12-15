@@ -2,7 +2,7 @@
 pub mod sdk;
 
 register! {
-    Analysis, 1,
+    Analysis, 2,
     requires: [Files],
     optional: [],
     schemes: [],

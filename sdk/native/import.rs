@@ -1,6 +1,21 @@
-//! CHOOSE receives packed channel classes. Other operations receive UTF-8
-//! names via the byte interface. No credentials, source paths or document
-//! buffers cross this boundary. Unknown values always yield zero.
+//! CHOOSE receives packed channel classes. The numeric policy calls accept
+//! UTF-8 names. The dedicated XML entry point borrows the raw export only
+//! for the duration of a synchronous call and returns vetted settings.
+use std::ffi::c_void;
+
+pub const XML_SYMBOL: &[u8] = b"itinavis_import_xml_v1\0";
+pub const XML_LIMIT: usize = 32 * 1024 * 1024;
+pub const RESULT_LIMIT: usize = 64 * 1024 * 1024;
+pub const MAX_SESSIONS: usize = 4096;
+pub const SUCCESS: u32 = 0;
+pub const INVALID_XML: u32 = 1;
+pub const INVALID_GROUP: u32 = 2;
+
+/// The plugin calls this function once on success. Its output buffer is
+/// borrowed until the callback returns. Never transfer heap ownership.
+pub type ResultSink = unsafe extern "C" fn(*mut c_void, *const u8, usize) -> u32;
+pub type ReadXml = unsafe extern "C" fn(*const u8, usize, *mut c_void, ResultSink) -> u32;
+
 pub const FORMAT: u32 = 0x100;
 pub const PROTOCOL: u32 = 0x101;
 pub const CHOOSE: u32 = 0x102;

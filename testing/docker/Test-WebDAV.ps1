@@ -6,6 +6,7 @@
 param()
 
 $ErrorActionPreference = 'Stop'
+& (Join-Path $PSScriptRoot '../../packaging/Build-Plugins.ps1') -Offline -Name webdav | Out-Null
 $PSNativeCommandArgumentPassing = 'Standard'
 $image = 'httpd:2.4-trixie@sha256:9cf7522cf82993ba13c53f0a81ff3b4fff5ae2a7e50daaa95421fbf13f8ec82f'
 $container = $null
@@ -114,6 +115,8 @@ exec httpd-foreground -c 'Include conf/extra/itinavis.conf'
         $test = [Diagnostics.ProcessStartInfo]::new($binary[0].executable)
         $test.WorkingDirectory = (Get-Location).Path
         $test.UseShellExecute = $false
+        # This test binary is launched directly below the Cargo profile.
+        $test.Environment['CARGO_MANIFEST_DIR'] = (Resolve-Path -LiteralPath 'crates/itinavis-webdav').Path
         $test.Arguments = '--ignored --nocapture'
         $test.Environment['ITINAVIS_TEST_DAV_PORT'] = $plainPort
         $test.Environment['ITINAVIS_TEST_DAV_TLS_PORT'] = $securePort

@@ -4,14 +4,10 @@
 use super::{
     Error, FileAttributes, FileType, OpenFlags, Remote, StatusCode, abi, sftp_error, wire,
 };
-use crate::{Connection, accepted};
+use crate::Connection;
 use itinavis_plugins::{Plugin, dispatch_bytes};
 use russh_sftp::{client::RawSftpSession, protocol::Packet};
-use std::{
-    io,
-    path::Path,
-    sync::{Arc, OnceLock},
-};
+use std::{io, path::Path, sync::OnceLock};
 
 fn copy_chunk(version: &str) -> Option<u64> {
     let size = dispatch_bytes(Plugin::Sftp, abi::COPY_DATA, version.as_bytes()).ok()?;
@@ -41,11 +37,9 @@ impl Copier {
     fn channel(&self, dest: &Connection) -> Option<&CopyChannel> {
         self.channel
             .get_or_init(|| {
+                let stream = dest.copy_stream().ok()?;
                 dest.wait(async {
-                    let mut channel = dest.ssh.channel_open_session().await?;
-                    channel.request_subsystem(true, "sftp").await?;
-                    accepted(&mut channel, "SFTP").await?;
-                    let session = RawSftpSession::new(channel.into_stream());
+                    let session = RawSftpSession::new(stream);
                     let version = session.init().await?;
                     Ok(version
                         .extensions
@@ -58,20 +52,6 @@ impl Copier {
             })
             .as_ref()
     }
-}
-
-fn same_transport_scope(a: &Connection, b: &Connection) -> bool {
-    a.endpoint == b.endpoint
-        && a.login == b.login
-        && a.verified_host.is_some()
-        && a.verified_host == b.verified_host
-        && match (&a.via, &b.via) {
-            (None, None) => true,
-            // A name like "localhost" is relative to the gateway. Require
-            // the very same authenticated hop, not a matching display name.
-            (Some(a), Some(b)) => Arc::ptr_eq(&a.ssh, &b.ssh),
-            _ => false,
-        }
 }
 
 fn same_file(a: &FileAttributes, b: &FileAttributes) -> bool {
@@ -111,7 +91,7 @@ impl Remote {
         if self.elevated
             || source.elevated
             || self.home != source.home
-            || !same_transport_scope(&self.connection, &source.connection)
+            || !self.connection.same_scope(&source.connection)
         {
             return Ok(false);
         }
@@ -265,6 +245,9 @@ mod tests {
 
     #[test]
     fn copy_data_requires_a_known_version_and_nonzero_chunk() {
+        let copier = Copier::default();
+        copier.without_extension();
+        assert!(copier.channel.get().is_some_and(Option::is_none));
         assert_eq!(copy_chunk("1"), Some(2 * 1024 * 1024));
         for version in ["", "0", "1.0", "1\0", "2"] {
             assert_eq!(copy_chunk(version), None);

@@ -1,0 +1,12 @@
+[package]
+name = "itinavis-ssh-api"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+async-channel = "2"
+serde.workspace = true
+thiserror = "2"
+zeroize = { version = "1", features = ["serde"] }

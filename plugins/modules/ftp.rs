@@ -1,6 +1,7 @@
 #[path = "../../sdk/native/ftp.rs"]
-mod abi;
+pub(crate) mod abi;
 #[path = "../../sdk/native/plugin.rs"]
+#[macro_use]
 pub mod sdk;
 
 register! {
@@ -46,11 +47,13 @@ fn passive_port(op: u32, line: &str) -> Option<u16> {
         abi::EPSV_PORT => {
             let delimiter = value.chars().next().filter(char::is_ascii_graphic)?;
             let mut fields = value.split(delimiter);
-            if fields.next()? != "" || fields.next()? != "" || fields.next()? != "" {
-                return None;
+            for _ in 0..3 {
+                if !fields.next()?.is_empty() {
+                    return None;
+                }
             }
             let port = decimal(fields.next()?)?;
-            if fields.next()? != "" || fields.next().is_some() {
+            if !fields.next()?.is_empty() || fields.next().is_some() {
                 return None;
             }
             Some(port)

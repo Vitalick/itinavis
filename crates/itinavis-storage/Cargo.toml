@@ -6,11 +6,14 @@ rust-version.workspace = true
 authors.workspace = true
 
 [dependencies]
+itinavis-fs-sdk = { path = "../itinavis-fs-sdk" }
 itinavis-files = { path = "../itinavis-files" }
-itinavis-s3 = { path = "../itinavis-s3" }
+itinavis-plugins.workspace = true
 serde.workspace = true
-ring = "0.17"
+zeroize = { version = "1", features = ["serde"] }
+http = "1"
 
 [dev-dependencies]
-tempfile = "3"
 serde_json = "1"
+itinavis-s3 = { path = "../itinavis-s3" }
+tempfile = "3"
