@@ -169,6 +169,7 @@ fn browser_design_snapshots() {
                 std::fs::create_dir_all(&output).map_err(|e| e.to_string())?;
                 for (theme, shade) in [(Appearance::Light, "light"), (Appearance::Dark, "dark")] {
                     for (design, name, toolbar) in [
+                        (FileDesign::Classic, "classic", "current-path"),
                         (FileDesign::Explorer, "explorer", "explorer-toolbar"),
                         (FileDesign::Places, "places", "places-toolbar"),
                         (FileDesign::Finder, "finder", "finder-toolbar"),
@@ -196,11 +197,17 @@ fn browser_design_snapshots() {
                                     pane.ready()
                                         && pane.current().is_some()
                                         && rows.len() >= 10
-                                        && ["workspace-aura", "file-places", "place_home", toolbar]
-                                            .into_iter()
-                                            .all(|id| {
-                                                win.try_find(id).is_some_and(|el| el.visible())
-                                            })
+                                        && win.find_all("system-folder-icon").len() >= 4
+                                        && win.find_all("system-file-icon").len() >= 5
+                                        && ["workspace-aura", toolbar].into_iter().all(|id| {
+                                            win.try_find(id).is_some_and(|el| el.visible())
+                                        })
+                                        && (design == FileDesign::Classic
+                                            || ["file-places", "place_home"].into_iter().all(
+                                                |id| {
+                                                    win.try_find(id).is_some_and(|el| el.visible())
+                                                },
+                                            ))
                                 })
                                 .map_err(|e| e.to_string())?;
                             if ready {
@@ -277,6 +284,10 @@ fn browser_design_snapshots() {
                         .update_window(window, |_, win, cx| {
                             win.render_frame(cx);
                             assert!(win.find(marker).visible(), "{name}");
+                            if name == "icons" || name == "gallery" {
+                                assert!(!win.find_all("system-folder-icon").is_empty(), "{name}");
+                                assert!(!win.find_all("system-file-icon").is_empty(), "{name}");
+                            }
                             win.render_to_image()
                         })
                         .map_err(|e| e.to_string())?

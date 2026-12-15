@@ -167,8 +167,26 @@ impl Row {
         let item = CommandItem::new()
             .label(text.clone())
             .checked(Some(&path) == list.current.as_ref());
+        let location = self.path.clone();
+        let local = matches!(list.scope, Scope::Saved(Owner::Local));
+        let folder_icon = move || {
+            if local {
+                itinavis_files_ui::FileIcon::local_folder(&location)
+            } else {
+                itinavis_files_ui::FileIcon::by_type(&location, true)
+            }
+        };
         let Some(id) = self.id else {
-            return item.icon(IconName::Folder);
+            return item.child(move |_, _| {
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(folder_icon())
+                    .child(div().min_w_0().flex_1().truncate().child(text.clone()))
+            });
         };
         let owner = cx.weak_entity();
         let group = &list.paths[id].group;
@@ -188,6 +206,7 @@ impl Row {
                         .small()
                         .text_color(cx.theme().muted_foreground),
                 )
+                .child(folder_icon())
                 .when(!title.is_empty(), |d| {
                     d.child(div().max_w(relative(0.45)).truncate().child(title.clone()))
                 })

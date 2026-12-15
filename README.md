@@ -71,6 +71,8 @@ Drive tiles keep their order when you switch drives. The closed drive selector s
 
 A new profile starts with one local folder. Windows places the address bar above a separate row of commands. On Linux, **Places** puts the path and actions on one line next to a sidebar with system folders and mounted volumes. On macOS, the path is below the listing. Choose **View > File browser style** to change the current tab. **Set default appearance** changes the default for file panes. Choose **Use default** to remove a tab override. The style and the way files are arranged are independent.
 
+File and folder icons follow the operating system in every layout. Changing the browser style keeps the same icons. For remote files, Itinavis asks the local desktop for a file type icon using the extension. It does not download the file. If the desktop cannot supply an icon, a neutral symbol is shown.
+
 Under **Settings > Startup**, choose the previous workspace, the launch directory, a specific folder, two folders side by side or the home screen. The home screen offers favorites, system locations, drives and a terminal launcher. You can also set the default file view. A folder passed on the command line overrides the first folder. Existing profiles keep their settings.
 
 | View | How to navigate |

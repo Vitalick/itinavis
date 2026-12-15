@@ -86,7 +86,7 @@ impl Preferences {
 
     fn list_sample(&self, cx: &App) -> Div {
         let o = self.options();
-        let row = |icon, text: &'static str, hidden, bytes| {
+        let row = |folder, text: &'static str, hidden, bytes| {
             div()
                 .flex()
                 .items_center()
@@ -94,7 +94,7 @@ impl Preferences {
                 .px_3()
                 .h_8()
                 .when(o.compact, |d| d.h_6())
-                .child(Icon::new(icon).small())
+                .child(itinavis_files_ui::FileIcon::by_type(text.as_ref(), folder))
                 .child(o.selection.name(text.into(), false, false, hidden, cx))
                 .when_some(bytes, |d, bytes| d.child(format_size(bytes, o.exact_bytes)))
         };
@@ -104,11 +104,11 @@ impl Preferences {
             .border_1()
             .border_color(cx.theme().border)
             .rounded(cx.theme().radius)
-            .child(row(IconName::Folder, folder, false, None))
+            .child(row(true, folder, false, None))
             .when(o.show_hidden, |d| {
-                d.child(row(IconName::File, ".gitignore", true, Some(1224)))
+                d.child(row(false, ".gitignore", true, Some(1224)))
             })
-            .child(row(IconName::File, "Itinavis.txt", false, Some(18620)))
+            .child(row(false, "Itinavis.txt", false, Some(18620)))
     }
 
     fn selection_sample(&self, cx: &App) -> Div {

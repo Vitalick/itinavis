@@ -658,11 +658,15 @@ impl Workspace {
                 d.child(Self::privilege_badge(id, marker, cx))
             })
             .when(privilege.is_none(), |d| {
-                d.child(Icon::new(icon).small().text_color(if focused {
-                    cx.theme().link
+                if icon == assets::IconName::Folder {
+                    d.child(slot.pane.read(cx).current_folder_icon())
                 } else {
-                    cx.theme().muted_foreground
-                }))
+                    d.child(Icon::new(icon).small().text_color(if focused {
+                        cx.theme().link
+                    } else {
+                        cx.theme().muted_foreground
+                    }))
+                }
             })
             .child(self.tab_text(id, name.clone(), win));
         if preview {

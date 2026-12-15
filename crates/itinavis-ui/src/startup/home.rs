@@ -78,14 +78,14 @@ impl Workspace {
                 .child(label(key))
         };
         let link =
-            |id, icon, name: String, path: PathBuf| {
+            |id, name: String, path: PathBuf| {
                 Button::new(id)
                     .w_full()
                     .ghost()
                     .justify_start()
                     .accessibility_label(name.clone())
                     .tooltip(path.display().to_string())
-                    .child(Icon::new(icon).small().text_color(theme.primary))
+                    .child(itinavis_files_ui::FileIcon::local_folder(&path))
                     .child(div().min_w_0().flex_1().truncate().child(name))
                     .on_click(cx.listener(move |w, _, win, cx| {
                         w.first_tab(w.local.at(path.clone()), win, cx)
@@ -106,32 +106,16 @@ impl Workspace {
                     (_, true) => b.name.clone(),
                     _ => format!("{} · {}", b.group, b.name),
                 };
-                link(("start-favorite", index), Glyph::Star, name, path)
+                link(("start-favorite", index), name, path)
             }))
             .child(heading("startup_locations").when(!page.favorites.is_empty(), |d| d.pt_3()))
             .child(link(
                 ("start-location", 0usize),
-                Glyph::Folder,
                 label("startup_here"),
                 self.local.path.clone(),
             ))
             .children(page.places.iter().enumerate().map(|(index, (key, path))| {
-                let icon = match *key {
-                    "place_home" => Glyph::House,
-                    "place_desktop" => Glyph::Monitor,
-                    "place_downloads" => Glyph::CircleArrowDown,
-                    "place_documents" => Glyph::FileText,
-                    "place_pictures" => Glyph::Image,
-                    "place_music" => Glyph::Music,
-                    "place_video" => Glyph::Film,
-                    _ => Glyph::FolderClock,
-                };
-                link(
-                    ("start-location", index + 1),
-                    icon,
-                    label(key),
-                    path.clone(),
-                )
+                link(("start-location", index + 1), label(key), path.clone())
             }))
             .when_some(page.error.clone(), |d, error| {
                 d.child(div().text_sm().text_color(theme.danger).child(error))
