@@ -17,6 +17,7 @@ pub(super) const SOURCE_LIMIT: usize = 4 << 20;
 pub(super) struct Policy {
     pub size: Option<u64>,
     pub threshold: usize,
+    pub approved: bool,
 }
 
 impl Policy {
@@ -24,6 +25,7 @@ impl Policy {
         Self {
             size,
             threshold: usize::from(mib.clamp(1, 256)) << 20,
+            approved: false,
         }
     }
 
@@ -103,6 +105,24 @@ pub(super) fn page(data: Arc<Vec<u8>>, index: u32) -> Content {
     }
 }
 
+pub(super) fn svg(xml: gpui_kit::SharedString) -> Content {
+    // One bounded, high-density render serves fit, HiDPI and 100%.
+    // Never stretch the original icon's tiny raster to fill the pane.
+    let result = raster::decode_svg(xml.as_bytes(), 2048).and_then(|(pixels, intrinsic)| {
+        let mut picture = Picture::new(pixels, None)?;
+        picture.width = intrinsic.width;
+        picture.height = intrinsic.height;
+        Ok(picture)
+    });
+    match result {
+        Ok(mut picture) => {
+            picture.xml = Some(xml);
+            Content::Picture(picture)
+        }
+        Err(_) => super::xml_content(xml),
+    }
+}
+
 fn extend(
     input: &mut dyn Read,
     bytes: &mut Vec<u8>,
@@ -128,8 +148,14 @@ fn extend(
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ReadMode {
     Initial,
-    Media,
     Text,
+}
+
+pub(super) struct Pending {
+    pub file: Location,
+    pub plugin: Option<ViewerPlugin>,
+    pub mode: ReadMode,
+    pub previous: Option<super::text::Previous>,
 }
 
 pub(super) fn load(
@@ -141,9 +167,17 @@ pub(super) fn load(
     active: impl Fn() -> bool,
 ) -> io::Result<Content> {
     let remote = file.source.is_remote();
-    let consent = remote && mode != ReadMode::Media && plugin.is_none();
+    let consent = remote && !policy.approved;
+    let prompt = |file, plugin| {
+        Content::Request(Pending {
+            file,
+            plugin,
+            mode,
+            previous: None,
+        })
+    };
     if consent && policy.exceeds() {
-        return Ok(Content::Request(file));
+        return Ok(prompt(file, plugin));
     }
     let text_limit = super::text::source_limit(&file.path);
     let authorized = if consent {
@@ -180,11 +214,8 @@ pub(super) fn load(
     let pdf = !fallback && itinavis_viewer::pdf::supports(&bytes);
     #[cfg(not(windows))]
     let pdf = false;
-    if !fallback && (pdf || raster::supports(&bytes)) {
+    if mode == ReadMode::Initial && !fallback && (pdf || raster::supports(&bytes)) {
         if bytes.len() == SNIFF {
-            if mode == ReadMode::Text {
-                return Ok(Content::Request(file));
-            }
             let svg = raster::svg(&bytes);
             extend(
                 &mut input,
@@ -200,8 +231,8 @@ pub(super) fn load(
                 return Ok(display(Err(ErrorKind::FileTooLarge.into())));
             }
         }
-        if consent && bytes.len() > policy.threshold && policy.threshold < MEDIA_LIMIT {
-            return Ok(Content::Request(file));
+        if consent && bytes.len() > policy.threshold {
+            return Ok(prompt(file, None));
         }
         if bytes.len() > MEDIA_LIMIT {
             return Ok(display(Err(ErrorKind::FileTooLarge.into())));
@@ -209,36 +240,32 @@ pub(super) fn load(
         if !active() {
             return Err(ErrorKind::Interrupted.into());
         }
-        return Ok(if pdf {
-            page(Arc::new(bytes), 0)
-        } else {
-            let svg = raster::svg(&bytes);
-            let mut view =
-                display(raster::decode(&bytes).and_then(|pixels| Picture::new(pixels, None)));
-            if svg
-                && bytes.len() <= SOURCE_LIMIT
-                && let Ok(xml) = std::str::from_utf8(&bytes)
-            {
-                if let Content::Picture(picture) = &mut view {
-                    picture.xml = Some(xml.to_owned().into());
-                } else {
-                    return Ok(super::xml_content(xml.to_owned().into()));
-                }
+        if pdf {
+            return Ok(page(Arc::new(bytes), 0));
+        }
+        if raster::svg(&bytes) {
+            if bytes.len() > SOURCE_LIMIT {
+                return Ok(display(Err(ErrorKind::FileTooLarge.into())));
             }
-            view
-        });
+            return Ok(match String::from_utf8(bytes) {
+                Ok(xml) => svg(xml.into()),
+                Err(_) => display(Err(ErrorKind::InvalidData.into())),
+            });
+        }
+        return Ok(display(
+            raster::decode(&bytes).and_then(|pixels| Picture::new(pixels, None)),
+        ));
     }
     let mut preview = viewer.read(&file.path, bytes.as_slice())?;
     if preview.format == itinavis_viewer::Format::Text {
         let automatic = remote
             && !fallback
-            && (mode == ReadMode::Media
-                || policy.size.is_some_and(|size| size <= text_limit as u64));
+            && (policy.approved || policy.size.is_some_and(|size| size <= text_limit as u64));
         if (mode == ReadMode::Text || automatic) && preview.truncated {
             let limit = text_limit.min(authorized);
             extend(&mut input, &mut bytes, limit + 1, &active)?;
             if consent && bytes.len() > policy.threshold {
-                return Ok(Content::Request(file));
+                return Ok(prompt(file, None));
             }
             preview.truncated = bytes.len() > limit;
             bytes.truncate(limit);
@@ -333,6 +360,8 @@ mod tests {
             panic!("SVG did not render")
         };
         assert!(picture.transparent);
+        assert_eq!((picture.width, picture.height), (5, 5));
+        assert_eq!(picture.image.as_bytes(0).unwrap().len(), 2048 * 2048 * 4);
         assert_eq!(picture.xml.as_deref(), Some(xml));
         assert_eq!(source.requests.lock().unwrap().len(), 1);
     }
@@ -434,13 +463,70 @@ mod tests {
     }
 
     #[test]
+    fn explicit_sdk_preview_prompts_before_reading_and_keeps_the_plugin() {
+        let (source, mut file) = sample(true);
+        file.path = "example.flow".into();
+        let config = "flow=itinavis-viewer-v3|plugins/missing-flow-test";
+        let plugin = ViewerPlugin::resolve(&file.path, config).unwrap().unwrap();
+        let result = load(
+            file,
+            &Viewer::default(),
+            Some(plugin),
+            ReadMode::Initial,
+            Policy::new(Some((1 << 20) + 1), 1),
+            || true,
+        )
+        .unwrap();
+        let Content::Request(request) = result else {
+            panic!("missing confirmation")
+        };
+        assert!(
+            request
+                .plugin
+                .as_ref()
+                .is_some_and(ViewerPlugin::is_preview)
+        );
+        assert!(source.requests.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn extending_text_svg_does_not_switch_to_media_or_ask_about_a_small_file() {
+        let data = format!(
+            "<svg width='10' height='10'>{}</svg>",
+            " ".repeat(31 * 1024)
+        );
+        for remote in [false, true] {
+            let file = Location {
+                path: "source.svg".into(),
+                source: Arc::new(Source {
+                    bytes: data.as_bytes().to_owned(),
+                    requests: Mutex::default(),
+                    remote,
+                }),
+            };
+            let result = load(
+                file,
+                &Viewer::default(),
+                None,
+                ReadMode::Text,
+                Policy::new(Some(data.len() as u64), 1),
+                || true,
+            )
+            .unwrap();
+            assert!(
+                matches!(result,Content::Ready{body,truncated:false,..} if body.as_str()==data)
+            );
+        }
+    }
+
+    #[test]
     fn exact_threshold_is_inclusive_and_decline_never_downloads() {
         for mib in [1, 64, 128] {
             let (source, file) = sample(true);
             let limit = u64::from(mib) << 20;
             let policy = Policy::new(Some(limit + 1), mib);
             assert!(!Policy::new(Some(limit), mib).exceeds());
-            let Content::Request(file) = load(
+            let Content::Request(request) = load(
                 file,
                 &Viewer::default(),
                 None,
@@ -454,11 +540,14 @@ mod tests {
             assert!(source.requests.lock().unwrap().is_empty());
             assert!(matches!(
                 load(
-                    file,
+                    request.file,
                     &Viewer::default(),
-                    None,
-                    ReadMode::Media,
-                    policy,
+                    request.plugin,
+                    request.mode,
+                    Policy {
+                        approved: true,
+                        ..policy
+                    },
                     || true
                 ),
                 Ok(Content::Picture(_))

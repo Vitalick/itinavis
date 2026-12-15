@@ -18,6 +18,7 @@ const MAX_SOURCE: usize = 4 * 1024 * 1024;
 const MAX_SIDE: f32 = 2048.;
 const MAX_NODES: u32 = 50_000;
 const _: api::Render = itinavis_svg_render_v1;
+const _: api::RenderVector = itinavis_svg_render_v2;
 
 // Probe just the opening tag. An HTML file containing inline graphics should
 // remain a text document, as should a source file mentioning "<svg".
@@ -132,6 +133,15 @@ fn check_layers(group: &usvg::Group, scale: f32, mut budget: f32) -> io::Result<
 }
 
 fn render(bytes: &[u8], page: u32) -> io::Result<(u32, u32, u32, Vec<u8>)> {
+    render_vector(bytes, page, 0, &mut api::VectorSize::default())
+}
+
+fn render_vector(
+    bytes: &[u8],
+    page: u32,
+    target: u32,
+    intrinsic: &mut api::VectorSize,
+) -> io::Result<(u32, u32, u32, Vec<u8>)> {
     if page != 0 {
         return Err(ErrorKind::InvalidInput.into());
     }
@@ -157,8 +167,22 @@ fn render(bytes: &[u8], page: u32) -> io::Result<(u32, u32, u32, Vec<u8>)> {
         return Err(ErrorKind::Unsupported.into());
     }
     let size = tree.size();
-    let scale = (MAX_SIDE / size.width().max(size.height())).min(1.);
-    check_layers(tree.root(), scale, 24. * 1024. * 1024.)?;
+    intrinsic.width = size.width().round().max(1.) as u32;
+    intrinsic.height = size.height().round().max(1.) as u32;
+    let longest = size.width().max(size.height());
+    let native = (MAX_SIDE / longest).min(1.);
+    let mut scale = ((target as f32).min(MAX_SIDE) / longest).max(native);
+    if !scale.is_finite() {
+        return Err(ErrorKind::FileTooLarge.into());
+    }
+    // Scale vector paths before rasterization. Reduce supersampling for costly
+    // filter layers instead of rejecting an otherwise displayable document.
+    while let Err(error) = check_layers(tree.root(), scale, 24. * 1024. * 1024.) {
+        if scale <= native {
+            return Err(error);
+        }
+        scale = (scale * 0.5).max(native);
+    }
     let dim = |value: f32| (value * scale).round().clamp(1., MAX_SIDE) as u32;
     let (width, height) = (dim(size.width()), dim(size.height()));
     let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or(ErrorKind::FileTooLarge)?;
@@ -186,6 +210,27 @@ fn render(bytes: &[u8], page: u32) -> io::Result<(u32, u32, u32, Vec<u8>)> {
 pub unsafe extern "C" fn itinavis_svg_render_v1(request: api::Request) -> u32 {
     // SAFETY: media ABI v1 borrows both buffers for synchronous use only.
     unsafe { request.run(probe, render) }
+}
+
+/// # Safety
+/// The request borrows the v1 source and callback. The host must also lend
+/// exclusive writable storage for the intrinsic dimensions until return.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn itinavis_svg_render_v2(
+    request: api::Request,
+    target: u32,
+    intrinsic: *mut api::VectorSize,
+) -> u32 {
+    // SAFETY: the caller supplies the temporary output described above.
+    let Some(intrinsic) = (unsafe { intrinsic.as_mut() }) else {
+        return api::INVALID;
+    };
+    // SAFETY: borrowed buffers are used only during this synchronous call.
+    unsafe {
+        request.run(probe, |bytes, page| {
+            render_vector(bytes, page, target, intrinsic)
+        })
+    }
 }
 
 #[cfg(test)]

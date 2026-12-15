@@ -49,32 +49,52 @@ pub(super) fn source_limit(path: &Path) -> usize {
 
 pub(super) struct Previous {
     body: SharedString,
-    syntax: Syntax,
+    syntax: Option<Syntax>,
+    blocks: Option<Box<Document>>,
 }
 
 impl Previous {
-    pub(super) fn capture(content: &Content) -> Option<Self> {
+    pub(super) fn capture(content: &mut Content) -> Option<Self> {
         let Content::Ready {
-            format: Format::Syntax(syntax),
+            format,
             body,
+            document,
             ..
         } = content
         else {
             return None;
         };
-        Some(Self {
+        let syntax = match format {
+            Format::Syntax(syntax) => Some(syntax.clone()),
+            _ => None,
+        };
+        let blocks = if matches!(document, Some(Ok(doc)) if doc.prefix_blocks) {
+            document.take().and_then(Result::ok).map(Box::new)
+        } else {
+            None
+        };
+        (syntax.is_some() || blocks.is_some()).then(|| Self {
             body: body.clone(),
-            syntax: syntax.clone(),
+            syntax,
+            blocks,
         })
     }
 
-    fn restore(self, body: &str) -> Option<Syntax> {
+    fn restore(
+        self,
+        body: &str,
+        document: &mut Option<Result<Document, String>>,
+    ) -> Option<Syntax> {
         // A named grammar reparses the entire source. Semantic offsets are
         // valid only for the exact UTF-8 prefix the plugin originally saw.
-        match self.syntax {
-            Syntax::Tokens { .. } if !body.starts_with(self.body.as_ref()) => None,
-            syntax => Some(syntax),
+        if body.starts_with(self.body.as_ref()) {
+            if let Some(blocks) = self.blocks {
+                *document = Some(Ok(*blocks));
+            }
+        } else if matches!(self.syntax, Some(Syntax::Tokens { .. })) {
+            return None;
         }
+        self.syntax
     }
 }
 
@@ -84,6 +104,10 @@ pub(super) fn prepare(
     kind: Option<Kind>,
     previous: Option<Previous>,
 ) {
+    if let Content::Request(request) = result {
+        request.previous = previous;
+        return;
+    }
     let Content::Ready {
         format,
         body,
@@ -97,9 +121,10 @@ pub(super) fn prepare(
     if *format != Format::Text {
         return;
     }
+    let restored = previous.and_then(|p| p.restore(body, document));
     if let Some(kind) = kind
         && document.is_none()
-        && (!*truncated || matches!(kind, Kind::Markdown | Kind::Table))
+        && (!*truncated || matches!(kind, Kind::Markdown | Kind::Table | Kind::Web))
     {
         let ext = path
             .extension()
@@ -107,8 +132,7 @@ pub(super) fn prepare(
             .unwrap_or_default();
         *document = Some(Document::preview(kind, body, ext, *truncated));
     }
-    if let Some(syntax) = previous
-        .and_then(|p| p.restore(body))
+    if let Some(syntax) = restored
         .or_else(|| ViewerPlugin::syntax_for_file(path).map(|id| Syntax::Language(id.to_owned())))
     {
         *format = Format::Syntax(syntax);
@@ -155,9 +179,25 @@ impl State {
             splits: self.splits.clone(),
             search: self.search.clone(),
             table: self.table.reload(),
+            web: self.web.reload(),
             ..Self::default()
         }
     }
+}
+
+fn draft(path: &Path, body: SharedString, kind: Option<Kind>) -> Content {
+    if body.len() <= media::SOURCE_LIMIT && itinavis_viewer::raster::svg(body.as_bytes()) {
+        return media::svg(body);
+    }
+    let mut view = Content::Ready {
+        format: Format::Text,
+        body,
+        document: None,
+        truncated: false,
+        fallback: false,
+    };
+    prepare(&mut view, path, kind, None);
+    view
 }
 
 impl PreviewPane {
@@ -188,21 +228,10 @@ impl PreviewPane {
             .cloned();
         let mode = rule.as_ref().map_or(Mode::Formatted, |r| r.mode);
         self.file = file;
+        self.size = None;
+        self.approved = false;
         self.name = name.into();
-        self.start(
-            move |_| {
-                let mut view = Content::Ready {
-                    format: Format::Text,
-                    body,
-                    document: None,
-                    truncated: false,
-                    fallback: false,
-                };
-                prepare(&mut view, &path, rule.map(|r| r.kind), None);
-                Ok(view)
-            },
-            cx,
-        );
+        self.start(move |_| Ok(draft(&path, body, rule.map(|r| r.kind))), cx);
         self.text.mode = mode;
     }
 

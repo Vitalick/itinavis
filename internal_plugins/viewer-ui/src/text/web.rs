@@ -5,13 +5,14 @@ use itinavis_viewer::document::{
     web::{Source, Web, sources},
     wire::web::MAX_MAP,
 };
-use std::io::Read;
+use std::{ffi::OsString, io::Read};
 
 #[derive(Default)]
 pub(super) struct State {
     editor: Option<Entity<EditorState>>,
     task: Option<Task<()>>,
     map: Map,
+    loaded_name: Option<OsString>,
     selected: Option<usize>,
 }
 
@@ -30,10 +31,16 @@ fn sibling(path: &Path) -> Option<std::ffi::OsString> {
     Some(name)
 }
 
-fn load(file: Location, limit: usize) -> io::Result<Map> {
+fn target(path: &Path, web: &Web) -> Option<OsString> {
+    web.map_name
+        .as_deref()
+        .map(OsString::from)
+        .or_else(|| sibling(path))
+}
+
+fn load(file: Location, name: &std::ffi::OsStr, limit: usize) -> io::Result<Map> {
     let parent = file.path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-    let name = sibling(&file.path).ok_or(io::ErrorKind::InvalidInput)?;
-    let path = file.source.child(parent, &name)?;
+    let path = file.source.child(parent, name)?;
     // Local file previews may otherwise follow a symlink outside this folder.
     if file.source.local_staging() {
         let metadata = std::fs::symlink_metadata(&path)?;
@@ -67,7 +74,7 @@ fn display_name(name: &str) -> String {
 }
 
 impl PreviewPane {
-    fn request_map(&mut self, cx: &mut Context<Self>) {
+    fn request_map(&mut self, name: OsString, cx: &mut Context<Self>) {
         let Some(file) = self.file.clone() else {
             return;
         };
@@ -82,9 +89,10 @@ impl PreviewPane {
         } else {
             MAX_MAP
         };
+        state.loaded_name = Some(name.clone());
         let task = cx.background_spawn(async move {
             let _slot = DECODERS.acquire().await;
-            load(file, limit).unwrap_or_else(|e| Map::Error(e.to_string()))
+            load(file, &name, limit).unwrap_or_else(|e| Map::Error(e.to_string()))
         });
         state.map = Map::Idle;
         state.task = Some(cx.spawn(async move |owner, cx| {
@@ -113,7 +121,27 @@ impl PreviewPane {
 }
 
 impl State {
-    fn controls(&self, mut modes: Div, path: &Path, cx: &Context<PreviewPane>) -> Div {
+    pub(super) fn reload(&self) -> Self {
+        match &self.map {
+            Map::Ready(files) => Self {
+                map: Map::Ready(files.clone()),
+                loaded_name: self.loaded_name.clone(),
+                selected: self.selected,
+                ..Self::default()
+            },
+            _ => Self::default(),
+        }
+    }
+
+    fn reconcile(&mut self, path: &Path, web: &Web) {
+        // The end of the generated file can declare a different sibling.
+        // Keep a selected embedded source only when it belongs to that map.
+        if self.loaded_name.is_some() && self.loaded_name != target(path, web) {
+            *self = Self::default();
+        }
+    }
+
+    fn controls(&self, mut modes: Div, path: &Path, web: &Web, cx: &Context<PreviewPane>) -> Div {
         match &self.map {
             Map::Ready(files) => {
                 let owner = cx.weak_entity();
@@ -161,10 +189,10 @@ impl State {
                 )
             }
             status => {
-                let Some(name) = sibling(path) else {
+                let Some(target) = target(path, web) else {
                     return modes;
                 };
-                let name = name.to_string_lossy();
+                let name = target.to_string_lossy();
                 let title = match status {
                     Map::Confirm => format!("{} · {name}", label("preview_media_load")),
                     _ if self.task.is_some() => label("loading"),
@@ -186,7 +214,9 @@ impl State {
                         .disabled(self.task.is_some())
                         .label(title)
                         .tooltip(format!("{} · {name}", label("open")))
-                        .on_click(cx.listener(|pane, _, _, cx| pane.request_map(cx))),
+                        .on_click(
+                            cx.listener(move |pane, _, _, cx| pane.request_map(target.clone(), cx)),
+                        ),
                 )
             }
         }
@@ -202,7 +232,8 @@ impl State {
         cx: &mut Context<PreviewPane>,
     ) -> (Div, Option<AnyElement>) {
         if let Some(path) = path {
-            modes = self.controls(modes, path, cx);
+            self.reconcile(path, web);
+            modes = self.controls(modes, path, web, cx);
         }
         if mode == Mode::Source {
             return (modes, None);
@@ -224,6 +255,7 @@ impl State {
                             token: web.language,
                         }),
                     ),
+                    Err(reason) if reason == "incomplete" => return (modes, None),
                     Err(reason) => {
                         let hint = if reason == "limit" {
                             "search_limited"
@@ -262,7 +294,36 @@ impl State {
 
 #[cfg(test)]
 mod tests {
-    use super::{Path, sibling};
+    use super::{Map, Path, Source, State, Web, sibling};
+    use std::sync::Arc;
+
+    #[test]
+    fn extending_source_keeps_the_selected_member_only_for_the_same_map() {
+        let path = Path::new("x.js");
+        let state = State {
+            map: Map::Ready(Arc::new(vec![Source {
+                name: "test.ts".into(),
+                text: "let a".into(),
+            }])),
+            loaded_name: sibling(path),
+            selected: Some(0),
+            ..Default::default()
+        };
+        let mut next = state.reload();
+        let mut web = Web {
+            language: "javascript",
+            formatted: Ok(String::new()),
+            map_name: None,
+        };
+        next.reconcile(path, &web);
+        assert_eq!(next.selected, Some(0));
+        assert!(matches!(next.map, Map::Ready(_)));
+        web.map_name = Some("original.map".into());
+        next.reconcile(path, &web);
+        assert_eq!(next.selected, None);
+        assert!(matches!(next.map, Map::Idle));
+    }
+
     #[test]
     fn only_a_fixed_sibling_can_be_requested() {
         assert_eq!(sibling(Path::new("/x/main.js")).unwrap(), "main.js.map");

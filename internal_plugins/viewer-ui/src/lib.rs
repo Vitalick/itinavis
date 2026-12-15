@@ -26,7 +26,7 @@ static DECODERS: async_lock::Semaphore = async_lock::Semaphore::new(2);
 
 enum Content {
     Idle,
-    Request(Location),
+    Request(media::Pending),
     Picture(Picture),
     Loading,
     Ready {
@@ -71,6 +71,7 @@ impl EventEmitter<EditabilityChanged> for PreviewPane {}
 
 pub struct PreviewPane {
     size: Option<u64>,
+    approved: bool,
     svg_picture: Option<Picture>,
     background: backdrop::Background,
     actual_size: bool,
@@ -90,6 +91,7 @@ impl PreviewPane {
         Self {
             viewer,
             size: None,
+            approved: false,
             svg_picture: None,
             background: Default::default(),
             actual_size: false,
@@ -148,9 +150,7 @@ impl PreviewPane {
         cx: &mut Context<Self>,
     ) {
         self.size = size;
-        if self.release.is_none() {
-            self.release = Some(cx.on_release(|pane, cx| pane.discard(cx)));
-        }
+        self.approved = false;
         self.actual_size = false;
         self.file = file.clone();
         self.name = SharedString::default();
@@ -192,13 +192,23 @@ impl PreviewPane {
         cx: &mut Context<Self>,
     ) {
         let viewer = self.viewer.clone();
-        let policy = media::Policy::new(self.size, self.rules.download_mib);
+        let policy = media::Policy {
+            approved: self.approved,
+            ..media::Policy::new(self.size, self.rules.download_mib)
+        };
         let rule = self
             .rules
             .choose(&file.path, file.source.is_remote())
             .cloned();
-        let (state, previous) = if read_mode == media::ReadMode::Text {
-            (self.text.reload(), text::Previous::capture(&self.content))
+        let (state, previous) = if self.approved
+            && let Content::Request(request) = &mut self.content
+        {
+            (std::mem::take(&mut self.text), request.previous.take())
+        } else if read_mode == media::ReadMode::Text {
+            (
+                self.text.reload(),
+                text::Previous::capture(&mut self.content),
+            )
         } else {
             let mode = rule.as_ref().map_or(Mode::Formatted, |r| r.mode);
             (text::State::new(mode), None)
@@ -222,6 +232,9 @@ impl PreviewPane {
         work: impl FnOnce(Weak<()>) -> io::Result<Content> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
+        if self.release.is_none() {
+            self.release = Some(cx.on_release(|pane, cx| pane.discard(cx)));
+        }
         let editable = self.can_edit();
         self.discard(cx);
         if editable {
@@ -355,7 +368,12 @@ impl PreviewPane {
             .bg(cx.theme().muted);
         let backdrop = || picture.transparent.then(|| self.background.paint());
         let canvas = if self.actual_size {
-            let scale = window.scale_factor();
+            // SVG dimensions are CSS pixels. Raster files use physical pixels.
+            let scale = if picture.xml.is_some() {
+                1.
+            } else {
+                window.scale_factor()
+            };
             canvas.track_scroll(&self.scroll).overflow_scroll().child(
                 div()
                     .relative()
@@ -417,8 +435,7 @@ impl Render for PreviewPane {
                 format: Format::Text | Format::Syntax(_),
                 ..
             } => return self.text_view(window, cx),
-            Content::Request(file) => {
-                let file = file.clone();
+            Content::Request(_) => {
                 return div()
                     .size_full()
                     .flex()
@@ -446,8 +463,16 @@ impl Render for PreviewPane {
                     .child(
                         Button::new("preview-download")
                             .label(label("preview_media_load"))
-                            .on_click(cx.listener(move |pane, _, _, cx| {
-                                pane.read(file.clone(), None, media::ReadMode::Media, cx)
+                            .on_click(cx.listener(|pane, _, _, cx| {
+                                if let Content::Request(request) = &pane.content {
+                                    pane.approved = true;
+                                    pane.read(
+                                        request.file.clone(),
+                                        request.plugin.clone(),
+                                        request.mode,
+                                        cx,
+                                    );
+                                }
                             })),
                     )
                     .child(

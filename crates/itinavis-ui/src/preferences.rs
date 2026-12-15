@@ -662,6 +662,9 @@ impl Workspace {
         }
         let old = std::mem::replace(&mut self.settings, next);
         self.settings.viewers.size_units.apply();
+        if let Some(editor) = &self.editor {
+            editor.update(cx, |ed, cx| ed.configure(self.settings.viewers.clone(), cx));
+        }
         if let Some(preview) = &self.preview {
             preview
                 .pane

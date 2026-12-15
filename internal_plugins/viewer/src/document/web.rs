@@ -13,6 +13,39 @@ use std::{
 pub struct Web {
     pub language: &'static str,
     pub formatted: Result<String, String>,
+    pub map_name: Option<String>,
+}
+
+// Only a final JS/CSS comment naming a plain sibling can override <file>.map.
+// Never resolve URLs, paths, alternate streams, escapes or device names.
+fn map_name(source: &str) -> Option<&str> {
+    let (leading, name) = source.trim_end().rsplit_once("sourceMappingURL=")?;
+    let leading = leading.trim_end();
+    let name = if leading.ends_with("/*#") || leading.ends_with("/*@") {
+        name.strip_suffix("*/")?.trim()
+    } else if leading.ends_with("//#") || leading.ends_with("//@") {
+        name.trim()
+    } else {
+        return None;
+    };
+    let name = name.strip_prefix("./").unwrap_or(name);
+    if name.len() > 255
+        || name.starts_with('.')
+        || !name.ends_with(".map")
+        || !name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_'))
+    {
+        return None;
+    }
+    let stem = name.split('.').next()?.to_ascii_uppercase();
+    if matches!(stem.as_str(), "AUX" | "CON" | "PRN" | "NUL")
+        || (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.chars().nth(3).is_some_and(char::is_numeric)
+    {
+        return None;
+    }
+    Some(name)
 }
 
 #[derive(Debug)]
@@ -112,7 +145,7 @@ pub fn sources(text: &str) -> Result<Vec<Source>, String> {
 }
 
 pub(super) fn read(source: &str, extension: &str, truncated: bool) -> Result<Document, String> {
-    if source.len() > MAX_SOURCE || truncated {
+    if source.len() > MAX_SOURCE {
         return Err("limit".into());
     }
     let extension = extension.to_ascii_lowercase();
@@ -120,7 +153,13 @@ pub(super) fn read(source: &str, extension: &str, truncated: bool) -> Result<Doc
         "mjs" | "cjs" | "jsx" | "css" => extension.as_str(),
         _ => "js",
     };
-    let formatted = invoke(source, extension).and_then(|out| out.formatted.ok_or("invalid".into()));
+    // Keep source-map access even when the generated file is only a prefix.
+    // Passing a partial bundle to a formatter can produce misleading output.
+    let formatted = if truncated {
+        Err("incomplete".into())
+    } else {
+        invoke(source, extension).and_then(|out| out.formatted.ok_or("invalid".into()))
+    };
     if matches!(&formatted, Err(e) if e == "plugin_unavailable") {
         return Err("plugin_unavailable".into());
     }
@@ -128,6 +167,11 @@ pub(super) fn read(source: &str, extension: &str, truncated: bool) -> Result<Doc
     Ok(Document {
         title: Kind::Web.name().into(),
         web: Some(Web {
+            map_name: if truncated {
+                None
+            } else {
+                map_name(source).map(str::to_owned)
+            },
             language: if extension == "css" {
                 "css"
             } else {
@@ -137,4 +181,36 @@ pub(super) fn read(source: &str, extension: &str, truncated: bool) -> Result<Doc
         }),
         ..Default::default()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_plain_map_filename_from_the_final_comment_is_used() {
+        assert_eq!(
+            map_name("alert(1);\n//# sourceMappingURL=dist.12.map\n"),
+            Some("dist.12.map")
+        );
+        assert_eq!(
+            map_name("a{}/*# sourceMappingURL=./style.map */"),
+            Some("style.map")
+        );
+        for invalid in [
+            "../other.map",
+            "sub/file.map",
+            r"..\other.map",
+            "https://host/x.map",
+            "data:other.map",
+            "CON.map",
+            "%2f.map",
+            "foo:bar.map",
+            "secret.txt",
+            ".hidden.map",
+        ] {
+            assert_eq!(map_name(&format!("//# sourceMappingURL={invalid}")), None);
+        }
+        assert!(map_name("sourceMappingURL=x.map").is_none());
+    }
 }

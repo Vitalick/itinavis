@@ -83,6 +83,18 @@ pub(crate) fn probe(plugin: Plugin, bytes: &[u8]) -> bool {
 
 pub(crate) fn render(plugin: Plugin, bytes: &[u8], page: u32) -> io::Result<(Pixels, u32)> {
     let render = provider(plugin).ok_or(ErrorKind::Unsupported)?;
+    frame(plugin, bytes, page, |request| {
+        // SAFETY: frame lends bytes and the callback context only during this call.
+        unsafe { render(request) }
+    })
+}
+
+fn frame(
+    plugin: Plugin,
+    bytes: &[u8],
+    page: u32,
+    render: impl FnOnce(Request) -> u32,
+) -> io::Result<(Pixels, u32)> {
     if bytes.len() > api::MAX_DOCUMENT {
         return Err(ErrorKind::FileTooLarge.into());
     }
@@ -99,8 +111,7 @@ pub(crate) fn render(plugin: Plugin, bytes: &[u8], page: u32) -> io::Result<(Pix
         context: std::ptr::from_mut(&mut out).cast(),
         receive: Some(receive),
     };
-    // SAFETY: bytes and the exclusive callback context live through this call.
-    match unsafe { render(request) } {
+    match render(request) {
         api::OK if !out.invalid => out.frame.ok_or_else(|| ErrorKind::InvalidData.into()),
         api::LIMIT => Err(ErrorKind::FileTooLarge.into()),
         api::UNSUPPORTED => Err(ErrorKind::Unsupported.into()),
@@ -118,6 +129,27 @@ pub fn supports(bytes: &[u8]) -> bool {
 
 pub fn svg(bytes: &[u8]) -> bool {
     probe(Plugin::Svg, bytes)
+}
+
+/// Rasterize at display density, retaining the intrinsic size for the 100% view.
+pub fn decode_svg(bytes: &[u8], target: u32) -> io::Result<(Pixels, api::VectorSize)> {
+    // SAFETY: this optional extension exports the exact RenderVector signature.
+    let render_vector =
+        unsafe { native_symbol::<api::RenderVector>(Plugin::Svg, api::SVG_VECTOR_SYMBOL) };
+    let mut intrinsic = api::VectorSize::default();
+    let (pixels, _) = if let Some(render_vector) = render_vector {
+        frame(Plugin::Svg, bytes, 0, |request| {
+            // SAFETY: the source, callback and intrinsic size outlive the call.
+            unsafe { render_vector(request, target, &mut intrinsic) }
+        })?
+    } else {
+        render(Plugin::Svg, bytes, 0)?
+    };
+    if intrinsic.width == 0 || intrinsic.height == 0 {
+        intrinsic.width = pixels.width;
+        intrinsic.height = pixels.height;
+    }
+    Ok((pixels, intrinsic))
 }
 
 pub fn decode(bytes: &[u8]) -> io::Result<Pixels> {

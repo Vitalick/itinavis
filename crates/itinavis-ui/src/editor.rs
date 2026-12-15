@@ -194,6 +194,21 @@ fn first_change(a: &str, b: &str) -> String {
 }
 
 impl Documents {
+    pub(super) fn configure(
+        &mut self,
+        rules: itinavis_viewer::document::Rules,
+        cx: &mut Context<Self>,
+    ) {
+        self.rules = rules;
+        if let Some(preview) = &self.preview {
+            preview.update(cx, |pane, cx| {
+                pane.configure(self.rules.clone());
+                cx.notify();
+            });
+        }
+        cx.notify();
+    }
+
     pub(super) fn dirty_names(&self, cx: &App) -> Vec<String> {
         self.tabs
             .iter()

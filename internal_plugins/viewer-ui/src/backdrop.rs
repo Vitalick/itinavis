@@ -109,3 +109,69 @@ impl Background {
             .into_any_element()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Content, Fill, PreviewPane};
+    use gpui_kit::{AppContext, TestAppContext, hsla, px, size, test::TestWindowExt};
+    use std::sync::Arc;
+
+    #[gpui_kit::test]
+    async fn svg_draft_switches_views_and_preserves_the_picked_backdrop(cx: &mut TestAppContext) {
+        let (window, pane) = cx
+            .update(|cx| {
+                gpui_kit::init(cx);
+                cx.set_reduce_motion(true);
+                gpui_kit::open_window(Default::default(), cx, |_, cx| {
+                    cx.new(|_| PreviewPane::new(Arc::default()))
+                })
+            })
+            .await
+            .unwrap();
+        cx.simulate_window_resize(window, size(px(1100.), px(760.)));
+        let xml = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 8">
+            <rect width="8" height="8" fill="red"/></svg>"#;
+        pane.update(cx, |p, cx| {
+            p.show_draft(None, "icon.svg".into(), xml.into(), cx)
+        });
+        cx.run_until_parked();
+        let click = |cx: &mut TestAppContext, action: &'static str| {
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                assert!(win.find(action).visible());
+                win.click(action, cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        };
+        assert!(cx.update(|cx| pane.read(cx).background.mode == Fill::Grid));
+        for (action, expected) in [
+            ("preview_white", Fill::White),
+            ("preview_black", Fill::Black),
+            ("preview_grid", Fill::Grid),
+        ] {
+            click(cx, action);
+            assert!(cx.update(|cx| pane.read(cx).background.mode == expected));
+        }
+        let custom = hsla(0.5, 0.6, 0.7, 1.);
+        cx.update_window(window, |_, win, cx| {
+            let picker = pane.read(cx).background.picker.clone().unwrap();
+            picker.update(cx, |state, cx| state.select_color(custom, win, cx));
+        })
+        .unwrap();
+        cx.run_until_parked();
+        click(cx, "svg-xml");
+        cx.update(|cx| {
+            let p = pane.read(cx);
+            assert!(matches!(&p.content, Content::Ready { body, .. } if body.as_str() == xml));
+            assert!(p.can_edit());
+        });
+        click(cx, "svg-image");
+        cx.update(|cx| {
+            let p = pane.read(cx);
+            assert!(matches!(&p.content, Content::Picture(_)));
+            assert!(p.background.mode == Fill::Custom);
+            assert_eq!(p.background.color, Some(custom));
+        });
+    }
+}

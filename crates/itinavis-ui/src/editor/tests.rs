@@ -51,7 +51,13 @@ async fn document_window_reuses_tabs_and_guards_drafts(cx: &mut TestAppContext) 
         win.activate_window();
         win.render_frame(cx);
         assert!(win.find("doc_save").visible());
+        owner.update(cx, |w, cx| {
+            let mut next = w.settings.clone();
+            next.viewers.download_mib = 1;
+            w.publish_settings(next, cx);
+        });
         view.update(cx, |s, cx| {
+            assert_eq!(s.rules.download_mib, 1);
             s.add(Document::open(file.clone()).unwrap(), win, cx);
             assert_eq!(s.tabs.len(), 1);
             assert_eq!(

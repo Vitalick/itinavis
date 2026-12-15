@@ -8,6 +8,7 @@ use std::{ffi::c_void, io, ops::Deref, panic::AssertUnwindSafe};
 
 pub const IMAGE_SYMBOL: &[u8] = b"itinavis_image_render_v1\0";
 pub const SVG_SYMBOL: &[u8] = b"itinavis_svg_render_v1\0";
+pub const SVG_VECTOR_SYMBOL: &[u8] = b"itinavis_svg_render_v2\0";
 pub const PDF_SYMBOL: &[u8] = b"itinavis_pdf_render_v1\0";
 /// Hard in-memory decoder ceiling, independent of the remote consent threshold.
 pub const MAX_DOCUMENT: usize = 256 * 1024 * 1024;
@@ -42,6 +43,19 @@ pub struct Frame {
 
 pub type Receive = unsafe extern "C" fn(*mut c_void, Frame);
 pub type Render = unsafe extern "C" fn(Request) -> u32;
+
+/// Intrinsic document dimensions in CSS pixels, separate from the raster.
+#[derive(Clone, Copy, Debug, Default)]
+#[repr(C)]
+pub struct VectorSize {
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Optional SVG extension. The requested longer side is in physical pixels.
+/// A provider may reduce it to respect its memory budget. The host lends a
+/// writable VectorSize until return and receives the usual v1 frame callback.
+pub type RenderVector = unsafe extern "C" fn(Request, u32, *mut VectorSize) -> u32;
 
 impl Frame {
     pub fn valid(&self, page: u32, max_side: u32) -> bool {

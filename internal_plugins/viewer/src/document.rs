@@ -186,6 +186,8 @@ impl Rules {
 pub struct Document {
     pub title: String,
     pub rows: Vec<Row>,
+    /// Blocks supplied by a prefix-only external SDK viewer cannot be regenerated.
+    pub prefix_blocks: bool,
     pub outline: wire::Outline,
     pub table: Option<Table>,
     pub web: Option<web::Web>,

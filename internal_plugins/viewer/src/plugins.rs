@@ -291,6 +291,7 @@ impl ViewerPlugin {
                 Some(Document {
                     title,
                     rows,
+                    prefix_blocks: truncated,
                     ..Default::default()
                 }),
             ));
