@@ -690,8 +690,11 @@ impl Workspace {
                     })
                     .collect(),
                 profiles: settings::config_file("ssh-profiles.json")
-                    .and_then(|path| remote::profile_names(&path))
-                    .unwrap_or_default(),
+                    .and_then(|path| remote::profile_labels(&path))
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(id, profile)| (id, profile.name))
+                    .collect(),
                 startup_paths: self.startup_fields(window, cx),
                 section,
                 selected_bar: crate::menus::Bar::Top,

@@ -5,6 +5,8 @@ use gpui_kit::{AppContext, TestAppContext, px, size, test::TestWindowExt};
 use itinavis_files::{LocalFiles, Location};
 use std::{io, sync::Arc};
 
+#[path = "tests/paste.rs"]
+mod paste;
 #[path = "tests/throughput.rs"]
 mod throughput;
 
@@ -134,6 +136,10 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
                 assert_eq!(w.display_name(files, cx), "One · /initial");
                 assert_eq!(w.tab_tooltip(shell, cx), "One\nuser@server:22");
                 assert_eq!(w.tab_tooltip(files, cx), "One\nuser@server:22\n/initial");
+                for (id, tag) in [(shell, "SSH"), (files, "SFTP")] {
+                    let hint = w.tab_hint_text(id, cx);
+                    assert!(hint.contains(tag) && hint.contains(&itinavis::label("ssh_ready")));
+                }
                 (files, shell, w.files.len())
             })
         })
@@ -157,6 +163,13 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
         act(cx, &|win, cx| win.press("ctrl-down", cx));
         cx.update(|cx| assert_eq!(workspace.read(cx).active, shell));
     };
+    // Right-clicking an inactive terminal must also switch the command target.
+    act(cx, &|win, cx| {
+        workspace.update(cx, |w, cx| w.select_tab(files, win, cx))
+    });
+    act(cx, &|win, cx| win.right_click("terminal-screen", cx));
+    cx.update(|cx| assert_eq!(workspace.read(cx).active, shell));
+    act(cx, &|win, cx| win.press("escape", cx));
     // The panel action is available without a working-directory handshake.
     cx.update(|cx| {
         let workspace = workspace.read(cx);

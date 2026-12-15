@@ -32,11 +32,6 @@ impl FileSlot {
         if !self.terminal_tab {
             name = with_folder(&name, &self.pane.read(cx).folder().path);
         }
-        if self.session.as_ref().is_some_and(|s| s.disconnected())
-            || self.terminal_tab && self.shell.as_ref().is_some_and(|s| !s.read(cx).running())
-        {
-            name.push_str(&format!(" · {}", label("disconnected")));
-        }
         name
     }
 }
@@ -81,7 +76,7 @@ impl Workspace {
             // Directory reports can arrive without re-rendering the tab strip.
             let full = owner
                 .upgrade()
-                .map(|w| w.read(cx).tab_tooltip(id, cx))
+                .map(|w| w.read(cx).tab_hint_text(id, cx))
                 .unwrap_or_default();
             gpui_kit::component::tooltip::Tooltip::new(full).build(win, cx)
         }

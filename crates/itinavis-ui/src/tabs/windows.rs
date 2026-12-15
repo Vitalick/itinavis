@@ -58,12 +58,16 @@ impl Workspace {
             .collect()
     }
 
-    pub(crate) fn other_workspaces(cx: &Context<Self>) -> Vec<Entity<Self>> {
+    pub(crate) fn workspaces(cx: &App) -> impl Iterator<Item = Entity<Self>> + '_ {
         cx.try_global::<Windows>()
             .into_iter()
             .flat_map(|w| w.0.iter())
-            .filter(|t| t.owner.entity_id() != cx.entity_id())
             .filter_map(|t| t.owner.upgrade())
+    }
+
+    pub(crate) fn other_workspaces(cx: &Context<Self>) -> Vec<Entity<Self>> {
+        Self::workspaces(cx)
+            .filter(|w| w.entity_id() != cx.entity_id())
             .collect()
     }
 

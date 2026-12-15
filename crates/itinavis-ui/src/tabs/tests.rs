@@ -119,7 +119,10 @@ async fn long_restored_paths_share_space_with_the_connection_and_keep_the_alias(
                 terminal: false,
                 files: true,
                 folder: Some(path.clone().into()),
-                caption: Some("Сервис".into()),
+                caption: Some(crate::remote::ProfileLabel {
+                    name: "Сервис".into(),
+                    storage: None,
+                }),
             });
             assert_eq!(w.display_name(0, cx), format!("develop · {path}"));
             assert_eq!(w.tab_tooltip(0, cx), format!("develop\nСервис\n{path}"));
@@ -372,10 +375,12 @@ async fn equal_tabs_span_the_strip_and_keep_separate_edges(cx: &mut TestAppConte
             assert!(crate::settings::Settings::read().tab_bar.width == mode);
             win.render_frame(cx);
             let tab = win.find(("tab", 0usize)).bounds();
+            let badge = win.find(("tab-status", 0usize)).bounds();
+            assert!(badge.left() > tab.left() && badge.right() + px(30.) < tab.right());
             if mode == TabWidth::Fixed {
-                assert!((tab.size.width - win.rem_size() * 10.).abs() <= px(1.));
+                assert!((tab.size.width - win.rem_size() * 12.5).abs() <= px(1.));
             } else {
-                assert!(tab.size.width <= win.rem_size() * 14.);
+                assert!(tab.size.width <= win.rem_size() * 16.);
             }
             assert!(
                 win.find(("tab-add", 0usize)).bounds().right()

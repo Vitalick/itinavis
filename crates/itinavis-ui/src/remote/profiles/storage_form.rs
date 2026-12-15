@@ -245,6 +245,36 @@ impl StorageForm {
     }
 }
 
+impl Request {
+    fn needs_storage_login(&self) -> bool {
+        self.credentials.is_none()
+            && match &self.storage {
+                Some(Storage::S3 { ask: true, .. }) => true,
+                Some(Storage::Web { user, .. } | Storage::Ftp { user, .. }) => !user.is_empty(),
+                _ => false,
+            }
+    }
+}
+
+impl Workspace {
+    pub(in crate::remote) fn queue_saved_request(
+        &mut self,
+        request: Request,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !request.needs_storage_login() {
+            self.queue_connections(vec![request], win, cx);
+            return;
+        }
+        let owner = cx.weak_entity();
+        let store = self.server_store.get(cx);
+        win.defer(cx, move |win, cx| {
+            Manager::queue_profiles(owner, store, vec![request], win, cx)
+        });
+    }
+}
+
 impl Manager {
     // Buttons on saved profiles bypass the editor. Resolve manual storage logins
     // before submitting the batch, keeping each secret bound to its own endpoint.
@@ -255,14 +285,7 @@ impl Manager {
         win: &mut Window,
         cx: &mut App,
     ) {
-        let Some(index) = requests.iter().position(|request| {
-            request.credentials.is_none()
-                && match &request.storage {
-                    Some(Storage::S3 { ask: true, .. }) => true,
-                    Some(Storage::Web { user, .. } | Storage::Ftp { user, .. }) => !user.is_empty(),
-                    _ => false,
-                }
-        }) else {
+        let Some(index) = requests.iter().position(Request::needs_storage_login) else {
             let _ = owner.update(cx, |w, cx| w.queue_connections(requests, win, cx));
             return;
         };
@@ -271,7 +294,9 @@ impl Manager {
         let form =
             cx.new(|cx| Self::new(owner.clone(), store.clone(), request.anchor, false, win, cx));
         let focus = form.update(cx, |m, cx| {
-            m.fill_editor(request.profile, win, cx);
+            // On restore the sidebar store may still be loading. Populate the
+            // form from this request and revalidate against the store on OK.
+            m.fill_profile(Some(request.original.clone()), win, cx);
             m.page = Page::Credentials;
             if matches!(request.storage, Some(Storage::S3 { .. })) {
                 m.storage.access.clone()

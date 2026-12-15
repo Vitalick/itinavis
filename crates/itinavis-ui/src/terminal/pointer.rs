@@ -93,6 +93,19 @@ impl Shell {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A terminal can consume mouse events before the outer pane sees them.
+        // Align the workspace target with the PTY that will handle Paste.
+        if !self.focus.is_focused(win) {
+            let shell = cx.entity_id();
+            let _ =
+                self.owner.update(cx, |w, cx| {
+                    if let Some((&id, _)) = w.files.iter().find(|(_, slot)| {
+                        slot.shell.as_ref().is_some_and(|s| s.entity_id() == shell)
+                    }) {
+                        w.activate(id, cx);
+                    }
+                });
+        }
         win.focus(&self.focus, cx);
         let screen = self.parser.screen();
         let at = self

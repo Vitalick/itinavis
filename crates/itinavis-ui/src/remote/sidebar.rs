@@ -429,7 +429,28 @@ impl Workspace {
     }
 
     pub(crate) fn open_saved_profile(&mut self, id: u64, win: &mut Window, cx: &mut Context<Self>) {
-        self.resolve_profile(ProfileRef::Id(id), win, cx);
+        self.resolve_profile(ProfileRef::Id(id), None, win, cx);
+    }
+
+    pub(crate) fn connect_restored_tab(
+        &mut self,
+        tab: tabs::TabId,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(slot) = self.files.get(&tab) else {
+            return;
+        };
+        let Some(tabs::Resume::Server {
+            profile: Some(profile),
+            ..
+        }) = &slot.resume
+        else {
+            return;
+        };
+        let (profile, pane) = (*profile, slot.pane.entity_id());
+        self.activate(tab, cx);
+        self.resolve_profile(ProfileRef::Id(profile), Some(pane), win, cx);
     }
 
     pub(crate) fn open_server_address(
@@ -438,12 +459,18 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.resolve_profile(ProfileRef::Address(address.to_owned()), win, cx);
+        self.resolve_profile(ProfileRef::Address(address.to_owned()), None, win, cx);
     }
 
-    fn resolve_profile(&mut self, reference: ProfileRef, win: &mut Window, cx: &mut Context<Self>) {
+    fn resolve_profile(
+        &mut self,
+        reference: ProfileRef,
+        exact: Option<EntityId>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let anchor = self.active;
-        let startup = matches!(reference, ProfileRef::Id(_));
+        let saved = matches!(reference, ProfileRef::Id(_));
         let path = settings::config_file("ssh-profiles.json");
         let job = cx.background_spawn(async move {
             let path = path.map_err(|_| "ssh_read_error")?;
@@ -454,10 +481,13 @@ impl Workspace {
             let result = job.await;
             let _ = w.update_in(cx, |w, win, cx| match result {
                 Ok(mut req) => {
-                    if startup {
-                        w.resume_target(&mut req);
+                    if saved {
+                        let restored = w.resume_target(&mut req, exact);
+                        if exact.is_some() && !restored {
+                            return;
+                        }
                     }
-                    w.queue_connections(vec![req], win, cx);
+                    w.queue_saved_request(req, win, cx);
                 }
                 Err(key) => {
                     w.notice = Some(label(key));
@@ -468,9 +498,12 @@ impl Workspace {
         .detach();
     }
 
-    pub(super) fn resume_target(&self, req: &mut Request) {
+    pub(super) fn resume_target(&self, req: &mut Request, exact: Option<EntityId>) -> bool {
         let ssh = req.storage.is_none();
+        // A user clicking Connect on a specific tab requests its saved mode,
+        // even if startup or double-click preferences have changed since then.
         let mode = match self.settings.startup.mode {
+            _ if exact.is_some() => None,
             view::WorkMode::Ssh if ssh => Some(Mode::Terminal),
             view::WorkMode::Both if ssh => Some(Mode::Both),
             _ => None,
@@ -494,6 +527,7 @@ impl Workspace {
                     || *profile != req.profile
                     || slot.session.is_some()
                     || slot.attempt.is_some()
+                    || exact.is_some_and(|pane| id != req.anchor || slot.pane.entity_id() != pane)
                 {
                     return None;
                 }
@@ -510,12 +544,16 @@ impl Workspace {
             req.anchor = id;
             req.target = Destination::Active;
             req.replace = Some(entity);
+            req.restored = true;
             if ssh {
                 req.prefs.mode = Some(mode.unwrap_or(previous));
                 if let Some(path) = folder.as_deref().and_then(saved_sftp_path) {
                     req.prefs.remote_dir = Some(path.to_string_lossy().to_string());
                 }
             }
+            true
+        } else {
+            false
         }
     }
 }
@@ -626,6 +664,7 @@ impl Request {
             prefs: p.connection_prefs(&data.defaults),
             anchor,
             replace: None,
+            restored: false,
             target: Destination::Tab,
         }
     }

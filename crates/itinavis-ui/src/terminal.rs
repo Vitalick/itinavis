@@ -9,6 +9,7 @@ mod dispatch;
 pub(crate) use dispatch::Dispatch;
 mod frame;
 mod output;
+mod paste;
 pub(super) use colors::custom_button;
 mod hex;
 mod history;
@@ -36,12 +37,21 @@ fn shortcut_item(name: &str, key: &str) -> PopupMenuItem {
 }
 
 pub(super) fn bind_input_keys(cx: &mut App) {
-    // GPUI resolves the window root's traversal and copy actions before raw
+    // GPUI resolves the window root's traversal and clipboard actions before raw
     // key events. Suppress those actions only while a PTY owns keyboard input.
     for context in [INPUT_CONTEXT, DISPATCH_CONTEXT] {
         cx.bind_keys(
-            ["tab", "shift-tab", "ctrl-c", "cmd-c"]
-                .map(|key| KeyBinding::new(key, NoAction, Some(context))),
+            [
+                "tab",
+                "shift-tab",
+                "ctrl-c",
+                "cmd-c",
+                "ctrl-v",
+                "cmd-v",
+                "ctrl-shift-v",
+                "shift-insert",
+            ]
+            .map(|key| KeyBinding::new(key, NoAction, Some(context))),
         );
     }
 }
@@ -652,51 +662,6 @@ impl Shell {
         }
     }
 
-    fn paste(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        if self.locked() {
-            return;
-        }
-        let Some(text) = cx.read_from_clipboard().and_then(|clip| clip.text()) else {
-            return;
-        };
-        let text = clipboard_text(&text);
-        if text.is_empty() || self.closed {
-            return;
-        }
-        if text.contains('\n') {
-            let owner = cx.weak_entity();
-            let title = self.title.clone();
-            win.open_alert_dialog(cx, move |dialog, _, _| {
-                let owner = owner.clone();
-                let text = text.clone();
-                dialog
-                    .confirm()
-                    .title(label("terminal_paste"))
-                    .button_props(commands::buttons("terminal_paste"))
-                    .child(title.clone())
-                    .child(label("terminal_paste_confirm"))
-                    .on_ok(move |_, _, cx| {
-                        let _ = owner.update(cx, |s, cx| s.send_paste(&text, cx));
-                        true
-                    })
-            });
-        } else {
-            self.send_paste(&text, cx);
-        }
-    }
-
-    fn send_paste(&mut self, text: &str, cx: &mut Context<Self>) {
-        if self.closed {
-            return;
-        }
-        let text = if self.parser.screen().bracketed_paste() {
-            format!("\x1b[200~{text}\x1b[201~")
-        } else {
-            text.replace('\n', "\r")
-        };
-        self.send(text.into_bytes(), cx);
-    }
-
     fn key(&mut self, event: &KeyDownEvent, win: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
         let mods = key.modifiers;
@@ -712,8 +677,8 @@ impl Shell {
             self.copy(CopyMode::Block, cx);
         } else if (clipboard && key.key == "c") || (control && key.key == "insert") {
             self.copy(CopyMode::Normal, cx);
-        } else if (clipboard && key.key == "v")
-            || (!mods.platform && mods.shift && key.key == "insert")
+        } else if (clipboard && key.key.eq_ignore_ascii_case("v"))
+            || (mods.shift && !mods.platform && !mods.alt && !mods.control && key.key == "insert")
         {
             self.paste(win, cx);
         } else if mods.platform {
@@ -943,6 +908,8 @@ impl Render for Shell {
         .absolute()
         .size_full();
         div()
+            .id("terminal-screen")
+            .test_support()
             .flex()
             .flex_col()
             .size_full()
@@ -1073,7 +1040,11 @@ impl Render for Shell {
                             },
                         )
                         .on_click(move |_, win, cx| {
-                            let _ = paste.update(cx, |s, cx| s.paste(win, cx));
+                            // Dismiss the popup before recording the dialog's return focus.
+                            let paste = paste.clone();
+                            win.defer(cx, move |win, cx| {
+                                let _ = paste.update(cx, |s, cx| s.paste(win, cx));
+                            });
                         }),
                     );
                 let menu = Self::history_menu(menu, &menu_owner, alternate);

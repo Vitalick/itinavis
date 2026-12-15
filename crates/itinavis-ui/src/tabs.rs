@@ -2,6 +2,8 @@
 use super::*;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
 
+mod badge;
+pub(crate) use badge::{TabBadge, TabState};
 mod create;
 mod file_drop;
 mod labels;

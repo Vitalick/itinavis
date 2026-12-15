@@ -296,6 +296,72 @@ fn browser_design_snapshots() {
                         .save(output.join(format!("{name}.png")))
                         .map_err(|e| e.to_string())?;
                 }
+                // Mix a live file channel with restored profiles. No network or secrets.
+                let saved = cx
+                    .update_window(window, |_, win, cx| {
+                        win.click("job-hide", cx);
+                        workspace.update(cx, |w, cx| {
+                            let files = w.groups[&0].tabs[1];
+                            let folder =
+                                crate::remote::channels::terminal_location().at("/docs".into());
+                            w.add_files(files, folder.clone(), win, cx);
+                            w.files.get_mut(&files).unwrap().session =
+                                Some(crate::remote::Live::for_test("Atlas", folder));
+                            let ssh = w.groups[&0].tabs[2];
+                            for (name, storage) in [
+                                ("Разработка", None),
+                                ("Архив", Some("S3")),
+                                ("Публикации", Some("FTPS")),
+                            ] {
+                                let id = if storage.is_none() {
+                                    ssh
+                                } else {
+                                    w.create_tab(
+                                        0,
+                                        Some(crate::remote::channels::terminal_location()),
+                                        win,
+                                        cx,
+                                    );
+                                    w.active
+                                };
+                                w.files.get_mut(&id).unwrap().resume =
+                                    Some(crate::tabs::Resume::Server {
+                                        profile: Some(id as u64),
+                                        terminal: storage.is_none(),
+                                        files: storage.is_some(),
+                                        folder: None,
+                                        caption: Some(crate::remote::ProfileLabel {
+                                            name: name.into(),
+                                            storage,
+                                        }),
+                                    });
+                            }
+                            w.select_tab(ssh, win, cx);
+                            ssh
+                        })
+                    })
+                    .map_err(|e| e.to_string())?;
+                for (theme, shade) in [(Appearance::Light, "light"), (Appearance::Dark, "dark")] {
+                    let frame = cx
+                        .update_window(window, |_, win, cx| {
+                            workspace.update(cx, |w, cx| {
+                                w.settings.appearance = theme;
+                                theme.apply(win, cx);
+                                cx.notify();
+                            });
+                            win.render_frame(cx);
+                            assert!(win.find(("snapshot-connect", saved)).visible());
+                            for &id in &workspace.read(cx).groups[&0].tabs {
+                                assert!(win.find(("tab-status", id)).visible());
+                            }
+                            win.render_to_image()
+                        })
+                        .map_err(|e| e.to_string())?
+                        .map_err(|e| e.to_string())?;
+                    frame
+                        .save(output.join(format!("restored-{shade}.png")))
+                        .map_err(|e| e.to_string())?;
+                }
                 Ok(())
             }
             .await;

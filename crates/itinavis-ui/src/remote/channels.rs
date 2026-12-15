@@ -714,6 +714,11 @@ impl Workspace {
                     .when(self.expanded && self.files[&id].direct_root(), |bar| {
                         bar.child(Self::privilege_badge(id, "ROOT", cx))
                     })
+                    .when(self.expanded, |bar| {
+                        bar.when_some(self.files[&id].tab_badge(cx), |bar, b| {
+                            bar.child(b.view(id, cx))
+                        })
+                    })
                     .child(
                         div()
                             .flex_1()

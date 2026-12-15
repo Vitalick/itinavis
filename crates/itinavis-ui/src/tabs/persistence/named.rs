@@ -16,7 +16,7 @@ pub(crate) enum Resume {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         folder: Option<PathBuf>,
         #[serde(skip)]
-        caption: Option<String>,
+        caption: Option<remote::ProfileLabel>,
     },
     Local {
         program: String,
@@ -63,10 +63,13 @@ impl Resume {
         match self {
             Self::Server {
                 caption, profile, ..
-            } => caption.clone().unwrap_or_else(|| match profile {
-                Some(id) => format!("{} · {id}", label("snapshot_missing")),
-                None => label("snapshot_unsaved"),
-            }),
+            } => caption
+                .as_ref()
+                .map(|p| p.name.clone())
+                .unwrap_or_else(|| match profile {
+                    Some(id) => format!("{} · {id}", label("snapshot_missing")),
+                    None => label("snapshot_unsaved"),
+                }),
             Self::Local {
                 program, missing, ..
             } => {
@@ -95,18 +98,75 @@ impl Resume {
         }
     }
     pub(crate) fn view(&self, id: PaneId, cx: &Context<Workspace>) -> AnyElement {
+        let server = match self {
+            Self::Server {
+                files,
+                terminal,
+                profile,
+                ..
+            } => Some((remote::saved_mode_key(*files, *terminal), profile.is_some())),
+            _ => None,
+        };
         let restore = self.clone();
-        let hidden = matches!(self, Self::Hidden);
-        div()
+        let review = Button::new(("snapshot-review", id))
+            .small()
+            .label(label("snapshot_review"))
+            .on_click(cx.listener(move |w, _, win, cx| {
+                if !w.files.contains_key(&id) {
+                    return;
+                }
+                w.activate(id, cx);
+                match &restore {
+                    Self::Server { .. } => w.review_saved_profile(id, &restore, win, cx),
+                    Self::Local { folder, .. } => w.choose_local_terminal(
+                        id,
+                        None,
+                        folder.clone().filter(|p| restorable(p)),
+                        win,
+                        cx,
+                    ),
+                    Self::Stream { .. } => w.stream_dialog(id, win, cx),
+                    Self::Hidden => {}
+                }
+            }));
+        let actions = div()
+            .flex()
+            .flex_wrap()
+            .justify_center()
+            .items_center()
+            .gap_2()
+            .max_w_full()
+            .when_some(server, |d, (_, saved)| {
+                d.child(
+                    Button::new(("snapshot-connect", id))
+                        .primary()
+                        .small()
+                        .disabled(!saved)
+                        .label(label("snapshot_connect"))
+                        .on_click(cx.listener(move |w, _, win, cx| {
+                            w.connect_restored_tab(id, win, cx);
+                        })),
+                )
+            })
+            .child(review);
+        let body = div()
             .flex()
             .flex_col()
-            .size_full()
+            .w_full()
+            .min_h_full()
             .justify_center()
             .items_center()
             .gap_2()
             .p_3()
             .text_sm()
-            .child(self.caption())
+            .child(div().max_w_full().truncate().child(self.caption()))
+            .when_some(server, |d, (mode, _)| {
+                d.child(div().text_color(cx.theme().muted_foreground).child(format!(
+                    "{} · {}",
+                    label(mode),
+                    label("snapshot_offline")
+                )))
+            })
             .when_some(
                 match self {
                     Self::Server {
@@ -125,33 +185,15 @@ impl Resume {
                     )
                 },
             )
-            .when(!hidden, |d| {
-                d.child(label("snapshot_manual")).child(
-                    Button::new(("snapshot-review", id))
-                        .small()
-                        .label(label("snapshot_review"))
-                        .on_click(cx.listener(move |w, _, win, cx| {
-                            if !w.files.contains_key(&id) {
-                                return;
-                            }
-                            w.activate(id, cx);
-                            match &restore {
-                                Self::Server { .. } => {
-                                    w.review_saved_profile(id, &restore, win, cx)
-                                }
-                                Self::Local { folder, .. } => w.choose_local_terminal(
-                                    id,
-                                    None,
-                                    folder.clone().filter(|p| restorable(p)),
-                                    win,
-                                    cx,
-                                ),
-                                Self::Stream { .. } => w.stream_dialog(id, win, cx),
-                                Self::Hidden => {}
-                            }
-                        })),
-                )
-            })
+            .when(!matches!(self, Self::Hidden), |d| {
+                d.when(server.is_none(), |d| d.child(label("snapshot_manual")))
+                    .child(actions)
+            });
+        div()
+            .id(("snapshot-body", id))
+            .size_full()
+            .overflow_y_scroll()
+            .child(body)
             .into_any_element()
     }
 }
@@ -186,7 +228,7 @@ fn store(path: &std::path::Path, name: String, windows: Vec<SavedLayout>) -> io:
 
 fn load(path: &std::path::Path, catalog: &std::path::Path) -> io::Result<Library> {
     let mut data: Library = settings::read_json(path)?;
-    let names = remote::profile_names(catalog).unwrap_or_default();
+    let names = remote::profile_labels(catalog).unwrap_or_default();
     let ports = itinavis_local::transport::ports().unwrap_or_default();
     let programs = Shell::program_names();
     for windows in data.values_mut() {

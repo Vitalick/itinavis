@@ -130,16 +130,25 @@ impl Manager {
         let caption = profile.caption();
         let progress = self.owner.upgrade().and_then(|owner| {
             let w = owner.read(cx);
-            w.files.values().find_map(|s| {
+            // A disconnected tab can coexist with a newer working connection.
+            let mut disconnected = None;
+            for s in w.files.values() {
                 if let Some(attempt) = &s.attempt {
                     let a = attempt.read(cx);
-                    return (a.profile() == Some(id)).then(|| a.status());
+                    if a.profile() == Some(id) {
+                        return Some(a.status());
+                    }
+                    continue;
                 }
-                s.session
-                    .as_ref()
-                    .filter(|s| s.profile == Some(id))
-                    .map(|session| session.status())
-            })
+                if let Some(session) = s.session.as_ref().filter(|s| s.profile == Some(id)) {
+                    if session.disconnected() {
+                        disconnected = Some((session, &s.pane));
+                        continue;
+                    }
+                    return Some(session.status(s.pane.read(cx)));
+                }
+            }
+            disconnected.map(|(session, pane)| session.status(pane.read(cx)))
         });
         let name = if profile.favorite {
             format!("★ {}", profile.name)
@@ -815,7 +824,8 @@ impl Manager {
                                 .child(format!("{name} · #{}", id + 1))
                                 .into_any_element(),
                         );
-                        let report = session.report();
+                        let status = session.status(slot.pane.read(cx));
+                        let report = session.report(&status);
                         let credential = session.diagnostics.credential.clone();
                         rows.push(
                             div()
@@ -826,7 +836,7 @@ impl Manager {
                                     Button::new(("session-status", id))
                                         .xsmall()
                                         .ghost()
-                                        .label(session.status())
+                                        .label(status)
                                         .tooltip(format!("{} · {report}", label("copy")))
                                         .on_click(move |_, _, cx| {
                                             cx.write_to_clipboard(ClipboardItem::new_string(

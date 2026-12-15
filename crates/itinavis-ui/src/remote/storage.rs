@@ -5,6 +5,42 @@ use serde::{Deserialize, Serialize};
 use std::io;
 
 #[test]
+fn tab_protocol_comes_from_the_storage_kind_and_scheme() {
+    for (scheme, tag) in [("ftp", "FTP"), ("ftps", "FTPS"), ("FTPSI", "FTPS")] {
+        let storage = Storage::Ftp {
+            url: format!("{scheme}://s3.example.org"),
+            user: "SSH".into(),
+        };
+        assert_eq!(storage.protocol(), tag);
+    }
+    for (collection, tag) in [(true, "WebDAV"), (false, "HTTPS")] {
+        let storage = Storage::Web {
+            url: "https://ftp.example.org/".into(),
+            user: String::new(),
+            collection,
+            read_only: true,
+        };
+        assert_eq!(storage.protocol(), tag);
+    }
+    assert_eq!(
+        Storage::S3 {
+            settings: S3Profile::default(),
+            ask: true
+        }
+        .protocol(),
+        "S3"
+    );
+    assert_eq!(
+        Storage::Rclone {
+            remote: "ftp".into(),
+            root: String::new()
+        }
+        .protocol(),
+        "RCLONE"
+    );
+}
+
+#[test]
 fn unknown_storage_remains_inert_and_round_trips_without_losing_options() {
     let payload = serde_json::json!({"type":"future","settings":{"label":"future","v":[1,2]}});
     let value: Storage = serde_json::from_value(payload.clone()).unwrap();
@@ -74,6 +110,26 @@ pub(super) enum Storage {
 }
 
 impl Storage {
+    /// Only expose a fixed protocol label in tab chrome, never the URL.
+    pub(super) fn protocol(&self) -> &'static str {
+        let scheme = |url: &str, name: &str| {
+            url.split_once(':')
+                .is_some_and(|(s, _)| s.eq_ignore_ascii_case(name))
+        };
+        match self {
+            Self::S3 { .. } => "S3",
+            Self::Rclone { .. } => "RCLONE",
+            Self::Web {
+                collection: true, ..
+            } => "WebDAV",
+            Self::Web { url, .. } if scheme(url, "https") => "HTTPS",
+            Self::Web { .. } => "HTTP",
+            Self::Ftp { url, .. } if scheme(url, "ftp") => "FTP",
+            Self::Ftp { .. } => "FTPS",
+            Self::Unavailable(_) => "REMOTE",
+        }
+    }
+
     pub(super) fn title(&self) -> String {
         match self {
             Self::Unavailable(_) => label("storage_unknown"),

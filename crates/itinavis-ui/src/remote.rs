@@ -36,11 +36,27 @@ pub(crate) fn saved_sftp_path(path: &std::path::Path) -> Option<PathBuf> {
         .then(|| PathBuf::from(path))
 }
 
-pub(crate) fn profile_names(path: &std::path::Path) -> std::io::Result<BTreeMap<u64, String>> {
+#[derive(Clone)]
+pub(crate) struct ProfileLabel {
+    pub name: String,
+    pub storage: Option<&'static str>,
+}
+
+pub(crate) fn profile_labels(
+    path: &std::path::Path,
+) -> std::io::Result<BTreeMap<u64, ProfileLabel>> {
     Ok(catalog::load(path)?
         .profiles
         .into_iter()
-        .map(|p| (p.id, p.name))
+        .map(|p| {
+            (
+                p.id,
+                ProfileLabel {
+                    name: p.name,
+                    storage: p.storage.as_ref().map(Storage::protocol),
+                },
+            )
+        })
         .collect())
 }
 
@@ -65,6 +81,8 @@ pub(super) struct Request {
     prefs: Preferences,
     anchor: tabs::TabId,
     replace: Option<EntityId>,
+    /// Only the original disconnected tab may receive this request.
+    restored: bool,
     target: Destination,
 }
 
@@ -102,6 +120,7 @@ pub(super) struct Live {
 
 #[derive(Default)]
 struct Diagnostics {
+    storage: Option<&'static str>,
     root_login: bool,
     steps: Vec<Stage>,
     unavailable: Option<&'static str>,
@@ -109,6 +128,10 @@ struct Diagnostics {
 }
 
 impl Live {
+    pub(crate) fn storage_protocol(&self) -> Option<&'static str> {
+        self.diagnostics.storage
+    }
+
     pub(crate) fn has_terminal(&self) -> bool {
         self.connection.is_some()
     }
@@ -117,9 +140,16 @@ impl Live {
         self.connection.as_ref().is_some_and(|c| c.is_closed())
     }
 
-    fn status(&self) -> String {
+    fn status(&self, pane: &FilePane) -> String {
         if self.disconnected() {
-            format!("○ {}", label("disconnected"))
+            format!("○ {}", label("tab_connection_lost"))
+        } else if self.storage_protocol().is_some() {
+            let (symbol, key) = match pane.listing_status() {
+                itinavis_files_ui::ListingStatus::Pending => ("…", "tab_loading_folder"),
+                itinavis_files_ui::ListingStatus::Ready => ("●", "tab_folder_loaded"),
+                itinavis_files_ui::ListingStatus::Failed => ("!", "tab_folder_failed"),
+            };
+            format!("{symbol} {}", label(key))
         } else if let Some(key) = self.diagnostics.unavailable {
             format!("! {}", label(key))
         } else {
@@ -127,13 +157,13 @@ impl Live {
         }
     }
 
-    fn report(&self) -> String {
+    fn report(&self, status: &str) -> String {
         self.diagnostics
             .steps
             .iter()
             .copied()
             .map(attempt::stage_name)
-            .chain([self.status()])
+            .chain([status.to_owned()])
             .collect::<Vec<_>>()
             .join(" → ")
     }
@@ -144,6 +174,14 @@ struct Opened {
     files: Option<Location>,
     terminal: Option<itinavis_ssh::Terminal>,
     diagnostics: Diagnostics,
+}
+
+pub(crate) fn saved_mode_key(files: bool, terminal: bool) -> &'static str {
+    match (files, terminal) {
+        (true, true) => "server_both",
+        (_, true) => "server_terminal",
+        _ => "server_files",
+    }
 }
 
 impl Workspace {
@@ -165,11 +203,7 @@ impl Workspace {
             return;
         };
         let form = Manager::open(self, Some(tab), None, win, cx);
-        let mode = match (*files, *terminal) {
-            (true, true) => "server_both",
-            (_, true) => "server_terminal",
-            _ => "server_files",
-        };
+        let mode = saved_mode_key(*files, *terminal);
         let folder = folder.as_deref().and_then(saved_sftp_path);
         form.update(cx, |m, cx| {
             m.load_saved_tab(*profile, mode, folder, win, cx)
@@ -218,8 +252,15 @@ impl Workspace {
     fn next_connection(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         self.connecting = false;
         cx.notify();
-        let Some(req) = self.server_queue.pop_front() else {
-            return;
+        // A storage password dialog or a previous request can outlive a tab.
+        // Never apply its credentials to a replacement or fall back to a new tab.
+        let req = loop {
+            let Some(req) = self.server_queue.pop_front() else {
+                return;
+            };
+            if !req.restored || self.restored_target_exists(&req, cx) {
+                break req;
+            }
         };
         self.connecting = true;
         if req.target == Destination::Active
@@ -250,6 +291,20 @@ impl Workspace {
         } else {
             self.start_connection(req, win, cx);
         }
+    }
+
+    fn restored_target_exists(&self, req: &Request, cx: &App) -> bool {
+        self.files.get(&req.anchor).is_some_and(|slot| {
+            req.replace == Some(slot.pane.entity_id())
+                && slot.attempt.is_none()
+                && slot.session.is_none()
+                && !slot.pane.read(cx).path_locked()
+                && !self.locked(req.anchor, cx)
+                && matches!(
+                    &slot.resume,
+                    Some(tabs::Resume::Server { profile: Some(id), .. }) if Some(*id) == req.profile
+                )
+        })
     }
 
     fn continue_queue(owner: WeakEntity<Self>, win: &mut Window, cx: &mut App) {
@@ -322,8 +377,7 @@ impl Workspace {
             return;
         }
         let session = Arc::downgrade(session);
-        let initial = self.settings.transfer.sound_disconnect;
-        cx.spawn(async move |owner, cx| {
+        cx.spawn(async move |_, cx| {
             loop {
                 cx.background_executor()
                     .timer(std::time::Duration::from_secs(2))
@@ -334,26 +388,29 @@ impl Workspace {
                 if !live.disconnected() {
                     continue;
                 }
-                let enabled = owner.update(cx, |w, cx| {
-                    cx.notify();
-                    let affected = |w: &Workspace| {
-                        w.files.values().any(|slot| {
-                            slot.belongs_to(&live)
+                // Tabs can outlive the window that created the connection.
+                // Refresh all affected strips, but make at most one sound.
+                let enabled = cx.update(|cx| {
+                    let mut enabled = false;
+                    for target in Self::workspaces(cx).collect::<Vec<_>>() {
+                        let w = target.read(cx);
+                        let mut refresh = false;
+                        for slot in w.files.values().filter(|s| s.belongs_to(&live)) {
+                            refresh = true;
+                            enabled |= w.settings.transfer.sound_disconnect
                                 && (!slot.terminal_tab
                                     || slot
                                         .shell
                                         .as_ref()
-                                        .is_some_and(|s| !s.read(cx).exited_normally()))
-                        })
-                    };
-                    affected(w) && w.settings.transfer.sound_disconnect
-                        || Self::other_workspaces(cx).iter().any(|other| {
-                            let w = other.read(cx);
-                            affected(w) && w.settings.transfer.sound_disconnect
-                        })
+                                        .is_some_and(|s| !s.read(cx).exited_normally()));
+                        }
+                        if refresh {
+                            cx.notify(target.entity_id());
+                        }
+                    }
+                    enabled
                 });
-                // A tab may have moved to another window and outlived its opener.
-                transfer::signal(enabled.unwrap_or(initial));
+                transfer::signal(enabled);
                 return;
             }
         })
@@ -391,6 +448,7 @@ impl Workspace {
         // Use the effective SSH login after any retry, never a profile title
         // or a host name that happens to contain "root".
         opened.diagnostics.root_login = opened.connection.is_some() && req.options.user == "root";
+        opened.diagnostics.storage = req.storage.as_ref().map(Storage::protocol);
         let session = Arc::new(Live {
             name: req.tab_name(),
             title,

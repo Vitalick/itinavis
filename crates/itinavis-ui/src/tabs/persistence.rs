@@ -141,7 +141,7 @@ impl Workspace {
                     let folder = pane.folder();
                     let resume = Resume::capture(slot, cx);
                     if !named
-                        && (slot.attempt.is_some()
+                        && ((slot.attempt.is_some() && slot.resume.is_none())
                             || matches!(
                                 resume,
                                 Some(
@@ -460,7 +460,7 @@ impl Workspace {
         self.recent = vec![self.active];
         let mut terminals = Vec::new();
         let names = settings::config_file("ssh-profiles.json")
-            .and_then(|path| remote::profile_names(&path))
+            .and_then(|path| remote::profile_labels(&path))
             .unwrap_or_default();
         for (id, tab) in sources {
             if let Some(mut resume) = tab.resume {

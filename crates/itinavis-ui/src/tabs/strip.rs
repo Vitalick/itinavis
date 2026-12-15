@@ -21,6 +21,9 @@ mod crossing;
 mod surface;
 use surface::TabFace;
 
+// Keep room for the protocol, a readable name and the close button.
+const FIXED_WIDTH: f32 = 12.5;
+
 pub(super) fn destination(mut pane: Bounds<Pixels>, place: Placement) -> Bounds<Pixels> {
     if let Some((axis, before)) = place.edge() {
         let (origin, extent) = match axis {
@@ -567,6 +570,7 @@ impl Workspace {
         let stationary = (self.groups[&group].tabs.len() == 1).then_some(group);
         let name = self.display_name(id, cx);
         let privilege = slot.privilege_marker(cx);
+        let badge = slot.tab_badge(cx);
         let owner = cx.weak_entity();
         let icon = if self.locked(id, cx) {
             assets::IconName::Lock
@@ -574,7 +578,7 @@ impl Workspace {
             assets::IconName::Pin
         } else if slot.pane.read(cx).path_locked() {
             assets::IconName::Lock
-        } else if slot.terminal_tab {
+        } else if badge.is_some_and(|b| b.terminal) {
             assets::IconName::SquareTerminal
         } else {
             assets::IconName::Folder
@@ -588,11 +592,10 @@ impl Workspace {
             })
             .test_support()
             .role(Role::Tab)
-            .aria_label(if let Some(marker) = privilege {
-                format!("{marker} · {name}")
-            } else {
-                name.clone()
-            })
+            .aria_label(
+                privilege.map_or_else(|| name.clone(), |marker| format!("{marker} · {name}")),
+            )
+            .when_some(badge, |d, b| d.aria_description(b.description()))
             .aria_selected(selected)
             .flex()
             .items_center()
@@ -601,10 +604,10 @@ impl Workspace {
                 d.flex_1()
             })
             .when(self.settings.tab_bar.width == TabWidth::Fixed, |d| {
-                d.w(rems(10.))
+                d.w(rems(FIXED_WIDTH))
             })
             .when(self.settings.tab_bar.width == TabWidth::Title, |d| {
-                d.w_auto().min_w(rems(4.)).max_w(rems(14.))
+                d.w_auto().min_w(rems(6.)).max_w(rems(16.))
             })
             .relative()
             .left(dx)
@@ -668,6 +671,7 @@ impl Workspace {
                     }))
                 }
             })
+            .when_some(badge, |d, b| d.child(b.view(id, cx)))
             .child(self.tab_text(id, name.clone(), win));
         if preview {
             // Use the real padding and text metrics in every sizing mode.
@@ -749,9 +753,9 @@ impl Workspace {
         let show =
             self.settings.show_tabs && (!self.settings.tab_bar.hide_single || data.tabs.len() > 1);
         let min = if self.settings.tab_bar.width == TabWidth::Fixed {
-            160.
+            f32::from(win.rem_size()) * FIXED_WIDTH
         } else {
-            105.
+            f32::from(win.rem_size()) * 10.
         };
         let limit = (((f32::from(width) - 96.) / min).floor() as usize).max(1);
         let ix = data.tabs.iter().position(|&t| t == id).unwrap();
@@ -919,8 +923,18 @@ impl Workspace {
                         .map(|tab| self.file_drop_target(tab, id, true, cx))
                         .flex_1()
                         .flex()
+                        .items_center()
+                        .gap_1()
                         .min_w_0()
                         .text_xs()
+                        .when_some(self.files[&id].tab_badge(cx), |d, b| {
+                            let d = if b.terminal {
+                                d.child(Icon::new(assets::IconName::SquareTerminal).small())
+                            } else {
+                                d.child(self.files[&id].pane.read(cx).current_folder_icon())
+                            };
+                            d.child(b.view(id, cx))
+                        })
                         .child(self.tab_text(id, self.display_name(id, cx), win))
                         .tooltip(Self::tab_hint(id, cx))
                         .context_menu({

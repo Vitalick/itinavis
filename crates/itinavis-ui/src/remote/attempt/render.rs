@@ -48,20 +48,43 @@ fn copy(id: &'static str, caption: &'static str, text: String) -> Button {
 }
 
 impl Attempt {
+    pub(crate) fn tab_badge(&self) -> tabs::TabBadge {
+        let state = if self.problem.is_some() {
+            tabs::TabState::Failed
+        } else if self.question().is_some() {
+            tabs::TabState::Waiting
+        } else {
+            tabs::TabState::Connecting
+        };
+        let mode = self.request.prefs.mode.unwrap_or_default();
+        tabs::TabBadge::server(
+            self.request.storage.as_ref().map(Storage::protocol),
+            mode != Mode::Terminal,
+            mode != Mode::Files,
+            state,
+        )
+    }
+
     pub(crate) fn title(&self) -> String {
         format!("{} · {}", self.request.tab_name(), self.status())
     }
     pub(crate) fn tab_tooltip(&self) -> String {
+        let name = self.request.tab_name();
         let endpoint = self.request.title();
-        if self.request.tab_name() == endpoint {
-            self.title()
-        } else {
-            format!("{}\n{endpoint}", self.title())
+        // The badge already describes errors and prompts. Include the current
+        // handshake stage only while a connection is in progress.
+        let mut lines = vec![name];
+        if lines[0] != endpoint {
+            lines.push(endpoint);
         }
+        if self.problem.is_none() && self.question().is_none() {
+            lines.push(stage_name(self.stage));
+        }
+        lines.join("\n")
     }
     pub(in crate::remote) fn status(&self) -> String {
         if self.problem.is_some() {
-            format!("! {}", label("connection_error"))
+            format!("! {}", label("tab_connection_failed"))
         } else if self.question().is_some() {
             format!("? {}", label("ssh_needs_reply"))
         } else {

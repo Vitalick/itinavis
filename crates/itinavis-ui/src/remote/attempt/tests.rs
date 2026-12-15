@@ -120,6 +120,10 @@ async fn shared_sftp_transport_signals_loss_only_once(cx: &mut TestAppContext) {
             for slot in w.files.values_mut() {
                 slot.session = Some(session.clone());
             }
+            assert!(
+                w.tab_hint_text(0, cx)
+                    .contains(&itinavis::label("ssh_ready"))
+            );
             w.watch_disconnect(&session, cx);
         });
     })
@@ -133,6 +137,154 @@ async fn shared_sftp_transport_signals_loss_only_once(cx: &mut TestAppContext) {
         cx.background_executor.advance_clock(Duration::from_secs(3));
         cx.run_until_parked();
         assert_eq!(SIGNAL_COUNT.get(), before + 1);
+    }
+    cx.update(|cx| {
+        let w = owner.read(cx);
+        for id in w.files.keys() {
+            let hint = w.tab_hint_text(*id, cx);
+            assert!(
+                hint.contains("SFTP") && hint.contains(&itinavis::label("tab_connection_lost"))
+            );
+        }
+    });
+}
+
+fn loopback_profile(listener: &std::net::TcpListener) -> catalog::Profile {
+    catalog::Profile {
+        storage: None,
+        id: 7,
+        name: "Local fixture".into(),
+        group: String::new(),
+        favorite: false,
+        host: "127.0.0.1".into(),
+        port: listener.local_addr().unwrap().port(),
+        user: "test".into(),
+        private_key: String::new(),
+        agent: None,
+        prefs: catalog::Preferences::default(),
+    }
+}
+
+#[gpui_kit::test]
+async fn restored_connect_button_targets_only_the_requested_saved_tab(cx: &mut TestAppContext) {
+    use crate::{
+        remote::{Destination, channels},
+        settings,
+        tabs::Resume,
+        view::WorkMode,
+    };
+    use gpui_kit::{component::WindowExt, px, size};
+    let temp = tempfile::tempdir().unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut catalog = catalog::Catalog::default();
+    catalog.profiles.push(loopback_profile(&listener));
+    let path = settings::config_file("ssh-profiles.json").unwrap();
+    settings::write_json(&path, &catalog).unwrap();
+    let (window, owner) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            let folder = Location {
+                source: Arc::new(LocalFiles),
+                path: temp.path().into(),
+            };
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(760.), px(480.)));
+    let (tabs, count) = cx
+        .update_window(window, |_, win, cx| {
+            owner.update(cx, |w, cx| {
+                for files in [false, true] {
+                    w.create_tab(0, Some(channels::terminal_location()), win, cx);
+                    let slot = w.files.get_mut(&w.active).unwrap();
+                    slot.pinned = true;
+                    slot.resume = Some(Resume::Server {
+                        profile: Some(7),
+                        files,
+                        terminal: !files,
+                        folder: files.then(|| "/home/demo".into()),
+                        caption: None,
+                    });
+                }
+                w.settings.restore_layout = true;
+                w.settings.ask_at_start = false;
+                w.save_layout(cx);
+                assert!(w.restore_layout(false, win, cx));
+                w.settings.startup.mode = WorkMode::Both;
+                let tabs: Vec<_> = w
+                    .files
+                    .iter()
+                    .filter_map(|(&id, slot)| {
+                        let Resume::Server { files, .. } = slot.resume.as_ref()? else {
+                            return None;
+                        };
+                        Some((id, *files))
+                    })
+                    .collect();
+                assert_eq!(tabs.len(), 2);
+                (tabs, w.files.len())
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    for (id, files) in tabs {
+        cx.update_window(window, |_, win, cx| {
+            owner.update(cx, |w, cx| {
+                assert!(
+                    w.files
+                        .values()
+                        .all(|slot| slot.attempt.is_none() && slot.session.is_none())
+                );
+                w.select_tab(id, win, cx);
+                let hint = w.tab_hint_text(id, cx);
+                assert!(hint.contains(if files { "SFTP" } else { "SSH" }));
+                assert!(hint.contains(&itinavis::label("snapshot_offline")));
+            });
+            win.render_frame(cx);
+            assert!(win.find(("tab-status", id)).visible());
+            win.click(("snapshot-connect", id), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(!win.has_active_dialog(cx));
+            let w = owner.read(cx);
+            assert_eq!(w.active, id);
+            assert_eq!(w.files.len(), count);
+            let slot = &w.files[&id];
+            let attempt = slot.attempt.as_ref().unwrap().read(cx);
+            assert!(attempt.replacing);
+            assert!(
+                w.tab_hint_text(id, cx)
+                    .contains(&itinavis::label("connecting"))
+            );
+            let req = &attempt.request;
+            assert_eq!(req.profile, Some(7));
+            assert_eq!(req.anchor, id);
+            assert_eq!(req.replace, Some(slot.pane.entity_id()));
+            assert!(req.target == Destination::Active);
+            let mode = if files {
+                catalog::Mode::Files
+            } else {
+                catalog::Mode::Terminal
+            };
+            assert_eq!(req.prefs.mode, Some(mode));
+            if files {
+                assert_eq!(req.prefs.remote_dir.as_deref(), Some("/home/demo"));
+            }
+            win.click("ssh-cancel", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let slot = &owner.read(cx).files[&id];
+            assert!(slot.attempt.is_none() && slot.pinned && slot.resume.is_some());
+        });
     }
 }
 
@@ -160,19 +312,7 @@ async fn startup_reuses_pinned_sftp_tab_and_keeps_remote_folder(cx: &mut TestApp
         .await
         .unwrap();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let profile = catalog::Profile {
-        storage: None,
-        id: 7,
-        name: "Local fixture".into(),
-        group: String::new(),
-        favorite: false,
-        host: "127.0.0.1".into(),
-        port: listener.local_addr().unwrap().port(),
-        user: "test".into(),
-        private_key: String::new(),
-        agent: None,
-        prefs: catalog::Preferences::default(),
-    };
+    let profile = loopback_profile(&listener);
     assert!(saved_sftp_path("/home/demo".as_ref()).is_some());
     assert_eq!(
         saved_sftp_path(&std::path::Path::new("/home").join("demo"))
@@ -207,7 +347,7 @@ async fn startup_reuses_pinned_sftp_tab_and_keeps_remote_folder(cx: &mut TestApp
                 w.settings.startup.mode = WorkMode::Both;
                 let mut req =
                     Request::from_profile(&profile, &catalog::Catalog::default(), w.active);
-                w.resume_target(&mut req);
+                assert!(w.resume_target(&mut req, None));
                 assert!(req.target == Destination::Active);
                 assert_eq!(req.anchor, id);
                 assert_eq!(req.prefs.mode, Some(catalog::Mode::Both));
@@ -431,6 +571,12 @@ async fn login_prompt_is_local_to_tab_and_does_not_expose_secret(cx: &mut TestAp
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert!(win.find("ssh-login").visible());
+        let owner = w.read(cx);
+        assert!(
+            owner
+                .tab_hint_text(owner.active, cx)
+                .contains(&itinavis::label("ssh_needs_reply"))
+        );
         assert!(!attempt.read(cx).title().contains("credential"));
         win.click(("ssh-answer", 0usize), cx);
         win.input("credential", cx);
@@ -452,6 +598,14 @@ async fn login_prompt_is_local_to_tab_and_does_not_expose_secret(cx: &mut TestAp
         });
         win.render_frame(cx);
         assert!(win.find("ssh-error").visible());
+        let owner = w.read(cx);
+        let hint = owner.tab_hint_text(owner.active, cx);
+        assert_eq!(
+            hint.matches(&itinavis::label("tab_connection_failed"))
+                .count(),
+            1
+        );
+        assert!(!hint.contains("credential"));
         assert!(win.find("ssh-retry").visible());
         win.click("ssh-cancel", cx);
     })
@@ -758,4 +912,160 @@ async fn rotation_needs_separate_consent_bound_to_both_keys(cx: &mut TestAppCont
     assert!(
         matches!(recv.try_recv(),Ok(Answer::ReplaceHost{previous,fingerprint}) if previous=="ssh-ed25519 SHA256:old" && fingerprint=="SHA256:new")
     );
+}
+
+#[gpui_kit::test]
+async fn storage_badge_tracks_the_listing_and_preserves_the_protocol_after_rename(
+    cx: &mut TestAppContext,
+) {
+    use crate::remote::{Opened, Storage};
+    let (temp, window, workspace, attempt) = login_tab(cx).await;
+    for (name, status) in [
+        ("missing", "tab_folder_failed"),
+        ("available", "tab_folder_loaded"),
+    ] {
+        let path = temp.path().join(name);
+        if name == "available" {
+            std::fs::create_dir(&path).unwrap();
+        }
+        cx.update_window(window, |_, win, cx| {
+            workspace.update(cx, |w, cx| {
+                let mut req = attempt.read(cx).request.clone();
+                req.storage = Some(Storage::Ftp {
+                    url: "ftps://example.invalid/".into(),
+                    user: String::new(),
+                });
+                let opened = Opened {
+                    connection: None,
+                    files: Some(Location {
+                        source: Arc::new(LocalFiles),
+                        path,
+                    }),
+                    terminal: None,
+                    diagnostics: Default::default(),
+                };
+                w.install_session(w.active, req, opened, win, cx);
+                w.files.get_mut(&w.active).unwrap().title = Some("SSH".into());
+                assert!(
+                    w.tab_hint_text(w.active, cx)
+                        .contains(&itinavis::label("tab_loading_folder"))
+                );
+            });
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let w = workspace.read(cx);
+            let slot = &w.files[&w.active];
+            let hint = w.tab_hint_text(w.active, cx);
+            assert!(hint.lines().next().unwrap().contains("FTPS"), "{hint}");
+            assert!(hint.contains(&itinavis::label(status)), "{hint}");
+            assert!(
+                slot.session
+                    .as_ref()
+                    .unwrap()
+                    .status(slot.pane.read(cx))
+                    .contains(&itinavis::label(status))
+            );
+        });
+    }
+}
+
+#[gpui_kit::test]
+async fn restored_ftp_prompts_before_connecting_and_rechecks_the_tab(cx: &mut TestAppContext) {
+    use crate::{
+        remote::{Login, Storage, channels},
+        settings,
+        tabs::Resume,
+    };
+    use gpui_kit::component::WindowExt;
+    let temp = tempfile::tempdir().unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut profile = loopback_profile(&listener);
+    profile.storage = Some(Storage::Ftp {
+        url: format!("ftp://{}/", listener.local_addr().unwrap()),
+        user: "fixture".into(),
+    });
+    let mut data = catalog::Catalog::default();
+    data.profiles.push(profile);
+    settings::write_json(&settings::config_file("ssh-profiles.json").unwrap(), &data).unwrap();
+    let (window, owner) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            let folder = Location {
+                source: Arc::new(LocalFiles),
+                path: temp.path().into(),
+            };
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    let id = cx
+        .update_window(window, |_, win, cx| {
+            owner.update(cx, |w, cx| {
+                w.files.get_mut(&w.active).unwrap().resume = Some(Resume::Server {
+                    profile: Some(7),
+                    files: true,
+                    terminal: false,
+                    folder: None,
+                    caption: None,
+                });
+                w.save_layout(cx);
+                assert!(w.restore_layout(false, win, cx));
+                w.active
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    for cancel in [true, false] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(!win.has_active_dialog(cx));
+            let hint = owner.read(cx).tab_hint_text(id, cx);
+            assert!(hint.contains("FTP") && hint.contains(&itinavis::label("snapshot_offline")));
+            win.click(("snapshot-connect", id), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.has_active_dialog(cx));
+            assert!(win.find("password").visible());
+            let w = owner.read(cx);
+            assert_eq!(w.files.len(), 1);
+            assert!(w.files[&id].attempt.is_none() && w.files[&id].session.is_none());
+            if cancel {
+                win.click("cancel", cx);
+            } else {
+                // Hold the queue so that this test never opens a connection.
+                owner.update(cx, |w, _| w.connecting = true);
+                win.click("password", cx);
+                win.input("fixture-only", cx);
+                win.click("ok", cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    cx.update_window(window, |_, win, cx| {
+        assert!(!win.has_active_dialog(cx));
+        owner.update(cx, |w, cx| {
+            let req = w.server_queue.front().unwrap();
+            assert_eq!(req.anchor, id);
+            assert_eq!(req.replace, Some(w.files[&id].pane.entity_id()));
+            assert!(matches!(&req.credentials, Some(Login::Web(password)) if password.as_str() == "fixture-only"));
+            assert!(w.restored_target_exists(req, cx));
+            let resume = w.files[&id].resume.clone();
+            // Reusing the tab number for the same profile must not reuse the login.
+            w.add_files(id, channels::terminal_location(), win, cx);
+            w.files.get_mut(&id).unwrap().resume = resume;
+            w.next_connection(win, cx);
+            assert!(w.server_queue.is_empty() && !w.connecting);
+            assert_eq!(w.files.len(), 1);
+            assert!(w.files[&id].attempt.is_none());
+        });
+    }).unwrap();
 }

@@ -762,6 +762,10 @@ impl Manager {
         let profile = id
             .and_then(|id| self.store.read(cx).data.profile(id))
             .cloned();
+        self.fill_profile(profile, win, cx);
+    }
+
+    fn fill_profile(&mut self, profile: Option<Profile>, win: &mut Window, cx: &mut Context<Self>) {
         self.selected = profile.as_ref().map(|p| p.id);
         self.unlocked = None;
         self.jump = None;
@@ -952,6 +956,7 @@ impl Manager {
             profile: id,
             prefs: profile.connection_prefs(&data.defaults),
             target,
+            restored: false,
             anchor: self.anchor,
             replace: self.owner.upgrade().and_then(|w| {
                 w.read(cx)

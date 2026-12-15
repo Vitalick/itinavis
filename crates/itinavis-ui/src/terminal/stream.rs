@@ -247,8 +247,8 @@ impl Render for Form {
 }
 
 impl Shell {
-    pub(super) fn stream_resume(&self) -> Option<tabs::Resume> {
-        let (protocol, device) = match &self.stream.as_ref()?.endpoint {
+    fn stream_kind(&self) -> Option<(&'static str, Option<&PathBuf>)> {
+        Some(match &self.stream.as_ref()?.endpoint {
             Endpoint::Tcp { protocol, .. } => (
                 match protocol {
                     Protocol::TelnetTls => TLS,
@@ -257,12 +257,32 @@ impl Shell {
                 },
                 None,
             ),
-            Endpoint::Serial(settings) => (SERIAL, Some(settings.device.clone())),
+            Endpoint::Serial(settings) => (SERIAL, Some(&settings.device)),
             Endpoint::Pipe(_) => (PIPE, None),
-        };
+        })
+    }
+
+    pub(crate) fn stream_tag(protocol: &str) -> &'static str {
+        match protocol {
+            TLS => "TELNET/S",
+            TELNET => "TELNET",
+            RAW => "TCP",
+            SERIAL => "SERIAL",
+            PIPE if cfg!(windows) => "PIPE",
+            PIPE => "UNIX",
+            _ => "STREAM",
+        }
+    }
+
+    pub(crate) fn stream_protocol(&self) -> Option<&'static str> {
+        self.stream_kind().map(|(name, _)| Self::stream_tag(name))
+    }
+
+    pub(super) fn stream_resume(&self) -> Option<tabs::Resume> {
+        let (protocol, device) = self.stream_kind()?;
         Some(tabs::Resume::Stream {
             protocol: protocol.to_owned(),
-            device,
+            device: device.cloned(),
             missing: false,
         })
     }
