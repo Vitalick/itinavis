@@ -4,7 +4,7 @@ use std::{cell::RefCell, rc::Rc};
 
 #[derive(Clone, Copy)]
 pub(in crate::tabs) struct Landing {
-    pub(super) group: PaneId,
+    pub(in crate::tabs) group: PaneId,
     pub(super) before: Option<TabId>,
     pub(super) placement: Placement,
 }
@@ -45,6 +45,23 @@ impl WindowAreas {
         self.0.borrow_mut().entry(group).or_default().bounds = bounds;
     }
 
+    pub(in crate::tabs) fn remaining(
+        &self,
+        group: PaneId,
+        removed: TabId,
+        visible: &[TabId],
+    ) -> Option<Vec<Bounds<Pixels>>> {
+        let areas = self.0.borrow();
+        let tabs = &areas.get(&group)?.tabs;
+        // A page switch can replace some or all of the visible tabs.
+        let peers = tabs.iter().filter(|(id, _)| *id != removed);
+        peers
+            .clone()
+            .map(|(id, _)| id)
+            .eq(visible)
+            .then(|| peers.map(|(_, bounds)| *bounds).collect())
+    }
+
     pub(in crate::tabs) fn strip(&self, group: PaneId, ids: &[TabId], rects: &[Bounds<Pixels>]) {
         let mut areas = self.0.borrow_mut();
         let area = areas.entry(group).or_default();
@@ -67,6 +84,10 @@ impl Workspace {
         let areas = self.window_areas.0.borrow();
         for (&group, area) in areas.iter() {
             if !self.groups.contains_key(&group)
+                || self
+                    .preview
+                    .as_ref()
+                    .is_some_and(|link| link.target == group)
                 || (self.solo && self.group(self.active) != group)
                 || !area.bounds.contains(&p)
             {

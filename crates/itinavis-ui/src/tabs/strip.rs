@@ -254,6 +254,30 @@ fn text_width(win: &Window, text: &str, size: Pixels) -> Pixels {
 }
 
 impl Workspace {
+    // Project the source strip only. The live tab, pane, focus and session
+    // remain in their original group until move_tab commits the drop.
+    fn departing_tab(&self, group: PaneId, win: &Window, cx: &App) -> Option<TabId> {
+        if !cx.has_active_drag() {
+            return None;
+        }
+        let drag = cx.try_global::<DockDrag>()?;
+        let Drag::Tab(tab) = drag.source else {
+            return None;
+        };
+        if drag.origin != win.window_handle()
+            || drag.badge.upgrade().is_none()
+            || !self.groups[&group].tabs.contains(&tab)
+        {
+            return None;
+        }
+        let elsewhere = drag.foreign.get().is_some()
+            || self
+                .landing(win.mouse_position(), win.viewport_size())
+                .0
+                .is_some_and(|to| to.group != group);
+        elsewhere.then_some(tab)
+    }
+
     fn title_dialog(&self, id: TabId, win: &mut Window, cx: &mut Context<Self>) {
         let value = self.files[&id].title.clone().unwrap_or_default();
         let automatic = self.display_name(id, cx);
@@ -781,17 +805,33 @@ impl Workspace {
             win.refresh();
             Badge::start(&name, *drag, Some(group), win, cx)
         };
+        let departure = self.departing_tab(group, win, cx);
+        let projected = departure.map(|tab| {
+            let mut view = Group {
+                active: id,
+                tabs: data.tabs.clone(),
+                lifts: Default::default(),
+            };
+            view.remove(tab);
+            view
+        });
+        let view = projected.as_ref().unwrap_or(data);
+        let shown_tabs = &view.tabs;
+        let selected_id = view.active;
         let show =
-            self.settings.show_tabs && (!self.settings.tab_bar.hide_single || data.tabs.len() > 1);
+            self.settings.show_tabs && (!self.settings.tab_bar.hide_single || shown_tabs.len() > 1);
         let min = if self.settings.tab_bar.width == TabWidth::Fixed {
             f32::from(win.rem_size()) * FIXED_WIDTH
         } else {
             f32::from(win.rem_size()) * 10.
         };
         let limit = (((f32::from(width) - 96.) / min).floor() as usize).max(1);
-        let ix = data.tabs.iter().position(|&t| t == id).unwrap();
+        let ix = shown_tabs
+            .iter()
+            .position(|&t| t == selected_id)
+            .unwrap_or_default();
         let from = (ix / limit) * limit;
-        let visible = &data.tabs[from..(from + limit).min(data.tabs.len())];
+        let visible = &shown_tabs[from..(from + limit).min(shown_tabs.len())];
         let count = if show { visible.len() } else { 1 };
         let measured =
             Badge::active(group, win, cx).then(Rc::<RefCell<Vec<Bounds<Pixels>>>>::default);
@@ -799,7 +839,11 @@ impl Workspace {
         let mut incoming = None;
         let mut receiver = None;
         let mut shifts = vec![px(0.); visible.len()];
-        if show && measured.is_some() {
+        if departure.is_some() {
+            if show {
+                receiver = receive::departure(group, visible, &self.window_areas, win, cx);
+            }
+        } else if show && measured.is_some() {
             let drag = cx.global::<DockDrag>();
             if let Drag::Tab(tab) = drag.source
                 && self.files.contains_key(&tab)
@@ -810,6 +854,7 @@ impl Workspace {
                     .filter(|(id, _)| *id == group)
                     .map(|(_, i)| i.min(visible.len()));
                 if let Some(old) = visible.iter().position(|&id| id == tab) {
+                    drag.receivers.borrow_mut().remove(&group);
                     let targets = drag.shifts(group, old, over.unwrap_or(old), visible);
                     for (dx, (state, target)) in shifts.iter_mut().zip(targets) {
                         let policy = Transition::new(SLIDE_DURATION);
@@ -833,15 +878,23 @@ impl Workspace {
             })
             .and_then(|drag| drag.over.get());
         let focused = target.map_or(self.active == id, |(dest, _)| dest == group);
-        let lifts =
-            data.lifts
-                .borrow_mut()
-                .sample(if show { &order } else { &[] }, id, incoming, win, cx);
+        if departure.is_some() {
+            // This temporary selection must not animate the real active tab
+            // from a recessed state when the gesture ends (including Escape).
+            data.lifts.take();
+        }
+        let lifts = view.lifts.borrow_mut().sample(
+            if show { &order } else { &[] },
+            selected_id,
+            incoming,
+            win,
+            cx,
+        );
         let mut tabs = Vec::new();
         if show {
             for (index, &tab) in order.iter().enumerate() {
                 let preview = incoming == Some(tab);
-                let selected = incoming.unwrap_or(id) == tab;
+                let selected = incoming.unwrap_or(selected_id) == tab;
                 let face = TabFace {
                     dx: shifts.get(index).copied().unwrap_or_default(),
                     preview,
@@ -880,6 +933,15 @@ impl Workspace {
                     receiver.apply(&mut children[2..2 + order.len()]);
                 }
                 geometry.replace(children);
+                if departure.is_some() {
+                    // Keep the original hit slots for a return to the source strip.
+                    let drag = cx.global::<DockDrag>();
+                    if drag.over.get().is_some_and(|(id, _)| id == group) {
+                        drag.over.set(None);
+                        win.request_animation_frame();
+                    }
+                    return;
+                }
                 if drop_slots.is_none() {
                     let bounds = geometry.borrow();
                     areas.strip(
@@ -894,6 +956,10 @@ impl Workspace {
                     return;
                 };
                 let drag = cx.global::<DockDrag>();
+                if matches!(drag.source, Drag::Tab(t) if incoming.is_none() && order.contains(&t)) {
+                    // Track the painted offsets separately from the fixed hit zones.
+                    areas.strip(group, &order, tabs);
+                }
                 let mut slots = drag.slots.borrow_mut();
                 let tabs = slots.entry(group).or_insert_with(|| tabs.to_vec());
                 measured.borrow_mut().clone_from(tabs);
@@ -961,7 +1027,8 @@ impl Workspace {
                     .on_drag(Drag::Group(group), drag_group.clone()),
             )
             .children(tabs)
-            .when(!show, |d| {
+            .when(!show && !shown_tabs.is_empty(), |d| {
+                let id = selected_id;
                 d.when_some(self.files[&id].privilege_marker(cx), |d, marker| {
                     d.child(Self::privilege_badge(id, marker, cx))
                 })
@@ -1015,8 +1082,8 @@ impl Workspace {
                     .small()
                     .ghost()
                     .icon(IconName::ChevronDown)
-                    .when(visible.len() < data.tabs.len() || !show, |b| {
-                        b.label(data.tabs.len().to_string())
+                    .when(visible.len() < shown_tabs.len() || !show, |b| {
+                        b.label(shown_tabs.len().to_string())
                     })
                     .tooltip(label("tab_menu"))
                     .accessibility_label(label("tab_menu"))
@@ -1049,6 +1116,9 @@ impl Workspace {
                     }),
             )
             .on_drop(cx.listener(move |w, drag: &Drag, win, cx| match *drag {
+                // A release can reach the source before its first frame back.
+                // The projected strip has no valid insertion slots yet.
+                Drag::Tab(id) if departure == Some(id) => {}
                 Drag::Tab(id) => {
                     let before = measured
                         .as_ref()

@@ -21,15 +21,15 @@ pub(super) fn check(
                 .find(("strip", group))
                 .bounds()
                 .scale(win.scale_factor());
-            let tab = win
-                .try_find(("tab-gap", group))
-                .unwrap_or_else(|| win.find(("tab", w.groups[&group].active)))
-                .bounds()
-                .scale(win.scale_factor());
-            // The drag caption can cover part of the seam while hovering.
+            // While dragging, the source face is absent and the drag caption
+            // can cover the destination seam. Check the faces separately below.
             if cx.has_active_drag() {
                 continue;
             }
+            let tab = win
+                .find(("tab", w.groups[&group].active))
+                .bounds()
+                .scale(win.scale_factor());
             let seam = if w.settings.tab_bar.bottom {
                 assert_eq!(tab.top(), strip.top());
                 strip.top()
@@ -95,6 +95,9 @@ pub(super) fn check(
             );
             win.render_frame(cx);
         }
+        assert!(win.try_find(("tab", source)).is_none());
+        assert!(win.try_find(("tab-hidden", source)).is_none());
+        assert!(win.try_find(("tab-gap", dest)).is_some());
         if dest == 0 {
             let opening = win.find(("tab-gap", dest)).bounds();
             save("opening", win, cx)?;
@@ -103,6 +106,7 @@ pub(super) fn check(
             assert!(opening.size.width < win.find(("tab-gap", dest)).bounds().size.width);
         }
         let preview = win.find(("tab-gap", dest)).bounds();
+        assert!(win.try_find(("tab", source)).is_none());
         if dest == 0 {
             save("insert", win, cx)?;
         }

@@ -1,9 +1,10 @@
-//! Animate the receiving strip using its own flex layout. A tab can be much
+//! Animate both strips using their own flex layouts. A tab can be much
 //! wider here than in the source pane, and inserting it can resize all peers.
 use super::*;
 
 type Slots = Rc<RefCell<Vec<Bounds<Pixels>>>>;
 
+#[derive(Clone)]
 pub(super) struct Strip {
     gap: Option<usize>,
     from: Rc<Vec<Bounds<Pixels>>>,
@@ -49,6 +50,59 @@ fn open_gap(
     slots.insert(index, gap);
 }
 
+impl Strip {
+    fn sample(self, changed: bool, win: &mut Window, cx: &mut App) -> Frame {
+        let policy = Transition::new(SLIDE_DURATION);
+        if changed {
+            self.progress.sample(0., policy.clone(), win, cx);
+        }
+        Frame {
+            from: self.from,
+            live: self.live,
+            progress: self.progress.sample(1., policy, win, cx).value,
+        }
+    }
+}
+
+/// Interpolate the surviving faces from the last paint, including any
+/// in-progress reorder. A fast drag can cross panes on its first move.
+pub(super) fn departure(
+    group: PaneId,
+    visible: &[TabId],
+    areas: &WindowAreas,
+    win: &mut Window,
+    cx: &mut App,
+) -> Option<Frame> {
+    if cx.reduce_motion() || visible.is_empty() {
+        return None;
+    }
+    let drag = cx.global::<DockDrag>();
+    let Drag::Tab(tab) = drag.source else {
+        return None;
+    };
+    let (strip, fresh) = {
+        let mut strips = drag.receivers.borrow_mut();
+        if let Some(strip) = strips.get(&group) {
+            if strip.from.len() != visible.len() {
+                strips.remove(&group);
+                return None;
+            }
+            (strip.clone(), false)
+        } else {
+            let from = areas.remaining(group, tab, visible)?;
+            let strip = Strip {
+                gap: None,
+                live: Rc::new(RefCell::new(from.clone())),
+                from: Rc::new(from),
+                progress: TransitionState::default(),
+            };
+            strips.insert(group, strip.clone());
+            (strip, true)
+        }
+    };
+    Some(strip.sample(fresh, win, cx))
+}
+
 pub(super) fn frame(
     group: PaneId,
     count: usize,
@@ -59,7 +113,7 @@ pub(super) fn frame(
     if cx.reduce_motion() {
         return None;
     }
-    let (mut frame, progress, changed) = {
+    let (strip, changed) = {
         let drag = cx.global::<DockDrag>();
         let mut receivers = drag.receivers.borrow_mut();
         let original = drag.slots.borrow();
@@ -102,18 +156,9 @@ pub(super) fn frame(
             strip.gap = gap;
             strip.progress = TransitionState::default();
         }
-        let frame = Frame {
-            from: strip.from.clone(),
-            live: strip.live.clone(),
-            progress: 0.,
-        };
-        (frame, strip.progress.clone(), changed)
+        (strip.clone(), changed)
     };
-    let policy = Transition::new(SLIDE_DURATION);
-    if changed {
-        progress.sample(0., policy.clone(), win, cx);
-    }
-    frame.progress = progress.sample(1., policy, win, cx).value;
+    let frame = strip.sample(changed, win, cx);
     if frame.progress == 1. && gap.is_none() {
         cx.global::<DockDrag>()
             .receivers

@@ -12,6 +12,11 @@ impl DockDrag {
         if old == next {
             return;
         }
+        if old.is_some() != next.is_some()
+            && let Some(source) = Target::for_handle(drag.origin, cx)
+        {
+            cx.notify(source.owner.entity_id());
+        }
         for (window, _) in old.into_iter().chain(next) {
             if let Some(target) = Target::for_handle(window, cx) {
                 cx.notify(target.owner.entity_id());

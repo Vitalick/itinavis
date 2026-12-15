@@ -23,6 +23,13 @@ fn assert_same_slots<const N: usize>(actual: [Bounds<Pixels>; N], expected: [Bou
     }
 }
 
+fn assert_dragged_tab_absent(win: &Window, id: usize) {
+    assert!(
+        win.try_find(("tab", id)).is_none() && win.try_find(("tab-hidden", id)).is_none(),
+        "tab {id} is still visible in the source pane during a cross-pane drag"
+    );
+}
+
 impl Strip {
     async fn new(cx: &mut TestAppContext, count: usize) -> Self {
         let temp = tempfile::tempdir().unwrap();
@@ -298,7 +305,7 @@ async fn live_neighbors_slide_and_hold_until_the_pointer_crosses_a_midpoint(
 }
 
 #[gpui_kit::test]
-async fn leaving_the_strip_escape_and_cross_group_drop_restore_source_slots(
+async fn leaving_the_strip_restores_slots_until_crossing_into_another_pane(
     cx: &mut TestAppContext,
 ) {
     let strip = Strip::new(cx, 5).await;
@@ -320,12 +327,19 @@ async fn leaving_the_strip_escape_and_cross_group_drop_restore_source_slots(
     strip.drag(cx, end);
     let shifted = strip.tabs(cx, 140, ids)[1].left();
     assert!(shifted < original[1].left());
-    let body = strip.frame(cx, 0, |win, _| win.find(("body", right)).bounds());
-    strip.drag(cx, point(body.right() - px(10.), body.center().y));
+    let own_body = strip.frame(cx, 0, |win, _| win.find(("body", 0usize)).bounds());
+    strip.drag(cx, own_body.center());
     let returning = strip.tabs(cx, 32, ids)[1].left();
     assert!(shifted < returning && returning < original[1].left());
     assert_same_slots(strip.tabs(cx, 140, ids), original);
+    let body = strip.frame(cx, 0, |win, _| win.find(("body", right)).bounds());
+    strip.drag(cx, point(body.right() - px(10.), body.center().y));
+    strip.frame(cx, 0, |win, _| assert_dragged_tab_absent(win, 0));
+    let [moving] = strip.tabs(cx, 32, [1]);
+    let [remaining] = strip.tabs(cx, 140, [1]);
+    assert!(remaining.left() < moving.left() && moving.left() < original[1].left());
     strip.frame(cx, 0, |win, cx| {
+        assert_dragged_tab_absent(win, 0);
         let pane = win.find(("pane", right)).bounds().scale(win.scale_factor());
         assert!(
             win.painted_quads()
@@ -335,6 +349,8 @@ async fn leaving_the_strip_escape_and_cross_group_drop_restore_source_slots(
                     && q.bounds.right() == pane.right())
         );
     });
+    assert!((remaining.left() - original[0].left()).abs() <= px(1.));
+    assert_eq!(strip.order(cx, 0), [0, 1, 2]);
     strip.drag(cx, end);
     assert!(strip.tabs(cx, 140, ids)[1].left() < original[1].left());
     strip.frame(cx, 0, |win, cx| win.press("escape", cx));
@@ -360,31 +376,108 @@ async fn leaving_the_strip_escape_and_cross_group_drop_restore_source_slots(
         let original = strip.tabs(cx, 0, ids);
         let start = original[0].center();
         strip.begin(cx, start);
-        strip.drag(cx, point(original[2].right() - px(3.), start.y));
+        // Cross immediately, or leave partway through reordering the source.
+        if width != TabWidth::Equal {
+            strip.drag(cx, point(original[2].right() - px(3.), start.y));
+            strip.tabs(cx, 32, [1]);
+        }
+        let [last] = strip.tabs(cx, 0, [1]);
         let between = point(original[3].right(), original[3].center().y);
         strip.drag(cx, between);
-        let moving = strip.tabs(cx, 32, ids);
-        let preview = strip.tabs(cx, 140, ids);
-        let gap = strip.frame(cx, 0, |win, _| win.find(("tab-gap", right)).bounds());
-        assert!(preview[3].right() <= gap.left() && preview[4].left() >= gap.right());
-        assert!(original[4].left() < moving[4].left() && moving[4].left() < preview[4].left());
-        assert_same_slots(
-            [preview[0], preview[1], preview[2]],
-            [original[0], original[1], original[2]],
-        );
+        strip.frame(cx, 0, |win, _| assert_dragged_tab_absent(win, 0));
+        assert_same_slots(strip.tabs(cx, 0, [1]), [last]);
+        let [closing, moving] = strip.tabs(cx, 32, [1, 3]);
+        let [one, two, before, after] = strip.tabs(cx, 140, [1, 2, 4, 3]);
+        let gap = strip.frame(cx, 0, |win, _| {
+            assert_dragged_tab_absent(win, 0);
+            win.find(("tab-gap", right)).bounds()
+        });
+        assert!(before.right() <= gap.left() && after.left() >= gap.right());
+        assert!(original[4].left() < moving.left() && moving.left() < after.left());
+        assert!(one.left() < closing.left() && closing.left() < last.left());
+        assert!((one.left() - original[0].left()).abs() <= px(1.));
         assert_eq!(strip.order(cx, 0), [0, 1, 2]);
         assert_eq!(strip.order(cx, right), [4, 3]);
         strip.release(cx, between);
         assert_eq!(strip.order(cx, 0), [1, 2]);
         assert_eq!(strip.order(cx, right), [4, 0, 3]);
-        assert_same_slots(
-            strip.tabs(cx, 140, [4, 0, 3]),
-            [preview[3], gap, preview[4]],
-        );
+        assert_same_slots(strip.tabs(cx, 140, [4, 0, 3]), [before, gap, after]);
+        assert_same_slots(strip.tabs(cx, 0, [1, 2]), [one, two]);
         strip.frame(cx, 0, |win, _| {
             assert!(win.find_all(("tab-gap", right)).is_empty())
         });
     }
+}
+
+#[gpui_kit::test]
+async fn dragging_the_only_tab_hides_its_face_without_closing_the_pane_on_escape(
+    cx: &mut TestAppContext,
+) {
+    let strip = Strip::new(cx, 2).await;
+    let right = strip.frame(cx, 0, |win, cx| {
+        strip.workspace.update(cx, |w, cx| {
+            w.move_tab(1, 0, None, Placement::Right, win, cx);
+            w.group(1)
+        })
+    });
+    cx.run_until_parked();
+    let original = strip.tabs(cx, 160, [0, 1]);
+    let target = original[0].center();
+    let owner = cx.update(|cx| strip.workspace.read(cx).files[&1].pane.entity_id());
+    strip.begin(cx, original[1].center());
+    strip.drag(cx, target);
+    for ms in [0, 160] {
+        strip.frame(cx, ms, |win, cx| {
+            assert_dragged_tab_absent(win, 1);
+            assert!(win.try_find(("pane", right)).is_some());
+            assert!(win.try_find(("tab-gap", 0usize)).is_some());
+            let w = strip.workspace.read(cx);
+            assert_eq!(w.groups[&right].tabs, [1]);
+            assert_eq!(w.groups[&0].tabs, [0]);
+            assert_eq!(w.files[&1].pane.entity_id(), owner);
+        });
+    }
+    strip.frame(cx, 0, |win, cx| win.press("escape", cx));
+    cx.run_until_parked();
+    strip.frame(cx, 0, |win, cx| {
+        assert!(!cx.has_active_drag());
+        assert!(win.try_find(("tab-gap", 0usize)).is_none());
+        assert!(win.try_find(("tab", 1usize)).is_some());
+    });
+    strip.release(cx, target);
+    assert_same_slots(strip.tabs(cx, 160, [0, 1]), original);
+    assert_eq!(strip.order(cx, right), [1]);
+    cx.update(|cx| assert_eq!(strip.workspace.read(cx).files[&1].pane.entity_id(), owner));
+}
+
+#[gpui_kit::test]
+async fn returning_before_the_next_paint_keeps_the_original_order(cx: &mut TestAppContext) {
+    let strip = Strip::new(cx, 4).await;
+    let right = strip.frame(cx, 0, |win, cx| {
+        strip.workspace.update(cx, |w, cx| {
+            w.move_tab(3, 0, None, Placement::Right, win, cx);
+            let right = w.group(3);
+            w.move_tab(2, right, None, Placement::Center, win, cx);
+            w.settings.tab_bar.hide_single = true;
+            w.select_tab(1, win, cx);
+            right
+        })
+    });
+    cx.run_until_parked();
+    let original = strip.tabs(cx, 160, [0, 1, 3, 2]);
+    let source = original[1].center();
+    strip.begin(cx, source);
+    strip.drag(cx, original[2].center());
+    strip.frame(cx, 0, |win, _| {
+        assert_dragged_tab_absent(win, 1);
+        assert!(win.try_find(("tab-hidden", 0usize)).is_some());
+        assert!(win.try_find(("tab-gap", right)).is_some());
+    });
+    // No intermediate mouse-move event in the source strip.
+    strip.release(cx, source);
+    assert_eq!(strip.order(cx, 0), [0, 1]);
+    assert_eq!(strip.order(cx, right), [3, 2]);
+    assert_same_slots(strip.tabs(cx, 160, [0, 1, 3, 2]), original);
 }
 
 #[gpui_kit::test]
@@ -604,6 +697,7 @@ async fn right_to_left_drag_previews_both_ends_of_unequal_strips_and_cancels_cle
             let preview = |cx: &mut TestAppContext, ms| {
                 strip.frame(cx, ms, |win, cx| {
                     assert_no_insertion_marker(win, cx);
+                    assert_dragged_tab_absent(win, 3);
                     assert!(win.try_find(("tab-gap", right)).is_none());
                     let gap = win.find(("tab-gap", 0usize));
                     assert_eq!(gap.label(), Some("Work"));
@@ -643,6 +737,7 @@ async fn right_to_left_drag_previews_both_ends_of_unequal_strips_and_cancels_cle
                 strip.frame(cx, 0, |win, cx| {
                     assert!(!cx.has_active_drag());
                     assert!(win.try_find(("tab-gap", 0usize)).is_none());
+                    assert!(win.try_find(("tab", 3usize)).is_some());
                     assert_no_insertion_marker(win, cx);
                 });
             }
