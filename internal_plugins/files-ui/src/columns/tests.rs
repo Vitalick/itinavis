@@ -2,6 +2,83 @@ use super::{ColumnSet, SortKey, values};
 use itinavis_files::{Entry, Kind};
 
 #[test]
+fn type_and_metadata_ties_use_the_full_name_independently_of_last_sort() {
+    let names = |entries: &[Entry]| {
+        entries
+            .iter()
+            .map(|e| values::value(e, "name", false).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let mut entries = ["z.js", "app.js.map", "app.js", "app.css", "App.JS", "а.js"].map(|name| {
+        let mut item = Entry::posix(name.into(), Kind::File, Some(4));
+        item.metadata.permissions = Some(0o644);
+        item.metadata.attributes = Some(0x20);
+        item.metadata.uid = Some(42);
+        item.metadata.gid = Some(7);
+        item.metadata.modified = Some(UNIX_EPOCH);
+        item
+    });
+    let by_name = ["app.css", "App.JS", "app.js", "app.js.map", "z.js", "а.js"];
+    let mut set = ColumnSet::default();
+    values::sort(&mut entries, &set.sort);
+    assert_eq!(names(&entries), by_name);
+    set.change_sort("name", false);
+    values::sort(&mut entries, &set.sort);
+    assert_eq!(
+        names(&entries),
+        by_name.into_iter().rev().collect::<Vec<_>>()
+    );
+    set.change_sort("extension", false);
+    values::sort(&mut entries, &set.sort);
+    assert_eq!(
+        names(&entries),
+        ["app.css", "App.JS", "app.js", "z.js", "а.js", "app.js.map"]
+    );
+    set.change_sort("extension", false);
+    values::sort(&mut entries, &set.sort);
+    assert_eq!(
+        names(&entries),
+        ["app.js.map", "App.JS", "app.js", "z.js", "а.js", "app.css"]
+    );
+    for id in [
+        "size",
+        "modified",
+        "permissions",
+        "owner",
+        "group",
+        "attributes",
+    ] {
+        for _ in 0..2 {
+            entries.reverse();
+            set.change_sort(id, false);
+            values::sort(&mut entries, &set.sort);
+            assert_eq!(names(&entries), by_name, "{id}");
+        }
+    }
+}
+
+#[test]
+fn explicit_secondary_keys_precede_the_automatic_name_tiebreaker() {
+    let mut entries = [("z", 1), ("b", 2), ("a", 2)]
+        .map(|(name, size)| Entry::posix(format!("{name}.js").into(), Kind::File, Some(size)));
+    let mut set = ColumnSet::default();
+    set.change_sort("extension", false);
+    set.change_sort("size", true);
+    values::sort(&mut entries, &set.sort);
+    assert_eq!(
+        entries.each_ref().map(|e| e.path.to_str().unwrap()),
+        ["a.js", "b.js", "z.js"]
+    );
+    set.change_sort("name", true);
+    set.change_sort("name", true);
+    values::sort(&mut entries, &set.sort);
+    assert_eq!(
+        entries.each_ref().map(|e| e.path.to_str().unwrap()),
+        ["b.js", "a.js", "z.js"]
+    );
+}
+
+#[test]
 fn secondary_fields_keep_unknown_last_and_zero_known() {
     let mut entries = [("a", None), ("b", Some(0)), ("c", Some(0)), ("d", Some(2))]
         .map(|(name, size)| Entry::posix(name.into(), Kind::File, size));
@@ -163,6 +240,37 @@ fn aligned_cell(
     assert_eq!(header.left(), row.left(), "column {ix}");
     assert_eq!(header.right(), row.right(), "column {ix}");
     header
+}
+
+#[gpui_kit::test]
+fn local_type_order_is_independent_of_size_and_layout(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, data) in [("a.js", "1"), ("b.js", "22"), ("a.js.map", "333")] {
+        std::fs::write(dir.path().join(name), data).unwrap();
+    }
+    let folder = Location {
+        source: Arc::new(itinavis_files::LocalFiles),
+        path: dir.path().into(),
+    };
+    let pane = cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        use super::FileLayout;
+        for (layout, brief) in [
+            (FileLayout::List, false),
+            (FileLayout::List, true),
+            (FileLayout::SmallIcons, false),
+            (FileLayout::LargeIcons, false),
+        ] {
+            p.change_layout(layout, brief, cx);
+            p.sort_column("size", false, cx);
+            assert!(p.entries[0].path.ends_with("a.js.map"));
+            p.sort_column("extension", false, cx);
+            assert!(p.entries[0].path.ends_with("a.js"));
+            assert!(p.entries[1].path.ends_with("b.js"));
+            assert!(p.entries[2].path.ends_with("a.js.map"));
+        }
+    });
 }
 
 #[gpui_kit::test]
@@ -627,6 +735,21 @@ async fn headers_resize_sort_and_move_without_reading_the_remote_again(cx: &mut 
         );
         assert_eq!(p.columns.local.fields[2].width, 90);
     });
+    // A plain click discards the previous date order, even for an entire
+    // remote listing where every file has the same extension and owner.
+    for column in ["extension", "owner"] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click(column, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        pane.update(cx, |p, _| {
+            assert_eq!(p.set().sort[0].id, column);
+            assert!(p.entries[0].path.ends_with("отчёт-000.txt"));
+            assert_eq!(p.selected_items()[0].path, p.current().unwrap().path);
+        });
+    }
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         win.drag_to("size", "extension", cx);

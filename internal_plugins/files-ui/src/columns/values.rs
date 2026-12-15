@@ -1,16 +1,16 @@
 use super::*;
 use chrono::{DateTime, Local, Utc};
-use std::cmp::Ordering;
+use std::{
+    cmp::{Ordering, Reverse},
+    ffi::{OsStr, OsString},
+};
 
-fn extension(entry: &Entry) -> Option<String> {
-    (entry.kind == Kind::File)
-        .then(|| {
-            entry
-                .path
-                .extension()
-                .map(|s| s.to_string_lossy().into_owned())
-        })
-        .flatten()
+fn extension(entry: &Entry) -> Option<&OsStr> {
+    if entry.kind == Kind::File {
+        entry.path.extension()
+    } else {
+        None
+    }
 }
 
 fn attributes(bits: u32) -> String {
@@ -57,7 +57,7 @@ pub(super) fn value(entry: &Entry, id: &str, exact: bool) -> Option<String> {
     match id {
         "name" => Some(entry.path.file_name()?.to_string_lossy().into_owned()),
         "extension" if entry.kind == Kind::Folder => Some(label("field_folder")),
-        "extension" => extension(entry),
+        "extension" => Some(extension(entry)?.to_string_lossy().into_owned()),
         "size" => entry.size.map(|bytes| format_size(bytes, exact)),
         "modified" => modified(meta.modified?),
         "attributes" => meta.attributes.map(attributes),
@@ -78,22 +78,37 @@ fn compare<T: Ord>(a: Option<T>, b: Option<T>, descending: bool) -> Ordering {
     }
 }
 
-// Stable passes preserve secondary keys. Unknown data sorts last in either direction.
+// Keep the full filename including all extensions. Case-sensitive servers
+// can store two names that have the same lowercase spelling.
+fn name_key(entry: &Entry) -> Option<(String, OsString)> {
+    let name = entry.path.file_name()?;
+    Some((name.to_string_lossy().to_lowercase(), name.to_owned()))
+}
+
+fn sort_text<K: Ord>(entries: &mut [Entry], descending: bool, key: impl Fn(&Entry) -> Option<K>) {
+    if descending {
+        entries.sort_by_cached_key(|e| Reverse(key(e)));
+    } else {
+        entries.sort_by_cached_key(|e| {
+            let value = key(e);
+            (value.is_none(), value)
+        });
+    }
+}
+
+// Stable passes preserve explicit secondary keys. Start with ascending names
+// so ties do not inherit the previous column's order or a server's READDIR order.
 pub(super) fn sort(entries: &mut [Entry], keys: &[SortKey]) {
+    if !keys.iter().any(|key| key.id == "name") {
+        sort_text(entries, false, name_key);
+    }
     for key in keys.iter().rev() {
         let desc = key.descending;
         match key.id.as_str() {
-            "name" | "extension" => {
-                let text = |e: &Entry| value(e, &key.id, false).map(|s| s.to_lowercase());
-                if desc {
-                    entries.sort_by_cached_key(|e| std::cmp::Reverse(text(e)));
-                } else {
-                    entries.sort_by_cached_key(|e| {
-                        let value = text(e);
-                        (value.is_none(), value)
-                    });
-                }
-            }
+            "name" => sort_text(entries, desc, name_key),
+            "extension" => sort_text(entries, desc, |e| {
+                Some(extension(e)?.to_string_lossy().to_lowercase())
+            }),
             "size" => entries.sort_by(|a, b| compare(a.size, b.size, desc)),
             "modified" => {
                 entries.sort_by(|a, b| compare(a.metadata.modified, b.metadata.modified, desc))
