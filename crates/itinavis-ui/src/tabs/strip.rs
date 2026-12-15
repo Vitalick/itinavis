@@ -18,11 +18,14 @@ struct Badge {
 }
 
 mod crossing;
+mod receive;
 mod surface;
 use surface::TabFace;
 
 // Keep room for the protocol, a readable name and the close button.
 const FIXED_WIDTH: f32 = 12.5;
+const TAB_GAP: Pixels = px(5.);
+const SLIDE_DURATION: std::time::Duration = std::time::Duration::from_millis(95);
 
 pub(super) fn destination(mut pane: Bounds<Pixels>, place: Placement) -> Bounds<Pixels> {
     if let Some((axis, before)) = place.edge() {
@@ -57,6 +60,7 @@ struct DockDrag {
     slots: RefCell<std::collections::BTreeMap<PaneId, Vec<Bounds<Pixels>>>>,
     over: Cell<Option<(PaneId, usize)>>,
     slides: RefCell<std::collections::BTreeMap<TabId, TransitionState<Pixels>>>,
+    receivers: RefCell<BTreeMap<PaneId, receive::Strip>>,
 }
 impl Global for DockDrag {}
 
@@ -137,6 +141,7 @@ impl Badge {
             slots: RefCell::default(),
             over: Cell::default(),
             slides: RefCell::default(),
+            receivers: RefCell::default(),
         });
         badge
     }
@@ -555,6 +560,7 @@ impl Workspace {
         group: PaneId,
         id: TabId,
         face: TabFace,
+        fitted: bool,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -629,6 +635,14 @@ impl Workspace {
                     .rounded_bl(px(10.))
                     .rounded_br(px(10.))
                     .border_b_1()
+            })
+            .when(fitted, |d| {
+                d.flex_none()
+                    .size_full()
+                    .min_w_0()
+                    .max_w_full()
+                    .mt_0()
+                    .mb_0()
             })
             .border_color(cx.theme().border.opacity(0.70))
             .text_color(cx.theme().tab_foreground)
@@ -766,6 +780,7 @@ impl Workspace {
             Badge::active(group, win, cx).then(Rc::<RefCell<Vec<Bounds<Pixels>>>>::default);
         let mut order = visible.to_vec();
         let mut incoming = None;
+        let mut receiver = None;
         let mut shifts = vec![px(0.); visible.len()];
         if show && measured.is_some() {
             let drag = cx.global::<DockDrag>();
@@ -776,16 +791,19 @@ impl Workspace {
                     .over
                     .get()
                     .filter(|(id, _)| *id == group)
-                    .map(|(_, i)| i);
+                    .map(|(_, i)| i.min(visible.len()));
                 if let Some(old) = visible.iter().position(|&id| id == tab) {
                     let targets = drag.shifts(group, old, over.unwrap_or(old), visible);
                     for (dx, (state, target)) in shifts.iter_mut().zip(targets) {
-                        let policy = Transition::new(std::time::Duration::from_millis(95));
+                        let policy = Transition::new(SLIDE_DURATION);
                         *dx = state.sample(target, policy, win, cx).value;
                     }
-                } else if let Some(index) = over {
-                    order.insert(index.min(order.len()), tab);
-                    incoming = Some(tab);
+                } else {
+                    if let Some(index) = over {
+                        order.insert(index, tab);
+                        incoming = Some(tab);
+                    }
+                    receiver = receive::frame(group, count, over, win, cx);
                 }
             }
         }
@@ -814,7 +832,18 @@ impl Workspace {
                     focused: focused && selected,
                     lift: lifts[index],
                 };
-                tabs.push(self.tab_button(group, tab, face, win, cx));
+                let button = self.tab_button(group, tab, face, false, win, cx);
+                tabs.push(
+                    if let Some(receiver) = receiver.as_ref().filter(|r| r.progress < 1.) {
+                        receiver.tab(
+                            index,
+                            button,
+                            self.tab_button(group, tab, face, true, win, cx),
+                        )
+                    } else {
+                        button
+                    },
+                );
             }
         }
         let geometry = Rc::<RefCell<Vec<Bounds<Pixels>>>>::default();
@@ -827,9 +856,12 @@ impl Workspace {
         let drop_slots = measured.clone();
         let areas = self.window_areas.clone();
         div()
-            .on_children_prepainted(move |children, win, cx| {
+            .on_children_prepainted(move |mut children, win, cx| {
                 // The background canvas and the grip precede the tab faces.
                 // Paint the live bounds, but hit test the original slots.
+                if let Some(receiver) = &receiver {
+                    receiver.apply(&mut children[2..2 + order.len()]);
+                }
                 geometry.replace(children);
                 if drop_slots.is_none() {
                     let bounds = geometry.borrow();
@@ -876,7 +908,7 @@ impl Workspace {
             .w_full()
             .flex_shrink_0()
             .flex()
-            .gap(px(5.))
+            .gap(TAB_GAP)
             .px_1()
             .items_center()
             .bg(cx.theme().tab_bar.opacity(0.76))
@@ -1004,7 +1036,7 @@ impl Workspace {
                     let before = measured
                         .as_ref()
                         .filter(|_| show)
-                        .map(|tabs| insertion(&tabs.borrow(), win.mouse_position().x))
+                        .map(|tabs| insertion(&tabs.borrow(), win.mouse_position().x).min(count))
                         .and_then(|index| w.groups.get(&group)?.tabs.get(from + index).copied());
                     w.move_tab(id, group, before, Placement::Center, win, cx)
                 }

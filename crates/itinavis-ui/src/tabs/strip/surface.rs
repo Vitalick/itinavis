@@ -1,6 +1,7 @@
 //! Tab surfaces share the workspace texture. The strip owns all their shadows.
 use super::*;
 
+#[derive(Clone, Copy)]
 pub(super) struct TabFace {
     pub dx: Pixels,
     pub preview: bool,

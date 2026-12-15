@@ -363,10 +363,11 @@ async fn leaving_the_strip_escape_and_cross_group_drop_restore_source_slots(
         strip.drag(cx, point(original[2].right() - px(3.), start.y));
         let between = point(original[3].right(), original[3].center().y);
         strip.drag(cx, between);
+        let moving = strip.tabs(cx, 32, ids);
         let preview = strip.tabs(cx, 140, ids);
         let gap = strip.frame(cx, 0, |win, _| win.find(("tab-gap", right)).bounds());
         assert!(preview[3].right() <= gap.left() && preview[4].left() >= gap.right());
-        assert!(preview[4].left() > original[4].left());
+        assert!(original[4].left() < moving[4].left() && moving[4].left() < preview[4].left());
         assert_same_slots(
             [preview[0], preview[1], preview[2]],
             [original[0], original[1], original[2]],
@@ -384,6 +385,54 @@ async fn leaving_the_strip_escape_and_cross_group_drop_restore_source_slots(
             assert!(win.find_all(("tab-gap", right)).is_empty())
         });
     }
+}
+
+#[gpui_kit::test]
+async fn receiving_strip_retargets_while_sliding_and_closes_on_leave(cx: &mut TestAppContext) {
+    let strip = Strip::new(cx, 4).await;
+    strip.frame(cx, 0, |win, cx| {
+        strip.workspace.update(cx, |w, cx| {
+            w.settings.tab_bar.width = TabWidth::Equal;
+            w.move_tab(3, 0, None, Placement::Below, win, cx);
+        })
+    });
+    cx.run_until_parked();
+    let ids = [0, 1, 2];
+    let [a, b, c, source] = strip.tabs(cx, 150, [0, 1, 2, 3]);
+    let first = point(a.left() + px(3.), a.center().y);
+    let last = point(c.right() - px(3.), c.center().y);
+    strip.begin(cx, source.center());
+    strip.drag(cx, point(source.left() + px(12.), source.center().y));
+    for pos in [first, last].into_iter().cycle().take(8) {
+        strip.drag(cx, pos);
+        let slots = strip.tabs(cx, 0, ids);
+        assert!(slots.iter().all(|slot| slot.size.width > px(100.)));
+    }
+    strip.drag(cx, first);
+    let opening = strip.tabs(cx, 28, ids);
+    assert!(opening[0].left() > a.left());
+
+    strip.drag(cx, last);
+    let reversing = strip.tabs(cx, 30, ids);
+    let end = strip.tabs(cx, 130, ids);
+    assert!(end[0].left() < reversing[0].left() && reversing[0].left() < opening[0].left());
+    assert!(end[1].left() < reversing[1].left() && reversing[1].left() < opening[1].left());
+    let outside = point(first.x, first.y + px(90.));
+    strip.drag(cx, outside);
+    let closing = strip.tabs(cx, 30, ids);
+    assert!(end[1].left() < closing[1].left() && closing[1].left() < b.left());
+    assert_same_slots(strip.tabs(cx, 130, ids), [a, b, c]);
+    strip.frame(cx, 0, |win, _| {
+        assert!(win.try_find(("tab-gap", 0usize)).is_none())
+    });
+
+    // The pointer is over the original middle boundary. Releasing during
+    // animation must keep that insertion index, regardless of drawn widths.
+    let middle = point(b.right(), b.center().y);
+    strip.drag(cx, middle);
+    strip.tabs(cx, 20, ids);
+    strip.release(cx, middle);
+    assert_eq!(strip.order(cx, 0), [0, 1, 3, 2]);
 }
 
 #[gpui_kit::test]
@@ -570,13 +619,21 @@ async fn right_to_left_drag_previews_both_ends_of_unequal_strips_and_cancels_cle
                     let left = win.find(("strip", 0usize)).bounds();
                     assert!(left.contains(&gap.center()));
                     assert!(gap.size.width > px(0.) && gap.size.height > px(0.));
+                    assert!(slots.windows(2).all(|s| s[0].right() < s[1].left()));
                     slots
                 })
             };
-            preview(cx, 0);
-            preview(cx, 35);
+            let start = preview(cx, 0);
+            let moving = preview(cx, 35);
             let slots = preview(cx, 125);
-            assert!(slots.windows(2).all(|s| s[0].right() < s[1].left()));
+            let index = if first { 0 } else { 3 };
+            assert!(start[index].size.width < moving[index].size.width);
+            assert!(moving[index].size.width < slots[index].size.width);
+            if first {
+                assert!(
+                    original[0].left() < moving[1].left() && moving[1].left() < slots[1].left()
+                );
+            }
             assert_same_slots(preview(cx, 200), slots);
             assert_eq!(strip.order(cx, 0), [0, 1, 2]);
             assert_eq!(strip.order(cx, right), [4, 3]);
@@ -590,7 +647,7 @@ async fn right_to_left_drag_previews_both_ends_of_unequal_strips_and_cancels_cle
                 });
             }
             // Mouse-up after Escape must not commit the stale destination.
-            let moved = if first { 0 } else { 3 };
+            let moved = index;
             strip.release_and_check(cx, target, |win, cx| {
                 // Inspect the very first paint, before advancing the executor
                 // or allowing a fresh lift animation to mask a one-frame dip.

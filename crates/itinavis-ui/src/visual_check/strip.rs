@@ -81,6 +81,9 @@ pub(super) fn check(
             }),
             cx,
         );
+        // Capture the first animated frame on the left. Returning to the
+        // right exercises reduced motion through the same drop path.
+        cx.set_reduce_motion(dest != 0);
         for position in [point(start.x + px(12.), start.y), end, end] {
             win.dispatch_event(
                 PlatformInput::MouseMove(MouseMoveEvent {
@@ -91,6 +94,13 @@ pub(super) fn check(
                 cx,
             );
             win.render_frame(cx);
+        }
+        if dest == 0 {
+            let opening = win.find(("tab-gap", dest)).bounds();
+            save("opening", win, cx)?;
+            cx.set_reduce_motion(true);
+            win.render_frame(cx);
+            assert!(opening.size.width < win.find(("tab-gap", dest)).bounds().size.width);
         }
         let preview = win.find(("tab-gap", dest)).bounds();
         if dest == 0 {
