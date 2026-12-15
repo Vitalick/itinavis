@@ -41,12 +41,30 @@ if ((Get-FileHash -LiteralPath $binary).Hash -ne $original) { throw 'Update did 
 # Read the first icon group directly. Shell association lookups can return
 # the generic Windows executable icon even when no resources were embedded.
 foreach ($name in 'itinavis-ui.exe','itinavis-cli.exe','itinavis-outline.exe','itinavis-table.exe') {
-    foreach ($edge in 16,32,48,256) {
+    foreach ($edge in 16,20,24,32,40,48,64,96,128,256) {
         $icon = [System.Drawing.Icon]::ExtractIcon((Join-Path $target $name), 0, [int]$edge)
         if ($null -eq $icon) { throw "Missing embedded icon in $name" }
         try {
             if ($icon.Width -ne $edge -or $icon.Height -ne $edge) {
                 throw "Cannot extract $edge pixel icon from $name"
+            }
+            $bitmap = $icon.ToBitmap()
+            try {
+                $visible = $false
+                $colored = $false
+                for ($y = 0; $y -lt $edge; $y++) {
+                    for ($x = 0; $x -lt $edge; $x++) {
+                        $pixel = $bitmap.GetPixel($x, $y)
+                        if (!$pixel.A) { continue }
+                        $visible = $true
+                        if ($pixel.R -ne $pixel.G -or $pixel.G -ne $pixel.B) { $colored = $true }
+                    }
+                }
+                if (!$visible -or $colored -ne ($name -eq 'itinavis-ui.exe')) {
+                    throw "Expected a color icon only for itinavis-ui.exe. Check the $edge pixel icon in $name."
+                }
+            } finally {
+                $bitmap.Dispose()
             }
         } finally {
             $icon.Dispose()

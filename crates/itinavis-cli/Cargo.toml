@@ -4,10 +4,11 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
-build = "../../packaging/windows-icon.rs"
+build = "../../packaging/windows-helper-icon.rs"
 
 [build-dependencies]
 embed-resource.workspace = true
+image.workspace = true
 
 [dependencies]
 itinavis-files = { path = "../itinavis-files" }

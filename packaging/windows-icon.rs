@@ -1,5 +1,4 @@
-// All four executables share the same Windows shell icon. The resource compiler
-// checks the target platform, including when cross-compiling from another OS.
+// Only the desktop application uses the full-color icon.
 fn main() -> Result<(), embed_resource::CompilationResult> {
     println!("cargo::rerun-if-changed=../../packaging/itinavis.ico");
     println!("cargo::rerun-if-changed=../../packaging/itinavis.rc");

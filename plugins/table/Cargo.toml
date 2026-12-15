@@ -5,10 +5,11 @@ edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 description = "Bounded CSV, TSV and JSON Lines previews for Itinavis"
-build = "../../packaging/windows-icon.rs"
+build = "../../packaging/windows-helper-icon.rs"
 
 [build-dependencies]
 embed-resource.workspace = true
+image.workspace = true
 
 [dependencies]
 itinavis-viewer-sdk = { path = "../../sdk/itinavis-viewer-sdk" }

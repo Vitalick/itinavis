@@ -12,6 +12,7 @@ authors = ["Vitalii Neumoin", "Itinavis contributors"]
 
 [workspace.dependencies]
 embed-resource = "3"
+image = { version = "0.25.10", default-features = false, features = ["ico", "png"] }
 gpui-kit = { version = "1.0.0", default-features = false, features = ["gpui-fast", "component", "assets", "x11", "web-threads"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util", "net", "fs"] }
 serde = { version = "1", features = ["derive"] }
