@@ -149,6 +149,27 @@ async fn shared_sftp_transport_signals_loss_only_once(cx: &mut TestAppContext) {
     });
 }
 
+// A worker thread waking the deterministic GPUI executor is a race. Hold the
+// event channel open at the handshake for UI-only cancellation tests. Live SSH
+// tests exercise the real transport independently.
+#[derive(Default)]
+struct PendingHandshake(std::cell::RefCell<Option<async_channel::Sender<LoginEvent>>>);
+impl gpui_kit::Global for PendingHandshake {}
+
+pub(super) fn pending_handshake(
+    cx: &gpui_kit::App,
+    sender: &async_channel::Sender<LoginEvent>,
+) -> bool {
+    let Some(pending) = cx.try_global::<PendingHandshake>() else {
+        return false;
+    };
+    sender
+        .try_send(LoginEvent::Stage(Stage::Handshake))
+        .unwrap();
+    pending.0.replace(Some(sender.clone()));
+    true
+}
+
 fn loopback_profile(listener: &std::net::TcpListener) -> catalog::Profile {
     catalog::Profile {
         storage: None,
@@ -167,6 +188,7 @@ fn loopback_profile(listener: &std::net::TcpListener) -> catalog::Profile {
 
 #[gpui_kit::test]
 async fn empty_window_opens_only_available_channels_and_cancels_cleanly(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(PendingHandshake::default()));
     use super::{Mode, SshChannels};
     use itinavis_plugins::{Plugin, enabled};
     let temp = tempfile::tempdir().unwrap();
@@ -218,6 +240,7 @@ async fn empty_window_opens_only_available_channels_and_cancels_cleanly(cx: &mut
 
 #[gpui_kit::test]
 async fn restored_connect_button_targets_only_the_requested_saved_tab(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(PendingHandshake::default()));
     use crate::{
         remote::{Destination, channels},
         settings,
@@ -349,6 +372,7 @@ async fn restored_connect_button_targets_only_the_requested_saved_tab(cx: &mut T
                 return;
             }
             let attempt = slot.attempt.as_ref().unwrap().read(cx);
+            assert!(matches!(attempt.stage, Stage::Handshake));
             assert!(attempt.replacing);
             assert!(
                 w.tab_hint_text(id, cx)
@@ -375,12 +399,23 @@ async fn restored_connect_button_targets_only_the_requested_saved_tab(cx: &mut T
         cx.update(|cx| {
             let slot = &owner.read(cx).files[&id];
             assert!(slot.attempt.is_none() && slot.pinned && slot.resume.is_some());
+            if !blocked {
+                assert!(
+                    cx.global::<PendingHandshake>()
+                        .0
+                        .borrow()
+                        .as_ref()
+                        .unwrap()
+                        .is_closed()
+                );
+            }
         });
     }
 }
 
 #[gpui_kit::test]
 async fn startup_reuses_pinned_sftp_tab_and_keeps_remote_folder(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(PendingHandshake::default()));
     use crate::{
         remote::{Destination, channels, saved_sftp_path},
         tabs::Resume,

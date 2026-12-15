@@ -13,23 +13,33 @@ use std::{
     time::{Duration, Instant},
 };
 use windows_sys::Win32::{
-    Foundation::{HWND, POINT},
+    Foundation::{HWND, POINT, RECT},
     Graphics::Gdi::{ClientToScreen, ScreenToClient},
     UI::WindowsAndMessaging::{
-        GA_ROOT, GetAncestor, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
-        WindowFromPoint,
+        GA_ROOT, GetAncestor, GetClassNameW, GetClientRect, HWND_TOPMOST, IsIconic,
+        IsWindowVisible, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, WindowFromPoint,
     },
 };
 
 #[test]
 #[ignore = "Run alone on a Windows desktop. Opens three temporary, visible windows."]
 fn captured_tab_release_moves_between_native_windows() {
+    check_drag(true);
+}
+
+#[test]
+#[ignore = "Run alone on Windows. Sends a forwarded release directly to the second test window."]
+fn forwarded_tab_release_moves_between_windows_and_detaches() {
+    check_drag(false);
+}
+
+fn check_drag(captured_release: bool) {
     let (done, completion) = mpsc::channel();
     let ui = thread::Builder::new()
         .name("itinavis-tab-drag".into())
         .stack_size(8 * 1024 * 1024)
         .spawn(move || {
-            let _ = done.send(run());
+            let _ = done.send(run(captured_release));
         })
         .unwrap();
     let result = completion
@@ -52,17 +62,14 @@ type Desktop = (AnyWindowHandle, Entity<Workspace>);
 // overlap on small displays. Verify native z-order before dispatching input.
 fn receiver(win: &Window) -> Result<POINT, String> {
     let target = hwnd(win)?;
-    let area = win.viewport_size();
-    let x = area.width - px(56.);
-    let mut pos = POINT {
-        x: (f32::from(x) * win.scale_factor()).round() as i32,
-        y: (f32::from(area.height) * win.scale_factor() / 2.).round() as i32,
-    };
+    let mut origin = POINT::default();
+    let mut rect = RECT::default();
     // Keep the temporary receiver exposed even if a desktop app covers the
     // test window. No system input or activation is needed.
-    // SAFETY: target is the current live window and pos is stack-owned.
+    // SAFETY: target is the current live window. The geometry and class
+    // buffers are stack-owned and valid for each synchronous call.
     unsafe {
-        SetWindowPos(
+        let positioned = SetWindowPos(
             target,
             HWND_TOPMOST,
             0,
@@ -71,35 +78,45 @@ fn receiver(win: &Window) -> Result<POINT, String> {
             0,
             SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
         );
-        if ClientToScreen(target, &mut pos) == 0 {
+        if ClientToScreen(target, &mut origin) == 0 || GetClientRect(target, &mut rect) == 0 {
             return Err("Unable to resolve the receiver's position".into());
         }
-        let hit = GetAncestor(WindowFromPoint(pos), GA_ROOT);
-        if hit != target {
-            return Err(format!(
-                "The native receiver {target:p} is covered or unavailable at ({}, {}), hit {hit:p}",
-                pos.x, pos.y
-            ));
+        // A notification or a floating control can cover the old fixed point.
+        // Only accept a real hit on the exposed half of the receiving window.
+        let mut hit = std::ptr::null_mut();
+        for x in [0.84, 0.68, 0.94, 0.56] {
+            for y in [0.5, 0.33, 0.68, 0.24, 0.77] {
+                let pos = POINT {
+                    x: origin.x + (rect.right as f32 * x).round() as i32,
+                    y: origin.y + (rect.bottom as f32 * y).round() as i32,
+                };
+                hit = GetAncestor(WindowFromPoint(pos), GA_ROOT);
+                if hit == target {
+                    return Ok(pos);
+                }
+            }
         }
+        let mut class = [0u16; 128];
+        let length = GetClassNameW(hit, class.as_mut_ptr(), class.len() as i32);
+        Err(format!(
+            "Receiver {target:p} at ({}, {}) {}x{}, positioned={positioned}, visible={}, minimized={}, hit {hit:p} ({})",
+            origin.x,
+            origin.y,
+            rect.right,
+            rect.bottom,
+            IsWindowVisible(target),
+            IsIconic(target),
+            String::from_utf16_lossy(&class[..length as usize])
+        ))
     }
-    Ok(pos)
 }
 
-fn drag(
+fn begin_drag(
     source: &Entity<Workspace>,
-    mut end: POINT,
+    end: Point<gpui_kit::Pixels>,
     win: &mut Window,
     cx: &mut App,
 ) -> Result<(), String> {
-    let handle = hwnd(win)?;
-    // SAFETY: handle belongs to win for this call and end is writable.
-    if unsafe { ScreenToClient(handle, &mut end) } == 0 {
-        return Err("Could not map receiver to the source client area".into());
-    }
-    let end = point(
-        px(end.x as f32 / win.scale_factor()),
-        px(end.y as f32 / win.scale_factor()),
-    );
     if Bounds::new(Point::default(), win.viewport_size()).contains(&end) {
         return Err("Drop must be outside of the source client".into());
     }
@@ -136,10 +153,13 @@ fn drag(
     if !Workspace::drag_placeholder_visible(cx) {
         return Err("No desktop placeholder during captured tab drag".into());
     }
-    // Windows delivers button-up to the sender under capture, not the receiver.
+    Ok(())
+}
+
+fn release(win: &mut Window, end: Point<gpui_kit::Pixels>, cx: &mut App) -> Result<(), String> {
     win.dispatch_event(
         PlatformInput::MouseUp(MouseUpEvent {
-            button,
+            button: MouseButton::Left,
             position: end,
             click_count: 1,
             ..Default::default()
@@ -153,6 +173,25 @@ fn drag(
         return Err("Desktop placeholder survived mouse-up".into());
     }
     Ok(())
+}
+
+fn drag(
+    source: &Entity<Workspace>,
+    mut end: POINT,
+    win: &mut Window,
+    cx: &mut App,
+) -> Result<(), String> {
+    let handle = hwnd(win)?;
+    // SAFETY: handle belongs to win for this call and end is writable.
+    if unsafe { ScreenToClient(handle, &mut end) } == 0 {
+        return Err("Could not map receiver to the source client area".into());
+    }
+    let end = point(
+        px(end.x as f32 / win.scale_factor()),
+        px(end.y as f32 / win.scale_factor()),
+    );
+    begin_drag(source, end, win, cx)?;
+    release(win, end, cx)
 }
 
 async fn wait_for_pair(
@@ -205,7 +244,7 @@ async fn wait_for_pair(
     }
 }
 
-fn run() -> Result<(), String> {
+fn run(captured_release: bool) -> Result<(), String> {
     let (send, receive) = mpsc::channel();
     application().with_assets(assets::AllAssets).run(move |cx| {
         gpui_kit::init(cx);
@@ -252,16 +291,41 @@ fn run() -> Result<(), String> {
                 let (left, right) = (&active[0], &active[1]);
                 let original = cx.update(|cx| left.1.read(cx).files[&0].pane.entity_id());
                 wait_for_pair(left, right, original, false, cx).await?;
-                let end = cx
-                    .update_window(right.0, |_, win, _| receiver(win))
+                if captured_release {
+                    let ready = Instant::now() + Duration::from_secs(2);
+                    let end = loop {
+                        let hit = cx
+                            .update_window(right.0, |_, win, _| receiver(win))
+                            .map_err(|e| e.to_string())?;
+                        if hit.is_ok() || Instant::now() >= ready {
+                            break hit?;
+                        }
+                        cx.background_executor()
+                            .timer(Duration::from_millis(50))
+                            .await;
+                    };
+                    cx.update_window(left.0, |_, win, cx| drag(&left.1, end, win, cx))
+                        .map_err(|e| e.to_string())??;
+                } else {
+                    // This is the separate GPUI path for platforms which deliver
+                    // mouse-up to the receiver, independent of desktop z-order.
+                    cx.update_window(left.0, |_, win, cx| {
+                        let end = point(win.viewport_size().width + px(25.), px(130.));
+                        begin_drag(&left.1, end, win, cx)
+                    })
                     .map_err(|e| e.to_string())??;
-                cx.update_window(left.0, |_, win, cx| drag(&left.1, end, win, cx))
+                    cx.update_window(right.0, |_, win, cx| {
+                        let size = win.viewport_size();
+                        release(win, point(size.width / 2., size.height / 2.), cx)
+                    })
                     .map_err(|e| e.to_string())??;
+                }
                 wait_for_pair(right, left, original, true, cx).await?;
+                let source = right;
                 // Release above both title bars. No third window exists until
                 // the source handles this drop. The newly created window must
                 // receive just the original live pane, with no placeholder.
-                cx.update_window(right.0, |_, win, cx| {
+                cx.update_window(source.0, |_, win, cx| {
                     let mut end = POINT {
                         x: 100,
                         y: -(win.scale_factor() * 64.).round() as i32,
@@ -270,7 +334,7 @@ fn run() -> Result<(), String> {
                     if unsafe { ClientToScreen(hwnd(win)?, &mut end) } == 0 {
                         return Err("Could not locate space outside the windows".into());
                     }
-                    drag(&right.1, end, win, cx)
+                    drag(&source.1, end, win, cx)
                 })
                 .map_err(|e| e.to_string())??;
                 let deadline = Instant::now() + Duration::from_secs(5);
@@ -292,7 +356,7 @@ fn run() -> Result<(), String> {
                         return Err("Outside release failed to open a new window".into());
                     }
                 };
-                wait_for_pair(&detached, right, original, true, cx).await?;
+                wait_for_pair(&detached, source, original, true, cx).await?;
                 active.push(detached);
                 Ok::<_, String>(())
             }

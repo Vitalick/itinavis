@@ -191,13 +191,18 @@ impl Attempt {
         let (done, result) = async_channel::bounded(1);
         // Decoding a key and waiting for interactive answers must not occupy
         // a GPUI worker or block unrelated file IO.
-        let thread = std::thread::Builder::new()
-            .name("itinavis-login".into())
-            .spawn(move || {
-                let opened = Opened::connect(&mut req, events);
-                let _ = done.send_blocking(opened);
-            });
-        if thread.is_err() {
+        let transport = Some(events);
+        #[cfg(test)]
+        let transport = transport.filter(|sender| !tests::pending_handshake(cx, sender));
+        if let Some(events) = transport
+            && std::thread::Builder::new()
+                .name("itinavis-login".into())
+                .spawn(move || {
+                    let opened = Opened::connect(&mut req, events);
+                    let _ = done.send_blocking(opened);
+                })
+                .is_err()
+        {
             self.problem = Some("connection_error");
             self.secret = None;
             self.signal_failure(cx);
