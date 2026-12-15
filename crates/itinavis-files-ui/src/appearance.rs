@@ -217,55 +217,6 @@ pub(crate) fn file_accent(cx: &App) -> Hsla {
     theme.primary.blend(blue.opacity(0.75))
 }
 
-/// A folder tab and shaded front cover, drawn at the surrounding text scale.
-pub(crate) fn folder_icon(design: FileDesign, cx: &App) -> Div {
-    scaled_folder_icon(design, 1., cx)
-}
-
-pub(crate) fn scaled_folder_icon(design: FileDesign, edge: f32, cx: &App) -> Div {
-    use gpui_kit::component::{amber_300, amber_400, amber_500, sky_300, sky_400, sky_600};
-    let (tab, top, bottom) = match design {
-        FileDesign::Explorer => (amber_500(), amber_300(), amber_400()),
-        FileDesign::Finder => (sky_600(), sky_300(), sky_400()),
-        FileDesign::Places => (
-            rgb(0x487287).into(),
-            rgb(0x94bbca).into(),
-            rgb(0x6da2b6).into(),
-        ),
-        FileDesign::Classic => {
-            return div().child(
-                Icon::new(IconName::Folder)
-                    .size(rems(edge))
-                    .text_color(cx.theme().link),
-            );
-        }
-    };
-    let cover = linear_gradient(
-        180.,
-        linear_color_stop(top, 0.),
-        linear_color_stop(bottom, 1.),
-    );
-    div().size(rems(edge)).flex_none().child(
-        canvas(
-            |_, _, _| (),
-            move |bounds, _, win, _| {
-                let unit = bounds.size.width / 16.;
-                let part = |y: f32, w: f32, h: f32| {
-                    Bounds::new(
-                        point(bounds.left(), bounds.top() + unit * y),
-                        size(unit * w, unit * h),
-                    )
-                };
-                let radius = unit * 1.5;
-                win.paint_quad(fill(part(1., 7., 6.), tab).corner_radii(radius));
-                win.paint_quad(fill(part(3., 16., 11.), tab).corner_radii(radius));
-                win.paint_quad(fill(part(5., 16., 10.), cover).corner_radii(radius));
-            },
-        )
-        .size_full(),
-    )
-}
-
 impl FilePane {
     pub(super) fn entry_name(&self, path: &Path, folder: bool) -> SharedString {
         let options = self.options;
@@ -403,40 +354,6 @@ impl SelectionStyle {
             d.font_family(theme.mono_font_family.clone())
         })
         .text_color(ink)
-    }
-}
-
-impl PaneOptions {
-    pub(super) fn icon(
-        self,
-        folder: bool,
-        hidden: bool,
-        system: bool,
-        marked: bool,
-        cx: &App,
-    ) -> Div {
-        let theme = cx.theme();
-        let color = if hidden && self.selection.dim_hidden {
-            theme.muted_foreground
-        } else if folder || marked {
-            theme.link
-        } else {
-            theme.foreground
-        };
-        let icon = if marked {
-            IconName::Check
-        } else if folder {
-            IconName::Folder
-        } else {
-            IconName::File
-        };
-        div()
-            .relative()
-            .flex_shrink_0()
-            .child(Icon::new(icon).small().text_color(color))
-            .when(self.hidden_overlay && (hidden || system), |d| {
-                d.child(attribute_overlay(cx))
-            })
     }
 }
 

@@ -93,7 +93,7 @@ impl FilePane {
             self.layout().icon_size()
         };
         let icon = if let Some(entry) = entry {
-            self.tile_icon(entry, selected, marked, size, cx)
+            self.entry_icon(entry, marked, size, cx)
         } else {
             div()
                 .size(rems(size))
@@ -235,7 +235,7 @@ impl FilePane {
                     } else {
                         let (icon, title) = if let Some(entry) = self.current() {
                             (
-                                self.tile_icon(entry, false, false, 5., cx),
+                                self.entry_icon(entry, false, 5., cx),
                                 self.entry_name(&entry.path, entry.kind == Kind::Folder),
                             )
                         } else {

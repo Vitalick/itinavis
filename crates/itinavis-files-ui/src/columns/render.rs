@@ -236,7 +236,7 @@ impl FilePane {
             .px_2()
             .items_center()
             .gap_1()
-            .child(self.entry_icon(entry, selected, marked, cx))
+            .child(self.entry_icon(entry, marked, 1., cx))
             .child(title)
     }
 

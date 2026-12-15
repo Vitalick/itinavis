@@ -12,7 +12,7 @@ pub use computer::{DriveStyle, system_places};
 mod pinned;
 mod places;
 #[cfg(windows)]
-mod shell;
+pub(crate) mod shell;
 mod status;
 #[cfg(test)]
 mod tests;

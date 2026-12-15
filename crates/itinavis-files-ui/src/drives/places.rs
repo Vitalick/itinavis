@@ -1,6 +1,6 @@
 //! A navigation rail backed by the pane's existing asynchronous volume catalog.
 use super::*;
-use crate::appearance::{file_accent, folder_icon};
+use crate::appearance::file_accent;
 use gpui_kit::component::{Selectable, button::ButtonRounded, scroll::ScrollableElement};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -34,21 +34,6 @@ impl Place<'_> {
 
 fn path_id(path: &Path, kind: &'static str) -> ElementId {
     (ElementId::Path(Arc::from(path)), kind).into()
-}
-
-fn directory_icon(key: &str) -> assets::IconName {
-    use assets::IconName as Glyph;
-    match key {
-        "place_home" => Glyph::House,
-        "place_desktop" => Glyph::Monitor,
-        "place_downloads" => Glyph::CircleArrowDown,
-        "place_documents" => Glyph::FileText,
-        "place_pictures" => Glyph::Image,
-        "place_music" => Glyph::Music,
-        "place_video" => Glyph::Film,
-        "place_temp" => Glyph::FolderClock,
-        _ => Glyph::Folder,
-    }
 }
 
 impl FilePane {
@@ -144,36 +129,24 @@ impl FilePane {
             .items_center()
             .px_1()
             .when(finder, |d| d.px_2());
-        let icon = |glyph: assets::IconName| {
-            use gpui_kit::component::{emerald, orange, rose, violet};
-            let shade = if theme.is_dark() { 400 } else { 600 };
-            let color = match (finder, glyph) {
-                (false, assets::IconName::House) => orange(shade),
-                (false, assets::IconName::CircleArrowDown) => emerald(shade),
-                (false, assets::IconName::Music) => rose(shade),
-                (false, assets::IconName::Film) => violet(shade),
-                _ => accent,
-            };
-            Icon::new(glyph)
-                .small()
-                .text_color(color)
-                .into_any_element()
-        };
         let (glyph, title, hint, target) = match place {
             Place::Computer => (
-                icon(assets::IconName::Monitor),
+                Icon::new(assets::IconName::Monitor)
+                    .small()
+                    .text_color(accent)
+                    .into_any_element(),
                 label("all_drives").into(),
                 None,
                 None,
             ),
             Place::Directory(key, path) => (
-                icon(directory_icon(key)),
+                FileIcon::local_folder(path).into_any_element(),
                 label(key).into(),
                 Some(self.path_label(path)),
                 Some(path.to_path_buf()),
             ),
             Place::Pinned(path) => (
-                folder_icon(self.design(), cx).into_any_element(),
+                FileIcon::local_folder(path).into_any_element(),
                 self.short_root(path),
                 Some(format!("{} · {}", label("place_explorer"), self.path_label(path)).into()),
                 Some(path.to_path_buf()),

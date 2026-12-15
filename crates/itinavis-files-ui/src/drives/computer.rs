@@ -372,7 +372,7 @@ impl FilePane {
             )
         } else if let Some((key, path)) = self.system_places(cx).get(ix - self.drives.items.len()) {
             (
-                Icon::new(IconName::Folder).small().into_any_element(),
+                FileIcon::local_folder(path).into_any_element(),
                 label(key),
                 self.path_label(path).to_string(),
                 path.clone(),
@@ -382,7 +382,7 @@ impl FilePane {
             .get(ix - self.drives.items.len() - self.system_places(cx).len())
         {
             (
-                Icon::new(assets::IconName::Pin).small().into_any_element(),
+                FileIcon::local_folder(path).into_any_element(),
                 format!("{} · {}", label("place_explorer"), self.short_root(path)),
                 self.path_label(path).to_string(),
                 path.clone(),

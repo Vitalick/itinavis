@@ -2,6 +2,8 @@ mod activity;
 pub use activity::{Activities, ActivityKind};
 mod address;
 mod appearance;
+mod system_icons;
+pub use system_icons::FileIcon;
 mod design;
 pub use design::FileDesign;
 mod aura;
@@ -466,6 +468,9 @@ impl FilePane {
     }
 
     pub fn reload(&mut self, cx: &mut Context<Self>) {
+        if self.folder.source.local_staging() && !self.folder.source.is_remote() {
+            system_icons::refresh_folder(&self.folder.path, cx);
+        }
         if self.is_computer() {
             self.refresh_computer(cx);
             return;
