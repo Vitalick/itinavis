@@ -2,10 +2,14 @@ use super::*;
 use itinavis_files_ui::Navigation;
 use std::io;
 
+#[cfg(test)]
+mod tests;
+
 enum ChannelRequest {
     Files,
     Terminal,
     TerminalHere(PathBuf),
+    Draft(PathBuf, SharedString),
 }
 
 pub(super) trait Channels: Send + Sync {
@@ -270,12 +274,48 @@ impl Workspace {
             !slot.terminal_tab
                 && slot.resume.is_none()
                 && slot.attempt.is_none()
-                && !slot.pane.read(cx).is_computer()
+                && slot.pane.read(cx).ready()
                 && match &slot.session {
                     Some(session) => session.has_terminal() && !session.disconnected(),
                     None => self.linked_shell(id, cx).is_some(),
                 }
         })
+    }
+
+    /// Only prepare the command for review. In particular, never infer a
+    /// command destination from another tab with the same connection name.
+    pub(crate) fn prepare_ssh_line(
+        &mut self,
+        id: PaneId,
+        text: SharedString,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if text.trim().is_empty()
+            || !self.ssh_line_matches(id, &text, cx)
+            || self.dispatch_blocked(cx)
+            || self.sending_commands(cx)
+        {
+            return;
+        }
+        if let Some(target) = self.linked_shell(id, cx) {
+            self.select_tab(target, win, cx);
+            self.finish_ssh_line(id, text, win, cx);
+            return;
+        }
+        let Some(slot) = self.files.get_mut(&id) else {
+            return;
+        };
+        let Some(line) = slot.command.as_mut() else {
+            return;
+        };
+        if line.opening_ssh {
+            return;
+        }
+        line.opening_ssh = true;
+        let path = slot.pane.read(cx).folder().path.clone();
+        self.request_channel(id, ChannelRequest::Draft(path, text), None, win, cx);
+        cx.notify();
     }
 
     pub(crate) fn cd_here_button(&self, id: PaneId, cx: &Context<Self>) -> Button {
@@ -564,6 +604,9 @@ impl Workspace {
             return;
         };
         let Some(live) = slot.session.clone() else {
+            if matches!(request, ChannelRequest::Draft(..)) {
+                return;
+            }
             if enabled(Plugin::LocalTerminal) {
                 self.clone_local_terminal(id, split, win, cx);
             } else {
@@ -617,6 +660,14 @@ impl Workspace {
         cx.spawn_in(win, async move |w, cx| {
             let result = job.await;
             let _ = w.update_in(cx, |w, win, cx| {
+                if matches!(request, ChannelRequest::Draft(..))
+                    && let Some(slot) = w.files.get_mut(&id)
+                    && slot.pane.entity_id() == source
+                    && let Some(line) = &mut slot.command
+                {
+                    line.opening_ssh = false;
+                    cx.notify();
+                }
                 if !terminal && let Some(view) = &origin {
                     view.update(cx, |s, _| s.loading_files = false);
                     cx.notify();
@@ -627,13 +678,27 @@ impl Workspace {
                 {
                     return;
                 }
+                if matches!(request, ChannelRequest::Draft(..))
+                    && w.active == id
+                    && let Err(error) = &result
+                {
+                    w.notice = Some(format!("{} · {error}", label("connection_error")));
+                    cx.notify();
+                    return;
+                }
                 // A slow SSH channel must not prompt for a different pane,
                 // or for a folder visited while the request was in flight.
-                if let ChannelRequest::TerminalHere(path) = &request
+                if let ChannelRequest::TerminalHere(path) | ChannelRequest::Draft(path, _) =
+                    &request
                     && (w.active != id
                         || win.has_active_dialog(cx)
                         || !w.can_cd_here(id, cx)
                         || w.files[&id].pane.read(cx).folder().path != *path)
+                {
+                    return;
+                }
+                if let ChannelRequest::Draft(_, text) = &request
+                    && (!w.ssh_line_matches(id, text, cx) || w.linked_shell(id, cx).is_some())
                 {
                     return;
                 }
@@ -664,8 +729,14 @@ impl Workspace {
                                 view.update(cx, |s, _| s.linked_files = Some(source));
                             }
                             w.focus_command(win, cx);
-                            if matches!(request, ChannelRequest::TerminalHere(_)) {
-                                w.terminal_to_pane(w.active, win, cx);
+                            match request {
+                                ChannelRequest::TerminalHere(_) => {
+                                    w.terminal_to_pane(w.active, win, cx)
+                                }
+                                ChannelRequest::Draft(_, text) => {
+                                    w.finish_ssh_line(id, text, win, cx)
+                                }
+                                _ => {}
                             }
                         } else if let Some(view) = &origin {
                             let tab = w.active;

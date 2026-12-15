@@ -405,6 +405,17 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Subscription {
+        if pane.read(cx).folder().source.is_remote() {
+            let owner = cx.weak_entity();
+            pane.update(cx, |p, _| {
+                p.set_header_tools(move |pane, cx| {
+                    owner
+                        .upgrade()?
+                        .read(cx)
+                        .session_tools(id, pane, &owner, cx)
+                });
+            });
+        }
         cx.subscribe_in(
             pane,
             window,

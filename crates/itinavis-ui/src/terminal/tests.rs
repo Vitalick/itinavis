@@ -211,7 +211,14 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
         assert!(win.has_active_dialog(cx));
         win.click("cancel", cx);
     });
-    act(cx, &|win, cx| win.click(("tab-terminal", files), cx));
+    act(cx, &|win, cx| {
+        let session = win.find(("file-session", files));
+        let button = win.find(("tab-terminal", files));
+        assert!(session.bounds().bottom() < win.viewport_size().height / 2.);
+        assert!(win.find(("ssh-command", files)).visible());
+        assert!(session.visible() && button.visible());
+        win.click(("tab-terminal", files), cx)
+    });
     cx.update(|cx| assert_eq!(workspace.read(cx).active, shell));
     act(cx, &|win, cx| win.press("ctrl-shift-up", cx));
     check(cx, "/initial");
@@ -383,6 +390,21 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
     });
     act(cx, &|win, cx| win.press("ctrl-shift-up", cx));
     check(cx, "/tmp/one/deeper;name");
+    // The file line prepares text in its paired shell, without sending to
+    // the local machine, typing commands or changing directory implicitly.
+    act(cx, &|win, cx| win.press("ctrl-shift-up", cx));
+    act(cx, &|win, cx| {
+        win.click(("ssh-command", files), cx);
+        win.input("echo hi", cx);
+        win.press("enter", cx);
+    });
+    assert!(received.is_empty());
+    act(cx, &|win, cx| {
+        assert_eq!(workspace.read(cx).active, shell);
+        assert!(win.find("terminal-command").visible());
+        win.press("enter", cx);
+    });
+    assert_eq!(received.try_recv().unwrap(), b"echo hi\r");
     act(cx, &|win, cx| {
         workspace.update(cx, |w, cx| w.close_tab(files, win, cx))
     });
@@ -912,6 +934,13 @@ async fn shared_command_bar_preserves_local_drafts_and_confirms_each_new_audienc
     act(cx, &|win, cx| {
         assert!(!win.has_active_dialog(cx));
         assert!(win.try_find(("local-command", 0usize)).is_none());
+        let popup = win.find("command-recipients").bounds();
+        let x = win.mouse_position().x;
+        assert!(
+            (popup.right() - x).abs() <= win.rem_size(),
+            "{popup:?} {x:?}"
+        );
+        assert!(popup.bottom() <= win.find("command-footer").bounds().top());
         win.click(("group", 1usize), cx);
         win.render_frame(cx);
         win.click("command-series", cx);
@@ -975,6 +1004,12 @@ async fn shared_command_bar_preserves_local_drafts_and_confirms_each_new_audienc
     assert!(rx_b.is_empty());
     act(cx, &|win, cx| win.click("command-targets", cx));
     act(cx, &|win, cx| {
+        let popup = win.find("command-recipients").bounds();
+        let x = win.mouse_position().x;
+        assert!(
+            (popup.left() - x).abs() <= win.rem_size(),
+            "{popup:?} {x:?}"
+        );
         win.click(("destination", 1usize), cx);
         win.click("direct", cx);
     });

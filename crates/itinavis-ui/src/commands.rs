@@ -40,6 +40,8 @@ pub(crate) fn footer(bar: impl IntoElement, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+pub(crate) const BAR_HEIGHT: f32 = 2.5;
+
 /// One baseline and the same three slots across local folders and terminals.
 pub(crate) fn command_strip(
     title: impl IntoElement,
@@ -50,7 +52,7 @@ pub(crate) fn command_strip(
         .relative()
         .flex()
         .items_center()
-        .h(px(40.))
+        .h(rems(BAR_HEIGHT))
         .flex_shrink_0()
         .min_w_0()
         .px_3()
@@ -60,7 +62,7 @@ pub(crate) fn command_strip(
             div()
                 .w(relative(0.23))
                 .min_w_0()
-                .max_w(px(280.))
+                .max_w(rems(17.5))
                 .overflow_hidden()
                 .child(title),
         )
@@ -70,13 +72,13 @@ pub(crate) fn command_strip(
                 .test_support()
                 .flex_1()
                 .min_w_0()
-                .max_h(px(36.))
+                .max_h(rems(2.25))
                 .overflow_hidden()
                 .child(editor),
         )
         .child(
             div()
-                .w(px(160.))
+                .w(rems(10.))
                 .flex_shrink_0()
                 .flex()
                 .justify_end()
@@ -202,6 +204,7 @@ impl Render for PathForm {
 
 pub(super) struct CommandLine {
     input: Entity<InputState>,
+    pub(crate) opening_ssh: bool,
     _events: Subscription,
     _folder_events: Subscription,
     folder: PathBuf,
@@ -235,7 +238,15 @@ impl CommandLine {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).context_menu(false));
+        let remote = pane.read(cx).folder().source.is_remote();
+        let input = cx.new(|cx| {
+            let input = InputState::new(window, cx).context_menu(false);
+            if remote {
+                input.placeholder(label("command_ssh_draft"))
+            } else {
+                input
+            }
+        });
         let folder_events = cx.subscribe_in(pane, window, move |w, pane, event, window, cx| {
             if matches!(event, PaneEvent::Selection)
                 && let Some(line) = w.files.get_mut(&id).and_then(|slot| slot.command.as_mut())
@@ -247,7 +258,7 @@ impl CommandLine {
             }
         });
         let events = cx.subscribe_in(&input, window, move |w, input, event, window, cx| {
-            if !w.command_available(id, cx)
+            if w.file_command(id, cx).is_none()
                 || w.groups[&w.group(id)].active != id
                 || w.files[&id]
                     .command
@@ -262,6 +273,10 @@ impl CommandLine {
                     if w.active == id && input.focus_handle(cx).is_focused(window) =>
                 {
                     let text = input.read(cx).value();
+                    if w.active_pane(cx).folder().source.is_remote() {
+                        w.prepare_ssh_line(id, text, window, cx);
+                        return;
+                    }
                     if w.run_command(&text, cx) {
                         if let Some(line) = w.command_mut() {
                             line.browsing = None;
@@ -284,6 +299,7 @@ impl CommandLine {
         });
         Self {
             input,
+            opening_ssh: false,
             _events: events,
             _folder_events: folder_events,
             folder: pane.read(cx).folder().path.clone(),
@@ -415,7 +431,7 @@ impl Workspace {
 
     // Virtual locations and connection screens keep a backing pane whose
     // last directory must never become an implicit command target.
-    fn local_command(&self, id: PaneId, cx: &App) -> Option<&CommandLine> {
+    fn file_command(&self, id: PaneId, cx: &App) -> Option<&CommandLine> {
         let slot = self.files.get(&id)?;
         let line = slot.command.as_ref()?;
         let pane = slot.pane.read(cx);
@@ -425,12 +441,59 @@ impl Workspace {
             && !slot.terminal_tab
             && slot.shell.is_none()
             && !pane.is_computer()
-            && !pane.folder().source.is_remote())
+            && !pane.is_analysis()
+            && if pane.folder().source.is_remote() {
+                slot.session
+                    .as_ref()
+                    .is_some_and(|s| s.has_terminal() && !s.disconnected())
+            } else {
+                slot.session.is_none()
+            })
         .then_some(line)
     }
 
+    // Ctrl+Down remains the shortcut for returning from SFTP to SSH.
+    // Only the local variant of this action focuses the footer editor.
     pub(super) fn command_available(&self, id: PaneId, cx: &App) -> bool {
-        self.local_command(id, cx).is_some()
+        self.file_command(id, cx).is_some() && self.files[&id].session.is_none()
+    }
+
+    pub(crate) fn ssh_line_matches(&self, id: PaneId, text: &str, cx: &App) -> bool {
+        self.active == id
+            && self.file_command(id, cx).is_some_and(|line| {
+                let pane = self.files[&id].pane.read(cx);
+                pane.ready()
+                    && pane.folder().source.is_remote()
+                    && line.folder == pane.folder().path
+                    && line.input.read(cx).value().as_str() == text
+            })
+    }
+
+    pub(crate) fn finish_ssh_line(
+        &mut self,
+        id: PaneId,
+        text: SharedString,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.terminal_target(self.active, cx) != Some(id)
+            || !self.stage_terminal_draft(&text, win, cx)
+        {
+            self.notice = Some(label("command_ssh_occupied"));
+            cx.notify();
+            return;
+        }
+        if let Some(line) = self.files.get_mut(&id).and_then(|s| s.command.as_mut())
+            && line.input.read(cx).value() == text
+        {
+            line.browsing = None;
+            if line.history.front() != Some(&text) {
+                line.history.push_front(text);
+                line.history.truncate(100);
+            }
+            line.input
+                .update(cx, |field, cx| field.set_value("", win, cx));
+        }
     }
 
     pub(super) fn can_focus_command(&self, cx: &App) -> bool {
@@ -439,7 +502,10 @@ impl Workspace {
             || (slot.attempt.is_none()
                 && slot.resume.is_none()
                 && (slot.shell.is_some()
-                    || slot.session.as_ref().is_some_and(|s| s.has_terminal())))
+                    || slot
+                        .session
+                        .as_ref()
+                        .is_some_and(|s| s.has_terminal() && !s.disconnected())))
     }
 
     pub(super) fn focus_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -447,16 +513,7 @@ impl Workspace {
             return;
         }
         if self.command_available(self.active, cx) {
-            if self.sending_commands(cx) {
-                return;
-            }
-            if self.command_dispatch.take().is_some() {
-                cx.notify();
-            }
-            let Some(line) = self.local_command(self.active, cx) else {
-                return;
-            };
-            line.input.update(cx, |field, cx| field.focus(window, cx));
+            self.focus_file_line(window, cx);
         } else if let Some(shell) = self.shell() {
             window.focus(&shell.read(cx).focus.clone(), cx);
         } else {
@@ -464,16 +521,49 @@ impl Workspace {
         }
     }
 
+    fn focus_file_line(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if self.sending_commands(cx) {
+            return;
+        }
+        if self.command_dispatch.take().is_some() {
+            cx.notify();
+        }
+        if let Some(line) = self.file_command(self.active, cx) {
+            line.input.update(cx, |field, cx| field.focus(win, cx));
+        }
+    }
+
+    fn command_path(&self, id: PaneId, cx: &App) -> String {
+        let slot = &self.files[&id];
+        let pane = slot.pane.read(cx);
+        let path = pane.folder().source.display_path(pane.displayed_path());
+        // Windows inserts backslashes when joining an SFTP child. Preserve
+        // native separators for local paths and literal backslashes on Unix.
+        #[cfg(windows)]
+        if slot.session.as_ref().is_some_and(|s| s.has_ssh_transport()) {
+            return path.replace('\\', "/");
+        }
+        path
+    }
+
     fn command_menu(&self, id: PaneId, mut menu: PopupMenu, cx: &Context<Self>) -> PopupMenu {
-        let Some(line) = self.local_command(id, cx) else {
+        let Some(line) = self.file_command(id, cx) else {
             return menu;
         };
-        let path = line.folder.display().to_string();
+        let path = self.command_path(id, cx);
         let owner = cx.weak_entity();
         menu = menu
             .scrollable(true)
             .item(
-                PopupMenuItem::new(label("prop_copy_path")).on_click(move |_, _, cx| {
+                PopupMenuItem::element(move |_, _| {
+                    div()
+                        .id(("command-copy-path", id))
+                        .test_support()
+                        .flex_1()
+                        .child(label("prop_copy_path"))
+                })
+                .accessibility_label(label("prop_copy_path"))
+                .on_click(move |_, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(path.clone()));
                 }),
             )
@@ -482,7 +572,7 @@ impl Workspace {
                     .disabled(line.history.is_empty())
                     .on_click(move |_, win, cx| {
                         let _ = owner.update(cx, |w, cx| {
-                            if !w.command_available(id, cx) {
+                            if w.file_command(id, cx).is_none() {
                                 return;
                             }
                             w.activate(id, cx);
@@ -493,7 +583,7 @@ impl Workspace {
                                 }
                                 line.history.clear();
                             }
-                            w.focus_command(win, cx);
+                            w.focus_file_line(win, cx);
                         });
                     }),
             );
@@ -526,7 +616,7 @@ impl Workspace {
                 .accessibility_label(shown)
                 .on_click(move |_, win, cx| {
                     let _ = owner.update(cx, |w, cx| {
-                        if !w.command_available(id, cx) || w.groups[&w.group(id)].active != id {
+                        if w.file_command(id, cx).is_none() || w.groups[&w.group(id)].active != id {
                             return;
                         }
                         w.activate(id, cx);
@@ -535,7 +625,7 @@ impl Workspace {
                         {
                             // Only populate the input. Execution still requires a separate Enter.
                             line.recall_index(ix, win, cx);
-                            w.focus_command(win, cx);
+                            w.focus_file_line(win, cx);
                         }
                     });
                 }),
@@ -553,7 +643,15 @@ impl Workspace {
             return dispatch;
         }
         let id = self.active;
-        if let Some(line) = self.local_command(id, cx) {
+        if let Some(slot) = self.files.get_mut(&id)
+            && !slot.terminal_tab
+            && slot.command.is_none()
+            && slot.session.as_ref().is_some_and(|s| s.has_terminal())
+            && slot.pane.read(cx).folder().source.is_remote()
+        {
+            slot.command = Some(CommandLine::new(id, &slot.pane, win, cx));
+        }
+        if let Some(line) = self.file_command(id, cx) {
             return self.command_bar(id, line, cx);
         }
         // Keep the dock visible for disconnected and virtual tabs. Never run
@@ -563,7 +661,9 @@ impl Workspace {
             s.attempt.is_none()
                 && s.resume.is_none()
                 && !s.terminal_tab
-                && s.session.as_ref().is_some_and(|s| s.has_terminal())
+                && s.session
+                    .as_ref()
+                    .is_some_and(|s| s.has_terminal() && !s.disconnected())
         });
         let action = if connect {
             "terminal_here"
@@ -577,7 +677,9 @@ impl Workspace {
             .icon(assets::IconName::Users)
             .label(label("terminal_recipients"))
             .disabled(!available)
-            .on_click(cx.listener(|w, _, win, cx| w.send_dialog(win, cx)));
+            .on_click(cx.listener(|w, _, win, cx| {
+                w.show_recipients(Some(win.mouse_position().x), win, cx)
+            }));
         let editor = div()
             .border_1()
             .rounded_md()
@@ -604,29 +706,85 @@ impl Workspace {
                 MouseButton::Right,
                 cx.listener(move |w, _, win, cx| {
                     if available {
-                        w.send_dialog(win, cx)
+                        w.show_recipients(Some(win.mouse_position().x), win, cx)
                     }
                 }),
             )
             .into_any_element()
     }
 
+    fn terminal_actions(&self, id: PaneId, menu: PopupMenu, cx: &Context<Self>) -> PopupMenu {
+        let Some(slot) = self.files.get(&id) else {
+            return menu;
+        };
+        let source = slot.pane.entity_id();
+        let action = |key, run: fn(&mut Self, PaneId, &mut Window, &mut Context<Self>)| {
+            let owner = cx.weak_entity();
+            PopupMenuItem::new(label(key)).on_click(move |_, win, cx| {
+                let _ = owner.update(cx, |w, cx| {
+                    if w.active == id
+                        && w.file_command(id, cx).is_some()
+                        && w.files[&id].pane.entity_id() == source
+                    {
+                        run(w, id, win, cx);
+                    }
+                });
+            })
+        };
+        if slot.session.is_some() {
+            menu.item(action("server_new_terminal", Self::open_terminal))
+                .item(action("terminal_cd_here", Self::cd_here).disabled(!self.can_cd_here(id, cx)))
+        } else {
+            menu.item(action("terminal_here", Self::linked_terminal))
+                .item(action("local_options", |w, id, win, cx| {
+                    w.local_terminal_dialog(id, win, cx)
+                }))
+        }
+    }
+
+    fn ssh_options(&self, id: PaneId, cx: &Context<Self>) -> AnyElement {
+        let owner = cx.weak_entity();
+        Button::new(("terminal-options", id))
+            .small()
+            .ghost()
+            .icon(IconName::ChevronDown)
+            .accessibility_label(label("command_ssh_options"))
+            .tooltip(label("command_ssh_options"))
+            .dropdown_menu(move |menu, _, cx| {
+                let Some(owner) = owner.upgrade() else {
+                    return menu;
+                };
+                owner.update(cx, |w, cx| w.terminal_actions(id, menu, cx))
+            })
+            .into_any_element()
+    }
+
     fn command_bar(&self, id: PaneId, command: &CommandLine, cx: &Context<Self>) -> AnyElement {
         let context = cx.weak_entity();
         let history = context.clone();
-        let linked = self.can_cd_here(id, cx);
+        let linked = self.linked_shell(id, cx).is_some();
+        let pane = self.files[&id].pane.read(cx);
+        let remote = pane.folder().source.is_remote();
         let terminal = label(if linked {
             "tab_terminal"
+        } else if remote {
+            "terminal_open_ssh"
         } else {
             "terminal_here"
         });
-        let path = command.folder.display().to_string();
+        let mut path = self.command_path(id, cx);
+        if let Some(session) = self.files[&id].session.as_ref() {
+            path = format!("{} · {path}", session.name);
+        }
         let available = self.has_command_targets(cx);
         let menu = move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| {
             let Some(owner) = context.upgrade() else {
                 return menu;
             };
-            owner.update(cx, |w, cx| w.command_menu(id, menu, cx))
+            owner.update(cx, |w, cx| {
+                let menu = w.terminal_actions(id, menu, cx).separator();
+                w.command_menu(id, menu, cx)
+            })
         };
         let title = Button::new("command-targets")
             .small()
@@ -645,6 +803,7 @@ impl Workspace {
                 div()
                     .id(("cwd", id))
                     .test_support()
+                    .aria_label(path.clone())
                     .flex_1()
                     .min_w_0()
                     .text_ellipsis_middle()
@@ -654,7 +813,9 @@ impl Workspace {
             );
         let title = if available {
             title
-                .on_click(cx.listener(|w, _, win, cx| w.send_dialog(win, cx)))
+                .on_click(cx.listener(|w, _, win, cx| {
+                    w.show_recipients(Some(win.mouse_position().x), win, cx)
+                }))
                 .into_any_element()
         } else {
             title.dropdown_menu(menu.clone()).into_any_element()
@@ -663,7 +824,7 @@ impl Workspace {
             .flex_1()
             .min_w_0()
             .capture_key_down(cx.listener(move |w, e: &KeyDownEvent, win, cx| {
-                if w.active != id || !w.command_available(id, cx) {
+                if w.active != id || w.file_command(id, cx).is_none() {
                     return;
                 }
                 let mods = e.keystroke.modifiers;
@@ -693,7 +854,14 @@ impl Workspace {
             }))
             .child(
                 Input::new(&command.input)
-                    .id(("local-command", id))
+                    .id((
+                        if remote {
+                            "ssh-command"
+                        } else {
+                            "local-command"
+                        },
+                        id,
+                    ))
                     .small()
                     .aria_label(label("command")),
             );
@@ -701,31 +869,37 @@ impl Workspace {
             .flex()
             .gap_1()
             .items_center()
+            .when(linked && !remote, |bar| {
+                bar.child(self.cd_here_button(id, cx))
+            })
             .child(
                 Button::new(("local-terminal", id))
                     .small()
                     .ghost()
+                    .loading(command.opening_ssh)
                     .icon(assets::IconName::SquareTerminal)
                     .accessibility_label(terminal.clone())
                     .tooltip(terminal)
                     .on_click(cx.listener(move |w, _, win, cx| w.linked_terminal(id, win, cx))),
             )
-            .when(linked, |bar| bar.child(self.cd_here_button(id, cx)))
-            .child(
-                Button::new(("terminal-options", id))
-                    .small()
-                    .ghost()
-                    .icon(IconName::ChevronDown)
-                    .accessibility_label(label("local_options"))
-                    .tooltip(format!(
-                        "{}  {}",
-                        label("local_options"),
-                        itinavis::shortcut("Ctrl+Alt+P")
-                    ))
-                    .on_click(
-                        cx.listener(move |w, _, win, cx| w.local_terminal_dialog(id, win, cx)),
-                    ),
-            )
+            .when(!remote, |bar| {
+                bar.child(
+                    Button::new(("terminal-options", id))
+                        .small()
+                        .ghost()
+                        .icon(IconName::ChevronDown)
+                        .accessibility_label(label("local_options"))
+                        .tooltip(format!(
+                            "{}  {}",
+                            label("local_options"),
+                            itinavis::shortcut("Ctrl+Alt+P")
+                        ))
+                        .on_click(
+                            cx.listener(move |w, _, win, cx| w.local_terminal_dialog(id, win, cx)),
+                        ),
+                )
+            })
+            .when(remote, |bar| bar.child(self.ssh_options(id, cx)))
             .child(
                 Button::new(("command-history", id))
                     .small()
@@ -744,7 +918,9 @@ impl Workspace {
         if available {
             row.on_mouse_down(
                 MouseButton::Right,
-                cx.listener(|w, _, win, cx| w.send_dialog(win, cx)),
+                cx.listener(|w, event: &MouseDownEvent, win, cx| {
+                    w.show_recipients(Some(event.position.x), win, cx)
+                }),
             )
             .into_any_element()
         } else {
@@ -759,9 +935,10 @@ impl Workspace {
         }
         let folder = self.active_pane(cx).folder().clone();
         // A navigation may have completed before its selection event reached the input.
-        if self
-            .local_command(self.active, cx)
-            .is_none_or(|line| line.folder != folder.path)
+        if folder.source.is_remote()
+            || self
+                .file_command(self.active, cx)
+                .is_none_or(|line| line.folder != folder.path)
         {
             return false;
         }

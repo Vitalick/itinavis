@@ -1617,52 +1617,6 @@ impl Workspace {
                                 )
                             }),
                     )
-                    .when(
-                        slot.attempt.is_none()
-                            && slot.session.as_ref().is_some_and(|s| s.has_terminal())
-                            && !slot.terminal_tab,
-                        |d| {
-                            let linked = self.linked_shell(id, cx).is_some();
-                            let title = label(if linked {
-                                "menu_terminal"
-                            } else {
-                                "terminal_open_ssh"
-                            });
-                            let hint = label(if linked {
-                                "terminal_linked_ssh"
-                            } else {
-                                "server_new_terminal"
-                            });
-                            d.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .flex_wrap()
-                                    .gap_1()
-                                    .child(
-                                        Button::new(("tab-terminal", id))
-                                            .small()
-                                            .ghost()
-                                            .icon(assets::IconName::SquareTerminal)
-                                            .label(title)
-                                            .tooltip(format!(
-                                                "{hint}  {}",
-                                                itinavis::shortcut("Ctrl+↓")
-                                            ))
-                                            .on_click(cx.listener(move |w, _, win, cx| {
-                                                w.linked_terminal(id, win, cx);
-                                            })),
-                                    )
-                                    .when(self.can_cd_here(id, cx), |row| {
-                                        row.child(self.cd_here_button(id, cx))
-                                    })
-                                    .when(!slot.direct_root(), |row| {
-                                        row.child(self.sudo_button(id, cx))
-                                    }),
-                            )
-                        },
-                    )
                     .when(self.settings.tab_bar.bottom, |d| {
                         d.child(self.strip(group, area.width, aura, win, cx))
                     })

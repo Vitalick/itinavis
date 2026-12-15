@@ -111,6 +111,10 @@ impl FilePane {
     }
 
     pub(crate) fn drive_header(&self, options: PaneOptions, cx: &Context<Self>) -> Div {
+        let session = (!options.show_path && self.design() == FileDesign::Classic)
+            .then(|| self.header_tools(cx))
+            .flatten();
+        let show_row = options.drive_selector || options.drive_bar || session.is_some();
         let current = self.drives.current(self.displayed_path());
         let root = current.map_or_else(|| self.drives.root(self.displayed_path()), |d| &d.root);
         let title = current.map_or_else(
@@ -126,7 +130,7 @@ impl FilePane {
             .relative()
             .flex_shrink_0()
             .min_w_0()
-            .when(options.drive_selector || options.drive_bar, |d| {
+            .when(show_row, |d| {
                 d.child(
                     div()
                         .flex()
@@ -147,7 +151,9 @@ impl FilePane {
                             };
                             let choose = label("drive_choose");
                             let hint = match device {
-                                Some(path) => format!("{choose} · {} · {title}", path.display()),
+                                Some(path) => {
+                                    format!("{choose} · {} · {title}", path.display())
+                                }
                                 None => format!("{choose} · {title}"),
                             };
                             let image = current.map_or_else(
@@ -258,7 +264,8 @@ impl FilePane {
                                         Tooltip::new(title.clone()).build(win, cx)
                                     }),
                             )
-                        }),
+                        })
+                        .children(session),
                 )
             })
             // Keep the popup anchor for keyboard access even when both controls are hidden.
@@ -293,8 +300,12 @@ impl FilePane {
         if let Some(editor) = self.address_bar(cx) {
             return editor;
         }
-        let compact = width < 26.;
-        let narrow = width < 18.;
+        let session = (self.design() == FileDesign::Classic)
+            .then(|| self.header_tools(cx))
+            .flatten();
+        let room = if session.is_some() { width - 6. } else { width };
+        let compact = room < 26.;
+        let narrow = room < 18.;
 
         let owner = cx.weak_entity();
         let hidden = move |action| match action {
@@ -359,6 +370,7 @@ impl FilePane {
             })
             .child(Action::Edit.button(self, cx))
             .child(self.path_crumbs(cx))
+            .children(session)
             .children(buttons(&[
                 Action::Bookmarks, // quick access
                 Action::Filter,

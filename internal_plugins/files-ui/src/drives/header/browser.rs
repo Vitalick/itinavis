@@ -25,6 +25,8 @@ impl FilePane {
         let explorer = self.design() == FileDesign::Explorer;
         let locations = self.design() == FileDesign::Places;
         let split = explorer && !compact && path;
+        let session = self.header_tools(cx);
+        let width = if session.is_some() { width - 6. } else { width };
         let theme = cx.theme();
         let sidebar = || {
             Button::new("places-toggle")
@@ -65,6 +67,7 @@ impl FilePane {
             .when(explorer && width >= 19., |d| {
                 d.child(self.parent_button(cx))
             })
+            .children(session)
             .when(explorer && width >= 27., |d| {
                 d.child(Action::Refresh.button(self, cx))
             });

@@ -113,8 +113,11 @@ enum Row {
     Entry(usize),
 }
 
+type HeaderTools = Box<dyn Fn(&FilePane, &App) -> Option<AnyElement>>;
+
 pub struct FilePane {
     folder: Location,
+    header_tools: Option<HeaderTools>,
     analysis: Option<Entity<usage::SpaceAnalysis>>,
     drives: drives::Drives,
     activities: Activities,
@@ -210,6 +213,19 @@ fn decimal(value: f64) -> String {
 impl EventEmitter<PaneEvent> for FilePane {}
 
 impl FilePane {
+    /// The workspace owns session actions. File panels provide a slot for them
+    /// in each browser style, independent of the listing and the status line.
+    pub fn set_header_tools(
+        &mut self,
+        tools: impl Fn(&FilePane, &App) -> Option<AnyElement> + 'static,
+    ) {
+        self.header_tools = Some(Box::new(tools));
+    }
+
+    fn header_tools(&self, cx: &App) -> Option<AnyElement> {
+        self.header_tools.as_ref().and_then(|tools| tools(self, cx))
+    }
+
     pub fn new(folder: Location, options: PaneOptions, cx: &mut Context<Self>) -> Self {
         Self::new_inner(folder, options, None, cx)
     }
@@ -223,6 +239,7 @@ impl FilePane {
         let options = options.for_source(folder.source.is_remote());
         let mut pane = Self {
             drives: drives::Drives::new(&folder, cx),
+            header_tools: None,
             analysis,
             activities: Activities::default(),
             folder,

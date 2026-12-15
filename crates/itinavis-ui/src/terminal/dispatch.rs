@@ -20,6 +20,7 @@ pub(crate) struct Dispatch {
     error: Option<String>,
     manual: bool,
     picker: bool,
+    picker_x: Option<Pixels>,
     switch_enter: bool,
     serial: bool,
     armed: bool,

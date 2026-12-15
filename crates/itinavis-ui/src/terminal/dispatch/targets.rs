@@ -140,6 +140,7 @@ impl Workspace {
                 input,
                 manual,
                 picker: manual,
+                picker_x: None,
                 error: None,
                 switch_enter: false,
                 serial: false,
@@ -151,8 +152,43 @@ impl Workspace {
         }))
     }
 
+    pub(crate) fn stage_terminal_draft(
+        &mut self,
+        text: &str,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.sending_commands(cx) || self.command_session(self.active, cx).is_none() {
+            return false;
+        }
+        let Some(form) = self.create_dispatch(false, win, cx) else {
+            return false;
+        };
+        let input = form.read(cx).input.clone();
+        let previous = input.read(cx).value();
+        if !previous.is_empty() && previous.as_str() != text {
+            return false;
+        }
+        input.update(cx, |field, cx| {
+            field.set_value(text.to_owned(), win, cx);
+            field.focus(win, cx);
+        });
+        self.command_dispatch = Some(form);
+        cx.notify();
+        true
+    }
+
     /// The menu, mouse and shortcut open the same recipient popup.
     pub(crate) fn send_dialog(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.show_recipients(None, win, cx);
+    }
+
+    pub(crate) fn show_recipients(
+        &mut self,
+        x: Option<Pixels>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.sending_commands(cx) || self.dispatch_blocked(cx) {
             return;
         }
@@ -165,6 +201,7 @@ impl Workspace {
             form.update(cx, |s, cx| {
                 s.refresh(targets);
                 s.picker = true;
+                s.picker_x = x;
                 s.focus(win, cx);
                 cx.notify();
             });
@@ -172,7 +209,10 @@ impl Workspace {
         }
         self.command_dispatch = self.create_dispatch(true, win, cx);
         if let Some(form) = &self.command_dispatch {
-            form.update(cx, |s, cx| s.focus(win, cx));
+            form.update(cx, |s, cx| {
+                s.picker_x = x;
+                s.focus(win, cx);
+            });
         } else {
             self.notice = Some(label("terminal_missing"));
         }
@@ -186,8 +226,9 @@ impl Workspace {
     ) -> Option<AnyElement> {
         let slot = self.files.get(&self.active)?;
         let blocked = self.dispatch_blocked(cx);
-        let terminal = slot.shell.is_some()
-            || slot.session.is_some() && self.linked_shell(self.active, cx).is_some();
+        // A linked terminal is a possible recipient, never a reason to replace
+        // the folder's command field or its draft when the user changes sides.
+        let terminal = slot.shell.is_some();
         if let Some(form) = &self.command_dispatch {
             let bar = form.read(cx);
             let stale = bar.active != self.active
@@ -228,6 +269,15 @@ impl Dispatch {
     }
 
     pub(super) fn toggle_picker(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_picker_at(None, win, cx);
+    }
+
+    pub(super) fn toggle_picker_at(
+        &mut self,
+        x: Option<Pixels>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.sending() {
             return;
         }
@@ -237,6 +287,7 @@ impl Dispatch {
             self.refresh(owner.read(cx).recipients(self.current, cx));
         }
         self.picker = !self.picker;
+        self.picker_x = x;
         self.focus(win, cx);
         cx.notify();
     }

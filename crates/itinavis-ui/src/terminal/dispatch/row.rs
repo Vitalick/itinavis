@@ -61,6 +61,7 @@ impl Dispatch {
         }
         div()
             .id("command-recipients")
+            .test_support()
             .flex()
             .flex_col()
             .gap_1()
@@ -188,7 +189,7 @@ impl Dispatch {
 }
 
 impl Render for Dispatch {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let count = self.selected().count();
         let names = self.recipients();
         let summary = match count {
@@ -227,7 +228,9 @@ impl Render for Dispatch {
             .accessibility_label(targets.clone())
             .tooltip(targets)
             .disabled(self.direct || busy)
-            .on_click(cx.listener(|s, _, win, cx| s.toggle_picker(win, cx)));
+            .on_click(cx.listener(|s, _, win, cx| {
+                s.toggle_picker_at(Some(win.mouse_position().x), win, cx)
+            }));
         let actions = div()
             .flex()
             .gap_1()
@@ -304,9 +307,9 @@ impl Render for Dispatch {
             .id("terminal-command-bar")
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(|s, _, win, cx| {
+                cx.listener(|s, event: &MouseDownEvent, win, cx| {
                     if !s.direct && !s.sending() && !s.picker {
-                        s.toggle_picker(win, cx);
+                        s.toggle_picker_at(Some(event.position.x), win, cx);
                     }
                 }),
             )
@@ -314,29 +317,42 @@ impl Render for Dispatch {
                 bar.bg(cx.theme().danger.opacity(0.08))
             })
             .when(self.picker && !busy, |bar| {
+                let viewport = win.viewport_size();
+                let rem = win.rem_size();
+                let x = self.picker_x.unwrap_or(rem * 0.75);
+                let align = if x > viewport.width / 2. {
+                    Anchor::BottomRight
+                } else {
+                    Anchor::BottomLeft
+                };
                 bar.child(deferred(
-                    div()
-                        .absolute()
-                        .left(px(10.))
-                        .bottom(relative(1.))
-                        .occlude()
-                        .on_mouse_down_out(cx.listener(|s, _, _, cx| {
-                            if s.picker {
-                                s.picker = false;
-                                cx.notify();
-                            }
-                        }))
-                        .max_w(relative(0.95))
-                        .w(px(515.))
-                        .px_3()
-                        .py_2()
-                        .rounded_lg()
-                        .shadow_lg()
-                        .border_1()
-                        .border_color(cx.theme().border)
-                        .bg(cx.theme().popover)
-                        .text_color(cx.theme().popover_foreground)
-                        .child(self.recipient_list(cx)),
+                    anchored()
+                        .anchor(align)
+                        .position(point(
+                            x,
+                            viewport.height - rem * crate::commands::BAR_HEIGHT,
+                        ))
+                        .snap_to_window_with_margin(rem * 0.25)
+                        .child(
+                            div()
+                                .occlude()
+                                .on_mouse_down_out(cx.listener(|s, _, _, cx| {
+                                    if s.picker {
+                                        s.picker = false;
+                                        cx.notify();
+                                    }
+                                }))
+                                .w((rem * 32.).min(viewport.width * 0.95))
+                                .px_3()
+                                .py_2()
+                                .rounded_lg()
+                                .shadow_lg()
+                                .border_1()
+                                .border_color(cx.theme().border)
+                                .bg(cx.theme().popover)
+                                .text_color(cx.theme().popover_foreground)
+                                .child(self.recipient_list(cx)),
+                        ),
                 ))
             })
             .when(!self.picker && (self.error.is_some() || count > 1), |bar| {

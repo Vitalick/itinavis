@@ -69,28 +69,107 @@ impl Workspace {
             .child(name)
     }
 
-    pub(crate) fn sudo_button(&self, id: PaneId, cx: &Context<Self>) -> AnyElement {
-        if !enabled(Plugin::Sftp) {
-            return div().into_any_element();
+    pub(crate) fn session_tools(
+        &self,
+        id: PaneId,
+        pane: &FilePane,
+        owner: &WeakEntity<Self>,
+        cx: &App,
+    ) -> Option<AnyElement> {
+        let slot = self.files.get(&id)?;
+        let session = slot.session.as_ref()?;
+        if slot.terminal_tab
+            || slot.attempt.is_some()
+            || slot.resume.is_some()
+            || !session.has_ssh_transport()
+            || pane.is_analysis()
+        {
+            return None;
         }
-        let slot = &self.files[&id];
-        let elevated = slot.is_elevated(cx);
+        let elevated = pane.folder().source.is_elevated();
         let busy = self.sudo_opening.contains(&slot.pane.entity_id());
+        let offline = session.disconnected();
+        let ssh = session.has_terminal();
+        let sudo = !slot.direct_root() && enabled(Plugin::Sftp);
+        if !ssh && !sudo {
+            return None;
+        }
         let hint = label(if elevated {
             "sudo_files_off"
         } else {
             "sudo_files_open"
         });
-        Button::new(("sftp-sudo", id))
-            .small()
-            .when(elevated, |b| b.danger().label("SUDO"))
-            .when(!elevated, |b| b.ghost().label("sudo"))
-            .loading(busy)
-            .disabled(busy || (!elevated && slot.session.as_ref().is_none_or(|s| s.disconnected())))
-            .tooltip(hint.clone())
-            .accessibility_label(hint)
-            .on_click(cx.listener(move |w, _, win, cx| w.toggle_sudo(id, win, cx)))
-            .into_any_element()
+        let open = label(if self.linked_shell(id, cx).is_some() {
+            "terminal_linked_ssh"
+        } else {
+            "terminal_open_ssh"
+        });
+        let action = |handler: fn(&mut Self, PaneId, &mut Window, &mut Context<Self>)| {
+            let owner = owner.clone();
+            let source = slot.pane.entity_id();
+            move |_: &ClickEvent, win: &mut Window, cx: &mut App| {
+                let _ = owner.update(cx, |w, cx| {
+                    if w.files
+                        .get(&id)
+                        .is_some_and(|s| s.pane.entity_id() == source)
+                    {
+                        w.activate(id, cx);
+                        handler(w, id, win, cx);
+                    }
+                });
+            }
+        };
+        Some(
+            div()
+                .id(("file-session", id))
+                .test_support()
+                // These buttons choose their own destination. A queued file-pane
+                // activation must not steal focus back from the linked shell.
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .flex()
+                .items_center()
+                .flex_shrink_0()
+                .gap_0p5()
+                .when(ssh, |row| {
+                    row.child(
+                        Button::new(("tab-terminal", id))
+                            .small()
+                            .ghost()
+                            .compact()
+                            .icon(assets::IconName::SquareTerminal)
+                            .accessibility_label(open.clone())
+                            .tooltip(open)
+                            .disabled(offline)
+                            .on_click(action(Self::linked_terminal)),
+                    )
+                    .child(
+                        Button::new(("tab-cd", id))
+                            .small()
+                            .ghost()
+                            .compact()
+                            .label("cd")
+                            .disabled(offline || !pane.ready())
+                            .accessibility_label(label("terminal_cd_here"))
+                            .tooltip(label("terminal_cd_here_hint"))
+                            .on_click(action(Self::cd_here)),
+                    )
+                })
+                .when(sudo, |row| {
+                    row.child(
+                        Button::new(("sftp-sudo", id))
+                            .small()
+                            .compact()
+                            .when(elevated, |b| b.danger().label("SUDO"))
+                            .when(!elevated, |b| b.ghost().label("sudo"))
+                            .loading(busy)
+                            .disabled(busy || (!elevated && (offline || !pane.ready())))
+                            .tooltip(hint.clone())
+                            .accessibility_label(hint)
+                            .on_click(action(Self::toggle_sudo)),
+                    )
+                })
+                .into_any_element(),
+        )
     }
 
     pub(crate) fn toggle_sudo(&mut self, id: PaneId, win: &mut Window, cx: &mut Context<Self>) {
