@@ -259,15 +259,66 @@ pub(super) struct TabOptions {
 
 #[derive(Default)]
 pub(super) struct MenuState {
-    alt_pressed_here: bool,
+    alt_pressed_here: Option<AltSnapshot>,
     popup: Option<Popup>,
+}
+
+// Windows can consume Print Screen without a key-down visible to GPUI.
+// Compare the two ends of the Alt press without opening or reading the clipboard.
+#[derive(Clone, Copy, Default)]
+struct AltSnapshot {
+    print_screen: i16,
+    sequence: u32,
+    image: bool,
+}
+
+#[cfg(test)]
+impl Global for AltSnapshot {}
+
+impl AltSnapshot {
+    fn sample(_cx: &App) -> Self {
+        #[cfg(test)]
+        if let Some(sample) = _cx.try_global::<Self>() {
+            return *sample;
+        }
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::{
+                System::{
+                    DataExchange::{GetClipboardSequenceNumber, IsClipboardFormatAvailable},
+                    Ole::{CF_BITMAP, CF_DIB, CF_DIBV5},
+                },
+                UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_SNAPSHOT},
+            };
+            // SAFETY: these queries take only system-defined numeric IDs.
+            unsafe {
+                Self {
+                    print_screen: GetAsyncKeyState(i32::from(VK_SNAPSHOT)),
+                    sequence: GetClipboardSequenceNumber(),
+                    image: [CF_BITMAP, CF_DIB, CF_DIBV5]
+                        .into_iter()
+                        .any(|format| IsClipboardFormatAvailable(u32::from(format)) != 0),
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        Self::default()
+    }
+
+    fn captured_screen(self, release: Self) -> bool {
+        // The low bit on press may belong to an earlier screenshot. On
+        // release it is a useful hint, but other processes can consume it.
+        self.print_screen < 0
+            || release.print_screen != 0
+            || (release.sequence != self.sequence && release.image)
+    }
 }
 
 impl MenuState {
     // Windows may consume Tab and deliver only the modifier snapshot on
     // activation. A press never carries over between two active windows.
     pub(super) fn cancel_alt(&mut self) {
-        self.alt_pressed_here = false;
+        self.alt_pressed_here = None;
     }
 }
 
@@ -832,8 +883,13 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.menus.alt_pressed_here =
-            e.modifiers.alt && win.is_window_active() && !win.has_active_dialog(cx);
+        if e.modifiers.alt && win.is_window_active() && !win.has_active_dialog(cx) {
+            self.menus
+                .alt_pressed_here
+                .get_or_insert_with(|| AltSnapshot::sample(cx));
+        } else {
+            self.menus.cancel_alt();
+        }
     }
 
     // GPUI emits the standalone Alt action only when no other keys intervened,
@@ -844,7 +900,11 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !std::mem::take(&mut self.menus.alt_pressed_here)
+        if self
+            .menus
+            .alt_pressed_here
+            .take()
+            .is_none_or(|press| press.captured_screen(AltSnapshot::sample(cx)))
             || !win.is_window_active()
             || win.has_active_dialog(cx)
         {

@@ -540,6 +540,7 @@ fn modifiers(win: &mut gpui_kit::Window, cx: &mut gpui_kit::App, modifiers: Modi
 
 #[gpui_kit::test]
 async fn alt_tab_and_drive_shortcuts_do_not_activate_the_file_menu(cx: &mut TestAppContext) {
+    use super::AltSnapshot;
     let temp = tempfile::tempdir().unwrap();
     let folder = Location {
         source: Arc::new(LocalFiles),
@@ -589,7 +590,7 @@ async fn alt_tab_and_drive_shortcuts_do_not_activate_the_file_menu(cx: &mut Test
         set(cx, alt);
         cx.update_window(window, |_, win, cx| {
             assert!(win.is_window_active());
-            assert!(workspace.read(cx).menus.alt_pressed_here);
+            assert!(workspace.read(cx).menus.alt_pressed_here.is_some());
         })
         .unwrap();
         if held.shift {
@@ -639,8 +640,45 @@ async fn alt_tab_and_drive_shortcuts_do_not_activate_the_file_menu(cx: &mut Test
         .unwrap();
         cx.run_until_parked();
     }
+    // Print Screen can be consumed entirely by Windows. Simulate only its
+    // observable state, never touching the developer's clipboard.
+    let before = AltSnapshot {
+        sequence: 10,
+        image: true,
+        ..Default::default()
+    };
+    for after in [
+        AltSnapshot {
+            sequence: 11,
+            ..before
+        },
+        AltSnapshot {
+            print_screen: i16::MIN,
+            ..before
+        },
+        AltSnapshot {
+            print_screen: 1,
+            ..before
+        },
+    ] {
+        cx.update(|cx| cx.set_global(before));
+        set(cx, alt);
+        cx.update(|cx| cx.set_global(after));
+        set(cx, Modifiers::default());
+        assert_eq!(menu(cx), None);
+    }
+    // Neither an existing bitmap nor an unrelated text copy masks a plain Alt.
+    cx.update(|cx| cx.set_global(before));
     for expected in [Some(0), None] {
         set(cx, alt);
+        if expected.is_none() {
+            cx.update(|cx| {
+                cx.set_global(AltSnapshot {
+                    sequence: 11,
+                    ..Default::default()
+                })
+            });
+        }
         set(cx, Modifiers::default());
         assert_eq!(menu(cx), expected);
     }
