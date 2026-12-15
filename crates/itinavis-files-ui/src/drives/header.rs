@@ -267,13 +267,11 @@ impl FilePane {
                     anchored()
                         .anchor(Anchor::TopLeft)
                         .snap_to_window_with_margin(px(8.))
-                        .child(
-                            div()
-                                .size_full()
-                                .occlude()
-                                .top_1()
-                                .child(popup.menu.clone()),
-                        ),
+                        .child(div().size_full().top_1().child(menu_panel(
+                            &popup.menu,
+                            Anchor::TopLeft,
+                            true,
+                        ))),
                 ))
             })
     }
@@ -471,7 +469,7 @@ impl FilePane {
             .anchor(Anchor::TopRight)
             .offset(px(4.))
             .flex_shrink_0()
-            .content(menu.clone())
+            .content(menu_panel(menu, Anchor::TopRight, true))
             .into_any_element()
     }
 

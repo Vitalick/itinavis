@@ -1,5 +1,5 @@
 use super::*;
-use gpui_kit::component::menu::DropdownMenu;
+use itinavis_files_ui::SelectorMenu;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Bar {
@@ -383,7 +383,7 @@ impl Workspace {
                 Mode::Dark => button.icon(IconName::Moon),
             };
             return button
-                .dropdown_menu(move |mut menu, _, _| {
+                .selector_menu(Anchor::TopLeft, move |mut menu, _, _| {
                     for mode in [Mode::System, Mode::Light, Mode::Dark] {
                         let owner = owner.clone();
                         menu = menu.item(
@@ -414,7 +414,7 @@ impl Workspace {
                 .accessibility_label(title.to_owned())
                 .when_some(tip, |b, tip| b.tooltip(tip))
                 .when(bar == Bar::Top, |b| b.label(current.to_uppercase()))
-                .dropdown_menu(move |mut menu, _, _| {
+                .selector_menu(Anchor::TopLeft, move |mut menu, _, _| {
                     for (code, name) in [("ru", "Русский"), ("en", "English")] {
                         let owner = owner.clone();
                         menu =
@@ -558,7 +558,7 @@ impl Workspace {
         }
         if item == Design && reason.is_none() {
             return button
-                .dropdown_menu(self.design_choices(None, cx))
+                .selector_menu(Anchor::TopLeft, self.design_choices(None, cx))
                 .into_any_element();
         }
         button

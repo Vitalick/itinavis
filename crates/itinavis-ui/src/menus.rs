@@ -5,7 +5,7 @@ use gpui_kit::component::{
     button::ButtonCustomVariant,
     menu::{PopupMenu, PopupMenuItem},
 };
-use itinavis_files_ui::{ActivityKind, FileDesign, FileLayout, PaneCommand};
+use itinavis_files_ui::{ActivityKind, FileDesign, FileLayout, PaneCommand, menu_panel};
 use itinavis_plugins::{Plugin, enabled};
 use serde::{Deserialize, Serialize};
 mod bars;
@@ -936,23 +936,7 @@ impl Workspace {
                             anchored()
                                 .anchor(Anchor::TopLeft)
                                 .snap_to_window_with_margin(px(6.))
-                                .child({
-                                    let panel = div().relative().occlude().child(m.menu.clone());
-                                    if m.animate {
-                                        panel
-                                            .with_animation(
-                                                "menu-enter",
-                                                Animation::new(std::time::Duration::from_millis(
-                                                    125,
-                                                ))
-                                                .with_easing(|t| 1. - (1. - t).powi(3)),
-                                                |d, t| d.top(px(-6. * (1. - t))).opacity(t),
-                                            )
-                                            .into_any_element()
-                                    } else {
-                                        panel.into_any_element()
-                                    }
-                                }),
+                                .child(menu_panel(&m.menu, Anchor::TopLeft, m.animate)),
                         ))
                     })
             }))

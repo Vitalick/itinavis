@@ -855,6 +855,59 @@ async fn unplugged_drive_keeps_cursor_and_can_be_retried(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
+async fn drive_selector_motion_follows_the_trigger_and_replays_on_open(cx: &mut TestAppContext) {
+    use crate::FileDesign;
+    use std::time::Duration;
+
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            let folder = location(Arc::default(), "/home");
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1100.), px(680.)));
+    cx.run_until_parked();
+
+    for design in FileDesign::ALL {
+        pane.update(cx, |p, cx| p.set_design(Some(design), cx));
+        for reduced in [false, false, true] {
+            let opening = cx
+                .update_window(window, |_, win, cx| {
+                    cx.set_reduce_motion(reduced);
+                    win.render_frame(cx);
+                    pane.update(cx, |p, cx| p.drive_menu(win, cx));
+                    win.render_frame(cx);
+                    win.find("popup-menu").bounds().origin.y
+                })
+                .unwrap();
+            cx.background_executor
+                .advance_clock(Duration::from_millis(200));
+            let settled = cx
+                .update_window(window, |_, win, cx| {
+                    win.render_frame(cx);
+                    let y = win.find("popup-menu").bounds().origin.y;
+                    win.press("escape", cx);
+                    y
+                })
+                .unwrap();
+            cx.run_until_parked();
+            pane.update(cx, |p, _| assert!(p.drives.popup.is_none()));
+            if reduced {
+                assert_eq!(opening, settled, "{design:?}");
+            } else if design == FileDesign::Finder {
+                assert!(opening > settled, "{design:?} {opening:?} -> {settled:?}");
+            } else {
+                assert!(opening < settled, "{design:?} {opening:?} -> {settled:?}");
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
 async fn remote_selector_uses_only_server_roots_and_works_without_the_bar(cx: &mut TestAppContext) {
     let (window, pane) = cx
         .update(|cx| {

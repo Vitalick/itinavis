@@ -222,7 +222,7 @@ impl FilePane {
                 b.label(label("view"))
                     .child(Icon::new(Asset::ChevronDown).size_3())
             })
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
+            .selector_menu(Anchor::TopRight, move |menu, _, cx| {
                 let Some(entity) = owner.upgrade() else {
                     return menu;
                 };
@@ -259,7 +259,7 @@ impl FilePane {
                 b.label(label("file_sort_by"))
                     .child(Icon::new(Asset::ChevronDown).size_3())
             })
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
+            .selector_menu(Anchor::TopRight, move |menu, _, cx| {
                 let Some(entity) = owner.upgrade() else {
                     return menu;
                 };

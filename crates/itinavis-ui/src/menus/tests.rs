@@ -650,6 +650,62 @@ async fn alt_tab_and_drive_shortcuts_do_not_activate_the_file_menu(cx: &mut Test
 }
 
 #[gpui_kit::test]
+async fn toolbar_selectors_animate_each_open_and_restore_focus(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(false);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1400.), px(750.)));
+    cx.update_window(window, |_, win, cx| {
+        win.activate_window();
+        let focus = workspace.read(cx).focus.clone();
+        win.focus(&focus, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+
+    for id in ["theme", "theme", "language"] {
+        let start = cx
+            .update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                win.click(id, cx);
+                win.render_frame(cx);
+                let start = win.find("popup-menu").bounds().origin.y;
+                win.press("down", cx);
+                start
+            })
+            .unwrap();
+        cx.background_executor
+            .advance_clock(std::time::Duration::from_millis(200));
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.find("popup-menu").bounds().origin.y > start, "{id}");
+            win.press("escape", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.try_find("popup-menu").is_none());
+            assert!(workspace.read(cx).focus.is_focused(win), "{id}");
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
 async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
     cx: &mut TestAppContext,
 ) {

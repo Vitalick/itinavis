@@ -224,19 +224,22 @@ impl FilePane {
             .accessibility_label(title.clone())
             .tooltip(format!("{title}  {}", itinavis::shortcut("Alt+D")))
             .on_click(cx.listener(|p, _, win, cx| p.drive_menu(win, cx)));
-        let Some(popup) = &self.drives.popup else {
-            return button.into_any_element();
+        let anchor = if self.design() == FileDesign::Finder {
+            Anchor::BottomLeft
+        } else {
+            Anchor::TopLeft
         };
-        gpui_kit::base::Popup::new("browser-drive-popup", button)
-            .anchor(if self.design() == FileDesign::Finder {
-                Anchor::BottomLeft
-            } else {
-                Anchor::TopLeft
-            })
+        // Capture the trigger before opening so the first frame already has an anchor.
+        let host = gpui_kit::base::Popup::new("browser-drive-popup", button)
+            .anchor(anchor)
             .offset(px(4.))
-            .flex_shrink_0()
-            .content(popup.menu.clone())
-            .into_any_element()
+            .flex_shrink_0();
+        if let Some(popup) = &self.drives.popup {
+            host.content(menu_panel(&popup.menu, anchor, true))
+        } else {
+            host
+        }
+        .into_any_element()
     }
 
     pub(crate) fn finder_path(&self, cx: &Context<Self>) -> Div {

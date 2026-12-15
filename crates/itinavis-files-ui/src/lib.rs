@@ -11,7 +11,7 @@ pub use address::directory;
 pub use aura::workspace_background;
 mod search;
 mod shortcut;
-pub use shortcut::menu_item;
+pub use shortcut::{SelectorMenu, menu_item, menu_panel};
 mod columns;
 pub use columns::{
     Column, ColumnSet, ColumnSettings, FileColors, FileLayout, PanePosition, SortKey,
