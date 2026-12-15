@@ -1139,18 +1139,12 @@ impl Render for Workspace {
                         ),
                 )
             })
-            .child(
-                div()
-                    .border_t_1()
-                    .border_color(cx.theme().border)
-                    .flex_shrink_0()
-                    .child(command_bar),
-            )
             .when(
                 !self.expanded && self.settings.buttons && self.has_toolbar(menus::Bar::Bottom),
                 |d| d.child(self.toolbar(menus::Bar::Bottom, window, cx)),
             )
             .children(self.operations_panel(cx))
+            .child(commands::footer(command_bar, cx))
             .into_any_element()
     }
 }

@@ -136,6 +136,13 @@ pub(super) struct Control {
 }
 
 impl CopyProgress {
+    /// Sample the current item and byte counts together. The worker must
+    /// publish the next file under this same lock before advancing its bytes.
+    pub fn snapshot(&self) -> (Stats, (u64, Option<u64>)) {
+        let stats = self.stats.lock().unwrap_or_else(|e| e.into_inner());
+        (stats.clone(), self.bytes())
+    }
+
     pub fn stats(&self) -> Stats {
         self.stats.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }

@@ -28,6 +28,14 @@ mod receive;
 mod surface;
 use surface::TabFace;
 
+struct LayoutFrame<'a> {
+    aura: Option<&'a Arc<RenderImage>>,
+    root: &'a Layout,
+    extent: Entity<Cell<Option<Size<Pixels>>>>,
+    ratios: Rc<RefCell<BTreeMap<PaneId, f32>>>,
+    isolated: bool,
+}
+
 // Keep room for the protocol, a readable name and the close button.
 const FIXED_WIDTH: f32 = 12.5;
 const TAB_GAP: Pixels = px(5.);
@@ -1225,11 +1233,38 @@ impl Workspace {
         &self,
         layout: &Layout,
         area: Size<Pixels>,
-        mut toolbar: Option<(AnyElement, Pixels)>,
+        toolbar: Option<(AnyElement, Pixels)>,
         aura: Option<&Arc<RenderImage>>,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // The viewport estimate excludes neither all toolbars nor all optional
+        // panels. Use the actual split bounds when rebuilding after a reset.
+        let extent = win.use_keyed_state("workspace-split-extent", cx, |_, _| Cell::new(None));
+        if matches!(layout, Layout::Pane(_)) {
+            extent.read(cx).set(None);
+        }
+        let area = extent.read(cx).get().unwrap_or(area);
+        let frame = LayoutFrame {
+            aura,
+            root: layout,
+            extent,
+            ratios: Rc::default(),
+            isolated: self.solo || self.active_pane(cx).analysis_expanded(cx),
+        };
+        self.layout_branch(layout, area, toolbar, &frame, win, cx)
+    }
+
+    fn layout_branch(
+        &self,
+        layout: &Layout,
+        area: Size<Pixels>,
+        mut toolbar: Option<(AnyElement, Pixels)>,
+        frame: &LayoutFrame<'_>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let aura = frame.aura;
         match layout {
             Layout::Split { axis, children } => {
                 let key = children[1].first();
@@ -1274,14 +1309,12 @@ impl Workspace {
                                     .size_full()
                                     .flex()
                                     .child(tools)
-                                    .child(
-                                        div().min_w_0().flex_1().h_full().child(
-                                            self.layout_view(child, area, None, aura, win, cx),
-                                        ),
-                                    )
+                                    .child(div().min_w_0().flex_1().h_full().child(
+                                        self.layout_branch(child, area, None, frame, win, cx),
+                                    ))
                                     .into_any_element()
                             } else {
-                                self.layout_view(child, area, None, aura, win, cx)
+                                self.layout_branch(child, area, None, frame, win, cx)
                             };
                         let child = if ix == 1 {
                             let measured = measured.clone();
@@ -1312,9 +1345,27 @@ impl Workspace {
                 // hitbox just over the seam after the panels have prepainted. Dragging
                 // still reaches the handle and later popups retain priority.
                 let workspace = cx.weak_entity();
+                let outer = std::ptr::eq(frame.root, layout).then(|| frame.extent.clone());
+                let measured_ratios = frame.ratios.clone();
+                let current = frame.ratios.clone();
+                let isolated = frame.isolated;
                 let reset = canvas(
-                    move |mut bounds, win, _| {
+                    move |mut bounds, win, cx| {
+                        if let Some(extent) = outer {
+                            extent.read(cx).set(Some(bounds.size));
+                        }
                         let coord = edge.get()?;
+                        let (offset, span) = if horizontal {
+                            (coord - bounds.left(), bounds.size.width)
+                        } else {
+                            (coord - bounds.top(), bounds.size.height)
+                        };
+                        if span > px(0.) {
+                            let ratio = f32::from(offset) / f32::from(span);
+                            measured_ratios
+                                .borrow_mut()
+                                .insert(key, ratio.clamp(0.05, 0.95));
+                        }
                         if horizontal {
                             bounds.origin.x = coord - px(4.);
                             bounds.size.width = px(9.);
@@ -1335,7 +1386,14 @@ impl Workspace {
                                 && hit.is_hovered_at(event.position, win)
                             {
                                 let _ = workspace.update(cx, |w, cx| {
-                                    equalize::adjacent(&w.layout, key, &mut w.ratios);
+                                    if isolated {
+                                        // The temporary viewer seam can be the reverse
+                                        // of a split in the hidden workspace.
+                                        w.ratios.insert(key, 0.5);
+                                    } else {
+                                        w.ratios.extend(current.borrow().iter());
+                                        equalize::adjacent(&w.layout, key, &mut w.ratios);
+                                    }
                                     w.layout_epoch += 1;
                                     cx.notify();
                                 });

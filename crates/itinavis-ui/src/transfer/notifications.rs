@@ -206,6 +206,10 @@ async fn partial_copy_replaces_its_start_and_details_reveals_the_job(cx: &mut Te
 // Hold writes on the dedicated worker threads until the queue controls have been exercised.
 struct GatedDestination(Mutex<mpsc::Receiver<()>>);
 impl FileSource for GatedDestination {
+    fn create_dir(&self, path: &Path) -> io::Result<()> {
+        LocalFiles.create_dir(path)
+    }
+
     fn is_link(&self, path: &Path) -> io::Result<bool> {
         LocalFiles.is_link(path)
     }
@@ -232,6 +236,70 @@ impl FileSource for GatedDestination {
             .map_err(io::Error::other)?;
         LocalFiles.write_new(path, reader)
     }
+}
+
+#[gpui_kit::test]
+async fn nested_copy_shows_batch_and_current_file_before_opening_transfers(
+    cx: &mut TestAppContext,
+) {
+    let from = tempfile::tempdir().unwrap();
+    let to = tempfile::tempdir().unwrap();
+    fs::create_dir(from.path().join("folder")).unwrap();
+    for name in ["a", "b"] {
+        fs::write(from.path().join("folder").join(name), b"abc").unwrap();
+    }
+    let source = Location {
+        source: Arc::new(LocalFiles),
+        path: from.path().into(),
+    };
+    let (release, gate) = mpsc::channel();
+    let target = Location {
+        source: Arc::new(GatedDestination(Mutex::new(gate))),
+        path: to.path().into(),
+    };
+    let (window, workspace) = workspace(cx, &source).await;
+    let items = source.source.list(&source.path).unwrap();
+    release.send(()).unwrap();
+    cx.update_window(window, |_, win, cx| {
+        workspace.update(cx, |w, cx| {
+            w.settings.bars.top = true;
+            w.enqueue(work(source, items, Some(target), TaskAction::Copy), win, cx)
+        });
+    })
+    .unwrap();
+    wait_for(cx, &workspace, |w| {
+        let progress = &w.transfers.jobs[0].progress;
+        progress.completed().0 == 1 && progress.stats().file_bytes(3) == Some((0, Some(3)))
+    });
+    cx.update_window(window, |_, win, cx| {
+        let state = workspace.read(cx);
+        assert!(!state.transfers.open);
+        let progress = &state.transfers.jobs[0].progress;
+        assert_eq!(progress.bytes(), (3, Some(6)));
+        let name = progress.stats().current;
+        win.render_frame(cx);
+        let detail = win.find("tx-current-file");
+        assert!(detail.visible());
+        assert!(
+            detail
+                .label()
+                .unwrap()
+                .contains(&name.display().to_string())
+        );
+        assert!(detail.label().unwrap().contains("0%"));
+        assert!(win.find("operations").label().unwrap().contains("50%"));
+        win.press("ctrl-j", cx);
+        win.render_frame(cx);
+        assert!(win.find(("tx-current-path", 0usize)).visible());
+    })
+    .unwrap();
+    release.send(()).unwrap();
+    finish(cx, &workspace);
+    cx.update(|cx| {
+        let op = &workspace.read(cx).transfers.jobs[0];
+        assert!(matches!(op.state, Status::Done));
+        assert_eq!(op.progress.completed(), (2, 1));
+    });
 }
 
 #[gpui_kit::test]

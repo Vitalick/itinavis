@@ -89,3 +89,80 @@ fn horizontal_and_vertical_only_move_the_requested_divider() {
         assert!((ratios[&1] - 0.35).abs() < 0.0001);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Arc, LocalFiles, Location, SplitAxis, Workspace};
+    use gpui_kit::{
+        AppContext, MouseButton, MouseDownEvent, PlatformInput, TestAppContext, point, px, size,
+        test::TestWindowExt,
+    };
+
+    #[gpui_kit::test]
+    async fn centering_two_rows_keeps_the_third_row_in_place(cx: &mut TestAppContext) {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = Location {
+            source: Arc::new(LocalFiles),
+            path: temp.path().into(),
+        };
+        let (window, workspace) = cx
+            .update(|cx| {
+                gpui_kit::init(cx);
+                cx.set_reduce_motion(true);
+                gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                    cx.new(|cx| Workspace::open_workspace(folder, true, win, cx))
+                })
+            })
+            .await
+            .unwrap();
+        cx.simulate_window_resize(window, size(px(1160.), px(1050.)));
+        cx.update_window(window, |_, win, cx| {
+            win.activate_window();
+            workspace.update(cx, |w, cx| {
+                w.split(SplitAxis::Rows, win, cx);
+                w.split(SplitAxis::Rows, win, cx);
+                // The first split uses flex sizing, the second is pinned.
+                w.ratios.insert(2, 0.35);
+                w.layout_epoch += 1;
+                cx.notify();
+            });
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let (middle, bottom) = cx
+            .update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                let split = win.find(("workspace-split", 1usize)).bounds();
+                let bottom = win.find(("split-second", 2usize)).bounds().top();
+                let pos = point(
+                    split.center().x,
+                    win.find(("split-second", 1usize)).bounds().top(),
+                );
+                win.simulate_mouse_move(pos, cx);
+                win.render_frame(cx);
+                win.dispatch_event(
+                    PlatformInput::MouseDown(MouseDownEvent {
+                        position: pos,
+                        button: MouseButton::Left,
+                        click_count: 2,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                ((split.top() + bottom) * 0.5, bottom)
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            for (key, expected) in [(1usize, middle), (2, bottom)] {
+                let actual = win.find(("split-second", key)).bounds().top();
+                assert!(
+                    (actual - expected).abs() <= px(1.),
+                    "{actual:?} vs {expected:?}"
+                );
+            }
+        })
+        .unwrap();
+    }
+}

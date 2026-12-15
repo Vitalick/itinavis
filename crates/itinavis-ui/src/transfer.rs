@@ -8,6 +8,7 @@ mod recovery;
 mod scheduling;
 mod sync;
 use gpui_kit::component::{
+    Icon,
     notification::{Notification, NotificationType},
     progress::{Progress, ProgressCircle},
 };
@@ -482,6 +483,14 @@ fn ratio(parts: impl Iterator<Item = (u64, Option<u64>)>) -> Option<f32> {
     (total > 0).then(|| (100. * done as f64 / total as f64).min(99.9) as f32)
 }
 
+fn file_percent(bytes: u64, limit: u64) -> f32 {
+    if bytes >= limit {
+        100.
+    } else {
+        (100. * bytes as f64 / limit as f64).min(99.9) as f32
+    }
+}
+
 impl Workspace {
     pub(super) fn destination<'a>(&self, cx: &'a App) -> Option<&'a Location> {
         let id = self.transfer_targets(cx).first()?.tab;
@@ -733,7 +742,20 @@ impl Workspace {
                 .icon(assets::IconName::Pause)
                 .label(count.to_string())
         } else if count > 0 {
+            let total = value.map_or_else(|| count.to_string(), |v| format!("{}%", v as u32));
+            let current = running
+                .filter(|job| !job.progress.paused())
+                .find_map(|job| {
+                    let (stats, (done, _)) = job.progress.snapshot();
+                    let (bytes, limit) = stats.file_bytes(done).filter(|_| stats.count > 1)?;
+                    let text = limit.map_or_else(
+                        || format_size(bytes, false),
+                        |n| format!("{}%", file_percent(bytes, n) as u32),
+                    );
+                    Some((format!("{} · {text}", stats.current.display()), text))
+                });
             button
+                .accessibility_label(format!("{} · {total}", label("operations")))
                 .child(
                     ProgressCircle::new("combined")
                         .small()
@@ -741,7 +763,26 @@ impl Workspace {
                         .loading(value.is_none())
                         .value(value.unwrap_or_default()),
                 )
-                .label(value.map_or_else(|| count.to_string(), |v| format!("{}%", v as u32)))
+                .child(total.clone())
+                .when_some(current, |button, (path, text)| {
+                    button
+                        .tooltip(format!(
+                            "{} · {total}  {}\n{path}",
+                            label("operations"),
+                            itinavis::shortcut("Ctrl+J")
+                        ))
+                        .child(
+                            div()
+                                .id("tx-current-file")
+                                .test_support()
+                                .aria_label(path)
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .child(Icon::new(IconName::File).small())
+                                .child(text),
+                        )
+                })
         } else {
             button
                 .icon(IconName::ArrowDown)
@@ -764,8 +805,7 @@ impl Workspace {
         let jobs = &self.transfers.jobs;
         let ordered = self.transfers.ordered();
         let entries = ordered.iter().copied().enumerate().map(|(index, job)| {
-            let stats = job.progress.stats();
-            let (done, total) = job.progress.bytes();
+            let (stats, (done, total)) = job.progress.snapshot();
             let percent = ratio(std::iter::once((done, total)));
             let id = job.id;
             let controllable = job.pending();
@@ -893,6 +933,7 @@ impl Workspace {
                     d.child(
                         Progress::new(("progress", id))
                             .small()
+                            .accessibility_label(job.title())
                             .loading(percent.is_none() && !job.progress.paused())
                             .value(percent.unwrap_or_default()),
                     )
@@ -903,6 +944,9 @@ impl Workspace {
                         let file = stats.file_bytes(done).filter(|_| stats.count > 1);
                         d.child(
                             div()
+                                .id(("tx-current-path", id))
+                                .test_support()
+                                .aria_label(stats.current.display().to_string())
                                 .flex()
                                 .gap_2()
                                 .items_center()
@@ -923,14 +967,11 @@ impl Workspace {
                                 }),
                         )
                         .when_some(file, |d, (bytes, limit)| {
-                            let percent = match limit {
-                                Some(0) => 100.,
-                                Some(n) => (100. * bytes as f64 / n as f64) as f32,
-                                None => 0.,
-                            };
+                            let percent = limit.map_or(0., |n| file_percent(bytes, n));
                             d.child(
                                 Progress::new(("file-progress", id))
                                     .small()
+                                    .accessibility_label(stats.current.display().to_string())
                                     .loading(limit.is_none() && !job.progress.paused())
                                     .value(percent),
                             )

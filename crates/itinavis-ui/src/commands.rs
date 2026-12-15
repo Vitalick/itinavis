@@ -8,7 +8,7 @@ pub(crate) fn without_target(page: impl IntoElement, cx: &App) -> AnyElement {
         .flex()
         .flex_col()
         .child(div().flex_1().min_h_0().child(page))
-        .child(
+        .child(footer(
             command_strip(
                 div().truncate().child(label("command")),
                 div()
@@ -23,10 +23,20 @@ pub(crate) fn without_target(page: impl IntoElement, cx: &App) -> AnyElement {
                     .child(label("terminal_missing")),
                 div(),
             )
-            .text_color(cx.theme().muted_foreground)
-            .border_t_1()
-            .border_color(cx.theme().border),
-        )
+            .text_color(cx.theme().muted_foreground),
+            cx,
+        ))
+        .into_any_element()
+}
+
+pub(crate) fn footer(bar: impl IntoElement, cx: &App) -> AnyElement {
+    div()
+        .id("command-footer")
+        .test_support()
+        .border_t_1()
+        .border_color(cx.theme().border)
+        .flex_shrink_0()
+        .child(bar)
         .into_any_element()
 }
 
@@ -56,6 +66,8 @@ pub(crate) fn command_strip(
         )
         .child(
             div()
+                .id("command-input-slot")
+                .test_support()
                 .flex_1()
                 .min_w_0()
                 .max_h(px(36.))
@@ -223,7 +235,7 @@ impl CommandLine {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx));
+        let input = cx.new(|cx| InputState::new(window, cx).context_menu(false));
         let folder_events = cx.subscribe_in(pane, window, move |w, pane, event, window, cx| {
             if matches!(event, PaneEvent::Selection)
                 && let Some(line) = w.files.get_mut(&id).and_then(|slot| slot.command.as_mut())

@@ -115,7 +115,7 @@ impl Workspace {
         let input = shell
             .and_then(|s| s.read(cx).draft.clone())
             .unwrap_or_else(|| {
-                let input = cx.new(|cx| TextareaState::new(win, cx).auto_grow(1, 1));
+                let input = cx.new(|cx| Dispatch::new_input(win, cx));
                 if let Some(s) = shell {
                     s.update(cx, |s, _| s.draft = Some(input.clone()));
                 }

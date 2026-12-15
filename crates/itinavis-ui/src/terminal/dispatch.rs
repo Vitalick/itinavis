@@ -35,6 +35,12 @@ enum Intent {
 }
 
 impl Dispatch {
+    fn new_input(win: &mut Window, cx: &mut Context<TextareaState>) -> TextareaState {
+        TextareaState::new(win, cx)
+            .auto_grow(1, 1)
+            .context_menu(false)
+    }
+
     // Both the buttons and the keyboard/menu routes use this gate. Changing
     // the visible recipients must never hide an already queued delivery.
     fn sending(&self) -> bool {
@@ -73,7 +79,7 @@ impl Dispatch {
 
     fn forget(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         // Clear undo history too. Never share a draft with a local command.
-        let replacement = cx.new(|cx| TextareaState::new(win, cx).auto_grow(1, 1));
+        let replacement = cx.new(|cx| Self::new_input(win, cx));
         if let Some(r) = self.targets.iter().find(|r| Some(r.id) == self.current) {
             let _ = r.shell.update(cx, |s, _| {
                 if s.epoch == r.epoch && !s.locked() {

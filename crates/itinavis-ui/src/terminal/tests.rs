@@ -887,10 +887,27 @@ async fn shared_command_bar_preserves_local_drafts_and_confirms_each_new_audienc
         .unwrap();
         cx.run_until_parked();
     };
+    // The F-key toolbar can disappear but the command strip stays anchored.
+    let mut baseline = None;
+    for (id, expanded) in [(0, false), (1, false), (1, true), (0, false)] {
+        cx.update_window(window, |_, win, cx| {
+            workspace.update(cx, |w, cx| {
+                w.select_tab(id, win, cx);
+                w.expanded = expanded;
+                cx.notify();
+            });
+            win.render_frame(cx);
+            let bounds = win.find("command-footer").bounds();
+            assert_eq!(bounds.bottom(), win.viewport_size().height);
+            assert_eq!(*baseline.get_or_insert(bounds), bounds);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
     act(cx, &|win, cx| {
         win.click(("local-command", 0usize), cx);
         win.input("local draft", cx);
-        win.right_click("command-targets", cx);
+        win.right_click(("local-command", 0usize), cx);
     });
     act(cx, &|win, cx| {
         assert!(!win.has_active_dialog(cx));
