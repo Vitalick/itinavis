@@ -97,7 +97,12 @@ impl Resume {
             Self::Hidden => label("snapshot_hidden"),
         }
     }
-    pub(crate) fn view(&self, id: PaneId, cx: &Context<Workspace>) -> AnyElement {
+    pub(crate) fn view(
+        &self,
+        id: PaneId,
+        progress: Option<TabState>,
+        cx: &Context<Workspace>,
+    ) -> AnyElement {
         let server = match self {
             Self::Server {
                 files,
@@ -110,6 +115,7 @@ impl Resume {
         let restore = self.clone();
         let review = Button::new(("snapshot-review", id))
             .small()
+            .disabled(progress.is_some())
             .label(label("snapshot_review"))
             .on_click(cx.listener(move |w, _, win, cx| {
                 if !w.files.contains_key(&id) {
@@ -141,7 +147,7 @@ impl Resume {
                     Button::new(("snapshot-connect", id))
                         .primary()
                         .small()
-                        .disabled(!saved)
+                        .disabled(!saved || progress.is_some())
                         .label(label("snapshot_connect"))
                         .on_click(cx.listener(move |w, _, win, cx| {
                             w.connect_restored_tab(id, win, cx);
@@ -164,7 +170,11 @@ impl Resume {
                 d.child(div().text_color(cx.theme().muted_foreground).child(format!(
                     "{} · {}",
                     label(mode),
-                    label("snapshot_offline")
+                    label(match progress {
+                        Some(TabState::Waiting) => "ssh_needs_reply",
+                        Some(_) => "connecting",
+                        None => "snapshot_offline",
+                    })
                 )))
             })
             .when_some(
@@ -186,8 +196,14 @@ impl Resume {
                 },
             )
             .when(!matches!(self, Self::Hidden), |d| {
-                d.when(server.is_none(), |d| d.child(label("snapshot_manual")))
-                    .child(actions)
+                d.when(server.is_none(), |d| {
+                    d.child(label(if progress.is_some() {
+                        "connecting"
+                    } else {
+                        "snapshot_manual"
+                    }))
+                })
+                .child(actions)
             });
         div()
             .id(("snapshot-body", id))

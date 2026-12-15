@@ -352,7 +352,24 @@ fn browser_design_snapshots() {
                             win.render_frame(cx);
                             assert!(win.find(("snapshot-connect", saved)).visible());
                             for &id in &workspace.read(cx).groups[&0].tabs {
-                                assert!(win.find(("tab-status", id)).visible());
+                                use gpui_kit::component::ActiveTheme;
+                                let badge = win.find(("tab-status", id));
+                                assert!(badge.visible());
+                                let center = badge.bounds().scale(win.scale_factor()).center();
+                                let ink = if workspace.read(cx).files[&id].resume.is_some() {
+                                    cx.theme().danger
+                                } else {
+                                    cx.theme().success
+                                };
+                                let expected =
+                                    ink.opacity(if cx.theme().is_dark() { 0.13 } else { 0.09 });
+                                assert!(
+                                    win.painted_quads()
+                                        .iter()
+                                        .any(|q| q.bounds.contains(&center)
+                                            && q.background.as_solid() == Some(expected)),
+                                    "{id} in {shade}"
+                                );
                             }
                             win.render_to_image()
                         })

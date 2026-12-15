@@ -1257,7 +1257,7 @@ impl Workspace {
                             .child(if let Some(attempt) = &slot.attempt {
                                 attempt.clone().into_any_element()
                             } else if let Some(restore) = &slot.resume {
-                                restore.view(id, cx)
+                                restore.view(id, slot.resume_state.get(), cx)
                             } else if slot.terminal_tab {
                                 self.terminal_tab_view(id, cx)
                             } else {

@@ -3,6 +3,59 @@ use gpui_kit::{AppContext, TestAppContext, test::TestWindowExt};
 use itinavis_files_ui::{FileDesign, FileLayout};
 
 #[gpui_kit::test]
+async fn restored_local_badge_tracks_launch_and_returns_to_offline_on_failure(
+    cx: &mut TestAppContext,
+) {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, owner) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::open_workspace(folder, true, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.update_window(window, |_, win, cx| {
+        owner.update(cx, |w, cx| {
+            let id = w.active;
+            w.files.get_mut(&id).unwrap().resume = Some(Resume::Local {
+                program: "missing-test-shell".into(),
+                folder: Some(temp.path().into()),
+                emulation: Default::default(),
+                missing: false,
+            });
+            assert!(
+                w.tab_hint_text(id, cx)
+                    .contains(&itinavis::label("snapshot_offline"))
+            );
+            w.restore_local_terminal(id, None, win, cx);
+            assert!(
+                w.tab_hint_text(id, cx)
+                    .contains(&itinavis::label("connecting"))
+            );
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let w = owner.read(cx);
+        assert!(matches!(
+            w.files[&w.active].resume,
+            Some(Resume::Local { missing: true, .. })
+        ));
+        assert!(
+            w.tab_hint_text(w.active, cx)
+                .contains(&itinavis::label("snapshot_offline"))
+        );
+    });
+}
+
+#[gpui_kit::test]
 async fn named_layout_can_reopen_an_empty_window(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let folder = Location {

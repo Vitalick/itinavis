@@ -110,7 +110,7 @@ Drag a tab along the bar to reorder it, onto another pane to move it, or to an e
 
 On a restored server tab, choose **Connect** to reopen that tab using its saved profile and mode. An SFTP tab also keeps its last folder. Use **Review settings** if the profile is missing or needs changes. Other tabs stay offline.
 
-The folder or terminal icon shows what the tab contains. The small badge next to it identifies the source, such as **LOCAL**, **SSH**, **SFTP**, **S3**, **FTP** or **FTPS**. Hover over the tab for details. Gray marks local or offline tabs, amber means a request is in progress or needs your input, and red signals a failure or a closed session. Green means a live SSH connection or, for storage that connects on demand, a successful folder listing.
+The folder or terminal icon shows what the tab contains. The small badge next to it identifies the source, such as **LOCAL**, **SSH**, **SFTP**, **S3**, **FTP** or **FTPS**. Hover over the tab for details. Red means a tab is offline, a session has ended or a folder could not be loaded. Yellow means the tab is connecting, waiting for input or loading a folder. Green means a local folder or terminal is ready, an SSH connection is active, or storage that connects on demand has successfully listed the folder.
 
 Click a drive button or use the selector for more drives. The active drive shows free and total space when available. Use **Settings > Drives** to show either control or always open the root. Otherwise, each tab remembers its last folder on each drive. Click a path segment to go up to that folder.
 

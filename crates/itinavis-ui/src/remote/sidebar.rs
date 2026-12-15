@@ -449,6 +449,7 @@ impl Workspace {
             return;
         };
         let (profile, pane) = (*profile, slot.pane.entity_id());
+        slot.set_resume_state(Some(tabs::TabState::Connecting), cx);
         self.activate(tab, cx);
         self.resolve_profile(ProfileRef::Id(profile), Some(pane), win, cx);
     }
@@ -479,19 +480,28 @@ impl Workspace {
         });
         cx.spawn_in(win, async move |w, cx| {
             let result = job.await;
-            let _ = w.update_in(cx, |w, win, cx| match result {
-                Ok(mut req) => {
-                    if saved {
-                        let restored = w.resume_target(&mut req, exact);
-                        if exact.is_some() && !restored {
-                            return;
-                        }
-                    }
-                    w.queue_saved_request(req, win, cx);
+            let _ = w.update_in(cx, |w, win, cx| {
+                if let Some(pane) = exact {
+                    let Some(slot) = w.files.get(&anchor).filter(|s| s.pane.entity_id() == pane)
+                    else {
+                        return;
+                    };
+                    slot.set_resume_state(None, cx);
                 }
-                Err(key) => {
-                    w.notice = Some(label(key));
-                    cx.notify();
+                match result {
+                    Ok(mut req) => {
+                        if saved {
+                            let restored = w.resume_target(&mut req, exact);
+                            if exact.is_some() && !restored {
+                                return;
+                            }
+                        }
+                        w.queue_saved_request(req, win, cx);
+                    }
+                    Err(key) => {
+                        w.notice = Some(label(key));
+                        cx.notify();
+                    }
                 }
             });
         })

@@ -18,6 +18,39 @@ pub(crate) enum TabState {
     Ended,
 }
 
+impl TabState {
+    fn listing(pane: &FilePane) -> Self {
+        if pane.is_computer() {
+            return Self::Local;
+        }
+        match pane.listing_status() {
+            ListingStatus::Pending => Self::Loading,
+            ListingStatus::Ready => Self::Listed,
+            ListingStatus::Failed => Self::ListingFailed,
+        }
+    }
+
+    fn colors(self, cx: &App) -> (Hsla, Hsla) {
+        let theme = cx.theme();
+        let ink = match self {
+            Self::Local | Self::Running | Self::Connected | Self::Listed => theme.success,
+            Self::Connecting | Self::Waiting | Self::Loading => {
+                // Use a yellow fill with dark lettering on light surfaces.
+                return (
+                    theme.warning,
+                    Hsla::from(rgb(0xffcb32)).opacity(if theme.is_dark() { 0.15 } else { 0.26 }),
+                );
+            }
+            Self::Offline
+            | Self::Failed
+            | Self::ListingFailed
+            | Self::Disconnected
+            | Self::Ended => theme.danger,
+        };
+        (ink, ink.opacity(if theme.is_dark() { 0.13 } else { 0.09 }))
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct TabBadge {
     pub(super) tag: &'static str,
@@ -72,16 +105,7 @@ impl TabBadge {
     }
 
     pub(crate) fn view(self, id: TabId, cx: &App) -> impl IntoElement + use<> {
-        let theme = cx.theme();
-        let ink = match self.state {
-            TabState::Local | TabState::Running | TabState::Offline => theme.muted_foreground,
-            TabState::Connected | TabState::Listed => theme.success,
-            TabState::Connecting | TabState::Waiting | TabState::Loading => theme.warning,
-            TabState::Failed
-            | TabState::ListingFailed
-            | TabState::Disconnected
-            | TabState::Ended => theme.danger,
-        };
+        let (ink, background) = self.state.colors(cx);
         div()
             .id(("tab-status", id))
             .test_support()
@@ -91,19 +115,25 @@ impl TabBadge {
             .text_size(rems(0.625))
             .line_height(rems(1.))
             .font_weight(FontWeight::SEMIBOLD)
-            .bg(ink.opacity(if theme.is_dark() { 0.13 } else { 0.09 }))
+            .bg(background)
             .text_color(ink)
             .child(self.tag)
     }
 }
 
 impl FileSlot {
+    pub(crate) fn set_resume_state(&self, state: Option<TabState>, cx: &mut Context<Workspace>) {
+        if self.resume.is_some() && self.resume_state.replace(state) != state {
+            cx.notify();
+        }
+    }
+
     pub(crate) fn tab_badge(&self, cx: &App) -> Option<TabBadge> {
         if let Some(attempt) = &self.attempt {
             return Some(attempt.read(cx).tab_badge());
         }
         if let Some(resume) = &self.resume {
-            let state = TabState::Offline;
+            let state = self.resume_state.get().unwrap_or(TabState::Offline);
             return match resume {
                 Resume::Server {
                     files,
@@ -142,11 +172,7 @@ impl FileSlot {
                 TabState::Ended
             } else if storage.is_some() {
                 // Object stores and FTP open connections per request.
-                match self.pane.read(cx).listing_status() {
-                    ListingStatus::Pending => TabState::Loading,
-                    ListingStatus::Ready => TabState::Listed,
-                    ListingStatus::Failed => TabState::ListingFailed,
-                }
+                TabState::listing(self.pane.read(cx))
             } else {
                 TabState::Connected
             };
@@ -157,10 +183,12 @@ impl FileSlot {
             TabState::Ended
         } else if stream.is_some() {
             TabState::Connected
+        } else if terminal && shell.is_none() {
+            TabState::Offline
         } else if terminal {
             TabState::Running
         } else {
-            TabState::Local
+            TabState::listing(self.pane.read(cx))
         };
         Some(TabBadge {
             tag: stream.unwrap_or("LOCAL"),
@@ -177,5 +205,29 @@ impl Workspace {
             Some(badge) => format!("{}\n{details}", badge.description()),
             None => details,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TabState;
+    use gpui_kit::{TestAppContext, component::ActiveTheme};
+
+    #[gpui_kit::test]
+    fn status_colors_are_consistent_across_transports(cx: &mut TestAppContext) {
+        use TabState::*;
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            let theme = cx.theme();
+            for state in [Offline, Failed, ListingFailed, Disconnected, Ended] {
+                assert_eq!(state.colors(cx).0, theme.danger, "{state:?}");
+            }
+            for state in [Connecting, Waiting, Loading] {
+                assert_eq!(state.colors(cx).0, theme.warning, "{state:?}");
+            }
+            for state in [Local, Running, Connected, Listed] {
+                assert_eq!(state.colors(cx).0, theme.success, "{state:?}");
+            }
+        });
     }
 }

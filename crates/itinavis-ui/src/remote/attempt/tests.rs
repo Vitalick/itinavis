@@ -173,7 +173,10 @@ async fn restored_connect_button_targets_only_the_requested_saved_tab(cx: &mut T
         tabs::Resume,
         view::WorkMode,
     };
-    use gpui_kit::{component::WindowExt, px, size};
+    use gpui_kit::{
+        component::{ActiveTheme, WindowExt},
+        px, size,
+    };
     let temp = tempfile::tempdir().unwrap();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let mut catalog = catalog::Catalog::default();
@@ -245,8 +248,25 @@ async fn restored_connect_button_targets_only_the_requested_saved_tab(cx: &mut T
                 assert!(hint.contains(&itinavis::label("snapshot_offline")));
             });
             win.render_frame(cx);
-            assert!(win.find(("tab-status", id)).visible());
+            let badge = win.find(("tab-status", id));
+            assert!(badge.visible());
+            let center = badge.bounds().scale(win.scale_factor()).center();
+            let red = cx
+                .theme()
+                .danger
+                .opacity(if cx.theme().is_dark() { 0.13 } else { 0.09 });
+            assert!(
+                win.painted_quads()
+                    .iter()
+                    .any(|q| q.bounds.contains(&center) && q.background.as_solid() == Some(red))
+            );
             win.click(("snapshot-connect", id), cx);
+            assert!(
+                owner
+                    .read(cx)
+                    .tab_hint_text(id, cx)
+                    .contains(&itinavis::label("connecting"))
+            );
         })
         .unwrap();
         cx.run_until_parked();
@@ -1035,6 +1055,10 @@ async fn restored_ftp_prompts_before_connecting_and_rechecks_the_tab(cx: &mut Te
             assert!(win.has_active_dialog(cx));
             assert!(win.find("password").visible());
             let w = owner.read(cx);
+            assert!(
+                w.tab_hint_text(id, cx)
+                    .contains(&itinavis::label("ssh_needs_reply"))
+            );
             assert_eq!(w.files.len(), 1);
             assert!(w.files[&id].attempt.is_none() && w.files[&id].session.is_none());
             if cancel {

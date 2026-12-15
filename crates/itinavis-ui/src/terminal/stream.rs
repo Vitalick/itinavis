@@ -351,6 +351,10 @@ impl Workspace {
             return;
         };
         let anchor = slot.pane.entity_id();
+        let resuming = slot.resumes_terminal(split);
+        if resuming {
+            slot.set_resume_state(Some(tabs::TabState::Connecting), cx);
+        }
         let title = match &profile.endpoint {
             Endpoint::Tcp {
                 protocol,
@@ -379,6 +383,9 @@ impl Workspace {
                     .is_none_or(|s| s.pane.entity_id() != anchor)
                 {
                     return;
+                }
+                if resuming {
+                    w.files[&id].set_resume_state(None, cx);
                 }
                 match result {
                     Ok((terminal, profile)) => {

@@ -420,6 +420,16 @@ impl Render for Form {
     }
 }
 
+impl FileSlot {
+    pub(super) fn resumes_terminal(&self, split: Option<SplitAxis>) -> bool {
+        split.is_none()
+            && matches!(
+                self.resume,
+                Some(tabs::Resume::Local { .. } | tabs::Resume::Stream { .. })
+            )
+    }
+}
+
 impl Shell {
     pub(crate) fn program_names() -> Vec<String> {
         programs().into_iter().map(|(name, _)| name).collect()
@@ -516,6 +526,7 @@ impl Workspace {
             return;
         }
         let anchor = slot.pane.entity_id();
+        slot.set_resume_state(Some(tabs::TabState::Connecting), cx);
         let lookup = cx.background_spawn(async move {
             let (_, path) = programs().into_iter().find(|(name, _)| name == &program)?;
             let mut launch = Defaults::load().launch(program, path, cwd);
@@ -541,7 +552,7 @@ impl Workspace {
                     w.launch_local(id, launch, None, None, win, cx);
                 } else {
                     *missing = true;
-                    cx.notify();
+                    slot.set_resume_state(None, cx);
                 }
             });
         })
@@ -738,6 +749,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let anchor = self.files[&id].pane.entity_id();
+        let resuming = self.files[&id].resumes_terminal(split);
+        if resuming {
+            self.files[&id].set_resume_state(Some(tabs::TabState::Connecting), cx);
+        }
         if !launch.restore && !self.files[&id].pane.read(cx).folder().source.is_remote() {
             launch.linked_files = Some(anchor);
         }
@@ -756,6 +771,9 @@ impl Workspace {
                     .is_none_or(|s| s.pane.entity_id() != anchor)
                 {
                     return;
+                }
+                if resuming {
+                    w.files[&id].set_resume_state(None, cx);
                 }
                 let ((terminal, token), launch, save_error) = match opened {
                     Ok(t) => t,
@@ -818,12 +836,10 @@ impl Workspace {
         let folder = remote::channels::terminal_location();
         self.dismiss_preview();
         self.expanded = false;
-        if self.files.get(&id).is_some_and(|s| {
-            matches!(
-                s.resume,
-                Some(tabs::Resume::Local { .. } | tabs::Resume::Stream { .. })
-            )
-        }) && split.is_none()
+        if self
+            .files
+            .get(&id)
+            .is_some_and(|s| s.resumes_terminal(split))
         {
             self.files.get_mut(&id).unwrap().resume = None;
             self.activate(id, cx);

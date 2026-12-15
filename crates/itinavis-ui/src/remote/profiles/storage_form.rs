@@ -290,6 +290,19 @@ impl Manager {
             return;
         };
         let request = &requests[index];
+        let target = request
+            .restored
+            .then_some((request.anchor, request.replace));
+        let show_waiting = move |owner: &WeakEntity<Workspace>, waiting: bool, cx: &mut App| {
+            if let Some((id, Some(pane))) = target {
+                let _ = owner.update(cx, |w, cx| {
+                    if let Some(slot) = w.files.get(&id).filter(|s| s.pane.entity_id() == pane) {
+                        slot.set_resume_state(waiting.then_some(tabs::TabState::Waiting), cx);
+                    }
+                });
+            }
+        };
+        show_waiting(&owner, true, cx);
         let title = request.original.name.clone();
         let form =
             cx.new(|cx| Self::new(owner.clone(), store.clone(), request.anchor, false, win, cx));
@@ -310,12 +323,14 @@ impl Manager {
             let form = form.clone();
             let pending = pending.clone();
             let owner = owner.clone();
+            let closing = owner.clone();
             let store = store.clone();
             dialog
                 .confirm()
                 .title(title.clone())
                 .button_props(buttons("login"))
                 .child(form.clone())
+                .on_close(move |_, _, cx| show_waiting(&closing, false, cx))
                 .on_ok(move |_, win, cx| {
                     let Some(credentials) = form.update(cx, |m, cx| {
                         let original = &pending.read(cx)[index].original;

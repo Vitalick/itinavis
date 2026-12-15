@@ -300,6 +300,8 @@ impl Workspace {
             }
         }
         self.activities.adopt_pane(&slot.pane, win, cx);
+        // An in-flight launch remains bound to its original window.
+        slot.resume_state.set(None);
         slot._events = Self::subscribe_pane(id, &slot.pane, win, cx);
         slot.command = slot
             .command
