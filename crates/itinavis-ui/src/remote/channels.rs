@@ -176,6 +176,7 @@ impl Workspace {
         shell.update(cx, |s, cx| {
             s.set_terminal_options(session.prefs.keymap.clone(), session.prefs.logging);
             s.set_appearance(scheme, appearance, cx);
+            s.configure_terminal(&self.settings, cx);
         });
         shell
     }

@@ -48,13 +48,14 @@ impl Shell {
         }
         self.display.invalidate();
         let changed = std::mem::take(&mut self.parser.callbacks_mut().changed);
+        let bell = std::mem::take(&mut self.parser.callbacks_mut().bell);
         if self.locked() {
             return None;
         }
         cx.notify();
         // Only invalidate the strip on the first output burst in a hidden tab.
-        let newly_unread = !self.unread
-            && bytes > 0
+        self.alerts.new_output |= self.parser.screen().scrollback() > 0 && bytes > 0;
+        let hidden = (bell || !self.unread)
             && self.owner.upgrade().is_some_and(|owner| {
                 let w = owner.read(cx);
                 let visible = w.groups.values().any(|g| {
@@ -70,8 +71,10 @@ impl Shell {
                 });
                 !visible
             });
+        let newly_unread = hidden && !self.unread && bytes > 0;
         self.unread |= newly_unread;
-        (changed || newly_unread).then(|| (self.owner.clone(), changed && self.auto_files))
+        let alert = bell && self.bell(hidden, cx);
+        (changed || newly_unread || alert).then(|| (self.owner.clone(), changed && self.auto_files))
     }
 }
 

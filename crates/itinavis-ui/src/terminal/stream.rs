@@ -462,6 +462,7 @@ impl Workspace {
                             let mut shell = Shell::new(terminal, title, parent, cx);
                             shell.stream = Some(profile);
                             shell.scheme = w.settings.scheme;
+                            shell.configure_terminal(&w.settings, cx);
                             shell
                         });
                         if resuming && w.files[&id].connection_lost(cx) {

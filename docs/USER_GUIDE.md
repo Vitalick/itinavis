@@ -313,6 +313,12 @@ With the **import** plugin enabled, open **Settings > Import settings > Open INI
 
 ## SSH terminal
 
+**Settings > Terminal** lists installed monospaced fonts. The system default is Consolas on Windows, Menlo on macOS and monospace on Linux. An SSH profile can override it. A missing or proportional font falls back to the system default, including after import.
+
+The default alert is a short flash. You can choose sound, flash, both or neither and test your selection. On Linux, sound uses `canberra-gtk-play`, `paplay` or `pw-play` and the desktop sound theme. Right-click a terminal to mute that tab. Alerts come from bell signals sent by the shell or program. Repeated signals are grouped. A bell on a background tab clears when you return.
+
+Scroll up to read previous lines. As output arrives, **New output ↓** takes you back to the latest line.
+
 Open **Saved commands** on the left, below **Server list**. Open both lists to stack them vertically. Pin either list or both to keep them in view. Enter a name such as `Tools/Location` and a command such as `Get-Location`. Use `{{value}}` for a single literal parameter. **Open TOML** lists commands from a selected copy of `sessions.toml` for individual review. **Save** records the template in plain text in the workspace. Keep secrets out of it. **Insert into draft** does not send anything. Check the expanded command and recipients before sending.
 
 The terminal menu can save the selection or screen as text. The optional HEX/ASCII viewer records the latest 8 KiB of incoming bytes after confirmation. Pausing holds a separate snapshot. Closing the viewer or locking the terminal clears the buffers.

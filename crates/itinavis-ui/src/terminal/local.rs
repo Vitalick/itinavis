@@ -883,6 +883,7 @@ impl Workspace {
                     view.linked_files = launch.linked_files;
                     view.file_axis = split.unwrap_or(launch.axis);
                     view.scheme = w.settings.scheme;
+                    view.configure_terminal(&w.settings, cx);
                     let directory = view.parser.callbacks_mut();
                     directory.powershell = token;
                     directory.wsl = launch.title == "WSL";

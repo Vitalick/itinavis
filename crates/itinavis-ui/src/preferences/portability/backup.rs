@@ -50,7 +50,7 @@ impl Part {
             Self::Panes => &["options", "pane_overrides", "columns", "pane_columns"],
             Self::Viewers => &["viewers"],
             Self::Transfers => &["transfer", "serial"],
-            Self::Terminal => &["scheme"],
+            Self::Terminal => &["scheme", "terminal_font", "terminal_bell"],
             Self::Plugins | Self::Servers | Self::Keys => &[],
         }
     }
@@ -217,6 +217,19 @@ mod tests {
         assert_eq!(next.buttons, here.buttons);
         assert_eq!(next.startup_profile, Some(42));
         assert_eq!(next.options.compact, old.options.compact);
+    }
+
+    #[test]
+    fn terminal_backup_includes_alerts_and_font() {
+        let here = Settings::default();
+        let mut old = here.clone();
+        old.terminal_bell = crate::terminal::Bell::Both;
+        old.terminal_font = Some("Example Mono".into());
+        let parts = [Part::Terminal].into();
+        let mut data = Backup::new(&old, &parts, None).unwrap();
+        let next = data.adapt(&here, &parts).unwrap();
+        assert_eq!(next.terminal_font, old.terminal_font);
+        assert!(next.terminal_bell == old.terminal_bell);
     }
 
     #[test]

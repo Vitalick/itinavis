@@ -171,6 +171,11 @@ impl Preferences {
             0
         };
         self.draft = draft;
+        if parts.contains(&Part::Terminal)
+            && !terminal::Appearance::preferred(&self.draft, cx).uses_custom_font()
+        {
+            self.draft.terminal_font = None;
+        }
         if parts.contains(&Part::Interface) {
             self.preview(win, cx);
         }

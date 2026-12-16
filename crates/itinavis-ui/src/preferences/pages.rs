@@ -700,7 +700,84 @@ impl Preferences {
                 },
             ],
             Section::Terminal => {
+                use terminal::Bell;
+                let owner = cx.weak_entity();
+                let selected = draft.terminal_font.clone();
+                let name = selected.clone().unwrap_or_else(|| label("term_default"));
                 let mut fields = vec![
+                    Field::new(
+                        "term_font",
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(label("term_font"))
+                            .child(
+                                Button::new("term_font")
+                                    .small()
+                                    .w_full()
+                                    .accessibility_label(format!("{} · {name}", label("term_font")))
+                                    .label(name)
+                                    .dropdown_caret(true)
+                                    .dropdown_menu(move |mut menu, _, cx| {
+                                        let names = terminal::Appearance::installed(cx);
+                                        for value in
+                                            std::iter::once(None).chain(names.into_iter().map(Some))
+                                        {
+                                            let owner = owner.clone();
+                                            menu = menu.item(
+                                                PopupMenuItem::new(
+                                                    value
+                                                        .clone()
+                                                        .unwrap_or_else(|| label("term_default")),
+                                                )
+                                                .checked(selected == value)
+                                                .on_click(move |_, _, cx| {
+                                                    let _ = owner.update(cx, |p, cx| {
+                                                        p.draft.terminal_font.clone_from(&value);
+                                                        cx.notify();
+                                                    });
+                                                }),
+                                            );
+                                        }
+                                        menu
+                                    }),
+                            ),
+                    ),
+                    self.choice(
+                        "term_alerts",
+                        [
+                            ("term_visual", Bell::Visual),
+                            ("term_audio", Bell::Audio),
+                            ("term_both", Bell::Both),
+                            ("term_none", Bell::Off),
+                        ],
+                        draft.terminal_bell,
+                        |p, mode| p.draft.terminal_bell = mode,
+                        cx,
+                    ),
+                    Field::new(
+                        "term_test",
+                        Button::new("term_test")
+                            .small()
+                            .label(label("term_test"))
+                            .disabled(draft.terminal_bell == Bell::Off)
+                            .on_click(cx.listener(|p, _, _, cx| {
+                                p.draft.terminal_bell.preview(cx);
+                                if p.draft.terminal_bell.visual() {
+                                    p.preview_bell = true;
+                                    cx.notify();
+                                    cx.spawn(async move |entity, cx| {
+                                        cx.background_executor().timer(terminal::FLASH).await;
+                                        let _ = entity.update(cx, |p, cx| {
+                                            p.preview_bell = false;
+                                            cx.notify();
+                                        });
+                                    })
+                                    .detach();
+                                }
+                            })),
+                    ),
                     self.choice(
                         "terminal_colors",
                         Scheme::ALL.map(|s| (s.key(), s)),

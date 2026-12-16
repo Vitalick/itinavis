@@ -132,6 +132,7 @@ struct Preferences {
     reset_layout: bool,
     session: Option<Entity<Shell>>,
     update_session: bool,
+    preview_bell: bool,
     error: Option<String>,
 }
 
@@ -270,6 +271,8 @@ impl Preferences {
             }
             Section::Terminal => {
                 self.draft.scheme = defaults.scheme;
+                self.draft.terminal_font = None;
+                self.draft.terminal_bell = defaults.terminal_bell;
                 self.update_session = false;
             }
         }
@@ -678,6 +681,9 @@ impl Workspace {
         self.configure_viewers(cx);
         self.settings_error = None;
         for &id in self.files.keys() {
+            if let Some(shell) = &self.files[&id].shell {
+                shell.update(cx, |s, cx| s.configure_terminal(&self.settings, cx));
+            }
             self.update_tab_settings(id, Some(&old), cx);
         }
     }
@@ -824,6 +830,7 @@ impl Workspace {
                 reset_layout: false,
                 session: self.shell(),
                 update_session: false,
+                preview_bell: false,
                 error: None,
             }
         });

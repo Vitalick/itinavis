@@ -151,6 +151,10 @@ pub struct Settings {
     pub viewers: itinavis_viewer::document::Rules,
     #[serde(serialize_with = "write_scheme", deserialize_with = "read_scheme")]
     pub scheme: Scheme,
+    #[serde(default)]
+    pub terminal_font: Option<String>,
+    #[serde(default)]
+    pub terminal_bell: crate::terminal::Bell,
     pub serial: bool,
     #[serde(default)]
     pub transfer: TransferSettings,
@@ -393,6 +397,8 @@ impl Settings {
             startup_profile: None,
             viewers: Default::default(),
             scheme: Scheme::default(),
+            terminal_font: None,
+            terminal_bell: Default::default(),
             buttons: lines.next() != Some("no_buttons"),
             command: lines.next() != Some("no_command"),
             options: PaneOptions {

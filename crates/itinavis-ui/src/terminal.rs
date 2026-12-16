@@ -4,6 +4,8 @@ use itinavis_terminal::{Emulation, Palette, PaletteOverrides, Scheme, Selection,
 use percent_encoding::percent_decode_str;
 use std::{path::Path, sync::LazyLock};
 
+mod alerts;
+pub(crate) use alerts::{Bell, FLASH};
 mod colors;
 mod dispatch;
 pub(crate) use dispatch::{Dispatch, Library};
@@ -58,6 +60,8 @@ pub(super) fn bind_input_keys(cx: &mut App) {
 
 const FONT: &str = if cfg!(windows) {
     "Consolas"
+} else if cfg!(target_os = "macos") {
+    "Menlo"
 } else {
     "monospace"
 };
@@ -65,6 +69,7 @@ const FONT: &str = if cfg!(windows) {
 #[derive(Clone, Default)]
 pub(crate) struct Appearance {
     family: Option<SharedString>,
+    profile_font: bool,
     face: Face,
     size: Option<u16>,
     colors: PaletteOverrides,
@@ -90,20 +95,55 @@ impl Appearance {
         // A missing font can resolve to the platform's proportional UI face.
         // Keep the requested name in the profile and use a fixed grid locally.
         let face = face.unwrap_or_default();
-        let family = family
-            .filter(|s| s.chars().count() <= 128 && !s.contains(char::is_control))
-            .map(SharedString::from).filter(|name| {
-            let fonts = cx.text_system();
-            let id = fonts.resolve_font(&Self::styled_font(name.clone(), face));
-            let width = |ch| fonts.advance(id, px(32.), ch).map(|size| size.width);
-            matches!((width('i'), width('W'), width('0')), (Ok(a), Ok(b), Ok(c)) if a == b && b == c && a > px(0.))
-        });
         Self {
-            family,
+            profile_font: family.is_some(),
+            family: Self::resolve(family, face, cx),
             size: size.filter(|n| (8..=96).contains(n)),
             face,
             colors,
         }
+    }
+
+    fn monospaced(name: &str, face: Face, cx: &App) -> bool {
+        if name.is_empty()
+            || name.starts_with('@')
+            || name.chars().count() > 128
+            || name.contains(char::is_control)
+        {
+            return false;
+        }
+        let fonts = cx.text_system();
+        let id = fonts.resolve_font(&Self::styled_font(name.to_owned().into(), face));
+        let width = |ch| fonts.advance(id, px(32.), ch).map(|size| size.width);
+        matches!((width('i'), width('W'), width('0')), (Ok(a), Ok(b), Ok(c)) if a == b && b == c && a > px(0.))
+    }
+
+    fn resolve(family: Option<&str>, face: Face, cx: &App) -> Option<SharedString> {
+        let name = family?;
+        let actual = cx
+            .text_system()
+            .all_font_names()
+            .into_iter()
+            .find(|f| f.eq_ignore_ascii_case(name))?;
+        Self::monospaced(&actual, face, cx).then(|| actual.into())
+    }
+
+    pub(crate) fn installed(cx: &App) -> Vec<String> {
+        let mut names = cx.text_system().all_font_names();
+        names.retain(|name| Self::monospaced(name, Face::default(), cx));
+        names.sort_by_cached_key(|s| s.to_lowercase());
+        names.dedup();
+        names
+    }
+
+    pub(crate) fn preferred(settings: &Settings, cx: &App) -> Self {
+        Self::new(
+            settings.terminal_font.as_deref(),
+            None,
+            None,
+            PaletteOverrides::default(),
+            cx,
+        )
     }
 
     pub(crate) fn uses_custom_font(&self) -> bool {
@@ -181,6 +221,7 @@ struct Directory {
     replies: Vec<u8>,
     emulation: Emulation,
     focus_events: bool,
+    bell: bool,
 }
 
 fn absolute(path: &str) -> Option<PathBuf> {
@@ -196,6 +237,14 @@ fn absolute(path: &str) -> Option<PathBuf> {
 }
 
 impl vt100::Callbacks for Directory {
+    fn audible_bell(&mut self, _: &mut vt100::Screen) {
+        self.bell = true;
+    }
+
+    fn visual_bell(&mut self, _: &mut vt100::Screen) {
+        self.bell = true;
+    }
+
     fn unhandled_csi(
         &mut self,
         screen: &mut vt100::Screen,
@@ -433,6 +482,8 @@ pub(super) struct Shell {
     error: Option<String>,
     closed: bool,
     pub(crate) unread: bool,
+    pub(crate) bell_pending: bool,
+    alerts: alerts::Alerts,
     pointer: pointer::Pointer,
     search: history::Search,
     recording: Option<async_channel::Sender<Vec<u8>>>,
@@ -539,6 +590,8 @@ impl Shell {
             error: None,
             closed: false,
             unread: false,
+            bell_pending: false,
+            alerts: Default::default(),
             pointer: pointer::Pointer::default(),
             search: history::Search::default(),
             recording: None,
@@ -803,7 +856,7 @@ impl Render for Shell {
             return div().into_any_element();
         }
         if !self.locked()
-            && std::mem::take(&mut self.unread)
+            && (std::mem::take(&mut self.unread) | std::mem::take(&mut self.bell_pending))
             && let Some(owner) = self.owner.upgrade()
         {
             gpui_kit::App::notify(cx, owner.entity_id());
@@ -855,6 +908,10 @@ impl Render for Shell {
         let palette = self.appearance.palette(self.scheme, cx);
         let view = cx.weak_entity();
         let menu_owner = view.clone();
+        let muted = self.alerts.muted;
+        if screen.scrollback() == 0 {
+            self.alerts.new_output = false;
+        }
         let selected = self.pointer.selected.is_some();
         let recording = self.recording.is_some();
         let closed = self.closed;
@@ -917,6 +974,7 @@ impl Render for Shell {
         .size_full();
         div()
             .id("terminal-screen")
+            .relative()
             .test_support()
             .flex()
             .flex_col()
@@ -929,7 +987,9 @@ impl Render for Shell {
             .bg(rgb(palette.plain().background()))
             .text_color(rgb(palette.plain().foreground()))
             .border_l_2()
-            .border_color(if focused {
+            .border_color(if self.alerts.flash {
+                cx.theme().warning
+            } else if focused {
                 cx.theme().link
             } else {
                 cx.theme().border
@@ -980,6 +1040,42 @@ impl Render for Shell {
                 ))
             })
             .when_some(self.error.clone(), |d, e| d.child(e))
+            .when(self.alerts.new_output, |d| {
+                d.child(
+                    div().absolute().bottom_2().right_3().child(
+                        Button::new("term-new-output")
+                            .small()
+                            .label(label("term_output"))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(|s, _, win, cx| {
+                                s.parser.screen_mut().set_scrollback(0);
+                                s.alerts.new_output = false;
+                                s.focus.focus(win, cx);
+                                cx.notify();
+                            })),
+                    ),
+                )
+            })
+            .when(self.alerts.flash, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .border_2()
+                        .border_color(cx.theme().warning)
+                        .child(
+                            div()
+                                .absolute()
+                                .right_2()
+                                .top_2()
+                                .rounded_md()
+                                .px_2()
+                                .bg(cx.theme().warning)
+                                .text_color(cx.theme().warning_foreground)
+                                .child(label("term_signal")),
+                        ),
+                )
+            })
             .context_menu(move |menu, _, _| {
                 let copy = menu_owner.clone();
                 let block = menu_owner.clone();
@@ -987,7 +1083,18 @@ impl Render for Shell {
                 let paste = menu_owner.clone();
                 let send_break = menu_owner.clone();
                 let follow = menu_owner.clone();
+                let mute = menu_owner.clone();
                 let menu = menu
+                    .item(
+                        PopupMenuItem::new(label("term_mute"))
+                            .checked(muted)
+                            .on_click(move |_, _, cx| {
+                                let _ = mute.update(cx, |s, cx| {
+                                    s.alerts.muted = !s.alerts.muted;
+                                    cx.notify();
+                                });
+                            }),
+                    )
                     .when(can_follow, |m| {
                         m.item(
                             PopupMenuItem::new(label("terminal_auto_files"))
