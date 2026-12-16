@@ -1668,6 +1668,7 @@ plugins_trust: "Native plugins run with the app’s permissions. Install them on
 plugins_filesystem: "File system"
 plugins_terminal: "Terminal"
 plugins_interface: "Interface"
+plugins_service: "Service"
 plugins_viewer: "Viewer"
 plugins_archive: "Archive"
 plugins_content: "Content"

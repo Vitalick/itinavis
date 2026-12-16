@@ -4,9 +4,9 @@ use std::{
     sync::Arc,
 };
 
+use crate::host::{Plugin, dispatch};
 use crate::sftp as abi;
 use itinavis_files::{Entry, EntryMetadata, FileSource, Kind, Listing};
-use itinavis_plugins::{Plugin, dispatch};
 use russh_sftp::{
     client::{SftpSession, error::Error, fs::File},
     protocol::{FileAttributes, FileType, OpenFlags, StatusCode},

@@ -2,7 +2,7 @@
 #[path = "../../../sdk/native/ssh.rs"]
 mod abi;
 
-use itinavis_plugins::{Plugin, dispatch, dispatch_bytes};
+use crate::host::{Plugin, dispatch, dispatch_bytes};
 use russh::Sig;
 use std::io;
 

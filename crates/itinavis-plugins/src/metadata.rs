@@ -179,7 +179,13 @@ impl Metadata {
                 && self.kinds.iter().all(|id| {
                     matches!(
                         id.as_str(),
-                        "archive" | "filesystem" | "viewer" | "terminal" | "content" | "interface"
+                        "archive"
+                            | "filesystem"
+                            | "viewer"
+                            | "terminal"
+                            | "content"
+                            | "interface"
+                            | "service"
                     ) && seen.insert(id)
                 })
         } else {

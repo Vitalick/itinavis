@@ -1,0 +1,10 @@
+[package]
+name = "itinavis-tls-sdk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "Client for the Itinavis host TLS service"
+
+[dependencies]
+itinavis-plugins.workspace = true

@@ -4625,6 +4625,7 @@ dependencies = [
  "itinavis-config",
  "itinavis-files",
  "itinavis-ftp",
+ "itinavis-network-tls",
  "itinavis-plugins",
  "itinavis-rclone",
  "itinavis-s3-client",
@@ -4740,6 +4741,7 @@ version = "0.2.0"
 dependencies = [
  "itinavis-files",
  "itinavis-fs-sdk",
+ "itinavis-network-tls",
  "itinavis-plugins",
  "serde",
  "zeroize",
@@ -4753,9 +4755,8 @@ dependencies = [
  "itinavis-files",
  "itinavis-fs-sdk",
  "itinavis-plugins",
+ "itinavis-tls-sdk",
  "percent-encoding",
- "rustls",
- "rustls-native-certs",
  "serde",
  "serde_json",
  "url",
@@ -4807,6 +4808,44 @@ name = "itinavis-markdown-plugin"
 version = "0.2.0"
 dependencies = [
  "pulldown-cmark",
+]
+
+[[package]]
+name = "itinavis-network-plugin"
+version = "0.2.0"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "itinavis-network-sdk",
+ "itinavis-plugins",
+ "itinavis-tls-sdk",
+ "tokio",
+ "tokio-util",
+ "tower-service",
+]
+
+[[package]]
+name = "itinavis-network-sdk"
+version = "0.2.0"
+dependencies = [
+ "http",
+ "itinavis-network-tls",
+ "itinavis-plugins",
+ "tempfile",
+]
+
+[[package]]
+name = "itinavis-network-tls"
+version = "0.2.0"
+dependencies = [
+ "itinavis-plugins",
+ "itinavis-tls-sdk",
+ "rustls",
+ "rustls-native-certs",
 ]
 
 [[package]]
@@ -4863,20 +4902,15 @@ version = "0.2.0"
 dependencies = [
  "aws-credential-types",
  "aws-sigv4",
- "bytes",
  "chrono",
  "dirs 6.0.0",
  "http",
- "http-body-util",
- "hyper",
- "hyper-rustls",
- "hyper-util",
+ "itinavis-network-sdk",
+ "itinavis-network-tls",
  "itinavis-plugins",
  "percent-encoding",
  "quick-xml",
- "rustls",
  "serde",
- "tokio",
  "tracing",
  "zeroize",
 ]
@@ -4888,6 +4922,7 @@ dependencies = [
  "http",
  "itinavis-files",
  "itinavis-fs-sdk",
+ "itinavis-network-tls",
  "itinavis-plugins",
  "itinavis-s3",
  "serde",
@@ -4904,9 +4939,9 @@ dependencies = [
  "itinavis-fs-sdk",
  "itinavis-plugins",
  "itinavis-s3",
- "ring",
  "serde",
  "serde_json",
+ "sha2 0.11.2",
  "zeroize",
 ]
 
@@ -5057,6 +5092,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "itinavis-tls-sdk"
+version = "0.2.0"
+dependencies = [
+ "itinavis-plugins",
+]
+
+[[package]]
 name = "itinavis-toml-plugin"
 version = "0.2.0"
 dependencies = [
@@ -5079,6 +5121,7 @@ dependencies = [
  "itinavis-files-ui",
  "itinavis-ftp",
  "itinavis-import",
+ "itinavis-network-tls",
  "itinavis-plugins",
  "itinavis-rclone",
  "itinavis-s3-client",
@@ -5157,6 +5200,7 @@ version = "0.2.0"
 dependencies = [
  "itinavis-files",
  "itinavis-fs-sdk",
+ "itinavis-network-tls",
  "itinavis-plugins",
  "serde",
  "zeroize",
@@ -5167,26 +5211,18 @@ name = "itinavis-webdav-plugin"
 version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
- "bytes",
  "chrono",
- "futures-util",
  "http",
- "http-body-util",
- "hyper",
- "hyper-rustls",
- "hyper-util",
  "itinavis-files",
  "itinavis-fs-sdk",
+ "itinavis-network-sdk",
  "itinavis-plugins",
  "percent-encoding",
  "quick-xml",
- "rustls",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
- "tokio",
- "tokio-util",
  "url",
  "zeroize",
 ]

@@ -1,10 +1,10 @@
 use super::{
-    wire::{Reader, Transport, body, invalid, malformed, stage},
+    wire::{Transport, body, invalid, malformed, stage},
     xml,
 };
 use http::{Response, StatusCode};
-use hyper::body::Incoming;
 use itinavis_files::{Entry, FileSource, Kind, Location, Publication, child_path};
+use itinavis_network_sdk::Reader;
 use percent_encoding::percent_decode_str;
 use sha2::{Digest, Sha256};
 use std::{
@@ -149,7 +149,7 @@ pub fn methods(url: &str, user: &str, password: &str) -> io::Result<Vec<String>>
     Ok(fields.into_iter().collect())
 }
 
-fn valid_status(response: &Response<Incoming>, allowed: &[u16]) -> io::Result<()> {
+fn valid_status(response: &Response<Reader>, allowed: &[u16]) -> io::Result<()> {
     if allowed.contains(&response.status().as_u16()) {
         Ok(())
     } else {
@@ -184,7 +184,7 @@ impl Object {
         })
     }
 }
-fn header<'a>(response: &'a Response<Incoming>, name: &str) -> io::Result<Option<&'a str>> {
+fn header<'a>(response: &'a Response<Reader>, name: &str) -> io::Result<Option<&'a str>> {
     let mut headers = response.headers().get_all(name).iter();
     let first = headers.next();
     if headers.next().is_some() {
@@ -275,7 +275,7 @@ impl Mount {
             response = query(&canonical)?;
         }
         valid_status(&response, &[207])?;
-        let items = xml::parse(Reader::new(response))?;
+        let items = xml::parse(response.into_body())?;
         let mut parent = None;
         let mut entries = Vec::new();
         let mut unique = BTreeSet::new();
@@ -385,10 +385,10 @@ impl Mount {
             } else {
                 valid_status(&response, &[200])?;
             }
-            return Ok(Box::new(Reader::new(response).take(limit)));
+            return Ok(Box::new(response.into_body().take(limit)));
         }
         valid_status(&response, &[200])?;
-        Ok(Box::new(Reader::new(response)))
+        Ok(Box::new(response.into_body()))
     }
 
     fn writable(&self, path: &Path) -> io::Result<()> {

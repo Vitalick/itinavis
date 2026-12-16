@@ -1291,6 +1291,7 @@ fn bind_keys(cx: &mut App) {
     }
 }
 fn main() {
+    itinavis_network_tls::install();
     itinavis_viewer::run_plugin_host();
     let path = startup::configure().unwrap_or_else(|error| {
         eprintln!("Itinavis [--portable | --workspace DIR] [--] [FOLDER]\n{error}");

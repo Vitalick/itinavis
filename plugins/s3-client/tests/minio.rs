@@ -6,6 +6,8 @@ use itinavis_s3_client::S3Profile;
 use std::io::{self, ErrorKind, Read};
 
 fn setup() -> (Config, Credentials, Client) {
+    // This fixture also exercises the S3 engine directly, outside the CLI.
+    itinavis_network_tls::install();
     let port: u16 = std::env::var("ITINAVIS_MINIO_TEST_PORT")
         .unwrap()
         .parse()

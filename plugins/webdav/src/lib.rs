@@ -11,6 +11,11 @@ use std::io;
 use wire::Command;
 use zeroize::Zeroizing;
 
+fn provider() -> io::Result<Client> {
+    itinavis_network_tls::install();
+    Client::new(Plugin::WebDav)
+}
+
 pub fn connect(url: &str, user: &str, password: &str, read_only: bool) -> io::Result<Location> {
     open(url, user, password, read_only, false)
 }
@@ -27,7 +32,7 @@ fn open(
     read_only: bool,
     resource: bool,
 ) -> io::Result<Location> {
-    Client::new(Plugin::WebDav)?
+    provider()?
         .create(
             None,
             Command::Connect {
@@ -42,7 +47,7 @@ fn open(
 }
 
 pub fn methods(url: &str, user: &str, password: &str) -> io::Result<Vec<String>> {
-    Client::new(Plugin::WebDav)?.request(
+    provider()?.request(
         None,
         Command::Methods {
             url: url.into(),

@@ -1,5 +1,5 @@
-//! Host-side S3 profiles and opaque handles. Credentials and HTTP clients
-//! remain inside the installed provider for their entire lifetime.
+//! Host-side S3 profiles and opaque handles. The S3 provider owns credentials
+//! and signs requests. The network service owns its HTTP connection pool.
 #[path = "../../../sdk/native/s3.rs"]
 pub mod abi;
 #[path = "../../../sdk/native/s3_config.rs"]
@@ -9,13 +9,14 @@ pub use config::{Bucket, BucketPage, Config};
 mod wire;
 use itinavis_files::Location;
 use itinavis_fs_sdk::{Client, Handle};
-use itinavis_plugins::Plugin;
+use itinavis_plugins::{self as host, Plugin};
 use serde::{Deserialize, Serialize};
 use std::{io, sync::Arc};
 use wire::Command;
 use zeroize::Zeroizing;
 
 fn provider() -> io::Result<Client> {
+    itinavis_network_tls::install();
     Client::new(Plugin::S3)
 }
 

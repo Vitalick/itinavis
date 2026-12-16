@@ -1,0 +1,11 @@
+{
+  "name": {
+    "en": "HTTP transport",
+    "ru": "Транспорт HTTP"
+  },
+  "description": {
+    "en": "Shared HTTP and HTTPS client for S3, WebDAV and HTTP resources.",
+    "ru": "Общий клиент HTTP и HTTPS для S3, WebDAV и доступа к ресурсам по HTTP."
+  },
+  "kinds": ["service"]
+}

@@ -142,6 +142,7 @@ pub(crate) fn types(entry: &Entry) -> String {
                 "filesystem" => "plugins_filesystem",
                 "terminal" => "plugins_terminal",
                 "interface" => "plugins_interface",
+                "service" => "plugins_service",
                 "viewer" => "plugins_viewer",
                 "archive" => "plugins_archive",
                 "content" => "plugins_content",

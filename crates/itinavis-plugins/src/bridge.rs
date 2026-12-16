@@ -13,6 +13,8 @@ pub unsafe fn install_bridge(query: HostQuery) {
     let _ = HOST.set(query);
 }
 
+/// Include once in every native module that calls host operations or services.
+/// Both bindings are installed before the plugin can receive work.
 #[macro_export]
 macro_rules! export_host_bridge {
     () => {
@@ -23,10 +25,21 @@ macro_rules! export_host_bridge {
             // SAFETY: v1 host callback remains loaded while this DLL is in use.
             unsafe { $crate::install_bridge(query) }
         }
+
+        /// # Safety
+        /// The loader installs the application's permanent service resolver.
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn itinavis_bind_services_v1(
+            caller: u64,
+            query: $crate::ServiceQuery,
+        ) {
+            // SAFETY: the host retains the registry and its resolved modules.
+            unsafe { $crate::install_services(caller, query) }
+        }
     };
 }
 
-type Dispatch = fn(Plugin, u32, u64, Option<&[u8]>) -> io::Result<u64>;
+pub(super) type Dispatch = fn(Plugin, u32, u64, Option<&[u8]>) -> io::Result<u64>;
 pub(super) fn host() -> Option<Dispatch> {
     HOST.get().map(|_| forward as Dispatch)
 }
@@ -76,6 +89,7 @@ pub(super) fn bind(module: &Module, id: Plugin) -> Result<(), &'static str> {
     // The old registration-only modules cannot implement the new operations.
     let operations: &[&[u8]] = match id {
         Plugin::Sql => &[b"itinavis_sql_query_v1\0"],
+        Plugin::Network => &[b"itinavis_network_v1\0"],
         Plugin::Markdown | Plugin::Json | Plugin::Yaml | Plugin::Toml => {
             &[b"itinavis_document_v1\0"]
         }
@@ -99,15 +113,15 @@ pub(super) fn bind(module: &Module, id: Plugin) -> Result<(), &'static str> {
         // SAFETY: only test symbol presence, never call through the raw pointer.
         unsafe { module.symbol::<*const ()>(name) }.ok_or("incompatible")?;
     }
-    if matches!(
-        id,
-        Plugin::Ssh | Plugin::Sftp | Plugin::S3 | Plugin::Ftp | Plugin::WebDav
-    ) {
-        // SAFETY: bind is the SDK's fixed, versioned initialization entry point.
-        let bind =
-            unsafe { module.symbol::<Bind>(b"itinavis_bind_host_v1\0") }.ok_or("incompatible")?;
+    // SAFETY: bind is the SDK's fixed, versioned initialization entry point.
+    if let Some(bind) = unsafe { module.symbol::<Bind>(b"itinavis_bind_host_v1\0") } {
         // SAFETY: query is process-lifetime code. Binding only stores a pointer.
         unsafe { bind(query) };
+    } else if matches!(
+        id,
+        Plugin::Ssh | Plugin::Sftp | Plugin::S3 | Plugin::Ftp | Plugin::WebDav | Plugin::Network
+    ) {
+        return Err("incompatible");
     }
-    Ok(())
+    super::services::bind(module, id)
 }

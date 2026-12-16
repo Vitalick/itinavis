@@ -2,6 +2,7 @@
 //! dependency graph. Only providers need a library in the plugins directory.
 mod addon;
 mod bridge;
+pub mod client;
 #[cfg(windows)]
 pub mod compat;
 #[doc(hidden)]
@@ -10,6 +11,10 @@ pub use bridge::{HostQuery, install_bridge};
 pub mod import;
 mod metadata;
 mod native;
+mod services;
+#[doc(hidden)]
+pub use services::{ServiceQuery, install_services};
+pub use services::{builtin_service, register_builtin, service_symbol};
 mod settings;
 use metadata::Metadata;
 pub use metadata::{Choice, Setting};
@@ -149,38 +154,7 @@ pub fn disabled() -> io::Result<BTreeSet<String>> {
 /// Keep shell and cloud credentials out of non-terminal helpers. This
 /// reduces accidental disclosure but is not an OS process sandbox.
 pub fn helper_command(program: &Path) -> std::process::Command {
-    let mut command = std::process::Command::new(program);
-    command.env_clear();
-    for key in [
-        "SystemRoot",
-        "WINDIR",
-        "SystemDrive",
-        "ProgramFiles",
-        "ProgramFiles(x86)",
-        "PATH",
-        "TEMP",
-        "TMP",
-        "TMPDIR",
-        "HOME",
-        "USERPROFILE",
-        "APPDATA",
-        "LOCALAPPDATA",
-        "LANG",
-        "LC_ALL",
-        "LC_CTYPE",
-        "TZ",
-        "DISPLAY",
-        "WAYLAND_DISPLAY",
-        "XDG_RUNTIME_DIR",
-        "XDG_DATA_HOME",
-        "XDG_CONFIG_HOME",
-        "XAUTHORITY",
-        "DBUS_SESSION_BUS_ADDRESS",
-    ] {
-        if let Some(value) = std::env::var_os(key) {
-            command.env(key, value);
-        }
-    }
+    let mut command = client::helper_command(program);
     // Apply preferences only to the exact registered executable. Unrelated
     // tools never inherit the host's environment or other plugins' settings.
     if let Some(registry) = REGISTRY.get()
@@ -202,6 +176,7 @@ pub fn save_disabled(ids: &BTreeSet<String>) -> io::Result<()> {
 static REGISTRY: OnceLock<Registry> = OnceLock::new();
 
 pub fn registry() -> &'static Registry {
+    client::install_local();
     REGISTRY.get_or_init(|| {
         let mut excluded = disabled().unwrap_or_else(|_| BTreeSet::from(["*".to_owned()]));
         if let Ok(value) = std::env::var("ITINAVIS_DISABLE_PLUGINS") {

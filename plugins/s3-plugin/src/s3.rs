@@ -25,17 +25,17 @@ fn entry(path: PathBuf, object: Object) -> Entry {
 // Identity for the existing transfer manifest. A mutation also sends the
 // server's own entity tag as the condition, never a reconstructed hash.
 fn revision(o: &Object) -> u128 {
-    use ring::digest::{Context, SHA256};
-    let mut digest = Context::new(&SHA256);
+    use sha2::{Digest, Sha256};
+    let mut digest = Sha256::new();
     // In particular, "dir" and its marker "dir/" can both have the
     // empty-content ETag and no version ID. They are separate objects.
-    digest.update(&(o.key.len() as u64).to_le_bytes());
+    digest.update((o.key.len() as u64).to_le_bytes());
     digest.update(o.key.as_bytes());
     digest.update(o.etag.as_bytes());
-    digest.update(&[0]);
+    digest.update([0]);
     digest.update(o.version_id.as_deref().unwrap_or("").as_bytes());
-    digest.update(&o.size.to_le_bytes());
-    u128::from_be_bytes(digest.finish().as_ref()[..16].try_into().unwrap())
+    digest.update(o.size.to_le_bytes());
+    u128::from_be_bytes(digest.finalize()[..16].try_into().unwrap())
 }
 
 fn alias(path: &Path) -> bool {

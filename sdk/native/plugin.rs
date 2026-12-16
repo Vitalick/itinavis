@@ -98,6 +98,7 @@ slots! {
     Compat = 28 => "compat", "multi",
     Svg = 29 => "svg", "viewer",
     Web = 30 => "web", "viewer",
+    Network = 31 => "network", "service",
 }
 
 // Intern the small, fixed vocabulary of host actions. The host still checks

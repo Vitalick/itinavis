@@ -5,7 +5,7 @@ use super::{
     Error, FileAttributes, FileType, OpenFlags, Remote, StatusCode, abi, sftp_error, wire,
 };
 use crate::Connection;
-use itinavis_plugins::{Plugin, dispatch_bytes};
+use crate::host::{Plugin, dispatch_bytes};
 use russh_sftp::{client::RawSftpSession, protocol::Packet};
 use std::{io, path::Path, sync::OnceLock};
 

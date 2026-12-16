@@ -1,7 +1,7 @@
 use super::{invalid, malformed};
+use crate::host::{Plugin, dispatch, dispatch_bytes};
 use crate::policy::abi;
-use itinavis_plugins::{Plugin, dispatch, dispatch_bytes};
-use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned, pki_types::ServerName};
+use itinavis_tls_sdk::{Config, Session};
 use std::{
     io::{self, BufRead, BufReader, ErrorKind, Read, Write},
     net::{SocketAddr, TcpStream, ToSocketAddrs},
@@ -31,25 +31,27 @@ pub(super) struct Settings {
     user: String,
     password: Zeroizing<String>,
     account: Zeroizing<String>,
-    tls: Option<Arc<ClientConfig>>,
+    tls: Option<Config>,
 }
 pub(super) enum Stream {
     Plain(TcpStream),
     Tls(Box<TlsStream>),
 }
-pub(super) struct TlsStream(StreamOwned<ClientConnection, TcpStream>);
+pub(super) struct TlsStream {
+    session: Session,
+    socket: TcpStream,
+}
 impl Drop for TlsStream {
     fn drop(&mut self) {
         // Close both FTPS channels cleanly, including after the server's data EOF.
-        self.0.conn.send_close_notify();
-        let _ = self.0.flush();
+        let _ = self.session.shutdown(&mut self.socket);
     }
 }
 impl Read for Stream {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         match self {
             Self::Plain(io) => io.read(buf),
-            Self::Tls(io) => io.0.read(buf),
+            Self::Tls(io) => io.session.read(&mut io.socket, buf),
         }
     }
 }
@@ -57,13 +59,13 @@ impl Write for Stream {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         match self {
             Self::Plain(io) => io.write(buf),
-            Self::Tls(io) => io.0.write(buf),
+            Self::Tls(io) => io.session.write(&mut io.socket, buf),
         }
     }
     fn flush(&mut self) -> io::Result<()> {
         match self {
             Self::Plain(io) => io.flush(),
-            Self::Tls(io) => io.0.flush(),
+            Self::Tls(io) => io.session.flush(&mut io.socket),
         }
     }
 }
@@ -94,19 +96,7 @@ impl Settings {
         let tls = if mode == Mode::Plain {
             None
         } else {
-            let mut roots = RootCertStore::empty();
-            roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
-            if roots.is_empty() {
-                return Err(io::Error::new(ErrorKind::NotFound, "No trusted TLS roots"));
-            }
-            let builder = ClientConfig::builder_with_provider(Arc::new(
-                rustls::crypto::ring::default_provider(),
-            ))
-            .with_safe_default_protocol_versions()
-            .map_err(|_| invalid())?;
-            Some(Arc::new(
-                builder.with_root_certificates(roots).with_no_client_auth(),
-            ))
+            Some(Config::new()?)
         };
         let user = if user.is_empty() { "anonymous" } else { user };
         let password = if user == "anonymous" && password.is_empty() {
@@ -125,16 +115,13 @@ impl Settings {
         }))
     }
     fn secure(&self, socket: TcpStream) -> io::Result<Stream> {
-        let Some(config) = self.tls.clone() else {
+        let Some(config) = &self.tls else {
             return Ok(Stream::Plain(socket));
         };
-        let name = ServerName::try_from(self.host.clone()).map_err(|_| invalid())?;
-        let mut connection = ClientConnection::new(config, name).map_err(|_| invalid())?;
+        let mut session = config.session(&self.host)?;
         let mut socket = socket;
-        connection.complete_io(&mut socket)?;
-        Ok(Stream::Tls(Box::new(TlsStream(StreamOwned::new(
-            connection, socket,
-        )))))
+        session.handshake(&mut socket)?;
+        Ok(Stream::Tls(Box::new(TlsStream { session, socket })))
     }
     pub fn login(self: &Arc<Self>) -> io::Result<Control> {
         let mut addresses = (self.host.as_str(), self.port).to_socket_addrs()?;

@@ -1,4 +1,10 @@
 //! SSH transport shared by SFTP and an interactive terminal.
+// Unit tests run as the host. Native builds call the loader's callbacks.
+#[cfg(test)]
+use itinavis_plugins as host;
+#[cfg(not(test))]
+use itinavis_plugins::client as host;
+
 mod channel_policy;
 mod exec;
 pub use exec::public_key_fingerprint;
@@ -32,9 +38,9 @@ use std::{
     time::Duration,
 };
 
+use host::{Plugin, require};
 #[cfg(test)]
 use itinavis_files::Location;
-use itinavis_plugins::{Plugin, require};
 use russh::{
     Channel, ChannelMsg, client,
     keys::{self, HashAlg, PrivateKeyWithHashAlg, PublicKey, known_hosts},

@@ -12,6 +12,7 @@ image.workspace = true
 
 [dependencies]
 itinavis-plugins.workspace = true
+itinavis-network-tls = { path = "../../internal_plugins/network-tls" }
 itinavis-files = { path = "../../internal_plugins/files" }
 itinavis-analysis = { path = "../../plugins/analysis" }
 csv = "1"

@@ -9,6 +9,7 @@ authors.workspace = true
 itinavis-fs-sdk = { path = "../../sdk/itinavis-fs-sdk" }
 itinavis-files = { path = "../../internal_plugins/files" }
 itinavis-plugins.workspace = true
+itinavis-network-tls = { path = "../../internal_plugins/network-tls" }
 serde.workspace = true
 zeroize = { version = "1", features = ["serde"] }
 http = "1"

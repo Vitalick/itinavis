@@ -5,7 +5,7 @@ pub(crate) mod abi;
 pub mod sdk;
 
 register! {
-    Ftp, 2,
+    Ftp, 3,
     metadata: include_bytes!("metadata.json"),
     requires: [Files],
     optional: [],

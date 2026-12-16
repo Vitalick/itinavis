@@ -1,20 +1,13 @@
+use crate::host::{Plugin, dispatch, dispatch_bytes};
 use crate::{Config, Credentials, invalid, malformed};
 use crate::{abi, config::endpoint};
-use bytes::Bytes;
 use http::{HeaderMap, Method, Request, StatusCode};
-use http_body_util::{BodyExt, Full};
-use hyper::body::Incoming;
-use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
-use hyper_util::client::legacy::{Client as HttpClient, connect::HttpConnector};
-use hyper_util::rt::TokioExecutor;
-use itinavis_plugins::{Plugin, dispatch, dispatch_bytes};
+use itinavis_network_sdk::{Body, Client as Connection, Reader};
 use std::io::{self, ErrorKind, Read};
-use std::sync::{Arc, OnceLock};
-use std::time::{Duration, SystemTime};
-use tokio::runtime::{Builder, Runtime};
+use std::sync::Arc;
+use std::time::SystemTime;
 
 pub(crate) const XML_LIMIT: u64 = 8 * 1024 * 1024;
-type Connection = HttpClient<HttpsConnector<HttpConnector>, Full<Bytes>>;
 
 #[derive(Clone)]
 pub struct Client(Arc<Inner>);
@@ -27,29 +20,8 @@ struct Inner {
     http: Connection,
 }
 
-/// Use a shared I/O executor. The calling thread is a file worker, not a Tokio task.
-fn wait<T>(limit: Duration, future: impl Future<Output = T>) -> io::Result<T> {
-    static EXECUTOR: OnceLock<io::Result<Runtime>> = OnceLock::new();
-    if tokio::runtime::Handle::try_current().is_ok() {
-        return Err(invalid("Use an S3 client from a blocking file worker"));
-    }
-    let runtime = EXECUTOR
-        .get_or_init(|| {
-            Builder::new_multi_thread()
-                .worker_threads(2)
-                .thread_name("s3-io")
-                .enable_all()
-                .build()
-        })
-        .as_ref()
-        .map_err(|e| io::Error::new(e.kind(), "Could not start S3 I/O"))?;
-    runtime
-        .block_on(async { tokio::time::timeout(limit, future).await })
-        .map_err(|_| io::Error::new(ErrorKind::TimedOut, "S3 request timed out"))
-}
-
-/// Fetch the complete policy once per connection. Never call into the DLL
-/// per byte or pass object names, query tokens or signed URLs to it.
+/// Fetch the policy once per connection. Policy callbacks only receive mask
+/// indices. The HTTP transport receives the complete signed URL and headers.
 struct Encoding {
     key: [u64; 2],
     query: [u64; 2],
@@ -103,15 +75,7 @@ impl Client {
         account: bool,
     ) -> io::Result<Self> {
         let base = endpoint(&config, account)?;
-        let connector = HttpsConnectorBuilder::new()
-            .with_provider_and_native_roots(rustls::crypto::ring::default_provider())?
-            .https_or_http()
-            .enable_http1()
-            .build();
-        let http = HttpClient::builder(TokioExecutor::new())
-            .retry_canceled_requests(false)
-            .pool_max_idle_per_host(4)
-            .build(connector);
+        let http = Connection::new(config.timeout, 4)?;
         Ok(Self(Arc::new(Inner {
             base,
             encoding: Encoding::load()?,
@@ -166,32 +130,22 @@ impl Client {
         for &(name, value) in headers {
             builder = builder.header(name, value);
         }
-        let body = Bytes::from(body);
         let mut req = builder
-            .body(Full::new(body.clone()))
+            .body(())
             .map_err(|_| invalid("Invalid S3 request"))?;
         self.0
             .credentials
             .sign(&mut req, &body, &self.0.config.region, SystemTime::now())?;
-        let limit = self.0.config.timeout;
-        let response = wait(limit, self.0.http.request(req))?.map_err(|e| {
-            if e.is_connect() {
-                io::Error::new(
-                    ErrorKind::NotConnected,
-                    "S3 connection or TLS verification failed",
-                )
-            } else {
-                io::Error::other("S3 response was interrupted")
-            }
-        })?;
-        let (parts, stream) = response.into_parts();
+        let payload = if body.is_empty() {
+            Body::Bytes(b"")
+        } else {
+            Body::owned(body)
+        };
+        let response = self.0.http.request(req.map(|()| payload))?;
+        let (parts, body) = response.into_parts();
         let mut reply = Reply {
             headers: parts.headers,
-            body: Body {
-                stream,
-                limit,
-                current: Bytes::new(),
-            },
+            body,
         };
         let op = match method {
             Method::DELETE => abi::DELETE_STATUS,
@@ -208,7 +162,7 @@ impl Client {
 
 pub(crate) struct Reply {
     pub(crate) headers: HeaderMap,
-    pub(crate) body: Body,
+    pub(crate) body: Reader,
 }
 
 impl Reply {
@@ -258,34 +212,6 @@ impl Reply {
             _ => (ErrorKind::InvalidData, "Unexpected S3 response"),
         };
         io::Error::new(kind, format!("{message} (HTTP {})", status.as_u16()))
-    }
-}
-
-pub(crate) struct Body {
-    stream: Incoming,
-    limit: Duration,
-    current: Bytes,
-}
-
-impl Read for Body {
-    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-        if out.is_empty() {
-            return Ok(0);
-        }
-        while self.current.is_empty() {
-            let Some(frame) = wait(self.limit, self.stream.frame())? else {
-                return Ok(0);
-            };
-            if let Ok(data) = frame
-                .map_err(|_| io::Error::new(ErrorKind::UnexpectedEof, "Incomplete S3 response"))?
-                .into_data()
-            {
-                self.current = data;
-            }
-        }
-        let len = out.len().min(self.current.len());
-        out[..len].copy_from_slice(&self.current.split_to(len));
-        Ok(len)
     }
 }
 

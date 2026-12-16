@@ -1,0 +1,14 @@
+[package]
+name = "itinavis-network-sdk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+itinavis-plugins.workspace = true
+http = "1"
+
+[dev-dependencies]
+itinavis-network-tls = { path = "../../internal_plugins/network-tls" }
+tempfile = "3"

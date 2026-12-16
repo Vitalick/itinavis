@@ -1,0 +1,15 @@
+[package]
+name = "itinavis-network-tls"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "Host TLS service for Itinavis network plugins"
+
+[dependencies]
+itinavis-plugins.workspace = true
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"
+
+[dev-dependencies]
+itinavis-tls-sdk = { path = "../../sdk/itinavis-tls-sdk" }

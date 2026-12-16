@@ -32,6 +32,7 @@ fn service(responses: Vec<String>) -> (Client, JoinHandle<Vec<Recorded>>) {
 }
 
 fn listen(responses: Vec<String>) -> (Config, JoinHandle<Vec<Recorded>>) {
+    itinavis_network_tls::install();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let config = Config {
@@ -420,6 +421,7 @@ fn multipart_errors_only_abort_the_affected_upload() {
 
 #[test]
 fn unsupported_destinations_and_anonymous_writes_fail_before_io() {
+    itinavis_network_tls::install();
     for endpoint in [
         "http://example.test",
         "https://u:p@host",

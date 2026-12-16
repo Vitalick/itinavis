@@ -3,6 +3,12 @@
 //! Keys are exact UTF-8 strings. Do not normalize paths, trim slashes, decode
 //! percent signs or join a user-provided key to a local filesystem path.
 
+// Unit tests run as the host. Native builds call the loader's callbacks.
+#[cfg(test)]
+use itinavis_plugins as host;
+#[cfg(not(test))]
+use itinavis_plugins::client as host;
+
 mod auth;
 mod buckets;
 mod object;

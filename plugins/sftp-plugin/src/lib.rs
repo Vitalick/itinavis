@@ -3,6 +3,12 @@ include!("../register.rs");
 itinavis_plugins::export_host_bridge!();
 itinavis_fs_sdk::export_filesystem!(request);
 
+// Unit tests run as the host. Native builds call the loader's callbacks.
+#[cfg(test)]
+use itinavis_plugins as host;
+#[cfg(not(test))]
+use itinavis_plugins::client as host;
+
 mod files;
 mod stream;
 

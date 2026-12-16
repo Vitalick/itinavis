@@ -1,4 +1,4 @@
-//! FTP facade. Protocol state, TLS and data channels stay in the provider.
+//! FTP facade. The provider owns both channels and uses the host for TLS.
 #[cfg(test)]
 mod tests;
 #[path = "../../../sdk/native/ftp_wire.rs"]
@@ -11,6 +11,11 @@ use std::io::{self, Read};
 use wire::Command;
 use zeroize::Zeroizing;
 
+fn provider() -> io::Result<Client> {
+    itinavis_network_tls::install();
+    Client::new(Plugin::Ftp)
+}
+
 pub fn connect(url: &str, user: &str, password: &str, read_only: bool) -> io::Result<Location> {
     connect_with_account(url, user, password, "", read_only)
 }
@@ -22,7 +27,7 @@ pub fn connect_with_account(
     account: &str,
     read_only: bool,
 ) -> io::Result<Location> {
-    Client::new(Plugin::Ftp)?
+    provider()?
         .create(
             None,
             Command::Connect {
@@ -46,7 +51,7 @@ pub fn open_at(
     account: &str,
     offset: u64,
 ) -> io::Result<Box<dyn Read + Send>> {
-    Ok(Client::new(Plugin::Ftp)?
+    Ok(provider()?
         .create(
             None,
             Command::Open {

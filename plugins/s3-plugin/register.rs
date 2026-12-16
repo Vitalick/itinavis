@@ -5,9 +5,9 @@ mod abi;
 pub mod sdk;
 
 register! {
-    S3, 2,
+    S3, 3,
     metadata: include_bytes!("metadata.json"),
-    requires: [Files],
+    requires: [Files, Network],
     optional: [],
     schemes: ["s3"],
     commands: [],

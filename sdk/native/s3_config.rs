@@ -1,7 +1,9 @@
 //! Offline profile validation and account metadata shared by the host and provider.
-use crate::abi;
+use crate::{
+    abi,
+    host::{Plugin, dispatch_bytes, require},
+};
 use http::Uri;
-use itinavis_plugins::{Plugin, dispatch_bytes};
 use serde::{Deserialize, Serialize};
 use std::{io, net::IpAddr, time::Duration};
 
@@ -60,7 +62,7 @@ impl Config {
     }
 
     fn validate_profile(&self, account: bool) -> io::Result<()> {
-        let result = if itinavis_plugins::enabled(Plugin::S3) {
+        let result = if require(Plugin::S3).is_ok() {
             endpoint(self, account)
         } else {
             // Catalogs must remain readable after a provider is uninstalled.

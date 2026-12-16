@@ -1,4 +1,10 @@
 //! Read-only FTP and FTPS mounts. Unverified RNTO cannot provide a conditional commit.
+// Unit tests run as the host. Native builds call the loader's callbacks.
+#[cfg(test)]
+use itinavis_plugins as host;
+#[cfg(not(test))]
+use itinavis_plugins::client as host;
+
 mod listing;
 mod protocol;
 use itinavis_files::{Entry, FileSource, Kind, Location, Publication, child_path};
@@ -108,7 +114,7 @@ pub fn open_at(
 }
 
 fn mount(url: &str, user: &str, password: &str, account: &str) -> io::Result<Mount> {
-    itinavis_plugins::require(itinavis_plugins::Plugin::Ftp)?;
+    host::require(host::Plugin::Ftp)?;
     let (url, prefix, mode) = parse(url)?;
     let host = url
         .host_str()

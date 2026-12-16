@@ -1668,6 +1668,7 @@ plugins_trust: "Нативные плагины получают права пр
 plugins_filesystem: "Файловая система"
 plugins_terminal: "Терминал"
 plugins_interface: "Интерфейс"
+plugins_service: "Служебный"
 plugins_viewer: "Просмотрщик"
 plugins_archive: "Архив"
 plugins_content: "Содержимое"

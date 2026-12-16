@@ -3,9 +3,9 @@
 pub mod sdk;
 
 register! {
-    WebDav, 1,
+    WebDav, 2,
     metadata: include_bytes!("metadata.json"),
-    requires: [Files],
+    requires: [Files, Network],
     optional: [],
     schemes: ["webdav+http", "webdav+https"],
     commands: [],

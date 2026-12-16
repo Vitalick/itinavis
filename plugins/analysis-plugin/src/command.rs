@@ -138,7 +138,7 @@ fn path(input: Bytes) -> io::Result<PathBuf> {
 }
 
 fn command(program: &Path, requested: &Path) -> io::Result<Command> {
-    let mut command = itinavis_plugins::helper_command(program);
+    let mut command = itinavis_plugins::client::helper_command(program);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
