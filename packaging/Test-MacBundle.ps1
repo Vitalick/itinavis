@@ -25,7 +25,7 @@ foreach ($name in $modules) {
     [IO.File]::WriteAllText((Join-Path $release "plugins/$name"), "module $name")
 }
 [IO.File]::WriteAllText((Join-Path $stage 'ThirdPartyNotices.txt'), 'fixture notices')
-$version = '0.3.0'
+$version = '0.3.1'
 $files = New-ItinavisMacBundle -Stage $stage -Release $release -Version $version -Binaries $binaries -Modules $modules
 $plugins = @(
     foreach ($id in $names.Keys) {

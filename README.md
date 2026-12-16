@@ -365,6 +365,16 @@ The built-in analyzer skips links, counts hard links by name and reports incompl
 
 Include each file and directory with its parent and the root. Rows may be out of order. Duplicate paths, missing parents, paths outside the root and contradictory totals invalidate the report.
 
+## Roadmap
+
+### 0.4 — Add keys to the macOS SSH agent
+
+Itinavis 0.3.1 can use keys already loaded in the built-in `ssh-agent` on macOS. In 0.4, we plan to let you add keys to that agent directly from Itinavis.
+
+For example, on your first SFTP connection, you’ll enter the key’s passphrase and choose whether to add the key to the agent. While the key is loaded, other clients using the same agent, including `ssh` in Terminal and Git over SSH, can use it without asking for the passphrase again.
+
+macOS comes first. We’ll evaluate Windows support separately.
+
 ## Local builds
 
 Install [Rust with Cargo](https://rust-lang.org/tools/install/) 1.100 or later. Run the commands from the directory containing the workspace `Cargo.toml`. Use Python 3.9 or later for the macOS and Linux scripts.
