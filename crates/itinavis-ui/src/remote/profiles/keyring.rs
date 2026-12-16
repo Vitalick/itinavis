@@ -10,10 +10,13 @@ use std::{
 };
 use zeroize::Zeroizing;
 
+mod portability;
+pub(crate) use portability::{KeyBackup, KeyImport};
+
 const LIMIT: usize = 64 * 1024;
 static EDIT: Mutex<()> = Mutex::new(());
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Entry {
     name: String,
@@ -46,6 +49,11 @@ fn read(path: &Path) -> Result<Vec<Entry>, &'static str> {
         return Err("vault_error");
     }
     let list: Vec<Entry> = settings::read_json(path).map_err(|_| "vault_error")?;
+    validate(&list)?;
+    Ok(list)
+}
+
+fn validate(list: &[Entry]) -> Result<(), &'static str> {
     if list.len() > 64
         || list.iter().any(|e| {
             e.sealed.len() > LIMIT + 48
@@ -57,7 +65,7 @@ fn read(path: &Path) -> Result<Vec<Entry>, &'static str> {
     {
         return Err("vault_error");
     }
-    Ok(list)
+    Ok(())
 }
 
 pub(in crate::remote) fn choices() -> Result<Vec<(PathBuf, String)>, &'static str> {

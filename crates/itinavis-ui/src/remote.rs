@@ -21,7 +21,10 @@ use itinavis_ssh::{ConnectError, Connection, Options};
 use itinavis_terminal::Emulation;
 use std::sync::OnceLock;
 
-pub(super) use profiles::{Manager, ServerStore};
+pub(super) use profiles::{
+    Manager, ServerBackup, ServerImport, ServerStore,
+    keyring::{KeyBackup, KeyImport},
+};
 
 /// SSH also serves file-only connections, even without the terminal core.
 pub(crate) fn ssh_terminal_available(has: impl Fn(Plugin) -> bool) -> bool {

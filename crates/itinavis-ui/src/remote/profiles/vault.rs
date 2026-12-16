@@ -283,8 +283,12 @@ pub(super) fn encrypt(id: &str, master: &str, mut bytes: Secret) -> io::Result<V
     Ok([MAGIC.as_slice(), &salt, &nonce, &bytes].concat())
 }
 
+pub(super) fn is_sealed(data: &[u8]) -> bool {
+    data.starts_with(MAGIC) && (48..=MAX + 48).contains(&data.len())
+}
+
 pub(super) fn decrypt(id: &str, master: &str, mut data: Secret) -> io::Result<Secret> {
-    if !data.starts_with(MAGIC) || data.len() < 48 || data.len() > MAX + 48 {
+    if !is_sealed(&data) {
         return Err(denied());
     }
     let key = key(master, &data[4..20])?;

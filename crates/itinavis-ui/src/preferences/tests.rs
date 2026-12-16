@@ -32,7 +32,7 @@ async fn portable_settings_are_staged_and_cancelled_or_applied_with_plugins(
         cx.run_until_parked();
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            if id == "ctrl-," {
+            if matches!(id, "ctrl-," | "enter") {
                 win.press(id, cx);
             } else {
                 assert!(win.find(id).visible(), "{id}");
@@ -44,16 +44,41 @@ async fn portable_settings_are_staged_and_cancelled_or_applied_with_plugins(
     };
     let original = cx.update(|cx| workspace.read(cx).settings.options.compact);
     action(cx, "ctrl-,");
+    let catalog = config_file("ssh-profiles.json").unwrap();
+    let fixture = serde_json::json!({
+        "version":1, "groups":["Office"], "recent":[1], "alphabetic":false, "defaults":{},
+        "profiles":[{"id":1, "name":"Test", "group":"Office", "favorite":true,
+            "host":"example.test","user":"demo","port":22,"private_key":"/local/key","prefs":{}}]
+    });
+    std::fs::write(&catalog, serde_json::to_vec(&fixture).unwrap()).unwrap();
     action(cx, "settings-export");
+    action(cx, "enter");
     assert!(cx.did_prompt_for_new_path());
     cx.simulate_new_path_selection(|_| Some(export.clone()));
     cx.run_until_parked();
     let mut json: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&export).unwrap()).unwrap();
-    assert_eq!(json["format"], "itinavis-preferences-v1");
+    assert_eq!(json["format"], "itinavis-preferences-v2");
     assert!(json["plugins"]["values"].is_object());
     assert!(json["plugins"]["excluded"].is_array());
     assert!(json["preferences"]["startup_profile"].is_null());
+    assert_eq!(json["servers"]["profiles"][0]["host"], "example.test");
+    assert_eq!(json["servers"]["profiles"][0]["private_key"], "");
+    assert!(json.get("keys").is_none());
+    std::fs::remove_file(&catalog).unwrap();
+    let servers_only = temp.path().join("servers.json");
+    action(cx, "settings-export");
+    action(cx, "portable-all");
+    action(cx, "pref_port_servers");
+    action(cx, "enter");
+    cx.simulate_new_path_selection(|_| Some(servers_only.clone()));
+    cx.run_until_parked();
+    let subset: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&servers_only).unwrap()).unwrap();
+    assert!(subset.get("servers").is_some());
+    for key in ["preferences", "plugins", "installed", "keys"] {
+        assert!(subset.get(key).is_none());
+    }
     json["preferences"]["options"]["compact"] = (!original).into();
     let external = cx.update(|cx| workspace.read(cx).settings.viewers.external);
     json["preferences"]["viewers"]["external"] = (!external).into();
@@ -64,6 +89,8 @@ async fn portable_settings_are_staged_and_cancelled_or_applied_with_plugins(
         }
         action(cx, "settings-import");
         cx.simulate_path_prompt_response(|_| Some(vec![export.clone()]));
+        action(cx, "enter");
+        assert!(!catalog.exists());
         cx.run_until_parked();
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
@@ -75,7 +102,13 @@ async fn portable_settings_are_staged_and_cancelled_or_applied_with_plugins(
             original
         );
         action(cx, finish);
+        assert_eq!(catalog.exists(), finish == "ok");
     }
+    let imported: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&catalog).unwrap()).unwrap();
+    assert_eq!(imported["profiles"][0]["name"], "Test");
+    assert_eq!(imported["profiles"][0]["favorite"], true);
+    assert_eq!(imported["groups"][0], "Office");
     let saved = Settings::read();
     assert_eq!(saved.options.compact, !original);
     assert_eq!(saved.viewers.external, external);

@@ -25,6 +25,10 @@ The new **Icons** section in file pane settings will let you choose how much det
 
 ## Plans without a target version
 
+### Master password for settings
+
+Add an optional master password to protect application settings and encrypt exported files, including server profiles and plugin preferences. Importing a protected file will require the password. Existing JSON files will still open without one.
+
 ### Video and animated images
 
 The viewer currently shows the first frame of an animated image. Videos and animated images will play automatically when you open a preview or select another file with the preview pane open.

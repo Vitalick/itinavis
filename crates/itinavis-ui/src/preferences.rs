@@ -114,6 +114,7 @@ enum Role {
 
 struct Preferences {
     transfer_notice: Option<String>,
+    pending_import: portability::Pending,
     owner: WeakEntity<Workspace>,
     draft: Settings,
     original: Option<Vec<u8>>,
@@ -303,7 +304,8 @@ impl Preferences {
                 return false;
             }
         };
-        if let Err(mut error) = self.plugins.save(&self.draft, cx) {
+        let save_app = || self.pending_import.save_with(|| self.draft.save());
+        if let Err(mut error) = self.plugins.save(save_app, cx) {
             if let Some(pending) = pending
                 && let Err(rollback) = pending.restore()
             {
@@ -313,6 +315,10 @@ impl Preferences {
             cx.notify();
             return false;
         }
+        if let Some(servers) = self.pending_import.servers.take() {
+            self.profiles = servers.publish(&owner, cx);
+        }
+        self.pending_import.keys = None;
         if let Some(pending) = pending {
             self.associations
                 .update(cx, |editor, _| editor.accept(pending));
@@ -778,6 +784,7 @@ impl Workspace {
             .detach();
             Preferences {
                 transfer_notice: None,
+                pending_import: Default::default(),
                 owner,
                 search,
                 plugins: plugins::Plugins::new(window, cx),

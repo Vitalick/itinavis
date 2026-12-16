@@ -15,6 +15,8 @@ pub(super) mod keyring;
 mod launch;
 mod legacy;
 mod network;
+mod portability;
+pub(crate) use portability::{ServerBackup, ServerImport};
 mod rclone_picker;
 mod s3_picker;
 mod selection;

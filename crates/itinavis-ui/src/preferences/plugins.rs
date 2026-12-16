@@ -102,14 +102,16 @@ impl Plugins {
         self.draft.is_some()
     }
 
-    pub(super) fn save(&mut self, settings: &Settings, cx: &App) -> Result<(), String> {
+    pub(super) fn save(
+        &mut self,
+        save_app: impl FnOnce() -> std::io::Result<()>,
+        cx: &App,
+    ) -> Result<(), String> {
         self.read_inputs(cx)?;
         if let Some(draft) = &mut self.draft {
-            draft.save_with(|| settings.save())
+            draft.save_with(save_app)
         } else {
-            settings
-                .save()
-                .map_err(|error| format!("{} · {error}", label("settings_error")))
+            save_app().map_err(|error| format!("{} · {error}", label("settings_error")))
         }
     }
 

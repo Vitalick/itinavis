@@ -1,77 +1,30 @@
-//! An explicit, versioned preferences file. Profile directories also contain
-//! credentials, workspaces and executable associations and are never copied.
+//! Explicit transfer of selected settings. Credentials stay in the local vault.
+//! Managed identities can travel separately, still sealed with their own passwords.
+mod backup;
+mod chooser;
+
 use super::*;
 use crate::plugin_settings::State;
-use serde::{Deserialize, Serialize};
+use backup::Backup;
+use chooser::Part;
 use std::collections::BTreeSet;
-use std::io::{self, Read};
-use std::path::Path;
+use std::io;
 
-const FORMAT: &str = "itinavis-preferences-v1";
-const MAX_SIZE: u64 = 8 * 1024 * 1024;
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Backup {
-    format: String,
-    preferences: Settings,
-    installed: BTreeSet<String>,
-    plugins: State,
+#[derive(Default)]
+pub(super) struct Pending {
+    pub(super) servers: Option<remote::ServerImport>,
+    pub(super) keys: Option<remote::KeyImport>,
 }
 
-impl Backup {
-    fn new(mut preferences: Settings, plugins: State) -> Self {
-        preferences.imported = Default::default();
-        preferences.startup_profile = None;
-        preferences.viewers.external = false;
-        Self {
-            format: FORMAT.into(),
-            preferences,
-            installed: itinavis_plugins::registry()
-                .entries()
-                .iter()
-                .filter(|entry| entry.configurable())
-                .map(|entry| entry.id.clone())
-                .collect(),
-            plugins,
-        }
-    }
-
-    fn write(&self, path: &Path) -> io::Result<()> {
-        let data = serde_json::to_vec_pretty(self)?;
-        if data.len() as u64 > MAX_SIZE {
-            return Err(io::ErrorKind::FileTooLarge.into());
-        }
-        itinavis_config::write_config(path, &data)
-    }
-
-    fn load(path: &Path) -> io::Result<Self> {
-        let mut bytes = Vec::new();
-        std::fs::File::open(path)?
-            .take(MAX_SIZE + 1)
-            .read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > MAX_SIZE {
-            return Err(io::ErrorKind::FileTooLarge.into());
-        }
-        let data: Self = serde_json::from_slice(&bytes)?;
-        if data.format != FORMAT {
-            return Err(io::ErrorKind::Unsupported.into());
-        }
-        Ok(data)
-    }
-
-    fn adapt(&mut self, here: &Settings) {
-        let s = &mut self.preferences;
-        s.imported.clone_from(&here.imported);
-        s.startup_profile = here.startup_profile;
-        s.viewers.external = here.viewers.external;
-        s.read_error.clone_from(&here.read_error);
-        if s.startup_folders
-            .paths
-            .iter()
-            .any(|p| !p.as_os_str().is_empty() && !p.is_absolute())
-        {
-            s.startup_folders.clone_from(&here.startup_folders);
+impl Pending {
+    pub(super) fn save_with(&mut self, save: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+        let save_servers = || match &mut self.servers {
+            Some(servers) => servers.save_with(save),
+            None => save(),
+        };
+        match &self.keys {
+            Some(keys) => keys.save_with(save_servers),
+            None => save_servers(),
         }
     }
 }
@@ -85,16 +38,14 @@ impl Preferences {
                 Button::new("settings-export")
                     .small()
                     .ghost()
-                    .disabled(!self.plugins.ready())
                     .label(label("pref_export"))
                     .tooltip(label("pref_export_hint"))
-                    .on_click(cx.listener(|form, _, win, cx| form.export_file(win, cx))),
+                    .on_click(cx.listener(|form, _, win, cx| form.choose_parts(None, win, cx))),
             )
             .child(
                 Button::new("settings-import")
                     .small()
                     .ghost()
-                    .disabled(!self.plugins.ready())
                     .label(label("pref_import"))
                     .tooltip(label("pref_import_hint"))
                     .on_click(cx.listener(|form, _, win, cx| form.import_file(win, cx))),
@@ -123,16 +74,25 @@ impl Preferences {
         cx.notify();
     }
 
-    fn export_file(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        if !self.save_startup_paths(cx) {
+    fn export_file(&mut self, parts: &BTreeSet<Part>, win: &mut Window, cx: &mut Context<Self>) {
+        if parts.contains(&Part::Startup) && !self.save_startup_paths(cx) {
             return;
         }
-        self.collect_patterns(cx);
-        let plugins = match self.plugins.snapshot(cx) {
-            Ok(p) => p,
-            Err(e) => return self.finish_file(Err(e), cx),
+        if parts.contains(&Part::Viewers) {
+            self.collect_patterns(cx);
+        }
+        let plugins = if parts.contains(&Part::Plugins) {
+            match self.plugins.snapshot(cx) {
+                Ok(p) => Some(p),
+                Err(e) => return self.finish_file(Err(e), cx),
+            }
+        } else {
+            None
         };
-        let backup = Backup::new(self.draft.clone(), plugins);
+        let backup = match Backup::new(&self.draft, parts, plugins) {
+            Ok(backup) => backup,
+            Err(e) => return self.finish_file(Err(e.to_string()), cx),
+        };
         let dir = std::env::home_dir().unwrap_or_default();
         let picker = cx.prompt_for_new_path(&dir, Some("itinavis-settings.json"));
         cx.spawn_in(win, async move |owner, cx| {
@@ -173,9 +133,9 @@ impl Preferences {
                 Ok(Err(e)) => Err(e.to_string()),
                 _ => return,
             };
-            let _ = owner.update_in(cx, |s, win, cx| {
-                let message = result.and_then(|data| s.stage_backup(data, win, cx));
-                s.finish_file(message, cx);
+            let _ = owner.update_in(cx, |s, win, cx| match result {
+                Ok(backup) => s.choose_parts(Some(backup), win, cx),
+                Err(error) => s.finish_file(Err(error), cx),
             });
         })
         .detach();
@@ -184,42 +144,95 @@ impl Preferences {
     fn stage_backup(
         &mut self,
         mut data: Backup,
+        parts: &BTreeSet<Part>,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<String, String> {
-        data.adapt(&self.draft);
-        let skipped = self
-            .plugins
-            .import(data.plugins, &data.installed, win, cx)?;
-        self.draft = data.preferences;
-        self.preview(win, cx);
-        self.patterns = self
-            .draft
-            .viewers
-            .formats
-            .iter()
-            .map(|rule| {
-                (
-                    rule.kind.name(),
-                    cx.new(|cx| InputState::new(win, cx).default_value(rule.patterns.clone())),
-                )
-            })
-            .collect();
-        for (field, path) in self
-            .startup_paths
-            .iter()
-            .zip(&self.draft.startup_folders.paths)
+        let draft = data
+            .adapt(&self.draft, parts)
+            .map_err(|e| format!("{} · {e}", label("pref_import_error")))?;
+        // Validate every selected section before changing any part of the draft.
+        let servers = data
+            .servers
+            .filter(|_| parts.contains(&Part::Servers))
+            .map(remote::ServerBackup::prepare)
+            .transpose()
+            .map_err(label)?;
+        let keys = data
+            .keys
+            .filter(|_| parts.contains(&Part::Keys))
+            .map(remote::KeyBackup::prepare)
+            .transpose()
+            .map_err(label)?;
+        let skipped = if let Some(plugins) = data.plugins.filter(|_| parts.contains(&Part::Plugins))
         {
-            field.update(cx, |f, cx| {
-                f.set_value(path.to_string_lossy().into_owned(), win, cx)
-            });
+            self.plugins.import(plugins, &data.installed, win, cx)?
+        } else {
+            0
+        };
+        self.draft = draft;
+        if parts.contains(&Part::Interface) {
+            self.preview(win, cx);
         }
-        self.reset_layout = false;
-        self.update_session = false;
-        self.current = false;
+        if parts.contains(&Part::Viewers) {
+            self.patterns = self
+                .draft
+                .viewers
+                .formats
+                .iter()
+                .map(|rule| {
+                    (
+                        rule.kind.name(),
+                        cx.new(|cx| InputState::new(win, cx).default_value(rule.patterns.clone())),
+                    )
+                })
+                .collect();
+        }
+        if parts.contains(&Part::Startup) {
+            for (field, path) in self
+                .startup_paths
+                .iter()
+                .zip(&self.draft.startup_folders.paths)
+            {
+                field.update(cx, |f, cx| {
+                    f.set_value(path.to_string_lossy().into_owned(), win, cx)
+                });
+            }
+            self.reset_layout = false;
+        }
+        if parts.contains(&Part::Terminal) {
+            self.update_session = false;
+        }
+        if parts.contains(&Part::Panes) {
+            self.current = false;
+        }
         let mut message = label("pref_imported");
+        if parts.contains(&Part::Plugins) {
+            message.push(' ');
+            message.push_str(&label("pref_port_restart"));
+        }
         if skipped > 0 {
             message.push_str(&format!(" {} {skipped}", label("pref_skipped")));
+        }
+        if let Some(servers) = servers {
+            if servers.skipped > 0 {
+                message.push_str(&format!(
+                    " {} {}",
+                    label("pref_port_skipped_servers"),
+                    servers.skipped
+                ));
+            }
+            self.pending_import.servers = Some(servers);
+        }
+        if let Some(keys) = keys {
+            if keys.skipped > 0 {
+                message.push_str(&format!(
+                    " {} {}",
+                    label("pref_port_skipped_keys"),
+                    keys.skipped
+                ));
+            }
+            self.pending_import.keys = Some(keys);
         }
         Ok(message)
     }

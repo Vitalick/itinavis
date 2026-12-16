@@ -289,7 +289,15 @@ Itinavis requests a bind address of `127.0.0.1`. All imported rules start disabl
 
 ## Transfer settings
 
-In **Settings**, click **Export JSON** to save app preferences, viewer modes and plugin options. On the other computer, choose **Import JSON**, review the draft, then choose **Apply** or **OK**. **Cancel** discards the draft. Unknown plugin options are skipped and counted. Restart to apply plugin activation changes. This file may include folder paths. It excludes login credentials, keys, connection profiles, external-program associations and open tabs.
+1. Open **Settings > Export JSON** and choose what to save. You can select the interface, startup, file panes, viewers, transfers, terminal, plugins, servers and encrypted SSH keys separately.
+2. On the other computer, choose **Settings > Import JSON** and open the file. Only sections present in the file appear. Older settings files still work.
+3. Choose the sections, click **Load selection**, then **Apply** or **OK**. **Cancel** discards the pending import. Restart Itinavis if you changed which plugins are enabled.
+
+**Servers** includes groups and favorites. A profile with the same name in the same group stays unchanged. Check imported port forwarding rules and session logging before enabling them. Unknown storage providers and unavailable plugin settings are skipped.
+
+**Encrypted SSH keys** is off by default. Select it on both computers to transfer copies stored in Itinavis. Each key keeps its original master password. Existing keys with the same name or fingerprint stay unchanged. Choose external key files again on the destination computer.
+
+The JSON file itself is unencrypted and may show folder paths, server addresses and usernames. It excludes saved passwords, file associations and open tabs.
 
 ## Import settings
 
