@@ -321,6 +321,10 @@ async fn drive_tiles_keep_catalog_order_and_offer_hidden_drives_in_overflow(
             .zip(labels)
             .map(|(&path, name)| {
                 let mut drive = Drive::new(path, DriveKind::Local);
+                drive.space = Some(Space {
+                    available: 12_345,
+                    total: 45_678,
+                });
                 drive.label = name.into();
                 drive
             })
@@ -354,7 +358,15 @@ async fn drive_tiles_keep_catalog_order_and_offer_hidden_drives_in_overflow(
                     .windows(2)
                     .all(|pair| pair[0].right() <= pair[1].left())
             );
-            let geometry = (selector, tiles, win.find("drive-space").bounds());
+            let space = win.find("drive-space");
+            let info = space.label().unwrap();
+            assert!(info.starts_with(&super::label("drive_free")));
+            assert!(!info.contains(labels[selected]));
+            assert!(
+                p.drive_title(&p.drives.items[selected], cx)
+                    .contains(labels[selected])
+            );
+            let geometry = (selector, tiles, space.bounds());
             assert_eq!(baseline.get_or_insert(geometry), &geometry);
             let quads = win.painted_quads();
             for (bounds, active) in std::iter::once((selector, false)).chain(

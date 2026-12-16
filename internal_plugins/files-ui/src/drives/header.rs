@@ -51,20 +51,15 @@ pub(super) fn selector_id(root: &Path, device: Option<&Path>) -> SharedString {
     }
 }
 
-fn details(drive: &Drive, name: &str) -> String {
-    let mut parts = Vec::new();
-    if !name.is_empty() {
-        parts.push(name.to_owned());
-    }
-    if let Some(space) = drive.space {
-        parts.push(format!(
+fn free_space(drive: &Drive) -> Option<String> {
+    drive.space.map(|space| {
+        format!(
             "{} {} / {}",
             label("drive_free"),
             format_size(space.available, false),
             format_size(space.total, false)
-        ));
-    }
-    parts.join(" · ")
+        )
+    })
 }
 
 impl FilePane {
@@ -119,10 +114,10 @@ impl FilePane {
             DriveKind::Optical => parts.push(label("drive_optical")),
             DriveKind::Local => {}
         }
-        let info = details(drive, name);
-        if !info.is_empty() {
-            parts.push(info);
+        if !name.is_empty() {
+            parts.push(name.to_owned());
         }
+        parts.extend(free_space(drive));
         parts.join(" · ")
     }
 
@@ -149,11 +144,11 @@ impl FilePane {
             || self.path_label(root).to_string(),
             |d| self.drive_title(d, cx),
         );
-        let info = self.drives.server.clone().unwrap_or_else(|| {
-            current
-                .map(|d| details(d, self.drive_name(d, cx)))
-                .unwrap_or_default()
-        });
+        let info = self
+            .drives
+            .server
+            .clone()
+            .or_else(|| current.and_then(free_space));
         div()
             .relative()
             .flex_shrink_0()
@@ -234,7 +229,7 @@ impl FilePane {
                                     .py_0p5()
                                     .items_center()
                                     .overflow_x_scroll()
-                                    .when(!info.is_empty(), |d| d.max_w(relative(0.5)))
+                                    .when(info.is_some(), |d| d.max_w(relative(0.5)))
                                     .children(self.drives.items.iter().enumerate().map(
                                         |(i, drive)| {
                                             let path = drive.root.clone();
@@ -274,10 +269,11 @@ impl FilePane {
                                 ),
                             )
                         })
-                        .when(!info.is_empty(), |row| {
+                        .when_some(info, |row, info| {
                             row.child(
                                 div()
                                     .id("drive-space")
+                                    .aria_label(info.clone())
                                     .test_support()
                                     .flex_1()
                                     .min_w_0()
