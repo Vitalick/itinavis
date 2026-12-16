@@ -172,7 +172,9 @@ impl FilePane {
         if !self.ready() || i >= self.entries.len() {
             return;
         }
-        cx.emit(PaneEvent::Activate);
+        // The right-button gesture consumes mouse-down before the workspace
+        // can move keyboard focus away from a terminal or text field.
+        cx.emit(PaneEvent::FocusList);
         self.select(i, cx);
         // Delay the first toggle until a release or a drag. A long press
         // opens the same menu as Shift+F10 without modifying any marks.

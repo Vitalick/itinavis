@@ -14,6 +14,101 @@ fn settle_dialog(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn right_drag_returns_keyboard_focus_to_the_file_list(cx: &mut TestAppContext) {
+    use gpui_kit::{
+        MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, px, size,
+    };
+    use std::path::Path;
+
+    let temp = tempfile::tempdir().unwrap();
+    let paths = ["first.txt", "second.txt"].map(|name| {
+        let path = temp.path().join(name);
+        std::fs::write(&path, "unchanged").unwrap();
+        Arc::<Path>::from(path)
+    });
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1280.), px(900.)));
+    cx.run_until_parked();
+    for action in ["ctrl-,", "pref_marking", "right_marks", "ok", "ctrl-down"] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            if action.starts_with("ctrl-") {
+                win.press(action, cx);
+            } else {
+                win.click(action, cx);
+            }
+        })
+        .unwrap();
+        settle_dialog(cx);
+    }
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(
+            win.find(("local-command", workspace.read(cx).active))
+                .focused(),
+            Some(true)
+        );
+        let [start, end] = paths.map(|path| win.find(path).bounds().center());
+        let button = MouseButton::Right;
+        win.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent {
+                position: start,
+                button,
+                click_count: 1,
+                ..Default::default()
+            }),
+            cx,
+        );
+        win.dispatch_event(
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position: end,
+                pressed_button: Some(button),
+                ..Default::default()
+            }),
+            cx,
+        );
+        win.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                position: end,
+                button,
+                click_count: 1,
+                ..Default::default()
+            }),
+            cx,
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(workspace.read(cx).active_pane(cx).selected_items().len(), 2);
+        assert!(workspace.read(cx).focus.is_focused(win));
+        win.press("ctrl-m", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("batch_name").focused(), Some(true));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn rename_checks_collisions_and_keeps_each_panes_command_draft(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     std::fs::write(temp.path().join("first.txt"), "first").unwrap();

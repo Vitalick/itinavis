@@ -62,6 +62,7 @@ pub enum PaneEvent {
     ExpandActivity,
     DropFiles(Box<FolderDrop>),
     Activate,
+    FocusList,
     Reveal,
     Selection,
     OpenFile,

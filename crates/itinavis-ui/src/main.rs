@@ -461,8 +461,11 @@ impl Workspace {
                     }
                     workspace.select_tab(id, win, cx);
                 }
-                PaneEvent::Activate => {
+                PaneEvent::Activate | PaneEvent::FocusList => {
                     workspace.activate(id, cx);
+                    if matches!(event, PaneEvent::FocusList) {
+                        win.focus(&workspace.focus, cx);
+                    }
                     cx.notify();
                 }
                 PaneEvent::OpenPath => {
