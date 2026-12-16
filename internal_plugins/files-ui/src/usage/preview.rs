@@ -105,6 +105,31 @@ impl FilePane {
         None
     }
 
+    pub(crate) fn measure_marked_folders(
+        &mut self,
+        paths: impl IntoIterator<Item = PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.options.folder_space != FolderSpace::MarkAndMeasure
+            || (self.folder.source.is_remote() && !self.options.auto_measure_remote)
+            || !self.ready()
+            || self.nested_map_selection()
+        {
+            return;
+        }
+        let mut changed = false;
+        for path in paths {
+            if self.marked.contains(&path) && !self.measurement_pending(&path) {
+                self.enqueue_measurement(path, false, cx);
+                changed = true;
+            }
+        }
+        if changed {
+            cx.emit(PaneEvent::Selection);
+            cx.notify();
+        }
+    }
+
     pub(super) fn request_measurement(
         &mut self,
         path: PathBuf,
@@ -117,6 +142,12 @@ impl FilePane {
         {
             return;
         }
+        self.enqueue_measurement(path, refresh, cx);
+        cx.emit(PaneEvent::Selection);
+        cx.notify();
+    }
+
+    fn enqueue_measurement(&mut self, path: PathBuf, refresh: bool, cx: &mut Context<Self>) {
         let location = self.folder.at(path.clone());
         if refresh {
             self.invalidate_sizes(&location, cx);
@@ -129,8 +160,6 @@ impl FilePane {
         {
             self.sizes.queue.push_back(path);
         }
-        cx.emit(PaneEvent::Selection);
-        cx.notify();
     }
 
     pub(super) fn next_measurement(&mut self, cx: &mut Context<Self>) {

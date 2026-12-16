@@ -201,28 +201,57 @@ impl FilePane {
         {
             return volume.id.clone();
         }
-        format!("{:?}|{}|{}", drive.kind, drive.root.display(), drive.label)
+        // macOS previously stored personal names and icons with an empty
+        // volume label. Keep the same key before and after the async probe.
+        let label = if mac_disk_id(drive.device.as_deref()).is_some() {
+            ""
+        } else {
+            &drive.label
+        };
+        format!("{:?}|{}|{label}", drive.kind, drive.root.display())
     }
 
     pub(super) fn drive_name<'a>(&'a self, drive: &'a Drive, cx: &App) -> &'a str {
-        self.columns
+        let name = self
+            .columns
             .drives
             .get(&self.drive_key(drive, cx))
             .map(|s| s.name.as_str())
             .filter(|s| !s.is_empty())
-            .unwrap_or(&drive.label)
+            .unwrap_or(&drive.label);
+        if name.is_empty() && mac_disk_id(drive.device.as_deref()).is_some() {
+            return drive
+                .root
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default();
+        }
+        name
     }
 
     pub(super) fn drive_caption(&self, drive: &Drive, cx: &App) -> SharedString {
-        let root = self.short_root(&drive.root);
-        if self.folder.source.is_remote() || self.options.drive_labels == DriveLabels::Letter {
+        self.drive_caption_for(drive, self.options.drive_labels, cx)
+    }
+
+    pub(super) fn drive_caption_for(
+        &self,
+        drive: &Drive,
+        style: DriveLabels,
+        cx: &App,
+    ) -> SharedString {
+        if self.folder.source.is_remote() {
+            return self.short_root(&drive.root);
+        }
+        let root = mac_disk_id(drive.device.as_deref())
+            .map_or_else(|| self.short_root(&drive.root), |id| id.to_owned().into());
+        if style == DriveLabels::Letter {
             return root;
         }
         let name = self.drive_name(drive, cx);
         if name.is_empty() {
             return root;
         }
-        match self.options.drive_labels {
+        match style {
             DriveLabels::Letter => root,
             DriveLabels::LetterName => format!("{root} {name}").into(),
             DriveLabels::IconName => name.to_owned().into(),

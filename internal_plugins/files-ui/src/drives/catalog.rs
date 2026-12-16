@@ -36,6 +36,24 @@ fn same_mount(a: &Drive, b: &Drive) -> bool {
     a.root == b.root && a.device == b.device
 }
 
+#[cfg(target_os = "macos")]
+fn volume_name(root: &Path) -> Option<String> {
+    use objc2::rc::autoreleasepool;
+    use objc2_foundation::{NSString, NSURL, NSURLVolumeLocalizedNameKey};
+
+    autoreleasepool(|_| {
+        let url = NSURL::from_directory_path(root)?;
+        let mut value = None;
+        // SAFETY: Foundation writes an optional object for this read-only
+        // resource key. Check that it is an NSString before reading it.
+        unsafe {
+            url.getResourceValue_forKey_error(&mut value, NSURLVolumeLocalizedNameKey)
+                .ok()?;
+        }
+        Some(value?.downcast::<NSString>().ok()?.to_string())
+    })
+}
+
 pub(super) struct Catalog {
     pub drives: Vec<Drive>,
     pub places: Vec<(&'static str, PathBuf)>,
@@ -173,6 +191,12 @@ impl Catalog {
                 let mut sample = drive.clone();
                 let job = cx.background_spawn(async move {
                     sample.probe();
+                    #[cfg(target_os = "macos")]
+                    if mac_disk_id(sample.device.as_deref()).is_some()
+                        && let Some(name) = volume_name(&sample.root)
+                    {
+                        sample.label = name;
+                    }
                     let volume = super::computer::Volume::probe(&sample);
                     (sample, volume)
                 });
@@ -218,6 +242,12 @@ impl Catalog {
 mod tests {
     use super::{Catalog, Drive, DriveKind, HashMap};
     use gpui_kit::{AppContext, Entity, Task, TestAppContext};
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn startup_volume_has_a_display_name_even_without_a_mount_basename() {
+        assert!(super::volume_name(std::path::Path::new("/")).is_some_and(|name| !name.is_empty()));
+    }
 
     fn pending(cx: &mut TestAppContext, drive: Drive) -> Entity<Catalog> {
         cx.new(|cx| Catalog {

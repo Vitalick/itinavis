@@ -508,7 +508,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.transfers.exit == exit::Exit::Stopping {
+        if self.transfers.exit.stopping() {
             return;
         }
         let items = work.manifest.entries();
@@ -575,7 +575,7 @@ impl Workspace {
         {
             op.finish(result);
             self.transfers.recovery.retire(op, cx);
-            if self.transfers.exit != exit::Exit::Stopping {
+            if !self.transfers.exit.stopping() {
                 // Emit once at the state transition, independent of toast visibility.
                 signal(op.completion_sound(&self.settings.transfer));
                 op.notify(&self.settings.transfer, window, cx);
@@ -621,7 +621,7 @@ impl Workspace {
                 };
                 let _ = owner.update_in(cx, |w, window, cx| {
                     w.finish_transfer(id, result, window, cx);
-                    if w.transfers.exit == exit::Exit::Stopping {
+                    if w.transfers.exit.stopping() {
                         w.close_when_idle(window, cx);
                         return;
                     }

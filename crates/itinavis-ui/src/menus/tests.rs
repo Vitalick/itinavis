@@ -300,7 +300,92 @@ use itinavis_files::{LocalFiles, Location};
 use std::sync::Arc;
 
 #[gpui_kit::test]
+async fn mac_menu_follows_the_active_window_and_its_customizations(cx: &mut TestAppContext) {
+    use super::native::NativeCommand;
+    use gpui_kit::{OperatingSystem, OwnedMenuItem, PlatformInfo, PlatformTarget};
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    cx.set_platform_info(PlatformInfo {
+        os: OperatingSystem::Mac,
+        target: PlatformTarget::Native,
+    });
+    let (first, original) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            Workspace::workspace_window(folder.clone(), cx)
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    let view = MENUS.iter().position(|m| m.id == "view-menu").unwrap();
+    let command = cx
+        .update_window(first, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.try_find("files-menu").is_none());
+            for id in ["search_files", "preferences", "window-new"] {
+                assert!(win.find(id).visible(), "{id}");
+            }
+            let menus = cx.get_menus().unwrap();
+            assert_eq!(menus[0].name.as_ref(), "Itinavis");
+            assert_eq!(menus.len(), MENUS.len() + 1);
+            let rows = menus.into_iter().nth(view + 1).unwrap().items;
+            rows.into_iter()
+                .find_map(|row| match row {
+                    OwnedMenuItem::Action { action, .. }
+                        if action.as_any().downcast_ref::<NativeCommand>()
+                            == Some(&NativeCommand::Builtin(Item::Hidden)) =>
+                    {
+                        Some(action)
+                    }
+                    _ => None,
+                })
+                .expect("Show hidden files in the native View menu")
+        })
+        .unwrap();
+    let (second, active) = cx
+        .update(|cx| Workspace::workspace_window(folder, cx))
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    let hidden = |w: &Workspace| w.tab_options(w.active).show_hidden;
+    let before = cx.update(|cx| {
+        assert_eq!(cx.active_window(), Some(second));
+        let before = hidden(active.read(cx));
+        cx.dispatch_action(command.as_ref());
+        before
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert_eq!(hidden(original.read(cx)), before);
+        assert_eq!(hidden(active.read(cx)), !before);
+        active.update(cx, |w, cx| {
+            let bars = &mut w.settings.bars;
+            let mut rows = bars.menu(view);
+            rows.iter_mut()
+                .find(|r| r.item() == Some(Item::Hidden))
+                .unwrap()
+                .hidden = true;
+            bars.set_menu(view, rows);
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    cx.update_window(second, |_, win, cx| {
+        win.render_frame(cx);
+        let menus = cx.get_menus().unwrap();
+        assert!(!menus[view+1].items.iter().any(|row| {
+            matches!(row, OwnedMenuItem::Action { action, .. } if action.partial_eq(command.as_ref()))
+        }));
+    }).unwrap();
+}
+
+#[gpui_kit::test]
 async fn secondary_press_keeps_search_triggers_stable(cx: &mut TestAppContext) {
+    crate::tests::use_window_menu(cx);
     use gpui_kit::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput};
     let temp = tempfile::tempdir().unwrap();
     let folder = Location {
@@ -660,6 +745,7 @@ fn modifiers(win: &mut gpui_kit::Window, cx: &mut gpui_kit::App, modifiers: Modi
 
 #[gpui_kit::test]
 async fn alt_tab_and_drive_shortcuts_do_not_activate_the_file_menu(cx: &mut TestAppContext) {
+    crate::tests::use_window_menu(cx);
     use super::AltSnapshot;
     let temp = tempfile::tempdir().unwrap();
     let folder = Location {
@@ -873,6 +959,7 @@ async fn toolbar_selectors_animate_each_open_and_restore_focus(cx: &mut TestAppC
 async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
     cx: &mut TestAppContext,
 ) {
+    crate::tests::use_window_menu(cx);
     let temp = tempfile::tempdir().unwrap();
     let folder = Location {
         source: Arc::new(LocalFiles),
@@ -1211,6 +1298,7 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
 async fn file_design_menu_follows_the_tab_and_can_return_to_the_pane_default(
     cx: &mut TestAppContext,
 ) {
+    crate::tests::use_window_menu(cx);
     use itinavis_files_ui::{FileDesign, FileLayout};
 
     let temp = tempfile::tempdir().unwrap();
@@ -1326,6 +1414,7 @@ async fn file_design_menu_follows_the_tab_and_can_return_to_the_pane_default(
 
 #[gpui_kit::test]
 async fn file_new_tab_submenu_opens_beside_file_in_the_last_active_pane(cx: &mut TestAppContext) {
+    crate::tests::use_window_menu(cx);
     let temp = tempfile::tempdir().unwrap();
     let folder = Location {
         source: Arc::new(LocalFiles),
@@ -1399,6 +1488,7 @@ async fn file_new_tab_submenu_opens_beside_file_in_the_last_active_pane(cx: &mut
 
 #[gpui_kit::test]
 async fn saving_and_previewing_a_command_require_separate_confirmation(cx: &mut TestAppContext) {
+    crate::tests::use_window_menu(cx);
     let temp = tempfile::tempdir().unwrap();
     let folder = Location {
         source: Arc::new(LocalFiles),

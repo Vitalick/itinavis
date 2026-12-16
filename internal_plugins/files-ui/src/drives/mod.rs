@@ -20,6 +20,16 @@ mod tests;
 use catalog::Catalog;
 pub(super) use status::MarkedSize;
 
+// macOS exposes a short BSD identifier even for the startup volume, whose
+// mount point is just "/". Keep the mount path for all file operations.
+fn mac_disk_id(device: Option<&Path>) -> Option<&str> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let id = device?.file_name()?.to_str()?;
+    id.starts_with("disk").then_some(id)
+}
+
 #[cfg(windows)]
 fn is_share(root: &Path) -> bool {
     use std::path::{Component, Prefix};

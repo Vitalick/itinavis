@@ -47,12 +47,7 @@ impl FilePane {
             }
         } else {
             self.mark(cx);
-            if self.options.folder_space == FolderSpace::MarkAndMeasure
-                && (!self.folder.source.is_remote() || self.options.auto_measure_remote)
-                && self.marked.contains(&path)
-            {
-                self.request_measurement(path, false, cx);
-            }
+            self.measure_marked_folders([path], cx);
         }
     }
 

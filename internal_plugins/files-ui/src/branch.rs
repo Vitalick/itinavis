@@ -103,7 +103,11 @@ impl FilePane {
                 Button::new("leave-branch")
                     .small()
                     .ghost()
-                    .label(format!("{} · Ctrl+B", label("menu_branch")))
+                    .label(format!(
+                        "{} · {}",
+                        label("menu_branch"),
+                        itinavis::shortcut("Ctrl+B")
+                    ))
                     .on_click(cx.listener(|p, _, _, cx| p.toggle_branch_view(cx))),
             )
             .when(skipped > 0, |d| {

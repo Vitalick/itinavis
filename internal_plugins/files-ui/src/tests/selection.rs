@@ -121,6 +121,50 @@ async fn right_click_opens_item_or_background_actions_in_both_modes(cx: &mut Tes
 }
 
 #[gpui_kit::test]
+async fn right_click_measures_a_newly_marked_local_folder(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("Documents");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("file"), b"hello").unwrap();
+    let location = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let options = PaneOptions {
+        right_button_marks: true,
+        ..Default::default()
+    };
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(location, options, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    for (mode, marked, size) in [
+        (crate::FolderSpace::Mark, true, None),
+        (crate::FolderSpace::MarkAndMeasure, false, None),
+        (crate::FolderSpace::MarkAndMeasure, true, Some(5)),
+    ] {
+        cx.update_window(window, |_, win, cx| {
+            pane.update(cx, |p, _| p.options.folder_space = mode);
+            win.render_frame(cx);
+            win.right_click(Arc::<Path>::from(dir.as_path()), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        pane.update(cx, |p, _| {
+            assert_eq!(p.marked.contains(&dir), marked);
+            assert_eq!(p.current().unwrap().size, size);
+            assert_eq!(p.marked_size.bytes, u128::from(size.unwrap_or_default()));
+        });
+    }
+}
+
+#[gpui_kit::test]
 async fn shift_click_ctrl_click_and_right_drag(cx: &mut TestAppContext) {
     let options = PaneOptions {
         right_button_marks: true,
@@ -182,7 +226,11 @@ async fn shift_click_ctrl_click_and_right_drag(cx: &mut TestAppContext) {
     })
     .unwrap();
     cx.run_until_parked();
-    pane.update(cx, |p, _| assert_eq!(p.marked.len(), 3));
+    pane.update(cx, |p, _| {
+        assert_eq!(p.marked.len(), 3);
+        assert!(p.scan.is_none());
+        p.options.auto_measure_remote = true;
+    });
     for marked in [0, 3] {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
@@ -221,6 +269,11 @@ async fn shift_click_ctrl_click_and_right_drag(cx: &mut TestAppContext) {
                 }),
                 cx,
             );
+            let p = pane.read(cx);
+            for path in ["/root/alpha", "/root/beta"] {
+                assert_eq!(p.measurement_pending(Path::new(path)), marked != 0);
+            }
+            assert!(!p.measurement_pending(Path::new("/root/a.log")));
         })
         .unwrap();
         cx.run_until_parked();

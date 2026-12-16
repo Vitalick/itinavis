@@ -36,6 +36,7 @@ struct RightDrag {
     position: Point<Pixels>,
     last: usize,
     mark: bool,
+    folders: Vec<PathBuf>,
     hold: Option<Task<()>>,
 }
 
@@ -222,6 +223,7 @@ impl FilePane {
             position,
             last: i,
             mark: !self.marked.contains(&self.entries[i].path),
+            folders: Vec::new(),
             hold: Some(hold),
         });
     }
@@ -235,7 +237,9 @@ impl FilePane {
         };
         drag.hold = None;
         for j in i.min(drag.last)..=i.max(drag.last) {
-            self.set_mark(j, drag.mark);
+            if self.set_mark(j, drag.mark) && drag.mark && self.entries[j].kind == Kind::Folder {
+                drag.folders.push(self.entries[j].path.clone());
+            }
         }
         self.select(i, cx);
         self.gestures.last_mark = drag.mark.then_some(i);
@@ -244,10 +248,17 @@ impl FilePane {
     }
 
     pub(super) fn finish_right(&mut self, cx: &mut Context<Self>) {
-        if let Some(drag) = self.gestures.drag.take()
-            && drag.hold.is_some()
-        {
+        let Some(mut drag) = self.gestures.drag.take() else {
+            return;
+        };
+        if drag.hold.is_some() {
             self.mark(cx);
+            if let Some(entry) = self.current().filter(|e| e.kind == Kind::Folder) {
+                drag.folders.push(entry.path.clone());
+            }
         }
+        // A size result can re-sort the rows. Finish the gesture before
+        // starting any scans, and keep paths rather than row indices.
+        self.measure_marked_folders(drag.folders, cx);
     }
 }

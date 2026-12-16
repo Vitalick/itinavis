@@ -166,6 +166,10 @@ async fn document_window_reuses_tabs_and_guards_drafts(cx: &mut TestAppContext) 
     let body = format!("{}\nconst value = 42;", "// source\n".repeat(2400));
     std::fs::write(&file.path, &body).unwrap();
     let start = folder.clone();
+    cx.set_platform_info(gpui_kit::PlatformInfo {
+        os: gpui_kit::OperatingSystem::Mac,
+        target: gpui_kit::PlatformTarget::Native,
+    });
     let (window, owner) = cx
         .update(|cx| {
             gpui_kit::init(cx);
@@ -223,7 +227,7 @@ async fn document_window_reuses_tabs_and_guards_drafts(cx: &mut TestAppContext) 
             assert!(s.preview.is_some());
             s.toggle_mode(win, cx);
             assert!(s.preview.is_none());
-            s.add(Document::draft(folder), win, cx);
+            s.add(Document::draft(folder.clone()), win, cx);
             assert_eq!(s.tabs.len(), 2);
             s.tabs[1]
                 .input
@@ -250,10 +254,6 @@ async fn document_window_reuses_tabs_and_guards_drafts(cx: &mut TestAppContext) 
                 .iter()
                 .all(|t| !t.dirty(cx))
         )
-    });
-    cx.set_platform_info(gpui_kit::PlatformInfo {
-        os: gpui_kit::OperatingSystem::Mac,
-        target: gpui_kit::PlatformTarget::Native,
     });
     for key in ["cmd-s", "ctrl-s"] {
         let before = std::fs::read_to_string(temp.path().join("draft.txt")).unwrap();
@@ -292,11 +292,25 @@ async fn document_window_reuses_tabs_and_guards_drafts(cx: &mut TestAppContext) 
                 .update(cx, |i, cx| i.set_value("unfinished", win, cx));
         })
         .unwrap();
-        owner.update(cx, |w, cx| {
-            w.dismiss_preview();
-            assert!(!w.request_exit(win, cx));
-            assert!(win.has_active_dialog(cx));
-        });
+        owner.update(cx, |w, _| w.dismiss_preview());
+    })
+    .unwrap();
+    let (other, _) = cx
+        .update(|cx| Workspace::workspace_window(folder, cx))
+        .await
+        .unwrap();
+    let quit = |cx: &mut TestAppContext| {
+        cx.update_window(other, |_, win, cx| {
+            win.render_frame(cx);
+            win.press("cmd-q", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| assert_eq!(cx.windows().len(), 2));
+    };
+    quit(cx);
+    cx.update_window(window, |_, win, cx| {
+        assert!(win.has_active_dialog(cx));
         win.render_frame(cx);
         win.click("exit-cancel", cx);
         owner.update(cx, |w, cx| w.show_documents(cx));
@@ -310,4 +324,13 @@ async fn document_window_reuses_tabs_and_guards_drafts(cx: &mut TestAppContext) 
         );
     })
     .unwrap();
+    cx.run_until_parked();
+    quit(cx);
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("exit-confirm", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| assert!(cx.windows().is_empty()));
 }

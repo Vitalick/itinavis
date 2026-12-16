@@ -11,8 +11,10 @@ use serde::{Deserialize, Serialize};
 mod bars;
 mod dialogs;
 mod layout;
+mod native;
 pub(crate) use bars::{Bar, Bars, MenuRow};
 pub(crate) use layout::{MENUS, Menu};
+pub(super) use native::bind_native_commands;
 #[cfg(test)]
 mod tests;
 
@@ -234,6 +236,9 @@ impl Item {
         if self == Self::CloseWindow && cfg!(windows) {
             return "Alt+F4";
         }
+        if self == Self::Hidden && cfg!(any(windows, target_os = "macos")) {
+            return "Ctrl+Shift+.";
+        }
         self.for_layout(legacy).default_key()
     }
 }
@@ -320,10 +325,12 @@ impl MenuState {
 
 impl Workspace {
     fn checked(&self, cmd: Item, cx: &App) -> bool {
-        let options = self.tab_options(self.active);
+        if !self.files.contains_key(&self.active) {
+            return false;
+        }
         match cmd {
-            Item::Hidden => options.show_hidden,
-            Item::Brackets => options.brackets,
+            Item::Hidden => self.tab_options(self.active).show_hidden,
+            Item::Brackets => self.tab_options(self.active).brackets,
             Item::Branch => self.active_pane(cx).branch_view(),
             Item::Brief => self.active_pane(cx).brief(),
             Item::Detailed => {
@@ -422,6 +429,8 @@ impl Workspace {
             return (!matches!(
                 cmd,
                 NewWindow
+                    | CloseWindow
+                    | Settings
                     | Theme
                     | Transfers
                     | About
@@ -912,7 +921,11 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if e.modifiers.alt && win.is_window_active() && !win.has_active_dialog(cx) {
+        if !cx.platform_info().is_mac()
+            && e.modifiers.alt
+            && win.is_window_active()
+            && !win.has_active_dialog(cx)
+        {
             self.menus
                 .alt_pressed_here
                 .get_or_insert_with(|| AltSnapshot::sample(cx));
@@ -981,25 +994,6 @@ impl Workspace {
         });
         let (ink, _, _) = menu_button_colors(cx.theme());
         let icon = img(icon.clone()).size_4().mx_1().flex_shrink_0();
-        #[cfg(target_os = "macos")]
-        if win.is_fullscreen()
-            && let Some(controls) = &self.mac_controls
-        {
-            return div()
-                .id("title-bar")
-                .test_support()
-                .flex()
-                .items_center()
-                .flex_shrink_0()
-                .h(px(34.))
-                .w_full()
-                .bg(cx.theme().title_bar)
-                .text_color(ink)
-                .child(controls.render())
-                .child(icon)
-                .child(row.flex_1().min_w_0())
-                .into_any_element();
-        }
         let title = gpui_kit::component::TitleBar::new()
             .bg(cx.theme().title_bar)
             .text_color(ink)
@@ -1008,7 +1002,7 @@ impl Workspace {
                     win.remove_window();
                 }
             }))
-            .child(icon);
+            .when(!cx.platform_info().is_mac(), |bar| bar.child(icon));
         #[cfg(windows)]
         let title = title.when(crate::administrator::active(), |bar| {
             bar.child(
@@ -1104,6 +1098,15 @@ impl Workspace {
 
     pub(super) fn menu_bar(&self, win: &Window, cx: &Context<Self>) -> AnyElement {
         let width = win.viewport_size().width;
+        if cx.platform_info().is_mac() {
+            let row = div()
+                .flex()
+                .items_center()
+                .justify_end()
+                .pr_1()
+                .child(self.window_actions(width < win.rem_size() * 52., cx));
+            return self.title_row(row, win, cx);
+        }
         #[cfg(windows)]
         let width = if crate::administrator::active() {
             width - win.rem_size() * 7.

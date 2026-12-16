@@ -2,11 +2,11 @@
 //! has its own encoder and never passes through this translation.
 use std::borrow::Cow;
 
-/// Translate a GPUI binding to its macOS equivalent. Leave system shortcuts
-/// for quitting and switching applications to the OS.
+/// Keep the usual Mac shortcuts for quitting, minimizing and switching apps.
 pub fn mac_binding(key: &str) -> Cow<'_, str> {
     match key {
         "ctrl-q" => "cmd-y".into(),
+        "ctrl-m" => "cmd-shift-r".into(),
         "ctrl-alt-n" => "cmd-n".into(),
         "ctrl-n" => "cmd-alt-s".into(),
         "ctrl-tab" | "ctrl-shift-tab" => key.into(),
@@ -80,6 +80,8 @@ mod tests {
             ("Ctrl+,", "cmd-,", "⌘,"),
             ("Alt+Enter", "alt-enter", "⌥↩"),
             ("Ctrl+Q", "cmd-y", "⌘Y"),
+            ("Ctrl+M", "cmd-shift-r", "⇧⌘R"),
+            ("Ctrl+Shift+.", "cmd-shift-.", "⇧⌘."),
             ("Ctrl+N", "cmd-alt-s", "⌥⌘S"),
             ("Ctrl+Alt+N", "cmd-n", "⌘N"),
             ("Ctrl+Shift+Tab", "ctrl-shift-tab", "⌃⇧⇥"),
