@@ -56,6 +56,7 @@ impl Guide {
         let tx = &self.events;
         let mut method = self.method.clone();
         let mut fingerprint = None;
+        let mut unlocked = None;
         let result = match &method {
             AuthMethod::Auto
             | AuthMethod::PreferInteractive
@@ -67,7 +68,7 @@ impl Guide {
             AuthMethod::Password => password(ssh, user, tx, secret, false, false).await?,
             AuthMethod::Key(path) => {
                 let (result, fp) = self
-                    .key(ssh, user, path, secret)
+                    .key(ssh, user, path, secret, &mut unlocked)
                     .await?
                     .ok_or(ConnectError::Cancelled)?;
                 fingerprint = Some(fp);
@@ -132,7 +133,8 @@ impl Guide {
                         if !candidates.is_empty()
                             && let Some(index) = self.choose(&candidates).await?
                             && let AuthMethod::Key(path) = &candidates[index].method
-                            && let Some((answer, fp)) = self.key(ssh, user, path, "").await?
+                            && let Some((answer, fp)) =
+                                self.key(ssh, user, path, "", &mut unlocked).await?
                         {
                             fingerprint = Some(fp);
                             method = AuthMethod::Key(path.clone());
@@ -178,6 +180,12 @@ impl Guide {
         for _ in 0..4 {
             match result {
                 AuthResult::Success => {
+                    if matches!(method, AuthMethod::Key(_))
+                        && let Some(key) = unlocked
+                        && let Some((client, identities)) = running_agent().await
+                    {
+                        offer_identity(tx, client, &identities, &key).await?;
+                    }
                     return send(tx, LoginEvent::Accepted(method, fingerprint)).await;
                 }
                 AuthResult::Failure {
@@ -272,8 +280,28 @@ impl Guide {
         user: &str,
         path: &Path,
         secret: &str,
+        unlocked: &mut Option<Arc<keys::PrivateKey>>,
     ) -> Result<Option<(AuthResult, String)>, ConnectError> {
         stage(&self.events, Stage::Key).await?;
+        // A pinned key must never silently select another identity from the agent.
+        let mac_agent = cfg!(all(target_os = "macos", not(test)));
+        if mac_agent && matches!(self.method, AuthMethod::Key(_)) {
+            let known = self
+                .managed
+                .iter()
+                .find(|k| k.id == path)
+                .and_then(|k| k.fingerprint.clone())
+                .or_else(|| key_text(path).and_then(|bytes| key_fingerprint(&bytes)));
+            if let Some(fp) = known
+                && let Some((mut agent, identities)) = running_agent().await
+                && let Some(id) = identities
+                    .into_iter()
+                    .find(|id| id.public_key().fingerprint(HashAlg::Sha256).to_string() == fp)
+            {
+                let answer = super::use_identity(ssh, user, id, &mut agent).await?;
+                return Ok(Some((answer, fp)));
+            }
+        }
         let bytes = if path.to_str().is_some_and(|s| s.starts_with(MANAGED_PREFIX)) {
             let item = self
                 .managed
@@ -323,11 +351,61 @@ impl Guide {
         } else {
             None
         };
+        let key = Arc::new(key);
         let answer = ssh
-            .authenticate_publickey(user, PrivateKeyWithHashAlg::new(Arc::new(key), hash))
+            .authenticate_publickey(user, PrivateKeyWithHashAlg::new(key.clone(), hash))
             .await?;
+        if mac_agent
+            && matches!(
+                answer,
+                AuthResult::Success
+                    | AuthResult::Failure {
+                        partial_success: true,
+                        ..
+                    }
+            )
+        {
+            *unlocked = Some(key);
+        }
         Ok(Some((answer, fp)))
     }
+}
+
+async fn running_agent() -> Option<(LocalAgent, Vec<AgentIdentity>)> {
+    tokio::time::timeout(Duration::from_secs(3), async {
+        let mut client = local_agent(Agent::OpenSsh).await.ok()?;
+        let ids = client.request_identities().await.ok()?;
+        Some((client, ids))
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+async fn offer_identity(
+    tx: &Sender<LoginEvent>,
+    mut client: LocalAgent,
+    identities: &[AgentIdentity],
+    key: &keys::PrivateKey,
+) -> Result<(), ConnectError> {
+    let fingerprint = key.public_key().fingerprint(HashAlg::Sha256).to_string();
+    if identities
+        .iter()
+        .any(|id| id.public_key().fingerprint(HashAlg::Sha256).to_string() == fingerprint)
+    {
+        return Ok(());
+    }
+    if matches!(
+        ask(tx, Prompt::AddToAgent { fingerprint }).await?,
+        Answer::AddToAgent
+    ) && !matches!(
+        tokio::time::timeout(Duration::from_secs(3), client.add_identity(key, &[])).await,
+        Ok(Ok(()))
+    ) {
+        // The server already accepted the key. A failure to cache it is non-fatal.
+        ask(tx, Prompt::AgentAddFailed).await?;
+    }
+    Ok(())
 }
 
 async fn password(

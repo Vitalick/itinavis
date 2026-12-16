@@ -102,6 +102,48 @@ impl Attempt {
         let mut section = section(cx);
         let mut inputs = Vec::new();
         match &question.prompt {
+            Prompt::AddToAgent { fingerprint } => {
+                return section
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(label("agent_add_title")),
+                    )
+                    .child(div().text_color(cx.theme().link).child(fingerprint.clone()))
+                    .child(label("agent_add_hint"))
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(
+                                Button::new("agent-skip")
+                                    .small()
+                                    .label(label("agent_skip"))
+                                    .on_click(cx.listener(|a, _, _, cx| a.reply(Answer::Skip, cx))),
+                            )
+                            .child(
+                                Button::new("agent-add")
+                                    .small()
+                                    .primary()
+                                    .label(label("agent_add"))
+                                    .on_click(
+                                        cx.listener(|a, _, _, cx| a.reply(Answer::AddToAgent, cx)),
+                                    ),
+                            ),
+                    )
+                    .into_any_element();
+            }
+            Prompt::AgentAddFailed => {
+                return section
+                    .child(label("agent_failed"))
+                    .child(
+                        Button::new("agent-continue")
+                            .small()
+                            .label(label("agent_continue"))
+                            .on_click(cx.listener(|a, _, _, cx| a.reply(Answer::Skip, cx))),
+                    )
+                    .into_any_element();
+            }
             Prompt::Host {
                 algorithm,
                 fingerprint,
@@ -709,7 +751,12 @@ impl Render for Attempt {
         let ask = self.question().is_some();
         let trust = matches!(
             self.question().map(|p| &p.prompt),
-            Some(Prompt::Host { .. } | Prompt::ReplaceHost { .. })
+            Some(
+                Prompt::Host { .. }
+                    | Prompt::ReplaceHost { .. }
+                    | Prompt::AddToAgent { .. }
+                    | Prompt::AgentAddFailed
+            )
         );
         let change_method = self.can_change_method();
         let entering = !storage

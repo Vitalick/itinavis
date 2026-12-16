@@ -337,3 +337,49 @@ fn identity_files_are_scoped_to_the_literal_host() {
         [dir.path().join(".ssh/mine")]
     );
 }
+
+#[tokio::test]
+async fn agent_requires_separate_consent_and_can_fail_without_losing_the_session() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    for (answer, accept, agent_ok) in [
+        (Answer::Skip, false, false),
+        (Answer::Trust, false, false),
+        (Answer::AddToAgent, true, true),
+        (Answer::AddToAgent, true, false),
+    ] {
+        let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+        let fp = key.public_key().fingerprint(HashAlg::Sha256).to_string();
+        let (client, mut peer) = tokio::io::duplex(8192);
+        let (events, rx) = async_channel::unbounded();
+        let offer = offer_identity(&events, AgentClient::connect(client).dynamic(), &[], &key);
+        let user = async {
+            let LoginEvent::Prompt(Prompt::AddToAgent { fingerprint }, reply) =
+                rx.recv().await.unwrap()
+            else {
+                panic!("missing consent");
+            };
+            assert_eq!(fingerprint, fp);
+            assert!(reply.try_send(answer).is_ok());
+            if !accept {
+                assert_eq!(peer.read(&mut [0]).await.unwrap(), 0);
+                return;
+            }
+            let size = peer.read_u32().await.unwrap();
+            let mut payload = vec![0; size as usize];
+            peer.read_exact(&mut payload).await.unwrap();
+            assert_eq!(payload[0], 17); // SSH_AGENTC_ADD_IDENTITY
+            peer.write_all(&[0, 0, 0, 1, if agent_ok { 6 } else { 5 }])
+                .await
+                .unwrap();
+            if !agent_ok {
+                let LoginEvent::Prompt(Prompt::AgentAddFailed, reply) = rx.recv().await.unwrap()
+                else {
+                    panic!("missing notice");
+                };
+                assert!(reply.try_send(Answer::Skip).is_ok());
+            }
+        };
+        let (result, ()) = tokio::join!(offer, user);
+        result.unwrap();
+    }
+}

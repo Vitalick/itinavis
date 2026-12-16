@@ -496,7 +496,11 @@ impl Attempt {
             return;
         };
         let answer = match question.prompt {
-            Prompt::Host { .. } | Prompt::ReplaceHost { .. } | Prompt::Choose(_) => return,
+            Prompt::AddToAgent { .. }
+            | Prompt::AgentAddFailed
+            | Prompt::Host { .. }
+            | Prompt::ReplaceHost { .. }
+            | Prompt::Choose(_) => return,
             Prompt::Challenge { .. } => Answer::Responses(Zeroizing::new(
                 question
                     .inputs

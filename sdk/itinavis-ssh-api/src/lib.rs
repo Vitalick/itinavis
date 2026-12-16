@@ -188,6 +188,10 @@ pub struct Candidate {
 
 #[derive(Serialize, Deserialize)]
 pub enum Prompt {
+    AddToAgent {
+        fingerprint: String,
+    },
+    AgentAddFailed,
     Host {
         algorithm: String,
         fingerprint: String,
@@ -215,6 +219,7 @@ pub enum Prompt {
 
 #[derive(Serialize, Deserialize)]
 pub enum Answer {
+    AddToAgent,
     Trust,
     /// Separate consent, never fulfilled by the initial-trust response.
     ReplaceHost {
