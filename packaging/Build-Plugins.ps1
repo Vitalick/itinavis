@@ -60,15 +60,12 @@ function Install-ItinavisLibrary([string]$Source, [string]$Output) {
 Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 try {
     . "$PSScriptRoot/PluginNames.ps1"
-    $moduleNames = Get-ItinavisModuleNames $extension
-    $providers = @($moduleNames.Keys | Where-Object { !$Name -or $_ -cin $Name } | Sort-Object)
-    foreach ($id in $Name) {
-        if ($id -cnotin $providers) { throw "No registered Cargo provider named '$id'." }
-    }
-    if (!$providers.Count) { throw 'No registered native providers.' }
-    if ($Destination -and (!$Name -or $providers.Count -ne 1)) {
+    if ($Destination -and $Name.Count -ne 1) {
         throw 'An explicit destination is only supported for an individual module.'
     }
+    $moduleNames = Get-ItinavisModuleNames $extension $Name
+    $providers = @($moduleNames.Keys)
+    if (!$providers.Count) { throw 'No registered native providers.' }
     if (!$PSCmdlet.ShouldProcess(($providers -join ', '), "Build $profile plugins for $platform")) { return }
     if ($Linker) { [Environment]::SetEnvironmentVariable($linkerKey, $Linker) }
     $env:RUSTC = $Rustc

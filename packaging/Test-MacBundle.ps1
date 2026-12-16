@@ -15,7 +15,8 @@ foreach ($name in $binaries) {
 . (Join-Path $PSScriptRoot 'PluginNames.ps1')
 $names = Get-ItinavisModuleNames 'dylib'
 $modules = @($names.Values | Sort-Object)
-if ($modules.Count -ne 17 -or $names.ContainsKey('compat') -or $names.ContainsKey('pdf') -or
+if ($modules.Count -ne 18 -or $names.Contains('compat') -or $names.Contains('pdf') -or
+    $names['network'] -ne 'service-network.dylib' -or
     $names['web'] -ne 'viewer-web.dylib' -or $names['table'] -ne 'viewer-table.dylib') {
     throw 'Unexpected macOS native module layout.'
 }

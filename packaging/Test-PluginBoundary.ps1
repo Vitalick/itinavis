@@ -4,6 +4,26 @@
 $ErrorActionPreference = 'Stop'
 Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 try {
+    # Selective builds must stage dependencies first and never pull in optional providers.
+    . "$PSScriptRoot/PluginNames.ps1"
+    $ext = if ($IsWindows) { 'dll' } elseif ($IsMacOS) { 'dylib' } else { 'so' }
+    $catalog = Get-ItinavisModuleNames $ext
+    $count = if ($IsWindows) { 20 } else { 18 }
+    if ($catalog.Count -ne $count -or $catalog['network'] -cne "service-network.$ext") {
+        throw "Unexpected native module layout for $ext."
+    }
+    foreach ($case in @(
+        @{ Request='http'; Expect='network,webdav,http' }
+        @{ Request='s3'; Expect='network,s3' }
+        @{ Request='ftp'; Expect='ftp' }
+        @{ Request='sftp'; Expect='ssh,sftp' }
+        @{ Request=@('webdav','s3','network'); Expect='network,webdav,s3' }
+    )) {
+        $selection = Get-ItinavisModuleNames $ext $case.Request
+        if (($selection.Keys -join ',') -cne $case.Expect) {
+            throw "Unexpected dependencies for $($case.Request): $($selection.Keys -join ', ')"
+        }
+    }
     $engines = @(
         'itinavis-ssh', 'russh', 'russh-sftp', 'ssh-key',
         'itinavis-s3', 'aws-sigv4', 'aws-credential-types', 'rusqlite', 'libsqlite3-sys',
@@ -21,6 +41,9 @@ try {
         $leaks = @($names | Where-Object { $_ -in $engines -or $_ -like 'itinavis-*-plugin' -or
             $_ -in 'pulldown-cmark','yaml-rust' })
         if ($leaks.Count) { throw "$hostPackage links plugin implementations: $($leaks -join ', ')" }
+        foreach ($shared in 'itinavis-network-tls','rustls','ring') {
+            if ($shared -notin $names) { throw "$hostPackage is missing the shared TLS dependency $shared" }
+        }
         Write-Output "$hostPackage has no embedded SQL, SSH, S3 or native plugin engine dependency."
     }
     # GPUI needs images for the app itself. Only the viewer's direct
@@ -32,11 +55,12 @@ try {
     $providers = @{
         ssh = @('itinavis-ssh', 'russh', 'ssh-key')
         sftp = @('russh-sftp')
-        s3 = @('itinavis-s3', 'aws-sigv4', 'aws-credential-types')
+        s3 = @('itinavis-s3', 'aws-sigv4', 'aws-credential-types', 'itinavis-network-sdk')
         sql = @('rusqlite', 'libsqlite3-sys')
-        ftp = @()
+        ftp = @('itinavis-tls-sdk')
         http = @()
-        webdav = @()
+        network = @('hyper', 'itinavis-network-sdk', 'itinavis-tls-sdk')
+        webdav = @('itinavis-network-sdk')
         analysis = @()
         import = @()
         json = @()
@@ -56,6 +80,8 @@ try {
         $expected = $providers[$id]
         $leaks = @($names | Where-Object {
             ($_ -in $engines -and $_ -notin $expected) -or $_ -like 'gpui*' -or
+            $_ -eq 'itinavis-network-tls' -or ($id -ne 'network' -and $_ -in 'hyper','hyper-util') -or
+            ($id -in 's3','ftp','webdav','http','network' -and $_ -in 'rustls','ring','hyper-rustls','tokio-rustls') -or
             ($_ -like 'itinavis-*-plugin' -and $_ -ne $name)
         })
         if ($leaks.Count) { throw "$name embeds unexpected dependencies: $($leaks -join ', ')" }

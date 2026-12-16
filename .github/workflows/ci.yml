@@ -60,10 +60,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./packaging/Test-Install.ps1
-        - name: Check WCX, WFX, WLX and WDX in isolated test profiles
-          if: runner.os == 'Windows'
-          shell: pwsh
-          run: ./packaging/Test-Compat.ps1 -Release
+      - name: Check WCX, WFX, WLX and WDX in isolated test profiles
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./packaging/Test-Compat.ps1 -Release
       - uses: actions/upload-artifact@v4
         with:
           name: preview-${{ matrix.os }}

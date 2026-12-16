@@ -142,13 +142,14 @@ $answer = '{"method":"capabilities","id":"hello"}' | & (Join-Path $target 'itina
 if ($LASTEXITCODE -or $answer.id -ne 'hello' -or $answer.code -ne 0) {throw 'Portable API smoke test failed'}
 $libraries = @{}
 foreach ($file in Get-ChildItem -LiteralPath (Join-Path $source 'plugins') -File -Filter '*.dll') {
-    if ($file.BaseName -cnotmatch '^(filesystem|terminal|viewer|interface|content|archive|multi)-([a-z0-9-]+)$') {
+    if ($file.BaseName -cnotmatch '^(filesystem|terminal|viewer|interface|content|archive|service|multi)-([a-z0-9-]+)$') {
         throw "Unexpected plugin filename: $file"
     }
     $libraries.Add($Matches[2], $file.Name)
 }
 $nativeIds = @($libraries.Keys)
-if ($nativeIds.Count -ne 19 -or $libraries['json'] -ne 'viewer-json.dll' -or $libraries['analysis'] -ne 'multi-analysis.dll' -or
+if ($nativeIds.Count -ne 20 -or $libraries['network'] -ne 'service-network.dll' -or
+    $libraries['json'] -ne 'viewer-json.dll' -or $libraries['analysis'] -ne 'multi-analysis.dll' -or
     $libraries['table'] -ne 'viewer-table.dll' -or $libraries['web'] -ne 'viewer-web.dll' -or
     $libraries['svg'] -ne 'viewer-svg.dll' -or $libraries['compat'] -ne 'multi-compat.dll') {
     throw 'Unexpected native module layout'
@@ -191,8 +192,20 @@ foreach ($id in $nativeIds) {
 & $setup -NoShortcut -Destination $minimal -Plugins http
 $inventory = Get-ItinavisTestModules $minimal
 foreach ($id in $nativeIds) {
-    if ($inventory[$id].enabled -ne ($id -in 'ssh','sftp','http','webdav')) { throw "Unexpected HTTP dependencies: $id" }
+    if ($inventory[$id].enabled -ne ($id -in 'ssh','sftp','http','webdav','network')) { throw "Unexpected HTTP dependencies: $id" }
 }
+$storage = Join-Path $base 'storage'
+& $setup -NoShortcut -Destination $storage -Plugins ftp
+$inventory = Get-ItinavisTestModules $storage
+foreach ($id in $nativeIds) {
+    if ($inventory[$id].enabled -ne ($id -eq 'ftp')) { throw "Unexpected FTP dependencies: $id" }
+}
+& $setup -NoShortcut -Destination $storage -Plugins s3
+$inventory = Get-ItinavisTestModules $storage
+foreach ($id in $nativeIds) {
+    if ($inventory[$id].enabled -ne ($id -in 'ftp','s3','network')) { throw "Unexpected S3 dependencies: $id" }
+}
+& $setup -NoShortcut -Destination $storage -Uninstall
 & $setup -NoShortcut -Destination $minimal -Plugins viewer,json
 $inventory = Get-ItinavisTestModules $minimal
 foreach ($id in 'json','toml','yaml','markdown','pdf','image','svg','table','web') {

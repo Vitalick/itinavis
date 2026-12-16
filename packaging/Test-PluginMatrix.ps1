@@ -36,7 +36,11 @@ try {
         @{Name='sftp-without-ssh'; Include=@('sftp')},
         @{Name='sftp-with-ssh'; Include=@('ssh','sftp')},
         @{Name='http-only'; Include=@('http')},
-        @{Name='http-with-webdav'; Include=@('http','webdav')},
+        @{Name='network-only'; Include=@('network')},
+        @{Name='without-network'; Include=@('ftp','http','webdav','s3')},
+        @{Name='disabled-network'; Include=@('ftp','http','webdav','s3','network'); Disable='network'},
+        @{Name='http-with-webdav'; Include=@('http','webdav','network')},
+        @{Name='s3-with-network'; Include=@('s3','network')},
         @{Name='disabled-ssh'; Disable='ssh'},
         @{Name='partial'; Omit=@('ftp','s3','ssh','image','pdf','yaml','markdown')},
         @{Name='json-only'; Include=@('json')},
@@ -78,6 +82,10 @@ try {
         $ssh = $registry.plugins | Where-Object id -eq 'ssh'
         $sftp = $registry.plugins | Where-Object id -eq 'sftp'
         $http = $registry.plugins | Where-Object id -eq 'http'
+        $network = $registry.plugins | Where-Object id -eq 'network'
+        $ftp = $registry.plugins | Where-Object id -eq 'ftp'
+        $webdav = $registry.plugins | Where-Object id -eq 'webdav'
+        $s3 = $registry.plugins | Where-Object id -eq 's3'
         if ($case.Name -eq 'broken') {
             $sql = $registry.plugins | Where-Object id -eq 'sql'
             $bad = $registry.plugins | Where-Object id -eq 'broken-manifest'
@@ -87,8 +95,28 @@ try {
                 throw 'Invalid providers were not isolated from working modules.'
             }
         }
-        if (!$http -or 'webdav' -notin $http.requires) { throw 'HTTP must declare its WebDAV dependency' }
-        if ($case.Name -eq 'http-only' -and
+        if (!$network -or $network.builtin -or $network.kind -ne 'service' -or
+            'service' -notin $network.kinds -or $network.settings.Count) {
+            throw 'The shared network provider must be a service without settings.'
+        }
+        if ('network' -notin $webdav.requires -or 'network' -notin $s3.requires -or 'network' -in $ftp.requires) {
+            throw 'Only S3 and WebDAV must depend directly on the network service.'
+        }
+        if ($case.Name -in 'without-network','disabled-network') {
+            $status = if ($case.Disable) { 'disabled' } else { 'missing' }
+            if ($network.status -ne $status -or $network.enabled -or !$ftp.enabled) {
+                throw "Unexpected network or FTP state in $($case.Name)"
+            }
+            foreach ($provider in $s3,$webdav) {
+                if ($provider.enabled -or $provider.status -ne 'dependency' -or 'network' -notin $provider.blocked_by) {
+                    throw "$($provider.id) did not report the unavailable network service in $($case.Name)"
+                }
+            }
+        }
+        if ($case.Name -eq 'network-only' -and !$network.enabled) { throw 'Network service cannot load on its own.' }
+        if ($case.Name -eq 's3-with-network' -and !$s3.enabled) { throw 'S3 failed to load with the network service.' }
+        if (!$http -or 'webdav' -notin $http.requires -or 'network' -in $http.requires) { throw 'HTTP must depend on WebDAV for networking' }
+        if ($case.Name -in 'http-only','without-network','disabled-network' -and
             ($http.enabled -or $http.status -ne 'dependency' -or 'webdav' -notin $http.blocked_by)) {
             throw 'HTTP did not report the missing WebDAV engine'
         }
@@ -105,6 +133,10 @@ try {
         }
         if ($case.Name -eq 'full' -and @($registry.plugins | Where-Object { !$_.enabled }).Count) {
             throw 'The full installation has disabled providers.'
+        }
+        if ($case.Name -eq 'full' -and ($registry.plugins.Count -ne (11 + $modules.Count) -or
+            @($registry.plugins | Where-Object builtin).Count -ne 11)) {
+            throw 'Expected eleven built-ins and all native providers in the full installation.'
         }
         foreach ($entry in $registry.plugins | Where-Object enabled) {
             if (!$entry.name.en -or !$entry.name.ru -or !$entry.description.en -or !$entry.description.ru -or
@@ -176,7 +208,17 @@ try {
             }
             $proc.Dispose()
         }
+        # Each successful case contains full copies of the test programs.
+        # Retain failed cases for diagnostics, release successful ones as we go.
+        $completed = (Resolve-Path -LiteralPath $folder).Path
+        if ([IO.Path]::GetDirectoryName($completed) -cne [IO.Path]::GetFullPath($base) -or
+            [IO.Path]::GetFileName($completed) -cne $case.Name -or
+            (Get-Item -LiteralPath $completed).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw "Unexpected test folder: $completed"
+        }
+        Remove-Item -LiteralPath $completed -Force -Recurse
     }
+    [IO.Directory]::Delete($base, $false)
 } finally {
     $env:ITINAVIS_DISABLE_PLUGINS = $previous
     Pop-Location

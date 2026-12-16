@@ -15,7 +15,7 @@ $ErrorActionPreference = 'Stop'
 $Destination = [System.IO.Path]::GetFullPath($Destination)
 $native = @{}
 foreach ($base in 'multi-analysis','filesystem-ftp','filesystem-http','filesystem-s3','filesystem-sftp',
-        'filesystem-webdav','interface-import','interface-sql','terminal-ssh','viewer-image','viewer-json',
+        'filesystem-webdav','interface-import','interface-sql','service-network','terminal-ssh','viewer-image','viewer-json',
         'viewer-markdown','viewer-pdf','viewer-toml','viewer-yaml','viewer-table','viewer-web','viewer-svg','multi-compat') {
     $native.Add(($base -split '-', 2)[1], "plugins\$base.dll")
 }
@@ -43,6 +43,7 @@ $requested = @($Plugins -split ',' | ForEach-Object {
 if ($Plugins -and !$requested.Count) { throw 'Specify plugin identifiers or use -CoreOnly.' }
 if ('sftp' -in $requested) { $requested += 'ssh' }
 if ('http' -in $requested) { $requested += 'webdav' }
+if ('webdav' -in $requested -or 's3' -in $requested) { $requested += 'network' }
 $selected = foreach ($id in $requested) {
     if ($native.ContainsKey($id)) { $native[$id] }
     elseif ($id -notin $builtins) { throw "Unknown plugin: $id" }

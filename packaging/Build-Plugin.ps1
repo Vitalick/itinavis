@@ -1,5 +1,5 @@
 #Requires -Version 7.2
-# Build one native plugin from this checkout without compiling the applications.
+# Build one native plugin and its required providers without compiling the applications.
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [Parameter(Mandatory)]

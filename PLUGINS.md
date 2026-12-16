@@ -10,7 +10,7 @@ The core package runs with an empty `plugins/` directory. Put trusted modules in
 - **Plugin settings** appears only when a loaded module declares options. For example, change image orientation handling or the table column width. Apply the changes and reopen the preview. Cancelling leaves the last applied values in place.
 - If a provider fails to load, the other modules remain available. A restored tab displays the missing plugin ID. Restore or enable the module and restart to use that tab again.
 - Run `itinavis-cli plugins` to print the same registry. `--workspace DIRECTORY` or `--portable` selects the profile. For a single process, `ITINAVIS_DISABLE_PLUGINS=ssh,s3` disables the named modules.
-- On Windows, run `.\Install-Itinavis.ps1 -CoreOnly` in the extracted package for a new local installation. With a full archive, `.\Install-Itinavis.ps1 -Plugins sftp,json,markdown` installs those modules and SSH. Selecting HTTP also installs WebDAV. Selective updates retain other installed modules. Use Settings to disable them.
+- On Windows, run `.\Install-Itinavis.ps1 -CoreOnly` in the extracted package for a new local installation. With a full archive, `.\Install-Itinavis.ps1 -Plugins sftp,json,markdown` installs those modules and SSH. Selecting HTTP adds WebDAV and the shared network service. Selecting S3 or WebDAV also adds that service. Selective updates retain other installed modules. Use Settings to disable them.
 - To build a package from source, build the release applications as described in the README. For the full set, run `./packaging/Build-Plugins.ps1 -Release` and then `./packaging/Package.ps1`. Run `./packaging/Package.ps1 -CoreOnly` to omit the optional binaries.
 
 Both packages ship the same UI and CLI executables. Local files, local shells, text and hex previews, syntax highlighting, search, editing, transfers, serial ports, TCP, Telnet and the rclone adapter are built in. The adapter needs a separate rclone executable. You can still disable built-in tools under **Settings > Plugins**. The local file and terminal surfaces always remain available there.
@@ -19,7 +19,9 @@ Both packages ship the same UI and CLI executables. Local files, local shells, t
 | --- | --- | --- |
 | `ssh` | `terminal-ssh` | SSH sessions and commands |
 | `sftp` | `filesystem-sftp` | Remote files over SSH. Requires `ssh`. |
-| `s3`, `ftp`, `webdav` | `filesystem-s3`, `filesystem-ftp`, `filesystem-webdav` | Object storage, FTP/FTPS and WebDAV |
+| `network` | `service-network` | Shared HTTP client. No tabs, commands or settings of its own. |
+| `s3`, `webdav` | `filesystem-s3`, `filesystem-webdav` | Object storage and WebDAV. Both require `network`. |
+| `ftp` | `filesystem-ftp` | FTP and FTPS. Independent of `network`. |
 | `http` | `filesystem-http` | HTTP and HTTPS files. Requires `webdav`. |
 | `sql`, `import` | `interface-sql`, `interface-import` | SQLite queries and XML session import |
 | `analysis` | `multi-analysis` | Disk usage data and map layout |
@@ -106,6 +108,16 @@ Virtual folders receive `{"op":"list","path":"/"}` and return a JSON array such 
 Space and `itinavis-cli analyze . --depth 0` calculate a summary. Local scans stream directory entries. A first detailed analysis needs another pass if only a total is cached. Completed maps can supply totals and nested views.
 
 To install a map provider, use `"kind":"content","adapter":"size-map"` with the executable basename and install the `analysis` module. The first active provider in ID order handles local maps. `ITINAVIS_SIZE_ANALYZER` overrides that choice. The program must accept `--no-gui --max-depth 0 --scan <folder> --export <report.csv>`, print a summary like `5 files, 3 folders, 1234 logical bytes, 0 scan errors`, and export columns `path`, `kind` and `logical_bytes`. Include the absolute root and all descendants. Kinds are `file` and `directory`. The host removes the temporary report.
+
+## Share a service between native plugins
+
+Update the applications and network modules together when switching from an older package. A selective build such as `./packaging/Build-Plugins.ps1 -Name http` stages `network`, `webdav` and `http` in dependency order. Disabling `network` blocks S3, WebDAV and HTTP on the next launch. FTP, FTPS, SSH and SFTP remain independent of it.
+
+The UI and CLI each supply the TLS client for their process through `itinavis-tls-sdk`. The built-in implementation owns Rustls, Ring, certificate validation and TLS sessions. The plugin owns the socket. The HTTP service provides a single runtime, separate connection pools and streaming responses through `itinavis-network-sdk`. The caller controls credentials, request signing and redirects. A network service handles sensitive headers and data, so install only trusted modules. SSH uses its own protocol implementation. Rendering stays in the GUI application.
+
+To expose a shared operation, register a native slot, use the `service` type for a provider with no other role, and export a versioned C entry point returning a table of functions. A provider with other roles can also expose services. See `plugins/network-plugin/register.rs` and `sdk/itinavis-network-sdk/src/abi.rs` in the source tree.
+
+Declare each directly used provider in `requires` or `optional` in the consumer's `register.rs`. Include `itinavis_plugins::export_host_bridge!();` once in each native client. For policy checks and dispatch, use `itinavis_plugins::client` to keep registry discovery in the application. After discovery, use the service SDK. Its bindings call `service_symbol` for direct active dependencies or `builtin_service` for host services. These unsafe calls require the exact C signature. Never pass Rust objects across the boundary. Release handles in the allocating module. Missing optional services return no entry point. Missing required services and dependency cycles block only affected modules. In a standalone Rust host, call `itinavis_network_tls::install()` before using these SDKs. For plain HTTP only, `itinavis_plugins::registry()` also suffices.
 
 ## Update a native module
 
