@@ -12,7 +12,38 @@ fn number(text: String) -> Div {
         .child(text)
 }
 
+fn sorted_rows(sizes: &[u64]) -> Vec<usize> {
+    let mut order: Vec<_> = (0..sizes.len()).collect();
+    order.sort_unstable_by_key(|&i| (std::cmp::Reverse(sizes[i]), i));
+    order
+}
+
 impl SpaceAnalysis {
+    pub(super) fn sort_live(&mut self, cx: &App) {
+        if self.hovered_row.is_none()
+            && let Some(scan) = self.live_scan(cx)
+        {
+            self.order = sorted_rows(&scan.row_sizes());
+        }
+    }
+
+    fn hover_row(&mut self, row: usize, over: bool, cx: &mut Context<Self>) {
+        if over {
+            self.hovered_row = Some(row);
+            cx.notify();
+        } else if self.hovered_row == Some(row) {
+            self.hovered_row = None;
+            // Another row can receive the pointer in the same mouse move.
+            let owner = cx.weak_entity();
+            cx.defer(move |cx| {
+                let _ = owner.update(cx, |view, cx| {
+                    view.sort_live(cx);
+                    cx.notify();
+                });
+            });
+        }
+    }
+
     pub(super) fn live_scan(&self, cx: &App) -> Option<&Scan> {
         let pending = self.pending.as_ref()?;
         // A shared traversal of an ancestor/subfolder has different rows.
@@ -129,7 +160,8 @@ impl SpaceAnalysis {
             let Some(scan) = self.live_scan(cx) else {
                 return div().into_any_element();
             };
-            let Some(row) = scan.row(i) else {
+            let index = self.order.get(i).copied().unwrap_or(i);
+            let Some(row) = scan.row(index) else {
                 return div().into_any_element();
             };
             (row, scan.progress().bytes, None)
@@ -252,6 +284,30 @@ impl SpaceAnalysis {
                     cx.notify();
                 }))
             })
-            .into_any_element()
+            .map(|row| {
+                if id.is_none() {
+                    div()
+                        .id(("space-live", i))
+                        .on_hover(
+                            cx.listener(move |view, over: &bool, _, cx| {
+                                view.hover_row(i, *over, cx)
+                            }),
+                        )
+                        .child(row)
+                        .into_any_element()
+                } else {
+                    row.into_any_element()
+                }
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sorted_rows;
+    #[test]
+    fn live_sizes_descend_with_stable_ties() {
+        assert_eq!(sorted_rows(&[1, 9, 0, 9]), [1, 3, 0, 2]);
+        assert_eq!(sorted_rows(&[10, 9, 0, 9]), [0, 1, 3, 2]);
     }
 }

@@ -118,7 +118,18 @@ impl Traversal {
         {
             return active;
         }
-        let lease = Rc::new(Lease(Scan::default()));
+        let threads = itinavis_plugins::settings()
+            .ok()
+            .and_then(|settings| {
+                settings
+                    .get("analysis")?
+                    .get("threads")?
+                    .as_str()?
+                    .parse()
+                    .ok()
+            })
+            .unwrap_or(4);
+        let lease = Rc::new(Lease(Scan::with_threads(threads)));
         let task = cx.new(|cx| {
             let path = location.path.clone();
             let worker = lease.0.clone();

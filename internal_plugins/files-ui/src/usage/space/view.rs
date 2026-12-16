@@ -314,7 +314,7 @@ impl SpaceAnalysis {
                 let share = decimal(node.bytes as f64 / total as f64 * 100.);
                 let mut detail = format!(
                     "{path} · {} · {} {share}%",
-                    format_size(node.bytes, true),
+                    map_size(node.bytes),
                     label("space_all")
                 );
                 if node.kind == Kind::Folder {
@@ -536,6 +536,14 @@ impl Render for SpaceAnalysis {
                                         view.pane.update(cx, |_, cx| cx.emit(PaneEvent::Reveal));
                                 })),
                         )
+                    })
+                    .when(running && self.hovered_row.is_some(), |row| {
+                        row.child(
+                            Icon::new(assets::IconName::Pause)
+                                .small()
+                                .text_color(cx.theme().warning),
+                        )
+                        .child(label("space_sort_paused"))
                     })
                     .child(
                         div()

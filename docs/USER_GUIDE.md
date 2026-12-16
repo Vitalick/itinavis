@@ -64,7 +64,11 @@ The command bar sits above the function keys and follows the active tab. Press *
 
 Open detailed analysis from a folder preview. A new tab beside the folder shows a live breakdown above the size map. Drag the divider to resize them. While scanning, each percentage is a share of the bytes counted so far. Use the search button on a size map to filter the snapshot by name, path, extension, size or UTC date. Selecting a result locates it on the map. **Show in folder** checks the live location before moving the file cursor.
 
-For SFTP, Itinavis can read file metadata in one pass using GNU `find` over the existing SSH connection. No terminal tab is required. If the command is unavailable, the results are incomplete or the session is elevated, Itinavis uses up to four concurrent SFTP directory reads. Both paths count logical file sizes and skip symbolic links.
+The disk usage tab moves the largest items to the top as sizes change. Hover over a row to pause sorting. A yellow pause indicator stays visible until you leave the rows. Counting continues. Map tooltips show a readable size and the exact byte count with grouped digits.
+
+Under **Settings > Plugin settings > Disk usage**, choose the thread count for new local scans and parallel SFTP listings. The default is four. External analyzers and server commands manage their own concurrency.
+
+For SFTP, Itinavis can read file metadata in one pass using GNU `find` over the existing SSH connection. No terminal tab is required. If the command is unavailable, the results are incomplete or the session is elevated, Itinavis uses the configured number of concurrent SFTP directory reads. Both paths count logical file sizes and skip symbolic links.
 
 When you enter a remote folder, its path appears immediately. A spinner replaces the previous listing until the folder opens. Press **Esc** to return to the last folder, or **Retry** if the initial request was cancelled. Continuing to navigate prevents old responses from replacing the new listing.
 

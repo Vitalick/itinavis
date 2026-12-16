@@ -55,7 +55,8 @@ impl<'a> Listings<'a> {
             root.source.flat_tree(&root.path, &|| scan.check())?
         };
         scan.check()?;
-        let pool = if parallel && flat.is_none() {
+        let local = (root.source.as_ref() as &dyn std::any::Any).is::<super::LocalFiles>();
+        let pool = if flat.is_none() && (parallel || (details && local && scan.threads() > 1)) {
             Some(Pool::new(&root.source, scan)?)
         } else {
             None
@@ -126,8 +127,6 @@ fn check_folder(source: &dyn FileSource, path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-const WORKERS: usize = 4;
-
 struct Pool {
     requests: Vec<SyncSender<(Pending, bool)>>,
     replies: Receiver<(usize, Reply)>,
@@ -137,10 +136,11 @@ struct Pool {
 
 impl Pool {
     fn new(source: &Arc<dyn FileSource>, scan: &Scan) -> io::Result<Self> {
-        let (send, replies) = mpsc::sync_channel(WORKERS);
-        let mut requests = Vec::with_capacity(WORKERS);
+        let workers = scan.threads();
+        let (send, replies) = mpsc::sync_channel(workers);
+        let mut requests = Vec::with_capacity(workers);
         let stopped = Arc::new(AtomicBool::new(false));
-        for id in 0..WORKERS {
+        for id in 0..workers {
             let source = source.clone();
             let scan = scan.clone();
             let stopped = stopped.clone();
@@ -164,7 +164,12 @@ impl Pool {
                             if cached {
                                 Ok(Listing::Cached)
                             } else {
-                                source.list_checked(path, &check).map(Listing::Entries)
+                                if source.parallel_tree_reads() {
+                                    source.list_checked(path, &check)
+                                } else {
+                                    source.list_tree(path)
+                                }
+                                .map(Listing::Entries)
                             }
                         }))
                         .unwrap_or_else(|_| Err(io::Error::other("directory reader failed")));
@@ -178,7 +183,7 @@ impl Pool {
         Ok(Self {
             requests,
             replies,
-            idle: (0..WORKERS).collect(),
+            idle: (0..workers).collect(),
             stopped,
         })
     }
@@ -190,7 +195,7 @@ impl Pool {
         reuse: impl Fn(&Pending) -> bool,
     ) -> io::Result<Option<Reply>> {
         // A slot remains busy until its reply is consumed, so even a fast
-        // producer can never queue more than WORKERS directory listings.
+        // producer can never queue more than workers directory listings.
         let mut fill = |idle: &mut Vec<usize>| -> io::Result<()> {
             while let Some(&id) = idle.last()
                 && let Some(item) = pending.pop()
@@ -206,7 +211,7 @@ impl Pool {
             Ok(())
         };
         fill(&mut self.idle)?;
-        if self.idle.len() == WORKERS {
+        if self.idle.len() == self.requests.len() {
             return Ok(None);
         }
         loop {

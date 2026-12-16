@@ -216,3 +216,28 @@ fn only_opted_in_flat_trees_skip_per_folder_probes_and_avoid_export_on_cache_hit
         assert_eq!(source.links.lock().unwrap().len(), 3);
     }
 }
+
+#[test]
+fn configured_pool_limits_in_flight_requests() {
+    let (started, requests) = mpsc::channel();
+    let source = Arc::new(Remote {
+        started,
+        gate: AtomicUsize::new(0),
+        checked: Mutex::default(),
+    });
+    let root = Location {
+        source: source.clone(),
+        path: "root".into(),
+    };
+    let scan = Scan::with_threads(2);
+    thread::scope(|scope| {
+        let handle = scope.spawn(|| Snapshots::default().scan(&root, &scan, true));
+        for _ in 0..2 {
+            requests.recv_timeout(Duration::from_secs(3)).unwrap();
+        }
+        assert_eq!(scan.row(2).unwrap().status, RowStatus::Pending);
+        assert!(requests.try_recv().is_err());
+        source.gate.store(2, Ordering::Release);
+        handle.join().unwrap().unwrap();
+    });
+}

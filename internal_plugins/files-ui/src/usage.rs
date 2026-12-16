@@ -25,6 +25,41 @@ mod tests;
 
 use layout::{MAX_DEPTH, Region, Target, Tile};
 
+fn grouped_bytes(bytes: u64, russian: bool) -> String {
+    let digits = bytes.to_string();
+    let mut text = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            text.push(if russian { ' ' } else { ',' });
+        }
+        text.push(c);
+    }
+    let unit = if russian {
+        match (bytes % 10, bytes % 100) {
+            (_, 11..=14) => "байт",
+            (2..=4, _) => "байта",
+            _ => "байт",
+        }
+    } else if bytes == 1 {
+        "byte"
+    } else {
+        "bytes"
+    };
+    format!("{text} {unit}")
+}
+
+fn map_size(bytes: u64) -> String {
+    let exact = grouped_bytes(bytes, gpui_kit::component::locale().starts_with("ru"));
+    if bytes < 1024 {
+        return exact;
+    }
+    let units = match itinavis::sizes::Units::active() {
+        itinavis::sizes::Units::Bytes => itinavis::sizes::Units::Binary,
+        units => units,
+    };
+    format!("{} ({exact})", units.format(bytes))
+}
+
 pub(super) struct SizeMap {
     report: Arc<Report>,
     root: usize,
@@ -400,7 +435,7 @@ impl SizeMap {
         format!(
             "{}\n{} · {} {}% · {} {}%",
             display(path),
-            format_size(tile.bytes, true),
+            map_size(tile.bytes),
             label("map_parent"),
             self.share(tile),
             label("map_total"),

@@ -4707,7 +4707,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "rust-i18n",
  "serde",
@@ -4715,7 +4715,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-analysis"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "itinavis-config",
  "itinavis-files",
@@ -4725,7 +4725,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-analysis-plugin"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "csv",
  "itinavis-plugins",
@@ -4734,7 +4734,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-cli"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
  "clap",
@@ -4764,7 +4764,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-compat"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "libloading",
  "serde_json",
@@ -4774,7 +4774,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-compat-plugin"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "itinavis-compat",
  "serde_json",
@@ -4782,7 +4782,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-config"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "dirs 6.0.0",
  "serde",
@@ -4792,7 +4792,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-files"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "itinavis-plugin-sdk",
@@ -4810,7 +4810,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-files-ui"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "async-channel",
  "chrono",
@@ -4849,7 +4849,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-fs-sdk"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "itinavis-files",
  "itinavis-plugins",
@@ -4860,7 +4860,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-ftp"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "itinavis-files",
  "itinavis-fs-sdk",
@@ -4872,7 +4872,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-ftp-plugin"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "itinavis-files",
@@ -4888,18 +4888,18 @@ dependencies = [
 
 [[package]]
 name = "itinavis-http-plugin"
-version = "0.3.1"
+version = "0.4.0"
 
 [[package]]
 name = "itinavis-image-plugin"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "image",
 ]
 
 [[package]]
 name = "itinavis-import-plugin"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "encoding_rs",
  "itinavis-ssh-api",
@@ -4913,7 +4913,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-json-plugin"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4921,14 +4921,14 @@ dependencies = [
 
 [[package]]
 name = "itinavis-markdown-plugin"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "pulldown-cmark",
 ]
 
 [[package]]
 name = "itinavis-network-plugin"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "bytes",
  "futures-util",
@@ -4946,7 +4946,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-network-sdk"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "http",
  "itinavis-network-tls",
@@ -4956,7 +4956,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-network-tls"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "itinavis-plugins",
  "itinavis-tls-sdk",
@@ -4966,7 +4966,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-outline"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "embed-resource",
  "image",
@@ -4977,21 +4977,21 @@ dependencies = [
 
 [[package]]
 name = "itinavis-pdf-plugin"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "windows 0.62.2",
 ]
 
 [[package]]
 name = "itinavis-plugin-sdk"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "itinavis-plugins"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "itinavis-config",
  "libloading",
@@ -5003,7 +5003,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-rclone"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "itinavis-files",
@@ -5014,7 +5014,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-s3"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "aws-credential-types",
  "aws-sigv4",
@@ -5033,7 +5033,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-s3-client"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "http",
  "itinavis-files",
@@ -5049,7 +5049,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-s3-plugin"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "itinavis-files",
  "itinavis-fs-sdk",
@@ -5063,7 +5063,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-sftp-plugin"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "futures-util",
  "itinavis-files",
@@ -5078,7 +5078,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-sql-plugin"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "rusqlite",
  "serde",
@@ -5088,7 +5088,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-ssh"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "async-channel",
  "futures-util",
@@ -5111,7 +5111,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-ssh-api"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "async-channel",
  "serde",
@@ -5121,7 +5121,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-ssh-client"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "async-channel",
  "itinavis-config",
@@ -5137,7 +5137,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-ssh-plugin"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "async-channel",
  "itinavis-files",
@@ -5154,14 +5154,14 @@ dependencies = [
 
 [[package]]
 name = "itinavis-svg-plugin"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "resvg",
 ]
 
 [[package]]
 name = "itinavis-table"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "csv",
  "embed-resource",
@@ -5176,7 +5176,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-table-plugin"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "csv",
  "serde_json",
@@ -5185,7 +5185,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-terminal"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "async-channel",
  "regex",
@@ -5195,7 +5195,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-terminal-local"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "async-channel",
  "itinavis-terminal",
@@ -5211,14 +5211,14 @@ dependencies = [
 
 [[package]]
 name = "itinavis-tls-sdk"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "itinavis-plugins",
 ]
 
 [[package]]
 name = "itinavis-toml-plugin"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "serde_json",
  "toml_edit 0.22.27",
@@ -5226,7 +5226,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-ui"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "async-channel",
  "chrono",
@@ -5275,7 +5275,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-ui-components"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "gpui-fast",
  "gpui-kit",
@@ -5283,7 +5283,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-viewer"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "itinavis",
  "itinavis-config",
@@ -5297,11 +5297,11 @@ dependencies = [
 
 [[package]]
 name = "itinavis-viewer-sdk"
-version = "0.3.1"
+version = "0.4.0"
 
 [[package]]
 name = "itinavis-viewer-ui"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "async-lock",
  "embed-resource",
@@ -5315,7 +5315,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-web-plugin"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "malva",
  "oxc_allocator",
@@ -5328,7 +5328,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-webdav"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "itinavis-files",
  "itinavis-fs-sdk",
@@ -5340,7 +5340,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-webdav-plugin"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -5361,7 +5361,7 @@ dependencies = [
 
 [[package]]
 name = "itinavis-yaml-plugin"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "serde_json",
  "yaml-rust",

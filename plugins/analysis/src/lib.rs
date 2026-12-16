@@ -220,6 +220,7 @@ impl Report {
 
 #[derive(Debug, Default)]
 struct State {
+    threads: Option<usize>,
     cancelled: AtomicBool,
     live: Mutex<live::Live>,
 }
@@ -229,6 +230,17 @@ struct State {
 pub struct Scan(Arc<State>);
 
 impl Scan {
+    pub fn with_threads(threads: usize) -> Self {
+        Self(Arc::new(State {
+            threads: Some(threads.clamp(1, 16)),
+            ..State::default()
+        }))
+    }
+
+    fn threads(&self) -> usize {
+        self.0.threads.unwrap_or(4)
+    }
+
     pub fn cancel(&self) {
         self.0.cancelled.store(true, Ordering::Relaxed);
     }

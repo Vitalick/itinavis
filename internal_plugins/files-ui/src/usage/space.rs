@@ -36,6 +36,8 @@ pub(crate) struct SpaceAnalysis {
     error: Option<String>,
     selected: Option<Target>,
     row: usize,
+    order: Vec<usize>,
+    hovered_row: Option<usize>,
     scroll: UniformListScrollHandle,
     split: Entity<gpui_kit::component::resizable::ResizableState>,
 }
@@ -101,6 +103,8 @@ impl SpaceAnalysis {
             error: None,
             selected: None,
             row: 0,
+            order: Vec::new(),
+            hovered_row: None,
             scroll: UniformListScrollHandle::default(),
             split: cx.new(|_| Default::default()),
         };
@@ -169,6 +173,8 @@ impl SpaceAnalysis {
             }
             Plan::Start(location, snapshots, runs) => (location, snapshots, runs),
         };
+        self.order.clear();
+        self.hovered_row = None;
         self.pending = Some(Pending::watch(
             location,
             snapshots,
@@ -181,6 +187,7 @@ impl SpaceAnalysis {
                 }
                 let task = run.read(cx);
                 let Some(result) = task.result.clone() else {
+                    view.sort_live(cx);
                     cx.notify();
                     return;
                 };

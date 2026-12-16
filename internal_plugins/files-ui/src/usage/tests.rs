@@ -940,3 +940,17 @@ async fn hover_zoom_and_resize_reuse_the_snapshot_and_reveal_rechecks_the_file(
         assert!(p.can_move());
     });
 }
+
+#[test]
+fn exact_map_bytes_follow_the_locale() {
+    assert_eq!(
+        super::grouped_bytes(1_610_612_736, false),
+        "1,610,612,736 bytes"
+    );
+    assert_eq!(
+        super::grouped_bytes(1_610_612_736, true),
+        "1 610 612 736 байт"
+    );
+    assert_eq!(super::grouped_bytes(123, true), "123 байта");
+    assert_eq!(super::grouped_bytes(1, false), "1 byte");
+}

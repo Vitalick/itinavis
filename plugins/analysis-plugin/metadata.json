@@ -11,5 +11,26 @@
     "content",
     "viewer",
     "interface"
+  ],
+  "settings": [
+    {
+      "key": "threads",
+      "name": { "en": "Thread count", "ru": "Количество потоков" },
+      "description": {
+        "en": "Parallel folder reads for new disk usage scans. Server commands and external analyzers manage their own concurrency.",
+        "ru": "Сколько папок читать одновременно при новом анализе места. Команды на сервере и внешние анализаторы сами управляют потоками."
+      },
+      "default": "4",
+      "choices": [
+        { "value": "1", "name": { "en": "1", "ru": "1" } },
+        { "value": "2", "name": { "en": "2", "ru": "2" } },
+        { "value": "3", "name": { "en": "3", "ru": "3" } },
+        { "value": "4", "name": { "en": "4", "ru": "4" } },
+        { "value": "6", "name": { "en": "6", "ru": "6" } },
+        { "value": "8", "name": { "en": "8", "ru": "8" } },
+        { "value": "12", "name": { "en": "12", "ru": "12" } },
+        { "value": "16", "name": { "en": "16", "ru": "16" } }
+      ]
+    }
   ]
 }

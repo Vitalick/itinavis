@@ -136,6 +136,16 @@ impl Scan {
             .map_or(live.rows.len(), |s| s.rows.len())
     }
 
+    /// Copy only sort keys. The UI can sort outside the traversal lock.
+    pub fn row_sizes(&self) -> Vec<u64> {
+        let live = self.live();
+        if let Some(incoming) = &live.incoming {
+            incoming.rows.iter().map(|r| r.bytes).collect()
+        } else {
+            live.rows.iter().map(|r| r.row.bytes).collect()
+        }
+    }
+
     /// Fetch only the visible rows. Row indices remain stable during the walk.
     pub fn row(&self, index: usize) -> Option<ScanRow> {
         let live = self.live();
