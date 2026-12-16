@@ -387,7 +387,7 @@ impl Form {
                         Button::new("tx-destinations")
                             .small()
                             .disabled(self.pending)
-                            .icon(IconName::ChevronDown)
+                            .dropdown_caret(true)
                             .label(label("tx_choose"))
                             .dropdown_menu(move |mut menu, _, _| {
                                 for (index, destination) in choices.iter().enumerate() {

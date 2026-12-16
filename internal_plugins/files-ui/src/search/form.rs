@@ -157,7 +157,7 @@ impl Search {
             .small()
             .compact()
             .label(label(caption))
-            .icon(assets::IconName::ChevronDown)
+            .dropdown_caret(true)
             .accessibility_label(format!("{} · {}", label(id), label(caption)))
             .dropdown_menu(move |mut menu, _, _| {
                 for &(choice, key) in choices {
@@ -233,7 +233,7 @@ impl Search {
             .compact()
             .selected(attr != Attr::Any)
             .label(text)
-            .icon(assets::IconName::ChevronDown)
+            .dropdown_caret(true)
             .dropdown_menu(move |mut menu, _, _| {
                 for (choice, key) in [
                     (Attr::Any, "search_any_attr"),

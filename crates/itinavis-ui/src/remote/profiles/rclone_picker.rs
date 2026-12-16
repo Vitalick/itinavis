@@ -113,7 +113,7 @@ impl Render for RemoteList {
         };
         let filter = Button::new("remote-backend")
             .small()
-            .icon(IconName::ChevronDown)
+            .dropdown_caret(true)
             .label(self.backend.clone().unwrap_or_else(|| label("rclone_all")))
             .disabled(types.len() < 2)
             .dropdown_menu(move |mut menu, _, _| {

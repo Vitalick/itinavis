@@ -276,7 +276,7 @@ impl Editor {
             .child(
                 Button::new("preset-load")
                     .small()
-                    .icon(assets::IconName::ChevronDown)
+                    .dropdown_caret(true)
                     .label(label("field_sets"))
                     .disabled(names.is_empty())
                     .dropdown_menu(move |mut menu, _, _| {
@@ -360,7 +360,7 @@ impl Editor {
             Button::new("wdx-provider")
                 .small()
                 .label("WDX")
-                .icon(assets::IconName::ChevronDown)
+                .dropdown_caret(true)
                 .disabled(matches!(self.catalog, Catalog::Loading))
                 .loading(matches!(self.catalog, Catalog::Loading))
                 .dropdown_menu(move |mut menu, _, _| {

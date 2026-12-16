@@ -218,31 +218,21 @@ impl FilePane {
             .small()
             .ghost()
             .compact()
+            .w_11()
             .icon(if remote {
                 Asset::Server
             } else {
                 Asset::Monitor
             })
-            .toggled(self.drives.popup.is_some())
+            .dropdown_caret(true)
             .accessibility_label(title.clone())
-            .tooltip(format!("{title}  {}", itinavis::shortcut("Alt+D")))
-            .on_click(cx.listener(|p, _, win, cx| p.drive_menu(win, cx)));
+            .tooltip(format!("{title}  {}", itinavis::shortcut("Alt+D")));
         let anchor = if self.design() == FileDesign::Finder {
             Anchor::BottomLeft
         } else {
             Anchor::TopLeft
         };
-        // Capture the trigger before opening so the first frame already has an anchor.
-        let host = gpui_kit::base::Popup::new("browser-drive-popup", button)
-            .anchor(anchor)
-            .offset(px(4.))
-            .flex_shrink_0();
-        if let Some(popup) = &self.drives.popup {
-            host.content(menu_panel(&popup.menu, anchor, true))
-        } else {
-            host
-        }
-        .into_any_element()
+        self.drive_dropdown(button, anchor, cx)
     }
 
     pub(crate) fn finder_path(&self, cx: &Context<Self>) -> Div {

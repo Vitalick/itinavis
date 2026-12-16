@@ -65,7 +65,7 @@ impl Manager {
         Button::new("s3_preset")
             .xsmall()
             .label(label("s3_preset"))
-            .icon(IconName::ChevronDown)
+            .dropdown_caret(true)
             .disabled(busy || self.storage.testing)
             .dropdown_menu(move |mut menu, _, _| {
                 for &preset in PRESETS {

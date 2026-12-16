@@ -80,7 +80,7 @@ impl Preferences {
                 .child(
                     Button::new("start_server")
                         .label(name)
-                        .icon(IconName::ChevronDown)
+                        .dropdown_caret(true)
                         .dropdown_menu(move |mut menu, _, _| {
                             for (id, name) in std::iter::once((None, label("no_start_server")))
                                 .chain(profiles.iter().map(|(i, n)| (Some(*i), n.clone())))

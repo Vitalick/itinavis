@@ -81,6 +81,36 @@ fn details(drive: &Drive, name: &str) -> String {
 }
 
 impl FilePane {
+    // Both the toolbar and the classic drive strip expose the same live menu.
+    // The toolkit owns trigger hit testing, toggling, positioning and focus.
+    fn drive_dropdown(&self, trigger: Button, anchor: Anchor, cx: &Context<Self>) -> AnyElement {
+        let menu = self.drives.popup.as_ref().map(|p| p.menu.clone());
+        let open = menu.is_some();
+        gpui_kit::component::popover::Popover::new("drive-dropdown")
+            .trigger(trigger.aria_expanded(open))
+            .trigger_style(StyleRefinement::default().flex_shrink_0())
+            .anchor(anchor)
+            .offset(px(4.))
+            .appearance(false)
+            .overlay_closable(false)
+            .open(open)
+            .when_some(menu.as_ref(), |p, menu| {
+                p.track_focus(&menu.focus_handle(cx))
+            })
+            .on_open_change(cx.listener(|pane, open, win, cx| {
+                if *open {
+                    pane.drive_menu(win, cx);
+                } else {
+                    pane.drives.popup = None;
+                    cx.notify();
+                }
+            }))
+            .content(move |_, _, _| {
+                div().children(menu.as_ref().map(|menu| menu_panel(menu, anchor, true)))
+            })
+            .into_any_element()
+    }
+
     pub(super) fn drive_title(&self, drive: &Drive, cx: &App) -> String {
         if let Some(server) = self.drives.server.as_ref() {
             return format!("{server} · {}", self.path_label(&drive.root));
@@ -115,6 +145,7 @@ impl FilePane {
             .then(|| self.header_tools(cx))
             .flatten();
         let show_row = options.drive_selector || options.drive_bar || session.is_some();
+        let overflow = options.drive_bar && !options.drive_selector && self.drives.items.len() > 1;
         let current = self.drives.current(self.displayed_path());
         let root = current.map_or_else(|| self.drives.root(self.displayed_path()), |d| &d.root);
         let title = current.map_or_else(
@@ -165,30 +196,32 @@ impl FilePane {
                                 |drive| self.drive_image(drive, cx).render(),
                             );
                             row.child(
-                                drive_button("drive-selector", self.drives.popup.is_some(), cx)
-                                    .w(rems(if cfg!(windows) || remote { 5. } else { 8. }))
-                                    .child(
-                                        div()
-                                            .id("drive-selector-icon")
-                                            .test_support()
-                                            .size_4()
-                                            .flex_none()
-                                            .child(image),
-                                    )
-                                    .child(
-                                        div()
-                                            .id("drive-selector-root")
-                                            .test_support()
-                                            .aria_label(caption.clone())
-                                            .min_w_0()
-                                            .truncate()
-                                            .child(caption),
-                                    )
-                                    .accessibility_label(hint.clone())
-                                    .tooltip(hint)
-                                    .on_click(
-                                        cx.listener(|pane, _, win, cx| pane.drive_menu(win, cx)),
-                                    ),
+                                self.drive_dropdown(
+                                    drive_button("drive-selector", self.drives.popup.is_some(), cx)
+                                        .w(rems(if cfg!(windows) || remote { 5. } else { 8. }))
+                                        .dropdown_caret(true)
+                                        .child(
+                                            div()
+                                                .id("drive-selector-icon")
+                                                .test_support()
+                                                .size_4()
+                                                .flex_none()
+                                                .child(image),
+                                        )
+                                        .child(
+                                            div()
+                                                .id("drive-selector-root")
+                                                .test_support()
+                                                .aria_label(caption.clone())
+                                                .min_w_0()
+                                                .truncate()
+                                                .child(caption),
+                                        )
+                                        .accessibility_label(hint.clone())
+                                        .tooltip(hint),
+                                    Anchor::TopLeft,
+                                    cx,
+                                ),
                             )
                         })
                         .when(options.drive_bar, |row| {
@@ -226,24 +259,18 @@ impl FilePane {
                                     )),
                             )
                         })
-                        .when(
-                            options.drive_bar
-                                && !options.drive_selector
-                                && self.drives.items.len() > 1,
-                            |row| {
-                                row.child(
+                        .when(overflow, |row| {
+                            row.child(
+                                self.drive_dropdown(
                                     drive_button("drive-overflow", self.drives.popup.is_some(), cx)
                                         .icon(assets::IconName::ChevronDown)
                                         .accessibility_label(label("drive_choose"))
-                                        .tooltip(label("drive_choose"))
-                                        .on_click(
-                                            cx.listener(|pane, _, win, cx| {
-                                                pane.drive_menu(win, cx)
-                                            }),
-                                        ),
-                                )
-                            },
-                        )
+                                        .tooltip(label("drive_choose")),
+                                    Anchor::TopLeft,
+                                    cx,
+                                ),
+                            )
+                        })
                         .when(!info.is_empty(), |row| {
                             row.child(
                                 div()
@@ -269,18 +296,24 @@ impl FilePane {
                 )
             })
             // Keep the popup anchor for keyboard access even when both controls are hidden.
-            .when_some(self.drives.popup.as_ref(), |d, popup| {
-                d.child(deferred(
-                    anchored()
-                        .anchor(Anchor::TopLeft)
-                        .snap_to_window_with_margin(px(8.))
-                        .child(div().size_full().top_1().child(menu_panel(
-                            &popup.menu,
-                            Anchor::TopLeft,
-                            true,
-                        ))),
-                ))
-            })
+            .when_some(
+                self.drives
+                    .popup
+                    .as_ref()
+                    .filter(|_| !options.drive_selector && !overflow),
+                |d, popup| {
+                    d.child(deferred(
+                        anchored()
+                            .anchor(Anchor::TopLeft)
+                            .snap_to_window_with_margin(px(8.))
+                            .child(div().size_full().top_1().child(menu_panel(
+                                &popup.menu,
+                                Anchor::TopLeft,
+                                true,
+                            ))),
+                    ))
+                },
+            )
     }
 
     pub(crate) fn navigation_header(&self, cx: &Context<Self>) -> Div {

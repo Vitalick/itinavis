@@ -156,7 +156,7 @@ impl Preferences {
             .child(
                 Button::new(element)
                     .small()
-                    .icon(IconName::ChevronDown)
+                    .dropdown_caret(true)
                     .accessibility_label(name)
                     .label(selected.map_or(name, |c| c.name(lang)))
                     .dropdown_menu(move |mut menu, _, _| {

@@ -156,7 +156,7 @@ impl Workspace {
         let priority = Button::new(("tx-priority", id))
             .xsmall()
             .ghost()
-            .icon(IconName::ChevronDown)
+            .dropdown_caret(true)
             .label(label(job.priority.title()))
             .tooltip(label("tx_priority"))
             .dropdown_menu(move |mut menu, _, _| {

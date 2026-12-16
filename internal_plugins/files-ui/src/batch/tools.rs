@@ -83,7 +83,7 @@ impl Batch {
                 Button::new("batch-load")
                     .small()
                     .label(label("batch_templates"))
-                    .icon(assets::IconName::ChevronDown)
+                    .dropdown_caret(true)
                     .disabled(self.presets.is_empty() || self.busy)
                     .dropdown_menu(move |mut menu, _, cx| {
                         if let Some(view) = owner.upgrade() {
@@ -140,7 +140,7 @@ impl Batch {
             .small()
             .compact()
             .label(label("batch_list"))
-            .icon(assets::IconName::ChevronDown)
+            .dropdown_caret(true)
             .disabled(self.busy || self.pending || self.loading_names)
             .dropdown_menu(move |mut menu, _, _| {
                 for (id, action) in [

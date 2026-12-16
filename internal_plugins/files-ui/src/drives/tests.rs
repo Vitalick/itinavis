@@ -855,6 +855,57 @@ async fn unplugged_drive_keeps_cursor_and_can_be_retried(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
+async fn drive_selector_toggles_at_its_button_and_closes_without_navigating(
+    cx: &mut TestAppContext,
+) {
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            let folder = location(Arc::default(), "/home");
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1100.), px(680.)));
+    cx.run_until_parked();
+    for design in crate::FileDesign::ALL {
+        pane.update(cx, |p, cx| p.set_design(Some(design), cx));
+        let id = if design == crate::FileDesign::Classic {
+            "drive-selector"
+        } else {
+            "browser-drive"
+        };
+        for expected in [true, false] {
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                win.click(id, cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                let trigger = win.find(id).bounds();
+                let menu = win.try_find("popup-menu");
+                assert_eq!(menu.is_some(), expected, "{design:?}");
+                if let Some(menu) = menu {
+                    let popup = menu.bounds();
+                    assert!(
+                        (trigger.left() - popup.left()).abs() < px(5.),
+                        "{trigger:?} {popup:?}"
+                    );
+                    assert!(popup.top() >= trigger.bottom() || popup.bottom() <= trigger.top());
+                }
+                assert_eq!(pane.read(cx).folder.path, Path::new("/home"));
+            })
+            .unwrap();
+        }
+    }
+}
+
+#[gpui_kit::test]
 async fn drive_selector_motion_follows_the_trigger_and_replays_on_open(cx: &mut TestAppContext) {
     use crate::FileDesign;
     use std::time::Duration;

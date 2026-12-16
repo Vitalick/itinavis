@@ -12,7 +12,7 @@ impl Preferences {
             "size_units",
             Button::new("viewer-size-units")
                 .small()
-                .icon(IconName::ChevronDown)
+                .dropdown_caret(true)
                 .label(current.title())
                 .dropdown_menu(move |mut menu, _, _| {
                     for unit in itinavis::sizes::Units::ALL {
@@ -44,7 +44,7 @@ impl Preferences {
                 "preview_auto_limit",
                 Button::new("viewer-limit")
                     .small()
-                    .icon(IconName::ChevronDown)
+                    .dropdown_caret(true)
                     .label(units.format(u64::from(current) << 20))
                     .dropdown_menu(move |mut menu, _, _| {
                         for mib in [1u16, 2, 4, 8, 16, 32, 64, 96, 128, 192, 256] {
@@ -159,7 +159,7 @@ impl Preferences {
             ];
             let scope = Button::new(("scope", i))
                 .small()
-                .icon(IconName::ChevronDown)
+                .dropdown_caret(true)
                 .label(label(scopes.iter().find(|s| s.1 == current).unwrap().0))
                 .dropdown_menu(move |mut menu, _, _| {
                     for (key, s) in scopes {

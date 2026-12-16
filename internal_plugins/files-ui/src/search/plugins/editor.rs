@@ -235,7 +235,7 @@ impl Search {
             .accessibility_label(format!("{} · {caption}", label(id)))
             .tooltip(caption.clone())
             .label(caption)
-            .icon(assets::IconName::ChevronDown)
+            .dropdown_caret(true)
             .selector_menu(Anchor::TopLeft, move |mut menu, _, cx| {
                 let Some(search) = owner.upgrade() else {
                     return menu;

@@ -142,7 +142,7 @@ impl Batch {
             .compact()
             .when(key == "batch_range", |b| b.w_full())
             .label(label(key))
-            .icon(assets::IconName::ChevronDown)
+            .dropdown_caret(true)
             .disabled(self.busy)
             .dropdown_menu(move |mut menu, _, _| {
                 for &(token, tip) in items {
@@ -164,7 +164,7 @@ impl Batch {
             .w_full()
             .label(label("batch_plugin"))
             .disabled(self.busy || self.properties.is_empty())
-            .icon(assets::IconName::ChevronDown)
+            .dropdown_caret(true)
             .dropdown_menu(move |mut menu, _, cx| {
                 if let Some(view) = owner.upgrade() {
                     let state = view.read(cx);
@@ -190,7 +190,7 @@ impl Batch {
             .w_full()
             .disabled(self.busy)
             .label(label(CASES.get(case).unwrap_or(&CASES[0])))
-            .icon(assets::IconName::ChevronDown)
+            .dropdown_caret(true)
             .tooltip(label("batch_casing"))
             .dropdown_menu(move |mut menu, _, _| {
                 for (i, key) in CASES.iter().enumerate() {
