@@ -1,5 +1,7 @@
 mod activity;
 pub use activity::{Activities, ActivityKind};
+#[cfg(windows)]
+mod access;
 mod address;
 mod appearance;
 mod batch;
@@ -80,6 +82,8 @@ use std::{
 };
 
 pub enum PaneEvent {
+    #[cfg(windows)]
+    AccessDenied(PathBuf),
     OpenActivity(Entity<FilePane>),
     Renamed(Location, Option<PathBuf>),
     CloseActivity,
@@ -778,6 +782,18 @@ impl FilePane {
     }
 
     fn load_directory(&mut self, target: Visit, history_ix: Option<usize>, cx: &mut Context<Self>) {
+        // Restoring tabs and automatic refreshes must not bring up UAC.
+        let explicit = !self.history.is_empty() && history_ix != Some(self.history_ix);
+        self.start_listing(target, history_ix, explicit, cx);
+    }
+
+    fn start_listing(
+        &mut self,
+        target: Visit,
+        history_ix: Option<usize>,
+        _explicit: bool,
+        cx: &mut Context<Self>,
+    ) {
         if self.is_activity() {
             return;
         }
@@ -802,6 +818,8 @@ impl FilePane {
         cx.emit(PaneEvent::Selection);
         let source = self.folder.source.clone();
         let remote = source.is_remote().then(|| target.clone());
+        #[cfg(windows)]
+        let local = self.folder.at(target.path.clone());
         let lifetime = Arc::new(());
         let check = listing_probe(&lifetime);
         let owner = Arc::downgrade(&lifetime);
@@ -812,6 +830,18 @@ impl FilePane {
         // Replacing this foreground task cancels delivery even if LIST is still running.
         let task = cx.spawn(async move |pane, cx| {
             let (target, result) = job.await;
+            #[cfg(windows)]
+            let denied = _explicit && result.as_ref().is_err_and(|e| local.local_access_denied(e));
+            #[cfg(windows)]
+            let fallback = if result.is_err()
+                && (local.source.as_ref() as &dyn std::any::Any).is::<itinavis_files::LocalFiles>()
+            {
+                cx.background_executor()
+                    .spawn(async move { access::available_drive(&local.path) })
+                    .await
+            } else {
+                None
+            };
             let _ = pane.update(cx, |pane, cx| {
                 if !pane
                     .load
@@ -829,6 +859,27 @@ impl FilePane {
                         }
                     }
                     Err(error) => {
+                        #[cfg(windows)]
+                        if denied {
+                            cx.emit(PaneEvent::AccessDenied(target.path.clone()));
+                        }
+                        #[cfg(windows)]
+                        if let Some((path, entries)) = fallback {
+                            let failed = pane.path_label(&target.path);
+                            pane.accept_listing(
+                                Visit {
+                                    path,
+                                    cursor: None,
+                                    computer: false,
+                                },
+                                None,
+                                entries,
+                                cx,
+                            );
+                            pane.error = Some(format!("{failed} · {error}"));
+                            cx.notify();
+                            return;
+                        }
                         pane.last_listing = ListingStatus::Failed;
                         pane.failed_address();
                         pane.error = Some(format!("{} · {error}", pane.path_label(&target.path)));
@@ -1498,7 +1549,7 @@ impl FilePane {
                                     .label(label("drive_retry"))
                                     .on_click(cx.listener(|pane, _, _, cx| {
                                         if let Some((visit, ix)) = pane.retry.take() {
-                                            pane.load_directory(visit, ix, cx);
+                                            pane.start_listing(visit, ix, true, cx);
                                         }
                                     })),
                             )

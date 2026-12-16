@@ -7,7 +7,7 @@ pub(super) struct Editor {
     path: PathBuf,
     field: Entity<InputState>,
     pub(super) error: Option<String>,
-    busy: bool,
+    pub(super) busy: bool,
     _events: Subscription,
 }
 

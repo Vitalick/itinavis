@@ -24,6 +24,13 @@ use std::{
 // Keep peak decoding memory bounded during rapid selection changes across panes.
 static DECODERS: async_lock::Semaphore = async_lock::Semaphore::new(2);
 
+/// The access decision belongs to one load, even if a new selection replaces it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReadAccess {
+    Automatic,
+    Explicit,
+}
+
 enum Content {
     Idle,
     Request(media::Pending),
@@ -70,6 +77,11 @@ impl Global for ViewChanged {}
 /// switch between an SVG image and its XML changes the available actions.
 pub struct EditabilityChanged;
 impl EventEmitter<EditabilityChanged> for PreviewPane {}
+
+#[cfg(windows)]
+pub struct AccessDenied(pub std::path::PathBuf);
+#[cfg(windows)]
+impl EventEmitter<AccessDenied> for PreviewPane {}
 
 pub struct PreviewPane {
     size: Option<u64>,
@@ -176,11 +188,34 @@ impl PreviewPane {
         self.show_sized(file, plugin, None, cx);
     }
 
+    /// Only an explicit open can request UAC. Moving the cursor or loading
+    /// a gallery thumbnail must never cause a privilege prompt.
+    pub fn open_selected(
+        &mut self,
+        file: Option<Location>,
+        plugin: Option<ViewerPlugin>,
+        size: Option<u64>,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_file(file, plugin, size, ReadAccess::Explicit, cx);
+    }
+
     pub fn show_sized(
         &mut self,
         file: Option<Location>,
         plugin: Option<ViewerPlugin>,
         size: Option<u64>,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_file(file, plugin, size, ReadAccess::Automatic, cx);
+    }
+
+    fn show_file(
+        &mut self,
+        file: Option<Location>,
+        plugin: Option<ViewerPlugin>,
+        size: Option<u64>,
+        access: ReadAccess,
         cx: &mut Context<Self>,
     ) {
         self.size = size;
@@ -195,7 +230,7 @@ impl PreviewPane {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into();
-            self.read(file, plugin, media::ReadMode::Initial, cx);
+            self.read(file, plugin, media::ReadMode::Initial, access, cx);
         } else {
             let editable = self.can_edit();
             self.discard(cx);
@@ -223,6 +258,7 @@ impl PreviewPane {
         file: Location,
         plugin: Option<ViewerPlugin>,
         read_mode: media::ReadMode,
+        access: ReadAccess,
         cx: &mut Context<Self>,
     ) {
         let viewer = self.viewer.clone();
@@ -255,6 +291,7 @@ impl PreviewPane {
                 text::prepare(&mut result, &path, rule.map(|r| r.kind), previous);
                 Ok(result)
             },
+            access,
             cx,
         );
         self.text = state;
@@ -263,6 +300,7 @@ impl PreviewPane {
     fn start(
         &mut self,
         work: impl FnOnce(Weak<()>) -> io::Result<Content> + Send + 'static,
+        _access: ReadAccess,
         cx: &mut Context<Self>,
     ) {
         if self.release.is_none() {
@@ -287,6 +325,14 @@ impl PreviewPane {
             let result = job.await;
             drop(lifetime);
             let _ = pane.update(cx, |pane, cx| {
+                #[cfg(windows)]
+                if _access == ReadAccess::Explicit
+                    && let Err(e) = &result
+                    && let Some(file) = pane.file.clone()
+                    && file.local_access_denied(e)
+                {
+                    cx.emit(AccessDenied(file.path));
+                }
                 pane.content = result.unwrap_or_else(|e| Content::Error(e.to_string().into()));
                 if pane.file.is_some() && pane.rules.last_mode("svg") == Some(Mode::Source) {
                     pane.show_xml();
@@ -308,7 +354,11 @@ impl PreviewPane {
             && index < doc.count
         {
             let data = doc.data.clone();
-            self.start(move |_| Ok(media::page(data, index)), cx);
+            self.start(
+                move |_| Ok(media::page(data, index)),
+                ReadAccess::Automatic,
+                cx,
+            );
         }
     }
 
@@ -514,6 +564,7 @@ impl Render for PreviewPane {
                                         request.file.clone(),
                                         request.plugin.clone(),
                                         request.mode,
+                                        ReadAccess::Explicit,
                                         cx,
                                     );
                                 }

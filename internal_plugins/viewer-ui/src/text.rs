@@ -250,7 +250,11 @@ impl PreviewPane {
         self.size = None;
         self.approved = false;
         self.name = name.into();
-        self.start(move |_| Ok(draft(&path, body, rule.map(|r| r.kind))), cx);
+        self.start(
+            move |_| Ok(draft(&path, body, rule.map(|r| r.kind))),
+            super::ReadAccess::Automatic,
+            cx,
+        );
         self.text = state;
     }
 
@@ -581,7 +585,13 @@ impl PreviewPane {
                                 .format(source_limit(&file.path) as u64)
                         ))
                         .on_click(cx.listener(move |p, _, _, cx| {
-                            p.read(file.clone(), None, media::ReadMode::Text, cx)
+                            p.read(
+                                file.clone(),
+                                None,
+                                media::ReadMode::Text,
+                                super::ReadAccess::Explicit,
+                                cx,
+                            )
                         })),
                 );
             }

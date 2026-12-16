@@ -402,7 +402,8 @@ impl FilePane {
     }
 
     pub fn renaming(&self, cx: &App) -> bool {
-        matches!(&self.activity, Some(Job::Rename(view)) if view.read(cx).busy)
+        self.rename.as_ref().is_some_and(|edit| edit.busy)
+            || matches!(&self.activity, Some(Job::Rename(view)) if view.read(cx).busy)
     }
 
     pub fn is_analysis(&self) -> bool {

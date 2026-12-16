@@ -1,5 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod addons;
+#[cfg(windows)]
+mod administrator;
 mod bookmarks;
 mod commands;
 mod controls;
@@ -161,6 +163,10 @@ struct QuickView {
 }
 
 struct Workspace {
+    #[cfg(windows)]
+    handle: AnyWindowHandle,
+    #[cfg(windows)]
+    after_restart: Option<administrator::Target>,
     layout: Layout,
     files: BTreeMap<tabs::TabId, FileSlot>,
     groups: BTreeMap<PaneId, tabs::Group>,
@@ -249,6 +255,10 @@ impl Workspace {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let mut workspace = Self {
+            #[cfg(windows)]
+            handle: window.window_handle(),
+            #[cfg(windows)]
+            after_restart: None,
             layout: Layout::Pane(0),
             files: BTreeMap::new(),
             groups: BTreeMap::from([(0, tabs::Group::new(0))]),
@@ -443,6 +453,12 @@ impl Workspace {
             pane,
             window,
             move |workspace, pane, event, win, cx| match event {
+                #[cfg(windows)]
+                PaneEvent::AccessDenied(path) => {
+                    if workspace.active == id {
+                        workspace.offer_admin(administrator::Target::Folder(path.clone()), win, cx);
+                    }
+                }
                 PaneEvent::Renamed(folder, path) => {
                     workspace.refresh_panes(folder, path.as_deref().map(|p| (pane, p)), cx);
                     for other in Workspace::other_workspaces(cx) {
@@ -535,6 +551,10 @@ impl Workspace {
                     cx.notify();
                 }
                 PaneEvent::Selection => {
+                    #[cfg(windows)]
+                    if workspace.active == id && workspace.resume_admin_open(win, cx) {
+                        return;
+                    }
                     cx.notify();
                     workspace.follow_folder(id, cx);
                     if let Some(link) = &workspace.preview
@@ -647,13 +667,26 @@ impl Workspace {
                 .current()
                 .and_then(|e| e.size);
             if !editing {
-                pane.show_sized(selected, plugin, size, cx);
+                pane.open_selected(selected, plugin, size, cx);
             }
             pane
         });
         cx.subscribe(
             &pane,
             |_, _, _: &itinavis_viewer_ui::EditabilityChanged, cx| cx.notify(),
+        )
+        .detach();
+        #[cfg(windows)]
+        cx.subscribe(
+            &pane,
+            |w, sender, denied: &itinavis_viewer_ui::AccessDenied, cx| {
+                if w.preview
+                    .as_ref()
+                    .is_some_and(|p| p.pane == sender && p.source == w.active)
+                {
+                    w.preview_denied(denied.0.clone(), cx);
+                }
+            },
         )
         .detach();
         self.preview = Some(QuickView {
@@ -1357,7 +1390,11 @@ fn bind_keys(cx: &mut App) {
 fn workspace_options(bounds: WindowBounds, display_id: Option<DisplayId>) -> WindowOptions {
     let mut options = gpui_kit::component::TitleBar::window_options();
     if let Some(titlebar) = &mut options.titlebar {
-        titlebar.title = Some("Itinavis".into());
+        #[cfg(windows)]
+        let title = administrator::window_title();
+        #[cfg(not(windows))]
+        let title = "Itinavis";
+        titlebar.title = Some(title.into());
     }
     options.display_id = display_id;
     options.window_bounds = Some(bounds);
@@ -1368,7 +1405,16 @@ fn workspace_options(bounds: WindowBounds, display_id: Option<DisplayId>) -> Win
 fn main() {
     itinavis_network_tls::install();
     itinavis_viewer::run_plugin_host();
-    let path = startup::configure().unwrap_or_else(|error| {
+    #[cfg(windows)]
+    let mut restart = administrator::incoming().unwrap_or_else(|_| std::process::exit(2));
+    #[cfg(windows)]
+    let launch = match restart.as_ref() {
+        Some(restart) => restart.configure(),
+        None => startup::configure(),
+    };
+    #[cfg(not(windows))]
+    let launch = startup::configure();
+    let path = launch.unwrap_or_else(|error| {
         eprintln!("Itinavis [--portable | --workspace DIR] [--] [FOLDER]\n{error}");
         std::process::exit(2)
     });
@@ -1383,6 +1429,12 @@ fn main() {
             }
         })
         .detach();
+        #[cfg(windows)]
+        let (bounds, display_id) = restart
+            .as_ref()
+            .and_then(|r| r.bounds(cx))
+            .unwrap_or_else(|| tabs::initial_bounds(cx));
+        #[cfg(not(windows))]
         let (bounds, display_id) = tabs::initial_bounds(cx);
         let options = workspace_options(bounds, display_id);
         gpui_kit::open_window(options, cx, move |window, cx| {
@@ -1391,6 +1443,13 @@ fn main() {
                 path,
             };
             cx.activate(true);
+            #[cfg(windows)]
+            let (workspace, acknowledge) = if let Some(restart) = restart.take() {
+                restart.open(folder, window, cx)
+            } else {
+                (cx.new(|cx| Workspace::new(folder, window, cx)), None)
+            };
+            #[cfg(not(windows))]
             let workspace = cx.new(|cx| Workspace::new(folder, window, cx));
             if let Some(error) = initial_error {
                 workspace.update(cx, |w, _| w.settings_error = Some(error));
@@ -1403,6 +1462,16 @@ fn main() {
             });
             let owner = workspace.downgrade();
             window.on_next_frame(move |win, cx| {
+                #[cfg(windows)]
+                if let Some(ack) = acknowledge {
+                    let _ = owner.update(cx, |w, cx| {
+                        w.resume_admin_open(win, cx);
+                        if ack.ready().is_err() {
+                            cx.quit();
+                        }
+                    });
+                    return;
+                }
                 let _ = owner.update(cx, |w, cx| w.startup(win, cx));
             });
             workspace

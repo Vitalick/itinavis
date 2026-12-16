@@ -124,6 +124,33 @@ impl SavedLayout {
             && self.ratios.values().all(|v| (0.01..=0.99).contains(v))
     }
 
+    #[cfg(windows)]
+    pub(crate) fn restart_bounds(&self, cx: &App) -> Option<(WindowBounds, Option<DisplayId>)> {
+        self.placement
+            .as_ref()?
+            .bounds(cx)
+            .map(|(bounds, id)| (bounds, Some(id)))
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn restart_folder(&self) -> Option<&std::path::Path> {
+        if self.version != 1
+            || !self.valid()
+            || self.others.len() > 63
+            || self
+                .others
+                .iter()
+                .any(|w| !w.valid() || w.version != 1 || !w.others.is_empty())
+        {
+            return None;
+        }
+        let group = self.groups.get(&self.active)?;
+        let tab = group.tabs.get(group.selected)?;
+        tab.path
+            .as_deref()
+            .filter(|p| tab.resume.is_none() && restorable(p))
+    }
+
     fn use_launch_folder(&mut self) {
         if let Some(group) = self.groups.get_mut(&self.active) {
             let tab = &group.tabs[group.selected];
@@ -311,6 +338,38 @@ impl Workspace {
             placement: self.placement.clone(),
             others: Vec::new(),
         }
+    }
+
+    /// Keep the window that requested UAC in front, even if it is secondary.
+    /// This snapshot crosses the process boundary once and is never a preset.
+    #[cfg(windows)]
+    pub(crate) fn restart_snapshot(
+        &self,
+        folder: &std::path::Path,
+        cx: &Context<Self>,
+    ) -> Option<SavedLayout> {
+        let others = Self::other_workspaces(cx);
+        if others.len() > 63 || !restorable(folder) {
+            return None;
+        }
+        let mut saved = self.capture_layout(true, cx);
+        if saved.active != self.group(self.active) {
+            return None;
+        }
+        let group = saved.groups.get_mut(&saved.active)?;
+        let tab = group.tabs.get_mut(group.selected)?;
+        if tab.resume.is_some() {
+            return None;
+        }
+        if tab.path.as_deref() != Some(folder) {
+            tab.position = Default::default();
+            tab.path = Some(folder.to_owned());
+            tab.filter.clear();
+        }
+        let result =
+            saved.with_desktop_windows(others.iter().map(|w| w.read(cx).capture_layout(true, cx)));
+        result.restart_folder()?;
+        Some(result)
     }
 
     fn desktop_snapshot(&self, cx: &Context<Self>) -> SavedLayout {
@@ -503,6 +562,17 @@ impl Workspace {
         if explicit {
             saved.use_launch_folder();
         }
+        self.restore_desktop(saved, false, win, cx);
+        true
+    }
+
+    pub(crate) fn restore_desktop(
+        &mut self,
+        mut saved: SavedLayout,
+        offline: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.mode = view::WorkMode::Files;
         self.solo = false;
         for extra in std::mem::take(&mut saved.others) {
@@ -510,7 +580,7 @@ impl Workspace {
             cx.spawn(async move |owner, cx| match open.await {
                 Ok((handle, w)) => {
                     let _ = handle.update(cx, |_, win, cx| {
-                        w.update(cx, |w, cx| w.install_layout(extra, false, win, cx))
+                        w.update(cx, |w, cx| w.install_layout(extra, offline, win, cx))
                     });
                 }
                 Err(e) => {
@@ -522,8 +592,7 @@ impl Workspace {
             })
             .detach();
         }
-        self.install_layout(saved, false, win, cx);
-        true
+        self.install_layout(saved, offline, win, cx);
     }
 
     fn open_saved_window(

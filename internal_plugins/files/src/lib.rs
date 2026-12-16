@@ -289,6 +289,18 @@ pub struct Location {
 }
 
 impl Location {
+    /// Only Windows drive paths from the built-in local provider can ask the
+    /// desktop to restart. A remote permission error must stay with its provider.
+    #[cfg(windows)]
+    pub fn local_access_denied(&self, error: &io::Error) -> bool {
+        use std::path::{Component, Prefix};
+        error.kind() == io::ErrorKind::PermissionDenied
+            && (self.source.as_ref() as &dyn std::any::Any).is::<LocalFiles>()
+            && self.path.is_absolute()
+            && matches!(self.path.components().next(), Some(Component::Prefix(p))
+                if matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
+    }
+
     /// Format a provider path for display without changing its storage identity.
     pub fn display_path(&self) -> String {
         let text = self.source.display_path(&self.path);

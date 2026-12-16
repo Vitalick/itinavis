@@ -125,7 +125,13 @@ Drag a tab along the bar to reorder it, onto another pane to move it, or to an e
 
 On a restored server tab, choose **Connect** to reopen that tab using its saved profile and mode. An SFTP tab also keeps its last folder. Use **Review settings** if the profile is missing or needs changes. Other tabs stay offline.
 
-The folder or terminal icon shows what the tab contains. The small badge next to it identifies the source, such as **LOCAL**, **SSH**, **SFTP**, **S3**, **FTP** or **FTPS**. Hover over the tab for details. Red means a tab is offline, a session has ended or a folder could not be loaded. Yellow means the tab is connecting, waiting for input or loading a folder. Green means a local folder or terminal is ready, an SSH connection is active, or storage that connects on demand has successfully listed the folder.
+The badge shows the source of the tab, such as **LOCAL**, **SSH** or **SFTP**. A local file pane stays green even when a folder cannot be opened. An active SSH or SFTP connection also stays green after an individual file error. Blue marks new output in a hidden terminal until you view it. Yellow means the connection is starting or needs input. Red indicates an offline tab, a failed connection or an ended session. Storage that connects on demand reports the latest folder load. Hover over the tab for details.
+
+Use the circular arrow on a disconnected tab to reconnect. The tab keeps its title and position. A saved connection uses its profile and reopens the last regular SFTP directory when available. Reconnecting does not restore sudo access.
+
+If Windows denies access when you open a local folder or a file in the built-in viewer or editor, you can restart Itinavis as administrator. Save any edits and wait for pending operations first. Approve the Windows prompt to restore your file tabs and retry the item. Terminals and remote sessions disconnect during the restart. Cancelling leaves the current application open. If a drive itself becomes unavailable, the panel switches to the first accessible drive.
+
+The **Administrator** label stays in the title bar of every elevated window, including new windows and instances started as administrator. Commands and plugins also run with these rights. The rights last until you close the application. To return to standard rights, close all elevated windows and start Itinavis normally.
 
 Click a drive button or use the selector for more drives. The active drive shows free and total space when available. Use **Settings > Drives** to show either control or always open the root. Otherwise, each tab remembers its last folder on each drive. Click a path segment to go up to that folder.
 
@@ -160,7 +166,7 @@ Click a drive button or use the selector for more drives. The active drive shows
 | Ctrl+G | Repeat **Search > Find in list** for the next visible match. |
 | Ctrl+F3 / Ctrl+F6 | Sort by name or size. Repeat or click the column heading to reverse. Folders stay first. |
 | Ctrl+R | Refresh the active folder and clear related size scans. |
-| F2 / Shift+F6 | Rename one file or folder locally or over SFTP. Enter a name without a path. If the name is taken, edit it and try again. |
+| F2 / Shift+F6 | Edit a file or folder name in its row, locally or over SFTP. Press Enter to confirm or Esc to cancel. If the name is taken, correct it in place. |
 | F3 / Ctrl+Q | Open the configured viewer or toggle the built-in quick preview. |
 | F4 | Open a document in the built-in editor. |
 | F5 | Review and copy the selection to the neighboring file pane. |
@@ -305,7 +311,7 @@ Ctrl+Q opens a preview beside the file list and follows the cursor. F3 uses this
 
 On a folder, Ctrl+Q shows the scan status. Choose **Calculate size** to start without marking it. The list, preview and size map reuse the same scan. Moving the cursor alone never starts a recursive scan.
 
-The built-in viewer shows the first 16 KiB of text or hex. It highlights source code without an extra plugin. The `viewer-image` plugin detects PNG, JPEG, GIF, WebP, BMP, ICO and TIFF by file signature and shows a still frame. On Windows, `viewer-pdf` shows PDF files with previous and next page buttons. Use **100%** for the rendered pixels and **Fit** to see the whole image or page. For a password-protected PDF, open your PDF reader. For transparent images choose a checkerboard, white, black or a custom background. `viewer-svg` renders static UTF-8 SVG up to 4 MiB and switches between the XML and picture. You can preview an unsaved SVG in the editor. The preview renders at up to 2048 pixels on the longer side. **100%** uses the original document dimensions. External or embedded images and `<pattern>` are unsupported.
+The built-in viewer shows the first 16 KiB of text or hex. It highlights source code without an extra plugin. The `viewer-image` plugin detects PNG, JPEG, GIF, WebP, BMP, ICO and TIFF by file signature and shows a still frame. If the extension disagrees with the detected format, the viewer shows both beside the image dimensions. On Windows, `viewer-pdf` shows PDF files with previous and next page buttons. Use **100%** for the rendered pixels and **Fit** to see the whole image or page. For a password-protected PDF, open your PDF reader. For transparent images choose a checkerboard, white, black or a custom background. `viewer-svg` renders static UTF-8 SVG up to 4 MiB and switches between the XML and picture. You can preview an unsaved SVG in the editor. The preview renders at up to 2048 pixels on the longer side. **100%** uses the original document dimensions. External or embedded images and `<pattern>` are unsupported.
 
 The `viewer-markdown`, `viewer-json`, `viewer-toml` and `viewer-yaml` plugins each support **Source**, **Formatted** and **Side by side** modes. Use the outline or filter, collapse a subtree, copy a path or click a row to locate its source. For larger text files, **Load source** requests up to 256 KiB. When a plugin is missing or a document is incomplete or invalid, the source stays visible. Under **Settings > Tools > Viewer**, select the extensions, names, order, local or remote scope and default view. `*` is the fallback for any text. F4 edits the original.
 

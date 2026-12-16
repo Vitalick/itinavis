@@ -125,6 +125,10 @@ impl Workspace {
                 }
                 match result {
                     Ok(doc) => w.present_document(doc, win, cx),
+                    #[cfg(windows)]
+                    Err(e) if file.local_access_denied(&e) && !administrator::active() => {
+                        w.offer_admin(administrator::Target::Edit(file.path), win, cx);
+                    }
                     Err(e) if e.kind() == io::ErrorKind::QuotaExceeded && budget.is_some() => {
                         w.confirm_edit(file, None, win, cx);
                     }

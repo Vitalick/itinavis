@@ -982,7 +982,7 @@ impl Workspace {
             ))
         });
         let (ink, _, _) = menu_button_colors(cx.theme());
-        gpui_kit::component::TitleBar::new()
+        let title = gpui_kit::component::TitleBar::new()
             .bg(cx.theme().title_bar)
             .text_color(ink)
             .on_close_window(cx.listener(|w, _, win, cx| {
@@ -990,9 +990,26 @@ impl Workspace {
                     win.remove_window();
                 }
             }))
-            .child(img(icon.clone()).size_4().mx_1().flex_shrink_0())
-            .child(row.flex_1().min_w_0())
-            .into_any_element()
+            .child(img(icon.clone()).size_4().mx_1().flex_shrink_0());
+        #[cfg(windows)]
+        let title = title.when(crate::administrator::active(), |bar| {
+            bar.child(
+                div()
+                    .id("administrator-badge")
+                    .flex_shrink_0()
+                    .mx_1()
+                    .px_1p5()
+                    .py_0p5()
+                    .rounded_sm()
+                    .bg(cx.theme().warning)
+                    .text_color(rgb(0x261b05))
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .whitespace_nowrap()
+                    .child("Administrator"),
+            )
+        });
+        title.child(row.flex_1().min_w_0()).into_any_element()
     }
 
     pub(crate) fn window_actions(&self, narrow: bool, cx: &Context<Self>) -> Div {
@@ -1067,8 +1084,15 @@ impl Workspace {
     }
 
     pub(super) fn menu_bar(&self, win: &Window, cx: &Context<Self>) -> AnyElement {
-        let narrow = win.viewport_size().width < win.rem_size() * 70.;
-        let tight = win.viewport_size().width < win.rem_size() * 52.;
+        let width = win.viewport_size().width;
+        #[cfg(windows)]
+        let width = if crate::administrator::active() {
+            width - win.rem_size() * 7.
+        } else {
+            width
+        };
+        let narrow = width < win.rem_size() * 70.;
+        let tight = width < win.rem_size() * 52.;
         let (ink, hover, active) = menu_button_colors(cx.theme());
         let trigger = ButtonCustomVariant::new(cx)
             .foreground(ink)
