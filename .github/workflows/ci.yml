@@ -128,6 +128,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # Keep the annotated tag object alongside the release commit.
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v7
         with:
@@ -151,7 +153,11 @@ jobs:
             test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true
             gh release upload "$tag" target/packages/* --clobber
           else
-            gh release create "$tag" target/packages/* --verify-tag --draft --title "Itinavis $VERSION" --generate-notes
+            notes=--generate-notes
+            if [[ "$(git cat-file -t "refs/tags/$tag")" == tag ]]; then
+              notes=--notes-from-tag
+            fi
+            gh release create "$tag" target/packages/* --verify-tag --draft --title "Itinavis $VERSION" "$notes"
           fi
           gh release download "$tag" --dir "$RUNNER_TEMP/verified"
           python packaging/release.py verify --directory "$RUNNER_TEMP/verified" --reference target/packages
