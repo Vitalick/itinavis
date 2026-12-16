@@ -16,14 +16,8 @@ pub(crate) use layout::{MENUS, Menu};
 #[cfg(test)]
 mod tests;
 
-/// Menu triggers stay on dark chrome in both modes. Keep these colors local
-/// to the triggers so the popup still uses the normal popover foreground.
 pub(crate) fn menu_button_colors(theme: &Theme) -> (Hsla, Hsla, Hsla) {
-    let ink = if theme.is_dark() {
-        theme.foreground
-    } else {
-        theme.background
-    };
+    let ink = theme.foreground;
     let hover = theme.title_bar.blend(ink.opacity(0.13));
     let open = theme.title_bar.blend(ink.opacity(0.23));
     (ink, hover, open)
@@ -1027,7 +1021,7 @@ impl Workspace {
                     .py_0p5()
                     .rounded_sm()
                     .bg(cx.theme().warning)
-                    .text_color(rgb(0x261b05))
+                    .text_color(cx.theme().warning_foreground)
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .whitespace_nowrap()

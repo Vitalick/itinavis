@@ -31,8 +31,8 @@ pub(super) fn apply(theme: &mut Theme) {
     c.overlay = pair(0x10141d, 0x090b10).opacity(if dark { 0.48 } else { 0.25 });
     c.group_box = control;
     c.group_box_foreground = text;
-    c.title_bar = pair(0x303036, 0x171719);
-    c.title_bar_border = pair(0x4d4d52, 0x404145);
+    c.title_bar = pair(0xf1f2f4, 0x171719);
+    c.title_bar_border = pair(0xc6c8cc, 0x404145);
     c.status_bar = rail;
     c.status_bar_border = edge;
     c.window_border = edge;
@@ -215,6 +215,9 @@ mod tests {
             let c = &theme.colors;
             assert_eq!(c.background, Hsla::from(rgb(expected)));
             let (ink, hover, open) = crate::menus::menu_button_colors(&theme);
+            // Kit draws the standard window controls with the theme foreground.
+            assert_eq!(ink, c.foreground);
+            readable(c.warning_foreground, c.warning);
             assert_ne!(hover, open);
             for bg in [c.title_bar, hover, open] {
                 readable(ink, bg);
