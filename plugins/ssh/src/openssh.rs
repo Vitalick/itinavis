@@ -561,7 +561,7 @@ fn check_session_copy(source: &Location, options: &Options) {
     let link = source.path.join("shortcut");
     let wire_link = link.to_str().unwrap().replace('\\', "/");
     peer.runtime
-        .block_on(peer.sftp.symlink(name, &wire_link))
+        .block_on(peer.sftp.raw.symlink(name, &wire_link))
         .unwrap();
     assert!(source.source.is_link(&link).unwrap());
     assert_eq!(
@@ -579,7 +579,7 @@ fn check_session_copy(source: &Location, options: &Options) {
         io::ErrorKind::AlreadyExists
     );
     peer.runtime
-        .block_on(peer.sftp.remove_file(&wire_link))
+        .block_on(peer.sftp.raw.remove(&wire_link))
         .unwrap();
     check_session_scope(&other, source, &original, &target);
     check_session_tree(source, &dest);

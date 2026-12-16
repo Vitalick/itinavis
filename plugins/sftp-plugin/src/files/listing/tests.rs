@@ -60,8 +60,8 @@ async fn cancelled_pages_close_their_handle_and_keep_the_same_session_usable() {
     let calls = Arc::new(Calls::default());
     let (client, remote) = tokio::io::duplex(8192);
     server::run(remote, Server(calls.clone(), 0)).await;
-    let session = RawSftpSession::new(client);
-    session.init().await.unwrap();
+    let channel = super::super::Session::new(client).await.unwrap();
+    let session = channel.raw;
     let cancelled = read(&session, Path::new("/large"), &|| {
         if calls.pages.load(SeqCst) != 0 {
             Err(io::ErrorKind::Interrupted.into())

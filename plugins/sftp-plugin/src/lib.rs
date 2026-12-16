@@ -12,13 +12,13 @@ use itinavis_plugins::client as host;
 mod files;
 mod stream;
 
+use files::Session as SftpSession;
 use itinavis_files::Location;
 use itinavis_fs_sdk::{Reply, store};
 use itinavis_ssh_api::{
     channel::{Channels, SearchText, Stream, Tree},
     wire::ConnectError,
 };
-use russh_sftp::client::SftpSession;
 use std::{
     io,
     sync::{Arc, OnceLock},
@@ -122,7 +122,7 @@ fn request(_: u64, bytes: &[u8]) -> io::Result<Reply> {
             Ok(Err(err)) => return Err(ConnectError::Sftp(err.to_string())),
             Err(_) => return Err(io::Error::from(io::ErrorKind::TimedOut).into()),
         };
-        let path = tokio::time::timeout(Duration::from_secs(30), sftp.canonicalize("."))
+        let path = tokio::time::timeout(Duration::from_secs(30), sftp.home())
             .await
             .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))?
             .map_err(|e| ConnectError::Sftp(e.to_string()))?;

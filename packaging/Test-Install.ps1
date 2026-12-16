@@ -17,8 +17,8 @@ if (!$notices.Contains([IO.File]::ReadAllText((Join-Path $PSScriptRoot '../LICEN
 if ($notices -notmatch 'gpui-component 0\.13\.0' -or $notices -notmatch 'shared pointer and popup transitions') {
     throw 'Missing component license or modification notice'
 }
-if ($notices -notmatch 'russh-sftp 3\.0\.1' -or $notices -notmatch 'cancellable directory reads') {
-    throw 'Missing notice for the patched SFTP library.'
+if ($notices -notmatch 'russh-sftp 3\.0\.1') {
+    throw 'Missing notice for the SFTP library.'
 }
 if ($notices -notmatch 'Syntax definitions in two-face' -or $notices -notmatch 'bat-developers') {
     throw 'Missing embedded syntax acknowledgements'

@@ -38,6 +38,8 @@ use std::{
     time::Duration,
 };
 
+#[cfg(test)]
+use files::Session as SftpSession;
 use host::{Plugin, require};
 #[cfg(test)]
 use itinavis_files::Location;
@@ -45,8 +47,6 @@ use russh::{
     Channel, ChannelMsg, client,
     keys::{self, HashAlg, PrivateKeyWithHashAlg, PublicKey, known_hosts},
 };
-#[cfg(test)]
-use russh_sftp::client::SftpSession;
 pub use terminal::Terminal;
 use thiserror::Error;
 use tokio::runtime::Builder;
@@ -521,7 +521,7 @@ impl Connection {
         } else {
             SftpSession::new(stream).await?
         };
-        let path = files::login_path(sftp.canonicalize(".").await?)?;
+        let path = files::login_path(sftp.home().await?)?;
         Ok(self.sftp_location(sftp, path, elevated))
     }
 

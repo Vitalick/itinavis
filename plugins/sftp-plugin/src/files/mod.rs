@@ -1,5 +1,5 @@
 use std::{
-    io::{self, Read, Write},
+    io::{self, Read},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -8,13 +8,12 @@ use crate::host::{Plugin, dispatch};
 use crate::sftp as abi;
 use itinavis_files::{Entry, EntryMetadata, FileSource, Kind, Listing};
 use russh_sftp::{
-    client::{SftpSession, error::Error, fs::File},
+    client::error::Error,
     protocol::{FileAttributes, FileType, OpenFlags, StatusCode},
 };
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    runtime::Runtime,
-};
+use tokio::runtime::Runtime;
+mod session;
+pub(super) use session::Session;
 mod copy;
 mod listing;
 mod search;
@@ -44,7 +43,7 @@ pub(super) struct Remote {
     pub home: PathBuf,
     pub copier: copy::Copier,
     pub elevated: bool,
-    pub sftp: SftpSession,
+    pub sftp: Session,
     pub runtime: Arc<Runtime>,
 }
 
@@ -107,22 +106,30 @@ impl Remote {
             if new.uid == Some(uid) && new.gid == Some(gid) && mode & 0o7000 == 0 {
                 return Ok(());
             }
-            let file = self.sftp.open(&staged).await.map_err(sftp_error)?;
+            let raw = &self.sftp.raw;
+            let file = raw
+                .open(&staged, OpenFlags::READ, FileAttributes::empty())
+                .await
+                .map_err(sftp_error)?
+                .handle;
             let result = async {
-                if !copy::same_file(&new, &file.metadata().await.map_err(sftp_error)?) {
+                if !copy::same_file(&new, &raw.fstat(&file).await.map_err(sftp_error)?.attrs) {
                     return Err(io::ErrorKind::AlreadyExists.into());
                 }
-                file.set_metadata(FileAttributes {
-                    uid: Some(uid),
-                    gid: Some(gid),
-                    permissions: Some(mode & 0o777),
-                    ..Default::default()
-                })
+                raw.fsetstat(
+                    &file,
+                    FileAttributes {
+                        uid: Some(uid),
+                        gid: Some(gid),
+                        permissions: Some(mode & 0o777),
+                        ..Default::default()
+                    },
+                )
                 .await
                 .map_err(sftp_error)
             }
             .await;
-            result.and(file.close().await)
+            result.and(raw.close(file).await.map(|_| ()).map_err(sftp_error))
         })
     }
 
@@ -222,7 +229,8 @@ impl FileSource for Remote {
             ..Default::default()
         };
         self.runtime
-            .block_on(self.sftp.set_metadata(path, attributes))
+            .block_on(self.sftp.raw.setstat(path, attributes))
+            .map(|_| ())
             .map_err(sftp_error)
     }
 
@@ -268,7 +276,7 @@ impl FileSource for Remote {
         }
         let entries = self
             .runtime
-            .block_on(listing::read(self.sftp.raw(), folder, check))?;
+            .block_on(listing::read(&self.sftp.raw, folder, check))?;
         Ok(Listing {
             entries,
             next: None,
@@ -348,7 +356,8 @@ impl FileSource for Remote {
 
     fn create_dir(&self, path: &Path) -> io::Result<()> {
         self.runtime
-            .block_on(self.sftp.create_dir(wire(path)?))
+            .block_on(self.sftp.raw.mkdir(wire(path)?, FileAttributes::empty()))
+            .map(|_| ())
             .map_err(sftp_error)
     }
 
@@ -357,91 +366,41 @@ impl FileSource for Remote {
         let target = self.new_target(to)?;
         // Standard v3 RENAME must also reject a target created after the LSTAT.
         self.runtime
-            .block_on(self.sftp.rename(from, target))
+            .block_on(self.sftp.raw.rename(from, target))
+            .map(|_| ())
             .map_err(sftp_error)
     }
 
     fn remove(&self, path: &Path, kind: Kind) -> io::Result<()> {
         let path = wire(path)?;
         match kind {
-            Kind::Folder => self.runtime.block_on(self.sftp.remove_dir(path)),
-            Kind::File => self.runtime.block_on(self.sftp.remove_file(path)),
+            Kind::Folder => self.runtime.block_on(self.sftp.raw.rmdir(path)),
+            Kind::File => self.runtime.block_on(self.sftp.raw.remove(path)),
             Kind::Other => return Err(io::ErrorKind::Unsupported.into()),
         }
+        .map(|_| ())
         .map_err(sftp_error)
     }
 
     fn open(&self, path: &Path) -> io::Result<Box<dyn Read + Send>> {
-        Ok(Box::new(io::BufReader::with_capacity(
-            64 * 1024,
-            Stream {
-                file: self
-                    .runtime
-                    .block_on(self.sftp.open(wire(path)?))
-                    .map_err(sftp_error)?,
-                runtime: self.runtime.clone(),
-            },
-        )))
+        self.sftp.reader(self.runtime.clone(), wire(path)?)
     }
 
     fn write_new(&self, path: &Path, input: &mut dyn Read) -> io::Result<()> {
         let target = self.new_target(path)?;
         let temp =
             wire(&path.with_file_name(format!(".itinavis-{:032x}.part", rand::random::<u128>())))?;
-        let flags = OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE;
-        let attrs = FileAttributes {
-            permissions: Some(0o600),
-            ..Default::default()
-        };
-        let mut output = Stream {
-            file: self
-                .runtime
-                .block_on(
-                    self.sftp
-                        .open_with_flags_and_attributes(&temp, flags, attrs),
-                )
-                .map_err(sftp_error)?,
-            runtime: self.runtime.clone(),
-        };
-        // Keep the synchronous source outside block_on: it may be a stream from
-        // this or a second SFTP session. Wait for write acknowledgements on close.
-        let written = {
-            let mut buffered = io::BufWriter::with_capacity(64 * 1024, &mut output);
-            io::copy(input, &mut buffered).and_then(|_| buffered.flush())
-        };
-        let closed = self.runtime.block_on(output.file.close());
-        let result = written.and(closed).and_then(|()| {
-            // SFTP v3 RENAME must reject an existing destination. Never request
-            // the POSIX rename extension, which would replace the target.
-            self.runtime
-                .block_on(self.sftp.rename(&temp, &target))
-                .map_err(sftp_error)
-        });
+        self.sftp.upload(&self.runtime, &temp, input)?;
+        // Standard v3 RENAME must reject an existing destination.
+        let result = self
+            .runtime
+            .block_on(self.sftp.raw.rename(&temp, target))
+            .map(|_| ())
+            .map_err(sftp_error);
         if result.is_err() {
-            let _ = self.runtime.block_on(self.sftp.remove_file(temp));
+            let _ = self.runtime.block_on(self.sftp.raw.remove(temp));
         }
         result
-    }
-}
-
-struct Stream {
-    file: File,
-    runtime: Arc<Runtime>,
-}
-
-impl Read for Stream {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.runtime.block_on(self.file.read(buf))
-    }
-}
-
-impl Write for Stream {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.runtime.block_on(self.file.write(buf))
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.runtime.block_on(self.file.flush())
     }
 }
 
