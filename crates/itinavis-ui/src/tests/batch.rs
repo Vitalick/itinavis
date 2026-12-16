@@ -4,6 +4,94 @@ use itinavis::label;
 use itinavis_files::{LocalFiles, Location};
 use std::{fs, sync::Arc};
 
+fn check_control_groups(win: &mut gpui_kit::Window, wide: bool) {
+    let [name, ext, search, counter] = [
+        "batch-name-group",
+        "batch-extension-group",
+        "batch-search-group",
+        "batch-counter-group",
+    ]
+    .map(|id| win.find(id).bounds());
+    let controls = win.find("batch-controls").bounds();
+    assert!(win.find("batch-presets").bounds().bottom() <= controls.top());
+    assert!(win.find("batch-list").bounds().bottom() <= controls.top());
+    assert!(name.right() < ext.left() && search.right() < counter.left());
+    assert_eq!(name.top(), ext.top());
+    assert_eq!(search.top(), counter.top());
+    if wide {
+        assert!(ext.right() < search.left());
+        assert_eq!(name.top(), search.top());
+        assert_eq!(ext.bottom(), counter.bottom());
+        assert!(ext.bottom() <= controls.bottom());
+    } else {
+        assert!(name.bottom() < search.top());
+    }
+    let inside = |group: gpui_kit::Bounds<gpui_kit::Pixels>,
+                  item: gpui_kit::Bounds<gpui_kit::Pixels>| {
+        assert!(
+            item.size.width >= px(30.) && item.size.height >= px(14.),
+            "{item:?}"
+        );
+        assert!(
+            item.left() >= group.left()
+                && item.right() <= group.right()
+                && item.top() >= group.top()
+                && item.bottom() <= group.bottom(),
+            "control {item:?} outside section {group:?}"
+        );
+    };
+    for (group, fields) in [
+        (
+            name,
+            &[
+                "batch_name",
+                "batch_tokens",
+                "batch_range",
+                "batch-properties",
+            ][..],
+        ),
+        (ext, &["batch_ext"][..]),
+        (
+            search,
+            &[
+                "batch_find",
+                "batch_replace",
+                "batch-case",
+                "batch_first",
+                "batch_with_ext",
+                "batch_substitute",
+            ][..],
+        ),
+        (counter, &["batch_start", "batch_step", "batch_digits"][..]),
+    ] {
+        for &id in fields {
+            inside(group, win.find(id).bounds());
+        }
+    }
+    for token in ["[N]", "[YMD]", "[hms]", "[C]"] {
+        inside(name, win.find((token, 0usize)).bounds());
+    }
+    for token in ["[E]", "[E1-3]", "[C]"] {
+        inside(ext, win.find((token, 1usize)).bounds());
+    }
+    for (button, menu) in [("[N]", "batch_range"), ("[hms]", "batch-properties")] {
+        let token = win.find((button, 0usize)).bounds();
+        let dropdown = win.find(menu).bounds();
+        assert_eq!(token.left(), dropdown.left());
+        assert_eq!(token.right(), dropdown.right());
+    }
+    for (above, below) in [
+        ("batch_find", "batch_replace"),
+        ("batch_start", "batch_step"),
+        ("batch_step", "batch_digits"),
+    ] {
+        let upper = win.find(above).bounds();
+        let lower = win.find(below).bounds();
+        assert_eq!(upper.left(), lower.left());
+        assert!(upper.bottom() < lower.top());
+    }
+}
+
 #[gpui_kit::test]
 async fn ctrl_m_keeps_the_split_and_aligns_preview_cells_in_both_themes(cx: &mut TestAppContext) {
     use crate::SplitAxis;
@@ -44,10 +132,25 @@ async fn ctrl_m_keeps_the_split_and_aligns_preview_cells_in_both_themes(cx: &mut
         .unwrap();
         cx.run_until_parked();
     }
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click(("[C]", 1usize), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("batch_name").value(), Some("[N]"));
+        assert!(win.find("batch_ext").value().unwrap().contains("[C]"));
+        win.click("batch-reset", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
     for (mode, full) in [(ThemeMode::Light, false), (ThemeMode::Dark, true)] {
         cx.update_window(window, |_, win, cx| {
             Theme::change(mode, Some(win), cx);
             win.render_frame(cx);
+            check_control_groups(win, true);
             let w = workspace.read(cx);
             assert_eq!(w.active_pane(cx).activity_expanded(cx), full);
             let preview = win.find("batch-preview").bounds();
@@ -87,6 +190,7 @@ async fn ctrl_m_keeps_the_split_and_aligns_preview_cells_in_both_themes(cx: &mut
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert!(!workspace.read(cx).active_pane(cx).activity_expanded(cx));
+        check_control_groups(win, false);
         let preview = win.find("batch-preview").bounds();
         assert!(preview.size.width < px(550.));
         assert!(preview.size.height > px(80.));

@@ -14,6 +14,27 @@ fn caption(key: &str, cx: &App) -> Div {
         .child(label(key))
 }
 
+fn section(id: &'static str, title: String, cx: &App) -> Stateful<Div> {
+    stack()
+        .id(id)
+        .aria_label(title.clone())
+        .rounded_md()
+        .border_1()
+        .border_color(cx.theme().table_row_border.opacity(0.85))
+        .bg(cx.theme().background.opacity(0.74))
+        .p_2()
+        .child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title),
+        )
+}
+
+fn stretch(control: impl IntoElement) -> Div {
+    div().flex_1().min_w_0().child(control)
+}
+
 const TOKENS: &[(&str, &str)] = &[
     ("[P]", "batch_parent"),
     ("[G]", "batch_grand"),
@@ -113,8 +134,9 @@ impl Batch {
         Button::new((text, index))
             .small()
             .compact()
+            .w_full()
             .disabled(self.busy)
-            .label(text)
+            .label(format!("{text}  {}", label(tip)))
             .tooltip(label(tip))
             .on_click(move |_, win, cx| Self::insert(&field, text, win, cx))
     }
@@ -129,6 +151,7 @@ impl Batch {
         Button::new(key)
             .small()
             .compact()
+            .when(key == "batch_range", |b| b.w_full())
             .label(label(key))
             .icon(assets::IconName::ChevronDown)
             .disabled(self.busy)
@@ -149,6 +172,7 @@ impl Batch {
         Button::new("batch-properties")
             .small()
             .compact()
+            .w_full()
             .label(label("batch_plugin"))
             .disabled(self.busy || self.properties.is_empty())
             .icon(assets::IconName::ChevronDown)
@@ -174,6 +198,7 @@ impl Batch {
         Button::new("batch-case")
             .small()
             .compact()
+            .w_full()
             .disabled(self.busy)
             .label(label(CASES.get(case).unwrap_or(&CASES[0])))
             .icon(assets::IconName::ChevronDown)
@@ -214,69 +239,64 @@ impl Batch {
             }))
     }
 
-    fn controls(&self, cx: &Context<Self>) -> Div {
-        let mask = stack()
-            .flex_grow(1.)
-            .flex_basis(px(435.))
+    fn labeled_field(&self, index: usize, width: f32, cx: &App) -> Div {
+        row()
+            .child(caption(INPUTS[index], cx).w(rems(width)).flex_none())
+            .child(stretch(self.field(index)))
+    }
+
+    fn masks(&self, cx: &Context<Self>) -> Div {
+        let name = section("batch-name-group", label("batch_name"), cx)
+            .flex_basis(rems(16.5))
+            .flex_grow(3.)
+            .child(row().child(stretch(self.field(0))).child(self.token_menu(
+                "batch_tokens",
+                TOKENS,
+                0,
+            )))
             .child(
                 row()
-                    .child(
-                        stack()
-                            .flex_1()
-                            .child(caption("batch_name", cx))
-                            .child(self.field(0)),
-                    )
-                    .child(
-                        stack()
-                            .w(px(144.))
-                            .child(caption("batch_ext", cx))
-                            .child(self.field(1)),
-                    ),
+                    .child(stretch(self.token(0, "[N]", "name")))
+                    .child(stretch(self.token(0, "[YMD]", "batch_date"))),
             )
             .child(
                 row()
-                    .flex_wrap()
-                    .child(self.token(0, "[N]", "batch_name"))
-                    .child(self.token(0, "[C]", "batch_counter"))
-                    .child(self.token(0, "[YMD]", "batch_date"))
-                    .child(self.token(0, "[hms]", "batch_time"))
-                    .child(self.token_menu("batch_tokens", TOKENS, 0))
-                    .child(self.token_menu("batch_range", RANGES, 0))
-                    .child(self.properties(cx)),
+                    .child(stretch(self.token_menu("batch_range", RANGES, 0)))
+                    .child(stretch(self.token(0, "[hms]", "batch_time"))),
             )
             .child(
                 row()
-                    .flex_wrap()
-                    .child(caption("batch_ext", cx))
-                    .child(self.token(1, "[E]", "batch_ext"))
-                    .child(self.token(1, "[E1-3]", "batch_range"))
-                    .child(self.token(1, "[C]", "batch_counter"))
-                    .child(div().flex_1())
-                    .child(self.case_picker(cx)),
+                    .child(stretch(self.token(0, "[C]", "batch_counter")))
+                    .child(stretch(self.properties(cx))),
             );
-        let query = &self.pattern.search;
-        let search = stack()
+        let extension = section("batch-extension-group", label("batch_ext"), cx)
+            .flex_basis(rems(9.5))
             .flex_grow(1.)
-            .flex_basis(px(400.))
-            .child(
-                row()
-                    .child(
-                        stack()
-                            .flex_1()
-                            .child(caption("batch_find", cx))
-                            .child(self.field(2)),
-                    )
-                    .child(
-                        stack()
-                            .flex_1()
-                            .child(caption("batch_replace", cx))
-                            .child(self.field(3)),
-                    ),
-            )
+            .child(self.field(1))
+            .child(self.token(1, "[E]", "field_extension"))
+            .child(self.token(1, "[E1-3]", "batch_range"))
+            .child(self.token(1, "[C]", "batch_counter"));
+        row()
+            .items_stretch()
+            .gap_2()
+            .flex_wrap()
+            .flex_basis(rems(28.))
+            .flex_grow(1.)
+            .child(name.test_support())
+            .child(extension.test_support())
+    }
+
+    fn controls(&self, cx: &Context<Self>) -> Div {
+        let query = &self.pattern.search;
+        let search = section("batch-search-group", label("batch_search_replace"), cx)
+            .flex_basis(rems(19.))
+            .flex_grow(5.)
+            .child(self.labeled_field(2, 5.5, cx))
+            .child(self.labeled_field(3, 5.5, cx))
             .child(
                 row()
                     .flex_wrap()
-                    .gap_2()
+                    .gap_x_2()
                     .child(self.toggle(
                         "search_case",
                         query.case_sensitive,
@@ -289,12 +309,7 @@ impl Batch {
                         self.pattern.masks.include_extension,
                         |p| p.masks.include_extension ^= true,
                         cx,
-                    )),
-            )
-            .child(
-                row()
-                    .flex_wrap()
-                    .gap_2()
+                    ))
                     .child(self.toggle(
                         "search_name_regex",
                         query.regex,
@@ -310,33 +325,37 @@ impl Batch {
                         |p| p.search.substitute ^= true,
                         cx,
                     )),
-            );
-        let counter = stack()
-            .flex_basis(px(220.))
-            .flex_grow(1.)
-            .child(row().children((4..7).map(|i| {
-                stack()
-                    .flex_1()
-                    .child(caption(INPUTS[i], cx))
-                    .child(self.field(i))
-            })))
+            )
             .child(
-                row().flex_wrap().child(self.list_button(cx)).child(
-                    Button::new("batch-presets")
-                        .small()
-                        .compact()
-                        .selected(self.show_presets)
-                        .label(format!("F2  {}", label("batch_templates")))
-                        .on_click(cx.listener(|s, _, _, cx| s.presets_toggle(cx))),
-                ),
+                row()
+                    .child(caption("batch_casing", cx).w(rems(5.5)).flex_none())
+                    .child(stretch(self.case_picker(cx))),
             );
+        let counter = section(
+            "batch-counter-group",
+            format!("{} [C]", label("batch_counter")),
+            cx,
+        )
+        .flex_basis(rems(9.))
+        .flex_grow(1.)
+        .children((4..7).map(|i| self.labeled_field(i, 4., cx)));
+
+        // Wrap the two pairs as units before stacking individual sections in very narrow panes.
         row()
-            .items_start()
+            .items_stretch()
+            .gap_2()
             .flex_wrap()
-            .gap_3()
-            .child(mask)
-            .child(search)
-            .child(counter)
+            .child(self.masks(cx))
+            .child(
+                row()
+                    .items_stretch()
+                    .gap_2()
+                    .flex_wrap()
+                    .flex_basis(rems(33.))
+                    .flex_grow(1.2)
+                    .child(search.test_support())
+                    .child(counter.test_support()),
+            )
     }
 
     fn presets_toggle(&mut self, cx: &mut Context<Self>) {
@@ -356,6 +375,7 @@ impl Batch {
         };
         row()
             .flex_shrink_0()
+            .flex_wrap()
             .child(
                 Button::new("batch-source")
                     .small()
@@ -373,40 +393,55 @@ impl Batch {
             .child(
                 div()
                     .flex_1()
-                    .min_w_0()
+                    .min_w_32()
                     .truncate()
                     .text_ellipsis_middle()
                     .child(self.summary()),
             )
             .child(
-                Button::new("batch-reset")
-                    .small()
-                    .ghost()
-                    .label(label("batch_reset"))
-                    .disabled(self.busy)
-                    .on_click(
-                        cx.listener(|s, _, win, cx| s.set_pattern(Pattern::default(), win, cx)),
+                row()
+                    .flex_wrap()
+                    .justify_end()
+                    .child(self.list_button(cx))
+                    .child(
+                        Button::new("batch-presets")
+                            .small()
+                            .compact()
+                            .selected(self.show_presets)
+                            .label(format!("F2  {}", label("batch_templates")))
+                            .on_click(cx.listener(|s, _, _, cx| s.presets_toggle(cx))),
+                    )
+                    .child(div().w(px(1.)).h_4().mx_1().bg(cx.theme().border))
+                    .child(
+                        Button::new("batch-reset")
+                            .small()
+                            .ghost()
+                            .label(label("batch_reset"))
+                            .disabled(self.busy)
+                            .on_click(cx.listener(|s, _, win, cx| {
+                                s.set_pattern(Pattern::default(), win, cx)
+                            })),
+                    )
+                    .child(
+                        Button::new("batch-help")
+                            .small()
+                            .ghost()
+                            .label("?")
+                            .tooltip(label("batch_help_title"))
+                            .selected(self.show_help)
+                            .on_click(cx.listener(|s, _, _, cx| {
+                                s.show_help ^= true;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("batch-expand")
+                            .small()
+                            .ghost()
+                            .icon(icon)
+                            .tooltip(label(tip))
+                            .on_click(cx.listener(|s, _, _, cx| s.expand(cx))),
                     ),
-            )
-            .child(
-                Button::new("batch-help")
-                    .small()
-                    .ghost()
-                    .label("?")
-                    .tooltip(label("batch_help_title"))
-                    .selected(self.show_help)
-                    .on_click(cx.listener(|s, _, _, cx| {
-                        s.show_help ^= true;
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("batch-expand")
-                    .small()
-                    .ghost()
-                    .icon(icon)
-                    .tooltip(label(tip))
-                    .on_click(cx.listener(|s, _, _, cx| s.expand(cx))),
             )
     }
 
@@ -580,6 +615,7 @@ impl Render for Batch {
             .child(
                 div()
                     .id("batch-controls")
+                    .test_support()
                     .max_h(relative(0.54))
                     .flex_shrink_0()
                     .bg(cx.theme().table_head.opacity(0.60))
@@ -589,17 +625,13 @@ impl Render for Batch {
                     .child(
                         stack()
                             .p_2()
+                            .when(self.show_presets, |d| d.child(self.preset_row(cx)))
                             .when(self.manual.is_none() && !self.loading_names, |d| {
                                 d.child(self.controls(cx))
                             })
                             .when(self.manual.is_some() || self.loading_names, |d| {
-                                d.child(
-                                    row()
-                                        .child(self.list_button(cx))
-                                        .child(label("batch_manual")),
-                                )
+                                d.child(label("batch_manual"))
                             })
-                            .when(self.show_presets, |d| d.child(self.preset_row(cx)))
                             .when(self.show_help, |d| {
                                 d.child(
                                     div()
