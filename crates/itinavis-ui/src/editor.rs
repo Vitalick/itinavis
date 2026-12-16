@@ -12,6 +12,7 @@ struct Tab {
     compare: Option<(Entity<EditorState>, String)>,
     wrap: bool,
     pattern: String,
+    save_error: Option<String>,
 }
 
 impl Tab {
@@ -27,6 +28,19 @@ impl Tab {
     fn writable(&self) -> bool {
         self.doc.folder.source.publication() != Publication::ReadOnly
     }
+
+    fn elevated(&self) -> bool {
+        self.doc.folder.source.is_elevated()
+    }
+}
+
+fn same_document(open: &Location, requested: &Location) -> bool {
+    // A transfer endpoint identifies storage, not a login. Reusing an editor
+    // across different SFTP channels would send saves via the original handle,
+    // even after an explicit switch to or from sudo or a reconnect.
+    let same_channel = Arc::ptr_eq(&open.source, &requested.source)
+        || (!open.source.is_remote() && !requested.source.is_remote());
+    same_channel && open.storage_path() == requested.storage_path()
 }
 
 pub(super) struct Documents {
@@ -83,11 +97,7 @@ impl Workspace {
             dialog
                 .confirm()
                 .title(label("edit"))
-                .child(
-                    div()
-                        .truncate()
-                        .child(file.path.to_string_lossy().to_string()),
-                )
+                .child(div().truncate().child(file.display_path()))
                 .child(explanation.clone())
                 .button_props(commands::buttons("open"))
                 .on_ok(move |_, win, cx| {
@@ -218,11 +228,9 @@ impl Documents {
     }
 
     fn index_of(&self, file: &Location) -> Option<usize> {
-        self.tabs.iter().position(|tab| {
-            tab.doc
-                .file()
-                .is_some_and(|f| file.same_storage(f) && file.storage_path() == f.storage_path())
-        })
+        self.tabs
+            .iter()
+            .position(|tab| tab.doc.file().is_some_and(|f| same_document(f, file)))
     }
 
     fn toggle_mode(&mut self, win: &mut Window, cx: &mut Context<Self>) {
@@ -277,6 +285,7 @@ impl Documents {
             compare: None,
             wrap: true,
             pattern: String::new(),
+            save_error: None,
         });
         self.select(self.tabs.len() - 1, win, cx);
     }
@@ -338,7 +347,11 @@ impl Documents {
         if !as_copy && let Some(file) = tab.doc.file() {
             let weak = cx.weak_entity();
             let input = tab.input.entity_id();
-            let target = file.source.display_path(&file.path);
+            let target = if tab.elevated() {
+                format!("SUDO · {}", file.display_path())
+            } else {
+                file.display_path()
+            };
             win.open_alert_dialog(cx, move |dialog, _, _| {
                 let weak = weak.clone();
                 dialog
@@ -359,7 +372,11 @@ impl Documents {
         }
         let input = cx.new(|cx| InputState::new(win, cx).placeholder(label("doc_name")));
         let weak = cx.weak_entity();
-        let folder = tab.doc.folder.source.display_path(&tab.doc.folder.path);
+        let folder = if tab.elevated() {
+            format!("SUDO · {}", tab.doc.folder.display_path())
+        } else {
+            tab.doc.folder.display_path()
+        };
         let document = tab.input.entity_id();
         let focus = input.clone();
         win.open_alert_dialog(cx, move |dlg, _, _| {
@@ -393,6 +410,8 @@ impl Documents {
         let ix = self.active;
         let doc = self.tabs[ix].doc.clone();
         let body = self.tabs[ix].input.read(cx).value().to_string();
+        self.tabs[ix].save_error = None;
+        self.notice.clear();
         self.busy = true;
         cx.notify();
         let job = cx.background_spawn(async move { doc.save(&body, name.as_deref()) });
@@ -414,8 +433,20 @@ impl Documents {
                         ed.tabs[ix].compare = None;
                         label("doc_saved")
                     }
-                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => label("doc_conflict"),
-                    Err(e) => format!("{} · {e}", label("failed")),
+                    Err(e) => {
+                        let error = match e.kind() {
+                            io::ErrorKind::AlreadyExists => label("doc_conflict"),
+                            io::ErrorKind::PermissionDenied
+                                if ed.tabs[ix].doc.folder.source.publication()
+                                    == Publication::Staged =>
+                            {
+                                format!("{} · {e}", label("doc_save_denied"))
+                            }
+                            _ => format!("{} · {e}", label("doc_save_error")),
+                        };
+                        ed.tabs[ix].save_error = Some(error);
+                        String::new()
+                    }
                 };
                 if ed.active == ix
                     && ed.preview.is_none()
@@ -526,7 +557,7 @@ impl Render for Documents {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = &self.tabs[self.active];
         let location = tab.doc.file().unwrap_or(&tab.doc.folder);
-        let path = location.source.display_path(&location.path);
+        let path = location.display_path();
         let button = |key: &'static str| {
             Button::new(key)
                 .small()
@@ -566,15 +597,33 @@ impl Render for Documents {
                             .small()
                             .selected(i == self.active)
                             .label(format!(
-                                "{}{}",
+                                "{}{}{}",
                                 if t.dirty(cx) { "* " } else { "" },
+                                if t.elevated() { "SUDO · " } else { "" },
                                 t.title()
                             ))
                             .on_click(cx.listener(move |ed, _, win, cx| ed.select(i, win, cx)))
                     })),
-            );
+            )
+            .when_some(tab.save_error.clone(), |d, error| {
+                d.child(
+                    div()
+                        .id("doc-save-error")
+                        .test_support()
+                        .flex_shrink_0()
+                        .text_color(cx.theme().danger)
+                        .child(error),
+                )
+            });
         if let Some(preview) = &self.preview {
             return surface
+                .when(self.busy || !self.notice.is_empty(), |d| {
+                    d.child(if self.busy {
+                        label("working")
+                    } else {
+                        self.notice.clone()
+                    })
+                })
                 .child(
                     div()
                         .flex()
@@ -671,6 +720,9 @@ impl Render for Documents {
                     .text_ellipsis_middle()
                     .overflow_hidden()
                     .whitespace_nowrap()
+                    .when(tab.elevated(), |d| {
+                        d.text_color(cx.theme().danger).child("SUDO · ")
+                    })
                     .child(path),
             )
             .child(

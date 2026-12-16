@@ -164,6 +164,9 @@ impl PreviewPane {
                 state.map = map;
                 if matches!(state.map, Map::Ready { .. }) && !state.chose_mode {
                     state.select(true);
+                    if manual {
+                        pane.remember_mode(None, cx);
+                    }
                 }
                 cx.notify();
             });
@@ -220,6 +223,7 @@ impl State {
                         .tooltip(format!("{name} · {}", display_name(&source.name)))
                         .on_click(cx.listener(|pane, _, _, cx| {
                             pane.text.web.select(true);
+                            pane.remember_mode(None, cx);
                             cx.notify();
                         })),
                 )

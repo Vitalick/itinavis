@@ -174,6 +174,44 @@ async fn opens_only_the_exact_asset_map_and_selects_it_automatically(cx: &mut Te
 }
 
 #[gpui_kit::test]
+async fn remembered_raw_display_keeps_an_adjacent_map_available_without_switching(
+    cx: &mut TestAppContext,
+) {
+    let (window, pane) = viewer(cx).await;
+    let _guard = WEB_PREVIEW.lock().unwrap();
+    let files = Arc::new(Files::default());
+    for name in ["one.js", "two.js", "style.css"] {
+        files.put(
+            &format!("/dist/{name}"),
+            if name.ends_with("css") {
+                "a{color:red}"
+            } else {
+                "let n=1;"
+            },
+        );
+        files.put(&format!("/dist/{name}.map"), MAP);
+    }
+    let open = |cx: &mut TestAppContext, path| {
+        pane.update(cx, |p, cx| p.show(Some(files.file(path)), cx));
+        cx.run_until_parked();
+    };
+    open(cx, "/dist/one.js");
+    click(window, "doc_raw", cx);
+    open(cx, "/dist/style.css");
+    cx.update(|cx| assert!(pane.read(cx).text.web.selected));
+    open(cx, "/dist/two.js");
+    cx.update(|cx| {
+        let p = pane.read(cx);
+        assert_eq!(p.text.mode, Mode::Source);
+        assert!(matches!(p.text.web.map, Map::Ready { .. }));
+        assert!(!p.text.web.selected);
+    });
+    click(window, "web-source", cx);
+    open(cx, "/dist/one.js");
+    cx.update(|cx| assert!(pane.read(cx).text.web.selected));
+}
+
+#[gpui_kit::test]
 async fn missing_map_stays_quiet_until_an_explicit_retry(cx: &mut TestAppContext) {
     let (window, pane) = viewer(cx).await;
     let _guard = WEB_PREVIEW.lock().unwrap();

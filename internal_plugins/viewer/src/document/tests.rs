@@ -1,6 +1,43 @@
 use super::*;
 
 #[test]
+fn remembers_only_explicit_choices_for_the_same_file_type() {
+    let mut rules = Rules::default();
+    assert!(rules.remember);
+    let key = |kind, name| Rules::mode_key(Some(kind), Path::new(name)).unwrap();
+    let yaml = rules
+        .formats
+        .iter()
+        .position(|f| f.kind == Kind::Yaml)
+        .unwrap();
+    assert_eq!(rules.formats[yaml].mode, Mode::Source);
+    assert!(rules.record_mode(&key(Kind::Yaml, "settings.YML"), Some(Mode::Formatted)));
+    assert!(rules.record_mode(&key(Kind::Json, "data.json"), Some(Mode::Both)));
+    assert_eq!(
+        rules.last_mode(&key(Kind::Yaml, "second.yaml")),
+        Some(Mode::Formatted)
+    );
+    assert_eq!(
+        rules.last_mode(&key(Kind::Json, "data.JSON")),
+        Some(Mode::Both)
+    );
+    assert_eq!(rules.last_mode(&key(Kind::Toml, "data.toml")), None);
+    assert_ne!(key(Kind::Web, "main.js"), key(Kind::Web, "main.css"));
+    assert_ne!(key(Kind::Table, "data.csv"), key(Kind::Table, "data.jsonl"));
+    assert_eq!(
+        Rules::mode_key(None, Path::new("dir/sample.CUSTOM")).as_deref(),
+        Some("extension.custom")
+    );
+    rules.remember = false;
+    assert_eq!(rules.last_mode("json"), None);
+    assert!(!rules.record_mode("json", Some(Mode::Source)));
+    rules.remember = true;
+    rules.set_default_mode(yaml, Mode::Source);
+    assert_eq!(rules.last_mode("yaml"), None);
+    assert_eq!(rules.last_mode("json"), Some(Mode::Both));
+}
+
+#[test]
 fn document_plugins_follow_availability_without_losing_rules() {
     let mut rules = Rules::default();
     rules.formats[0].patterns.push_str(", *");

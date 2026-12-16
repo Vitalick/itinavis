@@ -61,8 +61,10 @@ fn xml_content(body: SharedString) -> Content {
     }
 }
 
-pub struct ViewChanged(pub itinavis_viewer::document::Kind, pub Mode);
-impl EventEmitter<ViewChanged> for PreviewPane {}
+/// Sent by any real preview, including the gallery and editor. None restores
+/// automatic selection of an adjacent source map for this file type.
+pub struct ViewChanged(pub String, pub Option<Mode>);
+impl Global for ViewChanged {}
 
 /// The parent toolbar needs to refresh when an asynchronous load or a
 /// switch between an SVG image and its XML changes the available actions.
@@ -126,6 +128,38 @@ impl PreviewPane {
 
     pub fn configure(&mut self, rules: Rules) {
         self.rules = rules;
+    }
+
+    fn remember_mode(&mut self, mode: Option<Mode>, cx: &mut Context<Self>) {
+        let Some(file) = &self.file else { return };
+        let key = if self.svg_picture.is_some() {
+            "svg".to_owned()
+        } else {
+            let rule = self.rules.choose(&file.path, file.source.is_remote());
+            let Some(key) = Rules::mode_key(rule.map(|r| r.kind), &file.path) else {
+                return;
+            };
+            key
+        };
+        if self.rules.record_mode(&key, mode) {
+            cx.set_global(ViewChanged(key, mode));
+        }
+    }
+
+    fn show_xml(&mut self) -> bool {
+        let Content::Picture(picture) = &self.content else {
+            return false;
+        };
+        let Some(xml) = picture.xml.clone() else {
+            return false;
+        };
+        let Content::Picture(picture) = std::mem::replace(&mut self.content, xml_content(xml))
+        else {
+            unreachable!()
+        };
+        self.svg_picture = Some(picture);
+        self.text = text::State::new(Mode::Source);
+        true
     }
 
     pub fn show(&mut self, file: Option<Location>, cx: &mut Context<Self>) {
@@ -210,8 +244,7 @@ impl PreviewPane {
                 text::Previous::capture(&mut self.content),
             )
         } else {
-            let mode = rule.as_ref().map_or(Mode::Formatted, |r| r.mode);
-            (text::State::new(mode), None)
+            (self.initial_text(&file.path, rule.as_ref()), None)
         };
         self.start(
             move |request| {
@@ -255,6 +288,9 @@ impl PreviewPane {
             drop(lifetime);
             let _ = pane.update(cx, |pane, cx| {
                 pane.content = result.unwrap_or_else(|e| Content::Error(e.to_string().into()));
+                if pane.file.is_some() && pane.rules.last_mode("svg") == Some(Mode::Source) {
+                    pane.show_xml();
+                }
                 pane.autoload_map(cx);
                 if pane.can_edit() {
                     cx.emit(EditabilityChanged);
@@ -340,16 +376,8 @@ impl PreviewPane {
         if picture.xml.is_some() {
             controls = controls.child(Button::new("svg-xml").small().label("XML").on_click(
                 cx.listener(|pane, _, _, cx| {
-                    if let Content::Picture(picture) = &pane.content
-                        && let Some(xml) = picture.xml.clone()
-                    {
-                        let Content::Picture(picture) =
-                            std::mem::replace(&mut pane.content, xml_content(xml))
-                        else {
-                            unreachable!()
-                        };
-                        pane.svg_picture = Some(picture);
-                        pane.text = text::State::new(Mode::Source);
+                    if pane.show_xml() {
+                        pane.remember_mode(Some(Mode::Source), cx);
                         cx.emit(EditabilityChanged);
                         cx.notify();
                     }
@@ -418,6 +446,7 @@ impl Render for PreviewPane {
                             .small()
                             .label(label("preview_image"))
                             .on_click(cx.listener(|pane, _, _, cx| {
+                                pane.remember_mode(Some(Mode::Formatted), cx);
                                 if let Some(picture) = pane.svg_picture.take() {
                                     pane.content = Content::Picture(picture);
                                     pane.text = Default::default();

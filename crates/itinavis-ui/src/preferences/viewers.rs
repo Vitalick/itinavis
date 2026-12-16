@@ -202,7 +202,7 @@ impl Preferences {
                         .label(label(key))
                         .selected(rule.mode == m)
                         .on_click(cx.listener(move |p, _, _, cx| {
-                            p.draft.viewers.formats[i].mode = m;
+                            p.draft.viewers.set_default_mode(i, m);
                             cx.notify();
                         }))
                 }),

@@ -324,7 +324,24 @@ impl Settings {
                 format!("appearance v{}", document.version),
             ));
         }
-        Ok((serde_json::from_value(document.preferences)?, None))
+        // Migrate the old defaults once, independently of other formats.
+        // With memory already enabled a saved YAML mode was a user choice.
+        let old_defaults = document.preferences.get("viewers").is_some_and(|viewer| {
+            viewer.get("last_modes").is_none()
+                && viewer.get("remember").and_then(|v| v.as_bool()) == Some(false)
+        });
+        let mut settings: Self = serde_json::from_value(document.preferences)?;
+        if old_defaults {
+            settings.viewers.remember = true;
+            for rule in &mut settings.viewers.formats {
+                if rule.kind == itinavis_viewer::document::Kind::Yaml
+                    && rule.mode == itinavis_viewer::document::Mode::Formatted
+                {
+                    rule.mode = itinavis_viewer::document::Mode::Source;
+                }
+            }
+        }
+        Ok((settings, None))
     }
 
     fn legacy(saved: &str) -> Self {
@@ -414,6 +431,63 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_viewer_defaults_migrate_once_and_manual_choices_survive_restart() {
+        use itinavis_viewer::document::{Kind, Mode};
+        let path = config_file("appearance").unwrap();
+        let mut old = Settings::default();
+        old.viewers.remember = false;
+        for rule in &mut old.viewers.formats {
+            rule.mode = if rule.kind == Kind::Json {
+                Mode::Both
+            } else {
+                Mode::Formatted
+            };
+        }
+        let mut saved = serde_json::to_value(Document {
+            version: VERSION,
+            preferences: old,
+        })
+        .unwrap();
+        saved["viewers"]
+            .as_object_mut()
+            .unwrap()
+            .remove("last_modes");
+        write_json(&path, &saved).unwrap();
+        let mut next = Settings::read();
+        assert!(next.viewers.remember);
+        assert_eq!(
+            next.viewers
+                .formats
+                .iter()
+                .find(|r| r.kind == Kind::Json)
+                .unwrap()
+                .mode,
+            Mode::Both
+        );
+        assert_eq!(
+            next.viewers
+                .formats
+                .iter()
+                .find(|r| r.kind == Kind::Yaml)
+                .unwrap()
+                .mode,
+            Mode::Source
+        );
+        next.viewers.record_mode("yaml", Some(Mode::Formatted));
+        next.viewers.record_mode("json", Some(Mode::Both));
+        next.save().unwrap();
+        let mut restored = Settings::read();
+        assert_eq!(restored.viewers.last_mode("yaml"), Some(Mode::Formatted));
+        assert_eq!(restored.viewers.last_mode("json"), Some(Mode::Both));
+        restored.viewers.remember = false;
+        for rule in &mut restored.viewers.formats {
+            rule.mode = Mode::Formatted;
+        }
+        restored.save().unwrap();
+        assert!(!Settings::read().viewers.remember);
+    }
 
     #[test]
     fn existing_profiles_keep_their_startup_and_gain_tab_defaults() {

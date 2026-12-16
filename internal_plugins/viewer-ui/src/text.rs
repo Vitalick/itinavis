@@ -203,6 +203,23 @@ fn draft(path: &Path, body: SharedString, kind: Option<Kind>) -> Content {
 }
 
 impl PreviewPane {
+    pub(super) fn initial_text(
+        &self,
+        path: &Path,
+        rule: Option<&itinavis_viewer::document::Rule>,
+    ) -> State {
+        let key = Rules::mode_key(rule.map(|r| r.kind), path);
+        if let Some(mode) = key.as_deref().and_then(|key| self.rules.last_mode(key)) {
+            let mut state = State::new(mode);
+            // Still load the map for the button, but don't replace a remembered
+            // source, formatted or split view when the asynchronous read ends.
+            state.web.generated();
+            state
+        } else {
+            State::new(rule.map_or(Mode::Formatted, |r| r.mode))
+        }
+    }
+
     pub fn can_edit(&self) -> bool {
         matches!(
             &self.content,
@@ -228,13 +245,13 @@ impl PreviewPane {
             .rules
             .choose(&path, file.as_ref().is_some_and(|f| f.source.is_remote()))
             .cloned();
-        let mode = rule.as_ref().map_or(Mode::Formatted, |r| r.mode);
+        let state = self.initial_text(&path, rule.as_ref());
         self.file = file;
         self.size = None;
         self.approved = false;
         self.name = name.into();
         self.start(move |_| Ok(draft(&path, body, rule.map(|r| r.kind))), cx);
-        self.text.mode = mode;
+        self.text = state;
     }
 
     /// Escape clears the tree filter first. Once empty, the parent can close the preview.
@@ -388,6 +405,7 @@ impl PreviewPane {
     }
 
     fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
+        self.remember_mode(Some(mode), cx);
         if self.text.web.generated() {
             cx.notify();
         }
@@ -415,16 +433,6 @@ impl PreviewPane {
             }
         }
         self.text.mode = mode;
-        if self.rules.remember
-            && let Some(file) = &self.file
-            && let Some(r) = self.rules.choose(&file.path, file.source.is_remote())
-        {
-            let kind = r.kind;
-            if let Some(rule) = self.rules.formats.iter_mut().find(|r| r.kind == kind) {
-                rule.mode = mode;
-                cx.emit(super::ViewChanged(kind, mode));
-            }
-        }
         cx.notify();
     }
 

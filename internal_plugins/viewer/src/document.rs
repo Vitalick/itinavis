@@ -1,6 +1,7 @@
 //! Read-only document models. All paths refer to keys inside a document.
 use itinavis_plugins::Plugin;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 mod parse;
@@ -97,6 +98,9 @@ pub struct Rules {
     pub formats: Vec<Rule>,
     pub external: bool,
     pub remember: bool,
+    /// Choices made while viewing files. Keep these separate from the
+    /// configured defaults so disabling memory restores the defaults.
+    pub last_modes: BTreeMap<String, Mode>,
     pub download_mib: u16,
     pub size_units: itinavis::sizes::Units,
 }
@@ -128,18 +132,68 @@ impl Default for Rules {
                 kind,
                 enabled: true,
                 patterns: pat.to_owned(),
-                mode: Mode::Formatted,
+                mode: if kind == Kind::Yaml {
+                    Mode::Source
+                } else {
+                    Mode::Formatted
+                },
                 scope: Scope::All,
             })
             .into(),
             external: true,
-            remember: false,
+            remember: true,
+            last_modes: BTreeMap::new(),
             download_mib: 64,
             size_units: Default::default(),
         }
     }
 }
 impl Rules {
+    /// Store a format identifier only. Never persist a file or server name.
+    pub fn mode_key(kind: Option<Kind>, path: &Path) -> Option<String> {
+        let ext = path
+            .extension()
+            .and_then(|v| v.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        Some(match kind {
+            Some(Kind::Web) if ext == "css" => "web.css".into(),
+            Some(Kind::Web) => "web.js".into(),
+            Some(Kind::Table) if ext == "tsv" => "table.tsv".into(),
+            Some(Kind::Table) if matches!(ext.as_str(), "jsonl" | "ndjson") => "table.jsonl".into(),
+            Some(Kind::Table) => "table.csv".into(),
+            Some(kind) => kind.plugin().id().into(),
+            None if !ext.is_empty() && ext.len() <= 64 && !ext.contains(char::is_control) => {
+                format!("extension.{ext}")
+            }
+            None => return None,
+        })
+    }
+
+    pub fn last_mode(&self, key: &str) -> Option<Mode> {
+        self.last_modes.get(key).copied().filter(|_| self.remember)
+    }
+
+    pub fn record_mode(&mut self, key: &str, mode: Option<Mode>) -> bool {
+        if !self.remember || self.last_mode(key) == mode {
+            return false;
+        }
+        if let Some(mode) = mode {
+            self.last_modes.insert(key.to_owned(), mode);
+        } else {
+            self.last_modes.remove(key);
+        }
+        true
+    }
+
+    pub fn set_default_mode(&mut self, index: usize, mode: Mode) {
+        let rule = &mut self.formats[index];
+        rule.mode = mode;
+        let id = rule.kind.plugin().id();
+        self.last_modes
+            .retain(|key, _| key.split('.').next() != Some(id));
+    }
+
     /// Match concrete names/extensions before a wildcard, preserving priority within each group.
     pub fn choose(&self, path: &Path, remote: bool) -> Option<&Rule> {
         let name = path.file_name()?.to_str()?;
