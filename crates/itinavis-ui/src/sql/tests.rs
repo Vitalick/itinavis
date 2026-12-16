@@ -12,7 +12,7 @@ use std::{
 fn database() -> (tempfile::TempDir, PathBuf) {
     // An empty regular file is an empty SQLite database. These UI tests go
     // through the installed DLL without a second copy of SQLite in the host.
-    let temp = tempfile::tempdir().unwrap();
+    let temp = crate::tests::unlinked_tempdir();
     let path = temp.path().join("Данные.sqlite");
     fs::write(&path, []).unwrap();
     (temp, path)

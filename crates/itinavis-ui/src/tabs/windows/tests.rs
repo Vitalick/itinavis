@@ -109,14 +109,7 @@ async fn moving_to_a_new_window_and_back_preserves_the_pane_and_draft(cx: &mut T
                     let active = target.read(cx).active;
                     assert!(win.find(("tab", active)).visible());
                     assert_eq!(win.find("search_mask").value(), Some("*.log"));
-                    win.press(
-                        if cfg!(target_os = "macos") {
-                            "cmd-a"
-                        } else {
-                            "ctrl-a"
-                        },
-                        cx,
-                    );
+                    win.press(crate::tests::SELECT_ALL_TEXT, cx);
                     win.input("*.rs", cx);
                 }
                 "check" => {

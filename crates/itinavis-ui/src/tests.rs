@@ -6,6 +6,22 @@ use itinavis_files::{LocalFiles, Location};
 use itinavis_files_ui::PaneEvent;
 use std::{cell::Cell, path::PathBuf, rc::Rc, sync::Arc};
 
+// GPUI text fields use the build target even when a test simulates another OS.
+pub(crate) const SELECT_ALL_TEXT: &str = if cfg!(target_os = "macos") {
+    "cmd-a"
+} else {
+    "ctrl-a"
+};
+
+// macOS puts TMPDIR under /var, a symlink. Import and recovery deliberately
+// reject paths with linked ancestors. Keep ordinary drive paths on Windows.
+pub(crate) fn unlinked_tempdir() -> tempfile::TempDir {
+    let root = std::env::temp_dir();
+    #[cfg(unix)]
+    let root = root.canonicalize().unwrap();
+    tempfile::tempdir_in(root).unwrap()
+}
+
 fn settle_dialog(cx: &mut TestAppContext) {
     // The toolkit defers restoring the trigger's focus even with reduced motion.
     cx.background_executor

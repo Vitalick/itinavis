@@ -1000,6 +1000,7 @@ impl Workspace {
             bar.child(
                 div()
                     .id("administrator-badge")
+                    .test_support()
                     .flex_shrink_0()
                     .mx_1()
                     .px_1p5()
@@ -1176,6 +1177,19 @@ impl Workspace {
             }))
             .child(div().flex_1().min_w_1())
             .child(self.window_actions(narrow, cx));
+        // Keep the full menu and its actions together when the elevation
+        // badge and native window controls leave too little caption space.
+        #[cfg(windows)]
+        if tight && crate::administrator::active() {
+            return div()
+                .flex()
+                .flex_col()
+                .flex_shrink_0()
+                .w_full()
+                .child(self.title_row(div(), win, cx))
+                .child(row.w_full())
+                .into_any_element();
+        }
         self.title_row(div().flex().min_w_0().child(row.w_full()), win, cx)
     }
 }

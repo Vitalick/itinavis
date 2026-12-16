@@ -273,7 +273,7 @@ async fn ctrl_m_replaces_text_in_names_only_and_rejects_collisions(cx: &mut Test
         win.render_frame(cx);
         win.click("batch_find", cx);
         win.render_frame(cx);
-        win.press("ctrl-a", cx);
+        win.press(super::SELECT_ALL_TEXT, cx);
         win.input("dscf", cx);
     })
     .unwrap();

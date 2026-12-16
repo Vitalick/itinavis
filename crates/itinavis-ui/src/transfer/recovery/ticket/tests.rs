@@ -41,8 +41,15 @@ fn save_partial(root: &Path, ticket: &Ticket, data: &[u8]) -> PartialCopy {
 }
 
 #[test]
+fn recovery_rejects_parent_components_and_control_characters() {
+    let temp = crate::tests::unlinked_tempdir();
+    assert!(!super::local(&temp.path().join("../outside")));
+    assert!(!super::local(&temp.path().join("line\nbreak")));
+}
+
+#[test]
 fn new_copy_releases_its_manifest_and_checkpoints_only_large_files() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = crate::tests::unlinked_tempdir();
     let root = temp.path();
     let queue = root.join("queue");
     let mut work = setup(root);
@@ -69,7 +76,7 @@ fn new_copy_releases_its_manifest_and_checkpoints_only_large_files() {
 
 #[test]
 fn journal_survives_restart_resumes_private_sibling_and_keeps_completed_files() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = crate::tests::unlinked_tempdir();
     let root = temp.path();
     let dir = root.join("queue");
     let work = setup(root);
@@ -119,7 +126,7 @@ fn journal_survives_restart_resumes_private_sibling_and_keeps_completed_files() 
 
 #[test]
 fn changed_source_or_invalid_prefix_cannot_be_published_or_deleted_on_forget() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = crate::tests::unlinked_tempdir();
     let root = temp.path();
     let dir = root.join("queue");
     let mut work = setup(root);

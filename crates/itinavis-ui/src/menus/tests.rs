@@ -1235,14 +1235,20 @@ async fn file_design_menu_follows_the_tab_and_can_return_to_the_pane_default(
     cx.run_until_parked();
 
     let choose = |cx: &mut TestAppContext, down| {
-        cx.update_window(window, |_, win, cx| {
-            win.render_frame(cx);
-            win.click("view-menu", cx);
-        })
-        .unwrap();
-        cx.run_until_parked();
-        for key in ["down", "enter"]
-            .into_iter()
+        // Other tests change the process locale. Navigate by menu order so a
+        // translated caption moving under the pointer cannot switch the menu.
+        let before_view = cx.update(|cx| {
+            let bars = &workspace.read(cx).settings.bars;
+            MENUS
+                .iter()
+                .enumerate()
+                .take_while(|(_, menu)| menu.id != "view-menu")
+                .filter(|(index, _)| bars.has_menu(*index))
+                .count()
+        });
+        for key in std::iter::once("f10")
+            .chain(std::iter::repeat_n("right", before_view))
+            .chain(["down", "enter"])
             .chain(std::iter::repeat_n("down", down))
             .chain(["enter"])
         {

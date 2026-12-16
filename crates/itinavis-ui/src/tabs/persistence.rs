@@ -742,16 +742,5 @@ impl Workspace {
 }
 
 fn restorable(path: &std::path::Path) -> bool {
-    if !path.is_absolute() || path.to_str().is_none() {
-        return false;
-    }
-    #[cfg(windows)]
-    {
-        use std::path::{Component, Prefix};
-        matches!(path.components().next(),Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
-    }
-    #[cfg(not(windows))]
-    {
-        true
-    }
+    settings::saved_local_path(path).is_some()
 }

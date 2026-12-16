@@ -64,11 +64,18 @@ fn relocated_viewer(program: &Path, app: &Path) -> Option<PathBuf> {
     if cfg!(target_os = "macos") && app.ends_with("Itinavis.app/Contents/MacOS") {
         beside_app |= program.parent() == app.ancestors().nth(3);
     }
-    if !bundled || !beside_app || program.try_exists().ok()? {
+    if !bundled || !beside_app {
         return None;
     }
+    let directory = plugins.join(program.file_stem()?);
+    // On Unix the new plugin directory has the same path as the old executable.
+    match program.symlink_metadata() {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Ok(meta) if program == directory && meta.is_dir() => {}
+        _ => return None,
+    }
     let flat = plugins.join(name);
-    let nested = plugins.join(program.file_stem()?).join(name);
+    let nested = directory.join(name);
     [flat, nested].into_iter().find(|path| path.is_file())
 }
 
@@ -103,7 +110,7 @@ impl ViewerPlugin {
                 let mut selected = Self::resolve(file, &config)?;
                 if let Some(plugin) = &mut selected
                     && plugin.is_preview()
-                    && let Ok(exe) = std::env::current_exe()
+                    && let Ok(exe) = itinavis_config::installation_exe()
                     && let Some(app) = exe.parent()
                 {
                     if let Some(moved) = relocated_viewer(&plugin.program, app) {

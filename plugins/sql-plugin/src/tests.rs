@@ -8,9 +8,18 @@ use std::{
     path::{Path, PathBuf},
 };
 
-fn database() -> (tempfile::TempDir, PathBuf) {
+fn empty_database() -> (tempfile::TempDir, PathBuf) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("Данные.sqlite");
+    fs::write(&path, []).unwrap();
+    // SQLITE_OPEN_NOFOLLOW also rejects the /var symlink in macOS TMPDIR.
+    #[cfg(unix)]
+    let path = path.canonicalize().unwrap();
+    (temp, path)
+}
+
+fn database() -> (tempfile::TempDir, PathBuf) {
+    let (temp, path) = empty_database();
     let writer = Connection::open(&path).unwrap();
     writer
         .execute_batch(
@@ -89,9 +98,7 @@ fn writes_pragmas_attaches_and_second_statements_cannot_change_files() {
 
 #[test]
 fn read_only_queries_on_empty_databases_reject_mutations() {
-    let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("Данные.sqlite");
-    fs::write(&path, []).unwrap();
+    let (_temp, path) = empty_database();
     let table = run(&path, "SELECT 'Привет' AS текст, NULL, 42").unwrap();
     assert_eq!(table.rows[0], ["Привет", "NULL", "42"]);
     assert_eq!(

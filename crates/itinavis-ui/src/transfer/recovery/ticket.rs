@@ -57,23 +57,10 @@ pub(in crate::transfer) struct Ticket {
 }
 
 fn local(path: &Path) -> bool {
-    if !path.is_absolute()
-        || path
-            .to_str()
-            .is_none_or(|s| s.chars().any(char::is_control))
-        || path
+    settings::saved_local_path(path).is_some_and(|s| !s.contains(char::is_control))
+        && !path
             .components()
             .any(|c| matches!(c, std::path::Component::ParentDir))
-    {
-        return false;
-    }
-    #[cfg(windows)]
-    {
-        use std::path::{Component, Prefix};
-        matches!(path.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
-    }
-    #[cfg(not(windows))]
-    true
 }
 
 fn directory(path: &Path) -> io::Result<String> {

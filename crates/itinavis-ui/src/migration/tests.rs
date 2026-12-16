@@ -33,7 +33,7 @@ use std::sync::Arc;
 
 #[gpui_kit::test]
 async fn read_preview_cancel_apply_and_explicit_open_are_separate(cx: &mut TestAppContext) {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = crate::tests::unlinked_tempdir();
     let here = temp.path();
     let a = here.join("Документы");
     let b = here.join("Files");

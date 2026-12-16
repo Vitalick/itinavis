@@ -1,4 +1,4 @@
-use crate::{Settings, Workspace, bind_keys};
+use crate::{Settings, Workspace, bind_keys, tests::SELECT_ALL_TEXT};
 use gpui_kit::{AppContext, TestAppContext, test::TestWindowExt};
 use itinavis_files::{LocalFiles, Location};
 use std::sync::Arc;
@@ -87,7 +87,7 @@ async fn local_command_focus_history_and_drafts_follow_their_tab_and_folder(
     cx.run_until_parked();
     keys(cx, &["=third"]);
     draft_height(cx, "first\nsecond\nthird");
-    keys(cx, &["ctrl-a", "backspace", "=left draft"]);
+    keys(cx, &[SELECT_ALL_TEXT, "backspace", "=left draft"]);
     keys(cx, &["escape", "tab"]);
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);

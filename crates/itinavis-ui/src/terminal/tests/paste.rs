@@ -149,7 +149,7 @@ async fn check(cx: &mut TestAppContext, os: OperatingSystem) {
     paste(cx, "menu", "replace\nme");
     check_dialog(cx);
     step(cx, &|win, cx| win.click("paste-editor", cx));
-    step(cx, &|win, cx| win.press("ctrl-a", cx));
+    step(cx, &|win, cx| win.press(crate::tests::SELECT_ALL_TEXT, cx));
     step(cx, &|win, cx| win.input("edited", cx));
     step(cx, &|win, cx| win.press("enter", cx));
     step(cx, &|win, cx| {

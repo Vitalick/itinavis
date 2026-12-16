@@ -185,7 +185,7 @@ fn explicit_open_never_uses_network_or_relative_paths() {
     ] {
         assert!(!available(Path::new(s)));
     }
-    let dir = tempfile::tempdir().unwrap();
+    let dir = crate::tests::unlinked_tempdir();
     assert!(available(dir.path()));
     assert!(!available(&dir.path().join("missing")));
 }

@@ -13,6 +13,15 @@ use std::{
 // another window opens or the process changes its working directory.
 static WORKSPACE: OnceLock<PathBuf> = OnceLock::new();
 
+/// Locate the executable that owns the installed plugins.
+pub fn installation_exe() -> io::Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    // macOS can return the archive's launcher symlink outside Itinavis.app.
+    #[cfg(target_os = "macos")]
+    let exe = exe.canonicalize()?;
+    Ok(exe)
+}
+
 /// Return the data directory beside the running executable.
 pub fn portable_dir() -> io::Result<PathBuf> {
     let exe = std::env::current_exe()?;
@@ -37,8 +46,7 @@ pub fn plugin_path(path: &Path) -> io::Result<PathBuf> {
     {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let exe = std::env::current_exe()?;
-    let path = exe.with_file_name("plugins").join(tail);
+    let path = installation_exe()?.with_file_name("plugins").join(tail);
     if cfg!(windows) && path.extension().is_none() {
         return Ok(path.with_extension("exe"));
     }

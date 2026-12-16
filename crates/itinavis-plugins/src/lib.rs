@@ -132,7 +132,7 @@ fn names(bits: u64) -> Vec<String> {
 }
 
 fn directory() -> io::Result<PathBuf> {
-    let exe = std::env::current_exe()?;
+    let exe = itinavis_config::installation_exe()?;
     let mut folder = exe.parent().ok_or(io::ErrorKind::NotFound)?;
     // Cargo puts test harnesses and integration binaries below the profile.
     // Installed programs always use the folder of the actual executable.

@@ -794,13 +794,20 @@ async fn tab_buttons_and_keys_keep_the_cursor_and_drag_live_panes(cx: &mut TestA
     act(cx, |win, cx| win.press("ctrl-shift-tab", cx));
     cx.update(|cx| assert_eq!(w.read(cx).active, second));
     // A keyboard tab change also closes the popup of the previous tab.
+    fn tab_keys(cx: &App) -> [&'static str; 2] {
+        if cx.platform_info().is_mac() {
+            ["cmd-1", "cmd-2"]
+        } else {
+            ["alt-1", "alt-2"]
+        }
+    }
     act(cx, |win, cx| win.click(("tab-add", 0usize), cx));
-    act(cx, |win, cx| win.press("alt-1", cx));
+    act(cx, |win, cx| win.press(tab_keys(cx)[0], cx));
     cx.update(|cx| {
         assert_eq!(w.read(cx).active, 0);
         assert!(w.read(cx).tab_popup.is_none());
     });
-    act(cx, |win, cx| win.press("alt-2", cx));
+    act(cx, |win, cx| win.press(tab_keys(cx)[1], cx));
     act(cx, |win, cx| win.press("ctrl-w", cx));
     cx.update(|cx| assert!(!w.read(cx).files.contains_key(&second)));
     act(cx, |win, cx| win.press("ctrl-alt-t", cx));

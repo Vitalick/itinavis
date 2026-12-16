@@ -23,6 +23,25 @@ pub(super) fn config_file(name: &str) -> io::Result<std::path::PathBuf> {
     Ok(ROOT.with(|dir| dir.path().join(name)))
 }
 
+/// Paths in saved layouts and transfer jobs must round-trip through JSON.
+/// On Windows, only restore drive paths, excluding network shares and devices.
+pub(super) fn saved_local_path(path: &Path) -> Option<&str> {
+    if !path.is_absolute() {
+        return None;
+    }
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        let Component::Prefix(prefix) = path.components().next()? else {
+            return None;
+        };
+        if !matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)) {
+            return None;
+        }
+    }
+    path.to_str()
+}
+
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Appearance {
@@ -431,6 +450,29 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn saved_local_paths_require_absolute_utf8_names() {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+        assert_eq!(saved_local_path(Path::new("/Данные")), Some("/Данные"));
+        assert_eq!(saved_local_path(Path::new("relative")), None);
+        assert_eq!(
+            saved_local_path(Path::new(OsStr::from_bytes(b"/\xff"))),
+            None
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn saved_local_paths_require_an_absolute_drive_path() {
+        for path in [r"C:\data", r"\\?\C:\data"] {
+            assert_eq!(saved_local_path(Path::new(path)), Some(path));
+        }
+        for path in [r"C:data", r"\\host\share", r"\\.\pipe\name"] {
+            assert_eq!(saved_local_path(Path::new(path)), None);
+        }
+    }
 
     #[test]
     fn old_viewer_defaults_migrate_once_and_manual_choices_survive_restart() {

@@ -1226,7 +1226,7 @@ async fn named_server_tabs_keep_distinct_numbers_and_per_tab_aliases(cx: &mut Te
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             win.click("tab-name", cx);
-            win.press("ctrl-a", cx);
+            win.press(crate::tests::SELECT_ALL_TEXT, cx);
             if value.is_empty() {
                 win.press("backspace", cx);
             } else {

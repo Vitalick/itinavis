@@ -167,6 +167,8 @@ mod tests {
                 },
             );
             let mut wait_for = |expected: Option<&Path>, text: &str| {
+                // TEMP can use an 8.3 alias while PowerShell 7 reports the long name.
+                let expected = expected.map(|path| path.canonicalize().unwrap());
                 let start = Instant::now();
                 loop {
                     if let Ok(bytes) = output.try_recv() {
@@ -175,11 +177,12 @@ mod tests {
                         if !replies.is_empty() {
                             terminal.send(replies).unwrap();
                         }
-                        // PowerShell 7 normalizes the case of the Windows
-                        // package root, Windows PowerShell preserves TEMP.
-                        let matches = match (parser.callbacks().path.as_deref(), expected) {
+                        let reported = parser.callbacks().path.as_deref();
+                        let matches = match (reported, expected.as_deref()) {
                             (Some(actual), Some(wanted)) => {
-                                actual.as_os_str().eq_ignore_ascii_case(wanted.as_os_str())
+                                actual.canonicalize().is_ok_and(|actual| {
+                                    actual.as_os_str().eq_ignore_ascii_case(wanted.as_os_str())
+                                })
                             }
                             (None, None) => true,
                             _ => false,
