@@ -230,19 +230,58 @@ async fn tab_lift_animates_both_surfaces_at_the_pane_edge_and_respects_reduced_m
                 assert!((interrupted[id].lightness - reversed[id].lightness).abs() < 0.002);
             }
             assert_eq!(frame(cx, 150, false), baseline);
-            // A real click starts at the hovered surface without flashing.
+            // Hover and press bring the sheet closer without switching tabs.
+            // Committing the selection continues from the held surface.
+            let position = cx
+                .update_window(window, |_, win, cx| {
+                    win.hover(("tab", 1usize), cx);
+                    win.render_frame(cx);
+                    assert_eq!(painted_tabs(win, cx, bottom), baseline);
+                    win.find(("tab", 1usize)).bounds().center()
+                })
+                .unwrap();
+            let hovering = frame(cx, 30, false)[1];
+            let hovered = frame(cx, 80, false)[1];
+            assert!(rest.lightness < hovering.lightness && hovering.lightness < hovered.lightness);
+            assert!(rest.height < hovered.height && hovered.height < raised.height);
             cx.update_window(window, |_, win, cx| {
-                win.hover(("tab", 1usize), cx);
+                win.dispatch_event(
+                    gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent {
+                        position,
+                        button: gpui_kit::MouseButton::Left,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
                 win.render_frame(cx);
-                assert_eq!(painted_tabs(win, cx, bottom), baseline);
-                win.click(("tab", 1usize), cx);
+                assert_eq!(workspace.read(cx).active, 0);
+                assert_eq!(painted_tabs(win, cx, bottom), [raised, hovered]);
+            })
+            .unwrap();
+            let pressed = frame(cx, 65, false)[1];
+            assert!(hovered.lightness < pressed.lightness && pressed.lightness < raised.lightness);
+            assert!(hovered.height < pressed.height && pressed.height < raised.height);
+            cx.update_window(window, |_, win, cx| {
+                win.dispatch_event(
+                    gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent {
+                        position,
+                        button: gpui_kit::MouseButton::Left,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
                 win.render_frame(cx);
                 assert_eq!(workspace.read(cx).active, 1);
-                assert_eq!(painted_tabs(win, cx, bottom), baseline);
+                assert_eq!(painted_tabs(win, cx, bottom), [raised, pressed]);
+                win.simulate_mouse_move(point(px(1.), px(1.)), cx);
             })
             .unwrap();
             let rising = frame(cx, 42, false);
-            assert!(rest.lightness < rising[1].lightness && rising[1].lightness < raised.lightness);
+            assert!(
+                pressed.lightness < rising[1].lightness && rising[1].lightness < raised.lightness
+            );
             assert_eq!(frame(cx, 110, false), [rest, raised]);
             frame(cx, 0, true);
             assert_eq!(frame(cx, 150, false), baseline);

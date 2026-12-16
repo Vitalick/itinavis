@@ -57,6 +57,50 @@ pub(super) fn check(
             .save(output.join(file.replace(".png", &format!("-{stage}.png"))))
             .map_err(|e| e.to_string())
     };
+    // Sample the final pointer states on the real renderer. The timed tests
+    // exercise intermediate frames in the simulated window.
+    let active = workspace.read(cx).active;
+    let tab = workspace.read(cx).groups[&0]
+        .tabs
+        .iter()
+        .copied()
+        .find(|&id| id != active)
+        .unwrap();
+    let height = |win: &Window| win.find(("tab", tab)).bounds().size.height;
+    let rest = height(win);
+    let position = win.find(("tab", tab)).bounds().center();
+    win.simulate_mouse_move(position, cx);
+    win.render_frame(cx);
+    let hover = height(win);
+    assert!(hover > rest);
+    save("hover", win, cx)?;
+    win.dispatch_event(
+        PlatformInput::MouseDown(MouseDownEvent {
+            button: MouseButton::Left,
+            position,
+            click_count: 1,
+            ..Default::default()
+        }),
+        cx,
+    );
+    win.render_frame(cx);
+    assert!(height(win) > hover);
+    assert!(height(win) < win.find(("tab", active)).bounds().size.height);
+    save("press", win, cx)?;
+    let away = point(px(1.), px(1.));
+    win.dispatch_event(
+        PlatformInput::MouseUp(MouseUpEvent {
+            button: MouseButton::Left,
+            position: away,
+            click_count: 1,
+            ..Default::default()
+        }),
+        cx,
+    );
+    win.simulate_mouse_move(away, cx);
+    win.render_frame(cx);
+    assert_eq!(height(win), rest);
+    assert_eq!(workspace.read(cx).active, active);
     workspace.update(cx, |w, cx| {
         w.select_tab(w.groups[&right].active, win, cx);
     });

@@ -346,11 +346,21 @@ async fn equal_tabs_span_the_strip_and_keep_separate_edges(cx: &mut TestAppConte
             assert!(strip.right() - add.right() < px(68.));
             let first = tabs[0];
             let second = tabs[1];
+            let selected = w.read(cx).active;
             win.hover(("tab", first), cx);
             win.render_frame(cx);
-            for (id, edge) in [
-                (first, cx.theme().border),
-                (second, cx.theme().border.opacity(0.70)),
+            let hovered = win.find(("tab", first)).bounds();
+            assert!(hovered.top() < win.find(("tab", second)).bounds().top());
+            assert!(hovered.top() > win.find(("tab", selected)).bounds().top());
+            assert_eq!(hovered.bottom(), strip.bottom());
+            assert_eq!(w.read(cx).active, selected);
+            for (id, edge, fill) in [
+                (first, cx.theme().border, cx.theme().background),
+                (
+                    second,
+                    cx.theme().border.opacity(0.70),
+                    cx.theme().tab.opacity(0.87),
+                ),
             ] {
                 let center = win
                     .find(("tab", id))
@@ -358,8 +368,11 @@ async fn equal_tabs_span_the_strip_and_keep_separate_edges(cx: &mut TestAppConte
                     .scale(win.scale_factor())
                     .center();
                 let quads = win.painted_quads();
-                assert!(quads.iter().any(|q| q.bounds.contains(&center)
-                    && q.background.as_solid() == Some(cx.theme().tab.opacity(0.87))));
+                assert!(
+                    quads.iter().any(
+                        |q| q.bounds.contains(&center) && q.background.as_solid() == Some(fill)
+                    )
+                );
                 assert!(quads.iter().any(|q| q.bounds.contains(&center)
                     && q.border_color == edge
                     && q.border_widths.top.as_f32() > 0.));

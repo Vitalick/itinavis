@@ -669,6 +669,8 @@ impl Workspace {
             lift,
         } = face;
         let margin = rems(0.5 - lift * 0.25);
+        // The hover outline gives way to the active tab's focus stripe.
+        let outline = (lift / lift::HOVER_LIFT).min((1. - lift) / (1. - lift::HOVER_LIFT));
         let stationary = (self.groups[&group].tabs.len() == 1).then_some(group);
         let name = self.display_name(id, cx);
         let privilege = slot.privilege_marker(cx);
@@ -744,8 +746,12 @@ impl Workspace {
                     .mt_0()
                     .mb_0()
             })
-            .border_color(cx.theme().border.opacity(0.70))
-            .text_color(cx.theme().tab_foreground)
+            .border_color(cx.theme().border.opacity(0.70 + 0.30 * outline))
+            .text_color(
+                cx.theme()
+                    .tab_foreground
+                    .blend(cx.theme().tab_active_foreground.opacity(lift)),
+            )
             .when(selected, |d| {
                 d.text_color(cx.theme().tab_active_foreground)
                     .font_weight(FontWeight::SEMIBOLD)
@@ -763,15 +769,8 @@ impl Workspace {
                         )
                     })
             })
-            // Hover must not pre-light the tab. Otherwise clicking it would
-            // briefly darken the surface before the rise starts.
-            .map(|d| {
-                gpui_kit::component::motion::hover_outline(
-                    d,
-                    (!selected && !preview).then_some(cx.theme().border),
-                    Some(cx.theme().tab_active_foreground),
-                )
-            })
+            .when(!preview, |d| lift::Lifts::track(d, group, id, cx))
+            .active(|s| s.border_color(cx.theme().primary))
             .when_some(privilege, |d, marker| {
                 d.child(Self::privilege_badge(id, marker, cx))
             })
