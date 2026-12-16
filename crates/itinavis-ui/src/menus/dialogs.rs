@@ -12,7 +12,7 @@ impl Workspace {
             dialog
                 .confirm()
                 .title(label(cmd.label()))
-                .button_props(commands::buttons("apply"))
+                .footer(commands::buttons("apply"))
                 .child(
                     Input::new(&mask)
                         .cleanable(true)
@@ -237,7 +237,7 @@ impl Workspace {
                 .confirm()
                 .title(label("menu_add_command"))
                 .description(label("launch_help"))
-                .button_props(commands::buttons("apply"))
+                .footer(commands::buttons("apply"))
                 .child(label("name"))
                 .child(
                     Input::new(&name)
@@ -290,7 +290,7 @@ impl Workspace {
             dialog
                 .confirm()
                 .title(action.name.clone())
-                .button_props(commands::buttons("run_action"))
+                .footer(commands::buttons("run_action"))
                 .description(format!("{}\n{}", path.display(), text))
                 .on_ok(move |_, _, cx| {
                     owner

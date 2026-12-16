@@ -1,7 +1,8 @@
 //! Scheduling order is independent of the operation ID used by notifications.
 use super::*;
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenuItem;
 use itinavis_files::transfer::TransferRate;
+use itinavis_ui_components::DropdownMenu;
 
 struct Budget(Arc<TransferRate>);
 impl Global for Budget {}
@@ -118,7 +119,7 @@ impl Workspace {
             dialog
                 .confirm()
                 .title(label("tx_speed"))
-                .button_props(commands::buttons("apply"))
+                .footer(commands::buttons("apply"))
                 .child(label("tx_speed_prompt"))
                 .child(
                     Input::new(&state)

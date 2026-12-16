@@ -2,11 +2,10 @@ use super::*;
 use gpui_kit::component::{
     WindowExt,
     checkbox::Checkbox,
-    dialog::DialogButtonProps,
     input::{Input, InputState},
-    menu::DropdownMenu,
     scroll::ScrollableElement,
 };
+use itinavis_ui_components::DropdownMenu;
 
 /// Edit a draft. The callback runs only after an explicit confirmation.
 pub fn edit_column_settings(
@@ -32,11 +31,10 @@ pub fn edit_column_settings(
         dialog
             .confirm()
             .width((win.viewport_size().width - win.rem_size() * 2.).min(win.rem_size() * 42.))
-            .button_props(
-                DialogButtonProps::default()
-                    .ok_text(label("apply"))
-                    .cancel_text(label("cancel")),
-            )
+            .footer(itinavis_ui_components::DialogButtons::new(
+                label("apply"),
+                label("cancel"),
+            ))
             .title(label("field_editor"))
             .child(form.clone())
             .on_ok(move |_, _, cx| {

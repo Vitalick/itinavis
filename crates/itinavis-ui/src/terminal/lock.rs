@@ -257,7 +257,7 @@ impl Workspace {
             let form = view.clone();
             d.confirm()
                 .title(label(action))
-                .button_props(commands::buttons(action))
+                .footer(commands::buttons(action))
                 .child(form.clone())
                 .on_ok(move |_, win, cx| {
                     form.update(cx, |s, cx| s.submit(win, cx));

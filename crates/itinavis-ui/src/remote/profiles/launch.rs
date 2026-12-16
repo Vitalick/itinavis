@@ -1,8 +1,6 @@
 use super::*;
-use gpui_kit::component::{
-    button::ButtonGroup,
-    menu::{PopupMenu, PopupMenuItem},
-};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use itinavis_ui_components::ButtonGroup;
 
 const MODES: [Mode; 3] = [Mode::Terminal, Mode::Files, Mode::Both];
 

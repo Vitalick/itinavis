@@ -3026,6 +3026,8 @@ dependencies = [
 [[package]]
 name = "gpui-component"
 version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e2e4f712c3556b092e2865b46ad21f24f991161420ecdba3ca86ad065c3e9406"
 dependencies = [
  "anyhow",
  "core-text",
@@ -4824,6 +4826,7 @@ dependencies = [
  "itinavis-config",
  "itinavis-files",
  "itinavis-plugins",
+ "itinavis-ui-components",
  "itinavis-viewer-ui",
  "mime_guess",
  "objc2 0.6.5",
@@ -5243,6 +5246,7 @@ dependencies = [
  "itinavis-ssh-client",
  "itinavis-terminal",
  "itinavis-terminal-local",
+ "itinavis-ui-components",
  "itinavis-viewer",
  "itinavis-viewer-ui",
  "itinavis-webdav",
@@ -5264,6 +5268,14 @@ dependencies = [
  "windows-registry 0.6.1",
  "windows-sys 0.61.2",
  "zeroize",
+]
+
+[[package]]
+name = "itinavis-ui-components"
+version = "0.3.0"
+dependencies = [
+ "gpui-fast",
+ "gpui-kit",
 ]
 
 [[package]]
@@ -5294,6 +5306,7 @@ dependencies = [
  "image",
  "itinavis",
  "itinavis-files",
+ "itinavis-ui-components",
  "itinavis-viewer",
 ]
 

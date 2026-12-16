@@ -3,12 +3,13 @@ use gpui_kit::{
     component::{
         Selectable,
         input::{Editor, EditorState, Input, InputEvent, InputState},
-        menu::{DropdownMenu, PopupMenuItem},
+        menu::PopupMenuItem,
         resizable::{ResizableState, h_resizable, resizable_panel, v_resizable},
         scroll::{ScrollableElement, ScrollbarAxis},
     },
     prelude::FluentBuilder,
 };
+use itinavis_ui_components::DropdownMenu;
 use itinavis_viewer::document::{Kind, Row, Style};
 use std::{collections::BTreeSet, path::Path};
 
@@ -888,7 +889,7 @@ impl PreviewPane {
                 .pr_1()
                 .rounded_sm()
                 .when(self.text.selected == Some(i), |s| s.bg(t.accent))
-                .map(|d| gpui_kit::component::motion::hover_fill(d, Some(t.muted)))
+                .map(|d| itinavis_ui_components::motion::hover_fill(d, Some(t.muted)))
                 .cursor_pointer()
                 .when(numbers, |s| {
                     s.child(
@@ -942,7 +943,7 @@ impl PreviewPane {
             .gap_1()
             .items_start()
             .when(self.text.selected == Some(i), |d| d.bg(t.accent))
-            .map(|d| gpui_kit::component::motion::hover_fill(d, Some(t.muted)))
+            .map(|d| itinavis_ui_components::motion::hover_fill(d, Some(t.muted)))
             .on_click(cx.listener(move |p, _, _, cx| p.jump(i, cx)));
         if row.children > 0 {
             item = item.child(

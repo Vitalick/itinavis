@@ -14,8 +14,8 @@ $notices = Get-Content -LiteralPath (Join-Path $source 'ThirdPartyNotices.txt') 
 if (!$notices.Contains([IO.File]::ReadAllText((Join-Path $PSScriptRoot '../LICENSE')).Trim())) {
     throw 'Missing Itinavis license'
 }
-if ($notices -notmatch 'gpui-component 0\.13\.0' -or $notices -notmatch 'shared pointer and popup transitions') {
-    throw 'Missing component license or modification notice'
+if ($notices -notmatch 'gpui-component 0\.13\.0') {
+    throw 'Missing GPUI component notice'
 }
 if ($notices -notmatch 'russh-sftp 3\.0\.1') {
     throw 'Missing notice for the SFTP library.'

@@ -1,5 +1,5 @@
 use super::*;
-use gpui_kit::component::button::ButtonGroup;
+use itinavis_ui_components::ButtonGroup;
 
 fn hint(key: &'static str, cx: &App) -> Div {
     div()
@@ -664,7 +664,7 @@ impl Attempt {
             dialog
                 .confirm()
                 .title(label(title))
-                .button_props(buttons("vault_remove"))
+                .footer(buttons("vault_remove"))
                 .on_ok(move |_, _, cx| {
                     let _ = owner.update(cx, |a, cx| {
                         if a.previous == key {

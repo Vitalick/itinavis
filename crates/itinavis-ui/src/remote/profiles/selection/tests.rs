@@ -459,7 +459,11 @@ async fn floating_sidebar_follows_focus_without_stealing_it(cx: &mut TestAppCont
             win.render_frame(cx);
             assert_eq!(win.try_find("server-list").is_some(), visible, "{action}");
             if action == "focus command" {
-                assert_eq!(win.find(("local-command", 0usize)).focused(), Some(true));
+                assert_eq!(
+                    win.find(workspace.read(cx).command_input_id(0usize))
+                        .focused(),
+                    Some(true)
+                );
             }
             if matches!(action, "context menu" | "server-manage" | "escape") {
                 assert_eq!(win.try_find("popup-menu").is_some(), action != "escape");

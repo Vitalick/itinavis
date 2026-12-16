@@ -1,5 +1,6 @@
 use super::*;
-use gpui_kit::component::button::{ButtonGroup, ButtonVariant};
+use gpui_kit::component::button::ButtonVariant;
+use itinavis_ui_components::ButtonGroup;
 use std::rc::Rc;
 
 #[cfg(test)]
@@ -192,7 +193,7 @@ impl Manager {
                 .confirm()
                 .width((win.viewport_size().width - px(32.)).min(win.rem_size() * 32.))
                 .title(removal.title())
-                .button_props(
+                .footer(
                     buttons(if all {
                         "server_clear_confirm_button"
                     } else {

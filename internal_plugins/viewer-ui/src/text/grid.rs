@@ -130,7 +130,7 @@ impl PreviewPane {
         grid: &Grid,
         widths: &[usize],
         cx: &Context<Self>,
-    ) -> gpui_kit::component::motion::HoverFill<Stateful<Div>> {
+    ) -> itinavis_ui_components::motion::HoverFill<Stateful<Div>> {
         let t = cx.theme();
         let header = grid.header == index;
         let mut line = TableRow::new()
@@ -178,7 +178,7 @@ impl PreviewPane {
             .when(header, |d| d.border_t_1().rounded_t_md().overflow_hidden())
             .child(line)
             .on_click(cx.listener(move |pane, _, _, cx| pane.jump(index, cx)))
-            .map(|d| gpui_kit::component::motion::hover_fill(d, Some(t.table_hover)))
+            .map(|d| itinavis_ui_components::motion::hover_fill(d, Some(t.table_hover)))
     }
 }
 

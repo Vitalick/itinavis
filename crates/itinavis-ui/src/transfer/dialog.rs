@@ -4,10 +4,11 @@ use gpui_kit::base::actions::{Cancel, Confirm};
 use gpui_kit::component::{
     button::ButtonVariant,
     dialog::{DialogFooter, DialogId},
-    menu::{DropdownMenu, PopupMenuItem},
+    menu::PopupMenuItem,
     tooltip::Tooltip,
 };
 use itinavis_files::Publication;
+use itinavis_ui_components::DropdownMenu;
 
 #[derive(Clone)]
 struct Destination {
@@ -885,7 +886,7 @@ impl Workspace {
                 } else {
                     key
                 }))
-                .button_props(props)
+                .footer(props)
                 .when_some(focus.clone(), |dialog, handle| {
                     let cancel = handle.clone();
                     dialog.footer(

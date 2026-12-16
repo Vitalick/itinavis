@@ -319,7 +319,7 @@ impl Workspace {
                     .confirm()
                     .title(label("server_confirm_replace"))
                     .description(detail.clone())
-                    .button_props(buttons("login"))
+                    .footer(buttons("login"))
                     .on_cancel(move |_, win, cx| {
                         Self::continue_queue(no.clone(), win, cx);
                         true

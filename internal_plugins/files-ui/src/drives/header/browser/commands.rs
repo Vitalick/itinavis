@@ -1,5 +1,5 @@
 use super::*;
-use gpui_kit::component::button::ButtonGroup;
+use itinavis_ui_components::ButtonGroup;
 
 /// These use the same commands and guards as the file context menu.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -202,11 +202,7 @@ impl FilePane {
                     .toggled(view == selected)
                     .accessibility_label(label(key))
                     .tooltip(label(key))
-            }))
-            .on_click(cx.listener(|p, choices: &Vec<usize>, _, cx| {
-                if let Some(view) = choices.first().and_then(|i| View::visible().nth(*i)) {
-                    view.apply(p, cx);
-                }
+                    .on_click(cx.listener(move |pane, _, _, cx| view.apply(pane, cx)))
             }))
     }
 
@@ -222,7 +218,7 @@ impl FilePane {
                 b.label(label("view"))
                     .child(Icon::new(Asset::ChevronDown).size_3())
             })
-            .selector_menu(Anchor::TopRight, move |menu, _, cx| {
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
                 let Some(entity) = owner.upgrade() else {
                     return menu;
                 };
@@ -259,7 +255,7 @@ impl FilePane {
                 b.label(label("file_sort_by"))
                     .child(Icon::new(Asset::ChevronDown).size_3())
             })
-            .selector_menu(Anchor::TopRight, move |menu, _, cx| {
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
                 let Some(entity) = owner.upgrade() else {
                     return menu;
                 };

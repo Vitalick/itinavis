@@ -206,7 +206,7 @@ impl Workspace {
                 .width((win.rem_size() * 35.).min(win.viewport_size().width - px(32.)))
                 .child(div().truncate().child(target.path().display().to_string()))
                 .child(label("admin_detail"))
-                .button_props(commands::buttons("admin_restart"))
+                .footer(commands::buttons("admin_restart"))
                 .on_ok(move |_, win, cx| {
                     let _ = owner.update(cx, |w, cx| {
                         if id == w.active {

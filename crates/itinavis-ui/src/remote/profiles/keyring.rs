@@ -257,7 +257,7 @@ impl Ring {
                 );
                 d.confirm()
                     .title(label("keyring_add"))
-                    .button_props(buttons("vault_store"))
+                    .footer(buttons("vault_store"))
                     .child(label("keyring_require"))
                     .child(label("keyring_name"))
                     .child(Input::new(&name).aria_label(label("keyring_name")))
@@ -381,7 +381,7 @@ impl Render for Ring {
                                                 .title(label("vault_remove"))
                                                 .child(name.clone())
                                                 .child(label("keyring_delete"))
-                                                .button_props(buttons("vault_remove"))
+                                                .footer(buttons("vault_remove"))
                                                 .on_ok(move |_, _, cx| {
                                                     let id = id.clone();
                                                     let _ = owner.update(cx, |r, cx| {

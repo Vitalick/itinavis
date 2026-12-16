@@ -69,7 +69,7 @@ impl Shell {
             let owner = owner.clone();
             d.confirm()
                 .title(label("terminal_find"))
-                .button_props(commands::buttons("find"))
+                .footer(commands::buttons("find"))
                 .child(form.clone())
                 .on_ok(move |_, _, cx| {
                     let f = form.read(cx);

@@ -81,7 +81,7 @@ impl Manager {
             dialog
                 .confirm()
                 .title(label(title))
-                .button_props(buttons("apply"))
+                .footer(buttons("apply"))
                 .child(label("server_group_hint"))
                 .child(Input::new(&field).id("server-group-name"))
                 .on_ok(move |_, win, cx| {
@@ -191,7 +191,7 @@ impl Manager {
             .px_1()
             .when(selected || checked, |d| d.bg(cx.theme().list_active))
             .map(|d| {
-                gpui_kit::component::motion::hover_fill(
+                itinavis_ui_components::motion::hover_fill(
                     d,
                     (!(selected || checked)).then_some(cx.theme().list_hover),
                 )
@@ -396,7 +396,7 @@ impl Manager {
             .rounded_sm()
             .when(selected || checked, |d| d.bg(cx.theme().list_active))
             .map(|d| {
-                gpui_kit::component::motion::hover_fill(
+                itinavis_ui_components::motion::hover_fill(
                     d,
                     (!(selected || checked)).then_some(cx.theme().list_hover),
                 )

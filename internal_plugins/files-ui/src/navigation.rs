@@ -362,7 +362,10 @@ impl FilePane {
                         .px_2()
                         .gap_2()
                         .map(|d| {
-                            gpui_kit::component::motion::hover_fill(d, (!selected).then_some(hover))
+                            itinavis_ui_components::motion::hover_fill(
+                                d,
+                                (!selected).then_some(hover),
+                            )
                         })
                         .child(self.entry_icon(entry, false, 1., cx))
                         .child(style.name(item, selected, false, entry.hidden, cx))

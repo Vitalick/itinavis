@@ -1,6 +1,7 @@
 use super::*;
+use itinavis_ui_components::DropdownMenu;
 mod browser;
-use gpui_kit::component::{Selectable, menu::DropdownMenu, tooltip::Tooltip};
+use gpui_kit::component::{Selectable, tooltip::Tooltip};
 
 fn drive_button(id: impl Into<ElementId>, active: bool, cx: &App) -> Button {
     let theme = cx.theme();
@@ -675,7 +676,7 @@ impl FilePane {
                                 cx.theme().muted_foreground
                             })
                             .map(|d| {
-                                gpui_kit::component::motion::hover_fill(
+                                itinavis_ui_components::motion::hover_fill(
                                     d,
                                     Some(cx.theme().list_hover.opacity(0.85)),
                                 )

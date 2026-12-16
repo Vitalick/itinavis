@@ -1,0 +1,16 @@
+[package]
+name = "itinavis-ui-components"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+gpui-kit.workspace = true
+# Keep the runtime used by the GPUI derives on the working Windows release.
+gpui = { package = "gpui-fast", version = "=0.1.22", default-features = false }
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }

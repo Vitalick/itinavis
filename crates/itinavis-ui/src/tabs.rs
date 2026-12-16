@@ -1,6 +1,7 @@
 //! Pane groups own the order of tabs. A tab keeps its live entities when moved.
 use super::*;
-use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use itinavis_ui_components::DropdownMenu;
 
 mod badge;
 pub(crate) use badge::{TabBadge, TabState};
@@ -427,7 +428,7 @@ impl Workspace {
                     .confirm()
                     .title(label("tab_close"))
                     .description(text.clone())
-                    .button_props(commands::buttons("tab_close"))
+                    .footer(commands::buttons("tab_close"))
                     .on_ok(move |_, win, cx| {
                         let _ = owner.update(cx, |w, cx| {
                             if w.groups
@@ -483,7 +484,7 @@ impl Workspace {
                     "tab_close_others"
                 }))
                 .description(body.clone())
-                .button_props(commands::buttons("close"))
+                .footer(commands::buttons("close"))
                 .on_ok(move |_, win, cx| {
                     let _ = owner.update(cx, |w, cx| {
                         let Some(tabs) = w.groups.get(&group) else {
@@ -560,7 +561,7 @@ impl Workspace {
                     .confirm()
                     .title(label("close"))
                     .description(names.clone())
-                    .button_props(commands::buttons("close"))
+                    .footer(commands::buttons("close"))
                     .on_ok(move |_, win, cx| {
                         let _ = owner.update(cx, |w, cx| {
                             if w.groups.get(&group).is_some_and(|g| g.tabs == ids) {

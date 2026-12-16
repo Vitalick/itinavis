@@ -1,6 +1,7 @@
 use super::*;
-use gpui_kit::component::button::ButtonGroup;
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenuItem;
+use itinavis_ui_components::ButtonGroup;
+use itinavis_ui_components::DropdownMenu;
 
 fn optional(field: &Field, cx: &App) -> Option<String> {
     let path = text(field, cx);
@@ -337,7 +338,7 @@ impl Manager {
             dialog
                 .confirm()
                 .title(label("server_preview"))
-                .button_props(buttons("apply"))
+                .footer(buttons("apply"))
                 .child(
                     div()
                         .id("batch-preview")
@@ -435,10 +436,7 @@ impl Manager {
                 .into_any_element()
         };
         let picker = |key: &'static str, field: &Picker| {
-            Select::new(field)
-                .id(key)
-                .small()
-                .accessibility_label(label(key))
+            itinavis_ui_components::ChoiceField::new(field, key, label(key))
                 .disabled(busy)
                 .into_any_element()
         };

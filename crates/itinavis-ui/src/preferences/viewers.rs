@@ -1,7 +1,8 @@
 use super::*;
 use crate::controls::Checkbox;
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::tooltip::Tooltip;
+use itinavis_ui_components::DropdownMenu;
 use itinavis_viewer::document::{Mode, Scope};
 
 impl Preferences {

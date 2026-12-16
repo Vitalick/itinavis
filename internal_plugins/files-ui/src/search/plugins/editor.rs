@@ -5,6 +5,7 @@ use gpui_kit::component::{
     popover::Popover,
     radio::{Radio, RadioGroup},
 };
+use itinavis_ui_components::DropdownMenu;
 use std::collections::HashMap;
 
 const OPS: &[(Op, &str)] = &[
@@ -236,7 +237,7 @@ impl Search {
             .tooltip(caption.clone())
             .label(caption)
             .dropdown_caret(true)
-            .selector_menu(Anchor::TopLeft, move |mut menu, _, cx| {
+            .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, cx| {
                 let Some(search) = owner.upgrade() else {
                     return menu;
                 };

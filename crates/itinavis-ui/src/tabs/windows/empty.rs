@@ -1,7 +1,8 @@
 //! An empty window is a drop target. It owns no hidden file or terminal tabs.
 use super::*;
 use crate::menus::Item;
-use gpui_kit::component::{Icon, button::ButtonCustomVariant};
+use gpui_kit::component::Icon;
+use itinavis_ui_components::ButtonCustomVariant;
 
 #[derive(Clone, Copy)]
 enum Start {

@@ -99,7 +99,7 @@ impl Workspace {
                 .title(label("edit"))
                 .child(div().truncate().child(file.display_path()))
                 .child(explanation.clone())
-                .button_props(commands::buttons("open"))
+                .footer(commands::buttons("open"))
                 .on_ok(move |_, win, cx| {
                     let _ = owner.update(cx, |w, cx| w.read_document(file.clone(), None, win, cx));
                     true
@@ -323,7 +323,7 @@ impl Documents {
             let weak = weak.clone();
             dlg.confirm()
                 .title(label("doc_unsaved"))
-                .button_props(commands::buttons("doc_discard"))
+                .footer(commands::buttons("doc_discard"))
                 .on_ok(move |_, win, cx| {
                     let _ = weak.update(cx, |ed, cx| {
                         if all || ed.tabs.len() == 1 {
@@ -362,7 +362,7 @@ impl Documents {
                     .confirm()
                     .title(label("doc_confirm_save"))
                     .child(target.clone())
-                    .button_props(commands::buttons("doc_save"))
+                    .footer(commands::buttons("doc_save"))
                     .on_ok(move |_, win, cx| {
                         let _ = weak.update(cx, |ed, cx| {
                             if ed.tabs[ed.active].input.entity_id() == input {
@@ -388,7 +388,7 @@ impl Documents {
             let field = input.clone();
             dlg.confirm()
                 .title(label("doc_save_as"))
-                .button_props(commands::buttons("doc_save"))
+                .footer(commands::buttons("doc_save"))
                 .child(folder.clone())
                 .child(Input::new(&input).aria_label(label("doc_name")))
                 .on_ok(move |_, win, cx| {

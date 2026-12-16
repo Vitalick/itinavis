@@ -291,7 +291,7 @@ impl Preview {
                                     (Row::Session(i), depth) => p.session_row(i, depth, cx),
                                 })
                                 .map(|row| {
-                                    gpui_kit::component::motion::hover_fill(
+                                    itinavis_ui_components::motion::hover_fill(
                                         row,
                                         Some(cx.theme().list_hover),
                                     )

@@ -2,9 +2,10 @@
 use super::*;
 use gpui_kit::component::{
     command::{CommandItem, CommandState},
-    menu::{DropdownMenu, PopupMenuItem},
+    menu::PopupMenuItem,
 };
 use itinavis_rclone::Remote;
+use itinavis_ui_components::DropdownMenu;
 
 struct RemoteList {
     owner: WeakEntity<Manager>,

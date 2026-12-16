@@ -1,5 +1,6 @@
 use super::*;
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenuItem;
+use itinavis_ui_components::DropdownMenu;
 
 #[derive(Clone, Copy)]
 struct Preset {
@@ -93,7 +94,7 @@ impl Manager {
             dialog
                 .confirm()
                 .title(label("s3_r2_account"))
-                .button_props(commands::buttons("apply"))
+                .footer(commands::buttons("apply"))
                 .child(
                     Input::new(&account)
                         .id("r2_account")

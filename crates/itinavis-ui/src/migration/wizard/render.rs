@@ -1,5 +1,6 @@
 use super::*;
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenuItem;
+use itinavis_ui_components::DropdownMenu;
 
 fn reason(n: Reason) -> String {
     label(match n {

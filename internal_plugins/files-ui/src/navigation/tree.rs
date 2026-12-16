@@ -266,7 +266,10 @@ impl FilePane {
                         .pr_2()
                         .pl(rems(0.25 + row.depth.min(6) as f32 * 0.75))
                         .map(|d| {
-                            gpui_kit::component::motion::hover_fill(d, (!selected).then_some(hover))
+                            itinavis_ui_components::motion::hover_fill(
+                                d,
+                                (!selected).then_some(hover),
+                            )
                         })
                         .child(
                             div()

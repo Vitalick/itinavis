@@ -133,7 +133,7 @@ impl Dispatch {
                 } else {
                     "terminal_direct"
                 }))
-                .button_props(commands::buttons(if direct {
+                .footer(commands::buttons(if direct {
                     "terminal_direct"
                 } else {
                     "terminal_submit"

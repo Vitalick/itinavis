@@ -1,5 +1,6 @@
 use super::*;
-use gpui_kit::component::menu::{DropdownMenu, PopupMenu};
+use gpui_kit::component::menu::PopupMenu;
+use itinavis_ui_components::DropdownMenu;
 
 impl Filter {
     fn caption(self) -> &'static str {
@@ -398,7 +399,7 @@ impl Manager {
                 )
             })
             .child(
-                gpui_kit::component::button::ButtonGroup::new("server-selection-actions")
+                itinavis_ui_components::ButtonGroup::new("server-selection-actions")
                     .xsmall()
                     .child(
                         Button::new("server-select-all")

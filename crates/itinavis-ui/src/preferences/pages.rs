@@ -2,10 +2,11 @@ use super::*;
 use crate::controls::Checkbox;
 use crate::startup::FolderMode;
 use crate::{settings::Appearance, view::WorkMode};
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenuItem;
 use itinavis_files_ui::{DriveLabels, FileDesign, FileLayout, FolderSpace};
 use itinavis_files_ui::{Fill, Ink, Navigation, RowStyle, SelectionStyle, Weight};
 use itinavis_terminal::Scheme;
+use itinavis_ui_components::DropdownMenu;
 
 /// Keep the search terms with each control, including its alternate values.
 pub(super) struct Field {

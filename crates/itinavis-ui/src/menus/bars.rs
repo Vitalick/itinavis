@@ -1,5 +1,5 @@
 use super::*;
-use itinavis_files_ui::SelectorMenu;
+use itinavis_ui_components::DropdownMenu;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Bar {
@@ -450,7 +450,7 @@ impl Workspace {
                 Mode::Dark => button.icon(IconName::Moon),
             };
             return button
-                .selector_menu(Anchor::TopLeft, move |mut menu, _, _| {
+                .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
                     for mode in [Mode::System, Mode::Light, Mode::Dark] {
                         let owner = owner.clone();
                         menu = menu.item(
@@ -481,7 +481,7 @@ impl Workspace {
                 .accessibility_label(title.to_owned())
                 .when_some(tip, |b, tip| b.tooltip(tip))
                 .when(bar == Bar::Top, |b| b.label(current.to_uppercase()))
-                .selector_menu(Anchor::TopLeft, move |mut menu, _, _| {
+                .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
                     for (code, name) in [("ru", "Русский"), ("en", "English")] {
                         let owner = owner.clone();
                         menu =
@@ -617,7 +617,7 @@ impl Workspace {
         }
         if item == Design && reason.is_none() {
             return button
-                .selector_menu(Anchor::TopLeft, self.design_choices(None, cx))
+                .dropdown_menu_with_anchor(Anchor::TopLeft, self.design_choices(None, cx))
                 .into_any_element();
         }
         button

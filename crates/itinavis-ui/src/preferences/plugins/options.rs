@@ -1,6 +1,7 @@
 use super::*;
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenuItem;
 use itinavis_plugins::Setting;
+use itinavis_ui_components::DropdownMenu;
 use serde_json::Value;
 
 impl Plugins {

@@ -86,7 +86,7 @@ fn edit<T: 'static>(
         dialog
             .confirm()
             .title(label("terminal_custom"))
-            .button_props(commands::buttons("apply"))
+            .footer(commands::buttons("apply"))
             .child(form.clone())
             .on_ok(move |_, _, cx| {
                 let Some(scheme) = form.read(cx).value(cx) else {

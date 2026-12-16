@@ -83,7 +83,7 @@ impl BookmarkList {
             let form = form.clone();
             d.confirm()
                 .title(label("bookmark_edit"))
-                .button_props(commands::buttons("apply"))
+                .footer(commands::buttons("apply"))
                 .child(form.clone())
                 .on_ok(move |_, _, cx| {
                     let Some(updated) = form.update(cx, |form, cx| form.value(cx)) else {

@@ -5,8 +5,8 @@ use gpui_kit::component::{
     WindowExt,
     checkbox::Checkbox,
     input::{Input, InputEvent, InputState},
-    menu::DropdownMenu,
 };
+use itinavis_ui_components::DropdownMenu;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io;

@@ -4,7 +4,7 @@ use catalog::{Catalog, Profile};
 use gpui_kit::component::{
     IndexPath,
     dialog::DialogId,
-    select::{Select, SelectEvent, SelectItem, SelectState},
+    select::{SelectEvent, SelectItem, SelectState},
 };
 use itinavis_terminal::Scheme;
 use std::collections::BTreeSet;

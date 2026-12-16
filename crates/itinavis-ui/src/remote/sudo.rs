@@ -227,7 +227,7 @@ impl Workspace {
                     target.path.display(),
                     label("sudo_files_warning")
                 ))
-                .button_props(buttons("sudo_files_confirm").ok_variant(ButtonVariant::Danger))
+                .footer(buttons("sudo_files_confirm").ok_variant(ButtonVariant::Danger))
                 .on_ok(move |_, win, cx| {
                     let _ = owner.update(cx, |w, cx| w.start_sudo(target.clone(), None, win, cx));
                     true
@@ -341,7 +341,7 @@ impl Workspace {
                         .id("sudo-password")
                         .aria_label(label("sudo_password")),
                 )
-                .button_props(buttons("sudo_files_confirm").ok_variant(ButtonVariant::Danger))
+                .footer(buttons("sudo_files_confirm").ok_variant(ButtonVariant::Danger))
                 .on_ok(move |_, win, cx| {
                     let secret = Zeroizing::new(password.read(cx).value().to_string());
                     if secret.is_empty() {

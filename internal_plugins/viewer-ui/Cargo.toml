@@ -11,6 +11,7 @@ build = "../../packaging/windows-icon.rs"
 embed-resource.workspace = true
 
 [dependencies]
+itinavis-ui-components.workspace = true
 async-lock = "3"
 image = { version = "0.25.10", default-features = false }
 gpui-kit = { workspace = true, features = ["syntect"] }

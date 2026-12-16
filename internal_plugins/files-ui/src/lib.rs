@@ -35,7 +35,8 @@ fn form_section(title: String, cx: &App) -> Div {
 
 mod search;
 mod shortcut;
-pub use shortcut::{SelectorMenu, menu_item, menu_panel};
+pub use itinavis_ui_components::menu_panel;
+pub use shortcut::menu_item;
 mod columns;
 pub use columns::{
     Column, ColumnSet, ColumnSettings, FileColors, FileLayout, PanePosition, SortKey,
@@ -64,7 +65,7 @@ mod usage;
 use gpui_kit::{
     component::{
         ActiveTheme, Disableable, Icon, IconName, Sizable,
-        button::{Button, ButtonVariants},
+        button::ButtonVariants,
         menu::{ContextMenuExt, PopupMenuItem},
     },
     prelude::FluentBuilder,
@@ -73,6 +74,7 @@ use gpui_kit::{
 use itinavis::label;
 use itinavis_analysis::{Scan, Snapshots};
 use itinavis_files::{Entry, Kind, Location};
+use itinavis_ui_components::Button;
 use std::{
     collections::{HashSet, VecDeque},
     ops::Range,
@@ -1116,7 +1118,7 @@ impl FilePane {
                 }))
             })
             .map(|row| {
-                gpui_kit::component::motion::hover_fill(
+                itinavis_ui_components::motion::hover_fill(
                     row,
                     (enabled && !selected).then_some(hover),
                 )
@@ -1243,7 +1245,7 @@ impl FilePane {
                 }
             }))
             .map(|row| {
-                gpui_kit::component::motion::hover_fill(
+                itinavis_ui_components::motion::hover_fill(
                     row,
                     (!selected && !marked).then_some(hover),
                 )

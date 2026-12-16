@@ -1,6 +1,7 @@
 //! Import an explicitly selected session export. No paths or commands from
 //! the source are executed. Account secrets and private keys stay out of JSON.
 use super::{Catalog, Manager, Plugin, Profile, Storage, catalog, enabled};
+use itinavis_ui_components::{Button, DropdownMenu};
 
 mod options;
 mod review;
@@ -32,8 +33,8 @@ use gpui_kit::{
     UniformListScrollHandle, WeakEntity, Window,
     component::{
         ActiveTheme, Disableable, Sizable, WindowExt,
-        button::{Button, ButtonVariants},
-        menu::{DropdownMenu, PopupMenu, PopupMenuItem},
+        button::ButtonVariants,
+        menu::{PopupMenu, PopupMenuItem},
     },
     div,
     prelude::FluentBuilder,
@@ -623,7 +624,7 @@ impl Manager {
                             d.confirm()
                                 .title(label("legacy_undo_title"))
                                 .description(explanation.clone())
-                                .button_props(buttons("legacy_undo_button"))
+                                .footer(buttons("legacy_undo_button"))
                                 .on_ok(move |_, win, cx| {
                                     let _ = weak.update(cx, |m, cx| {
                                         m.commit_legacy(&before, restore.clone(), false, win, cx)

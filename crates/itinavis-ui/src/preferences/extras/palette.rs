@@ -208,7 +208,7 @@ impl Preferences {
             d.confirm()
                 .title(label("base_style"))
                 .width((win.viewport_size().width - px(32.)).min(px(620.)))
-                .button_props(commands::buttons("apply"))
+                .footer(commands::buttons("apply"))
                 .child(form.clone())
                 .on_ok(move |_, _, cx| {
                     let Ok(next) = form.read(cx).read_style(cx) else {

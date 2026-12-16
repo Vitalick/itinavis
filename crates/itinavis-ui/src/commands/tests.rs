@@ -50,7 +50,7 @@ async fn local_command_focus_history_and_drafts_follow_their_tab_and_folder(
     let lines = |cx: &mut TestAppContext, id: usize, expected: &str| {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            let right = win.find(("local-command", id));
+            let right = win.find(workspace.read(cx).command_input_id(id));
             assert!(win.try_find(("local-command", 0usize)).is_none());
             assert!(right.visible());
             assert_eq!(
@@ -145,9 +145,14 @@ async fn local_command_focus_history_and_drafts_follow_their_tab_and_folder(
     keys(cx, &["escape", "tab", "ctrl-down"]);
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert_eq!(win.find(("local-command", 0usize)).focused(), Some(true));
         assert_eq!(
-            win.find(("local-command", 0usize)).value(),
+            win.find(workspace.read(cx).command_input_id(0usize))
+                .focused(),
+            Some(true)
+        );
+        assert_eq!(
+            win.find(workspace.read(cx).command_input_id(0usize))
+                .value(),
             Some("left draft")
         );
         assert!(win.try_find(("local-command", other)).is_none());

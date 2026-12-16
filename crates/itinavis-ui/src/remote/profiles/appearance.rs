@@ -4,8 +4,9 @@ use crate::terminal::{Face, Keymap, Logging};
 use gpui_kit::component::color_picker::{
     ColorPicker, ColorPickerEvent, ColorPickerState, ColorSelect,
 };
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenuItem;
 use itinavis_terminal::PaletteOverrides;
+use itinavis_ui_components::DropdownMenu;
 
 pub(super) mod extras;
 mod library;

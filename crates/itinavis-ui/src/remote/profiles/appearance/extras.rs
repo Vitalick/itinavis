@@ -1,5 +1,5 @@
 use super::*;
-use gpui_kit::component::button::ButtonGroup;
+use itinavis_ui_components::ButtonGroup;
 
 fn inherited() -> String {
     label("server_inherit")

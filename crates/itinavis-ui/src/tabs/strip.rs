@@ -345,7 +345,7 @@ impl Workspace {
             dialog
                 .confirm()
                 .title(label("tab_title"))
-                .button_props(commands::buttons("apply"))
+                .footer(commands::buttons("apply"))
                 .child(
                     Input::new(&field)
                         .id("tab-name")

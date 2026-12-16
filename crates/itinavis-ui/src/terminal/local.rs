@@ -3,7 +3,7 @@ use crate::controls::Checkbox;
 use gpui_kit::component::{
     IndexPath,
     input::{Textarea, TextareaState},
-    select::{Select, SelectEvent, SelectItem, SelectState},
+    select::{SelectEvent, SelectItem, SelectState},
 };
 use itinavis_local::{Command, Terminal};
 use std::io;
@@ -319,11 +319,7 @@ impl Render for Form {
                 .child(div().min_w_0().flex_1().child(field))
         };
         let select = |key: &'static str, state: &Choices| {
-            Select::new(state)
-                .id(key)
-                .small()
-                .accessibility_label(label(key))
-                .into_any_element()
+            itinavis_ui_components::ChoiceField::new(state, key, label(key)).into_any_element()
         };
         let input = |key: &'static str, state: &Entity<InputState>| {
             Input::new(state)
@@ -775,7 +771,7 @@ impl Workspace {
                         .confirm()
                         .width(win.rem_size() * 33.)
                         .title(label("local_terminal"))
-                        .button_props(commands::buttons("start"))
+                        .footer(commands::buttons("start"))
                         .child(form.clone())
                         .on_ok(move |_, win, cx| {
                             let Some((launch, defaults)) = form.update(cx, |f, cx| f.submit(cx))

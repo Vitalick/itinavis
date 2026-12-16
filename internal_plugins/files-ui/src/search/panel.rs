@@ -258,7 +258,7 @@ impl FilePane {
                                         .cursor_pointer()
                                         .when(selected, |d| d.bg(cx.theme().list_active))
                                         .map(|d| {
-                                            gpui_kit::component::motion::hover_fill(
+                                            itinavis_ui_components::motion::hover_fill(
                                                 d,
                                                 (!selected).then_some(cx.theme().list_hover),
                                             )

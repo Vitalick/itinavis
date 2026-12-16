@@ -362,7 +362,7 @@ impl Manager {
                 } else {
                     "ssh_forget"
                 }))
-                .button_props(buttons("vault_remove"))
+                .footer(buttons("vault_remove"))
                 .on_ok(move |_, _, cx| {
                     let _ = owner.update(cx, |_, cx| {
                         let key = key.clone();
@@ -488,7 +488,7 @@ impl Manager {
             let mut d = d
                 .confirm()
                 .title(label(action.title()))
-                .button_props(buttons(action.title()))
+                .footer(buttons(action.title()))
                 .child(profile.caption());
             if action == Action::Store {
                 d = d.child(label("vault_overwrite"))

@@ -499,7 +499,7 @@ impl Workspace {
                     .confirm()
                     .title(label("terminal_network_dir"))
                     .description(path.display().to_string())
-                    .button_props(commands::buttons("open"))
+                    .footer(commands::buttons("open"))
                     .on_ok(move |_, win, cx| {
                         let _ = owner.update(cx, |w, cx| {
                             if w.files.get(&id).and_then(|s| s.shell.as_ref()) == Some(&shell)

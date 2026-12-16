@@ -1,5 +1,6 @@
 use super::*;
-use gpui_kit::component::{menu::DropdownMenu, scroll::ScrollableElement, tooltip::Tooltip};
+use gpui_kit::component::{scroll::ScrollableElement, tooltip::Tooltip};
+use itinavis_ui_components::DropdownMenu;
 
 impl ColumnSet {
     /// Resolve widths once per listing, independently of the visible row count.

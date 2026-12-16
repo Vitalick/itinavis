@@ -127,7 +127,7 @@ impl Shell {
                 .confirm()
                 .title(label("terminal_hex"))
                 .child(label("terminal_hex_warning"))
-                .button_props(commands::buttons("start"))
+                .footer(commands::buttons("start"))
                 .on_ok(move |_, win, cx| {
                     let owner = owner.clone();
                     win.defer(cx, move |win, cx| {

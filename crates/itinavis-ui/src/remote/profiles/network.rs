@@ -180,13 +180,9 @@ impl Manager {
                                     })),
                             )
                             .child(
-                                gpui_kit::component::button::ButtonGroup::new((
-                                    "forward-direction",
-                                    i,
-                                ))
-                                .xsmall()
-                                .children(
-                                    [(false, false), (true, false), (false, true)].map(
+                                itinavis_ui_components::ButtonGroup::new(("forward-direction", i))
+                                    .xsmall()
+                                    .children([(false, false), (true, false), (false, true)].map(
                                         |(remote, dynamic)| {
                                             Button::new((
                                                 if dynamic {
@@ -209,8 +205,7 @@ impl Manager {
                                                 }),
                                             )
                                         },
-                                    ),
-                                ),
+                                    )),
                             )
                             .child(div().flex_1())
                             .child(

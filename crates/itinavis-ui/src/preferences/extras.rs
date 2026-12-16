@@ -1,8 +1,9 @@
 use super::*;
 use crate::controls::Checkbox;
 use crate::menus::{Bar, Item, MENUS, Menu, MenuRow};
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenuItem;
 use itinavis_files_ui::ColumnSettings;
+use itinavis_ui_components::DropdownMenu;
 mod palette;
 
 struct MenuEditor {
@@ -144,7 +145,7 @@ impl Preferences {
                 ))
                 .width((win.viewport_size().width - px(64.)).min(px(620.)))
                 .child(form.clone())
-                .button_props(commands::buttons("apply"))
+                .footer(commands::buttons("apply"))
                 .on_ok(move |_, _, cx| {
                     let rows = form.read(cx).rows.clone();
                     let _ = owner.update(cx, |p, cx| {

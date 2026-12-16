@@ -190,7 +190,7 @@ impl Inspector {
             dialog
                 .confirm()
                 .title(label("versions_restore"))
-                .button_props(commands::buttons("versions_restore"))
+                .footer(commands::buttons("versions_restore"))
                 .child(text.clone())
                 .on_ok(move |_, _, cx| {
                     let _ = target.update(cx, |this, cx| this.restore(cx));

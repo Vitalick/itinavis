@@ -1,9 +1,9 @@
 use super::*;
 use gpui_kit::component::{
-    button::ButtonCustomVariant,
     resizable::{HandleEdge, resize_handle},
     tooltip::Tooltip,
 };
+use itinavis_ui_components::ButtonCustomVariant;
 use serde::{Deserialize, Serialize};
 
 #[cfg(test)]
@@ -573,7 +573,7 @@ impl Workspace {
             let mut dialog = dialog
                 .confirm()
                 .title(label("ssh_quick_connect"))
-                .button_props(buttons("login"));
+                .footer(buttons("login"));
             for (name, field) in [("host", &host), ("port", &port), ("user", &user)] {
                 dialog = dialog
                     .child(label(name))

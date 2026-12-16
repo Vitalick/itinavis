@@ -93,7 +93,7 @@ impl Workspace {
             d.confirm()
                 .title(label("undo_import"))
                 .description(label("undo_import_help"))
-                .button_props(commands::buttons("undo_import"))
+                .footer(commands::buttons("undo_import"))
                 .on_ok(move |_, _, cx| {
                     let _ = owner.update(cx, |w, cx| match restore(&w.settings, &original) {
                         Ok(next) => w.install_import(next, cx),

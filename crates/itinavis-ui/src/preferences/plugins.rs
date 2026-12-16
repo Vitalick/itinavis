@@ -7,9 +7,10 @@ use crate::{
     controls::Checkbox,
     plugin_settings::{self, Draft},
 };
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::tooltip::Tooltip;
 use itinavis_plugins::{Entry, registry};
+use itinavis_ui_components::DropdownMenu;
 
 pub(super) struct Plugins {
     filter: Entity<InputState>,

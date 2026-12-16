@@ -395,7 +395,7 @@ impl Workspace {
             let input = input.clone();
             d.confirm()
                 .title(label("snapshot_save"))
-                .button_props(commands::buttons("save_view"))
+                .footer(commands::buttons("save_view"))
                 .child(label("snapshot_hint"))
                 .child(
                     Input::new(&input)

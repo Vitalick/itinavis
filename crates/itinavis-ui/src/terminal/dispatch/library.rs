@@ -255,7 +255,7 @@ impl Library {
                     "snippet_overwrite"
                 }))
                 .child(name.clone())
-                .button_props(commands::buttons("apply"))
+                .footer(commands::buttons("apply"))
                 .on_ok(move |_, _, cx| {
                     let _ = weak.update(cx, |s, cx| s.commit(next.clone(), cx));
                     true

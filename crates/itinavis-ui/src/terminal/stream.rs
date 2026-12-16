@@ -1,7 +1,7 @@
 use super::*;
 use gpui_kit::component::{
     IndexPath,
-    select::{Select, SelectEvent, SelectState},
+    select::{SelectEvent, SelectState},
 };
 use itinavis_local::transport::{
     self, CharSize, Endpoint, FlowControl, LineEnding, Parity, Profile, Protocol, Serial, StopBits,
@@ -210,11 +210,7 @@ impl Render for Form {
         let choice = |key: &'static str, state: &Choices| {
             row(
                 key,
-                Select::new(state)
-                    .id(key)
-                    .small()
-                    .accessibility_label(label(key))
-                    .into_any_element(),
+                itinavis_ui_components::ChoiceField::new(state, key, label(key)).into_any_element(),
             )
         };
         let input = |key: &'static str, state: &Entity<InputState>| {
@@ -380,7 +376,7 @@ impl Workspace {
                     d.confirm()
                         .width(win.rem_size() * 34.)
                         .title(label("stream_session"))
-                        .button_props(commands::buttons("start"))
+                        .footer(commands::buttons("start"))
                         .child(form.clone())
                         .on_ok(move |_, win, cx| {
                             let Some(profile) = form.read(cx).profile(cx) else {

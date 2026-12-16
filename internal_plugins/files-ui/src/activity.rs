@@ -3,11 +3,8 @@
 //! Returning to a job never starts another walk.
 use super::*;
 use crate::{search::Search, usage::SpaceAnalysis};
-use gpui_kit::component::{
-    WindowExt,
-    menu::{DropdownMenu, PopupMenu},
-    tooltip::Tooltip,
-};
+use gpui_kit::component::{WindowExt, menu::PopupMenu, tooltip::Tooltip};
+use itinavis_ui_components::DropdownMenu;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,

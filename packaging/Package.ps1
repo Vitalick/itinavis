@@ -76,13 +76,9 @@ try {
         $null = $notices.AppendLine([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'itinavis-icon.LICENSE')))
         $null = $notices.AppendLine()
     }
-    # Cargo reports a null source for local patches as well as workspace members.
-    foreach ($dep in ($metadata.packages | Where-Object { $_.source -or $_.name -in 'gpui-component' } | Sort-Object name, version)) {
+    foreach ($dep in ($metadata.packages | Where-Object { $_.source } | Sort-Object name, version)) {
         $null = $notices.AppendLine("$($dep.name) $($dep.version)  $($dep.license)")
         $null = $notices.AppendLine("https://crates.io/crates/$($dep.name)/$($dep.version)")
-        if ($dep.name -eq 'gpui-component' -and !$dep.source) {
-            $null = $notices.AppendLine('Itinavis adds shared pointer and popup transitions, default button styling and text area identifiers.')
-        }
         if ($dep.name -eq 'two-face') {
             # Include the upstream bat notice and all embedded syntax licenses
             # from two_face::acknowledgement::listing().for_syntaxes().

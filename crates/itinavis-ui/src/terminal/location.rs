@@ -259,7 +259,7 @@ impl Workspace {
                 .confirm()
                 .title(label("terminal_directory_command"))
                 .description(description.clone())
-                .button_props(commands::buttons("terminal_run_command"))
+                .footer(commands::buttons("terminal_run_command"))
                 .on_ok(move |_, win, cx| {
                     let _ = owner.update(cx, |w, cx| {
                         if w.active == id

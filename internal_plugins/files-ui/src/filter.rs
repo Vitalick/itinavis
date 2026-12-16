@@ -3,8 +3,8 @@ use crate::search::masks::Masks;
 use gpui_kit::component::{
     checkbox::Checkbox,
     input::{Input, InputEvent, InputState},
-    menu::DropdownMenu,
 };
+use itinavis_ui_components::DropdownMenu;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct FilterMode {

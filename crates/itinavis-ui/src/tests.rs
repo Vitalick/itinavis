@@ -65,8 +65,12 @@ async fn right_drag_returns_keyboard_focus_to_the_file_list(cx: &mut TestAppCont
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert_eq!(
-            win.find(("local-command", workspace.read(cx).active))
-                .focused(),
+            win.find(
+                workspace
+                    .read(cx)
+                    .command_input_id(workspace.read(cx).active)
+            )
+            .focused(),
             Some(true)
         );
         let [start, end] = paths.map(|path| win.find(path).bounds().center());
@@ -157,8 +161,12 @@ async fn rename_checks_collisions_and_keeps_each_panes_command_draft(cx: &mut Te
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             assert_eq!(
-                win.find(("local-command", workspace.read(cx).active))
-                    .value(),
+                win.find(
+                    workspace
+                        .read(cx)
+                        .command_input_id(workspace.read(cx).active)
+                )
+                .value(),
                 Some(text)
             );
         })
@@ -323,8 +331,12 @@ async fn file_actions_respect_the_parent_row_command_focus_and_raw_folder_name(
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert_eq!(
-            win.find(("local-command", workspace.read(cx).active))
-                .focused(),
+            win.find(
+                workspace
+                    .read(cx)
+                    .command_input_id(workspace.read(cx).active)
+            )
+            .focused(),
             Some(true)
         );
         assert!(win.try_find("path-entry").is_none());

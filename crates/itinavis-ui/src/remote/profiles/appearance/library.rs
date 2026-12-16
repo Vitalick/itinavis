@@ -37,7 +37,7 @@ impl Manager {
             dialog
                 .confirm()
                 .title(label(key))
-                .button_props(crate::commands::buttons(if remove {
+                .footer(crate::commands::buttons(if remove {
                     "delete"
                 } else {
                     "ssh_save"

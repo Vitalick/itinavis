@@ -2,13 +2,13 @@ mod backdrop;
 mod media;
 mod text;
 use gpui_kit::prelude::FluentBuilder;
+use itinavis_ui_components::Button;
 use itinavis_viewer::document::{Document, Mode, Rules};
 pub use text::highlight_editor;
 
 use gpui_kit::{
     component::{
-        ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable,
-        button::{Button, ButtonVariants},
+        ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable, button::ButtonVariants,
     },
     *,
 };

@@ -300,7 +300,7 @@ impl Operation {
                         .child(title.clone())
                         .into_any_element()
                 })
-                .action(move |_, _, _| {
+                .action(move |_, window, cx| {
                     let owner = owner.clone();
                     Button::new(("transfer-details", id))
                         .ghost()
@@ -321,6 +321,7 @@ impl Operation {
                                 cx.notify();
                             });
                         })
+                        .into_kit(window, cx)
                 })
                 .autohide(options.seconds == 5),
             cx,

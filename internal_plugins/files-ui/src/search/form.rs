@@ -1,6 +1,7 @@
 use super::query::{Age, Attr, Encoding, ObjectKind, SizeComparison, Units};
 use super::*;
-use gpui_kit::component::{checkbox::Checkbox, menu::DropdownMenu};
+use gpui_kit::component::checkbox::Checkbox;
+use itinavis_ui_components::DropdownMenu;
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Section {

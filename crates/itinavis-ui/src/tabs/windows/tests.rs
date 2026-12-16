@@ -167,7 +167,7 @@ async fn moving_to_a_new_window_and_back_preserves_the_pane_and_draft(cx: &mut T
             assert_eq!(w.active_pane(cx).design(), FileDesign::Finder);
             assert_eq!(w.active_pane(cx).layout(), FileLayout::SmallIcons);
             assert_eq!(
-                win.find(("local-command", w.active)).value(),
+                win.find(w.command_input_id(w.active)).value(),
                 Some("unfinished")
             );
             w.transfer_to_window(w.active, &windows[0], None, win, cx);
@@ -184,7 +184,7 @@ async fn moving_to_a_new_window_and_back_preserves_the_pane_and_draft(cx: &mut T
         assert_eq!(current.active_pane(cx).design(), FileDesign::Finder);
         assert_eq!(current.active_pane(cx).layout(), FileLayout::SmallIcons);
         assert_eq!(
-            win.find(("local-command", current.active)).value(),
+            win.find(current.command_input_id(current.active)).value(),
             Some("unfinished")
         );
         win.press("alt-3", cx);

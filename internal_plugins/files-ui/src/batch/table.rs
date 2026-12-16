@@ -117,7 +117,7 @@ impl Batch {
                             .on_click(cx.listener(move |s, _, _, cx| s.sort(i, cx)))
                     })
                     .map(|cell| {
-                        gpui_kit::component::motion::hover_fill(cell, (i != 5).then_some(hover))
+                        itinavis_ui_components::motion::hover_fill(cell, (i != 5).then_some(hover))
                     })
             }));
         let list = uniform_list(
@@ -182,7 +182,7 @@ impl Batch {
                                 ),
                             )
                             .tooltip(move |win, cx| Tooltip::new(tip.clone()).build(win, cx))
-                            .map(|row| gpui_kit::component::motion::hover_fill(row, Some(hover)))
+                            .map(|row| itinavis_ui_components::motion::hover_fill(row, Some(hover)))
                     })
                     .collect::<Vec<_>>()
             }),

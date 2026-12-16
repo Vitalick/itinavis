@@ -2,11 +2,11 @@
 use super::*;
 use gpui_kit::component::{
     Theme,
-    button::ButtonCustomVariant,
     menu::{PopupMenu, PopupMenuItem},
 };
 use itinavis_files_ui::{ActivityKind, FileDesign, FileLayout, PaneCommand, menu_panel};
 use itinavis_plugins::{Plugin, enabled};
+use itinavis_ui_components::ButtonCustomVariant;
 use serde::{Deserialize, Serialize};
 mod bars;
 mod dialogs;

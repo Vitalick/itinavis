@@ -2,7 +2,6 @@
 use super::*;
 use gpui_kit::component::{
     WindowExt,
-    dialog::DialogButtonProps,
     input::{Input, InputState},
     progress::Progress,
     scroll::ScrollableElement,
@@ -272,11 +271,10 @@ impl FilePane {
             dialog
                 .confirm()
                 .title(label("drive_personal"))
-                .button_props(
-                    DialogButtonProps::default()
-                        .ok_text(label("apply"))
-                        .cancel_text(label("cancel")),
-                )
+                .footer(itinavis_ui_components::DialogButtons::new(
+                    label("apply"),
+                    label("cancel"),
+                ))
                 .child(
                     Input::new(&name)
                         .id("volume-name")
@@ -295,7 +293,7 @@ impl FilePane {
     }
 
     fn edit_drive_button(&self, drive: &Drive, cx: &Context<Self>) -> impl IntoElement + use<> {
-        use gpui_kit::component::menu::DropdownMenu;
+        use itinavis_ui_components::DropdownMenu;
         let key = self.drive_key(drive, cx);
         let drive = drive.clone();
         let owner = cx.weak_entity();
@@ -412,7 +410,7 @@ impl FilePane {
             .flex()
             .gap_3()
             .items_center()
-            .map(|d| gpui_kit::component::motion::hover_fill(d, (!selected).then_some(hover)))
+            .map(|d| itinavis_ui_components::motion::hover_fill(d, (!selected).then_some(hover)))
             .child(icon)
             .child(
                 div()

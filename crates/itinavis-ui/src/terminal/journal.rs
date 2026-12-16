@@ -267,7 +267,7 @@ impl Shell {
                 } else {
                     "terminal_log_text"
                 }))
-                .button_props(commands::buttons("start"))
+                .footer(commands::buttons("start"))
                 .child(label("terminal_log_warn"))
                 .on_ok(move |_, _, cx| {
                     let _ = owner.update(cx, |s, cx| {

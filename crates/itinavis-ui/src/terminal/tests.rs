@@ -1080,7 +1080,8 @@ async fn shared_command_bar_preserves_local_drafts_and_confirms_each_new_audienc
     act(cx, &|win, cx| win.click("command-close", cx));
     act(cx, &|win, cx| {
         assert_eq!(
-            win.find(("local-command", 0usize)).value(),
+            win.find(workspace.read(cx).command_input_id(0usize))
+                .value(),
             Some("local draft")
         );
         workspace.update(cx, |w, cx| w.select_tab(1, win, cx));

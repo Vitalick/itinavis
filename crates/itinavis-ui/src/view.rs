@@ -234,7 +234,7 @@ impl Workspace {
                             }),
                     )
                 })
-                .button_props(commands::buttons(ok))
+                .footer(commands::buttons(ok))
                 .on_ok(move |_, win, cx| {
                     let choices = form.read(cx).choices;
                     if form.read(cx).remember {
@@ -365,7 +365,7 @@ impl Workspace {
                 .confirm()
                 .title(label("terminal_colors"))
                 .child(form.clone())
-                .button_props(commands::buttons("apply"))
+                .footer(commands::buttons("apply"))
                 .on_ok(move |_, _, cx| {
                     let scheme = form.read(cx).scheme;
                     if form.read(cx).remember {

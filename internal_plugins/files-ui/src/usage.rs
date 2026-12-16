@@ -3,10 +3,11 @@ use super::*;
 use gpui_kit::component::{
     WindowExt,
     input::{Textarea, TextareaState},
-    menu::{DropdownMenu, PopupMenuItem},
+    menu::PopupMenuItem,
     tooltip::Tooltip,
 };
 use itinavis_analysis::{Node, Report};
+use itinavis_ui_components::DropdownMenu;
 use std::{collections::HashMap, fmt::Write as _};
 
 mod layout;
@@ -487,7 +488,7 @@ impl SizeMap {
                         .unwrap_or_default();
                     Tooltip::new(text).build(win, cx)
                 })
-                .map(|d| gpui_kit::component::motion::hover_outline(d, Some(color), None))
+                .map(|d| itinavis_ui_components::motion::hover_outline(d, Some(color), None))
                 .on_click(cx.listener(move |host, event: &ClickEvent, win, cx| {
                     host.click_tile(target, event.click_count() == 2, win, cx);
                 }))

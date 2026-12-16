@@ -158,7 +158,7 @@ async fn file_command_strip_keeps_its_position_and_never_runs_sftp_drafts_locall
         assert_eq!(w.active, remote);
         assert_eq!(w.files.len(), 2);
         assert!(w.notice.as_ref().is_some_and(|s| s.contains("no-shell")));
-        assert_eq!(win.find(("ssh-command", remote)).value(), Some("cd .."));
+        assert_eq!(win.find(w.command_input_id(remote)).value(), Some("cd .."));
         win.click(("local-terminal", remote), cx);
     });
     assert_eq!(attempts.load(Ordering::SeqCst), 2);

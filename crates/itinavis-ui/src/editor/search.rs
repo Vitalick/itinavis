@@ -84,7 +84,7 @@ impl Documents {
             let value = other.clone();
             dlg.confirm()
                 .title(label(key))
-                .button_props(commands::buttons(key))
+                .footer(commands::buttons(key))
                 .child(
                     Input::new(&field)
                         .cleanable(true)

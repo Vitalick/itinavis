@@ -27,18 +27,15 @@ mod view;
 mod visual_check;
 use gpui_kit::component::{
     WindowExt,
-    dialog::DialogButtonProps,
     input::{Input, InputEvent, InputState},
 };
+use itinavis_ui_components::Button;
 use std::path::PathBuf;
 use terminal::Shell;
 
 use gpui_kit::{
     base::{h_resizable, resizable_panel, v_resizable},
-    component::{
-        ActiveTheme, Disableable, IconName, Selectable, Sizable,
-        button::{Button, ButtonVariants},
-    },
+    component::{ActiveTheme, Disableable, IconName, Selectable, Sizable, button::ButtonVariants},
     prelude::FluentBuilder,
     *,
 };

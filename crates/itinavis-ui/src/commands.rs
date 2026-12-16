@@ -1,6 +1,7 @@
 use super::*;
 use gpui_kit::component::input::{MoveDown, MoveUp, Textarea, TextareaState};
-use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
+use itinavis_ui_components::DropdownMenu;
 
 /// Keep the same footer in views that have no active execution target.
 pub(crate) fn without_target(page: impl IntoElement, cx: &App) -> AnyElement {
@@ -370,10 +371,8 @@ impl CommandLine {
     }
 }
 
-pub(super) fn buttons(action: &str) -> DialogButtonProps {
-    DialogButtonProps::default()
-        .ok_text(label(action))
-        .cancel_text(label("cancel"))
+pub(super) fn buttons(action: &str) -> itinavis_ui_components::DialogButtons {
+    itinavis_ui_components::DialogButtons::new(label(action), label("cancel"))
 }
 
 pub(super) fn edit(path: &Path) -> io::Result<()> {
@@ -468,6 +467,16 @@ impl Workspace {
             field.focus(win, cx);
         });
         true
+    }
+
+    // Kit identifies the input inside a Textarea by its state entity.
+    #[cfg(test)]
+    pub(crate) fn command_input_id(&self, id: PaneId) -> gpui_kit::ElementId {
+        (
+            "input",
+            self.files[&id].command.as_ref().unwrap().input.entity_id(),
+        )
+            .into()
     }
 
     // A backing folder for a virtual view must never become a command target.
@@ -870,6 +879,15 @@ impl Workspace {
             title.dropdown_menu(menu.clone()).into_any_element()
         };
         let editor = div()
+            .id((
+                if remote {
+                    "ssh-command"
+                } else {
+                    "local-command"
+                },
+                id,
+            ))
+            .test_support()
             .flex_1()
             .min_w_0()
             .capture_action(
@@ -904,14 +922,6 @@ impl Workspace {
             }))
             .child(
                 Textarea::new(&command.input)
-                    .id((
-                        if remote {
-                            "ssh-command"
-                        } else {
-                            "local-command"
-                        },
-                        id,
-                    ))
                     .small()
                     .aria_label(label("command")),
             );
@@ -1110,7 +1120,7 @@ impl Workspace {
                         .child(file.path.to_string_lossy().into_owned()),
                 )
                 .child(text.clone())
-                .button_props(buttons("preview_media_load"))
+                .footer(buttons("preview_media_load"))
                 .on_ok(move |_, win, cx| {
                     let _ = owner.update(cx, |workspace, cx| {
                         workspace.launch_external(file.clone(), plugin.clone(), None, win, cx)
@@ -1168,7 +1178,7 @@ impl Workspace {
             dialog
                 .confirm()
                 .title(label("search"))
-                .button_props(buttons("find"))
+                .footer(buttons("find"))
                 .child(
                     div()
                         .flex()
@@ -1237,7 +1247,7 @@ impl Workspace {
             dialog
                 .confirm()
                 .title(title.clone())
-                .button_props(buttons("create"))
+                .footer(buttons("create"))
                 .child(content.clone())
                 .on_cancel(move |_, _, cx| !cancel.read(cx).busy)
                 .on_ok(move |_, win, cx| submit.update(cx, |form, cx| form.submit(win, cx)))

@@ -393,7 +393,10 @@ async fn clipboard_local_and_remote_respects_focus_cancel_and_replacement(cx: &m
             cx.write_to_clipboard(ClipboardItem::new_string("draft".into()));
             win.press(paste, cx);
             win.render_frame(cx);
-            assert_eq!(win.find(("local-command", dest)).value(), Some("draft"));
+            assert_eq!(
+                win.find(w.read(cx).command_input_id(dest)).value(),
+                Some("draft")
+            );
             assert!(!win.has_active_dialog(cx));
         })
         .unwrap();

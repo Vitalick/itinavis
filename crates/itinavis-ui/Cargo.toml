@@ -11,6 +11,7 @@ build = "../../packaging/windows-icon.rs"
 embed-resource.workspace = true
 
 [dependencies]
+itinavis-ui-components.workspace = true
 itinavis-plugins.workspace = true
 itinavis-network-tls = { path = "../../internal_plugins/network-tls" }
 toml = "0.8"

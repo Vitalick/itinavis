@@ -346,7 +346,7 @@ impl Manager {
             dialog
                 .confirm()
                 .title(title.clone())
-                .button_props(buttons("login"))
+                .footer(buttons("login"))
                 .child(form.clone())
                 .on_close(move |_, _, cx| show_waiting(&closing, false, cx))
                 .on_ok(move |_, win, cx| {
