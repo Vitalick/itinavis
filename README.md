@@ -82,6 +82,8 @@ File and folder icons follow the operating system in every layout. Changing the 
 
 Under **Settings > Startup**, choose the previous workspace, the launch directory, a specific folder, two folders side by side or the home screen. The home screen offers favorites, system locations, drives and a terminal launcher. You can also set the default file view. A folder passed on the command line overrides the first folder. Existing profiles keep their settings.
 
+Window size, position, display and maximized or full-screen state are remembered independently of workspace restoration. If that display is disconnected, the window opens within the working area of an available display.
+
 | View | How to navigate |
 | --- | --- |
 | Detailed list | Open a folder with Enter or a double-click. |
@@ -161,19 +163,24 @@ Click a drive button or use the selector for more drives. The active drive shows
 | F8 / Delete | Review the list and choose recycling or confirm permanent deletion. |
 | Ctrl+Down | Focus the local command line or switch from SFTP to the linked SSH terminal. |
 
+**File search.** Press **Ctrl+F** or **Alt+F7** in a folder to open a separate search tab. **Partial match** is on by default for search and file filters. Typing `report` matches `annual-report.txt`. Turn it off to match the entire name and supply wildcards yourself. For example, `*.txt` then matches `report.txt` and skips `report.txt.bak`. In regular expression mode, the pattern is used as entered. Try `^report[0-9]+[.]txt$`.
+
 **File search.** Try `*.txt;*.md | build/ *.tmp` to skip build folders and temporary files. You can also use regular expressions for names. Start in the current folder, limit the search to selected items or enter paths separated by semicolons. Use `@list.txt` for one path per line. Relative paths in a list start at its parent folder. A depth of 0 searches the current level. The search follows the pane's visibility settings by default, skips links and stops at 20,000 matches.
 
-- **Text** supports whole words, regular expressions, missing text, escape sequences and byte patterns such as `4D 5A ?? 00`. Choose UTF-8 with BOM detection, a specific UTF encoding, Windows-1251, Windows-1252, DOS 866 or KOI8-R. Regular expressions read up to 64 MiB of decoded text per file. Searching remote content reads the files over the network.
-- **Size and date** filters by type, size in bytes through TiB, local modification date or age. **Attributes** lets you require or exclude properties such as hidden, system and read-only. For **Duplicates**, combine name, size, date and SHA-256 content checks. You can ignore file extensions.
+- **With text** supports whole words, regular expressions, missing text, escape sequences and byte patterns such as `4D 5A ?? 00`. Choose UTF-8 with BOM detection, a specific UTF encoding, Windows-1251, Windows-1252, DOS 866 or KOI8-R. Regular expressions read up to 64 MiB of decoded text per file.
+- **Advanced** filters by type, size in bytes through TiB, local modification date or age. **Attributes** lets you require or exclude properties such as hidden, system and read-only. For **Duplicates**, combine name, size, date and SHA-256 content checks. You can ignore file extensions.
+- **Plugins** combines rules for file properties and content fields. Choose all or any, then select the field, comparison and value for each rule. You can group duplicates by a plugin field. External content providers require local files.
 - **In archives** reads ZIP, JAR, EPUB, TAR and TAR.GZ, including two nested archive levels. It can search the XML parts of supported office documents. Each outer archive shares a limit of 50,000 entries and 256 MiB of expanded data across all levels. Compressed inputs are limited to 64 MiB each. Results show the internal path. Navigation and preview target the outer archive. Disable archive search to compare duplicates.
-- On Windows, **Index** lets you choose a trusted local `es.exe` and explicitly enable the running index service for this search. Only the current folder on a fixed local drive is supported. Itinavis checks candidates and applies the same filters. Index results omit unindexed files. The query times out after 15 seconds and accepts up to 100,000 paths or 32 MiB of output.
-- Save named criteria in **Presets**. Applying a preset fills the form without starting the search. It clears the index selection. The workspace stores criteria, including search text and paths, in `search-presets.json`.
+- On Windows, **Everything** lets you choose a trusted local `es.exe` and explicitly enable the running index service for this search. Only the current folder on a fixed local drive is supported. Itinavis checks candidates and applies the same filters. Index results omit unindexed files. The query times out after 15 seconds and accepts up to 100,000 paths or 32 MiB of output.
+- Save named criteria in **Search templates**. Applying a preset fills the form without starting the search. It clears the index selection. The workspace stores criteria, including search text and paths, in `search-presets.json`.
+
+**SFTP.** For a recursive search, Itinavis can use `find` over SSH and check matching files in batches with `grep` for plain UTF-8 text. It uses SFTP if the command is unavailable, the inventory is incomplete or a filter needs more metadata. Regular expressions in file contents, special encodings and uncertain matches use the normal decoder. Selected items and limited depths use the regular walk.
 
 **Results and background tasks.** Stop a search to keep partial results. Sort or filter the results and use **Show in pane** to place a copy of the visible rows above the file list. Right-click a result to copy paths or remove the row without deleting its file. Opening a result clears the pane's name filter.
 
-**Ctrl+F** opens a search tab. Enter a file mask, text to find or both. **Advanced search** shows additional criteria. Switching back to the simple view keeps the criteria in effect. Use **Reset** to clear them. **Ctrl+Shift+S** offers a size map for the current or selected folder. From a measured folder's quick view, open the detailed report to reuse the existing scan.
+Use **Hide criteria** to make room for results. **Reset** clears all conditions. **Ctrl+Shift+S** offers a size map for the current or selected folder. From a measured folder's quick view, open the detailed report to reuse the existing scan.
 
-Each search and size map has its own tab. Select **Files and terminals** or press **Esc** to work while tasks run. A blank search closes on Esc. Use the tab strip to return, or reopen a task from **Search > Find files** or **Tools > Size map**. Expand a task to use the whole window. **Ctrl+W** closes the current task and removes it from the list.
+Each search and size map has its own tab. Switch to another tab or press **Esc** to work while tasks run. A blank search closes on Esc. Use the tab strip to return, or reopen a task from **Search > Find files** or **Tools > Size map**. Expand a task to use the whole window. **Ctrl+W** closes the current task and removes it from the list.
 
 **Navigation.** When you enter a folder, the cursor starts on `[..]`. Press Enter or double-click that row to go up. The cursor returns to the folder you left if it is visible. At the root, the first available item is selected. The row stays first even in an empty or filtered list. It cannot be marked or used as a file operation target. Existing marks still apply. The `\` or `/` button jumps to the root, where you can optionally show a disabled `[..]` row. F7 creates folders in the current directory, including when the list is empty.
 
@@ -248,6 +255,10 @@ Use `/` to nest groups. Change a profile's group to move it. Names can repeat ac
 
 `ssh-profiles.json` stores connection settings and key paths. Passwords, passphrases and private key contents stay out of this file. **Folder bookmarks** (Ctrl+D) are shared across local panes. Saved SFTP bookmarks in `bookmarks.json` follow the profile ID, host, port and user. Existing entries migrate on upgrade. Renaming or moving a profile preserves bookmarks. Changing the server or account keeps the old bookmarks separate. Quick connections keep bookmarks only for the session.
 
+## Transfer settings
+
+In **Settings**, click **Export JSON** to save app preferences, viewer modes and plugin options. On the other computer, choose **Import JSON**, review the draft, then choose **Apply** or **OK**. **Cancel** discards the draft. Unknown plugin options are skipped and counted. Restart to apply plugin activation changes. This file may include folder paths. It excludes login credentials, keys, connection profiles, external-program associations and open tabs.
+
 ## Import settings
 
 Open **Settings > Import settings**. Check the proposed path or choose a `wincmd.ini` file and select **Read**. Check the encoding, select sections and compare the current and proposed settings in the two sample panes. Review unsupported entries and choose a substitute for any missing font. External sections require a separate file selection and read.
@@ -285,6 +296,8 @@ On a folder, Ctrl+Q shows the scan status. Choose **Calculate size** to start wi
 The built-in viewer shows the first 16 KiB of text or hex. It highlights source code without an extra plugin. The `viewer-image` plugin detects PNG, JPEG, GIF, WebP, BMP, ICO and TIFF by file signature and shows a still frame. On Windows, `viewer-pdf` shows PDF files with previous and next page buttons. Use **100%** for the rendered pixels and **Fit** to see the whole image or page. For a password-protected PDF, open your PDF reader. For transparent images choose a checkerboard, white, black or a custom background. `viewer-svg` renders static UTF-8 SVG up to 4 MiB and switches between the XML and picture. You can preview an unsaved SVG in the editor. The preview renders at up to 2048 pixels on the longer side. **100%** uses the original document dimensions. External or embedded images and `<pattern>` are unsupported.
 
 The `viewer-markdown`, `viewer-json`, `viewer-toml` and `viewer-yaml` plugins each support **Source**, **Formatted** and **Side by side** modes. Use the outline or filter, collapse a subtree, copy a path or click a row to locate its source. For larger text files, **Load source** requests up to 256 KiB. When a plugin is missing or a document is incomplete or invalid, the source stays visible. Under **Settings > Tools > Viewer**, select the extensions, names, order, local or remote scope and default view. `*` is the fallback for any text. F4 edits the original.
+
+YAML opens as source by default. The viewer remembers the last mode separately for each file type. To return to fixed defaults, turn off mode memory in viewer settings.
 
 `viewer-web` formats minified JS and CSS up to 4 MiB. Opening `index.js` automatically selects `index.js.map` in the same folder, even if a comment names another map. The same rule applies to CSS. The map opens as one read-only view. A unique matching filename within `sourcesContent` takes priority. Otherwise the viewer displays the embedded sources together, separated by filename. The other view buttons return to the generated file. Maps must include embedded text and fit within 8 MiB. Remote maps respect the download confirmation threshold. The viewer never fetches source URLs.
 
