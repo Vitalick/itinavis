@@ -5,6 +5,7 @@ name = "example-zip"
 version = "0.1.0"
 edition = "2024"
 publish = false
+license = "GPL-3.0-only"
 
 [dependencies]
 itinavis-plugin-sdk = { path = "../../itinavis-plugin-sdk" }

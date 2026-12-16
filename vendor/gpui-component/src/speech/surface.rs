@@ -1,6 +1,6 @@
 use std::f32::consts::{PI, TAU};
 
-use web_time::Instant;
+use instant::Instant;
 
 use super::level::LevelMeter;
 

@@ -2,9 +2,12 @@ use gpui::Corners;
 use gpui::InteractiveElement;
 use gpui::ParentElement;
 use gpui::{App, Axis, Edges, ElementId, IntoElement, Window};
-use gpui::{RenderOnce, StyleRefinement, Styled, div, prelude::FluentBuilder as _};
+use gpui::{
+    RenderOnce, StatefulInteractiveElement as _, StyleRefinement, Styled, div,
+    prelude::FluentBuilder as _,
+};
 use gpui_base::LogicalStyledExt as _;
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 use crate::{
     Disableable, Sizable, Size, StyledExt,
@@ -151,20 +154,13 @@ impl RenderOnce for ButtonGroup {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let children_len = self.children.len();
         let mut selected_ixs: Vec<usize> = Vec::new();
+        let state = Rc::new(Cell::new(None));
 
         for (ix, child) in self.children.iter().enumerate() {
             if child.selected {
                 selected_ixs.push(ix);
             }
         }
-
-        // A keyboard click runs only the focused child's listener, never the
-        // group's, so every child computes the group's next selection from
-        // this frame's snapshot.
-        let selected_ixs = Rc::new(selected_ixs);
-        let on_click: Option<Rc<dyn Fn(&Vec<usize>, &mut Window, &mut App)>> =
-            self.on_click.map(Rc::from);
-        let multiple = self.multiple;
 
         let vertical = self.layout == Axis::Vertical;
         let group_disabled = self.disabled;
@@ -180,8 +176,7 @@ impl RenderOnce for ButtonGroup {
                     .into_iter()
                     .enumerate()
                     .map(|(child_index, child)| {
-                        let selected_ixs = Rc::clone(&selected_ixs);
-                        let on_click = on_click.clone();
+                        let state = Rc::clone(&state);
                         // The group as a whole is a toggle control, so every
                         // child advertises its pressed state.
                         let selected = child.selected;
@@ -242,27 +237,36 @@ impl RenderOnce for ButtonGroup {
                         .when_some(self.variant, |this, variant| this.with_variant(variant))
                         .when(self.compact, |this| this.compact())
                         .when(self.outline, |this| this.outline())
-                        .when_some(on_click, |this, on_click| {
-                            this.on_click(move |_, window, cx| {
-                                let mut next = selected_ixs.as_ref().clone();
-                                if multiple {
-                                    if let Some(position) =
-                                        next.iter().position(|&selected| selected == child_index)
-                                    {
-                                        next.remove(position);
-                                    } else {
-                                        next.push(child_index);
-                                    }
-                                } else {
-                                    next.clear();
-                                    next.push(child_index);
-                                }
-                                on_click(&next, window, cx);
+                        .when(self.on_click.is_some(), |this| {
+                            this.on_click(move |_, _, _| {
+                                state.set(Some(child_index));
                             })
                         });
 
                         child
                     }),
+            )
+            .when_some(
+                self.on_click.filter(|_| !self.disabled),
+                move |this, on_click| {
+                    this.on_click(move |_, window, cx| {
+                        let mut selected_ixs = selected_ixs.clone();
+                        if let Some(ix) = state.get() {
+                            if self.multiple {
+                                if let Some(pos) = selected_ixs.iter().position(|&i| i == ix) {
+                                    selected_ixs.remove(pos);
+                                } else {
+                                    selected_ixs.push(ix);
+                                }
+                            } else {
+                                selected_ixs.clear();
+                                selected_ixs.push(ix);
+                            }
+                        }
+
+                        on_click(&selected_ixs, window, cx);
+                    })
+                },
             )
     }
 }
@@ -373,20 +377,11 @@ mod tests {
     }
 
     #[gpui::test]
-    fn keyboard_click_reaches_the_group_callback(cx: &mut TestAppContext) {
-        // Enter on a focused child reports the same single selection a
-        // pointer click does.
+    fn legacy_keyboard_click_does_not_reach_the_group_callback(cx: &mut TestAppContext) {
         let (cx, _, changes) = group_harness(cx, false, true);
         cx.update(|window, cx| window.focus_next(cx));
         activate_key(cx, "enter");
-        assert_eq!(changes.borrow().as_slice(), &[vec![0]]);
-
-        // Space toggles the focused child in a multiple group, on top of the
-        // rendered selection.
-        let (cx, _, changes) = group_harness(cx, true, true);
-        cx.update(|window, cx| window.focus_next(cx));
-        activate_key(cx, "space");
-        assert_eq!(changes.borrow().as_slice(), &[vec![1, 0]]);
+        assert!(changes.borrow().is_empty());
     }
 
     #[gpui::test]

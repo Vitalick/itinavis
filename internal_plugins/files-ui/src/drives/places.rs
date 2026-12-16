@@ -194,7 +194,7 @@ impl FilePane {
                 ButtonRounded::Small
             })
             .selected(selected)
-            .aria_selected(selected)
+            .toggled(selected)
             .when(selected, |b| {
                 b.bg(if finder {
                     theme.foreground.opacity(0.105)

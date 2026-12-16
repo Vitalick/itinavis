@@ -3,6 +3,7 @@ name = "itinavis-analysis"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+license.workspace = true
 
 [dependencies]
 itinavis-config = { version = "0.3.0", path = "../../crates/itinavis-config" }

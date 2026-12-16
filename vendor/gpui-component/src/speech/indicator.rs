@@ -5,7 +5,7 @@ use gpui::{
 
 use crate::{Icon, IconName, Sizable, Size};
 
-use web_time::Instant;
+use instant::Instant;
 
 use super::{SpeechState, level::LEVEL_INTERVAL, waveform::capsule};
 

@@ -1,4 +1,3 @@
-#[cfg(not(feature = "gpui-fast"))]
 use std::sync::Arc;
 
 use gpui::{
@@ -17,14 +16,7 @@ pub use gpui_base::{HourCycle, TimeFieldEvent, TimeFieldState, TimePrecision, Ti
 /// Digits of equal width (OpenType `tnum`), so a value that changes while it
 /// is edited keeps its width instead of shifting with each digit.
 pub(crate) fn tabular_figures() -> FontFeatures {
-    #[cfg(feature = "gpui-fast")]
-    {
-        FontFeatures::new([(gpui::FontFeatureTag::expect_valid(*b"tnum"), 1)])
-    }
-    #[cfg(not(feature = "gpui-fast"))]
-    {
-        FontFeatures(Arc::new(vec![("tnum".into(), 1)]))
-    }
+    FontFeatures(Arc::new(vec![("tnum".into(), 1)]))
 }
 
 /// Both period labels stacked in one grid cell, the inactive one transparent,

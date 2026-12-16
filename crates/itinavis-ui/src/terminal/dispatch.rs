@@ -27,7 +27,7 @@ pub(crate) struct Dispatch {
     armed: bool,
     direct: bool,
     keys: FocusHandle,
-    pending: VecDeque<(gpui_kit::Instant, Packet)>,
+    pending: VecDeque<(std::time::Instant, Packet)>,
 }
 
 #[derive(Clone, Copy)]

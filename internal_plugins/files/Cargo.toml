@@ -3,6 +3,7 @@ name = "itinavis-files"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+license.workspace = true
 
 [dependencies]
 itinavis-plugins.workspace = true

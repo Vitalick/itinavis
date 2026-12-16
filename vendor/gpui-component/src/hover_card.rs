@@ -6,7 +6,7 @@ use gpui::{
 };
 use gpui_base::HoverCard as BaseHoverCard;
 pub use gpui_base::HoverCardState;
-use std::time::Duration;
+use instant::Duration;
 
 use crate::{StyledExt as _, popover::Popover};
 

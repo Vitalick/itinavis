@@ -1,0 +1,4 @@
+1 24 "itinavis.manifest"
+#ifdef ITINAVIS_DESKTOP
+#include "itinavis.rc"
+#endif

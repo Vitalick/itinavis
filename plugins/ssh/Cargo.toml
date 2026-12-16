@@ -3,6 +3,7 @@ name = "itinavis-ssh"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+license.workspace = true
 
 [dependencies]
 itinavis-ssh-api = { path = "../../sdk/itinavis-ssh-api" }

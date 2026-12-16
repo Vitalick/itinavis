@@ -1,9 +1,9 @@
 //! Pointer and popup transitions added for Itinavis.
 use gpui::{
-    Animation, App, Element, ElementId, Entity, Hsla, Instant, InteractiveElement, IntoElement,
+    Animation, App, Element, ElementId, Entity, Hsla, InteractiveElement, IntoElement,
     MouseButton, ParentElement, RenderOnce, Rgba, StatefulInteractiveElement, Styled, Window,
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub(crate) fn opening() -> Animation {
     Animation::new(Duration::from_millis(110)).with_easing(|t| 1. - (1. - t).powi(3))

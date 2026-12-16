@@ -38,10 +38,8 @@ const STREAM_FADE_STAGGER: Duration = Duration::from_millis(10);
 /// working unchanged.
 #[derive(Clone)]
 pub struct TextView {
+    id: ElementId,
     inner: gpui_base::TextView,
-    // Capture the renderer only when a rich view is constructed. A plain `Text`
-    // render can then link without the rich view's element implementation.
-    erase_element: fn(TextView) -> AnyElement,
     text_style: Option<TextViewStyle>,
     motion: Option<TextViewMotion>,
     /// `None` leaves the state's own policy alone; `Some(false)` turns a
@@ -58,21 +56,31 @@ impl Styled for TextView {
 impl TextView {
     /// Creates a text view rendering an existing [`TextViewState`].
     pub fn new(state: &Entity<TextViewState>) -> Self {
-        Self::from_inner(gpui_base::TextView::new(state))
+        Self {
+            id: ElementId::Name(state.entity_id().to_string().into()),
+            inner: gpui_base::TextView::new(state),
+            text_style: None,
+            motion: None,
+            stream_fade: None,
+        }
     }
     /// Creates a text view that parses `text` as Markdown.
     pub fn markdown(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Self {
-        Self::from_inner(gpui_base::TextView::markdown(id, text))
+        let id = id.into();
+        Self {
+            id: id.clone(),
+            inner: gpui_base::TextView::markdown(id, text),
+            text_style: None,
+            motion: None,
+            stream_fade: None,
+        }
     }
     /// Creates a text view that parses `text` as HTML.
     pub fn html(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Self {
-        Self::from_inner(gpui_base::TextView::html(id, text))
-    }
-
-    fn from_inner(inner: gpui_base::TextView) -> Self {
+        let id = id.into();
         Self {
-            inner,
-            erase_element: Self::into_any_element,
+            id: id.clone(),
+            inner: gpui_base::TextView::html(id, text),
             text_style: None,
             motion: None,
             stream_fade: None,
@@ -132,10 +140,10 @@ impl TextView {
     }
     /// Fades streamed text in the way Claude reveals a reply: the words a `set_text` or
     /// `push_str` adds start transparent and light up one after another, each reaching full
-    /// color over 280 ms. A long update compresses the stagger so the last word still starts
-    /// within the 280 ms fade. Text that replaces rather than extends the current content
-    /// shows at once, and reduced motion disables the fade. Use [`Self::motion`] for other
-    /// timing.
+    /// color over 280 ms. A chunk far larger than one keystroke burst -- a backfill, a replay --
+    /// fades as a whole instead, since nobody typed it. Text that replaces rather than extends
+    /// the current content shows at once, and reduced motion disables the fade. Use
+    /// [`Self::motion`] for other timing.
     pub fn stream_fade(mut self, value: bool) -> Self {
         self.stream_fade = Some(value);
         self
@@ -273,7 +281,7 @@ impl Element for TextView {
     type PrepaintState = TextViewPrepaintState;
 
     fn id(&self) -> Option<ElementId> {
-        self.inner.id()
+        Some(self.id.clone())
     }
 
     fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
@@ -501,7 +509,7 @@ impl RenderOnce for Text {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         match self {
             Self::String(value) => value.into_any_element(),
-            Self::TextView(view) => (view.erase_element)(*view),
+            Self::TextView(view) => view.into_any_element(),
         }
     }
 }

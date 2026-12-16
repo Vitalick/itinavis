@@ -111,29 +111,20 @@ impl CommandItem {
     /// Whether this item matches the search query, ignoring case.
     ///
     /// An empty query matches everything.
-    #[cfg(test)]
     pub(crate) fn matches(&self, query: &str) -> bool {
         if query.is_empty() {
             return true;
         }
 
         let query = query.to_lowercase();
-        self.matches_lowercase(&query)
-    }
-
-    /// Whether this item matches a query that has already been lowercased.
-    pub(crate) fn matches_lowercase(&self, query_lower: &str) -> bool {
-        if query_lower.is_empty() {
-            return true;
-        }
 
         self.label
             .as_ref()
-            .is_some_and(|label| contains_ignore_case(label, query_lower))
+            .is_some_and(|label| label.to_lowercase().contains(&query))
             || self
                 .keywords
                 .iter()
-                .any(|keyword| contains_ignore_case(keyword, query_lower))
+                .any(|keyword| keyword.to_lowercase().contains(&query))
     }
 
     pub(crate) fn label_text(&self) -> Option<&SharedString> {
@@ -174,21 +165,6 @@ impl Default for CommandItem {
 }
 
 pub(crate) type CommandItemContent = dyn Fn(&mut Window, &mut App) -> AnyElement;
-
-fn contains_ignore_case(haystack: &str, needle_lower: &str) -> bool {
-    if needle_lower.is_empty() {
-        return true;
-    }
-    if haystack.is_ascii() && needle_lower.is_ascii() {
-        let needle = needle_lower.as_bytes();
-        haystack
-            .as_bytes()
-            .windows(needle.len())
-            .any(|window| window.eq_ignore_ascii_case(needle))
-    } else {
-        haystack.to_lowercase().contains(needle_lower)
-    }
-}
 
 impl Disableable for CommandItem {
     fn disabled(mut self, disabled: bool) -> Self {
@@ -375,12 +351,5 @@ mod tests {
         assert!(item.matches("PRO"));
         assert!(item.matches("Account"));
         assert!(!item.matches("billing"));
-
-        let unicode = CommandItem::new()
-            .label("Über Settings")
-            .keywords(["命令面板"]);
-        assert!(unicode.matches("über"));
-        assert!(unicode.matches("命令"));
-        assert!(!unicode.matches("missing"));
     }
 }

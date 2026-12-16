@@ -57,7 +57,7 @@ try {
             Add-ItinavisPackageFile (Join-Path $metadata.target_directory "release/plugins/$name") "plugins/$name"
         }
     }
-    foreach ($path in 'README.md', 'README.ru.md', 'PLUGINS.md', 'PLUGINS.ru.md', 'crates/itinavis-cli/README.md', 'crates/itinavis-cli/README.ru.md',
+    foreach ($path in 'LICENSE', 'README.md', 'README.ru.md', 'PLUGINS.md', 'PLUGINS.ru.md', 'crates/itinavis-cli/README.md', 'crates/itinavis-cli/README.ru.md',
         'sdk/itinavis-viewer-sdk/README.md','sdk/itinavis-viewer-sdk/README.ru.md','sdk/itinavis-viewer-sdk/src/languages.rs',
         'sdk/itinavis-viewer-sdk/examples/flow-syntax.rs','sdk/itinavis-viewer-sdk/examples/plugin.json') {
         Add-ItinavisPackageFile $path $path
@@ -77,7 +77,7 @@ try {
         $null = $notices.AppendLine()
     }
     # Cargo reports a null source for local patches as well as workspace members.
-    foreach ($dep in ($metadata.packages | Where-Object { $_.source -or $_.name -in 'gpui-fast-windows','gpui-component','russh-sftp' } | Sort-Object name, version)) {
+    foreach ($dep in ($metadata.packages | Where-Object { $_.source -or $_.name -in 'gpui-component','russh-sftp' } | Sort-Object name, version)) {
         $null = $notices.AppendLine("$($dep.name) $($dep.version)  $($dep.license)")
         $null = $notices.AppendLine("https://crates.io/crates/$($dep.name)/$($dep.version)")
         if ($dep.name -eq 'russh-sftp' -and !$dep.source) {

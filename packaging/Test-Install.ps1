@@ -14,7 +14,7 @@ $notices = Get-Content -LiteralPath (Join-Path $source 'ThirdPartyNotices.txt') 
 if (!$notices.Contains([IO.File]::ReadAllText((Join-Path $PSScriptRoot '../LICENSE')).Trim())) {
     throw 'Missing Itinavis license'
 }
-if ($notices -notmatch 'gpui-component 1\.0\.0' -or $notices -notmatch 'shared pointer and popup transitions') {
+if ($notices -notmatch 'gpui-component 0\.13\.0' -or $notices -notmatch 'shared pointer and popup transitions') {
     throw 'Missing component license or modification notice'
 }
 if ($notices -notmatch 'russh-sftp 3\.0\.1' -or $notices -notmatch 'cancellable directory reads') {
@@ -23,13 +23,16 @@ if ($notices -notmatch 'russh-sftp 3\.0\.1' -or $notices -notmatch 'cancellable 
 if ($notices -notmatch 'Syntax definitions in two-face' -or $notices -notmatch 'bat-developers') {
     throw 'Missing embedded syntax acknowledgements'
 }
-if ($IsWindows -and ($notices -notmatch 'Itinavis Windows frame scheduling patch' -or $notices -notmatch 'Copyright 2026 Longbridge\.')) {
-    throw 'Missing patched GPUI Windows notices'
+if ($IsWindows -and ($notices -notmatch 'gpui-fast-windows 0\.1\.22\b' -or $notices -notmatch 'Copyright 2026 Longbridge\.')) {
+    throw 'Missing GPUI Windows release or attribution'
 }
 $setup = Join-Path $source 'Install-Itinavis.ps1'
 & $setup -NoShortcut -Destination $target
 $plugins = Join-Path $target 'plugins'
 foreach ($directory in $source, $target) {
+    if ((Get-FileHash -LiteralPath (Join-Path $directory 'LICENSE')).Hash -ne (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot '../LICENSE')).Hash) {
+        throw 'Missing or incorrect license next to the readme.'
+    }
     $applications = @(Get-ChildItem -LiteralPath $directory -File -Filter '*.exe' -Recurse)
     if ($applications.Count -ne 2 -or (Compare-Object @('itinavis-ui.exe','itinavis-cli.exe') $applications.Name)) {
         throw 'A release must contain only the UI and CLI executables.'

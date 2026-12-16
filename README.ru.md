@@ -464,6 +464,18 @@ cargo test --locked --workspace
 
 [Релизы](https://github.com/Vitalick/itinavis/releases) · [История звёзд](https://www.star-history.com/#Vitalick/itinavis&Date)
 
+## Лицензия
+
+Copyright © 2026 Vitalii Neumoin и участники проекта Itinavis.
+
+Itinavis распространяется на условиях GNU General Public License только версии 3.0.
+
+Лицензия также распространяется на все предыдущие версии Itinavis,
+включая v0.1.0 и v0.2.0, и на всю историю Git проекта,
+за исключением сторонних компонентов, на которые действуют собственные лицензии.
+
+Подробности см. в файле [LICENSE](LICENSE).
+
 ## Поддержать разработку
 
 Если Itinavis вам полезен, можно [поддержать разработку](https://app.lava.top/4026101527) любой удобной суммой. Поддержка добровольна и не предполагает платных услуг.

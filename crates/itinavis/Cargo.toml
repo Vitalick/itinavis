@@ -3,6 +3,7 @@ name = "itinavis"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+license.workspace = true
 
 [dependencies]
 rust-i18n = "4.2"

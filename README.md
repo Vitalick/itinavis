@@ -464,6 +464,18 @@ The S3 check includes a disk to S3 to SFTP round trip with SHA-256 verification.
 
 [Releases](https://github.com/Vitalick/itinavis/releases) · [Star history](https://www.star-history.com/#Vitalick/itinavis&Date)
 
+## License
+
+Copyright © 2026 Vitalii Neumoin and Itinavis contributors.
+
+Itinavis is licensed under the GNU General Public License v3.0 only.
+
+This license also applies to all previous versions of Itinavis,
+including v0.1.0 and v0.2.0, and the project's entire Git history,
+except for third-party components governed by their own licenses.
+
+See [LICENSE](LICENSE) for details.
+
 ## Support development
 
 If Itinavis is useful to you, you can [support development](https://app.lava.top/4026101527) with any amount. Contributions are optional and do not purchase services.

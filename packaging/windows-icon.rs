@@ -1,7 +1,25 @@
-// Only the desktop application uses the full-color icon.
+// GPUI Kit expects each Windows host, including UI test executables, to
+// supply its own manifest for Common Controls v6 and per-monitor DPI.
 fn main() -> Result<(), embed_resource::CompilationResult> {
-    println!("cargo::rerun-if-changed=../../packaging/itinavis.ico");
+    let desktop = std::env::var("CARGO_PKG_NAME").unwrap() == "itinavis-ui";
+    if desktop {
+        title_icon();
+    }
     println!("cargo::rerun-if-changed=../../packaging/itinavis.rc");
+    println!("cargo::rerun-if-changed=../../packaging/itinavis-ui.rc");
+    println!("cargo::rerun-if-changed=../../packaging/itinavis.manifest");
+    embed_resource::compile_for_everything(
+        "../../packaging/itinavis-ui.rc",
+        embed_resource::ParamsMacrosAndIncludeDirs(
+            desktop.then_some("ITINAVIS_DESKTOP"),
+            ["../../packaging"],
+        ),
+    )
+    .manifest_required()
+}
+
+fn title_icon() {
+    println!("cargo::rerun-if-changed=../../packaging/itinavis.ico");
     // The title bar uses the same artwork on every platform. Decode the
     // embedded PNG directly since some ICO readers require RGBA even for RGB.
     let ico = include_bytes!("itinavis.ico");
@@ -18,10 +36,4 @@ fn main() -> Result<(), embed_resource::CompilationResult> {
     assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     std::fs::write(out.join("title.png"), png).expect("write title icon");
-
-    embed_resource::compile(
-        "../../packaging/itinavis.rc",
-        embed_resource::ParamsIncludeDirs(["../../packaging"]),
-    )
-    .manifest_required()
 }

@@ -3,6 +3,7 @@ name = "itinavis-viewer"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+license.workspace = true
 
 [dependencies]
 itinavis = {path = "../../crates/itinavis"}
