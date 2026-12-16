@@ -10,6 +10,11 @@ pub(super) enum Exit {
 
 impl Workspace {
     pub(crate) fn request_exit(&mut self, win: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.files.values().any(|s| s.pane.read(cx).renaming(cx)) {
+            self.notice = Some(label("working"));
+            cx.notify();
+            return false;
+        }
         if self.files.keys().any(|id| self.locked(*id, cx)) {
             self.notice = Some(label("terminal_locked"));
             cx.notify();

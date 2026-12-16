@@ -7,7 +7,7 @@ use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 
 mod editor;
-mod fields;
+pub(crate) mod fields;
 #[cfg(test)]
 mod tests;
 

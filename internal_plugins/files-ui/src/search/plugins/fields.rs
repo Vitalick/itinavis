@@ -65,14 +65,14 @@ pub(super) fn paired(file: &str, extension: &str) -> Option<bool> {
     }
 }
 
-pub(super) fn available(local: bool) -> impl Iterator<Item = (&'static str, &'static str)> {
+pub(crate) fn available(local: bool) -> impl Iterator<Item = (&'static str, &'static str)> {
     let names = LISTING.iter().chain(LOCAL.iter().filter(move |_| local));
     #[cfg(windows)]
     let names = names.chain(windows::NAMES.iter().filter(move |_| local));
     names.copied()
 }
 
-fn date(value: SystemTime, key: &str) -> Option<String> {
+pub(crate) fn local_date(value: SystemTime) -> Option<DateTime<Local>> {
     let timestamp = match value.duration_since(UNIX_EPOCH) {
         Ok(d) => i64::try_from(d.as_secs()).ok()?,
         Err(e) => {
@@ -80,7 +80,11 @@ fn date(value: SystemTime, key: &str) -> Option<String> {
                 - i64::from(e.duration().subsec_nanos() != 0)
         }
     };
-    let date = DateTime::<Utc>::from_timestamp(timestamp, 0)?.with_timezone(&Local);
+    Some(DateTime::<Utc>::from_timestamp(timestamp, 0)?.with_timezone(&Local))
+}
+
+fn date(value: SystemTime, key: &str) -> Option<String> {
+    let date = local_date(value)?;
     let fmt = if key.ends_with("_time") {
         "%H:%M:%S"
     } else {
@@ -89,7 +93,7 @@ fn date(value: SystemTime, key: &str) -> Option<String> {
     Some(date.format(fmt).to_string())
 }
 
-pub(super) fn value(item: &Entry, key: &str) -> Option<String> {
+pub(crate) fn value(item: &Entry, key: &str) -> Option<String> {
     let path = &item.path;
     let m = item.metadata;
     let attr = |bit| m.attributes.map(|bits| bits & bit != 0);

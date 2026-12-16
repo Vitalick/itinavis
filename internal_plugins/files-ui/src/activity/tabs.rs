@@ -50,6 +50,7 @@ impl Activities {
             match &job {
                 Job::Search(s) => s.update(cx, |s, cx| s.rebind(win, cx)),
                 Job::Space(s) => s.update(cx, SpaceAnalysis::cancel_reveal),
+                Job::Rename(s) => s.update(cx, |s, cx| s.rebind(win, cx)),
             }
             self.jobs.borrow_mut().push(job);
         }
@@ -146,6 +147,7 @@ impl FilePane {
         let body = div().size_full().p_2().min_h_0().min_w_0();
         let search = match &job {
             Job::Space(view) => return Some(body.child(view.clone())),
+            Job::Rename(view) => return Some(body.child(view.clone())),
             Job::Search(search) => search.clone(),
         };
         let id = job.id();

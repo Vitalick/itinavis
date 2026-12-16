@@ -190,6 +190,11 @@ impl Workspace {
         let Some(slot) = self.files.get(&id) else {
             return false;
         };
+        if slot.pane.read(cx).renaming(cx) {
+            self.notice = Some(label("working"));
+            cx.notify();
+            return false;
+        }
         if slot.attempt.is_some() {
             return false;
         }

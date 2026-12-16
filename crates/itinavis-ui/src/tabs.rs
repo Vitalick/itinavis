@@ -393,7 +393,11 @@ impl Workspace {
             cx.notify();
             return;
         }
-        if self.files.get(&id).is_none_or(|s| s.pinned) {
+        if self
+            .files
+            .get(&id)
+            .is_none_or(|s| s.pinned || s.pane.read(cx).renaming(cx))
+        {
             return;
         }
         let group = self.group(id);
@@ -523,6 +527,14 @@ impl Workspace {
         self.expanded = false;
         let group = self.group(self.active);
         let tabs = &self.groups[&group].tabs;
+        if tabs
+            .iter()
+            .any(|id| self.files[id].pane.read(cx).renaming(cx))
+        {
+            self.notice = Some(label("working"));
+            cx.notify();
+            return;
+        }
         if tabs.iter().any(|id| self.locked(*id, cx)) {
             self.notice = Some(label("terminal_locked"));
             cx.notify();

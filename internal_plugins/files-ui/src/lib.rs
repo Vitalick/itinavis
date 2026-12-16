@@ -2,6 +2,7 @@ mod activity;
 pub use activity::{Activities, ActivityKind};
 mod address;
 mod appearance;
+mod batch;
 mod system_icons;
 pub use system_icons::FileIcon;
 mod design;
@@ -56,6 +57,7 @@ use std::{
 
 pub enum PaneEvent {
     OpenActivity(Entity<FilePane>),
+    Renamed(Location),
     CloseActivity,
     ExpandActivity,
     DropFiles(Box<FolderDrop>),
@@ -1188,6 +1190,22 @@ impl FilePane {
                                 && p.command_enabled(action, &path)
                             {
                                 cx.emit(action.map_or(PaneEvent::Rename, PaneEvent::Command));
+                            }
+                        });
+                    }),
+            );
+        }
+        if self.activities.in_tabs() && itinavis_plugins::enabled(itinavis_plugins::Plugin::Files) {
+            let owner = cx.weak_entity();
+            let target = path.clone();
+            menu = menu.item(
+                menu_item(label("batch_title"), "Ctrl+M", None)
+                    .disabled(!self.can_batch_rename())
+                    .on_click(move |_, win, cx| {
+                        let _ = owner.update(cx, |p, cx| {
+                            if p.current().is_some_and(|e| e.path == *target) && p.marked == *marks
+                            {
+                                p.batch_rename(win, cx);
                             }
                         });
                     }),

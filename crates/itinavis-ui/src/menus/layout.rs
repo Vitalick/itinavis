@@ -59,7 +59,7 @@ pub(crate) const MENUS: &[Menu] = &[
         sections: &[
             Section(None, &[Rename, View, Edit]),
             Section(None, &[Copy, Move, Create, Delete]),
-            Section(None, &[CopyTo, MoveTo]),
+            Section(None, &[Batch, CopyTo, MoveTo]),
             Section(None, &[Synchronize, Transfers]),
         ],
     },

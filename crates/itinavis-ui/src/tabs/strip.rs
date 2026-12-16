@@ -1597,7 +1597,7 @@ impl Workspace {
                                         w.files[&id]
                                             .pane
                                             .update(cx, |p, cx| p.focus_activity(win, cx));
-                                    } else if !w.files[&id].pane.read(cx).is_search()
+                                    } else if !w.files[&id].pane.read(cx).is_activity()
                                         && !w.files[&id].terminal_tab
                                         && w.files[&id].attempt.is_none()
                                     {

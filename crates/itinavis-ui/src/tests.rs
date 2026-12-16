@@ -1,5 +1,6 @@
 use super::{Workspace, bind_keys};
 mod activities;
+mod batch;
 use gpui_kit::{AppContext, TestAppContext, component::WindowExt, test::TestWindowExt};
 use itinavis_files::{LocalFiles, Location};
 use itinavis_files_ui::PaneEvent;

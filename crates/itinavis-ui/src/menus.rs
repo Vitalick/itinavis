@@ -45,6 +45,7 @@ macro_rules! items {
 
 items! {
     Rename => ("rename_entry", "F2"),
+    Batch => ("batch_title", "Ctrl+M"),
     View => ("preview", "F3"),
     Properties => ("entry_properties", "Alt+Enter"),
     Versions => ("object_versions", ""),
@@ -200,11 +201,11 @@ impl Item {
                 has(Plugin::Transfers)
             }
             Versions => has(Plugin::S3),
-            Rename | Properties | ExternalEditor | Create | Open | Path | Refresh | LinkFolders
-            | Mark | MarkRange | All | Invert | MarkMask | UnmarkMask | Filter | ClearFilter
-            | QuickFind | Next | Measure | Bookmarks | Drive | Computer | Design | List | Brief
-            | Detailed | SmallIcons | LargeIcons | Hidden | Brackets | ResetTab | Reopen
-            | Launch | Manage => has(Plugin::Files),
+            Rename | Batch | Properties | ExternalEditor | Create | Open | Path | Refresh
+            | LinkFolders | Mark | MarkRange | All | Invert | MarkMask | UnmarkMask | Filter
+            | ClearFilter | QuickFind | Next | Measure | Bookmarks | Drive | Computer | Design
+            | List | Brief | Detailed | SmallIcons | LargeIcons | Hidden | Brackets | ResetTab
+            | Reopen | Launch | Manage => has(Plugin::Files),
             Workspace | Remember | Startup | NewWindow | SaveWorkspace | OpenWorkspace | Detach
             | CloseTab | CloseWindow | Swap | Close | Settings | Bars | Theme | Appearance
             | Language | Shortcuts | Handbook | Diagnostics | Plugins | About => true,
@@ -354,6 +355,7 @@ impl Workspace {
         matches!(
             cmd,
             Open | Rename
+                | Batch
                 | View
                 | Properties
                 | Versions
@@ -461,10 +463,12 @@ impl Workspace {
                 Some("needs_dir")
             }
             View if p.on_folder() => None,
-            Rename | Move | MoveTo | Delete | Create | NewFile if !p.writable() => {
+            Rename | Batch | Move | MoveTo | Delete | Create | NewFile if !p.writable() => {
                 Some("storage_ro")
             }
             Rename if !p.has_single_selection() => Some("needs_single"),
+            Batch if !p.has_selection() => Some("needs_selection"),
+            Batch if !p.can_batch_rename() => Some("batch_unsupported"),
             Properties if !properties::available(p) => Some("needs_single"),
             Synchronize if self.sync_pair(cx).is_none() => Some("sync_needs_pair"),
             LinkFolders if self.linked.is_none() && self.sync_pair(cx).is_none() => {
@@ -549,6 +553,7 @@ impl Workspace {
         }
         match cmd {
             Rename => self.path_dialog(PathAction::Rename, win, cx),
+            Batch => self.update_pane(cx, |p, cx| p.batch_rename(win, cx)),
             View => self.view_file(win, cx),
             Properties => self.property_dialog(win, cx),
             Versions => self.version_dialog(win, cx),

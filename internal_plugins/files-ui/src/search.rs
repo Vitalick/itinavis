@@ -12,7 +12,7 @@ mod form;
 mod index;
 pub(super) mod masks;
 mod panel;
-mod plugins;
+pub(crate) mod plugins;
 pub(super) use panel::{Panel, Reveal};
 mod presets;
 mod query;
@@ -137,7 +137,7 @@ const FIELDS: [&str; 11] = [
 
 // A disconnected SSH session can keep its file pane (and cached listing)
 // alive. Notify searches by source entity, even across native windows.
-struct SearchOffline;
+pub(super) struct SearchOffline;
 impl EventEmitter<SearchOffline> for FilePane {}
 
 impl FilePane {

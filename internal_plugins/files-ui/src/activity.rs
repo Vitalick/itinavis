@@ -22,6 +22,7 @@ mod tests;
 pub enum ActivityKind {
     Search,
     Space,
+    Rename,
 }
 
 impl ActivityKind {
@@ -30,6 +31,7 @@ impl ActivityKind {
         itinavis_plugins::enabled(match self {
             Self::Search => Plugin::Search,
             Self::Space => Plugin::Analysis,
+            Self::Rename => Plugin::Files,
         })
     }
 
@@ -37,6 +39,7 @@ impl ActivityKind {
         match self {
             Self::Search => "search_files",
             Self::Space => "size_map",
+            Self::Rename => "batch_title",
         }
     }
 }
@@ -73,6 +76,7 @@ pub struct Activities {
 pub(super) enum Job {
     Search(Entity<Search>),
     Space(Entity<SpaceAnalysis>),
+    Rename(Entity<batch::Batch>),
 }
 
 impl Job {
@@ -80,28 +84,33 @@ impl Job {
         match self {
             Self::Search(s) => s.entity_id(),
             Self::Space(s) => s.entity_id(),
+            Self::Rename(s) => s.entity_id(),
         }
     }
     fn kind(&self) -> ActivityKind {
         match self {
             Self::Search(_) => ActivityKind::Search,
             Self::Space(_) => ActivityKind::Space,
+            Self::Rename(_) => ActivityKind::Rename,
         }
     }
     fn state(&self, cx: &App) -> (Status, String) {
         match self {
             Self::Search(s) => (s.read(cx).status(), s.read(cx).summary(cx)),
             Self::Space(s) => (s.read(cx).status(), s.read(cx).summary()),
+            Self::Rename(s) => (s.read(cx).status(), s.read(cx).summary()),
         }
     }
     fn expanded(&self, cx: &App) -> bool {
         match self {
             Self::Search(s) => s.read(cx).expanded,
             Self::Space(s) => s.read(cx).expanded,
+            Self::Rename(s) => s.read(cx).expanded,
         }
     }
     fn resize(&self, win: &mut Window, cx: &mut App) {
         match self {
+            Self::Rename(s) => s.update(cx, |s, cx| s.expand(cx)),
             Self::Search(s) => s.update(cx, |s, cx| {
                 s.expanded = !s.expanded;
                 cx.notify();
@@ -118,6 +127,7 @@ impl Job {
             let host = match self {
                 Self::Search(s) => s.read(cx).host.clone(),
                 Self::Space(s) => s.read(cx).host.clone(),
+                Self::Rename(s) => s.read(cx).host.clone(),
             };
             if let Some(host) = host {
                 let _ = host.update(cx, |_, cx| cx.emit(PaneEvent::Reveal));
@@ -355,6 +365,7 @@ impl Activities {
                             }
                             match kind {
                                 ActivityKind::Search => p.search_files(win, cx),
+                                ActivityKind::Rename => p.batch_rename(win, cx),
                                 ActivityKind::Space => {
                                     if child && !p.on_folder() {
                                         return;
@@ -368,6 +379,7 @@ impl Activities {
             };
             match kind {
                 ActivityKind::Search => menu = menu.item(start("job_new_search", false)),
+                ActivityKind::Rename => menu = menu.item(start("batch_title", false)),
                 ActivityKind::Space => {
                     menu = menu.item(start("job_current", false));
                     if selected {
@@ -389,6 +401,10 @@ impl FilePane {
         matches!(&self.activity, Some(Job::Search(_)))
     }
 
+    pub fn renaming(&self, cx: &App) -> bool {
+        matches!(&self.activity, Some(Job::Rename(view)) if view.read(cx).busy)
+    }
+
     pub fn is_analysis(&self) -> bool {
         matches!(&self.activity, Some(Job::Space(_)))
     }
@@ -396,6 +412,7 @@ impl FilePane {
     pub fn activity_origin(&self, cx: &App) -> Option<EntityId> {
         Some(match self.activity.as_ref()? {
             Job::Space(view) => view.read(cx).pane.entity_id(),
+            Job::Rename(view) => view.read(cx).pane.entity_id(),
             Job::Search(view) => view.read(cx).pane.entity_id(),
         })
     }
@@ -403,6 +420,7 @@ impl FilePane {
     pub fn activity_caption(&self, cx: &App) -> Option<String> {
         Some(match self.activity.as_ref()? {
             Job::Space(view) => view.read(cx).caption(),
+            Job::Rename(_) => label("batch_title"),
             Job::Search(view) => {
                 format!("{} · {}", label("search_files"), view.read(cx).summary(cx))
             }
@@ -412,6 +430,7 @@ impl FilePane {
     pub fn focus_activity(&self, win: &mut Window, cx: &mut App) {
         match &self.activity {
             Some(Job::Space(s)) => s.focus_handle(cx).focus(win, cx),
+            Some(Job::Rename(s)) => s.update(cx, |s, cx| s.focus(win, cx)),
             Some(Job::Search(s)) => s.update(cx, |s, cx| s.focus(win, cx)),
             None => {}
         }
@@ -425,6 +444,7 @@ impl FilePane {
         let job = self.activity.as_ref()?;
         Some(match job {
             Job::Space(view) => view.read(cx).summary(),
+            Job::Rename(view) => view.read(cx).summary(),
             Job::Search(view) => label(view.read(cx).status().key()),
         })
     }
@@ -439,13 +459,17 @@ impl FilePane {
             self.activities.add(Job::Search(search), win, cx);
             return;
         }
+        self.open_activity(self.activity_location(), Job::Search(search), cx);
+    }
+
+    fn activity_location(&self) -> Location {
         let mut folder = self.folder.clone();
         if folder.source.is_remote() {
             folder.source = Arc::new(tabs::SearchFolder {
                 elevated: folder.source.is_elevated(),
             });
         }
-        self.open_activity(folder, Job::Search(search), cx);
+        folder
     }
 
     pub(crate) fn open_analysis(&self, selected: bool, win: &mut Window, cx: &mut Context<Self>) {
@@ -466,7 +490,23 @@ impl FilePane {
         self.open_activity(location, Job::Space(view), cx);
     }
 
-    // Both kinds of work get a normal, independently movable tab. The host
+    pub fn can_batch_rename(&self) -> bool {
+        self.activities.in_tabs()
+            && !self.search_offline
+            && self.can_move()
+            && self.folder.source.publication() == itinavis_files::Publication::Staged
+    }
+
+    pub fn batch_rename(&self, win: &mut Window, cx: &mut Context<Self>) {
+        if self.can_batch_rename() {
+            let origin = cx.entity();
+            let folder = self.activity_location();
+            let view = cx.new(|cx| batch::Batch::new(self, &origin, folder.clone(), win, cx));
+            self.open_activity(folder, Job::Rename(view), cx);
+        }
+    }
+
+    // Each activity gets a normal, independently movable tab. The host
     // renders the original job, so opening it never lists the directory twice.
     fn open_activity(&self, location: Location, job: Job, cx: &mut Context<Self>) {
         let host = cx.new(|cx| {
@@ -482,6 +522,7 @@ impl FilePane {
         match &job {
             Job::Search(view) => view.update(cx, |view, _| view.host = Some(host.downgrade())),
             Job::Space(view) => view.update(cx, |view, _| view.host = Some(host.downgrade())),
+            Job::Rename(view) => view.update(cx, |view, _| view.host = Some(host.downgrade())),
         }
         self.activities.jobs.borrow_mut().push(job);
         cx.emit(PaneEvent::OpenActivity(host));

@@ -126,6 +126,7 @@ actions!(
         FilterEntries,
         ClearFilter,
         RenameEntry,
+        RenameBatch,
         EditFile
     ]
 );
@@ -434,6 +435,12 @@ impl Workspace {
             pane,
             window,
             move |workspace, pane, event, win, cx| match event {
+                PaneEvent::Renamed(folder) => {
+                    workspace.refresh_panes(folder, None, cx);
+                    for other in Workspace::other_workspaces(cx) {
+                        other.update(cx, |w, cx| w.refresh_panes(folder, None, cx));
+                    }
+                }
                 PaneEvent::OpenActivity(host) => {
                     workspace.dismiss_preview();
                     let group = workspace.group(id);
@@ -924,6 +931,9 @@ impl Workspace {
             .on_action(
                 cx.listener(|w, _: &RenameEntry, win, cx| w.perform(menus::Item::Rename, win, cx)),
             )
+            .on_action(
+                cx.listener(|w, _: &RenameBatch, win, cx| w.perform(menus::Item::Batch, win, cx)),
+            )
             .on_action(cx.listener(|w, _: &MainMenu, win, cx| w.first_menu(win, cx)))
             .on_action(cx.listener(|w, _: &ShortcutHelp, win, cx| {
                 w.perform(menus::Item::Shortcuts, win, cx)
@@ -1206,6 +1216,7 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("enter", OpenEntry, context),
         KeyBinding::new("backspace", ParentFolder, context),
         KeyBinding::new("f2", RenameEntry, context),
+        KeyBinding::new("ctrl-m", RenameBatch, context),
         KeyBinding::new("f3", ViewFile, context),
         KeyBinding::new("alt-enter", EntryProperties, context),
         KeyBinding::new("f4", EditFile, context),

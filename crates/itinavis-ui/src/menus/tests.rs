@@ -94,7 +94,8 @@ fn file_actions_are_grouped_in_function_key_order() {
         .iter()
         .map(|row| MENUS[1].group(row))
         .collect::<Vec<_>>();
-    assert_eq!(groups, [0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3]);
+    assert_eq!(MENUS[1].items().nth(keys.len()), Some(Item::Batch));
+    assert_eq!(groups, [0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 3, 3]);
     for (i, menu) in MENUS.iter().enumerate() {
         assert!(!MENUS[..i].iter().any(|m| m.id == menu.id));
         let items = menu.items().collect::<Vec<_>>();
