@@ -16,7 +16,9 @@ In a file pane, **Ctrl+Enter** on Windows and Linux or **⌘Enter** on macOS wil
 | macOS `.app` bundle or Linux AppImage | Browse the contents in Itinavis without launching the app | Launch the app | Launch the app |
 | Supported archive | Browse the archive in Itinavis | Browse the archive in Itinavis | Open in the system’s default application for this archive type |
 
-### Live sorting in the disk usage tab
+### Disk usage analysis
+
+Under **Settings > Plugin settings**, the `analysis` plugin will offer a **Thread count** setting. It will control how many threads scan folders in parallel to calculate disk usage.
 
 During a scan, the dedicated disk usage tab will sort results by **Space used** as sizes update, with the largest items first.
 
