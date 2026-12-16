@@ -1,6 +1,7 @@
 use super::*;
 use crate::controls::Checkbox;
 use crate::menus::{Bar, Item, MENUS, Menu, MenuRow};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use itinavis_files_ui::ColumnSettings;
 mod palette;
 
@@ -157,10 +158,32 @@ impl Preferences {
 
     pub(super) fn bar_page(&self, cx: &Context<Self>) -> Vec<Field> {
         let mut rows = vec![
+            if self.draft.bars.entries(Bar::Top).is_empty() {
+                Field::new(
+                    "top_bar",
+                    Checkbox::new("top_bar")
+                        .label(label("top_bar"))
+                        .disabled(true),
+                )
+                .hint("pref_top_hint", cx)
+            } else {
+                self.check(
+                    "top_bar",
+                    self.draft.bars.top,
+                    |p, v| p.draft.bars.top = v,
+                    cx,
+                )
+            },
             self.check(
-                "top_bar",
-                self.draft.bars.top,
-                |p, v| p.draft.bars.top = v,
+                "pref_rail",
+                self.draft.bars.rail,
+                |p, v| p.draft.bars.rail = v,
+                cx,
+            ),
+            self.check(
+                "pref_command",
+                self.draft.command,
+                |p, v| p.draft.command = v,
                 cx,
             ),
             self.check(
@@ -181,11 +204,6 @@ impl Preferences {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(label("bar_menus")),
-                    )
                     .child(div().flex().flex_wrap().gap_1().children(
                         MENUS.iter().enumerate().map(|(index, menu)| {
                             Button::new(("edit-menu", index))
@@ -198,12 +216,8 @@ impl Preferences {
                     )),
             ),
             self.choice(
-                "bar_order",
-                [
-                    ("top_short", Bar::Top),
-                    ("side_short", Bar::Side),
-                    ("bottom_short", Bar::Bottom),
-                ],
+                "pref_choose_bar",
+                [("side_short", Bar::Side), ("bottom_short", Bar::Bottom)],
                 self.selected_bar,
                 |p, b| p.selected_bar = b,
                 cx,
@@ -211,14 +225,35 @@ impl Preferences {
         ];
         let bar = self.selected_bar;
         let entries = self.draft.bars.entries(bar);
-        let all = entries
+        let owner = cx.weak_entity();
+        let candidates = Item::ALL
             .iter()
-            .chain(Item::ALL.iter().filter(|item| !entries.contains(item)))
-            .filter(|item| {
-                bar != Bar::Top || !matches!(item, Item::Search | Item::Settings | Item::Transfers)
+            .copied()
+            .filter(|item| item.available() && !entries.contains(item))
+            .collect::<Vec<_>>();
+        let add = Button::new("tool-add")
+            .small()
+            .label(label("menu_add_command"))
+            .dropdown_caret(true)
+            .disabled(candidates.is_empty())
+            .dropdown_menu(move |mut menu, _, _| {
+                for &item in &candidates {
+                    let owner = owner.clone();
+                    menu = menu.item(PopupMenuItem::new(label(item.label())).on_click(
+                        move |_, _, cx| {
+                            let _ = owner.update(cx, |p, cx| {
+                                if !p.draft.bars.entries(bar).contains(&item) {
+                                    p.draft.bars.edit(bar, item, None);
+                                    cx.notify();
+                                }
+                            });
+                        },
+                    ));
+                }
+                menu.scrollable(true)
             });
-        for (i, &item) in all.enumerate() {
-            let enabled = i < entries.len();
+        rows.push(Field::new("menu_add_command", div().child(add)));
+        for (i, &item) in entries.iter().enumerate() {
             let change = move |step| {
                 cx.listener(move |p, _, _, cx| {
                     p.draft.bars.edit(bar, item, Some(step));
@@ -231,17 +266,13 @@ impl Preferences {
                 .gap_1()
                 .items_center()
                 .child(
-                    div().min_w_0().flex_1().child(
-                        Checkbox::new(("tool-toggle", i))
-                            .label(label(key))
-                            .checked(enabled)
-                            .on_change(cx.listener(move |p, _, _, cx| {
-                                p.draft.bars.edit(bar, item, None);
-                                cx.notify();
-                            })),
-                    ),
+                    div()
+                        .text_color(cx.theme().muted_foreground)
+                        .w_6()
+                        .child((i + 1).to_string()),
                 )
-                .when(enabled, |d| {
+                .child(div().min_w_0().flex_1().truncate().child(label(key)))
+                .map(|d| {
                     d.child(
                         Button::new(("tool-up", i))
                             .xsmall()
@@ -257,6 +288,17 @@ impl Preferences {
                             .tooltip(label("bar_later"))
                             .disabled(i + 1 == entries.len())
                             .on_click(change(1)),
+                    )
+                    .child(
+                        Button::new(("tool-remove", i))
+                            .ghost()
+                            .xsmall()
+                            .label("×")
+                            .tooltip(label("delete"))
+                            .on_click(cx.listener(move |p, _, _, cx| {
+                                p.draft.bars.edit(bar, item, None);
+                                cx.notify();
+                            })),
                     )
                 });
             rows.push(Field::new(key, row));
@@ -371,6 +413,30 @@ impl Preferences {
         self.destinations(&[Item::Servers, Item::Sidebar], cx)
     }
     pub(super) fn import_page(&self, cx: &Context<Self>) -> Vec<Field> {
-        self.destinations(&[Item::Import, Item::ImportXml, Item::Undo], cx)
+        let button = |item: Item, title: &'static str| {
+            Button::new(("pref-action", item as usize))
+                .small()
+                .label(label(title))
+                .disabled(!item.available())
+                .on_click(cx.listener(move |form, _, win, cx| form.apply_then(win, cx, item)))
+        };
+        vec![
+            Field::new(
+                "pref_import_panels",
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(button(Item::Import, "pref_read_ini"))
+                    .child(button(Item::Undo, "undo_import")),
+            )
+            .labelled(),
+            Field::new(
+                "pref_import_connections",
+                div().child(button(Item::ImportXml, "plugins_import_xml")),
+            )
+            .labelled()
+            .hint("apply_before_dialog", cx),
+        ]
     }
 }

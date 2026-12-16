@@ -204,10 +204,26 @@ fn workspace_snapshots(plugins: bool) {
                 let output = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
                 if plugins {
                     cx.update_window(window, |_, win, cx| {
+                        workspace.update(cx, |w, cx| {
+                            let view = serde_json::from_str(
+                                r#"{"visible":true,"pinned":true,"commands_visible":true,"commands_pinned":true}"#,
+                            ).unwrap();
+                            w.restore_servers(view, false, win, cx);
+                        });
+                        win.render_frame(cx);
+                    }).map_err(|e| e.to_string())?;
+                    cx.background_executor().timer(Duration::from_millis(220)).await;
+                    cx.update_window(window, |_, win, cx| {
+                        win.render_frame(cx);
+                        win.render_to_image()
+                            .map_err(|e| e.to_string())?
+                            .save(output.join("sidebar-light.png"))
+                            .map_err(|e| e.to_string())?;
                         workspace.update(cx, |w, cx| w.show_plugins(win, cx));
                         win.render_frame(cx);
+                        Ok::<_, String>(())
                     })
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| e.to_string())??;
                     for (mode, file) in [
                         (Appearance::Light, "plugins-light.png"),
                         (Appearance::Dark, "plugins-dark.png"),
@@ -225,6 +241,20 @@ fn workspace_snapshots(plugins: bool) {
                                 .map_err(|e| e.to_string())?;
                         }
                         cx.update_window(window, |_, win, cx| {
+                            for (id, name) in [
+                                ("general", "general-"),
+                                ("custom_bars", "bars-"),
+                                ("pref_marking", "mouse-"),
+                            ] {
+                                win.click(id, cx);
+                                win.render_frame(cx);
+                                win.render_to_image()
+                                    .map_err(|e| e.to_string())?
+                                    .save(output.join(file.replace("plugins-", name)))
+                                    .map_err(|e| e.to_string())?;
+                            }
+                            win.click("plugins_status", cx);
+                            win.render_frame(cx);
                             assert!(win.find("plugins-page").visible());
                             assert!(win.find("plugins_builtins").visible());
                             win.render_to_image()

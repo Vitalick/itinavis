@@ -1,4 +1,5 @@
 use crate::{Settings, Workspace, bind_keys, settings::config_file};
+use gpui_kit::component::ActiveTheme;
 use gpui_kit::{AppContext, TestAppContext, px, size, test::TestWindowExt};
 use itinavis::label;
 use itinavis_files::{LocalFiles, Location};
@@ -81,6 +82,73 @@ async fn portable_settings_are_staged_and_cancelled_or_applied_with_plugins(
 }
 
 #[gpui_kit::test]
+async fn plugin_details_and_workspace_visibility_are_independent(cx: &mut TestAppContext) {
+    use gpui_kit::SharedString;
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1400.), px(1080.)));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        workspace.update(cx, |w, cx| w.show_plugins(win, cx));
+        win.render_frame(cx);
+        let entries = itinavis_plugins::registry().entries();
+        let entry = entries
+            .iter()
+            .find(|e| {
+                win.try_find(SharedString::from(format!("plugin-configure-{}", e.id)))
+                    .is_some_and(|el| el.visible())
+            })
+            .unwrap();
+        win.click(
+            SharedString::from(format!("plugin-configure-{}", entry.id)),
+            cx,
+        );
+        win.render_frame(cx);
+        assert!(win.find("plugin-chooser").visible());
+        for other in entries {
+            let row = SharedString::from(format!("plugin-row-{}", other.id));
+            assert_eq!(win.try_find(row).is_some(), entry.id == other.id);
+        }
+        win.click("plugins-back", cx);
+        win.render_frame(cx);
+        assert!(win.find("plugins-page").visible());
+    })
+    .unwrap();
+    for action in ["custom_bars", "pref_command", "pref_rail", "ok"] {
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click(action, cx);
+        })
+        .unwrap();
+    }
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("workspace-rail").is_none());
+        assert!(win.try_find("command-footer").is_none());
+        assert!(workspace.read(cx).settings.buttons);
+        let stored = Settings::read();
+        assert!(!stored.command && !stored.bars.rail);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn compact_settings_keep_sections_listing_and_startup_controls_reachable(
     cx: &mut TestAppContext,
 ) {
@@ -109,7 +177,12 @@ async fn compact_settings_keep_sections_listing_and_startup_controls_reachable(
             }
             // A partially clipped last row can have its centre over the
             // fixed reset button. Scroll inside the list, as the user does.
-            let Some(&anchor) = anchors.get(anchors.len() / 2) else {
+            // Prefer a button to an editable input, which consumes wheel events.
+            let Some(&anchor) = anchors
+                .iter()
+                .find(|&&id| (0..2usize).any(|i| id == &ElementId::from(("startup-browse", i))))
+                .or_else(|| anchors.get(anchors.len() / 2))
+            else {
                 break;
             };
             win.scroll(
@@ -158,11 +231,8 @@ async fn compact_settings_keep_sections_listing_and_startup_controls_reachable(
             "brackets",
             "suffix_dir",
             "viewer-size-units",
-            "menu_detailed",
-            "menu_brief",
-            "view_small_icons",
-            "view_large_icons",
-            "view_gallery",
+            "startup_listing",
+            "file_design",
             "hidden_badge",
             "show_hidden",
             "dim_hidden",
@@ -170,7 +240,6 @@ async fn compact_settings_keep_sections_listing_and_startup_controls_reachable(
         .into_iter()
         .map(ElementId::from)
         .collect();
-        controls.extend(FileDesign::ALL.map(|design| ElementId::from(design.label_key())));
         if cfg!(windows) {
             controls.extend(["show_system", "dot_files"].map(ElementId::from));
         }
@@ -178,21 +247,15 @@ async fn compact_settings_keep_sections_listing_and_startup_controls_reachable(
         assert!(win.find("settings-search").visible());
         win.click("startup_view", cx);
         win.render_frame(cx);
+        win.click("startup_open", cx);
+        win.render_frame(cx);
         win.click("startup_pair", cx);
-        let mut controls: Vec<ElementId> = [
-            "pref_layout",
-            "startup_here",
-            "startup_single",
-            "startup_pair",
-            "startup_home",
-            "nav_panels",
-            "nav_tree",
-            "nav_columns",
-            "pref_reset_layout",
-        ]
-        .into_iter()
-        .map(ElementId::from)
-        .collect();
+        win.render_frame(cx);
+        let mut controls: Vec<ElementId> =
+            ["startup_open", "navigation_question", "pref_reset_layout"]
+                .into_iter()
+                .map(ElementId::from)
+                .collect();
         for index in 0..2usize {
             controls.push(("startup-browse", index).into());
             controls.push(("startup-path", index).into());
@@ -212,6 +275,26 @@ async fn compact_settings_keep_sections_listing_and_startup_controls_reachable(
 
 #[gpui_kit::test]
 async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppContext) {
+    // Every workspace initializes the process-wide locale. Keep this live
+    // language preview isolated from other tests opening windows in parallel.
+    const CHILD: &str = "ITINAVIS_TEST_LANGUAGE_PREVIEW";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "preferences::tests::settings_search_scope_apply_cancel_reset_and_failure",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && log.contains("1 passed"),
+            "{log}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
     let temp = tempfile::tempdir().unwrap();
     let folder = Location {
         source: Arc::new(LocalFiles),
@@ -267,6 +350,31 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
             .advance_clock(std::time::Duration::from_millis(300));
         cx.run_until_parked();
     };
+    let (other, locale) = if initial.language == "en" {
+        ("pref_russian", "ru")
+    } else {
+        ("pref_english", "en")
+    };
+    actions(
+        cx,
+        &["ctrl-,", "pref_language", other, "pref_theme", "dark"],
+    );
+    cx.update_window(window, |_, _, cx| {
+        assert_eq!(&*gpui_kit::component::locale(), locale);
+        assert!(cx.theme().is_dark());
+        assert_eq!(workspace.read(cx).settings.language, initial.language);
+        assert_eq!(Settings::read().language, initial.language);
+    })
+    .unwrap();
+    actions(cx, &["cancel"]);
+    cx.update_window(window, |_, win, cx| {
+        assert_eq!(&*gpui_kit::component::locale(), initial.language);
+        assert_eq!(
+            cx.theme().is_dark(),
+            initial.appearance.preview(win).is_dark()
+        );
+    })
+    .unwrap();
     actions(cx, &["ctrl-,"]);
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
@@ -316,11 +424,15 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
         &[
             "ctrl-,",
             "file_list",
+            "file_design",
             "design_finder",
+            "startup_listing",
             "view_gallery",
             "apply",
             "pref_current",
+            "file_design",
             "design_explorer",
+            "startup_listing",
             "view_large_icons",
             "ok",
         ],
@@ -371,8 +483,10 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
             "pref_transfer",
             "serial",
             "pref_terminal",
+            "terminal_colors",
             "terminal_amber",
             "startup_view",
+            "startup_open",
             "startup_here",
             "ok",
         ],
@@ -386,7 +500,7 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
     cx.simulate_window_resize(window, size(px(760.), px(480.)));
     cx.run_until_parked();
     for (language, key) in [("en", "pref_english"), ("ru", "pref_russian")] {
-        actions(cx, &["general", key, "apply", "selection"]);
+        actions(cx, &["general", "pref_language", key, "apply", "selection"]);
         assert_eq!(Settings::read().language, language);
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
@@ -415,7 +529,17 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
     } else {
         "pref_russian"
     };
-    actions(cx, &["general", original, "apply", "buttons"]);
+    actions(
+        cx,
+        &[
+            "general",
+            "pref_language",
+            original,
+            "apply",
+            "custom_bars",
+            "buttons",
+        ],
+    );
     std::fs::write(config_file("appearance").unwrap(), "{").unwrap();
     actions(cx, &["ok"]);
     cx.update_window(window, |_, win, cx| {

@@ -5,7 +5,7 @@ use itinavis_files_ui::format_size;
 impl Preferences {
     pub(super) fn sample(&self, win: &Window, cx: &App) -> Option<Div> {
         let sample = match self.section {
-            Section::General | Section::Appearance => {
+            Section::General => {
                 let t = self.draft.appearance.preview(win);
                 div()
                     .flex()

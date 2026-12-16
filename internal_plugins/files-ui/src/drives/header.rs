@@ -9,28 +9,12 @@ fn drive_button(id: impl Into<ElementId>, active: bool, cx: &App) -> Button {
         .compact()
         .selected(active)
         .toggled(active)
-        .bg(if active {
-            theme.list_active.opacity(0.92)
-        } else {
-            theme.button.opacity(0.86)
+        .when(active, |button| {
+            button
+                .bg(theme.list_active.opacity(0.92))
+                .border_color(theme.list_active_border.opacity(0.52))
+                .text_color(theme.foreground)
         })
-        .border_color(if active {
-            theme.list_active_border.opacity(0.52)
-        } else {
-            theme.border.opacity(0.58)
-        })
-        .text_color(if active {
-            theme.foreground
-        } else {
-            theme.foreground.blend(theme.muted_foreground.opacity(0.5))
-        })
-        .shadow(vec![BoxShadow {
-            inset: false,
-            color: Hsla::black().opacity(0.09),
-            offset: point(px(0.), px(1.)),
-            blur_radius: px(3.),
-            spread_radius: px(0.),
-        }])
 }
 
 pub(super) fn drive_icon(kind: DriveKind) -> assets::IconName {

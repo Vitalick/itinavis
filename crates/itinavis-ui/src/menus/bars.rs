@@ -87,6 +87,7 @@ impl MenuRow {
 pub(crate) struct Bars {
     pub top: bool,
     pub vertical: bool,
+    pub rail: bool,
     pub commands: Vec<Launcher>,
     #[serde(deserialize_with = "read_top_items")]
     top_items: Vec<Item>,
@@ -183,6 +184,7 @@ impl Default for Bars {
         Self {
             top: true,
             vertical: false,
+            rail: true,
             commands: Vec::new(),
             top_items: Vec::new(),
             side_items: vec![Swap, Copy, Move, Create, Delete],
@@ -509,7 +511,6 @@ impl Workspace {
         if bar == Bar::Bottom {
             let disabled = reason.is_some();
             let theme = cx.theme();
-            let outline = theme.border.opacity(if disabled { 0.38 } else { 0.58 });
             let key_bg = if disabled {
                 theme
                     .muted
@@ -530,20 +531,11 @@ impl Workspace {
                 .w_full()
                 .h_8()
                 .px(size.gap * 0.5)
-                .bg(if disabled {
-                    theme.muted.opacity(0.56)
-                } else {
-                    theme.button.opacity(0.86)
+                .when(disabled, |b| {
+                    b.bg(theme.muted.opacity(0.56))
+                        .border_color(theme.border.opacity(0.38))
+                        .text_color(ink)
                 })
-                .shadow(vec![BoxShadow {
-                    inset: false,
-                    color: Hsla::black().opacity(if disabled { 0.045 } else { 0.09 }),
-                    offset: point(px(0.), px(1.)),
-                    blur_radius: px(3.),
-                    spread_radius: px(0.),
-                }])
-                .border_color(outline)
-                .text_color(ink)
                 .when(!narrow && !key.is_empty(), |b| {
                     b.child(
                         div()
@@ -558,7 +550,7 @@ impl Workspace {
                             .px_1()
                             .rounded_sm()
                             .border_1()
-                            .border_color(outline)
+                            .border_color(theme.border.opacity(if disabled { 0.38 } else { 0.58 }))
                             .bg(key_bg)
                             .text_color(ink)
                             .text_xs()

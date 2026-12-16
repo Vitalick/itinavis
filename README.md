@@ -97,7 +97,7 @@ Window size, position, display and maximized or full-screen state are remembered
 
 **File** contains commands for creating, opening and closing items. **Actions** groups F2 through F8 in the same order as the bottom bar. **Search** contains file search and list filters. Use **Window** for tabs, panes and workspaces.
 
-**Alt** or **F10** opens the menu. Use Left and Right to switch menus, Up and Down to choose an action, Enter to run it and Esc to return. **Help > Keyboard shortcuts** (F1) shows the current bindings. **Settings > Toolbars** lets you add, remove and reorder buttons on the top, side and bottom bars. Under **Main menu items**, pick a menu to change its order or hide individual actions. Keyboard shortcuts remain active. You can restore a single menu or reset the whole section. In **Tools > Launch** you can save local commands. Review the command and working folder before each run. Omit secrets because these commands are stored in plain text.
+**Alt** or **F10** opens the menu. Use Left and Right to switch menus, Up and Down to choose an action, Enter to run it and Esc to return. **Help > Keyboard shortcuts** (F1) shows the current bindings. **Settings > General** previews language and theme changes immediately. **Cancel** restores the last applied choices. In **Settings > Toolbars**, show or hide the sidebar and command input, then choose a side or bottom bar to add, remove or reorder its buttons. Under **Main menu items**, pick a menu to change its order or hide individual actions. Keyboard shortcuts remain active. You can restore a single menu or reset the whole section. In **Tools > Launch** you can save local commands. Review the command and working folder before each run. Omit secrets because these commands are stored in plain text.
 
 The magnifying glass in the menu bar opens **Find files**. Click the gear next to **New window** to open **Settings**. Choose the interface language under **General** and the system, light or dark theme under **Appearance**. The two arrows open **Operations** (Ctrl+J). During a batch transfer, the outer ring shows overall progress and the inner ring tracks the current file. Hover for details.
 
@@ -153,7 +153,7 @@ Click a drive button or use the selector for more drives. The active drive shows
 | Ctrl+F12 / Ctrl+F10 | Edit the name filter above the list. It stays visible while active. Ctrl+F10 clears it. |
 | Insert / Ctrl+click / Ctrl+A | Mark items or toggle all marks. Insert advances the cursor. |
 | Shift+click / Shift+arrows / Shift+Space | Select a range. Shift+Space marks from the anchor to the cursor. |
-| Space | Toggle a mark. By default marking a local folder also measures it. Under **Settings > File panes > Mouse and keys**, choose what Space does and whether right-click opens a menu or marks items. Set **Right mouse button** to **Selection** and drag over rows to mark them. Start on a marked row to clear marks. Hold for a second or press Shift+F10 for the menu. |
+| Space | Toggle a mark. By default marking a local folder also measures it. Under **Settings > File panes > Mouse and keys**, choose what Space does and whether right-click opens a menu or marks items. Set **Right mouse button** to **Selection** and drag over rows to mark them. Start on a marked row to clear marks. Hold still until the circle fills to open the menu. In menu mode, right-click directly. Right-click empty space for the current folder's menu. On Windows, **File and folder context menu** selects the system menu or the Itinavis menu for local paths. Remote folders use the Itinavis menu. Shift+F10 opens the Itinavis menu for the current item. |
 | Ctrl+Shift+S | Analyze the current or selected folder, or return to an existing size map. |
 | Ctrl+Shift+E | Inspect skipped paths and errors after a partial scan. |
 | Ctrl+F / Alt+F7 | Open a new file search. Enter starts it. Select a result with Up or Down, then press F3 to preview or Enter to reveal it. |
@@ -273,13 +273,13 @@ In **Settings**, click **Export JSON** to save app preferences, viewer modes and
 
 ## Import settings
 
-Open **Settings > Import settings**. Check the proposed path or choose a `wincmd.ini` file and select **Read**. Check the encoding, select sections and compare the current and proposed settings in the two sample panes. Review unsupported entries and choose a substitute for any missing font. External sections require a separate file selection and read.
+With the **import** plugin enabled, open **Settings > Import settings > Open INI file…**. On Windows you can enter `%APPDATA%\GHISLER\wincmd.ini` directly. Choose the file and encoding, then select **Read**. Select sections and compare the current and proposed settings in the two sample panes. Review unsupported entries and choose a substitute for any missing font. External sections require a separate file selection and read.
 
 **Apply** saves a backup and updates display settings, column sets and tab records. Use **Settings > Undo last import** to restore the previous settings in those areas. Existing tabs stay open. To open available local folders, return to the wizard and select **Open saved local tabs**. Unavailable and network paths stay as records. On Windows, batch opening also skips removable drives and paths with reparse points, including directory links. Import never runs commands, loads plugins, connects to a server or changes F2. It leaves the source file untouched.
 
 ## SSH terminal
 
-Open **Saved commands** on the left, below **Server list**. Enter a name such as `Tools/Location` and a command such as `Get-Location`. Use `{{value}}` for a single literal parameter. **Open TOML** lists commands from a selected copy of `sessions.toml` for individual review. **Save** records the template in plain text in the workspace. Keep secrets out of it. **Insert into draft** does not send anything. Check the expanded command and recipients before sending.
+Open **Saved commands** on the left, below **Server list**. Open both lists to stack them vertically. Pin either list or both to keep them in view. Enter a name such as `Tools/Location` and a command such as `Get-Location`. Use `{{value}}` for a single literal parameter. **Open TOML** lists commands from a selected copy of `sessions.toml` for individual review. **Save** records the template in plain text in the workspace. Keep secrets out of it. **Insert into draft** does not send anything. Check the expanded command and recipients before sending.
 
 The terminal menu can save the selection or screen as text. The optional HEX/ASCII viewer records the latest 8 KiB of incoming bytes after confirmation. Pausing holds a separate snapshot. Closing the viewer or locking the terminal clears the buffers.
 
@@ -428,13 +428,12 @@ The host lives in `crates/`, the SDK in `sdk/`, built-in plugins in `internal_pl
 | `itinavis-ui` | GPUI Kit window, keyboard commands, transfer panel, preferences and terminal display. |
 | `itinavis` | Recursive pane layout and translations. |
 | `itinavis-config` | Configuration files, atomic writes and folder bookmarks. |
-| `itinavis-import` | Read-only INI parsing for supported settings, tabs and columns. |
 | `itinavis-files` / `itinavis-files-ui` | File sources, file operations, virtualized lists, filters and navigation. |
 | `itinavis-ssh-client` / `itinavis-ssh-api` | Client adapter and shared SSH types. |
 | `itinavis-ssh-plugin` / `itinavis-ssh` | SSH authentication, commands and interactive PTY channels. |
 | `itinavis-sftp-plugin` | Remote file access over SSH. |
 | `itinavis-s3-plugin` / `itinavis-s3` | Signed S3 requests and object key projection into file panes. |
-| `itinavis-import-plugin` / `itinavis-sql-plugin` | XML session parsing and read-only database queries. |
+| `itinavis-import-plugin` / `itinavis-sql-plugin` | INI settings and XML profile import, and read-only database queries. |
 | `itinavis-ftp` / `itinavis-webdav` / `itinavis-rclone` | FTP, FTPS, WebDAV, HTTP and external storage. |
 | `itinavis-terminal-local` | Local shells, pipes, network connections and serial devices. |
 | `itinavis-cli` | Command line, synchronization plans, monitoring and scheduled jobs. |

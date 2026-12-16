@@ -43,7 +43,14 @@ async fn right_drag_returns_keyboard_focus_to_the_file_list(cx: &mut TestAppCont
         .unwrap();
     cx.simulate_window_resize(window, size(px(1280.), px(900.)));
     cx.run_until_parked();
-    for action in ["ctrl-,", "pref_marking", "right_marks", "ok", "ctrl-down"] {
+    for action in [
+        "ctrl-,",
+        "pref_marking",
+        "right_button",
+        "right_marks",
+        "ok",
+        "ctrl-down",
+    ] {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             if action.starts_with("ctrl-") {

@@ -17,6 +17,8 @@ const DEFAULT_WIDTH: u8 = 18;
 pub(crate) struct ServerView {
     pub visible: bool,
     pub pinned: bool,
+    pub commands_visible: bool,
+    pub commands_pinned: bool,
     pub(super) right: bool,
     // Keep the whole rems readable by older workspaces. The fractional
     // byte allows pixel-precise drags and follows the current UI scale.
@@ -29,6 +31,8 @@ impl Default for ServerView {
         Self {
             visible: false,
             pinned: false,
+            commands_visible: false,
+            commands_pinned: false,
             right: false,
             width: DEFAULT_WIDTH,
             width_fraction: 0,
@@ -138,8 +142,8 @@ impl Workspace {
     pub(crate) fn server_panel_focus(win: &mut Window, cx: &mut Context<Self>) -> FocusHandle {
         let focus = cx.focus_handle();
         cx.on_focus_out(&focus, win, |w, _, win, cx| {
-            if w.floating_servers() {
-                w.server_view.visible = false;
+            if w.floating_sidebar() {
+                w.collapse_floating();
                 if win.has_active_dialog(cx) {
                     // Closing a dialog would otherwise restore its now hidden trigger.
                     w.server_dialog_return = Some(cx.on_focus_lost(win, |w, win, cx| {
@@ -162,11 +166,38 @@ impl Workspace {
     }
 
     pub(crate) fn servers_visible(&self) -> bool {
-        !self.library_visible && self.server_view.visible && self.servers.is_some()
+        self.server_view.visible && self.servers.is_some()
     }
 
     pub(crate) fn floating_servers(&self) -> bool {
         self.servers_visible() && !self.server_view.pinned
+    }
+
+    pub(crate) fn floating_sidebar(&self) -> bool {
+        self.floating_servers()
+            || (self.server_view.commands_visible && !self.server_view.commands_pinned)
+    }
+
+    fn sidebar_pinned(&self) -> bool {
+        (self.servers_visible() && self.server_view.pinned)
+            || (self.server_view.commands_visible
+                && self.server_view.commands_pinned
+                && !self.files.is_empty())
+    }
+
+    fn collapse_floating(&mut self) {
+        self.server_view.visible &= self.server_view.pinned;
+        self.server_view.commands_visible &= self.server_view.commands_pinned;
+    }
+
+    pub(crate) fn dismiss_sidebar(&mut self, win: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.floating_sidebar() {
+            return false;
+        }
+        self.collapse_floating();
+        win.focus(&self.focus, cx);
+        cx.notify();
+        true
     }
 
     pub(crate) fn restore_servers(
@@ -182,6 +213,9 @@ impl Workspace {
         }
         state.width = state.width.max(MIN_WIDTH);
         self.server_view = state;
+        if state.commands_visible {
+            self.ensure_library(win, cx);
+        }
         if state.visible && self.servers.is_none() && crate::menus::Item::Servers.available() {
             self.servers = Some(Manager::sidebar(self, None, win, cx));
         }
@@ -195,7 +229,6 @@ impl Workspace {
             return;
         }
         self.server_view.visible = !self.servers_visible();
-        self.library_visible = false;
         if self.server_view.visible {
             self.server_dialog_return = None;
             self.expanded = false;
@@ -221,13 +254,16 @@ impl Workspace {
 
     fn max_server_width(&self, window: &Window) -> Pixels {
         let rem = window.rem_size();
-        let rail = if self.settings.bars.vertical && !self.divider_toolbar() {
-            rem * 4.5
-        } else {
+        let mut rail = if self.settings.bars.rail {
             rem * 2.
+        } else {
+            px(0.)
         };
+        if self.settings.bars.vertical && !self.divider_toolbar() {
+            rail += rem * 2.5;
+        }
         let available = (window.viewport_size().width - rail).max(px(0.));
-        if self.server_view.pinned || self.library_visible {
+        if self.sidebar_pinned() {
             // Leave a strip of the file pane accessible in compact windows.
             let reserved = (rem * 12.).min(available * 0.25);
             (available - reserved)
@@ -263,7 +299,7 @@ impl Workspace {
             .use_keyed_state("server-resize-focus", cx, |_, cx| cx.focus_handle())
             .read(cx)
             .clone();
-        let (edge, direction) = if self.server_view.right && !self.library_visible {
+        let (edge, direction) = if self.server_view.right {
             (HandleEdge::Leading, -1.)
         } else {
             (HandleEdge::Trailing, 1.)
@@ -272,7 +308,7 @@ impl Workspace {
         // mouse moves can arrive before GPUI draws the next frame.
         let width = self.panel_width(window);
         let maximum = f64::from(self.max_server_width(window) / window.rem_size());
-        let hint = if self.library_visible {
+        let hint = if self.server_view.commands_visible {
             "snippet_resize"
         } else {
             "ssh_resize"
@@ -282,7 +318,7 @@ impl Workspace {
             .track_focus(&focus)
             .tab_stop(true)
             .role(Role::Splitter)
-            .aria_label(label(if self.library_visible {
+            .aria_label(label(if self.server_view.commands_visible {
                 "snippet_library"
             } else {
                 "ssh_servers"
@@ -325,8 +361,12 @@ impl Workspace {
     }
 
     pub(crate) fn server_width(&self, window: &Window) -> Pixels {
-        let bar = window.rem_size() * 2.;
-        if self.library_visible || self.servers_visible() && self.server_view.pinned {
+        let bar = if self.settings.bars.rail {
+            window.rem_size() * 2.
+        } else {
+            px(0.)
+        };
+        if self.sidebar_pinned() {
             bar + self.panel_width(window)
         } else {
             bar
@@ -340,39 +380,74 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let shown = self.servers_visible() && !self.expanded;
+        let library = self.server_view.commands_visible && !self.expanded && !self.files.is_empty();
+        let pinned =
+            (shown && self.server_view.pinned) || (library && self.server_view.commands_pinned);
+        let side = self.server_view.right;
+        let title = label("ssh_servers");
         let panel = |window: &mut Window, cx: &mut Context<Self>| {
             div()
-                .id("server-list")
-                .test_support()
+                .id("workspace-sidebar")
                 .relative()
+                .flex()
+                .flex_col()
                 .flex_shrink_0()
                 .h_full()
                 .w(self.panel_width(window))
-                .bg(cx
-                    .theme()
-                    .sidebar
-                    .opacity(if self.server_view.pinned { 0.72 } else { 1. }))
+                .bg(cx.theme().sidebar)
                 .occlude()
                 .track_focus(&self.server_focus)
                 .on_key_down(cx.listener(|w, event: &KeyDownEvent, win, cx| {
-                    if event.keystroke.key == "escape" && w.dismiss_servers(win, cx) {
+                    if event.keystroke.key == "escape"
+                        && !win.has_active_dialog(cx)
+                        && w.dismiss_sidebar(win, cx)
+                    {
                         cx.stop_propagation();
                     }
                 }))
-                .children(self.servers.clone())
+                .when(shown, |d| {
+                    d.child(
+                        div()
+                            .id("server-list")
+                            .border_color(cx.theme().border)
+                            .when(side, |d| d.border_l_1())
+                            .when(!side, |d| d.border_r_1())
+                            .test_support()
+                            .flex_1()
+                            .min_h_0()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .children(self.servers.clone()),
+                    )
+                })
+                .when(library, |d| {
+                    d.child(
+                        div()
+                            .id("library-panel")
+                            .border_color(cx.theme().border)
+                            .when(side, |d| d.border_l_1())
+                            .when(!side, |d| d.border_r_1())
+                            .test_support()
+                            .flex_1()
+                            .min_h_0()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .when(shown, |d| d.border_t_1().border_color(cx.theme().border))
+                            .children(self.command_library.clone())
+                            .with_animation("library-enter", commands::opening(), |d, t| {
+                                d.opacity(t)
+                            }),
+                    )
+                })
                 .child(self.server_resize_handle(window, cx))
         };
-        let pinned = shown && self.server_view.pinned;
-        let side = self.server_view.right;
-        let title = label("ssh_servers");
-        let library = self.library_visible && !self.expanded && !self.files.is_empty();
         div()
             .flex()
             .flex_1()
             .min_w_0()
             .min_h_0()
             .h_full()
-            .when(!self.expanded, |d| {
+            .when(!self.expanded && self.settings.bars.rail, |d| {
                 d.child(
                     div()
                         .flex()
@@ -424,38 +499,10 @@ impl Workspace {
                     .min_h_0()
                     .flex_1()
                     .h_full()
-                    .when(library, |d| {
-                        d.child(
-                            div()
-                                .id("library-panel")
-                                .test_support()
-                                .relative()
-                                .flex_shrink_0()
-                                .h_full()
-                                .w(self.panel_width(window))
-                                .bg(cx.theme().sidebar.opacity(0.82))
-                                .border_r_1()
-                                .border_color(cx.theme().border)
-                                .on_key_down(cx.listener(|w, event: &KeyDownEvent, win, cx| {
-                                    if event.keystroke.key == "escape"
-                                        && w.library_visible
-                                        && !win.has_active_dialog(cx)
-                                    {
-                                        w.toggle_library(win, cx);
-                                        cx.stop_propagation();
-                                    }
-                                }))
-                                .children(self.command_library.clone())
-                                .child(self.server_resize_handle(window, cx))
-                                .with_animation("library-enter", commands::opening(), |d, t| {
-                                    d.opacity(t)
-                                }),
-                        )
-                    })
                     .when(pinned && !side, |d| d.child(panel(window, cx)))
                     .child(div().min_h_0().min_w_0().flex_1().h_full().child(body))
                     .when(pinned && side, |d| d.child(panel(window, cx)))
-                    .when(shown && !pinned, |d| {
+                    .when((shown || library) && !pinned, |d| {
                         d.child(
                             panel(window, cx)
                                 .absolute()
@@ -475,6 +522,7 @@ impl Workspace {
     pub(super) fn move_servers(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         let open = Self::workspace_window(self.local.clone(), cx);
         let mut state = self.server_view;
+        state.commands_visible = false;
         state.pinned = true;
         state.visible = true;
         cx.spawn_in(win, async move |w, cx| {

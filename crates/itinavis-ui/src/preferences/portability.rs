@@ -192,6 +192,7 @@ impl Preferences {
             .plugins
             .import(data.plugins, &data.installed, win, cx)?;
         self.draft = data.preferences;
+        self.preview(win, cx);
         self.patterns = self
             .draft
             .viewers

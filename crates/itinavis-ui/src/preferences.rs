@@ -21,7 +21,6 @@ enum Section {
     General,
     Plugins,
     PluginOptions,
-    Appearance,
     Bars,
     Startup,
     Tabs,
@@ -43,13 +42,7 @@ impl Section {
     const GROUPS: [(&'static str, &'static [Self]); 4] = [
         (
             "pref_workspace",
-            &[
-                Self::General,
-                Self::Appearance,
-                Self::Startup,
-                Self::Tabs,
-                Self::Bars,
-            ],
+            &[Self::General, Self::Startup, Self::Tabs, Self::Bars],
         ),
         ("pref_extensions", &[Self::Plugins, Self::PluginOptions]),
         (
@@ -81,7 +74,6 @@ impl Section {
             Self::General => "general",
             Self::Plugins => "plugins_status",
             Self::PluginOptions => "plugin_options",
-            Self::Appearance => "pref_theme",
             Self::Bars => "custom_bars",
             Self::Columns => "list_columns",
             Self::Transfers => "pref_transfer",
@@ -125,7 +117,6 @@ struct Preferences {
     owner: WeakEntity<Workspace>,
     draft: Settings,
     original: Option<Vec<u8>>,
-    manual_appearance: settings::Appearance,
     patterns: BTreeMap<&'static str, Entity<InputState>>,
     profiles: BTreeMap<u64, String>,
     startup_paths: [Entity<InputState>; 2],
@@ -167,16 +158,26 @@ impl Preferences {
             });
     }
 
+    fn preview(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        gpui_kit::component::set_locale(self.draft.language);
+        self.draft.appearance.apply(win, cx);
+        self.plugins.localize(win, cx);
+        self.search.update(cx, |input, cx| {
+            input.set_placeholder(label("pref_search"), win, cx);
+            input.set_value("", win, cx);
+        });
+        cx.refresh_windows();
+    }
+
     fn reset(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         let defaults = Settings::default();
         let options = defaults.options;
         match self.section {
             Section::General => {
                 self.draft.language = defaults.language;
-                self.draft.buttons = defaults.buttons;
-                self.draft.command = defaults.command;
+                self.draft.appearance = defaults.appearance;
+                self.preview(win, cx);
             }
-            Section::Appearance => self.draft.appearance = defaults.appearance,
             Section::Startup => {
                 self.draft.startup = defaults.startup;
                 self.draft.startup_folders = defaults.startup_folders;
@@ -210,6 +211,7 @@ impl Preferences {
             }
             Section::Marking => self.edit(|p| {
                 p.right_button_marks = options.right_button_marks;
+                p.system_context_menu = options.system_context_menu;
                 p.folder_space = options.folder_space;
                 p.auto_measure_remote = options.auto_measure_remote;
             }),
@@ -252,6 +254,7 @@ impl Preferences {
                 self.draft.bars = defaults.bars;
                 self.draft.bars.commands = commands;
                 self.draft.buttons = defaults.buttons;
+                self.draft.command = defaults.command;
             }
             Section::Transfers => {
                 self.draft.serial = defaults.serial;
@@ -315,18 +318,6 @@ impl Preferences {
                 .update(cx, |editor, _| editor.accept(pending));
         }
         owner.update(cx, |w, cx| {
-            if w.settings.language != self.draft.language {
-                gpui_kit::component::set_locale(self.draft.language);
-                self.plugins.localize(win, cx);
-                self.search.update(cx, |input, cx| {
-                    input.set_placeholder(label("pref_search"), win, cx);
-                    input.set_value("", win, cx);
-                });
-                cx.refresh_windows();
-            }
-            if w.settings.appearance != self.draft.appearance {
-                self.draft.appearance.apply(win, cx);
-            }
             let save_layout =
                 (self.reset_layout || !w.settings.restore_layout) && self.draft.restore_layout;
             if save_layout {
@@ -541,7 +532,7 @@ impl Render for Preferences {
                                         | Section::Associations
                                 )
                                 || (self.section == Section::PluginOptions
-                                    && !self.plugins.ready()),
+                                    && !self.plugins.can_reset()),
                         )
                         .label(label("pref_reset"))
                         .on_click(cx.listener(|form, _, win, cx| {
@@ -608,7 +599,7 @@ impl Render for Preferences {
                     .pr_3()
                     .py_1()
                     .when(compact, |d| d.gap_2())
-                    .children(rows.into_iter().map(|field| field.element))
+                    .children(self.grouped_fields(rows, compact, cx))
                     .children(self.sample(win, cx));
                 body = body.child(
                     div()
@@ -745,7 +736,7 @@ impl Workspace {
     }
 
     pub(super) fn appearance_settings(&self, window: &mut Window, cx: &mut Context<Self>) {
-        self.settings_page(Section::Appearance, window, cx);
+        self.settings_page(Section::General, window, cx);
     }
 
     pub(super) fn listing_settings(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -764,6 +755,20 @@ impl Workspace {
         let owner = cx.weak_entity();
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(label("pref_search")));
         let form = cx.new(|cx: &mut Context<Preferences>| {
+            // The dialog can be closed by its footer, Escape, the close
+            // affordance or another dialog. Restore only uncommitted previews.
+            cx.on_release_in(window, |form, win, cx| {
+                if let Some(owner) = form.owner.upgrade() {
+                    let settings = &owner.read(cx).settings;
+                    let (language, appearance) = (settings.language, settings.appearance);
+                    if (language, appearance) != (form.draft.language, form.draft.appearance) {
+                        gpui_kit::component::set_locale(language);
+                        appearance.apply(win, cx);
+                        cx.refresh_windows();
+                    }
+                }
+            })
+            .detach();
             cx.subscribe(&search, |form, _, event, cx| {
                 if matches!(event, InputEvent::Change) {
                     form.plugins.reset_search();
@@ -779,11 +784,6 @@ impl Workspace {
                 associations: cx.new(|cx| associations::Editor::new(window, cx)),
                 draft: self.settings.clone(),
                 original: serde_json::to_vec(&self.settings).ok(),
-                manual_appearance: if cx.theme().is_dark() {
-                    settings::Appearance::Dark
-                } else {
-                    settings::Appearance::Light
-                },
                 patterns: self
                     .settings
                     .viewers
@@ -806,7 +806,7 @@ impl Workspace {
                     .collect(),
                 startup_paths: self.startup_fields(window, cx),
                 section,
-                selected_bar: crate::menus::Bar::Top,
+                selected_bar: crate::menus::Bar::Bottom,
                 role: Role::Cursor,
                 pane: if self.files.is_empty() {
                     0

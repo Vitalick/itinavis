@@ -7,6 +7,7 @@ use crate::{
     controls::Checkbox,
     plugin_settings::{self, Draft},
 };
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use itinavis_plugins::{Entry, registry};
 
@@ -88,6 +89,14 @@ impl Plugins {
         self.scroll.set_offset(Default::default());
     }
 
+    pub(super) fn can_reset(&self) -> bool {
+        self.ready()
+            && registry()
+                .entries()
+                .iter()
+                .any(|entry| Some(entry.id.as_str()) == self.detail && configurable(entry))
+    }
+
     pub(super) fn ready(&self) -> bool {
         self.draft.is_some()
     }
@@ -119,7 +128,7 @@ impl Section {
     pub(super) fn visible(self) -> bool {
         match self {
             Self::Import => crate::menus::Item::Import.available(),
-            Self::PluginOptions => registry().entries().iter().any(configurable),
+            Self::PluginOptions => !registry().entries().is_empty(),
             _ => true,
         }
     }
@@ -129,10 +138,10 @@ impl Section {
     }
 
     pub(super) fn contains_plugin(self, lang: &str, query: &str) -> bool {
-        registry().entries().iter().any(|entry| {
-            (self == Self::Plugins || configurable(entry))
-                && plugin_settings::matches(entry, lang, query)
-        })
+        registry()
+            .entries()
+            .iter()
+            .any(|entry| plugin_settings::matches(entry, lang, query))
     }
 }
 
@@ -151,10 +160,8 @@ fn sorted<'a>(entries: impl Iterator<Item = &'a Entry>, lang: &str, group: bool)
 }
 
 impl Preferences {
-    pub(super) fn language(&self, cx: &App) -> &'static str {
-        self.owner
-            .upgrade()
-            .map_or(self.draft.language, |w| w.read(cx).settings.language)
+    pub(super) fn language(&self, _cx: &App) -> &'static str {
+        self.draft.language
     }
 
     fn open_plugin_folder(&mut self, cx: &mut Context<Self>) {
@@ -170,23 +177,24 @@ impl Preferences {
         cx.notify();
     }
 
-    pub(super) fn plugin_page(&self, query: &str, compact: bool, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn plugin_page(
+        &mut self,
+        query: &str,
+        compact: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let settings = self.section == Section::PluginOptions;
         let lang = self.language(cx);
         let filter = self.plugins.filter.read(cx).value().trim().to_lowercase();
-        let visible = sorted(
+        let mut visible = sorted(
             registry().entries().iter().filter(|entry| {
-                let in_scope = if settings {
-                    configurable(entry) && self.plugins.detail.is_none_or(|id| id == entry.id)
-                } else {
-                    plugin_settings::matches(entry, lang, &filter)
-                };
-                in_scope && plugin_settings::matches(entry, lang, query)
+                (settings || plugin_settings::matches(entry, lang, &filter))
+                    && plugin_settings::matches(entry, lang, query)
             }),
             lang,
             !settings,
         );
-        let theme = cx.theme();
+
         let mut page = div()
             .id(if settings {
                 "plugin-options-page"
@@ -200,6 +208,46 @@ impl Preferences {
             .flex_col()
             .gap_2();
         if settings {
+            let selected = visible
+                .iter()
+                .copied()
+                .find(|entry| Some(entry.id.as_str()) == self.plugins.detail)
+                .or_else(|| visible.iter().copied().find(|e| configurable(e)))
+                .or_else(|| visible.first().copied());
+            let id = selected.map(|entry| entry.id.as_str());
+            if self.plugins.detail != id {
+                self.plugins.detail = id;
+                cx.notify();
+            }
+            if let Some(selected) = selected {
+                let owner = cx.weak_entity();
+                let options = visible.clone();
+                visible.retain(|entry| entry.id == selected.id);
+                page = page.child(
+                    Button::new("plugin-chooser")
+                        .small()
+                        .w_full()
+                        .label(selected.name(lang).to_owned())
+                        .dropdown_caret(true)
+                        .dropdown_menu(move |mut menu, _, _| {
+                            for entry in &options {
+                                let owner = owner.clone();
+                                let id = entry.id.as_str();
+                                menu = menu.item(
+                                    PopupMenuItem::new(entry.name(lang).to_owned())
+                                        .checked(id == selected.id)
+                                        .on_click(move |_, _, cx| {
+                                            let _ = owner.update(cx, |p, cx| {
+                                                p.plugins.detail = Some(id);
+                                                cx.notify();
+                                            });
+                                        }),
+                                );
+                            }
+                            menu.scrollable(true)
+                        }),
+                );
+            }
             page = page.child(
                 div()
                     .flex()
@@ -218,7 +266,7 @@ impl Preferences {
                     .child(
                         div()
                             .text_sm()
-                            .text_color(theme.muted_foreground)
+                            .text_color(cx.theme().muted_foreground)
                             .child(label("plugins_apply_hint")),
                     ),
             );
@@ -254,28 +302,53 @@ impl Preferences {
                 .child(
                     div()
                         .text_sm()
-                        .text_color(theme.muted_foreground)
+                        .text_color(cx.theme().muted_foreground)
                         .child(label("plugins_restart")),
                 );
         }
         if let Some(error) = self.plugins.error.clone() {
-            page = page.child(div().text_sm().text_color(theme.danger).child(error));
+            page = page.child(div().text_sm().text_color(cx.theme().danger).child(error));
         }
         let mut rows = div().flex().flex_col().pr_2().when(!compact, |d| d.pr_3());
         if visible.is_empty() {
             rows = rows.child(
                 div()
                     .p_3()
-                    .text_color(theme.muted_foreground)
+                    .text_color(cx.theme().muted_foreground)
                     .child(label("doc_no_matches")),
             );
         }
         let mut builtins = None;
         for entry in visible {
             if settings {
-                if let Some(draft) = &self.plugins.draft {
-                    rows = rows.child(self.plugin_options(entry, draft, lang, cx));
+                let mut detail = div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .bg(cx.theme().group_box)
+                    .rounded_md()
+                    .border_1()
+                    .border_color(cx.theme().table_row_border)
+                    .p_2()
+                    .child(self.plugin_row(entry, lang, compact, cx));
+                if configurable(entry) {
+                    if let Some(draft) = &self.plugins.draft {
+                        detail = detail.child(self.plugin_options(entry, draft, lang, cx));
+                    }
+                } else if entry.native_plugin() == Some(itinavis_plugins::Plugin::Import)
+                    && Section::Import.visible()
+                {
+                    detail = detail
+                        .children(self.import_page(cx).into_iter().map(|field| field.element));
+                } else {
+                    detail = detail.child(
+                        div()
+                            .px_2()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(label("plugins_no_options")),
+                    );
                 }
+                rows = rows.child(detail);
             } else {
                 if builtins != Some(entry.builtin) {
                     let group = if entry.builtin {
@@ -291,7 +364,7 @@ impl Preferences {
                             .when(builtins.is_some(), |d| d.mt_3())
                             .px_2()
                             .py_1()
-                            .bg(theme.muted)
+                            .bg(cx.theme().muted)
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(label(group)),
                     );
@@ -306,7 +379,10 @@ impl Preferences {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scrollbar()
-                    .id(("pref-page", self.section as usize))
+                    .id(SharedString::from(format!(
+                        "plugin-option-scroll-{}",
+                        self.plugins.detail.unwrap_or_default()
+                    )))
                     .child(rows),
             )
             .into_any_element()
@@ -412,12 +488,12 @@ impl Preferences {
                     .text_color(color)
                     .child(plugin_settings::status(entry)),
             );
-        if configurable(entry) {
+        if self.section == Section::Plugins {
             controls = controls.child(
                 Button::new(SharedString::from(format!("plugin-configure-{id}")))
                     .icon(assets::IconName::Settings)
-                    .ghost()
                     .small()
+                    .when(!compact, |b| b.label(label("plugin_options")))
                     .accessibility_label(format!("{} · {name}", label("plugin_options")))
                     .tooltip(label("plugin_options"))
                     .on_click(cx.listener(move |form, _, _, cx| {

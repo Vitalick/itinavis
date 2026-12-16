@@ -32,6 +32,7 @@ impl Preferences {
                     menu
                 }),
         )
+        .labelled()
     }
 
     pub(super) fn viewer_fields(&self, cx: &Context<Self>) -> Vec<Field> {
@@ -63,6 +64,7 @@ impl Preferences {
                         menu
                     }),
             )
+            .labelled()
             .hint("preview_limit_hint", cx),
             self.units_field(cx),
             self.check(

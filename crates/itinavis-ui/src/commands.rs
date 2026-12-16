@@ -498,7 +498,8 @@ impl Workspace {
         let slot = self.files.get(&id)?;
         let line = slot.command.as_ref()?;
         let pane = slot.pane.read(cx);
-        (!self.expanded
+        (self.settings.command
+            && !self.expanded
             && slot.attempt.is_none()
             && slot.resume.is_none()
             && !slot.terminal_tab
@@ -560,6 +561,9 @@ impl Workspace {
     }
 
     pub(super) fn can_focus_command(&self, cx: &App) -> bool {
+        if !self.settings.command {
+            return false;
+        }
         let slot = &self.files[&self.active];
         self.command_available(self.active, cx)
             || (slot.attempt.is_none()

@@ -188,7 +188,6 @@ struct Workspace {
     activities: itinavis_files_ui::Activities,
     command_dispatch: Option<Entity<terminal::Dispatch>>,
     command_library: Option<Entity<terminal::Library>>,
-    library_visible: bool,
     command_left: std::rc::Rc<std::cell::Cell<Pixels>>,
     tab_popup: Option<tabs::TabPopup>,
     mode: view::WorkMode,
@@ -277,7 +276,6 @@ impl Workspace {
             activities: itinavis_files_ui::Activities::tabbed(),
             command_dispatch: None,
             command_library: None,
-            library_visible: false,
             command_left: Default::default(),
             tab_popup: None,
             solo: settings.startup.mode != view::WorkMode::Files && !settings.startup.dual,
@@ -755,7 +753,7 @@ impl Workspace {
     }
 
     fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.dismiss_servers(window, cx) {
+        if self.dismiss_sidebar(window, cx) {
             return;
         }
         if cx.stop_active_drag(window) {
@@ -1031,14 +1029,22 @@ impl Render for Workspace {
         let aura = itinavis_files_ui::workspace_background(window.viewport_size(), window, cx);
         self.window_areas.retain_groups(&self.groups);
         if self.files.is_empty() {
-            return commands::without_target(self.empty_window(aura, window, cx), cx);
+            let empty = self.empty_window(aura, window, cx);
+            return if self.settings.command {
+                commands::without_target(empty, cx)
+            } else {
+                empty.into_any_element()
+            };
         }
         let body = if self.expanded && self.shell().is_some() {
             self.terminal_tab_view(self.active, cx)
         } else {
             self.file_area(aura.as_ref(), window, cx)
         };
-        let command_bar = self.bottom_command_bar(window, cx);
+        let command_bar = self
+            .settings
+            .command
+            .then(|| self.bottom_command_bar(window, cx));
         let command_left = self.command_left.clone();
         let work_area = div()
             .flex()
@@ -1048,7 +1054,7 @@ impl Render for Workspace {
             .min_w_0()
             .child(div().min_h_0().flex_1().child(body))
             .relative()
-            .child(commands::footer(command_bar, cx))
+            .when_some(command_bar, |d, bar| d.child(commands::footer(bar, cx)))
             .child(
                 canvas(
                     move |bounds, _, _| command_left.set(bounds.left()),
@@ -1123,11 +1129,11 @@ impl Render for Workspace {
             )
             .on_action(cx.listener(Self::alt_menu))
             .capture_key_down(cx.listener(Self::menu_keys))
-            .when(self.floating_servers(), |d| {
+            .when(self.floating_sidebar(), |d| {
                 // Blank space and toolbar buttons need not take keyboard focus.
                 // The panel, its popups and its toggle occlude this hitbox.
                 d.capture_any_mouse_down(cx.listener(|w, _, win, cx| {
-                    w.dismiss_servers(win, cx);
+                    w.dismiss_sidebar(win, cx);
                 }))
             })
             .child(self.menu_bar(window, cx))

@@ -961,6 +961,11 @@ impl Manager {
             .child(
                 div()
                     .id("ssh-profiles")
+                    .bg(cx.theme().table)
+                    .border_1()
+                    .rounded_md()
+                    .border_color(cx.theme().table_row_border)
+                    .p_1()
                     .test_support()
                     .min_h_0()
                     .flex_1()

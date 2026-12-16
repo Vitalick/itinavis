@@ -7,7 +7,7 @@ The core package runs with an empty `plugins/` directory. Put trusted modules in
 ## Choose a set
 
 - **Settings > Plugins** lists built-in modules first, followed by external modules. Each group is sorted by the displayed name. Search for a name, ID, type or dependency. The checkbox controls loading on the next start. The status shows the current session. A missing required dependency blocks the affected module. Optional dependencies add features when available.
-- **Plugin settings** appears only when a loaded module declares options. For example, change image orientation handling or the table column width. Apply the changes and reopen the preview. Cancelling leaves the last applied values in place.
+- Open **Plugin settings** from a row in the list. Use the dropdown to switch modules. Each page shows the module status and any options it provides, such as image orientation handling or table column width. Apply the changes and reopen the preview. Cancelling leaves the last applied values in place.
 - If a provider fails to load, the other modules remain available. A restored tab displays the missing plugin ID. Restore or enable the module and restart to use that tab again.
 - Run `itinavis-cli plugins` to print the same registry. `--workspace DIRECTORY` or `--portable` selects the profile. For a single process, `ITINAVIS_DISABLE_PLUGINS=ssh,s3` disables the named modules.
 - On Windows, run `.\Install-Itinavis.ps1 -CoreOnly` in the extracted package for a new local installation. With a full archive, `.\Install-Itinavis.ps1 -Plugins sftp,json,markdown` installs those modules and SSH. Selecting HTTP adds WebDAV and the shared network service. Selecting S3 or WebDAV also adds that service. Selective updates retain other installed modules. Use Settings to disable them.
@@ -23,7 +23,7 @@ Both packages ship the same UI and CLI executables. Local files, local shells, t
 | `s3`, `webdav` | `filesystem-s3`, `filesystem-webdav` | Object storage and WebDAV. Both require `network`. |
 | `ftp` | `filesystem-ftp` | FTP and FTPS. Independent of `network`. |
 | `http` | `filesystem-http` | HTTP and HTTPS files. Requires `webdav`. |
-| `sql`, `import` | `interface-sql`, `interface-import` | SQLite queries and XML session import |
+| `sql`, `import` | `interface-sql`, `interface-import` | SQLite queries and import of INI settings and XML sessions |
 | `analysis` | `multi-analysis` | Disk usage data and map layout |
 | `json`, `toml`, `yaml`, `markdown` | `viewer-json`, `viewer-toml`, `viewer-yaml`, `viewer-markdown` | Independent formatted document previews |
 | `image`, `pdf` | `viewer-image`, `viewer-pdf` | Still images and PDF pages. PDF is available on Windows. |
@@ -34,7 +34,7 @@ Both packages ship the same UI and CLI executables. Local files, local shells, t
 
 Each viewer plugin depends on the built-in `viewer`. With a formatter disabled, F3 and Ctrl+Q keep the source view and syntax highlighting. With a media plugin missing, the viewer can still show the file prefix as text or hex. Markdown outlines and tables run inside the native viewers. The standalone programs under `sdk/examples` demonstrate the executable protocol. See the [viewer SDK](sdk/itinavis-viewer-sdk/README.md) to associate custom extensions with existing languages or supply your own syntax tokens.
 
-**Network > Import servers from XML** opens a preview. Each skipped profile names its unavailable provider. A combined session can use its remaining channel. Review the selected rows and apply the changes explicitly. Opening the preview never connects to a server.
+The **import** plugin handles both formats. Open **Settings > Import settings** to choose an INI file and its encoding or import server profiles from XML. **Network > Import servers from XML** also opens the XML preview. Each skipped profile names its unavailable provider. A combined session can use its remaining channel. Review the selected rows and apply the changes explicitly. Opening the preview never connects to a server.
 
 ## Windows modules
 

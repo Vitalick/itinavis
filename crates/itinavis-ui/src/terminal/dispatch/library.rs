@@ -1,6 +1,6 @@
 //! Command library. The side panel edits a draft and never sends it.
 use super::*;
-use gpui_kit::component::input::Textarea;
+use gpui_kit::component::{Selectable as _, input::Textarea, scroll::ScrollableElement};
 mod store;
 use store::Entries;
 
@@ -19,17 +19,18 @@ pub(crate) struct Library {
 }
 
 impl Workspace {
+    pub(crate) fn ensure_library(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if self.command_library.is_none() {
+            let owner = cx.weak_entity();
+            self.command_library = Some(cx.new(|cx| Library::new(owner, win, cx)));
+        }
+    }
+
     pub(crate) fn toggle_library(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         self.expanded = false;
-        self.library_visible = !self.library_visible;
-        if self.library_visible {
-            if !self.server_view.pinned {
-                self.server_view.visible = false;
-            }
-            if self.command_library.is_none() {
-                let owner = cx.weak_entity();
-                self.command_library = Some(cx.new(|cx| Library::new(owner, win, cx)));
-            }
+        self.server_view.commands_visible = !self.server_view.commands_visible;
+        if self.server_view.commands_visible {
+            self.ensure_library(win, cx);
             if let Some(view) = &self.command_library {
                 win.focus(&view.read(cx).filter.focus_handle(cx), cx);
             }
@@ -98,6 +99,23 @@ impl Library {
             cx.notify()
         })
         .detach();
+        let name = cx.new(|cx| InputState::new(win, cx).placeholder(label("snippet_example")));
+        let text = cx.new(|cx| TextareaState::new(win, cx).auto_grow(2, 6));
+        let variable = cx.new(|cx| InputState::new(win, cx).placeholder(label("snippet_param")));
+        for field in [&name, &variable] {
+            cx.subscribe(field, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            })
+            .detach();
+        }
+        cx.subscribe(&text, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        })
+        .detach();
         Self::reload(cx);
         Self {
             owner,
@@ -108,9 +126,9 @@ impl Library {
             page: 0,
             busy: true,
             status: None,
-            name: cx.new(|cx| InputState::new(win, cx).placeholder(label("snippet_name"))),
-            text: cx.new(|cx| TextareaState::new(win, cx).rows(4)),
-            variable: cx.new(|cx| InputState::new(win, cx).placeholder(label("snippet_param"))),
+            name,
+            text,
+            variable,
         }
     }
 
@@ -141,6 +159,19 @@ impl Library {
             });
         })
         .detach();
+    }
+
+    fn new_command(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.name.update(cx, |input, cx| {
+            input.set_value("", win, cx);
+            input.focus(win, cx);
+        });
+        self.text
+            .update(cx, |input, cx| input.set_value("", win, cx));
+        self.variable
+            .update(cx, |input, cx| input.set_value("", win, cx));
+        self.status = None;
+        cx.notify();
     }
 
     fn choose(&mut self, name: String, import: bool, win: &mut Window, cx: &mut Context<Self>) {
@@ -287,7 +318,31 @@ impl Library {
 impl Render for Library {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let query = self.filter.read(cx).value().trim().to_lowercase();
-        let mut list = div().flex().flex_col().gap_1();
+        let owner = self.owner.upgrade();
+        let pinned = owner
+            .as_ref()
+            .is_some_and(|w| w.read(cx).server_view.commands_pinned);
+        let command = owner.as_ref().is_some_and(|w| w.read(cx).settings.command);
+        let name = self.name.read(cx).value();
+        let body = self.text.read(cx).value();
+        let parameterized = body.contains("{{value}}");
+        let can_insert = command
+            && !body.trim().is_empty()
+            && (!parameterized || !self.variable.read(cx).value().is_empty());
+        let pin_label = label(if pinned {
+            "snippet_unpin"
+        } else {
+            "snippet_pin"
+        });
+        let mut list = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .p_1()
+            .bg(cx.theme().table)
+            .rounded_md()
+            .border_1()
+            .border_color(cx.theme().table_row_border);
         let entries = [(true, &self.imported), (false, &self.saved)]
             .into_iter()
             .flat_map(|(legacy, map)| map.iter().map(move |(n, b)| (legacy, n, b)))
@@ -298,6 +353,22 @@ impl Render for Library {
             })
             .collect::<Vec<_>>();
         let pages = entries.len().div_ceil(4).max(1);
+        self.page = self.page.min(pages - 1);
+        if entries.is_empty() {
+            list = list.child(
+                div()
+                    .p_1()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(label(if self.busy {
+                        "loading"
+                    } else if query.is_empty() {
+                        "snippet_empty"
+                    } else {
+                        "doc_no_matches"
+                    })),
+            );
+        }
         for (i, (legacy, name, _)) in entries.into_iter().enumerate().skip(4 * self.page).take(4) {
             let name = name.clone();
             let caption = if legacy {
@@ -308,6 +379,10 @@ impl Render for Library {
             list = list.child(
                 Button::new(SharedString::from(format!("saved-command-{i}")))
                     .small()
+                    .ghost()
+                    .w_full()
+                    .justify_start()
+                    .selected(self.name.read(cx).value().as_str() == name)
                     .label(caption)
                     .disabled(self.busy)
                     .on_click(
@@ -321,6 +396,7 @@ impl Render for Library {
                 .disabled(self.busy)
                 .label(label(key))
         };
+        let pin = self.owner.clone();
         let close = self.owner.clone();
         let import = btn("snippet_import").on_click(cx.listener(Self::import));
         div()
@@ -345,6 +421,23 @@ impl Render for Library {
                             .child(label("snippet_library")),
                     )
                     .child(
+                        Button::new("pin-library")
+                            .small()
+                            .ghost()
+                            .icon(crate::assets::IconName::Pin)
+                            .selected(pinned)
+                            .toggled(pinned)
+                            .tooltip(pin_label.clone())
+                            .accessibility_label(pin_label)
+                            .on_click(move |_, win, cx| {
+                                let _ = pin.update(cx, |w, cx| {
+                                    w.server_view.commands_pinned = !w.server_view.commands_pinned;
+                                    win.focus(&w.server_focus, cx);
+                                    cx.notify();
+                                });
+                            }),
+                    )
+                    .child(
                         Button::new("close-library")
                             .small()
                             .ghost()
@@ -357,17 +450,18 @@ impl Render for Library {
             )
             .child(
                 div()
-                    .id("library-content")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
+                    .id("library-content")
                     .child(
                         div()
                             .flex()
                             .flex_col()
-                            .gap_2()
+                            .gap_1()
                             .child(
                                 Input::new(&self.filter)
+                                    .small()
                                     .cleanable(true)
                                     .aria_label(label("snippet_search")),
                             )
@@ -377,26 +471,35 @@ impl Render for Library {
                                     .gap_1()
                                     .items_center()
                                     .flex_wrap()
+                                    .when(pages > 1, |d| {
+                                        d.child(
+                                            Button::new("snippet-prev")
+                                                .small()
+                                                .label("‹")
+                                                .disabled(self.page == 0)
+                                                .on_click(cx.listener(|s, _, _, cx| {
+                                                    s.page = s.page.saturating_sub(1);
+                                                    cx.notify()
+                                                })),
+                                        )
+                                        .child(format!("{}/{pages}", self.page + 1))
+                                        .child(
+                                            Button::new("snippet-next")
+                                                .small()
+                                                .label("›")
+                                                .disabled(self.page + 1 >= pages)
+                                                .on_click(cx.listener(move |s, _, _, cx| {
+                                                    s.page = (s.page + 1).min(pages - 1);
+                                                    cx.notify()
+                                                })),
+                                        )
+                                    })
                                     .child(
-                                        Button::new("snippet-prev")
-                                            .small()
-                                            .label("‹")
-                                            .disabled(self.page == 0)
-                                            .on_click(cx.listener(|s, _, _, cx| {
-                                                s.page = s.page.saturating_sub(1);
-                                                cx.notify()
-                                            })),
-                                    )
-                                    .child(format!("{}/{pages}", self.page + 1))
-                                    .child(
-                                        Button::new("snippet-next")
-                                            .small()
-                                            .label("›")
-                                            .disabled(self.page + 1 >= pages)
-                                            .on_click(cx.listener(move |s, _, _, cx| {
-                                                s.page = (s.page + 1).min(pages - 1);
-                                                cx.notify()
-                                            })),
+                                        btn("snippet_new")
+                                            .icon(crate::assets::IconName::Plus)
+                                            .on_click(
+                                                cx.listener(|s, _, win, cx| s.new_command(win, cx)),
+                                            ),
                                     )
                                     .child(
                                         Button::new("snippet-refresh")
@@ -415,33 +518,84 @@ impl Render for Library {
                                     .child(import),
                             )
                             .child(list)
-                            .child(Input::new(&self.name).aria_label(label("snippet_name")))
-                            .child(Textarea::new(&self.text).aria_label(label("command")))
-                            .child(Input::new(&self.variable).aria_label(label("snippet_param")))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(label("snippet_name")),
+                            )
+                            .child(
+                                Input::new(&self.name)
+                                    .small()
+                                    .aria_label(label("snippet_name")),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(label("command")),
+                            )
+                            .child(
+                                Textarea::new(&self.text)
+                                    .small()
+                                    .aria_label(label("command")),
+                            )
+                            .when(parameterized, |d| {
+                                d.child(
+                                    Input::new(&self.variable)
+                                        .small()
+                                        .aria_label(label("snippet_param")),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(label(if command {
+                                        "snippet_help"
+                                    } else {
+                                        "needs_command"
+                                    })),
+                            )
                             .child(
                                 div()
                                     .text_xs()
                                     .text_color(cx.theme().muted_foreground)
                                     .child(label("snippet_warning")),
-                            )
-                            .when_some(self.status, |d, k| d.child(label(k)))
-                            .child(
-                                div()
-                                    .flex()
-                                    .gap_1()
-                                    .flex_wrap()
-                                    .child(btn("doc_save").on_click(
-                                        cx.listener(|s, _, win, cx| s.modify(false, win, cx)),
-                                    ))
-                                    .child(btn("delete").on_click(
-                                        cx.listener(|s, _, win, cx| s.modify(true, win, cx)),
-                                    ))
-                                    .child(
-                                        btn("snippet_insert")
-                                            .primary()
-                                            .on_click(cx.listener(Self::insert)),
-                                    ),
                             ),
+                    ),
+            )
+            .when_some(self.status, |d, k| d.child(div().text_xs().child(label(k))))
+            .child(
+                div()
+                    .border_t_1()
+                    .border_color(cx.theme().border)
+                    .pt_2()
+                    .flex()
+                    .items_center()
+                    .flex_shrink_0()
+                    .gap_1()
+                    .flex_wrap()
+                    .child(
+                        btn("doc_save")
+                            .disabled(self.busy || name.trim().is_empty() || body.trim().is_empty())
+                            .on_click(cx.listener(|s, _, win, cx| s.modify(false, win, cx))),
+                    )
+                    .child(
+                        Button::new("delete")
+                            .small()
+                            .ghost()
+                            .icon(crate::assets::IconName::Trash)
+                            .tooltip(label("delete"))
+                            .accessibility_label(label("delete"))
+                            .disabled(self.busy || !self.saved.contains_key(name.trim()))
+                            .on_click(cx.listener(|s, _, win, cx| s.modify(true, win, cx))),
+                    )
+                    .child(
+                        btn("snippet_insert")
+                            .disabled(self.busy || !can_insert)
+                            .primary()
+                            .on_click(cx.listener(Self::insert)),
                     ),
             )
     }

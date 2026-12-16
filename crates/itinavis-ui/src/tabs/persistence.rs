@@ -305,6 +305,7 @@ impl Workspace {
             server_view: {
                 let mut state = self.server_view;
                 state.visible &= state.pinned;
+                state.commands_visible &= state.commands_pinned;
                 state
             },
             placement: self.placement.clone(),

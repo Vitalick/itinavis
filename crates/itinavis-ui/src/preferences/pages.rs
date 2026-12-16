@@ -21,6 +21,17 @@ impl Field {
         }
     }
 
+    pub(super) fn labelled(mut self) -> Self {
+        self.element = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(label(self.keys[0]))
+            .child(self.element)
+            .into_any_element();
+        self
+    }
+
     pub(super) fn matches(&self, query: &str) -> bool {
         self.keys
             .iter()
@@ -56,6 +67,92 @@ impl Role {
 }
 
 impl Preferences {
+    pub(super) fn grouped_fields(&self, rows: Vec<Field>, compact: bool, cx: &App) -> Vec<Div> {
+        // Keep the search order, collecting adjacent settings under one heading.
+        let mut blocks: Vec<(&str, Vec<AnyElement>)> = Vec::new();
+        for row in rows {
+            let group = match (self.section, row.keys[0]) {
+                (Section::Bars, "bar_menus") => "bar_menus",
+                (
+                    Section::Bars,
+                    "top_bar" | "side_bar" | "pref_rail" | "pref_command" | "buttons",
+                ) => "pref_visibility",
+                (Section::Bars, _) => "bar_order",
+                (Section::Listing, "file_design" | "startup_listing") => "pref_layout_group",
+                (
+                    Section::Listing,
+                    "hidden_badge" | "show_hidden" | "dim_hidden" | "dot_files" | "show_system",
+                ) => "pref_hidden_group",
+                (Section::Listing, _) => "pref_display_group",
+                (Section::Startup, "ask_at_start" | "start_server" | "use_question") => {
+                    "pref_session_group"
+                }
+                (Section::Startup, _) => "pref_layout_group",
+                (Section::Tabs, "tab_double_click" | "pref_legacy") => "pref_input_group",
+                (Section::Tabs, _) => "pref_display_group",
+                (Section::Marking, "right_button" | "pref_context") => "pref_mouse_group",
+                (Section::Marking, _) => "pref_keys_group",
+                (Section::Navigation, "show_path_bar" | "crumb_bar") => "pref_path_group",
+                (Section::Navigation, key)
+                    if key == "show_status" || key.starts_with("status_") =>
+                {
+                    "pref_status_group"
+                }
+                (Section::Transfers, key) if key.starts_with("tx_sound") => "pref_sound_group",
+                (Section::Transfers, key)
+                    if key.starts_with("tx_notice") || key == "tx_duration" =>
+                {
+                    "pref_notice_group"
+                }
+                (Section::Files, "doc_formats") => "doc_formats",
+                (Section::Files, _) => "pref_display_group",
+                _ => "",
+            };
+            if let Some((name, fields)) = blocks.last_mut()
+                && *name == group
+            {
+                fields.push(row.element);
+            } else {
+                blocks.push((group, vec![row.element]));
+            }
+        }
+        let theme = cx.theme();
+        blocks
+            .into_iter()
+            .map(|(key, fields)| {
+                let block = div()
+                    .flex()
+                    .flex_col()
+                    .min_w_0()
+                    .flex_shrink_0()
+                    .gap_3()
+                    .when(compact, |d| d.gap_2());
+                if self.section == Section::Selection {
+                    return block.children(fields);
+                }
+                block
+                    .rounded_md()
+                    .border_1()
+                    .border_color(theme.table_row_border)
+                    .bg(theme.group_box)
+                    .p_3()
+                    .when(compact, |d| d.p_2())
+                    .when(!key.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .pb_2()
+                                .border_b_1()
+                                .border_color(theme.table_row_border)
+                                .child(label(key)),
+                        )
+                    })
+                    .children(fields)
+            })
+            .collect()
+    }
+
     fn profile_field(&self, cx: &Context<Self>) -> Field {
         let selected = self.draft.startup_profile;
         let name = selected.map_or_else(
@@ -153,48 +250,80 @@ impl Preferences {
         change: impl Fn(&mut Self, T) + 'static,
         cx: &Context<Self>,
     ) -> Field {
-        let vertical = matches!(
-            key,
-            "startup_open"
-                | "navigation_question"
-                | "terminal_colors"
-                | "pane_navigation"
-                | "tab_double_click"
-                | "use_question"
-        );
-        let inline = matches!(
-            key,
-            "row_role" | "family" | "weight" | "ink" | "fill" | "left_key"
-        );
-        let radios = if vertical {
-            RadioGroup::vertical(key)
+        let inline = matches!(key, "row_role" | "family" | "weight" | "ink" | "fill");
+        let caption = div()
+            .text_color(cx.theme().muted_foreground)
+            .child(label(key));
+        let row = if inline {
+            div()
+                .flex()
+                .gap_2()
+                .items_center()
+                .child(caption.w(rems(6.5)).flex_shrink_0())
+                .child(
+                    RadioGroup::horizontal(key)
+                        .selected_index(choices.iter().position(|(_, v)| *v == selected))
+                        .children(choices.map(|(key, _)| Radio::new(key).label(label(key))))
+                        .on_change(cx.listener(move |form, ix: &usize, _, cx| {
+                            change(form, choices[*ix].1);
+                            cx.notify();
+                        })),
+                )
         } else {
-            RadioGroup::horizontal(key)
+            let owner = cx.weak_entity();
+            let change = std::rc::Rc::new(change);
+            let name = choices
+                .iter()
+                .find(|(_, value)| *value == selected)
+                .map_or_else(|| label("import_default"), |(key, _)| label(key));
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .min_w_0()
+                .child(caption)
+                .child(
+                    Button::new(key)
+                        .small()
+                        .w_full()
+                        .accessibility_label(format!("{} · {name}", label(key)))
+                        .label(name)
+                        .dropdown_caret(true)
+                        .dropdown_menu(move |mut menu, _, _| {
+                            for (option, value) in choices {
+                                let owner = owner.clone();
+                                let change = change.clone();
+                                menu = menu.item(
+                                    PopupMenuItem::element(move |_, _| {
+                                        div()
+                                            .id(option)
+                                            .test_support()
+                                            .truncate()
+                                            .child(label(option))
+                                    })
+                                    .accessibility_label(label(option))
+                                    .checked(value == selected)
+                                    .on_click(
+                                        move |_, win, cx| {
+                                            let _ = owner.update(cx, |form, cx| {
+                                                let before =
+                                                    (form.draft.language, form.draft.appearance);
+                                                change(form, value);
+                                                if before
+                                                    != (form.draft.language, form.draft.appearance)
+                                                {
+                                                    form.preview(win, cx);
+                                                }
+                                                cx.notify();
+                                            });
+                                        },
+                                    ),
+                                );
+                            }
+                            menu.scrollable(true)
+                        }),
+                )
         };
-        let row = div()
-            .flex()
-            .gap_2()
-            .when(inline, |d| d.items_center())
-            .when(!inline, |d| d.flex_col())
-            .child(
-                div()
-                    .when(inline, |d| {
-                        d.w(rems(6.5))
-                            .flex_shrink_0()
-                            .text_color(cx.theme().muted_foreground)
-                    })
-                    .when(!inline, |d| d.font_weight(FontWeight::SEMIBOLD))
-                    .child(label(key)),
-            )
-            .child(
-                radios
-                    .selected_index(choices.iter().position(|(_, v)| *v == selected))
-                    .children(choices.map(|(key, _)| Radio::new(key).label(label(key))))
-                    .on_change(cx.listener(move |form, ix: &usize, _, cx| {
-                        change(form, choices[*ix].1);
-                        cx.notify();
-                    })),
-            );
         let mut field = Field::new(key, row);
         field.keys.extend(choices.map(|(key, _)| key));
         field
@@ -231,40 +360,15 @@ impl Preferences {
                     |p, v| p.draft.language = v,
                     cx,
                 ),
-                self.check("buttons", draft.buttons, |p, v| p.draft.buttons = v, cx),
+                self.choice(
+                    "pref_theme",
+                    [Appearance::System, Appearance::Light, Appearance::Dark].map(|a| (a.key(), a)),
+                    draft.appearance,
+                    |p, value| p.draft.appearance = value,
+                    cx,
+                ),
             ],
             Section::Plugins | Section::PluginOptions => Vec::new(),
-            Section::Appearance => {
-                let mode = if draft.appearance == Appearance::System {
-                    self.manual_appearance
-                } else {
-                    draft.appearance
-                };
-                vec![
-                    self.check(
-                        "system",
-                        draft.appearance == Appearance::System,
-                        |p, value| {
-                            p.draft.appearance = if value {
-                                Appearance::System
-                            } else {
-                                p.manual_appearance
-                            };
-                        },
-                        cx,
-                    ),
-                    self.choice(
-                        "switch_theme",
-                        [Appearance::Light, Appearance::Dark].map(|a| (a.key(), a)),
-                        mode,
-                        |p, value| {
-                            p.manual_appearance = value;
-                            p.draft.appearance = value;
-                        },
-                        cx,
-                    ),
-                ]
-            }
             Section::Startup => {
                 let mut fields = self.opening_fields(cx);
                 if draft.opening() == Some(FolderMode::Current)
@@ -478,6 +582,15 @@ impl Preferences {
                     cx,
                 )
                 .hint("right_marks_hint", cx),
+                #[cfg(windows)]
+                self.choice(
+                    "pref_context",
+                    [("pref_context_shell", true), ("pref_context_app", false)],
+                    self.options().system_context_menu,
+                    |p, v| p.edit(|o| o.system_context_menu = v),
+                    cx,
+                )
+                .hint("pref_context_hint", cx),
                 self.choice(
                     "folder_space",
                     [

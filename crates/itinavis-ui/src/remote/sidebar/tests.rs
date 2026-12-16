@@ -116,3 +116,55 @@ async fn resize_server_list_from_either_side_and_restore_its_width(cx: &mut Test
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+async fn sidebar_can_stack_and_pin_both_tools_independently(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1400.), px(920.)));
+    cx.run_until_parked();
+    let click = |cx: &mut TestAppContext, id: &'static str| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click(id, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    click(cx, "server-button");
+    click(cx, "commands-library");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let a = win.find("server-list").bounds();
+        let b = win.find("library-panel").bounds();
+        assert_eq!(a.left(), b.left());
+        assert!(a.bottom() <= b.top() && a.size.height > px(150.) && b.size.height > px(150.));
+    })
+    .unwrap();
+    click(cx, "pin-library");
+    click(cx, "pin-servers");
+    workspace.update(cx, |w, _| {
+        assert!(w.server_view.commands_pinned && w.server_view.pinned);
+        assert!(w.servers_visible() && w.server_view.commands_visible);
+    });
+    click(cx, "server-button");
+    workspace.update(cx, |w, _| {
+        assert!(!w.servers_visible() && w.server_view.commands_visible)
+    });
+    click(cx, "commands-library");
+    workspace.update(cx, |w, _| assert!(!w.server_view.commands_visible));
+}

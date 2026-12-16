@@ -1,4 +1,4 @@
-// Modified for Itinavis to interpolate button interaction colours.
+// Modified for Itinavis to share button surfaces and interpolate interaction colours.
 use crate::motion::{Pointer, mix};
 use gpui_base::LogicalStyledExt as _;
 use std::{rc::Rc, time::Duration};
@@ -786,6 +786,18 @@ impl RenderOnce for Button {
                 !disabled && cx.theme().shadow && normal_style.shadow,
                 |this| this.shadow_xs(),
             )
+            .when(
+                !disabled && self.variant.is_default() && !self.outline,
+                |this| {
+                    this.shadow(vec![gpui::BoxShadow {
+                        inset: false,
+                        color: Hsla::black().opacity(0.09),
+                        offset: gpui::point(gpui::px(0.), gpui::px(1.)),
+                        blur_radius: gpui::px(3.),
+                        spread_radius: gpui::px(0.),
+                    }])
+                },
+            )
             .when(!style.no_padding(), |this| {
                 if self.label.is_none() && children.is_empty() {
                     // Icon Button
@@ -1304,6 +1316,16 @@ impl ButtonVariant {
     }
 
     fn normal(&self, outline: bool, cx: &mut App) -> ButtonVariantStyle {
+        if self.is_default() && !outline {
+            let theme = cx.theme();
+            return ButtonVariantStyle {
+                bg: theme.button.opacity(0.86).into(),
+                border: theme.border.opacity(0.58),
+                fg: theme.foreground.blend(theme.muted_foreground.opacity(0.50)),
+                underline: false,
+                shadow: false,
+            };
+        }
         let bg = self.bg_color(outline, cx);
         let border = self.border_color(outline, cx);
         let fg = self.text_color(outline, cx);

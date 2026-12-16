@@ -34,7 +34,7 @@ impl Plugins {
             return;
         };
         for entry in registry().entries().iter().filter(|e| configurable(e)) {
-            if self.detail.is_some_and(|id| id != entry.id) {
+            if self.detail != Some(entry.id.as_str()) {
                 continue;
             }
             for field in entry.settings() {
@@ -79,15 +79,7 @@ impl Preferences {
             .flex_col()
             .flex_shrink_0()
             .gap_3()
-            .pb_4()
-            .child(
-                div()
-                    .bg(cx.theme().muted)
-                    .px_2()
-                    .py_1()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(entry.name(lang)),
-            )
+            .pb_2()
             .children(entry.settings().iter().map(|field| {
                 let value = draft.value(&entry.id, &field.key).unwrap_or(&field.default);
                 let caption = field.description(lang);
