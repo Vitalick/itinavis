@@ -124,6 +124,18 @@ fn attach(stream: channel::Stream) -> Result<Location, ConnectError> {
         ) {
             bind_tree(tree);
         }
+        if let (Some(search), Some(bind_search)) = (
+            itinavis_plugins::native_symbol::<channel::SearchText>(
+                Plugin::Ssh,
+                b"itinavis_ssh_search_text_v1\0",
+            ),
+            itinavis_plugins::native_symbol::<channel::BindSearchText>(
+                Plugin::Sftp,
+                b"itinavis_sftp_bind_search_text_v1\0",
+            ),
+        ) {
+            bind_search(search);
+        }
     }
     let id = client.request::<Result<u64, ConnectError>>(None, stream)??;
     Ok(client.handle(id)?.into_location()?)

@@ -17,6 +17,7 @@ use tokio::{
 };
 mod copy;
 mod listing;
+mod search;
 mod tree;
 
 // Classify a failure for callers without losing the server's diagnostic.
@@ -80,6 +81,51 @@ fn child(folder: &Path, name: &str) -> io::Result<PathBuf> {
 }
 
 impl Remote {
+    // A sudo upload creates its temporary file as root. Retain the destination's
+    // owner on replacement, without restoring privilege bits on changed data.
+    // Issue FSETSTAT on the checked handle, not a second lookup of the path.
+    fn retain_owner(&self, staged: &Path, target: &Path) -> io::Result<()> {
+        let staged = wire(staged)?;
+        let target = wire(target)?;
+        self.runtime.block_on(async {
+            let old = self
+                .sftp
+                .symlink_metadata(target)
+                .await
+                .map_err(sftp_error)?;
+            let new = self
+                .sftp
+                .symlink_metadata(&staged)
+                .await
+                .map_err(sftp_error)?;
+            if old.file_type() != FileType::File || new.file_type() != FileType::File {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            let (Some(uid), Some(gid), Some(mode)) = (old.uid, old.gid, new.permissions) else {
+                return Err(io::ErrorKind::Unsupported.into());
+            };
+            if new.uid == Some(uid) && new.gid == Some(gid) && mode & 0o7000 == 0 {
+                return Ok(());
+            }
+            let file = self.sftp.open(&staged).await.map_err(sftp_error)?;
+            let result = async {
+                if !copy::same_file(&new, &file.metadata().await.map_err(sftp_error)?) {
+                    return Err(io::ErrorKind::AlreadyExists.into());
+                }
+                file.set_metadata(FileAttributes {
+                    uid: Some(uid),
+                    gid: Some(gid),
+                    permissions: Some(mode & 0o777),
+                    ..Default::default()
+                })
+                .await
+                .map_err(sftp_error)
+            }
+            .await;
+            result.and(file.close().await)
+        })
+    }
+
     fn new_target(&self, path: &Path) -> io::Result<String> {
         let target = wire(path)?;
         match self.runtime.block_on(self.sftp.symlink_metadata(&target)) {
@@ -181,6 +227,9 @@ impl FileSource for Remote {
     }
 
     fn replace_file(&self, staged: &Path, target: &Path) -> io::Result<()> {
+        if self.elevated {
+            self.retain_owner(staged, target)?;
+        }
         // SFTP v3 cannot atomically replace an existing name. Keep the previous
         // data under an exclusive sibling until the verified new file is live.
         let backup =
@@ -259,6 +308,27 @@ impl FileSource for Remote {
         check()?;
         match result {
             Ok(tree) => Ok(Some(tree)),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => Err(error),
+            Err(_) => Ok(None),
+        }
+    }
+
+    fn search_text(
+        &self,
+        root: &Path,
+        paths: &[PathBuf],
+        text: &str,
+        case: bool,
+        check: &dyn Fn() -> io::Result<()>,
+    ) -> io::Result<Option<std::collections::HashMap<PathBuf, bool>>> {
+        check()?;
+        if self.elevated {
+            return Ok(None);
+        }
+        let result = search::run(self, root, paths, text, case, check);
+        check()?;
+        match result {
+            Ok(found) => Ok(Some(found)),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => Err(error),
             Err(_) => Ok(None),
         }

@@ -174,6 +174,20 @@ pub trait FileSource: Send + Sync + std::any::Any {
     ) -> io::Result<Option<TreeListing>> {
         self.flat_tree(root, check)
     }
+    /// Optional literal text scan of regular files selected from a verified flat
+    /// tree. Paths are absolute and restricted to the given root. Return None
+    /// for unsupported queries and omit uncertain files from the result so
+    /// the caller can decode them normally. Never follow links to run a scan.
+    fn search_text(
+        &self,
+        _root: &Path,
+        _paths: &[PathBuf],
+        _text: &str,
+        _case: bool,
+        _check: &dyn Fn() -> io::Result<()>,
+    ) -> io::Result<Option<std::collections::HashMap<PathBuf, bool>>> {
+        Ok(None)
+    }
     fn preview(&self, file: &Path, _limit: u64) -> io::Result<Box<dyn Read + Send>> {
         self.open(file)
     }
@@ -275,6 +289,16 @@ pub struct Location {
 }
 
 impl Location {
+    /// Format a provider path for display without changing its storage identity.
+    pub fn display_path(&self) -> String {
+        let text = self.source.display_path(&self.path);
+        if self.source.is_remote() && !self.source.virtual_directories() {
+            text.replace('\\', "/")
+        } else {
+            text
+        }
+    }
+
     pub fn storage_path(&self) -> PathBuf {
         self.source.storage_path(&self.path)
     }

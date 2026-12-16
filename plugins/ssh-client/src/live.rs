@@ -56,6 +56,8 @@ fn roundtrip() {
     let src = ssh.files().unwrap();
     let dst = ssh.files().unwrap();
     drop(ssh);
+    check_text_search(&src);
+    check_editor_save(&src, &src);
     let name = src.path.join("sdk-проба.bin");
     let other = dst.path.join("sdk-copy.bin");
     let bytes = (0..=255u8)
@@ -87,6 +89,98 @@ fn roundtrip() {
         .remove(&name, itinavis_files::Kind::File)
         .unwrap();
 }
+
+// Exercise the exact editor flow through both SDK handles and the installed
+// SFTP provider, including a mixed-separator path on a Windows client.
+fn check_editor_save(folder: &Location, editor: &Location) {
+    use itinavis_files::{Kind, document::Document};
+    let source = &folder.source;
+    let root = folder.path.join("editor тест");
+    let nested = root.join("dynamic");
+    source.create_dir(&root).unwrap();
+    source.create_dir(&nested).unwrap();
+    let path = nested.join("sd_valkey.yml");
+    let initial = "targets:\r\n  - localhost\r\n";
+    source.write_new(&path, &mut initial.as_bytes()).unwrap();
+    let info = || source.transfer_info(&path).unwrap().unwrap().metadata;
+    let mut before = info();
+    before.permissions = Some(0o640);
+    source.set_file_info(&path, &before, false, true).unwrap();
+    let original = Document::open(editor.at(path.clone())).unwrap();
+    let saved = original.save("targets:\n  - новый\n", None).unwrap();
+    assert_eq!(saved.body(), "targets:\n  - новый\n");
+    let mut raw = String::new();
+    source
+        .open(&path)
+        .unwrap()
+        .read_to_string(&mut raw)
+        .unwrap();
+    assert_eq!(raw, "targets:\r\n  - новый\r\n");
+    assert_eq!(info().permissions, before.permissions);
+    assert_eq!(info().uid, before.uid);
+    assert_eq!(info().gid, before.gid);
+    assert!(
+        matches!(original.save("stale", None), Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists)
+    );
+    let saved = saved.save("second\n", None).unwrap();
+    assert_eq!(saved.body(), "second\n");
+    let reopened = Document::open(folder.at(path.clone())).unwrap();
+    assert_eq!(reopened.body(), "second\n");
+    assert_eq!(source.list(&nested).unwrap().len(), 1);
+    source.remove(&path, Kind::File).unwrap();
+    source.remove(&nested, Kind::Folder).unwrap();
+    source.remove(&root, Kind::Folder).unwrap();
+}
+
+fn check_text_search(folder: &itinavis_files::Location) {
+    use itinavis_files::Kind;
+    let root = folder.path.join("search ' $HOME; $(printf literal)");
+    let source = &folder.source;
+    source.create_dir(&root).unwrap();
+    let paths = ["one", "два", "utf16", "K", "empty\nline"].map(|name| root.join(name));
+    let content: [&[u8]; 5] = [
+        b"data\0HELLO WORLD -e $(printf shell) .* ",
+        "Поиск".as_bytes(),
+        b"\xff\xfeH\0i\0",
+        "K".as_bytes(),
+        b"hello world",
+    ];
+    for (path, mut bytes) in paths.iter().zip(content) {
+        source.write_new(path, &mut bytes).unwrap();
+    }
+    let inventory = source
+        .flat_tree(&root, &|| Ok(()))
+        .unwrap()
+        .expect("GNU find");
+    assert_eq!(inventory[&root].len(), paths.len());
+    let search = |text, case| {
+        source
+            .search_text(&root, &paths, text, case, &|| Ok(()))
+            .unwrap()
+            .expect("grep")
+    };
+    let hits = search("hello world", false);
+    assert!(hits[&paths[0]]);
+    assert!(!hits[&paths[1]]);
+    assert!(!hits.contains_key(&paths[2]));
+    assert!(!hits.contains_key(&paths[4]));
+    assert!(!search("hello world", true)[&paths[0]]);
+    assert!(search("-e $(printf shell) .* ", true)[&paths[0]]);
+    assert!(search("Поиск", true)[&paths[1]]);
+    assert!(!search("поиск", false).contains_key(&paths[1]));
+    assert!(!search("k", false).contains_key(&paths[3]));
+    let interrupted = source
+        .search_text(&root, &paths, "x", false, &|| {
+            Err(std::io::ErrorKind::Interrupted.into())
+        })
+        .unwrap_err();
+    assert_eq!(interrupted.kind(), std::io::ErrorKind::Interrupted);
+    for path in &paths {
+        source.remove(path, Kind::File).unwrap();
+    }
+    source.remove(&root, Kind::Folder).unwrap();
+}
+
 #[test]
 #[ignore = "Use testing/docker/Test-OpenSSH.ps1 -WithSudo"]
 fn sudo() {
@@ -128,6 +222,8 @@ fn sudo() {
     };
     assert!(elevated.source.is_elevated());
     assert!(elevated.source.list(path).is_ok());
+    check_editor_save(&elevated.at(path.to_owned()), &elevated);
+    check_editor_save(&ordinary, &elevated);
     assert!(!ordinary.source.is_elevated());
     assert!(ordinary.source.list(path).is_err());
 }

@@ -54,7 +54,7 @@ impl Copier {
     }
 }
 
-fn same_file(a: &FileAttributes, b: &FileAttributes) -> bool {
+pub(super) fn same_file(a: &FileAttributes, b: &FileAttributes) -> bool {
     a.file_type() == FileType::File
         && b.file_type() == FileType::File
         && a.size == b.size

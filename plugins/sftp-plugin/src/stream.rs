@@ -76,14 +76,14 @@ impl Pipe {
     pub fn same_scope(&self, other: &Self) -> bool {
         (self.0.api.same)(self.0.id, other.0.id)
     }
-    pub fn tree(
+    pub fn scan(
         &self,
-        path: &str,
+        scan: Tree,
+        request: &str,
         check: &dyn Fn() -> io::Result<()>,
         emit: &mut dyn FnMut(&[u8]) -> io::Result<()>,
     ) -> io::Result<()> {
         check()?;
-        let tree = super::TREE.get().ok_or(io::ErrorKind::Unsupported)?;
         let mut out = TreeOutput {
             remaining: TREE_LIMIT,
             emit,
@@ -94,8 +94,8 @@ impl Pipe {
             context: std::ptr::from_mut(&mut out).cast(),
             write: receive_tree,
         };
-        // SAFETY: path, lease and sink are alive until the synchronous return.
-        let complete = unsafe { tree(self.0.id, path.as_ptr(), path.len(), sink) };
+        // SAFETY: the request, lease and sink live until the synchronous return.
+        let complete = unsafe { scan(self.0.id, request.as_ptr(), request.len(), sink) };
         if let Some(error) = out.error {
             return Err(error);
         }

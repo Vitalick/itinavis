@@ -15,7 +15,7 @@ mod stream;
 use itinavis_files::Location;
 use itinavis_fs_sdk::{Reply, store};
 use itinavis_ssh_api::{
-    channel::{Channels, Stream, Tree},
+    channel::{Channels, SearchText, Stream, Tree},
     wire::ConnectError,
 };
 use russh_sftp::client::SftpSession;
@@ -29,6 +29,7 @@ use tokio::runtime::Runtime;
 
 static CHANNELS: OnceLock<Channels> = OnceLock::new();
 static TREE: OnceLock<Tree> = OnceLock::new();
+static SEARCH_TEXT: OnceLock<SearchText> = OnceLock::new();
 
 /// # Safety
 /// The host supplies the permanent table of the active SSH engine.
@@ -44,6 +45,13 @@ pub unsafe extern "C" fn itinavis_sftp_bind_tree_v1(tree: Tree) {
     let _ = TREE.set(tree);
 }
 
+/// # Safety
+/// The host pins the search export from the same SSH provider as CHANNELS.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn itinavis_sftp_bind_search_text_v1(search: SearchText) {
+    let _ = SEARCH_TEXT.set(search);
+}
+
 struct Connection {
     endpoint: (String, u16),
     runtime: Arc<Runtime>,
@@ -56,7 +64,17 @@ impl Connection {
         check: &dyn Fn() -> io::Result<()>,
         emit: &mut dyn FnMut(&[u8]) -> io::Result<()>,
     ) -> io::Result<()> {
-        self.stream.tree(path, check, emit)
+        let tree = TREE.get().ok_or(io::ErrorKind::Unsupported)?;
+        self.stream.scan(*tree, path, check, emit)
+    }
+    fn search(
+        &self,
+        request: &str,
+        check: &dyn Fn() -> io::Result<()>,
+        emit: &mut dyn FnMut(&[u8]) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let search = SEARCH_TEXT.get().ok_or(io::ErrorKind::Unsupported)?;
+        self.stream.scan(*search, request, check, emit)
     }
     fn same_scope(&self, other: &Self) -> bool {
         self.stream.same_scope(&other.stream)

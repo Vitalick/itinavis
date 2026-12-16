@@ -128,6 +128,8 @@ struct Descriptor {
     checked_page: bool,
     #[serde(default)]
     tree_updates: bool,
+    #[serde(default)]
+    search_text: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -145,6 +147,7 @@ enum Request {
     Tree(PathBuf),
     Flat(PathBuf),
     FlatObserved(PathBuf),
+    SearchText(PathBuf, Vec<PathBuf>, String, bool),
     Link(PathBuf),
     Info(PathBuf),
     Identity(PathBuf),

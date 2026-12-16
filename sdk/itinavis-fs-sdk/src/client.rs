@@ -376,6 +376,26 @@ impl FileSource for Remote {
             },
         )
     }
+    fn search_text(
+        &self,
+        root: &Path,
+        paths: &[PathBuf],
+        text: &str,
+        case: bool,
+        check: &dyn Fn() -> io::Result<()>,
+    ) -> io::Result<Option<std::collections::HashMap<PathBuf, bool>>> {
+        if !self.1.search_text {
+            return Ok(None);
+        }
+        check()?;
+        self.0.with(
+            Request::SearchText(root.into(), paths.to_vec(), text.to_owned(), case),
+            Context {
+                advance: Some(&mut |_| check()),
+                ..Default::default()
+            },
+        )
+    }
     fn is_link(&self, p: &Path) -> io::Result<bool> {
         self.0.call(Request::Link(p.into()))
     }

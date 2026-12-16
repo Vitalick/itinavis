@@ -63,6 +63,22 @@ impl FileSource for Fixture {
         advance(1)?;
         Ok(true)
     }
+    fn search_text(
+        &self,
+        root: &Path,
+        paths: &[PathBuf],
+        text: &str,
+        case: bool,
+        check: &dyn Fn() -> io::Result<()>,
+    ) -> io::Result<Option<std::collections::HashMap<PathBuf, bool>>> {
+        check()?;
+        assert_eq!(root, Path::new("/"));
+        assert_eq!(text, "пример");
+        assert!(!case);
+        Ok(Some(
+            paths.iter().take(2).cloned().zip([true, false]).collect(),
+        ))
+    }
     fn flat_tree(
         &self,
         _: &Path,
@@ -213,6 +229,31 @@ fn tree_frames_preserve_cancellation_and_provider_diagnostics() {
 }
 
 #[test]
+fn text_search_roundtrips_partial_results_and_cancellation() {
+    let (_, loc) = mount(Plugin::Sftp);
+    let files = ["/раз", "/два", "/три"].map(PathBuf::from);
+    let search = |check: &dyn Fn() -> io::Result<()>| {
+        loc.source
+            .search_text(&loc.path, &files, "пример", false, check)
+    };
+    let result = search(&|| Ok(())).unwrap().unwrap();
+    assert!(result[&files[0]]);
+    assert!(!result[&files[1]]);
+    assert!(!result.contains_key(&files[2]));
+    let visits = std::cell::Cell::new(0);
+    let error = search(&|| {
+        visits.set(visits.get() + 1);
+        if visits.get() == 2 {
+            Err(ErrorKind::Interrupted.into())
+        } else {
+            Ok(())
+        }
+    })
+    .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Interrupted);
+}
+
+#[test]
 fn older_descriptors_use_the_original_flat_request() {
     let id = store(Location {
         path: "/".into(),
@@ -221,7 +262,14 @@ fn older_descriptors_use_the_original_flat_request() {
     let handle = client(Plugin::Sftp).handle(id).unwrap();
     let mut legacy: serde_json::Value = handle.call(Request::Describe).unwrap();
     legacy.as_object_mut().unwrap().remove("tree_updates");
+    legacy.as_object_mut().unwrap().remove("search_text");
     let remote = Remote(handle, serde_json::from_value(legacy).unwrap());
+    assert!(
+        remote
+            .search_text(Path::new("/"), &[], "q", true, &|| panic!("legacy"))
+            .unwrap()
+            .is_none()
+    );
     let listing = remote
         .flat_tree_observed(Path::new("/"), &|| Ok(()), &mut |_| {
             panic!("unexpected update")

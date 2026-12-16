@@ -147,16 +147,36 @@ pub unsafe extern "C" fn itinavis_ssh_tree_v1(
     len: usize,
     sink: TreeSink,
 ) -> bool {
+    // SAFETY: called with the same borrowed input and sink as the export.
+    unsafe { scan(id, path, len, sink, false) }
+}
+
+/// # Safety
+/// The caller lends a readable UTF-8 request and an exclusive synchronous
+/// callback context for the duration of this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn itinavis_ssh_search_text_v1(
+    id: u64,
+    request: *const u8,
+    len: usize,
+    sink: TreeSink,
+) -> bool {
+    // SAFETY: called with the same borrowed input and sink as the export.
+    unsafe { scan(id, request, len, sink, true) }
+}
+
+unsafe fn scan(id: u64, data: *const u8, len: usize, sink: TreeSink, text: bool) -> bool {
     catch_unwind(AssertUnwindSafe(|| {
         let Ok(src) = get::<Source>(id) else {
             return false;
         };
         // Never substitute a non-elevated shell for the sudo SFTP view.
-        if src.elevated || path.is_null() || len > TREE_PATH_LIMIT {
+        let limit = if text { SEARCH_LIMIT } else { TREE_PATH_LIMIT };
+        if src.elevated || data.is_null() || len > limit {
             return false;
         }
-        // SAFETY: the caller keeps the path borrowed through this request.
-        let Ok(path) = str::from_utf8(unsafe { std::slice::from_raw_parts(path, len) }) else {
+        // SAFETY: the caller keeps the request borrowed through this call.
+        let Ok(request) = str::from_utf8(unsafe { std::slice::from_raw_parts(data, len) }) else {
             return false;
         };
         let emit = |data: &[u8]| {
@@ -167,9 +187,15 @@ pub unsafe extern "C" fn itinavis_ssh_tree_v1(
                 Err(std::io::ErrorKind::Interrupted.into())
             }
         };
-        src.connection
-            .stream_tree(path, &|| emit(&[]), emit)
-            .is_ok()
+        if text {
+            src.connection
+                .stream_search(request, &|| emit(&[]), emit)
+                .is_ok()
+        } else {
+            src.connection
+                .stream_tree(request, &|| emit(&[]), emit)
+                .is_ok()
+        }
     }))
     .unwrap_or(false)
 }

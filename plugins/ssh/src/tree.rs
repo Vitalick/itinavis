@@ -1,15 +1,56 @@
-//! A read-only shortcut for metadata on ordinary SSH/SFTP sessions. The
+//! Read-only shortcuts for metadata and literal search on SSH/SFTP sessions. The
 //! command never contains user data. Shells without POSIX read or servers
 //! without GNU find can use the normal SFTP traversal instead.
 use super::{ChannelMsg, ConnectError, Connection, channel_policy};
-use itinavis_ssh_api::channel::{TREE_LIMIT, TREE_PATH_LIMIT};
+use itinavis_ssh_api::channel::{SEARCH_FILES, SEARCH_LIMIT, TREE_LIMIT, TREE_PATH_LIMIT};
 use std::{io, time::Duration};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 const INVENTORY: &str =
     r#"IFS= read -r path && LC_ALL=C find -P "$path" -printf '%y\0%s\0%T@\0%P\0'"#;
 
-fn input(path: &str) -> io::Result<Vec<u8>> {
+// Fixed command only. Neither paths nor the query are shell source. Keep
+// the literal off process command lines too, using grep's stdin pattern file.
+// The request contains only preselected absolute paths from the verified tree.
+// Omit symlinks, unreadable files and uncertain encodings from definitive
+// results. C locale folds ASCII only; non-ASCII misses need client verification.
+const GREP: &str = r#"
+LC_ALL=C
+export LC_ALL
+IFS= read -r mode && IFS= read -r needle || exit 2
+set --
+while IFS= read -r file; do
+    part=$file
+    while [ -n "$part" ] && [ ! -L "$part" ]; do part=${part%/*}; done
+    if [ -n "$part" ]; then
+        continue
+    elif [ ! -f "$file" ] || [ ! -r "$file" ]; then
+        printf '%s\n' "$file"
+    else
+        set -- "$@" "$file"
+    fi
+done
+printf 'matches\n'
+if [ "$#" -gt 0 ]; then
+    flags=-alF
+    if [ "$mode" != exact ]; then flags=-ailF; fi
+    printf '%s\n' "$needle" | grep "$flags" -f - -- "$@" || [ "$?" = 1 ] || exit 2
+fi
+printf 'verify\n'
+if [ "$#" -gt 0 ]; then
+    grep -alF -e "$(printf '\377\376')" -e "$(printf '\376\377')" -- "$@" || [ "$?" = 1 ] || exit 2
+fi
+printf 'fold\n'
+if [ "$#" -gt 0 ]; then
+    case "$mode" in
+        unicode) grep -al '[^[:cntrl:][:print:]]' -- "$@" || [ "$?" = 1 ] || exit 2 ;;
+        ascii) grep -alF -e 'K' -e 'ſ' -- "$@" || [ "$?" = 1 ] || exit 2 ;;
+    esac
+fi
+printf 'done\n'
+"#;
+
+fn validate_path(path: &str) -> io::Result<()> {
     if path.len() > TREE_PATH_LIMIT
         || !path.starts_with('/')
         || path.contains(['\0', '\r', '\n', '\\'])
@@ -17,9 +58,41 @@ fn input(path: &str) -> io::Result<Vec<u8>> {
     {
         return Err(io::ErrorKind::InvalidInput.into());
     }
+    Ok(())
+}
+
+fn input(path: &str) -> io::Result<Vec<u8>> {
+    validate_path(path)?;
     let mut line = path.as_bytes().to_vec();
     line.push(b'\n');
     Ok(line)
+}
+
+fn validate_search(request: &str) -> io::Result<()> {
+    let invalid = io::ErrorKind::InvalidInput;
+    if request.len() > SEARCH_LIMIT || request.contains(['\0', '\r']) || !request.ends_with('\n') {
+        return Err(invalid.into());
+    }
+    let mut lines = request.lines();
+    if !matches!(lines.next(), Some("exact" | "ascii" | "unicode")) {
+        return Err(invalid.into());
+    }
+    let text = lines.next().ok_or(invalid)?;
+    if text.is_empty() || text.len() > TREE_PATH_LIMIT {
+        return Err(invalid.into());
+    }
+    let mut count = 0;
+    for path in lines {
+        count += 1;
+        if path == "/" || count > SEARCH_FILES {
+            return Err(invalid.into());
+        }
+        validate_path(path)?;
+    }
+    if count == 0 {
+        return Err(invalid.into());
+    }
+    Ok(())
 }
 
 // Keep the same future pinned while polling cancellation, including during
@@ -48,9 +121,29 @@ impl Connection {
         &self,
         path: &str,
         check: &dyn Fn() -> io::Result<()>,
+        emit: impl FnMut(&[u8]) -> io::Result<()>,
+    ) -> Result<(), ConnectError> {
+        self.stream_scan(INVENTORY, &input(path)?, check, emit)
+    }
+
+    /// Execute a bounded literal search on an unprivileged exec channel.
+    pub fn stream_search(
+        &self,
+        request: &str,
+        check: &dyn Fn() -> io::Result<()>,
+        emit: impl FnMut(&[u8]) -> io::Result<()>,
+    ) -> Result<(), ConnectError> {
+        validate_search(request)?;
+        self.stream_scan(GREP, request.as_bytes(), check, emit)
+    }
+
+    fn stream_scan(
+        &self,
+        command: &'static str,
+        input: &[u8],
+        check: &dyn Fn() -> io::Result<()>,
         mut emit: impl FnMut(&[u8]) -> io::Result<()>,
     ) -> Result<(), ConnectError> {
-        let line = input(path)?;
         channel_policy::exec()?;
         self.runtime.block_on(async {
             let deadline = Instant::now() + Duration::from_secs(30);
@@ -61,7 +154,7 @@ impl Connection {
             )
             .await?;
             let request = async {
-                channel.exec(true, INVENTORY.as_bytes()).await?;
+                channel.exec(true, command.as_bytes()).await?;
                 let mut started = false;
                 let mut eof = false;
                 let mut success = false;
@@ -70,7 +163,7 @@ impl Connection {
                     match message {
                         ChannelMsg::Success if !started => {
                             started = true;
-                            channel.data(line.as_slice()).await?;
+                            channel.data(input).await?;
                             channel.eof().await?;
                         }
                         ChannelMsg::Data { data } if started && !eof => {
@@ -85,7 +178,7 @@ impl Connection {
                         ChannelMsg::Close => break,
                         // This protocol has no usable partial results. Treat
                         // stderr, signals and failed exits as a fallback.
-                        _ => return Err(ConnectError::Rejected("find")),
+                        _ => return Err(ConnectError::Rejected("file scan")),
                     }
                 }
                 if !success || !eof || left == TREE_LIMIT {
@@ -100,6 +193,20 @@ impl Connection {
     }
 
     // The test transport builds the SFTP provider directly, without a DLL.
+    #[cfg(test)]
+    pub(crate) fn search(
+        &self,
+        request: &str,
+        check: &dyn Fn() -> io::Result<()>,
+        emit: &mut dyn FnMut(&[u8]) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.stream_search(request, check, emit)
+            .map_err(|e| match e {
+                ConnectError::Io(error) => error,
+                other => io::Error::other(other),
+            })
+    }
+
     #[cfg(test)]
     pub(crate) fn tree(
         &self,
@@ -117,6 +224,22 @@ impl Connection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_accepts_literal_shell_characters_and_refuses_unframed_data() {
+        assert!(validate_search("exact\n  -e ' $(foo) \\.* \n/tmp/$HOME\n").is_ok());
+        for request in [
+            "exact\n\n/a\n",
+            "exact\nx\n",
+            "exact\nx\n/a",
+            "exact\nx\n/a\n-b\n",
+            "ascii\nx\n/../a\n",
+            "exact\nx\n/a\0b\n",
+            "other\nx\n/a\n",
+        ] {
+            assert!(validate_search(request).is_err(), "{request:?}");
+        }
+    }
 
     #[test]
     fn paths_are_one_literal_line_on_stdin() {

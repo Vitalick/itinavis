@@ -47,6 +47,15 @@ pub const TREE_PATH_LIMIT: usize = 4096;
 pub type Tree = unsafe extern "C" fn(u64, *const u8, usize, TreeSink) -> bool;
 pub type BindTree = unsafe extern "C" fn(Tree);
 
+/// Optional text scan ABI, independent of both stream and tree versions.
+/// The request is bounded UTF-8 lines (mode, literal, absolute file paths).
+/// Only matching path names and control records may leave the SSH provider.
+/// Callback lifetime and cancellation are the same as for Tree.
+pub const SEARCH_LIMIT: usize = 96 << 10;
+pub const SEARCH_FILES: usize = 512;
+pub type SearchText = unsafe extern "C" fn(u64, *const u8, usize, TreeSink) -> bool;
+pub type BindSearchText = unsafe extern "C" fn(SearchText);
+
 #[repr(C)]
 pub struct TreeSink {
     pub context: *mut std::ffi::c_void,

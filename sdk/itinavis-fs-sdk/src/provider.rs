@@ -107,6 +107,7 @@ impl Call {
                 recycle: fs.can_recycle(),
                 checked_page: true,
                 tree_updates: true,
+                search_text: true,
             }),
             Resolve(uri) => Reply::json(fs.resolve_uri(&uri)),
             Storage(p) => Reply::json(fs.storage_path(&p)),
@@ -126,6 +127,11 @@ impl Call {
             }
             Tree(p) => Reply::json(fs.list_tree(&p)?),
             Flat(p) => Reply::json(fs.flat_tree(&p, &|| self.progress(0))?),
+            SearchText(root, paths, text, case) => {
+                let result = fs.search_text(&root, &paths, &text, case, &|| self.progress(0))?;
+                self.progress(0)?;
+                Reply::json(result)
+            }
             FlatObserved(p) => {
                 // Both callbacks run on this thread. Batch rows between
                 // cancellation checks to avoid a round trip for every file.
