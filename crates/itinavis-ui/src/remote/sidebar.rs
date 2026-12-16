@@ -224,6 +224,15 @@ impl Workspace {
         }
     }
 
+    // Moving focus outside the panel dismisses every unpinned tool on the next frame.
+    pub(crate) fn focus_after_tool_closed(&self, win: &mut Window, cx: &mut Context<Self>) {
+        if self.servers_visible() || self.server_view.commands_visible {
+            win.focus(&self.server_focus, cx);
+        } else {
+            win.focus(&self.focus, cx);
+        }
+    }
+
     pub(crate) fn toggle_servers(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         if !crate::menus::Item::Servers.available() {
             return;
@@ -239,7 +248,7 @@ impl Workspace {
                 manager.update(cx, |m, cx| m.focus_search(win, cx));
             }
         } else {
-            win.focus(&self.focus, cx);
+            self.focus_after_tool_closed(win, cx);
         }
         cx.notify();
     }

@@ -35,7 +35,7 @@ impl Workspace {
                 win.focus(&view.read(cx).filter.focus_handle(cx), cx);
             }
         } else {
-            win.focus(&self.focus, cx);
+            self.focus_after_tool_closed(win, cx);
         }
         cx.notify();
     }

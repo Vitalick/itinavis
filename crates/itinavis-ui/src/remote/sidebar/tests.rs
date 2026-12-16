@@ -141,10 +141,53 @@ async fn sidebar_can_stack_and_pin_both_tools_independently(cx: &mut TestAppCont
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             win.click(id, cx);
+            win.render_frame(cx);
         })
         .unwrap();
         cx.run_until_parked();
     };
+    // Both tools float by default. Switching off either one must keep focus
+    // inside the other tool even if neither of them has been pinned.
+    for (first, second) in [
+        ("server-button", "commands-library"),
+        ("commands-library", "server-button"),
+    ] {
+        click(cx, first);
+        click(cx, second);
+        let draft = cx.update(|cx| workspace.read(cx).command_library.clone().unwrap());
+        click(cx, first);
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let w = workspace.read(cx);
+            assert!(
+                w.server_focus.contains_focused(win, cx),
+                "lost sidebar focus after {first}"
+            );
+            assert_eq!(w.servers_visible(), second == "server-button", "{first}");
+            assert_eq!(
+                w.server_view.commands_visible,
+                second == "commands-library",
+                "{first}"
+            );
+            assert_eq!(
+                w.command_library.as_ref().unwrap().entity_id(),
+                draft.entity_id()
+            );
+            assert!(
+                win.find(if w.servers_visible() {
+                    "server-list"
+                } else {
+                    "library-panel"
+                })
+                .visible()
+            );
+        })
+        .unwrap();
+        click(cx, second);
+        workspace.update(cx, |w, _| {
+            assert!(!w.servers_visible() && !w.server_view.commands_visible);
+        });
+    }
     click(cx, "server-button");
     click(cx, "commands-library");
     cx.update_window(window, |_, win, cx| {

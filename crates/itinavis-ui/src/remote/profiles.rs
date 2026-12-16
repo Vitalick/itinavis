@@ -1112,7 +1112,7 @@ impl Manager {
             w.server_view.visible = true;
             w.server_view.pinned = !w.server_view.pinned;
             w.expanded = false;
-            if w.server_view.pinned {
+            if w.server_view.pinned && !w.server_view.commands_visible {
                 win.focus(&w.focus, cx);
             } else {
                 win.focus(&w.server_focus, cx);
