@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import build
 import install
+import distribute
 import release
 
 
@@ -160,3 +161,35 @@ class PackageTests(unittest.TestCase):
         (out / name).write_bytes(b"changed")
         with self.assertRaisesRegex(ValueError, "checksum"):
             release.verify_assets(out, "1.2.3", "stable", [target])
+
+    def test_release_matrix(self):
+        rows = distribute.matrix("all")["include"]
+        self.assertEqual(len(rows), 3)
+        self.assertEqual({row["target"] for row in rows}, set(release.TARGETS))
+        self.assertEqual(distribute.matrix("macos")["include"],
+                         [{"os": "macos-15", "target": "aarch64-apple-darwin"}])
+
+    def test_transfer_one_bundle_and_require_exact_commit(self):
+        self.stage(mac=True)
+        args = ("1.2.3", "stable", distribute.MACOS)
+        name = release.filename(distribute.MACOS, *args[:2])
+        with tarfile.open(self.root / name, "w:gz") as archive:
+            for src in self.package.iterdir():
+                archive.add(src, arcname=src.name)
+        (self.root / (name + ".sha256")).write_text(f"{install.digest(self.root/name)}  {name}")
+        path = self.root / "transfer.zip"
+        distribute.bundle(path, self.root, "abc", *args)
+        dest = self.root / "collected"
+        dest.mkdir()
+        with self.assertRaisesRegex(ValueError, "commit"):
+            distribute.collect(path, dest, "def", *args)
+        distribute.collect(path, dest, "abc", *args)
+        release.verify_assets(dest, *args[:2], [distribute.MACOS])
+
+    def test_do_not_modify_a_published_release(self):
+        with patch("distribute.output", side_effect=["tag", "tag", "false"]), \
+                patch("distribute.tag_info", return_value=("abc", "1.2.3", "stable")), \
+                patch("distribute.subprocess.run") as run:
+            with self.assertRaisesRegex(ValueError, "already published"):
+                distribute.publish(self.root, "abc", "1.2.3", "stable")
+            run.assert_not_called()

@@ -2,32 +2,53 @@ name: Build and verify Itinavis
 
 on:
   push:
-    branches: ['**']
     tags: ['v*']
-  pull_request:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag (e.g. v0.4.0)
+        required: true
+        type: string
+      platform:
+        description: Build target
+        type: choice
+        options: [all, windows, linux, macos]
+        default: all
+      publish:
+        description: Publish after all three builds pass
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 env:
   PYTHONDONTWRITEBYTECODE: "1"
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   plan:
+    # Enable tag events only after configuring a required reviewer on tag-approval.
+    if: github.event_name == 'workflow_dispatch' || (github.event.created && !github.event.deleted && vars.TAG_APPROVAL_ENABLED == 'true')
+    environment: ${{ github.event_name == 'push' && 'tag-approval' || 'manual-build' }}
     runs-on: ubuntu-24.04
     outputs:
+      matrix: ${{ steps.version.outputs.matrix }}
+      commit: ${{ steps.version.outputs.commit }}
       channel: ${{ steps.version.outputs.channel }}
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - id: version
-        run: python packaging/release.py plan
+        env:
+          PLATFORM: ${{ inputs.platform || 'all' }}
+        run: python packaging/distribute.py plan "$TAG" --platform "$PLATFORM"
       - run: python -m unittest discover -s packaging -p 'test_*.py' -v
 
   verify:
@@ -35,16 +56,7 @@ jobs:
     name: Build ${{ matrix.target }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: windows-2022
-            target: x86_64-pc-windows-msvc
-          - os: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-          - os: macos-15
-            target: aarch64-apple-darwin
-          - os: macos-15-intel
-            target: x86_64-apple-darwin
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     env:
       CARGO_INCREMENTAL: 0
@@ -56,6 +68,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ needs.plan.outputs.commit }}
           persist-credentials: false
       - uses: actions/setup-python@v7
         with:
@@ -118,12 +131,12 @@ jobs:
 
   release:
     needs: [plan, verify]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' || (inputs.platform == 'all' && inputs.publish)
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     concurrency:
-      group: release-${{ github.ref }}
+      group: release-${{ inputs.tag || github.ref_name }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
@@ -139,30 +152,8 @@ jobs:
           pattern: itinavis-*
           merge-multiple: true
           path: target/packages
-      - name: Require all four complete distributions
-        run: python packaging/release.py verify
-      - name: Verify the draft before publishing
+      - name: Verify the three builds and the draft before publishing
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.plan.outputs.version }}
-          CHANNEL: ${{ needs.plan.outputs.channel }}
-        run: |
-          set -euo pipefail
-          tag="$GITHUB_REF_NAME"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true
-            gh release upload "$tag" target/packages/* --clobber
-          else
-            notes=--generate-notes
-            if [[ "$(git cat-file -t "refs/tags/$tag")" == tag ]]; then
-              notes=--notes-from-tag
-            fi
-            gh release create "$tag" target/packages/* --verify-tag --draft --title "Itinavis $VERSION" "$notes"
-          fi
-          gh release download "$tag" --dir "$RUNNER_TEMP/verified"
-          python packaging/release.py verify --directory "$RUNNER_TEMP/verified" --reference target/packages
-          if [ "$CHANNEL" = preview ]; then
-            gh release edit "$tag" --draft=false --prerelease --latest=false
-          else
-            gh release edit "$tag" --draft=false --prerelease=false --latest
-          fi
+          COMMIT: ${{ needs.plan.outputs.commit }}
+        run: python packaging/distribute.py publish "$TAG" --commit "$COMMIT" --packages target/packages

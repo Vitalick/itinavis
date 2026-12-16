@@ -32,7 +32,7 @@ Install [PowerShell 7](https://learn.microsoft.com/en-us/powershell/scripting/in
 
 The [GPUI Kit requirements](https://gpui-kit.com/docs/installation/) specify macOS 15 or later. Run `xcode-select --install` if needed. Check the developer tools with `xcode-select -p` and Python with `python3 --version`.
 
-In Terminal, check the `host` line from `rustc -vV`. Use `aarch64-apple-darwin` on Apple silicon and `x86_64-apple-darwin` on Intel. Build the app and plugins in the same shell for the same architecture. The packaging script uses the host architecture, so omit `--target`. The commands below work directly in zsh.
+In Terminal, check the `host` line from `rustc -vV`. Use `aarch64-apple-darwin` on Apple silicon. Build the app and plugins in the same shell for the same architecture. The packaging script uses the host architecture, so omit `--target`. The commands below work directly in zsh.
 
 ### Linux
 
@@ -89,11 +89,51 @@ After the release build, run the following command only if you want a distributa
 - macOS and Linux - `python3 packaging/build.py package`. Add `--core-only` for a local build without optional plugins.
 - Windows - `./packaging/Package.ps1`. Add `-CoreOnly` for the same option.
 
-The scripts verify staged plugins against Cargo artifacts and write the archive and its `.sha256` file to `target/packages/`. Tagged releases include all supported plugins for Windows x64, Linux x64 and both Mac architectures.
+The scripts verify staged plugins against Cargo artifacts and write the archive and its `.sha256` file to `target/packages/`. Tagged releases include all supported plugins for Windows x64, Linux x64 and macOS ARM64.
 
 - **Windows** - extract the ZIP and open `itinavis-ui.exe`.
 - **macOS** - extract the `.tar.gz` in Finder and open `Itinavis.app`. Keep the plugins in `Itinavis.app/Contents/MacOS/plugins/`. To update this copy after a rebuild, package and extract it again.
 - **Linux** - extract the `.tar.gz` and run `./itinavis-ui` from the extracted directory. Keep `plugins/` beside the executable.
+
+## Release a tag
+
+Only a new `v*` tag can request a release automatically. Branch pushes and pull requests do not start builds. The tag must match the workspace version, for example `v0.4.0`. Use an annotated tag to supply release notes. The workflow in the tagged commit determines what runs.
+
+### Approve a build on GitHub
+
+1. Under **Settings > Environments**, create `tag-approval`. Add yourself under **Required reviewers**, allow self-review and save.
+2. Only after saving the protection rule, set the repository variable `TAG_APPROVAL_ENABLED` to `true` under **Settings > Secrets and variables > Actions > Variables**. Clear it before removing the rule. An unprotected environment cannot stop a job.
+3. Push the tag. Open **Actions > Build and verify Itinavis > Review deployments** to approve all three builds and publication. The first job waits for approval before taking a runner.
+
+With the variable unset, tag jobs are skipped. If required reviewers are unavailable, leave it unset. On the default branch, use **Actions > Build and verify Itinavis > Run workflow**, enter an existing tag and choose one platform or **all**. This explicit run uses hosted runners. It only publishes if **all** and **Publish** are selected.
+
+### Build locally without hosted runners
+
+Use the local prerequisites above, Python 3.11.4+ and Docker Desktop in Linux container mode on Windows. Keep the approval variable unset or leave the tag run unapproved. Fetch the same trusted tag on both machines. The tool builds an isolated copy from the tag, including plugins. Local edits are excluded.
+
+On Windows, build Windows x64 with MSVC and Linux x64 in Docker.
+
+```powershell
+git fetch origin tag v0.4.0
+python packaging/distribute.py build v0.4.0 --platform windows-linux
+```
+
+On an Apple silicon Mac, use the native SDK and packaging tools.
+
+```sh
+git fetch origin tag v0.4.0
+python3 packaging/distribute.py build v0.4.0 --platform macos
+```
+
+Copy `target/releases/v0.4.0/v0.4.0-aarch64-apple-darwin.zip` from the Mac into the same folder on Windows. Leave it zipped. For a single rebuild choose `--platform windows`, `linux` or `macos`. Linux also builds natively on Linux x64.
+
+```powershell
+python packaging/distribute.py verify v0.4.0
+gh auth login
+python packaging/distribute.py publish v0.4.0
+```
+
+Verification works offline. Publication requires an existing remote tag and GitHub CLI with write access. Both commands also accept `--macos PATH` for a bundle in another folder. They check the commit, plugin list and SHA-256 sums. Publication creates or updates a draft, downloads the six assets for verification and publishes only after a match. Existing published releases are protected. A prerelease tag such as `v0.4.0-rc.1` produces a preview.
 
 ## Components and tests
 
