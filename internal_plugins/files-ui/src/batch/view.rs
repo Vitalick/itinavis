@@ -15,20 +15,9 @@ fn caption(key: &str, cx: &App) -> Div {
 }
 
 fn section(id: &'static str, title: String, cx: &App) -> Stateful<Div> {
-    stack()
+    crate::form_section(title.clone(), cx)
         .id(id)
-        .aria_label(title.clone())
-        .rounded_md()
-        .border_1()
-        .border_color(cx.theme().table_row_border.opacity(0.85))
-        .bg(cx.theme().background.opacity(0.74))
-        .p_2()
-        .child(
-            div()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(title),
-        )
+        .aria_label(title)
 }
 
 fn stretch(control: impl IntoElement) -> Div {

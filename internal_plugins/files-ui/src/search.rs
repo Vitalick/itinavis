@@ -221,7 +221,11 @@ impl Search {
         std::array::from_fn(|i| {
             let field = cx.new(|cx| {
                 InputState::new(win, cx)
-                    .placeholder(label(FIELDS[i]))
+                    .placeholder(label(if FIELDS[i] == "search_depth" {
+                        "search_all_depths"
+                    } else {
+                        FIELDS[i]
+                    }))
                     .default_value(values[i].clone())
             });
             cx.subscribe(&field, |s, _, event, cx| {

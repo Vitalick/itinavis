@@ -373,7 +373,12 @@ impl Search {
                                     .border_color(cx.theme().list_active_border)
                                     .text_color(cx.theme().foreground)
                             })
-                            .when(!selected, |d| d.hover(|h| h.bg(cx.theme().list_hover)))
+                            .map(|d| {
+                                gpui_kit::component::motion::hover_fill(
+                                    d,
+                                    (!selected).then_some(cx.theme().list_hover),
+                                )
+                            })
                             .child(
                                 div()
                                     .min_w_0()

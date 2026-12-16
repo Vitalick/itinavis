@@ -257,8 +257,11 @@ impl FilePane {
                                         .px_2()
                                         .cursor_pointer()
                                         .when(selected, |d| d.bg(cx.theme().list_active))
-                                        .when(!selected, |d| {
-                                            d.hover(|s| s.bg(cx.theme().list_hover))
+                                        .map(|d| {
+                                            gpui_kit::component::motion::hover_fill(
+                                                d,
+                                                (!selected).then_some(cx.theme().list_hover),
+                                            )
                                         })
                                         .child(
                                             div()

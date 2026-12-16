@@ -18,17 +18,15 @@ fn column() -> Div {
     div().flex().flex_col().min_w_0().gap_2()
 }
 
+fn sections() -> Div {
+    row().items_stretch().gap_2().flex_wrap()
+}
+
 fn group(key: &'static str, cx: &App) -> Div {
-    column()
-        .pt_2()
-        .border_t_1()
-        .border_color(cx.theme().border)
-        .child(
-            div()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(label(key)),
-        )
+    crate::form_section(label(key), cx)
+        .flex_basis(rems(23.))
+        .flex_grow(1.)
+        .gap_2()
 }
 
 const AGE: &[(Age, &str)] = &[
@@ -260,12 +258,8 @@ impl Search {
 
     fn general(&self, cx: &Context<Self>) -> Div {
         let r = self.rules;
-        let page = column()
-            .child(
-                row()
-                    .child(div().w_24().child(label("search_name_label")))
-                    .child(self.input(0)),
-            )
+        let name = group("search_name_label", cx)
+            .child(row().child(self.input(0)))
             .child(
                 row()
                     .flex_wrap()
@@ -284,24 +278,21 @@ impl Search {
                         |r| r.name_regex = !r.name_regex,
                         cx,
                     ))
-                    .child(self.toggle("search_case", r.case, |r| r.case = !r.case, cx))
-                    .child(note(
-                        if r.name_regex {
-                            "search_mask_regex"
-                        } else if r.partial {
-                            "search_mask_partial"
-                        } else {
-                            "search_mask_exact"
-                        },
-                        cx,
-                    )),
+                    .child(self.toggle("search_case", r.case, |r| r.case = !r.case, cx)),
             )
-            .child(
-                row()
-                    .child(div().w_24().child(label("search_where")))
-                    .child(self.input(4))
-                    .child(self.roots_menu()),
-            )
+            .child(note(
+                if r.name_regex {
+                    "search_mask_regex"
+                } else if r.partial {
+                    "search_mask_partial"
+                } else {
+                    "search_mask_exact"
+                },
+                cx,
+            ));
+        let page = group("search_where", cx)
+            .flex_basis(rems(26.))
+            .child(row().child(self.input(4)).child(self.roots_menu()))
             .child(
                 row()
                     .child(div().w_24().child(label("search_except")))
@@ -328,7 +319,11 @@ impl Search {
                         |r| r.current_only = !r.current_only,
                         cx,
                     ))
-                    .child(div().w_24().child(self.input(5))),
+                    .child(
+                        row()
+                            .child(note("search_depth", cx))
+                            .child(div().w(rems(8.)).child(self.input(5))),
+                    ),
             );
         #[cfg(windows)]
         let page = page.when(
@@ -356,18 +351,16 @@ impl Search {
                 .when(self.index_open, |d| d.child(self.index_form(cx)))
             },
         );
-        page.child(self.content(cx))
+        sections()
+            .child(name.id("search-name-group").test_support())
+            .child(page.id("search-location-group").test_support())
+            .child(self.content(cx).id("search-content-group").test_support())
     }
 
     fn content(&self, cx: &Context<Self>) -> Div {
         let r = self.rules;
-        div()
-            .flex()
-            .flex_col()
-            .gap_1p5()
-            .pt_2()
-            .border_t_1()
-            .border_color(cx.theme().border)
+        group("search_content", cx)
+            .flex_basis(rems(26.))
             .child(
                 row()
                     .child(self.toggle(
@@ -376,24 +369,24 @@ impl Search {
                         |r| r.without_text = !r.without_text,
                         cx,
                     ))
-                    .child(self.input(1))
-                    .child(self.picker(
-                        "search_encoding",
-                        &[
-                            (Encoding::Auto, "search_auto"),
-                            (Encoding::Utf8, "search_utf8"),
-                            (Encoding::Utf16Le, "search_utf16le"),
-                            (Encoding::Utf16Be, "search_utf16be"),
-                            (Encoding::Windows1251, "search_cp1251"),
-                            (Encoding::Windows1252, "search_cp1252"),
-                            (Encoding::Dos866, "search_cp866"),
-                            (Encoding::Koi8R, "search_koi8r"),
-                        ],
-                        r.encoding,
-                        |r, v| r.encoding = v,
-                        cx,
-                    )),
+                    .child(self.input(1)),
             )
+            .child(row().child(note("search_encoding", cx)).child(self.picker(
+                "search_encoding",
+                &[
+                    (Encoding::Auto, "search_auto"),
+                    (Encoding::Utf8, "search_utf8"),
+                    (Encoding::Utf16Le, "search_utf16le"),
+                    (Encoding::Utf16Be, "search_utf16be"),
+                    (Encoding::Windows1251, "search_cp1251"),
+                    (Encoding::Windows1252, "search_cp1252"),
+                    (Encoding::Dos866, "search_cp866"),
+                    (Encoding::Koi8R, "search_koi8r"),
+                ],
+                r.encoding,
+                |r, v| r.encoding = v,
+                cx,
+            )))
             .when(!r.without_text, |d| {
                 d.child(
                     row()
@@ -467,29 +460,19 @@ impl Search {
     fn limits(&self, cx: &Context<Self>) -> Div {
         use SizeComparison::*;
         let r = self.rules;
-        column()
-            .child(
-                row()
-                    .flex_wrap()
-                    .child(self.picker(
-                        "search_object",
-                        &[
-                            (ObjectKind::Any, "search_any_kind"),
-                            (ObjectKind::Files, "search_only_files"),
-                            (ObjectKind::Folders, "search_only_folders"),
-                        ],
-                        r.kind,
-                        |r, v| r.kind = v,
-                        cx,
-                    ))
-                    .child(note("search_dates_hint", cx)),
-            )
-            .child(
-                row()
-                    .child(div().w_32().child(label("search_modified")))
-                    .child(self.input(7))
-                    .child(self.input(8)),
-            )
+        let kind = group("search_type_size", cx).child(row().flex_wrap().child(self.picker(
+            "search_object",
+            &[
+                (ObjectKind::Any, "search_any_kind"),
+                (ObjectKind::Files, "search_only_files"),
+                (ObjectKind::Folders, "search_only_folders"),
+            ],
+            r.kind,
+            |r, v| r.kind = v,
+            cx,
+        )));
+        let dates = group("search_modified", cx)
+            .child(row().child(self.input(7)).child(self.input(8)))
             .child(
                 row()
                     .child(div().w_32().child(label("search_recent")))
@@ -514,40 +497,58 @@ impl Search {
                         cx,
                     )),
             )
+            .child(note("search_dates_hint", cx));
+        let kind = kind.child(
+            row()
+                .flex_wrap()
+                .child(self.picker(
+                    "search_compare",
+                    &[
+                        (Range, "search_range"),
+                        (Equal, "search_eq"),
+                        (Greater, "search_gt"),
+                        (AtLeast, "search_ge"),
+                        (Less, "search_lt"),
+                        (AtMost, "search_le"),
+                    ],
+                    r.comparison,
+                    |r, v| r.comparison = v,
+                    cx,
+                ))
+                .child(
+                    row()
+                        .flex_basis(rems(10.))
+                        .flex_grow(1.)
+                        .child(self.input(2))
+                        .when(r.comparison == Range, |d| d.child(self.input(3))),
+                )
+                .child(self.picker(
+                    "search_unit",
+                    &[
+                        (Units::Bytes, "search_bytes"),
+                        (Units::KiB, "search_kib"),
+                        (Units::MiB, "search_mib"),
+                        (Units::GiB, "search_gib"),
+                        (Units::TiB, "search_tib"),
+                    ],
+                    r.unit,
+                    |r, v| r.unit = v,
+                    cx,
+                )),
+        );
+        sections()
+            .child(kind.id("search-size-group").test_support())
+            .child(dates.id("search-dates-group").test_support())
             .child(
-                row()
-                    .child(self.picker(
-                        "search_compare",
-                        &[
-                            (Range, "search_range"),
-                            (Equal, "search_eq"),
-                            (Greater, "search_gt"),
-                            (AtLeast, "search_ge"),
-                            (Less, "search_lt"),
-                            (AtMost, "search_le"),
-                        ],
-                        r.comparison,
-                        |r, v| r.comparison = v,
-                        cx,
-                    ))
-                    .child(self.input(2))
-                    .when(r.comparison == Range, |d| d.child(self.input(3)))
-                    .child(self.picker(
-                        "search_unit",
-                        &[
-                            (Units::Bytes, "search_bytes"),
-                            (Units::KiB, "search_kib"),
-                            (Units::MiB, "search_mib"),
-                            (Units::GiB, "search_gib"),
-                            (Units::TiB, "search_tib"),
-                        ],
-                        r.unit,
-                        |r, v| r.unit = v,
-                        cx,
-                    )),
+                self.attributes(cx)
+                    .id("search-attributes-group")
+                    .test_support(),
             )
-            .child(self.attributes(cx))
-            .child(self.duplicates(cx))
+            .child(
+                self.duplicates(cx)
+                    .id("search-duplicates-group")
+                    .test_support(),
+            )
     }
 
     fn attributes(&self, cx: &Context<Self>) -> Div {
@@ -692,48 +693,52 @@ impl Search {
                         }))
                 }),
             )
-            .child(div().flex_1())
             .child(
-                Button::new("search_reset")
-                    .small()
-                    .compact()
-                    .ghost()
-                    .label(label("search_reset"))
-                    .on_click(
-                        cx.listener(|s, _, win, cx| s.apply_criteria(Criteria::default(), win, cx)),
-                    ),
-            )
-            .child(
-                Button::new("search-help")
-                    .small()
-                    .compact()
-                    .ghost()
-                    .label(label("search_help"))
-                    .selected(self.help_open)
-                    .on_click(cx.listener(|s, _, _, cx| {
-                        s.help_open = !s.help_open;
-                        s.collapsed = false;
-                        cx.notify();
-                    })),
-            )
-            .when(self.started, |d| {
-                d.child(
-                    Button::new("search-collapse")
-                        .small()
-                        .compact()
-                        .ghost()
-                        .label(label(if self.collapsed {
-                            "search_expand_form"
-                        } else {
-                            "search_collapse_form"
-                        }))
-                        .on_click(cx.listener(|s, _, win, cx| {
-                            s.collapsed = !s.collapsed;
-                            s.focus_criteria(win, cx);
-                            cx.notify();
-                        })),
-                )
-            });
+                row()
+                    .ml_auto()
+                    .flex_wrap()
+                    .child(
+                        Button::new("search_reset")
+                            .small()
+                            .compact()
+                            .ghost()
+                            .label(label("search_reset"))
+                            .on_click(cx.listener(|s, _, win, cx| {
+                                s.apply_criteria(Criteria::default(), win, cx)
+                            })),
+                    )
+                    .child(
+                        Button::new("search-help")
+                            .small()
+                            .compact()
+                            .ghost()
+                            .label(label("search_help"))
+                            .selected(self.help_open)
+                            .on_click(cx.listener(|s, _, _, cx| {
+                                s.help_open = !s.help_open;
+                                s.collapsed = false;
+                                cx.notify();
+                            })),
+                    )
+                    .when(self.started, |d| {
+                        d.child(
+                            Button::new("search-collapse")
+                                .small()
+                                .compact()
+                                .ghost()
+                                .label(label(if self.collapsed {
+                                    "search_expand_form"
+                                } else {
+                                    "search_collapse_form"
+                                }))
+                                .on_click(cx.listener(|s, _, win, cx| {
+                                    s.collapsed = !s.collapsed;
+                                    s.focus_criteria(win, cx);
+                                    cx.notify();
+                                })),
+                        )
+                    }),
+            );
         column()
             .min_h_0()
             .when(!self.started, |d| d.flex_1())

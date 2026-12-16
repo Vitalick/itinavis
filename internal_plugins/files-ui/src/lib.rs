@@ -10,6 +10,26 @@ pub use design::FileDesign;
 mod aura;
 pub use address::directory;
 pub use aura::workspace_background;
+/// A labelled group shared by the search and batch rename forms.
+fn form_section(title: String, cx: &App) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .gap_1()
+        .rounded_md()
+        .border_1()
+        .border_color(cx.theme().table_row_border.opacity(0.85))
+        .bg(cx.theme().background.opacity(0.74))
+        .p_2()
+        .child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title),
+        )
+}
+
 mod search;
 mod shortcut;
 pub use shortcut::{SelectorMenu, menu_item, menu_panel};
@@ -990,7 +1010,6 @@ impl FilePane {
                 _ => row.gap_1().px_2(),
             })
             .when(!enabled, |d| d.text_color(cx.theme().muted_foreground))
-            .when(enabled && !selected, |d| d.hover(move |s| s.bg(hover)))
             .when(tile, |d| {
                 d.h_full().px_0().rounded_md().child(self.tile_content(
                     None,
@@ -1038,6 +1057,12 @@ impl FilePane {
                     }
                 }))
             })
+            .map(|row| {
+                gpui_kit::component::motion::hover_fill(
+                    row,
+                    (enabled && !selected).then_some(hover),
+                )
+            })
             .into_any_element()
     }
 
@@ -1073,7 +1098,6 @@ impl FilePane {
             .min_h(self.min_row_height())
             .flex()
             .items_center()
-            .when(!selected && !marked, |d| d.hover(move |s| s.bg(hover)))
             .map(|d| {
                 if self.layout() == FileLayout::List {
                     d.child(self.row_cells(entry, name, selected, marked, cx))
@@ -1143,6 +1167,12 @@ impl FilePane {
                     pane.open(cx);
                 }
             }))
+            .map(|row| {
+                gpui_kit::component::motion::hover_fill(
+                    row,
+                    (!selected && !marked).then_some(hover),
+                )
+            })
             .context_menu(move |menu, _, cx| {
                 let Some(owner) = owner.upgrade() else {
                     return menu;

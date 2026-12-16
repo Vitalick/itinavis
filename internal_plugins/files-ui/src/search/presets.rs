@@ -110,10 +110,8 @@ impl Search {
         let p = &self.presets;
         let disabled = p.busy || p.pending.is_some();
         let row = || div().flex().gap_1().items_center().min_w_0();
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
+        crate::form_section(label("search_preset_name"), cx)
+            .gap_2()
             .child(
                 row()
                     .child(
@@ -184,9 +182,7 @@ impl Search {
                 d.child(div().text_xs().text_color(cx.theme().danger).child(text))
             })
             .child(
-                div()
-                    .flex()
-                    .flex_col()
+                crate::form_section(label("search_presets"), cx)
                     .min_h_24()
                     .pr_3()
                     .overflow_y_scrollbar()

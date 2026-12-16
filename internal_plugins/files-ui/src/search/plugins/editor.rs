@@ -450,11 +450,8 @@ impl Search {
 
     pub(in crate::search) fn plugin_form(&self, cx: &Context<Self>) -> Div {
         let editor = &self.plugins;
-        div()
-            .flex()
-            .flex_col()
+        let rules = crate::form_section(label("search_rules"), cx)
             .gap_2()
-            .min_w_0()
             .child(
                 row()
                     .flex_wrap()
@@ -522,29 +519,34 @@ impl Search {
                             .text_color(cx.theme().muted_foreground)
                             .child(label("search_plugin_hint")),
                     ),
-            )
+            );
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .min_w_0()
+            .child(rules)
             .child(
-                row()
-                    .flex_wrap()
-                    .border_t_1()
-                    .pt_2()
-                    .border_color(cx.theme().border)
-                    .child(
-                        Checkbox::new("search_plugin_duplicate")
-                            .checked(self.rules.dup_plugin)
-                            .label(label("search_plugin_duplicate"))
-                            .on_click(cx.listener(|s, enabled: &bool, _, cx| {
-                                s.rules.dup_plugin = *enabled;
-                                s.reset(cx);
-                            })),
-                    )
-                    .child(
-                        div()
-                            .max_w(rems(24.))
-                            .flex_1()
-                            .min_w(rems(14.))
-                            .child(self.plugin_field(Target::Duplicate, &editor.duplicate, cx)),
-                    ),
+                crate::form_section(label("search_duplicates"), cx).child(
+                    row()
+                        .flex_wrap()
+                        .child(
+                            Checkbox::new("search_plugin_duplicate")
+                                .checked(self.rules.dup_plugin)
+                                .label(label("search_plugin_duplicate"))
+                                .on_click(cx.listener(|s, enabled: &bool, _, cx| {
+                                    s.rules.dup_plugin = *enabled;
+                                    s.reset(cx);
+                                })),
+                        )
+                        .child(
+                            div()
+                                .max_w(rems(24.))
+                                .flex_1()
+                                .min_w(rems(14.))
+                                .child(self.plugin_field(Target::Duplicate, &editor.duplicate, cx)),
+                        ),
+                ),
             )
     }
 }
