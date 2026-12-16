@@ -132,8 +132,14 @@ impl Workspace {
         }
         // Creating an empty private directory gives the confirmation an
         // exact destination. Cancelling drops it without opening the source.
-        let result = tempfile::Builder::new()
-            .prefix("itinavis-open-")
+        let mut builder = tempfile::Builder::new();
+        builder.prefix("itinavis-open-");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            builder.permissions(std::fs::Permissions::from_mode(0o700));
+        }
+        let result = builder
             .tempdir()
             .and_then(|dir| Ok((temporary_path(&file, dir.path())?, dir)));
         let (path, dir) = match result {
@@ -145,14 +151,14 @@ impl Workspace {
             }
         };
         let dir = std::rc::Rc::new(std::cell::RefCell::new(Some(dir)));
-        let member = archive::mounted(&file)
-            || itinavis_files::addon::snapshot(&file).is_some_and(|(_, path, _)| path.is_some());
-        let title = label(if member {
+        let addon_member =
+            itinavis_files::addon::snapshot(&file).is_some_and(|(_, path, _)| path.is_some());
+        let title = label(if addon_member || archive::name(&file).is_some() {
             "open_member_title"
         } else {
             "open_remote_title"
         });
-        let source = if member {
+        let source = if addon_member {
             file.display_path()
         } else {
             self.describe(&file, cx)
@@ -260,7 +266,10 @@ impl Workspace {
 mod tests {
     use super::{Arc, Copies, LocalFiles, Location, Path, Workspace, archive, bind_keys, io};
     use gpui_kit::{AppContext, component::WindowExt};
-    use gpui_kit::{TestAppContext, test::TestWindowExt};
+    use gpui_kit::{
+        MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, TestAppContext,
+        test::TestWindowExt,
+    };
     use itinavis_files::{Entry, FileSource, Kind};
     use std::{
         fs,
@@ -320,7 +329,10 @@ mod tests {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             w.update(cx, |w, cx| {
-                assert!(archive::mounted(w.active_pane(cx).folder()));
+                let folder = w.active_pane(cx).folder();
+                assert_eq!(archive::name(folder), Some("archive.zip"));
+                assert_eq!(w.describe(folder, cx), "archive.zip · /");
+                assert!(w.tab_hint_text(w.active, cx).contains("ZIP"));
                 assert_eq!(w.files.len(), initial + 1);
                 w.select_tab(0, win, cx);
                 w.update_pane(cx, |p, cx| {
@@ -337,15 +349,51 @@ mod tests {
         })
         .unwrap();
         cx.run_until_parked();
-        for action in ["menu", "down", "enter", "double"] {
+        for action in [
+            "menu", "down", "enter", "marking", "hold", "release", "down", "enter", "double",
+        ] {
+            let delay = if action == "release" { 650 } else { 300 };
             cx.background_executor
-                .advance_clock(std::time::Duration::from_millis(300));
+                .advance_clock(std::time::Duration::from_millis(delay));
             cx.run_until_parked();
             cx.update_window(window, |_, win, cx| {
                 win.render_frame(cx);
                 let row = Arc::<Path>::from(path.as_path());
                 match action {
                     "menu" => win.right_click(row, cx),
+                    "marking" => w.update(cx, |w, cx| {
+                        assert_eq!(cx.global::<Copies>().opened, std::slice::from_ref(&path));
+                        w.update_pane(cx, |p, cx| {
+                            p.set_options(
+                                itinavis_files_ui::PaneOptions {
+                                    system_context_menu: false,
+                                    right_button_marks: true,
+                                    ..Default::default()
+                                },
+                                cx,
+                            )
+                        });
+                    }),
+                    "hold" | "release" => {
+                        let position = win.find(row).bounds().center();
+                        let button = MouseButton::Right;
+                        let event = if action == "hold" {
+                            PlatformInput::MouseDown(MouseDownEvent {
+                                position,
+                                button,
+                                click_count: 1,
+                                ..Default::default()
+                            })
+                        } else {
+                            PlatformInput::MouseUp(MouseUpEvent {
+                                position,
+                                button,
+                                click_count: 1,
+                                ..Default::default()
+                            })
+                        };
+                        win.dispatch_event(event, cx);
+                    }
                     "double" => win.double_click(row, cx),
                     _ => win.press(action, cx),
                 }
@@ -354,9 +402,12 @@ mod tests {
             cx.run_until_parked();
         }
         cx.update(|cx| {
-            assert_eq!(cx.global::<Copies>().opened, [path]);
+            assert_eq!(cx.global::<Copies>().opened, [path.clone(), path]);
             assert_eq!(w.read(cx).files.len(), initial + 2);
-            assert!(archive::mounted(w.read(cx).active_pane(cx).folder()));
+            assert_eq!(
+                archive::tag(w.read(cx).active_pane(cx).folder()),
+                Some("ZIP")
+            );
         });
     }
 
@@ -407,6 +458,12 @@ mod tests {
         cx.update(|cx| {
             let copies = cx.global::<Copies>();
             assert_eq!(copies.opened, [copies.dirs[0].path().join("notes.txt")]);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let dir = copies.dirs[0].path().metadata().unwrap();
+                assert_eq!(dir.permissions().mode() & 0o077, 0);
+            }
             assert_eq!(fs::read(&copies.opened[0]).unwrap(), b"data");
         });
     }

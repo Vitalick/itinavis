@@ -747,6 +747,9 @@ impl Workspace {
         slot.shell.clone()
     }
     fn describe(&self, folder: &Location, cx: &App) -> String {
+        if let Some(name) = itinavis_files_ui::archive::name(folder) {
+            return format!("{name} · {}", folder.display_path());
+        }
         if folder.source.virtual_directories() {
             return folder.source.display_path(&folder.path);
         }

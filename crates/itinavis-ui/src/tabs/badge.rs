@@ -81,6 +81,9 @@ impl TabBadge {
 
     pub(super) fn description(self) -> String {
         let kind = match (self.tag, self.terminal) {
+            (tag @ ("ZIP" | "TAR" | "TGZ"), false) => {
+                format!("{} · {tag}", label("plugins_archive"))
+            }
             ("LOCAL", false) => label("tab_local_files"),
             ("LOCAL", true) => label("tab_local_terminal"),
             ("SSH+SFTP", _) => format!("{} · SSH + SFTP", label("server_both")),
@@ -192,6 +195,14 @@ impl FileSlot {
         }
 
         let terminal = self.terminal_tab;
+        if !terminal && let Some(tag) = itinavis_files_ui::archive::tag(self.pane.read(cx).folder())
+        {
+            return Some(TabBadge {
+                tag,
+                terminal,
+                state: TabState::listing(self.pane.read(cx)),
+            });
+        }
         let shell = self.shell.as_ref().filter(|_| terminal).map(|s| s.read(cx));
         let ended = shell.is_some_and(|s| !s.running());
         let unread = shell.is_some_and(|s| s.unread);
