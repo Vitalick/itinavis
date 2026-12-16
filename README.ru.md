@@ -8,14 +8,14 @@ Itinavis - настольный файловый менеджер с панел�
 
 ## Запуск
 
-Для сборки нужен Rust 1.100 или новее. Выполните эти команды из корня репозитория в PowerShell 7.2 или новее. Первая команда собирает нативные плагины вместе с библиотеками протоколов для профиля debug. Повторите её после изменений в плагине или его SDK.
+Перед первой сборкой подготовьте [Windows](#windows), [macOS](#macos) или [Linux](#linux). Затем из корня репозитория выполните в PowerShell, zsh или Bash две команды для запуска отладочной версии со всеми доступными для вашей системы плагинами.
 
-```powershell
-./packaging/Build-Plugins.ps1
+```sh
+pwsh -NoProfile -File ./packaging/Build-Plugins.ps1
 cargo run --locked -p itinavis-ui
 ```
 
-Чтобы выбрать начальную папку, добавьте к команде `-- "путь/к/папке"`. [Требования к сборке GPUI Kit](https://gpui-kit.com/docs/installation/).
+Чтобы выбрать начальную папку, добавьте к команде Cargo `-- "путь/к/папке"`. После правок интерфейса достаточно повторить команду Cargo. В разделе [Локальная сборка](#локальная-сборка) описаны релизная сборка, обновление отдельных плагинов и создание архива.
 
 ## Профили, переносной запуск и установка
 
@@ -342,6 +342,77 @@ md,markdown=itinavis-viewer-v1|plugins/itinavis-outline/itinavis-outline
 
 Включите в отчёт файлы, их родительские папки и корень. Строки могут идти в любом порядке. Повторяющиеся пути, пропущенные родители, пути вне корня и противоречивые итоги делают отчёт недействительным.
 
+## Локальная сборка
+
+Установите [Rust с Cargo](https://rust-lang.org/tools/install/) версии 1.100 или новее. Для скриптов сборки плагинов и упаковки нужен PowerShell 7.2 или новее (`pwsh`). Выполняйте команды из корня репозитория, где лежит общий `Cargo.toml`. Проверьте версии в том же терминале, в котором будете собирать приложение.
+
+```sh
+rustc -vV
+cargo --version
+pwsh --version
+```
+
+### Windows
+
+Установите [PowerShell 7](https://learn.microsoft.com/en-us/powershell/scripting/install/install-powershell-on-windows), Visual Studio Build Tools с компонентом **Разработка классических приложений на C++**, Windows SDK и CMake. Проверьте, что `cmake --version` работает, а строка `host` у Rust заканчивается на `windows-msvc`. Если запускается старая версия Rust, проверьте пути командой `Get-Command rustc,cargo -All`. При использовании rustup поставьте `$HOME\.cargo\bin` в начало `PATH` и выберите актуальную версию Rust для MSVC.
+
+### macOS
+
+По [требованиям GPUI Kit](https://gpui-kit.com/docs/installation/) нужна macOS 15 или новее. Если инструменты Xcode Command Line Tools ещё не установлены, выполните `xcode-select --install` и дождитесь завершения установки. Проверьте выбранный каталог командой `xcode-select -p`. Установите [PowerShell для macOS](https://learn.microsoft.com/en-us/powershell/scripting/install/install-powershell-on-macos) или воспользуйтесь командой [`brew install powershell`](https://formulae.brew.sh/formula/powershell) через Homebrew.
+
+В Терминале проверьте строку `host` в выводе `rustc -vV`. На Apple Silicon нужна `aarch64-apple-darwin`, на Intel - `x86_64-apple-darwin`. Собирайте приложение и плагины в одной оболочке для одной архитектуры. Скрипт упаковки берёт архитектуру из строки `host`, поэтому при обычной сборке пропустите параметр `--target`. Команды ниже можно выполнять прямо в zsh.
+
+### Linux
+
+Для Ubuntu 24.04 установите [PowerShell для Ubuntu](https://learn.microsoft.com/en-us/powershell/scripting/install/install-ubuntu) и пакеты из списка ниже. В других дистрибутивах установите соответствующие пакеты для разработки. Для запуска интерфейса нужен графический сеанс X11 или Wayland с работающим драйвером Vulkan.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y build-essential pkg-config libasound2-dev libfontconfig1-dev \
+  libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libvulkan-dev libssl-dev \
+  libzstd-dev libxcb1-dev libxcb-shape0-dev libxcb-xfixes0-dev libx11-xcb-dev \
+  libclang-dev libudev-dev
+```
+
+### Релизная сборка и запуск
+
+На любой из трёх платформ закройте копию, которую собираетесь обновить. Соберите интерфейс, CLI и нативные плагины, затем проверьте список модулей.
+
+```sh
+cargo build --locked --release -p itinavis-ui -p itinavis-cli
+pwsh -NoProfile -File ./packaging/Build-Plugins.ps1 -Release
+./target/release/itinavis-cli plugins
+./target/release/itinavis-ui
+```
+
+В Windows у исполняемых файлов есть расширение `.exe`. Скрипт помещает библиотеки `.dll` (Windows), `.dylib` (macOS) или `.so` (Linux) в `target/release/plugins/`. Обычная сборка Cargo не раскладывает библиотеки по этому каталогу. Плагины `pdf` и `compat` доступны только в Windows. Проверить загруженные модули также можно в **Настройки > Плагины**.
+
+### Что пересобирать
+
+| Что изменилось | Команда для релизной сборки |
+| --- | --- |
+| Интерфейс или встроенный модуль, включая файлы, терминал и групповое переименование | `cargo build --locked --release -p itinavis-ui` |
+| CLI | `cargo build --locked --release -p itinavis-cli` |
+| Отдельный нативный плагин, например SSH | `pwsh -NoProfile -File ./packaging/Build-Plugins.ps1 -Release -Name ssh` |
+| SFTP и необходимый ему плагин SSH | `pwsh -NoProfile -File ./packaging/Build-Plugins.ps1 -Release -Name sftp` |
+| Общий SDK плагинов или интерфейс взаимодействия с приложением | Повторите полную релизную сборку выше. |
+
+Для разработки уберите `--release` и `-Release`. Отладочная версия загружает плагины из `target/debug/plugins/`. Соберите их один раз, затем запускайте `itinavis-ui` из IDE или воспользуйтесь [командой запуска](#запуск). После обновления плагинов перезапустите приложение.
+
+### Создание архива
+
+Если нужен архив для переноса или установки, после релизной сборки выполните ещё одну команду.
+
+```sh
+pwsh -NoProfile -File ./packaging/Package.ps1
+```
+
+Скрипт сверяет плагины с результатами сборки Cargo и выводит путь к архиву в `target/packages/`. Для сборки без дополнительных плагинов добавьте `-CoreOnly`. Рядом с архивом сохраняется файл контрольной суммы `.sha256`.
+
+- **Windows** - распакуйте ZIP и запустите `itinavis-ui.exe`.
+- **macOS** - распакуйте `.tar.gz` в Finder и откройте `Itinavis.app`. Оставьте плагины в `Itinavis.app/Contents/MacOS/plugins/`. Чтобы обновить эту копию после пересборки, заново создайте и распакуйте архив.
+- **Linux** - распакуйте `.tar.gz` и выполните `./itinavis-ui` из распакованного каталога. Папка `plugins/` должна оставаться рядом с исполняемым файлом.
+
 ## Компоненты и тесты
 
 Основное приложение находится в `crates/`, SDK - в `sdk/`, встроенные плагины - в `internal_plugins/`, подключаемые - в `plugins/`. Метаданные, переводы, параметры и зависимости описаны в [руководстве по плагинам](PLUGINS.ru.md).
@@ -370,18 +441,10 @@ md,markdown=itinavis-viewer-v1|plugins/itinavis-outline/itinavis-outline
 
 Для подключения хранилища реализуйте `FileSource`, для добавления потокового формата - `PreviewHandler` с регистрацией через `Viewer::register`, для добавления сканера - `Analyzer`. Перед запуском тестов соберите нативные библиотеки. Если в кеше Cargo уже есть все зависимости, для скрипта сборки можно указать `-Offline`.
 
-```powershell
-./packaging/Build-Plugins.ps1
-./packaging/Test-PluginBoundary.ps1
+```sh
+pwsh -NoProfile -File ./packaging/Build-Plugins.ps1
+pwsh -NoProfile -File ./packaging/Test-PluginBoundary.ps1
 cargo test --locked --workspace
-```
-
-Для релиза соберите приложения и модули отдельно. Скрипт упаковки сверяет каждую библиотеку Cargo с её копией в каталоге плагинов. Чтобы получить архив без дополнительных модулей, добавьте `-CoreOnly` к последней команде.
-
-```powershell
-cargo build --locked --release -p itinavis-ui -p itinavis-cli
-./packaging/Build-Plugins.ps1 -Release
-./packaging/Package.ps1
 ```
 
 Для локальных проверок протоколов из репозитория нужны PowerShell 7.3 или новее, Docker с Linux-контейнерами и загруженные зависимости Cargo. Для Azure и GCS нужен также rclone в PATH. При первом запуске скачиваются образы, некоторые тестовые серверы устанавливают пакеты Debian. Скрипты используют временные реквизиты, открывают порты только на локальном интерфейсе и удаляют тестовые контейнеры после работы.
