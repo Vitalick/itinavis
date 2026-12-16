@@ -2,6 +2,41 @@ use super::{Arc, LocalFiles, Location, Windows, Workspace};
 use gpui_kit::{AppContext, TestAppContext, test::TestWindowExt};
 use itinavis_files_ui::{FileDesign, FileLayout};
 
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+async fn mac_fullscreen_shortcut_toggles_the_window_and_preserves_the_menu(
+    cx: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: dir.path().to_owned(),
+    };
+    let (window, _) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            crate::bind_keys(cx);
+            Workspace::workspace_window(folder, cx)
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    for fullscreen in [true, false] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.press("ctrl-cmd-f", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert_eq!(win.is_fullscreen(), fullscreen);
+            assert!(win.find("view-menu").visible());
+        })
+        .unwrap();
+    }
+}
+
 #[gpui_kit::test]
 async fn moving_to_a_new_window_and_back_preserves_the_pane_and_draft(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();

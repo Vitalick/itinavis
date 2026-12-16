@@ -45,6 +45,11 @@ itinavis-files-ui = { version = "0.3.0", path = "../../internal_plugins/files-ui
 itinavis-viewer = { version = "0.3.0", path = "../../internal_plugins/viewer" }
 itinavis-viewer-ui = { version = "0.3.0", path = "../../internal_plugins/viewer-ui" }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSButton", "NSControl", "NSResponder", "NSView", "NSWindow"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSNotification", "NSString"] }
+
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
 windows-sys = { version = "0.61", features = ["Win32_System_Diagnostics_Debug", "Win32_UI_WindowsAndMessaging", "Win32_Storage_FileSystem", "Win32_Security_Credentials", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Com", "Win32_System_Threading", "Win32_System_Registry"] }

@@ -70,6 +70,8 @@ impl Workspace {
     }
 
     pub(crate) fn window_tab_events(&self, root: Div, cx: &Context<Self>) -> Div {
+        #[cfg(target_os = "macos")]
+        let root = root.capture_key_down(crate::macos::key);
         root.on_drag_move::<Drag>(|event, win, cx| {
             if event.event.pressed_button != Some(MouseButton::Left) {
                 Self::cancel_tab_capture(win, cx);

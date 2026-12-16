@@ -986,6 +986,26 @@ impl Workspace {
             ))
         });
         let (ink, _, _) = menu_button_colors(cx.theme());
+        let icon = img(icon.clone()).size_4().mx_1().flex_shrink_0();
+        #[cfg(target_os = "macos")]
+        if win.is_fullscreen()
+            && let Some(controls) = &self.mac_controls
+        {
+            return div()
+                .id("title-bar")
+                .test_support()
+                .flex()
+                .items_center()
+                .flex_shrink_0()
+                .h(px(34.))
+                .w_full()
+                .bg(cx.theme().title_bar)
+                .text_color(ink)
+                .child(controls.render())
+                .child(icon)
+                .child(row.flex_1().min_w_0())
+                .into_any_element();
+        }
         let title = gpui_kit::component::TitleBar::new()
             .bg(cx.theme().title_bar)
             .text_color(ink)
@@ -994,7 +1014,7 @@ impl Workspace {
                     win.remove_window();
                 }
             }))
-            .child(img(icon.clone()).size_4().mx_1().flex_shrink_0());
+            .child(icon);
         #[cfg(windows)]
         let title = title.when(crate::administrator::active(), |bar| {
             bar.child(

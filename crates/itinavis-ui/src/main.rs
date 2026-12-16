@@ -8,6 +8,8 @@ mod controls;
 mod editor;
 mod launch;
 mod linked;
+#[cfg(target_os = "macos")]
+mod macos;
 mod menus;
 mod migration;
 mod plugin_settings;
@@ -162,6 +164,8 @@ struct QuickView {
 }
 
 struct Workspace {
+    #[cfg(target_os = "macos")]
+    mac_controls: Option<macos::Controls>,
     #[cfg(windows)]
     handle: AnyWindowHandle,
     #[cfg(windows)]
@@ -254,6 +258,8 @@ impl Workspace {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let mut workspace = Self {
+            #[cfg(target_os = "macos")]
+            mac_controls: None,
             #[cfg(windows)]
             handle: window.window_handle(),
             #[cfg(windows)]
@@ -1067,6 +1073,15 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(target_os = "macos")]
+        if window.is_fullscreen() {
+            if self.mac_controls.is_none() {
+                self.mac_controls = macos::Controls::new(window, cx);
+            }
+            if let Some(controls) = &self.mac_controls {
+                controls.update_background(cx);
+            }
+        }
         let aura = itinavis_files_ui::workspace_background(window.viewport_size(), window, cx);
         self.window_areas.retain_groups(&self.groups);
         if self.files.is_empty() {
