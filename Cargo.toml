@@ -5,7 +5,7 @@ members = [
     "crates/*", "sdk/itinavis-*", "internal_plugins/*", "plugins/*",
     "sdk/examples/outline", "sdk/examples/table",
 ]
-exclude = ["vendor/gpui-fast-windows", "vendor/russh-sftp"]
+exclude = ["vendor/gpui-fast-windows", "vendor/russh-sftp", "vendor/gpui-component"]
 
 [workspace.package]
 version = "0.2.0"
@@ -22,6 +22,8 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 serde = { version = "1", features = ["derive"] }
 
 [patch.crates-io]
+# Apply the same pointer and popup motion to all GPUI Kit controls.
+gpui-component = { path = "vendor/gpui-component" }
 # Remove when upstream resumes frame delivery after a hidden startup or restore.
 gpui-fast-windows = { path = "vendor/gpui-fast-windows" }
 # Remove once SftpSession exposes raw or cancellable directory reads upstream.

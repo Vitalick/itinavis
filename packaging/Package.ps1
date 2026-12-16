@@ -74,11 +74,14 @@ try {
         $null = $notices.AppendLine()
     }
     # Cargo reports a null source for local patches as well as workspace members.
-    foreach ($dep in ($metadata.packages | Where-Object { $_.source -or $_.name -in 'gpui-fast-windows','russh-sftp' } | Sort-Object name, version)) {
+    foreach ($dep in ($metadata.packages | Where-Object { $_.source -or $_.name -in 'gpui-fast-windows','gpui-component','russh-sftp' } | Sort-Object name, version)) {
         $null = $notices.AppendLine("$($dep.name) $($dep.version)  $($dep.license)")
         $null = $notices.AppendLine("https://crates.io/crates/$($dep.name)/$($dep.version)")
         if ($dep.name -eq 'russh-sftp' -and !$dep.source) {
             $null = $notices.AppendLine('Itinavis exposes the underlying SFTP session to support cancellable directory reads.')
+        }
+        if ($dep.name -eq 'gpui-component' -and !$dep.source) {
+            $null = $notices.AppendLine('Itinavis adds shared pointer and popup transitions and text area identifiers.')
         }
         if ($dep.name -eq 'two-face') {
             # Include the upstream bat notice and all embedded syntax licenses
