@@ -136,9 +136,10 @@ async fn read_preview_cancel_apply_and_explicit_open_are_separate(cx: &mut TestA
 
 #[test]
 fn explicit_font_substitution_and_imported_columns_are_reversible_and_idempotent() {
+    use super::itinavis_import::{Charset, Display};
     use super::plan::Preview;
+    use super::reader::parse;
     use itinavis_files_ui::Navigation;
-    use itinavis_import::{Charset, Display, parse};
     let profile = parse(
         r#"[Configuration]
 ShowHiddenSystem=0

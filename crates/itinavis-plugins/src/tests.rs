@@ -127,7 +127,8 @@ fn installed_modules_route_commands_and_handle_partial_installations() {
     let partial = Registry::load(directory, &BTreeSet::from(["ssh".into()]));
     assert_eq!(partial.active & Plugin::Sftp.bit(), 0);
     assert!(partial.handles(Plugin::S3, sdk::SCHEME, "s3"));
-    assert!(partial.handles(Plugin::Import, sdk::MENU, "Import"));
+    assert!(partial.handles(Plugin::Ini, sdk::MENU, "Import"));
+    assert!(partial.handles(Plugin::Import, sdk::MENU, "ImportXml"));
 }
 
 #[test]

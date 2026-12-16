@@ -2,7 +2,8 @@
 //! duplicate detection and plugin availability remain host decisions.
 use super::{Catalog, Choice, Plan, Plugin, Report, Session, catalog, rules};
 use crate::terminal::{Face, Keymap, Logging};
-use itinavis_import::sessions as wire;
+#[path = "../../../../../../sdk/native/import_wire.rs"]
+mod wire;
 use itinavis_ssh::PortForward;
 use itinavis_terminal::Emulation;
 use std::{ffi::c_void, io::Read, path::Path};

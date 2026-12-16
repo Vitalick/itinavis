@@ -99,6 +99,7 @@ slots! {
     Svg = 29 => "svg", "viewer",
     Web = 30 => "web", "viewer",
     Network = 31 => "network", "service",
+    Ini = 32 => "ini", "interface",
 }
 
 // Intern the small, fixed vocabulary of host actions. The host still checks

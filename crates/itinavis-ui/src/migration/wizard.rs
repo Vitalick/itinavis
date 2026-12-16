@@ -15,7 +15,10 @@ fn suggested() -> String {
             .and_then(|k| k.get_string("IniFileName"))
             && !value.is_empty()
         {
-            return value;
+            let path = reader::expand(&value);
+            if path.is_file() {
+                return path.display().to_string();
+            }
         }
     }
     std::env::var_os("APPDATA")
@@ -166,7 +169,7 @@ impl Wizard {
         .detach();
     }
     fn read(&mut self, cx: &mut Context<Self>) {
-        let path = PathBuf::from(self.input.read(cx).value().trim().trim_matches('"'));
+        let path = reader::expand(&self.input.read(cx).value());
         if path.as_os_str().is_empty() {
             return;
         }
@@ -175,8 +178,7 @@ impl Wizard {
         let display = self.display;
         let encoding = ENCODINGS[self.encoding].1;
         let revision = self.revision;
-        let job =
-            cx.background_spawn(async move { itinavis_import::read(&path, encoding, display) });
+        let job = cx.background_spawn(async move { reader::read(&path, encoding, display) });
         cx.spawn(async move |owner, cx| {
             let result = job.await;
             let _ = owner.update(cx, |s, cx| {

@@ -1,0 +1,13 @@
+{
+  "name": {
+    "en": "INI settings import",
+    "ru": "Импорт настроек INI"
+  },
+  "description": {
+    "en": "Preview and import layout, file panel settings and tabs from wincmd.ini.",
+    "ru": "Просмотр и импорт оформления, параметров файловых панелей и вкладок из wincmd.ini."
+  },
+  "kinds": [
+    "interface"
+  ]
+}

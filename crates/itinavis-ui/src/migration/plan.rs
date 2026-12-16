@@ -292,7 +292,7 @@ impl Preview {
             let extra = match &row.change {
                 Change::Flag(id, _) | Change::Color(id, _) => format!(
                     " · {}",
-                    label(if *id == "always_root" {
+                    label(if id == "always_root" {
                         "pref_always_root"
                     } else {
                         id

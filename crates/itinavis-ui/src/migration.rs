@@ -1,9 +1,11 @@
 //! Profile import is previewed from a read-only input. Only the settings file is published.
 use super::*;
+use itinavis_plugins::ini as itinavis_import;
 use serde::{Deserialize, Serialize};
 use settings::config_file;
 use std::{fs, io};
 mod plan;
+mod reader;
 mod tabs;
 #[cfg(test)]
 mod tests;

@@ -15,7 +15,7 @@ $ErrorActionPreference = 'Stop'
 $Destination = [System.IO.Path]::GetFullPath($Destination)
 $native = @{}
 foreach ($base in 'multi-analysis','filesystem-ftp','filesystem-http','filesystem-s3','filesystem-sftp',
-        'filesystem-webdav','interface-import','interface-sql','service-network','terminal-ssh','viewer-image','viewer-json',
+        'filesystem-webdav','interface-import','interface-ini','interface-sql','service-network','terminal-ssh','viewer-image','viewer-json',
         'viewer-markdown','viewer-pdf','viewer-toml','viewer-yaml','viewer-table','viewer-web','viewer-svg','multi-compat') {
     $native.Add(($base -split '-', 2)[1], "plugins\$base.dll")
 }

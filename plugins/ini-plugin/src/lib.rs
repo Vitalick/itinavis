@@ -1,75 +1,20 @@
 //! Read-only parser for migrating a local file manager profile.
 
 use encoding_rs::{Encoding, UTF_8, UTF_16BE, UTF_16LE, WINDOWS_1251, WINDOWS_1252};
-use serde::{Deserialize, Serialize};
-use std::{
-    collections::BTreeMap,
-    io::{self, Read},
-    path::Path,
-};
+
+use std::{collections::BTreeMap, io};
+#[cfg(test)]
+use std::{io::Read, path::Path};
 mod columns;
-#[path = "../../../sdk/native/import_wire.rs"]
-pub mod sessions;
+#[path = "../register.rs"]
+pub mod policy;
+#[path = "../../../sdk/native/ini.rs"]
+pub mod wire;
+use wire::*;
 mod tabs;
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Tab {
-    pub path: String,
-    pub title: String,
-    pub filter: String,
-    pub active: bool,
-    pub pinned: bool,
-    pub locked: bool,
-    pub brief: Option<bool>,
-    pub tree: bool,
-    pub sort: Vec<(String, bool)>,
-}
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Change {
-    Flag(&'static str, bool),
-    Color(&'static str, Option<u32>),
-    Font(String),
-    Size(u16),
-    Weight(u16),
-    Widths(Vec<(String, u16)>),
-    Set(String, Vec<(String, Option<u16>)>),
-    View(usize, bool),
-    Tree(usize),
-    ColumnView(usize, String),
-    Sort(usize, Vec<(String, bool)>),
-    Tabs(usize, Vec<Tab>),
-}
-#[derive(Debug, Clone)]
-pub struct Setting {
-    pub section: String,
-    pub key: String,
-    pub change: Change,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Reason {
-    Unknown,
-    Invalid,
-    Partial,
-    Ignored,
-    Resolution,
-    Redirect,
-}
-#[derive(Debug, Clone)]
-pub struct Note {
-    pub section: String,
-    pub key: String,
-    pub reason: Reason,
-}
-#[derive(Debug, Clone, Default)]
-pub struct Profile {
-    pub encoding: &'static str,
-    pub settings: Vec<Setting>,
-    pub notes: Vec<Note>,
-    pub redirects: Vec<(String, String)>,
-}
 impl Profile {
     fn add(&mut self, section: &str, key: &str, change: Change) {
         self.settings.push(Setting {
@@ -89,25 +34,8 @@ impl Profile {
     }
 }
 
-#[derive(Clone, Copy, Default)]
-pub enum Charset {
-    #[default]
-    Auto,
-    Utf8,
-    Cyrillic,
-    Western,
-    Utf16LE,
-    Utf16BE,
-}
-
-#[derive(Clone, Copy, Default)]
-pub struct Display {
-    pub resolution: (u32, u32),
-    pub dpi: u16,
-}
-const MAX_BYTES: u64 = 4 * 1024 * 1024;
-
-pub fn read(path: &Path, charset: Charset, display: Display) -> io::Result<Profile> {
+#[cfg(test)]
+fn read(path: &Path, charset: Charset, display: Display) -> io::Result<Profile> {
     let file = std::fs::File::open(path)?;
     if !file.metadata()?.is_file() {
         return Err(io::ErrorKind::InvalidInput.into());
@@ -161,7 +89,7 @@ pub fn parse(bytes: &[u8], charset: Charset, display: Display) -> io::Result<Pro
     let mut sections = BTreeMap::<String, Section>::new();
     let mut section = None;
     let mut profile = Profile {
-        encoding: codec.name(),
+        encoding: codec.name().to_owned(),
         ..Default::default()
     };
     for line in text.lines() {
@@ -326,7 +254,7 @@ impl Profile {
                 if key == "drivebar2" && fields.get("drivebar1").map(String::as_str) != Some("1") {
                     self.note(section, key, Reason::Ignored);
                 } else if let Some(value) = boolean(v) {
-                    self.add(section, key, Change::Flag(label, value));
+                    self.add(section, key, Change::Flag(label.into(), value));
                 } else {
                     self.note(section, key, Reason::Invalid);
                 }
@@ -347,7 +275,7 @@ impl Profile {
                         ]
                     };
                     for (id, value) in pairs {
-                        self.add(section, key, Change::Flag(id, value));
+                        self.add(section, key, Change::Flag(id.into(), value));
                     }
                 }
                 ("colors" | "colorsdark", _) => {
@@ -363,7 +291,7 @@ impl Profile {
                         }
                     };
                     if let Some(value) = rgb(v) {
-                        self.add(section, key, Change::Color(tag, value));
+                        self.add(section, key, Change::Color(tag.into(), value));
                     } else {
                         self.note(section, key, Reason::Invalid);
                     }
@@ -373,4 +301,59 @@ impl Profile {
             }
         }
     }
+}
+
+/// Decode the borrowed profile synchronously and return its filtered preview.
+///
+/// # Safety
+/// `bytes` must be readable for `len` bytes. The sink must consume the reply
+/// before returning and accept the supplied context without unwinding.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn itinavis_ini_v1(
+    bytes: *const u8,
+    len: usize,
+    charset: u8,
+    width: u32,
+    height: u32,
+    dpi: u16,
+    ctx: *mut std::ffi::c_void,
+    sink: Sink,
+) -> bool {
+    if bytes.is_null() || ctx.is_null() || len == 0 || len > MAX_BYTES as usize {
+        return false;
+    }
+    let Some(&charset) = [
+        Charset::Auto,
+        Charset::Utf8,
+        Charset::Cyrillic,
+        Charset::Western,
+        Charset::Utf16LE,
+        Charset::Utf16BE,
+    ]
+    .get(charset as usize) else {
+        return false;
+    };
+    // SAFETY: the input lives throughout the call and its length was bounded above.
+    let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+    std::panic::catch_unwind(|| {
+        let Ok(profile) = parse(
+            bytes,
+            charset,
+            Display {
+                resolution: (width, height),
+                dpi,
+            },
+        ) else {
+            return false;
+        };
+        let Ok(data) = serde_json::to_vec(&profile) else {
+            return false;
+        };
+        if data.len() > MAX_REPLY {
+            return false;
+        }
+        // SAFETY: data lives until the synchronous host callback returns.
+        unsafe { sink(ctx, data.as_ptr(), data.len()) }
+    })
+    .unwrap_or(false)
 }

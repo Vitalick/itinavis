@@ -9,9 +9,9 @@ authors.workspace = true
 async-lock = "3"
 image = { version = "0.25.10", default-features = false }
 gpui-kit = { workspace = true, features = ["syntect"] }
-itinavis = { version = "0.2.0", path = "../../crates/itinavis" }
-itinavis-files = { version = "0.2.0", path = "../files" }
-itinavis-viewer = { version = "0.2.0", path = "../viewer" }
+itinavis = { version = "0.3.0", path = "../../crates/itinavis" }
+itinavis-files = { version = "0.3.0", path = "../files" }
+itinavis-viewer = { version = "0.3.0", path = "../viewer" }
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }

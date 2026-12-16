@@ -9,6 +9,8 @@ pub mod compat;
 pub use bridge::{HostQuery, install_bridge};
 #[path = "../../../sdk/native/import.rs"]
 pub mod import;
+#[path = "../../../sdk/native/ini.rs"]
+pub mod ini;
 mod metadata;
 mod native;
 mod services;

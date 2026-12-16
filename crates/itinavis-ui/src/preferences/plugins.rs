@@ -117,7 +117,11 @@ fn configurable(entry: &Entry) -> bool {
 
 impl Section {
     pub(super) fn visible(self) -> bool {
-        self != Self::PluginOptions || registry().entries().iter().any(configurable)
+        match self {
+            Self::Import => crate::menus::Item::Import.available(),
+            Self::PluginOptions => registry().entries().iter().any(configurable),
+            _ => true,
+        }
     }
 
     pub(super) fn plugin_page(self) -> bool {

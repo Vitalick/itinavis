@@ -1,4 +1,5 @@
 use super::*;
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 
 fn reason(n: Reason) -> String {
     label(match n {
@@ -287,10 +288,29 @@ impl Render for Wizard {
                         Button::new("import-encoding")
                             .label(ENCODINGS[self.encoding].0)
                             .tooltip(label("import_encoding"))
-                            .on_click(cx.listener(|s, _, _, cx| {
-                                s.encoding = (s.encoding + 1) % ENCODINGS.len();
-                                s.invalidate(cx);
-                            })),
+                            .dropdown_caret(true)
+                            .dropdown_menu({
+                                let owner = cx.weak_entity();
+                                let current = self.encoding;
+                                move |mut menu, _, _| {
+                                    for (i, (name, _)) in ENCODINGS.iter().enumerate() {
+                                        let owner = owner.clone();
+                                        menu = menu.item(
+                                            PopupMenuItem::new(*name)
+                                                .checked(i == current)
+                                                .on_click(move |_, _, cx| {
+                                                    let _ = owner.update(cx, |s, cx| {
+                                                        if s.encoding != i {
+                                                            s.encoding = i;
+                                                            s.invalidate(cx);
+                                                        }
+                                                    });
+                                                }),
+                                        );
+                                    }
+                                    menu
+                                }
+                            }),
                     )
                     .child(
                         Button::new("import-read")

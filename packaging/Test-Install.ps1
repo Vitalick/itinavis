@@ -151,7 +151,7 @@ foreach ($file in Get-ChildItem -LiteralPath (Join-Path $source 'plugins') -File
     $libraries.Add($Matches[2], $file.Name)
 }
 $nativeIds = @($libraries.Keys)
-if ($nativeIds.Count -ne 20 -or $libraries['network'] -ne 'service-network.dll' -or
+if ($nativeIds.Count -ne 21 -or $libraries['ini'] -ne 'interface-ini.dll' -or $libraries['network'] -ne 'service-network.dll' -or
     $libraries['json'] -ne 'viewer-json.dll' -or $libraries['analysis'] -ne 'multi-analysis.dll' -or
     $libraries['table'] -ne 'viewer-table.dll' -or $libraries['web'] -ne 'viewer-web.dll' -or
     $libraries['svg'] -ne 'viewer-svg.dll' -or $libraries['compat'] -ne 'multi-compat.dll') {

@@ -48,17 +48,23 @@ action=secret
     assert!(has(Change::Font("Тест".into())));
     assert!(has(Change::Size(16)));
     assert!(has(Change::Weight(700)));
-    assert!(has(Change::Flag("brackets", true)) && has(Change::Flag("suffix_dir", true)));
-    assert!(has(Change::Flag("show_hidden", true)) && has(Change::Flag("show_system", false)));
     assert!(
-        has(Change::Color("base_bg", None)) && has(Change::Color("marked_row", Some(0x0011AA)))
+        has(Change::Flag("brackets".into(), true)) && has(Change::Flag("suffix_dir".into(), true))
+    );
+    assert!(
+        has(Change::Flag("show_hidden".into(), true))
+            && has(Change::Flag("show_system".into(), false))
+    );
+    assert!(
+        has(Change::Color("base_bg".into(), None))
+            && has(Change::Color("marked_row".into(), Some(0x0011AA)))
     );
     assert!(
         p.settings
             .iter()
             .any(|s| matches!(&s.change,Change::Widths(w) if w[0].1==100))
     );
-    assert!(!has(Change::Flag("both_drive_bars", true)));
+    assert!(!has(Change::Flag("both_drive_bars".into(), true)));
     assert_eq!(p.redirects, [("colorsdark".into(), "other.ini".into())]);
     assert!(!format!("{p:?}").contains("secret"));
 }
