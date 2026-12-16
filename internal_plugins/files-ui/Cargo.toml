@@ -33,11 +33,13 @@ gpui-kit.workspace = true
 itinavis = { version = "0.3.0", path = "../../crates/itinavis" }
 
 [target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
 windows = { version = "0.62.2", features = [
     "Win32_Storage_EnhancedStorage",
     "Win32_System_Com",
     "Win32_System_SystemServices",
     "Win32_UI_Controls",
+    "Win32_UI_Shell_Common",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }

@@ -9,13 +9,31 @@ pub(super) struct Gestures {
 }
 
 impl Gestures {
+    pub(super) fn hold_progress(&self) -> Option<impl IntoElement + use<>> {
+        let drag = self.drag.as_ref()?;
+        drag.hold.as_ref()?;
+        let ring = gpui_kit::component::progress::ProgressCircle::new("context-progress")
+            .small()
+            .with_animation("context-hold", Animation::new(HOLD), |d, t| {
+                d.value(t * 100.)
+            });
+        Some(deferred(
+            anchored()
+                .position(drag.position + point(px(12.), px(12.)))
+                .child(ring),
+        ))
+    }
+
     pub(super) fn reset_range(&mut self) {
         self.range = None;
         self.drag = None;
     }
 }
 
+const HOLD: Duration = Duration::from_millis(550);
+
 struct RightDrag {
+    position: Point<Pixels>,
     last: usize,
     mark: bool,
     hold: Option<Task<()>>,
@@ -168,7 +186,13 @@ impl FilePane {
         }
     }
 
-    pub(super) fn start_right(&mut self, i: usize, win: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn start_right(
+        &mut self,
+        i: usize,
+        position: Point<Pixels>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.ready() || i >= self.entries.len() {
             return;
         }
@@ -178,12 +202,24 @@ impl FilePane {
         self.select(i, cx);
         // Delay the first toggle until a release or a drag. A long press
         // opens the same menu as Shift+F10 without modifying any marks.
-        let timer = cx.background_executor().timer(Duration::from_secs(1));
+        let timer = cx.background_executor().timer(HOLD);
+        let path = self.entries[i].path.clone();
         let hold = cx.spawn_in(win, async move |pane, cx| {
             timer.await;
-            let _ = pane.update_in(cx, |p, win, cx| p.open_context(win, cx));
+            let _ = pane.update_in(cx, |p, win, cx| {
+                p.gestures.reset_range();
+                cx.notify();
+                if p.ready()
+                    && p.current().is_some_and(|e| e.path == path)
+                    && !p.system_menu(Some(&path), win, cx)
+                {
+                    p.open_context(win, cx);
+                }
+            });
         });
+        cx.notify();
         self.gestures.drag = Some(RightDrag {
+            position,
             last: i,
             mark: !self.marked.contains(&self.entries[i].path),
             hold: Some(hold),

@@ -47,6 +47,79 @@ fn keyboard_range_retracts_preserves_prior_marks_and_skips_parent(cx: &mut TestA
 }
 
 #[gpui_kit::test]
+async fn right_click_opens_item_or_background_actions_in_both_modes(cx: &mut TestAppContext) {
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(root(Arc::default()), PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    let events = cx.new(|cx| {
+        cx.subscribe(&pane, |events: &mut Vec<_>, _, event, _| {
+            if let PaneEvent::Command(command) = event {
+                events.push(*command);
+            }
+        })
+        .detach();
+        Vec::new()
+    });
+    cx.simulate_window_resize(window, size(px(620.), px(600.)));
+    cx.run_until_parked();
+    for (file, marks) in [(true, false), (false, false), (false, true)] {
+        pane.update(cx, |p, cx| {
+            p.options.right_button_marks = marks;
+            cx.notify();
+        });
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let position = if file {
+                win.find(Arc::<Path>::from(Path::new("/root/a.log")))
+                    .bounds()
+                    .center()
+            } else {
+                let b = win.find("files-background").bounds();
+                point(b.center().x, b.bottom() - px(12.))
+            };
+            win.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    position,
+                    button: MouseButton::Right,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.press("down", cx);
+            if file {
+                win.press("down", cx);
+            }
+            win.press("enter", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        events.update(cx, |events, _| {
+            assert_eq!(
+                events.pop(),
+                Some(if file {
+                    PaneCommand::View
+                } else {
+                    PaneCommand::Create
+                })
+            )
+        });
+    }
+}
+
+#[gpui_kit::test]
 async fn shift_click_ctrl_click_and_right_drag(cx: &mut TestAppContext) {
     let options = PaneOptions {
         right_button_marks: true,

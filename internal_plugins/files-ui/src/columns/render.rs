@@ -382,7 +382,9 @@ impl FilePane {
             None
         };
         if self.layout() != FileLayout::List {
-            return self.render_tiles(size, window, message, cx);
+            return self
+                .folder_context(self.render_tiles(size, window, message, cx), cx)
+                .size_full();
         }
         let finder = self.navigation() == Navigation::Columns;
         let brief = self.brief();
@@ -458,37 +460,41 @@ impl FilePane {
                     d.child(parent)
                 }
             })
-            .child(if let Some(message) = message {
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .p_3()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(message)
-                    .into_any_element()
-            } else if brief {
-                let body_height = size.height - if header { height } else { px(0.) };
-                let row_height = (window.rem_size() * if self.options.compact { 1.5 } else { 2. })
+            .child(self.folder_context(
+                if let Some(message) = message {
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .p_3()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(message)
+                        .into_any_element()
+                } else if brief {
+                    let body_height = size.height - if header { height } else { px(0.) };
+                    let row_height = (window.rem_size()
+                        * if self.options.compact { 1.5 } else { 2. })
                     .max(self.min_row_height());
-                list.child(self.brief_view(count, width, body_height, row_height, window, cx))
-                    .into_any_element()
-            } else {
-                list.px(inset)
-                    .child(
-                        uniform_list(
-                            "files",
-                            count,
-                            cx.processor(|pane, range: Range<usize>, _, cx| {
-                                pane.load_content_columns(range.clone(), cx);
-                                range.map(|ix| pane.item_row(ix, cx)).collect::<Vec<_>>()
-                            }),
+                    list.child(self.brief_view(count, width, body_height, row_height, window, cx))
+                        .into_any_element()
+                } else {
+                    list.px(inset)
+                        .child(
+                            uniform_list(
+                                "files",
+                                count,
+                                cx.processor(|pane, range: Range<usize>, _, cx| {
+                                    pane.load_content_columns(range.clone(), cx);
+                                    range.map(|ix| pane.item_row(ix, cx)).collect::<Vec<_>>()
+                                }),
+                            )
+                            .track_scroll(&self.scroll)
+                            .size_full(),
                         )
-                        .track_scroll(&self.scroll)
-                        .size_full(),
-                    )
-                    .vertical_scrollbar(&self.scroll)
-                    .into_any_element()
-            })
+                        .vertical_scrollbar(&self.scroll)
+                        .into_any_element()
+                },
+                cx,
+            ))
             .when(!brief && overflow > px(0.), |d| {
                 d.on_scroll(cx.listener(move |pane, event: &ScrollEvent, _, cx| {
                     let delta = event.delta.pixel_delta(px(30.));

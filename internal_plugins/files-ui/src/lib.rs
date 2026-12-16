@@ -48,8 +48,11 @@ mod file_drag;
 mod filter;
 pub use file_drag::{DraggedFiles, DropSource, ExternalHover, FileDrag, FolderDrop};
 pub use filter::FilterMode;
+mod context;
 mod navigation;
 mod selection;
+#[cfg(windows)]
+mod shell_menu;
 pub use navigation::Navigation;
 #[cfg(test)]
 mod tests;
@@ -1075,6 +1078,7 @@ impl FilePane {
         let selected = self.selected == Some(Row::Entry(i));
         let marked = self.marked.contains(&entry.path);
         let context_path = path.clone();
+        let press_path = path.clone();
         let owner = cx.weak_entity();
         let hover = cx.theme().list_hover;
         let name = self.entry_name(&path, entry.kind == Kind::Folder);
@@ -1129,21 +1133,34 @@ impl FilePane {
                     })
                 },
             )
-            .when(self.options.right_button_marks, |d| {
-                d.on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |pane, _, win, cx| {
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |pane, e: &MouseDownEvent, win, cx| {
+                    if pane
+                        .entries
+                        .get(i)
+                        .is_none_or(|entry| entry.path != *press_path)
+                    {
                         cx.stop_propagation();
-                        pane.start_right(i, win, cx);
-                    }),
-                )
-                .on_mouse_move(cx.listener(
-                    move |pane, e: &MouseMoveEvent, _, cx| {
-                        if e.pressed_button == Some(MouseButton::Right) {
-                            pane.drag_right(i, cx);
+                        return;
+                    }
+                    if pane.options.right_button_marks {
+                        cx.stop_propagation();
+                        pane.start_right(i, e.position, win, cx);
+                    } else {
+                        pane.focus_context(i, cx);
+                        if pane.system_menu(Some(&press_path), win, cx) {
+                            cx.stop_propagation();
                         }
-                    },
-                ))
+                    }
+                }),
+            )
+            .when(self.options.right_button_marks, |d| {
+                d.on_mouse_move(cx.listener(move |pane, e: &MouseMoveEvent, _, cx| {
+                    if e.pressed_button == Some(MouseButton::Right) {
+                        pane.drag_right(i, cx);
+                    }
+                }))
             })
             .on_click(cx.listener(move |pane, event: &ClickEvent, _, cx| {
                 if pane.entries.get(i).is_none_or(|e| e.path != *path) {
@@ -1395,6 +1412,7 @@ impl FilePane {
             .size_full()
             .min_w_0()
             .text_sm()
+            .children(self.gestures.hold_progress())
             .when(self.options.right_button_marks, |d| {
                 d.on_mouse_up(
                     MouseButton::Right,
