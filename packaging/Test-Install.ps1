@@ -11,6 +11,9 @@ $source = Join-Path $base 'extracted'
 $target = Join-Path $base 'installation'
 Expand-Archive -LiteralPath $Archive -DestinationPath $source
 $notices = Get-Content -LiteralPath (Join-Path $source 'ThirdPartyNotices.txt') -Raw
+if (!$notices.Contains([IO.File]::ReadAllText((Join-Path $PSScriptRoot '../LICENSE')).Trim())) {
+    throw 'Missing Itinavis license'
+}
 if ($notices -notmatch 'gpui-component 1\.0\.0' -or $notices -notmatch 'shared pointer and popup transitions') {
     throw 'Missing component license or modification notice'
 }

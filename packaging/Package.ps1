@@ -68,6 +68,9 @@ try {
         }
     }
     $notices = [System.Text.StringBuilder]::new()
+    $null = $notices.AppendLine('Itinavis')
+    $null = $notices.AppendLine([System.IO.File]::ReadAllText((Join-Path $root 'LICENSE')))
+    $null = $notices.AppendLine('Third-party components')
     if ($IsWindows -or $IsMacOS) {
         $null = $notices.AppendLine('Itinavis application icon')
         $null = $notices.AppendLine([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'itinavis-icon.LICENSE')))
@@ -81,7 +84,7 @@ try {
             $null = $notices.AppendLine('Itinavis exposes the underlying SFTP session to support cancellable directory reads.')
         }
         if ($dep.name -eq 'gpui-component' -and !$dep.source) {
-            $null = $notices.AppendLine('Itinavis adds shared pointer and popup transitions and text area identifiers.')
+            $null = $notices.AppendLine('Itinavis adds shared pointer and popup transitions, default button styling and text area identifiers.')
         }
         if ($dep.name -eq 'two-face') {
             # Include the upstream bat notice and all embedded syntax licenses
