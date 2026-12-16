@@ -11,6 +11,7 @@ build = "../../packaging/windows-icon.rs"
 embed-resource.workspace = true
 
 [dependencies]
+tempfile = "3"
 itinavis-ui-components.workspace = true
 itinavis-plugins.workspace = true
 itinavis-network-tls = { path = "../../internal_plugins/network-tls" }
@@ -45,7 +46,6 @@ itinavis-viewer = { version = "0.3.0", path = "../../internal_plugins/viewer" }
 itinavis-viewer-ui = { version = "0.3.0", path = "../../internal_plugins/viewer-ui" }
 
 [target.'cfg(windows)'.dependencies]
-tempfile = "3"
 raw-window-handle = "0.6"
 windows-sys = { version = "0.61", features = ["Win32_System_Diagnostics_Debug", "Win32_UI_WindowsAndMessaging", "Win32_Storage_FileSystem", "Win32_Security_Credentials", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Com", "Win32_System_Threading", "Win32_System_Registry"] }
 windows-registry = "0.6"
@@ -54,7 +54,6 @@ windows-registry = "0.6"
 itinavis-import-plugin = { path = "../../plugins/import-plugin" }
 ssh-key = { version = "0.7.0-rc.11", default-features = false, features = ["alloc", "ed25519", "rand_core"] }
 rand = "0.10"
-tempfile = "3"
 gpui-kit = { workspace = true, features = ["test-support"] }
 
 [target.'cfg(windows)'.dev-dependencies]

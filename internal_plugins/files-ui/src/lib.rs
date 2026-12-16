@@ -4,6 +4,7 @@ pub use activity::{Activities, ActivityKind};
 mod access;
 mod address;
 mod appearance;
+pub mod archive;
 mod batch;
 mod branch;
 mod rename;
@@ -97,6 +98,10 @@ pub enum PaneEvent {
     Reveal,
     Selection,
     OpenFile,
+    Launch {
+        file: Location,
+        external: bool,
+    },
     OpenPath,
     OpenServer(String),
     LocalTerminal(PathBuf),
@@ -1083,8 +1088,11 @@ impl FilePane {
         };
         match entry.kind {
             Kind::Folder => self.navigate(entry.path.clone(), None, cx),
-            Kind::File if PaneCommand::Quick.available() => cx.emit(PaneEvent::OpenFile),
-            Kind::File | Kind::Other => {}
+            Kind::File => cx.emit(PaneEvent::Launch {
+                file: self.folder.at(entry.path.clone()),
+                external: false,
+            }),
+            Kind::Other => {}
         }
     }
 
@@ -1326,6 +1334,23 @@ impl FilePane {
         self.select(i, cx);
         let path = Arc::<Path>::from(path);
         let marks = Arc::new(self.marked.clone());
+        // The context menu requests the system association even for archives.
+        if self.entries[i].kind == Kind::File {
+            let target = path.clone();
+            let owner = cx.weak_entity();
+            menu = menu.item(
+                menu_item(label("open"), "", None).on_click(move |_, _, cx| {
+                    let _ = owner.update(cx, |p, cx| {
+                        if let Some(file) = p.selected_file().filter(|f| f.path == *target) {
+                            cx.emit(PaneEvent::Launch {
+                                file,
+                                external: true,
+                            });
+                        }
+                    });
+                }),
+            );
+        }
         for (key, shortcut, action) in [
             ("rename_entry", "F2", None),
             ("preview", "F3", Some(PaneCommand::View)),

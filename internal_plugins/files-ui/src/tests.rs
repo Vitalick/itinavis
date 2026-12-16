@@ -524,6 +524,8 @@ async fn context_command_checks_the_path_again_before_dispatch(cx: &mut TestAppC
         });
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
+            // Open, Rename, View
+            win.press("down", cx);
             win.press("down", cx);
             win.press("down", cx);
             win.press("enter", cx);

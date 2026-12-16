@@ -6,6 +6,7 @@ mod bookmarks;
 mod commands;
 mod controls;
 mod editor;
+mod launch;
 mod linked;
 mod menus;
 mod migration;
@@ -568,6 +569,10 @@ impl Workspace {
                         link.pane
                             .update(cx, |p, cx| p.show_sized(selected, None, size, cx));
                     }
+                }
+                PaneEvent::Launch { file, external } => {
+                    workspace.activate(id, cx);
+                    workspace.launch_file(file.clone(), *external, win, cx);
                 }
                 PaneEvent::OpenFile => {
                     workspace.activate(id, cx);

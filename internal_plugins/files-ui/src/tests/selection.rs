@@ -101,6 +101,7 @@ async fn right_click_opens_item_or_background_actions_in_both_modes(cx: &mut Tes
             win.press("down", cx);
             if file {
                 win.press("down", cx);
+                win.press("down", cx);
             }
             win.press("enter", cx);
         })
@@ -294,6 +295,8 @@ async fn right_hold_and_keyboard_use_same_menu_without_changing_marks(cx: &mut T
                     cx,
                 );
             }
+            // Open, Rename, View
+            win.press("down", cx);
             win.press("down", cx);
             win.press("down", cx);
             win.press("enter", cx);

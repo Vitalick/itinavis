@@ -11,28 +11,7 @@ const MAX_EXPANDED: u64 = 256 * 1024 * 1024;
 const MAX_MEMBERS: usize = 50_000;
 const MAX_NESTING: usize = 2;
 
-#[derive(Clone, Copy)]
-enum Format {
-    Zip,
-    Office,
-    Tar,
-    TarGz,
-}
-
-fn format(path: &Path) -> Option<Format> {
-    let name = path.file_name()?.to_str()?.to_ascii_lowercase();
-    if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
-        return Some(Format::TarGz);
-    }
-    match name.rsplit_once('.')?.1 {
-        "tar" => Some(Format::Tar),
-        "zip" | "jar" | "epub" => Some(Format::Zip),
-        "odt" | "ods" | "odp" | "docx" | "xlsx" | "pptx" | "docm" | "xlsm" | "pptm" => {
-            Some(Format::Office)
-        }
-        _ => None,
-    }
-}
+use crate::archive::{Format, format};
 
 pub(super) fn supported(path: &Path) -> bool {
     format(path).is_some()

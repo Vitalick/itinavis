@@ -1,0 +1,413 @@
+//! Enter browses containers. The context menu explicitly asks the OS to open
+//! the file. Only a built-in local path can be handed to the OS directly.
+use super::*;
+use itinavis_files_ui::archive;
+use std::{io, path::Path};
+use tempfile::TempDir;
+
+#[derive(Default)]
+struct Copies {
+    // A shell launch may return before the receiving application opens
+    // the file. Keep its private directory across tab and window changes.
+    dirs: Vec<TempDir>,
+    #[cfg(test)]
+    opened: Vec<PathBuf>,
+}
+impl Global for Copies {}
+
+fn local(file: &Location) -> bool {
+    (file.source.as_ref() as &dyn std::any::Any).is::<LocalFiles>()
+}
+
+fn temporary_path(file: &Location, dir: &Path) -> io::Result<PathBuf> {
+    let name = file.path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+    itinavis_files::child_path(dir, name)
+}
+
+fn copy_to_temp(file: &Location, dir: &Path) -> io::Result<PathBuf> {
+    let path = temporary_path(file, dir)?;
+    let mut reader = file.source.open(&file.path)?;
+    let mut target = std::fs::File::create_new(&path)?;
+    io::copy(&mut reader, &mut target)?;
+    target.sync_all()?;
+    Ok(path)
+}
+
+#[cfg(windows)]
+fn system_open(path: &Path) -> io::Result<()> {
+    use std::{os::windows::ffi::OsStrExt, ptr};
+    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+    let path: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    // Hand a single absolute file name to the shell, without a command line.
+    let result = unsafe {
+        ShellExecuteW(
+            ptr::null_mut(),
+            ptr::null(),
+            path.as_ptr(),
+            ptr::null(),
+            ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    } as isize;
+    if result > 32 {
+        Ok(())
+    } else {
+        Err(io::Error::from_raw_os_error(result as i32))
+    }
+}
+
+#[cfg(not(windows))]
+fn system_open(path: &Path) -> io::Result<()> {
+    use std::process::Command;
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = Command::new("/usr/bin/open");
+        command.arg(path);
+        command
+    };
+    #[cfg(not(target_os = "macos"))]
+    let mut command = {
+        use std::os::unix::fs::PermissionsExt;
+        if std::fs::metadata(path)?.permissions().mode() & 0o111 != 0 {
+            let mut command = Command::new(path);
+            if let Some(parent) = path.parent() {
+                command.current_dir(parent);
+            }
+            command
+        } else {
+            let mut command = Command::new("xdg-open");
+            command.arg(path);
+            command
+        }
+    };
+    let mut child = command.spawn()?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+enum Ready {
+    Archive(Location),
+    Addon(Location, Option<TempDir>),
+    System(PathBuf, Option<TempDir>),
+}
+
+fn prepare(file: &Location, external: bool, temp: Option<TempDir>) -> io::Result<Ready> {
+    let path = match &temp {
+        Some(dir) => copy_to_temp(file, dir.path())?,
+        None if local(file) => std::path::absolute(&file.path)?,
+        None => return Err(io::ErrorKind::PermissionDenied.into()),
+    };
+    if !external {
+        if archive::supported(&path) {
+            return archive::open(&path, temp).map(Ready::Archive);
+        }
+        // Only a registered, enabled archive provider with an explicit
+        // extension can become an automatic handler.
+        if let Some(addon) = itinavis_plugins::registry().addons().iter().find(|a| {
+            a.kind == "archive"
+                && !a.extensions.is_empty()
+                && a.can_launch()
+                && a.matches_path(&path)
+        }) {
+            let folder = itinavis_files::addon::open(addon.clone(), Some(path))?;
+            return Ok(Ready::Addon(folder, temp));
+        }
+    }
+    Ok(Ready::System(path, temp))
+}
+
+impl Workspace {
+    pub(super) fn launch_file(
+        &mut self,
+        file: Location,
+        external: bool,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if local(&file) {
+            self.prepare_open(file, external, None, win, cx);
+            return;
+        }
+        // Creating an empty private directory gives the confirmation an
+        // exact destination. Cancelling drops it without opening the source.
+        let result = tempfile::Builder::new()
+            .prefix("itinavis-open-")
+            .tempdir()
+            .and_then(|dir| Ok((temporary_path(&file, dir.path())?, dir)));
+        let (path, dir) = match result {
+            Ok(pair) => pair,
+            Err(e) => {
+                self.notice = Some(format!("{} · {e}", label("failed")));
+                cx.notify();
+                return;
+            }
+        };
+        let dir = std::rc::Rc::new(std::cell::RefCell::new(Some(dir)));
+        let member = archive::mounted(&file)
+            || itinavis_files::addon::snapshot(&file).is_some_and(|(_, path, _)| path.is_some());
+        let title = label(if member {
+            "open_member_title"
+        } else {
+            "open_remote_title"
+        });
+        let source = if member {
+            file.display_path()
+        } else {
+            self.describe(&file, cx)
+        };
+        let owner = cx.weak_entity();
+        win.open_alert_dialog(cx, move |dialog, _, _| {
+            let owner = owner.clone();
+            let file = file.clone();
+            let dir = dir.clone();
+            dialog
+                .confirm()
+                .title(title.clone())
+                .child(source.clone())
+                .child(label("open_temp_copy"))
+                .child(path.display().to_string())
+                .footer(commands::buttons("open"))
+                .on_ok(move |_, win, cx| {
+                    if let Some(temp) = dir.borrow_mut().take() {
+                        let _ = owner.update(cx, |w, cx| {
+                            w.prepare_open(file.clone(), external, Some(temp), win, cx)
+                        });
+                    }
+                    true
+                })
+        });
+    }
+
+    fn prepare_open(
+        &mut self,
+        file: Location,
+        external: bool,
+        temp: Option<TempDir>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let from = self.active;
+        let origin = self.files[&from].pane.entity_id();
+        let name = file
+            .path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let status = format!("{} · {name}", label("opening_file"));
+        self.notice = Some(status.clone());
+        cx.notify();
+        let job = cx.background_spawn(async move { prepare(&file, external, temp) });
+        cx.spawn_in(win, async move |owner, cx| {
+            let result = job.await;
+            let _ = owner.update_in(cx, |w, win, cx| {
+                if w.notice.as_ref() == Some(&status) {
+                    w.notice = None;
+                }
+                cx.notify();
+                if w.files
+                    .get(&from)
+                    .is_none_or(|slot| slot.pane.entity_id() != origin)
+                {
+                    return;
+                }
+                let mut keep = |temp: Option<TempDir>| {
+                    if let Some(dir) = temp {
+                        cx.default_global::<Copies>().dirs.push(dir);
+                    }
+                };
+                match result {
+                    Ok(Ready::Archive(folder)) => w.archive_tab(from, folder, name, win, cx),
+                    Ok(Ready::Addon(folder, temp)) => {
+                        keep(temp);
+                        w.archive_tab(from, folder, name, win, cx);
+                    }
+                    Ok(Ready::System(path, temp)) => {
+                        if cfg!(test) {
+                            keep(temp);
+                            #[cfg(test)]
+                            cx.default_global::<Copies>().opened.push(path);
+                        } else if let Err(e) = system_open(&path) {
+                            w.notice = Some(format!("{} · {name} · {e}", label("failed")));
+                        } else {
+                            keep(temp);
+                        }
+                    }
+                    Err(e) => w.notice = Some(format!("{} · {name} · {e}", label("failed"))),
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn archive_tab(
+        &mut self,
+        from: PaneId,
+        folder: Location,
+        name: String,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.create_tab(from, Some(folder), win, cx);
+        self.files.get_mut(&self.active).unwrap().title = Some(name);
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Arc, Copies, LocalFiles, Location, Path, Workspace, archive, bind_keys, io};
+    use gpui_kit::{AppContext, component::WindowExt};
+    use gpui_kit::{TestAppContext, test::TestWindowExt};
+    use itinavis_files::{Entry, FileSource, Kind};
+    use std::{
+        fs,
+        sync::atomic::{AtomicUsize, Ordering},
+    };
+
+    struct Remote(AtomicUsize);
+    impl FileSource for Remote {
+        fn is_remote(&self) -> bool {
+            true
+        }
+        fn list(&self, dir: &Path) -> io::Result<Vec<Entry>> {
+            Ok(vec![Entry::posix(
+                dir.join("notes.txt"),
+                Kind::File,
+                Some(4),
+            )])
+        }
+        fn open(&self, _: &Path) -> io::Result<Box<dyn io::Read + Send>> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            Ok(Box::new(io::Cursor::new(b"data")))
+        }
+    }
+
+    #[gpui_kit::test]
+    async fn enter_browses_an_archive_and_open_bypasses_the_mount(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("archive.zip");
+        let mut empty = [0; 22];
+        empty[..4].copy_from_slice(b"PK\x05\x06");
+        fs::write(&path, empty).unwrap();
+        let root = Location {
+            source: Arc::new(LocalFiles),
+            path: dir.path().to_owned(),
+        };
+        let (window, w) = cx
+            .update(|cx| {
+                gpui_kit::init(cx);
+                cx.set_reduce_motion(true);
+                bind_keys(cx);
+                gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                    cx.new(|cx| Workspace::new(root, win, cx))
+                })
+            })
+            .await
+            .unwrap();
+        cx.run_until_parked();
+        let initial = cx.update(|cx| w.read(cx).files.len());
+        for key in ["down", "enter"] {
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                win.press(key, cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            w.update(cx, |w, cx| {
+                assert!(archive::mounted(w.active_pane(cx).folder()));
+                assert_eq!(w.files.len(), initial + 1);
+                w.select_tab(0, win, cx);
+                w.update_pane(cx, |p, cx| {
+                    p.set_options(
+                        itinavis_files_ui::PaneOptions {
+                            system_context_menu: false,
+                            right_button_marks: false,
+                            ..Default::default()
+                        },
+                        cx,
+                    )
+                });
+            });
+        })
+        .unwrap();
+        cx.run_until_parked();
+        for action in ["menu", "down", "enter", "double"] {
+            cx.background_executor
+                .advance_clock(std::time::Duration::from_millis(300));
+            cx.run_until_parked();
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                let row = Arc::<Path>::from(path.as_path());
+                match action {
+                    "menu" => win.right_click(row, cx),
+                    "double" => win.double_click(row, cx),
+                    _ => win.press(action, cx),
+                }
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+        cx.update(|cx| {
+            assert_eq!(cx.global::<Copies>().opened, [path]);
+            assert_eq!(w.read(cx).files.len(), initial + 2);
+            assert!(archive::mounted(w.read(cx).active_pane(cx).folder()));
+        });
+    }
+
+    #[gpui_kit::test]
+    async fn remote_open_waits_for_permission_and_passes_only_a_private_copy(
+        cx: &mut TestAppContext,
+    ) {
+        let remote = Arc::new(Remote(AtomicUsize::new(0)));
+        let file = Location {
+            source: remote.clone(),
+            path: "/notes.txt".into(),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let root = Location {
+            source: Arc::new(LocalFiles),
+            path: dir.path().to_owned(),
+        };
+        let (window, w) = cx
+            .update(|cx| {
+                gpui_kit::init(cx);
+                cx.set_reduce_motion(true);
+                bind_keys(cx);
+                gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                    cx.new(|cx| Workspace::new(root, win, cx))
+                })
+            })
+            .await
+            .unwrap();
+        cx.run_until_parked();
+        for button in ["cancel", "ok"] {
+            cx.update_window(window, |_, win, cx| {
+                w.update(cx, |w, cx| w.launch_file(file.clone(), false, win, cx))
+            })
+            .unwrap();
+            cx.run_until_parked();
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                assert!(win.has_active_dialog(cx));
+                assert_eq!(remote.0.load(Ordering::Relaxed), 0);
+                win.click(button, cx);
+            })
+            .unwrap();
+            cx.background_executor
+                .advance_clock(std::time::Duration::from_millis(300));
+            cx.run_until_parked();
+        }
+        assert_eq!(remote.0.load(Ordering::Relaxed), 1);
+        cx.update(|cx| {
+            let copies = cx.global::<Copies>();
+            assert_eq!(copies.opened, [copies.dirs[0].path().join("notes.txt")]);
+            assert_eq!(fs::read(&copies.opened[0]).unwrap(), b"data");
+        });
+    }
+}
