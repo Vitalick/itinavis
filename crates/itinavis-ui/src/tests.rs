@@ -1,10 +1,21 @@
 use super::{Workspace, bind_keys};
 mod activities;
 mod batch;
+mod shortcuts;
 use gpui_kit::{AppContext, TestAppContext, component::WindowExt, test::TestWindowExt};
 use itinavis_files::{LocalFiles, Location};
 use itinavis_files_ui::PaneEvent;
 use std::{cell::Cell, path::PathBuf, rc::Rc, sync::Arc};
+
+/// Exercise the in-window menu with its keyboard and pointer navigation.
+pub(crate) fn use_window_menu(cx: &mut TestAppContext) {
+    if cfg!(target_os = "macos") {
+        cx.set_platform_info(gpui_kit::PlatformInfo {
+            os: gpui_kit::OperatingSystem::Linux,
+            target: gpui_kit::PlatformTarget::Native,
+        });
+    }
+}
 
 // GPUI text fields use the build target even when a test simulates another OS.
 pub(crate) const SELECT_ALL_TEXT: &str = if cfg!(target_os = "macos") {
@@ -279,6 +290,7 @@ async fn rename_checks_collisions_and_keeps_each_panes_command_draft(cx: &mut Te
 async fn file_actions_respect_the_parent_row_command_focus_and_raw_folder_name(
     cx: &mut TestAppContext,
 ) {
+    crate::tests::use_window_menu(cx);
     let temp = tempfile::tempdir().unwrap();
     let entry = temp.path().join("[docs]");
     std::fs::create_dir(&entry).unwrap();

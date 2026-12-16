@@ -6,6 +6,7 @@ use std::{sync::Arc, time::Duration};
 
 #[gpui_kit::test]
 async fn favorites_drag_rename_group_and_open_by_name(cx: &mut TestAppContext) {
+    crate::tests::use_window_menu(cx);
     let temp = tempfile::tempdir().unwrap();
     let folder = Location {
         source: Arc::new(LocalFiles),

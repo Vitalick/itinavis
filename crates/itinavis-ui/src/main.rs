@@ -79,6 +79,9 @@ actions!(
         PasteFiles,
         NextPane,
         TogglePreview,
+        ToggleHidden,
+        QuitItinavis,
+        MinimizeWindow,
         BranchView,
         BriefList,
         DetailedList,
@@ -164,9 +167,6 @@ struct QuickView {
 }
 
 struct Workspace {
-    #[cfg(target_os = "macos")]
-    mac_controls: Option<macos::Controls>,
-    #[cfg(windows)]
     handle: AnyWindowHandle,
     #[cfg(windows)]
     after_restart: Option<administrator::Target>,
@@ -252,15 +252,14 @@ impl Workspace {
             workspace.menus.cancel_alt();
             if !win.is_window_active() {
                 Self::cancel_tab_capture(win, cx);
+            } else if cx.platform_info().is_mac() {
+                cx.notify();
             }
         })
         .detach();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let mut workspace = Self {
-            #[cfg(target_os = "macos")]
-            mac_controls: None,
-            #[cfg(windows)]
             handle: window.window_handle(),
             #[cfg(windows)]
             after_restart: None,
@@ -944,6 +943,9 @@ impl Workspace {
                 cx.listener(|w, _: &TogglePreview, win, cx| w.perform(menus::Item::Quick, win, cx)),
             )
             .on_action(
+                cx.listener(|w, _: &ToggleHidden, win, cx| w.perform(menus::Item::Hidden, win, cx)),
+            )
+            .on_action(
                 cx.listener(|w, _: &BranchView, win, cx| w.perform(menus::Item::Branch, win, cx)),
             )
             .on_action(
@@ -1073,14 +1075,8 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        #[cfg(target_os = "macos")]
-        if window.is_fullscreen() {
-            if self.mac_controls.is_none() {
-                self.mac_controls = macos::Controls::new(window, cx);
-            }
-            if let Some(controls) = &self.mac_controls {
-                controls.update_background(cx);
-            }
+        if cx.platform_info().is_mac() {
+            self.sync_native_menu(window, cx);
         }
         let aura = itinavis_files_ui::workspace_background(window.viewport_size(), window, cx);
         self.window_areas.retain_groups(&self.groups);
@@ -1274,7 +1270,6 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-t", NewTab, search),
         KeyBinding::new("ctrl-f", FindEntry, search),
         KeyBinding::new("alt-f7", FindFiles, search),
-        KeyBinding::new("f10", MainMenu, search),
     ]);
     if cx.platform_info().is_mac() {
         cx.bind_keys([
@@ -1284,8 +1279,6 @@ fn bind_keys(cx: &mut App) {
     }
     let context = Some(WORKSPACE_CONTEXT);
     cx.bind_keys([
-        KeyBinding::new("alt", ToggleMenuWithAlt, None),
-        KeyBinding::new("f10", MainMenu, context),
         KeyBinding::new("f1", ShortcutHelp, context),
         KeyBinding::new("up", PreviousEntry, context),
         KeyBinding::new("shift-space", MarkRange, context),
@@ -1309,7 +1302,6 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("enter", OpenEntry, context),
         KeyBinding::new("backspace", ParentFolder, context),
         KeyBinding::new("f2", RenameEntry, context),
-        KeyBinding::new("ctrl-m", RenameBatch, context),
         KeyBinding::new("f3", ViewFile, context),
         KeyBinding::new("alt-enter", EntryProperties, context),
         KeyBinding::new("f4", EditFile, context),
@@ -1363,6 +1355,30 @@ fn bind_keys(cx: &mut App) {
     command!("ctrl-c", CopyFilesToClipboard);
     command!("ctrl-v", PasteFiles);
     command!("ctrl-q", TogglePreview);
+    command!("ctrl-m", RenameBatch);
+    if mac || cx.platform_info().os == OperatingSystem::Windows {
+        command!("ctrl-shift-.", ToggleHidden);
+        // Native events can carry the shifted character without a Shift flag.
+        // Map the physical period key through the current Windows layout.
+        keys.push(
+            KeyBinding::load(
+                "ctrl->",
+                Box::new(ToggleHidden),
+                Some(
+                    KeyBindingContextPredicate::parse(WORKSPACE_CONTEXT)
+                        .unwrap()
+                        .into(),
+                ),
+                true,
+                None,
+                cx,
+            )
+            .expect("valid shifted period shortcut"),
+        );
+        if mac {
+            keys.push(KeyBinding::new("cmd->", ToggleHidden, context));
+        }
+    }
     command!("ctrl-b", BranchView);
     command!("ctrl-f1", BriefList);
     command!("ctrl-f2", DetailedList);
@@ -1393,6 +1409,7 @@ fn bind_keys(cx: &mut App) {
     command!("ctrl-shift-m", TerminalDispatch);
     cx.bind_keys(keys);
     if mac {
+        bind_mac_application_keys(cx);
         let shell = Some(terminal::INPUT_CONTEXT);
         cx.bind_keys([
             KeyBinding::new("cmd-[", GoBack, context),
@@ -1410,8 +1427,33 @@ fn bind_keys(cx: &mut App) {
             KeyBinding::new("cmd-,", Preferences, shell),
             KeyBinding::new("cmd-j", Operations, shell),
         ]);
+    } else {
+        cx.bind_keys([
+            KeyBinding::new("alt", ToggleMenuWithAlt, None),
+            KeyBinding::new("f10", MainMenu, context),
+            KeyBinding::new("f10", MainMenu, search),
+        ]);
     }
 }
+
+fn bind_mac_application_keys(cx: &mut App) {
+    menus::bind_native_commands(cx);
+    cx.bind_keys([
+        KeyBinding::new("cmd-q", QuitItinavis, None),
+        KeyBinding::new("cmd-m", MinimizeWindow, None),
+    ]);
+    // A key action runs inside the active window's update. Close windows
+    // after dispatch so the originating window is also available.
+    cx.on_action(|_: &QuitItinavis, cx| cx.defer(Workspace::quit_all));
+    cx.on_action(|_: &MinimizeWindow, cx| {
+        if let Some(window) = cx.active_window() {
+            cx.defer(move |cx| {
+                let _ = window.update(cx, |_, win, _| win.minimize_window());
+            });
+        }
+    });
+}
+
 fn workspace_options(bounds: WindowBounds, display_id: Option<DisplayId>) -> WindowOptions {
     let mut options = gpui_kit::component::TitleBar::window_options();
     if let Some(titlebar) = &mut options.titlebar {

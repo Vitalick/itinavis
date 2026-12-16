@@ -27,11 +27,13 @@ pub(super) fn drive_icon(kind: DriveKind) -> assets::IconName {
     }
 }
 
-// Only the closed picker uses the device identifier. Tiles, breadcrumbs and
-// menu entries keep their own names, even when the volume has a custom label.
+// The closed picker stays compact even when a volume has a custom name.
 pub(super) fn selector_id(root: &Path, device: Option<&Path>) -> SharedString {
     use std::path::{Component, Prefix};
 
+    if let Some(id) = mac_disk_id(device) {
+        return id.to_owned().into();
+    }
     if let Some(Component::Prefix(prefix)) = root.components().next() {
         match prefix.kind() {
             Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => {
@@ -100,14 +102,24 @@ impl FilePane {
         if let Some(server) = self.drives.server.as_ref() {
             return format!("{server} · {}", self.path_label(&drive.root));
         }
-        let mut parts = vec![self.path_label(&drive.root).to_string()];
+        let mut parts = Vec::new();
+        let name = if mac_disk_id(drive.device.as_deref()).is_some() {
+            parts.push(
+                self.drive_caption_for(drive, DriveLabels::LetterName, cx)
+                    .to_string(),
+            );
+            ""
+        } else {
+            self.drive_name(drive, cx)
+        };
+        parts.push(self.path_label(&drive.root).to_string());
         match drive.kind {
             DriveKind::Removable => parts.push(label("drive_removable")),
             DriveKind::Network => parts.push(label("drive_network")),
             DriveKind::Optical => parts.push(label("drive_optical")),
             DriveKind::Local => {}
         }
-        let info = details(drive, self.drive_name(drive, cx));
+        let info = details(drive, name);
         if !info.is_empty() {
             parts.push(info);
         }
@@ -167,10 +179,10 @@ impl FilePane {
                             };
                             let choose = label("drive_choose");
                             let hint = match device {
-                                Some(path) => {
+                                Some(path) if mac_disk_id(device).is_none() => {
                                     format!("{choose} · {} · {title}", path.display())
                                 }
-                                None => format!("{choose} · {title}"),
+                                _ => format!("{choose} · {title}"),
                             };
                             let image = current.map_or_else(
                                 || {
@@ -227,11 +239,17 @@ impl FilePane {
                                         |(i, drive)| {
                                             let path = drive.root.clone();
                                             let title = self.drive_title(drive, cx);
+                                            let width =
+                                                if mac_disk_id(drive.device.as_deref()).is_some() {
+                                                    rems(12.)
+                                                } else {
+                                                    rems(5.)
+                                                };
                                             drive_button(("drive", i), current == Some(drive), cx)
                                                 .child(self.drive_image(drive, cx).render())
                                                 .child(
                                                     div()
-                                                        .max_w_20()
+                                                        .max_w(width)
                                                         .truncate()
                                                         .child(self.drive_caption(drive, cx)),
                                                 )

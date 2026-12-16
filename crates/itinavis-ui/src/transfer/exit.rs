@@ -5,42 +5,92 @@ pub(super) enum Exit {
     #[default]
     Idle,
     Confirm,
-    Stopping,
+    Stopping {
+        quit: bool,
+    },
+}
+
+impl Exit {
+    pub(super) fn stopping(&self) -> bool {
+        matches!(self, Self::Stopping { .. })
+    }
 }
 
 impl Workspace {
-    pub(crate) fn request_exit(&mut self, win: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.files.values().any(|s| s.pane.read(cx).renaming(cx)) {
-            self.notice = Some(label("working"));
-            cx.notify();
-            return false;
+    pub(crate) fn quit_all(cx: &mut App) {
+        // Resolve locks and drafts before closing any unguarded windows.
+        // A cancelled dialog must leave the other windows alone.
+        let mut windows = Self::workspaces(cx)
+            .map(|owner| {
+                let w = owner.read(cx);
+                let blocked = w.transfers.exit != Exit::Idle || w.exit_blocker(cx).is_some();
+                (
+                    (!blocked, !w.needs_confirmation(cx)),
+                    w.handle,
+                    owner.downgrade(),
+                )
+            })
+            .collect::<Vec<_>>();
+        windows.sort_by_key(|(order, _, _)| *order);
+        for (_, handle, owner) in windows {
+            let result = handle.update(cx, |_, win, cx| {
+                if owner
+                    .update(cx, |w, cx| w.request_close(true, win, cx))
+                    .unwrap_or(true)
+                {
+                    win.remove_window();
+                    true
+                } else {
+                    win.activate_window();
+                    false
+                }
+            });
+            if matches!(result, Ok(false)) {
+                break;
+            }
         }
+    }
+
+    fn exit_blocker(&self, cx: &App) -> Option<&'static str> {
         if self.files.keys().any(|id| self.locked(*id, cx)) {
-            self.notice = Some(label("terminal_locked"));
+            return Some("terminal_locked");
+        }
+        if self.files.values().any(|s| s.pane.read(cx).renaming(cx))
+            || self
+                .editor
+                .as_ref()
+                .is_some_and(|editor| editor.read(cx).busy)
+        {
+            return Some("working");
+        }
+        None
+    }
+
+    fn needs_confirmation(&self, cx: &App) -> bool {
+        self.transfers.busy()
+            || self
+                .editor
+                .as_ref()
+                .is_some_and(|editor| !editor.read(cx).dirty_names(cx).is_empty())
+            || self.files.values().any(|slot| {
+                slot.session.is_some() || slot.shell.as_ref().is_some_and(|s| s.read(cx).running())
+            })
+    }
+
+    pub(crate) fn request_exit(&mut self, win: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.request_close(false, win, cx)
+    }
+
+    fn request_close(&mut self, quit: bool, win: &mut Window, cx: &mut Context<Self>) -> bool {
+        if let Some(reason) = self.exit_blocker(cx) {
+            self.notice = Some(label(reason));
             cx.notify();
             return false;
         }
         if self.transfers.exit != Exit::Idle {
             return false;
         }
-        if self
-            .editor
-            .as_ref()
-            .is_some_and(|editor| editor.read(cx).busy)
-        {
-            self.notice = Some(label("working"));
-            cx.notify();
-            return false;
-        }
-        if !self.transfers.busy()
-            && self
-                .editor
-                .as_ref()
-                .is_none_or(|editor| editor.read(cx).dirty_names(cx).is_empty())
-            && self.files.values().all(|slot| {
-                slot.session.is_none() && slot.shell.as_ref().is_none_or(|s| !s.read(cx).running())
-            })
-        {
+        if !self.needs_confirmation(cx) {
             self.finish_window(win, cx);
             return true;
         }
@@ -57,7 +107,7 @@ impl Workspace {
                 .overlay_closable(false)
                 .on_ok(|_, _, _| false)
                 .title(label("exit_title"));
-            if w.transfers.exit == Exit::Stopping {
+            if w.transfers.exit.stopping() {
                 return dialog
                     .keyboard(false)
                     .close_button(false)
@@ -146,7 +196,8 @@ impl Workspace {
                                 .danger()
                                 .label(label(if busy { "exit_stop" } else { "exit_confirm" }))
                                 .on_click(move |_, win, cx| {
-                                    let _ = confirm.update(cx, |w, cx| w.stop_and_exit(win, cx));
+                                    let _ =
+                                        confirm.update(cx, |w, cx| w.stop_and_exit(quit, win, cx));
                                 }),
                         ),
                 )
@@ -172,11 +223,11 @@ impl Workspace {
         cx.notify();
     }
 
-    fn stop_and_exit(&mut self, win: &mut Window, cx: &mut Context<Self>) {
-        if self.files.keys().any(|id| self.locked(*id, cx)) {
+    fn stop_and_exit(&mut self, quit: bool, win: &mut Window, cx: &mut Context<Self>) {
+        if self.exit_blocker(cx).is_some() {
             return;
         }
-        self.transfers.exit = Exit::Stopping;
+        self.transfers.exit = Exit::Stopping { quit };
         self.transfers.ticker = None;
         for job in self.transfers.jobs.iter_mut().filter(|j| j.pending()) {
             job.cancel();
@@ -194,6 +245,9 @@ impl Workspace {
         } else {
             self.finish_window(win, cx);
             win.remove_window();
+            if matches!(self.transfers.exit, Exit::Stopping { quit: true }) {
+                cx.defer(Self::quit_all);
+            }
         }
     }
 

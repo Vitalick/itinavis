@@ -138,6 +138,9 @@ impl Workspace {
                 ("next", "Tab", None),
                 ("menu_activate", "Alt / F10", None),
             ] {
+                if key == "menu_activate" && cx.platform_info().is_mac() {
+                    continue;
+                }
                 if command.is_none_or(Item::available) {
                     rows = rows.child(shortcut_row(label(key), binding, cx));
                 }

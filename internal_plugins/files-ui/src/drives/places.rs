@@ -81,7 +81,7 @@ impl FilePane {
             .aria_label(label("place_locations"))
             .relative()
             .h_full()
-            .w(rems(12.5))
+            .w(rems(if cfg!(target_os = "macos") { 15. } else { 12.5 }))
             .flex_shrink_0()
             .overflow_hidden()
             .border_r_1()

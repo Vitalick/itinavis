@@ -4,8 +4,8 @@ use super::*;
 use gpui_kit::base::Popup;
 use itinavis_plugins::{Plugin, enabled};
 
-#[derive(Clone, Copy)]
-enum Content {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Content {
     Files,
     Drives,
     LocalShell,
@@ -162,17 +162,7 @@ impl Workspace {
             return None;
         }
         let source = slot.pane.entity_id();
-        let files = enabled(Plugin::Files);
-        let local = enabled(Plugin::LocalTerminal);
-        let servers = menus::Item::Servers.available();
-        // Keep the normal four-item popup compact. Without a file browser,
-        // direct serial/TCP sessions must remain reachable from the plus.
-        let stream = !files && menus::Item::Stream.available();
-        let channels = !self.locked(id, cx)
-            && slot
-                .session
-                .as_ref()
-                .is_some_and(|s| s.has_ssh_transport() && !s.disconnected());
+        let choices = self.tab_contents(id, cx);
         let owner = cx.weak_entity();
         Some(PopupMenu::build(win, cx, |menu, win, _| {
             let item = |what, key: &'static str, icon: assets::IconName| {
@@ -208,58 +198,68 @@ impl Workspace {
                 Some(SplitAxis::Columns) => "columns",
                 Some(SplitAxis::Rows) => "rows",
             };
-            menu.accessibility_label(label(title))
+            let menu = menu
+                .accessibility_label(label(title))
                 .action_context(previous.unwrap_or_else(|| self.focus.clone()))
                 .min_w((win.rem_size() * 14.).min(win.viewport_size().width - px(16.)))
                 .scrollable(true)
-                .max_h((win.viewport_size().height - px(24.)).max(px(64.)))
-                .when(files, |menu| {
-                    menu.item(item(Content::Files, "new_files", assets::IconName::Folder))
-                        .item(item(
-                            Content::Drives,
-                            "all_drives",
-                            assets::IconName::Monitor,
-                        ))
-                })
-                .when(local, |menu| {
-                    menu.item(item(
-                        Content::LocalShell,
-                        "new_shell",
-                        assets::IconName::SquareTerminal,
-                    ))
-                })
-                .when((files || local) && (servers || stream), |menu| {
-                    menu.separator()
-                })
-                .when(stream, |menu| {
-                    menu.item(item(
-                        Content::Stream,
-                        "stream_session",
-                        assets::IconName::Terminal,
-                    ))
-                })
-                .when(channels && enabled(Plugin::Sftp), |menu| {
-                    menu.item(item(
-                        Content::Sftp,
-                        "new_sftp",
-                        assets::IconName::FolderOpen,
-                    ))
-                })
-                .when(
-                    channels && remote::ssh_terminal_available(enabled),
-                    |menu| menu.item(item(Content::Ssh, "new_ssh", assets::IconName::Terminal)),
-                )
-                .when(servers, |menu| {
-                    menu.item(item(
-                        Content::Servers,
-                        "ssh_servers",
-                        assets::IconName::Network,
-                    ))
-                })
+                .max_h((win.viewport_size().height - px(24.)).max(px(64.)));
+            choices.into_iter().fold(menu, |menu, choice| match choice {
+                Some((what, key, icon)) => menu.item(item(what, key, icon)),
+                None => menu.separator(),
+            })
         }))
     }
 
-    fn create_view(
+    pub(crate) fn tab_contents(
+        &self,
+        id: TabId,
+        cx: &App,
+    ) -> Vec<Option<(Content, &'static str, assets::IconName)>> {
+        use assets::IconName as Icon;
+        let files = enabled(Plugin::Files);
+        let local = enabled(Plugin::LocalTerminal);
+        let servers = menus::Item::Servers.available();
+        // Keep the normal four-item popup compact. Without a file browser,
+        // direct serial/TCP sessions must remain reachable from the plus.
+        let stream = !files && menus::Item::Stream.available();
+        let channels = !self.locked(id, cx)
+            && self
+                .files
+                .get(&id)
+                .and_then(|slot| slot.session.as_ref())
+                .is_some_and(|s| s.has_ssh_transport() && !s.disconnected());
+        let mut choices = Vec::new();
+        if files {
+            choices.push(Some((Content::Files, "new_files", Icon::Folder)));
+            choices.push(Some((Content::Drives, "all_drives", Icon::Monitor)));
+        }
+        if local {
+            choices.push(Some((
+                Content::LocalShell,
+                "new_shell",
+                Icon::SquareTerminal,
+            )));
+        }
+        if (files || local) && (servers || stream) {
+            choices.push(None);
+        }
+        if stream {
+            choices.push(Some((Content::Stream, "stream_session", Icon::Terminal)));
+        }
+        if channels && enabled(Plugin::Sftp) {
+            choices.push(Some((Content::Sftp, "new_sftp", Icon::FolderOpen)));
+        }
+        if channels && remote::ssh_terminal_available(enabled) {
+            choices.push(Some((Content::Ssh, "new_ssh", Icon::Terminal)));
+        }
+        if servers {
+            choices.push(Some((Content::Servers, "ssh_servers", Icon::Network)));
+        }
+        choices
+    }
+
+    pub(crate) fn create_view(
         &mut self,
         id: TabId,
         what: Content,

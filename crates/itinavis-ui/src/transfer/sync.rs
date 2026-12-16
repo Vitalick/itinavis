@@ -199,7 +199,7 @@ impl Form {
         let queued = self
             .owner
             .update(cx, |w, cx| {
-                if w.transfers.exit == exit::Exit::Stopping
+                if w.transfers.exit.stopping()
                     || w.sync_pair(cx).is_none_or(|current| {
                         !current
                             .iter()

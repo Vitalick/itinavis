@@ -234,6 +234,9 @@ impl Workspace {
                     }
                     ("n", true, false, true, false) if !command => w.new_window(None, win, cx),
                     _ if new_window => w.new_window(None, win, cx),
+                    ("s", true, false, true, false) if command => {
+                        w.start_tab(Start::Servers, win, cx)
+                    }
                     ("n", true, false, false, false) => w.start_tab(Start::Servers, win, cx),
                     ("p", true, false, true, false) => w.start_tab(Start::Terminal, win, cx),
                     ("t", true, false, false, false) => {

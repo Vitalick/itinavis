@@ -22,7 +22,7 @@ impl Bar {
     }
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Launcher {
     pub name: String,
     pub command: String,
@@ -82,7 +82,7 @@ impl MenuRow {
     }
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Bars {
     pub top: bool,

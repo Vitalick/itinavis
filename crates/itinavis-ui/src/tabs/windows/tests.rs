@@ -31,7 +31,14 @@ async fn mac_fullscreen_shortcut_toggles_the_window_and_preserves_the_menu(
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             assert_eq!(win.is_fullscreen(), fullscreen);
-            assert!(win.find("view-menu").visible());
+            assert!(win.try_find("view-menu").is_none());
+            assert!(win.find("window-new").visible());
+            assert!(
+                cx.get_menus()
+                    .unwrap()
+                    .iter()
+                    .any(|menu| menu.name.as_ref() == itinavis::label("view"))
+            );
         })
         .unwrap();
     }

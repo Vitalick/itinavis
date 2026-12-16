@@ -642,8 +642,22 @@ impl Preferences {
                 self.choice(
                     "drive_labels",
                     [
-                        ("drive_let", DriveLabels::Letter),
-                        ("drive_let_name", DriveLabels::LetterName),
+                        (
+                            if cfg!(target_os = "macos") {
+                                "drive_id"
+                            } else {
+                                "drive_let"
+                            },
+                            DriveLabels::Letter,
+                        ),
+                        (
+                            if cfg!(target_os = "macos") {
+                                "drive_id_name"
+                            } else {
+                                "drive_let_name"
+                            },
+                            DriveLabels::LetterName,
+                        ),
                         ("drive_icon_name", DriveLabels::IconName),
                     ],
                     self.options().drive_labels,

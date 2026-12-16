@@ -9,7 +9,7 @@ mod create;
 mod file_drop;
 mod labels;
 mod lift;
-pub(crate) use create::{TabPopup, TabTrigger};
+pub(crate) use create::{Content, TabPopup, TabTrigger};
 mod persistence;
 pub(crate) use persistence::{
     LayoutWriter, Resume, ResumeView, SavedLayout, WindowPlacement, initial_bounds,

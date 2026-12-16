@@ -63,6 +63,9 @@ fn closed_selector_uses_the_volume_identifier_instead_of_the_mount_label() {
     for (device, id) in [
         ("/dev/sda1", "/sda1"),
         ("/dev/nvme0n1p2", "/nvme0n1p2"),
+        #[cfg(target_os = "macos")]
+        ("/dev/disk3s1", "disk3s1"),
+        #[cfg(not(target_os = "macos"))]
         ("/dev/disk3s1", "/disk3s1"),
         ("/dev/mapper/data", "/data"),
     ] {
@@ -81,6 +84,85 @@ fn closed_selector_uses_the_volume_identifier_instead_of_the_mount_label() {
     ] {
         assert_eq!(selector_id(Path::new(path), None).as_ref(), id);
     }
+}
+
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+async fn mac_disk_picker_pairs_identifiers_with_names_and_navigates_by_path(
+    cx: &mut TestAppContext,
+) {
+    use crate::DriveLabels;
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            let folder = Location {
+                source: Arc::new(Local),
+                path: "/".into(),
+            };
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        p.drives.monitor = None;
+        let mut root = Drive::new("/", DriveKind::Local);
+        root.device = Some("/dev/disk3s3s1".into());
+        root.label = "Macintosh HD".into();
+        let mut usb = Drive::new("/Volumes/Untitled", DriveKind::Removable);
+        usb.device = Some("/dev/disk4s1".into());
+        assert_eq!(p.drive_caption(&usb, cx).as_ref(), "disk4s1 Untitled");
+        usb.label = "Untitled".into();
+        p.drives.items = vec![root, usb];
+        for (drive, id, name) in [
+            (&p.drives.items[0], "disk3s3s1", "Macintosh HD"),
+            (&p.drives.items[1], "disk4s1", "Untitled"),
+        ] {
+            assert_eq!(p.drive_caption(drive, cx).as_ref(), format!("{id} {name}"));
+            assert_eq!(
+                p.drive_caption_for(drive, DriveLabels::Letter, cx).as_ref(),
+                id
+            );
+            assert_eq!(
+                p.drive_caption_for(drive, DriveLabels::IconName, cx)
+                    .as_ref(),
+                name
+            );
+        }
+        cx.notify();
+    });
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(win.find("drive-selector-root").label(), Some("disk3s3s1"));
+        win.click("drive-selector", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let usb = win.within("popup-menu").find(3usize);
+        assert!(
+            usb.label()
+                .unwrap()
+                .starts_with("disk4s1 Untitled · /Volumes/Untitled")
+        );
+        win.within("popup-menu").click(3usize, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert_eq!(pane.read(cx).folder.path, Path::new("/Volumes/Untitled"));
+        assert_eq!(win.find("drive-selector-root").label(), Some("disk4s1"));
+        let picker = win.find("drive-selector");
+        let hint = picker.label().unwrap();
+        assert!(hint.contains("disk4s1 Untitled · /Volumes/Untitled"));
+        assert!(!hint.contains("/dev/"));
+    })
+    .unwrap();
 }
 
 #[gpui_kit::test]
