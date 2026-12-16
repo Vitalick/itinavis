@@ -29,6 +29,11 @@ The new **Icons** section in file pane settings will let you choose how much det
 
 Add an optional master password to protect application settings and encrypt exported files, including server profiles and plugin preferences. Importing a protected file will require the password. Existing JSON files will still open without one.
 
+### RAW photo previews and other image formats
+
+- Start with embedded previews for RAW photos in ARW, CR2, CR3, NEF, DNG, RAF, ORF, RW2 and PEF files. When a preview is available, the viewer will show it without processing the full RAW image.
+- Add support for HEIF and HEIC photos, AVIF and JPEG XL (JXL). The viewer already supports still WebP images, JPEG, PNG, GIF, BMP and TIFF.
+
 ### Video and animated images
 
 The viewer currently shows the first frame of an animated image. Videos and animated images will play automatically when you open a preview or select another file with the preview pane open.
