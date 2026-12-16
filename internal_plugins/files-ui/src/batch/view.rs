@@ -1,5 +1,5 @@
 use super::*;
-use gpui_kit::component::{Selectable, scroll::ScrollableElement, tooltip::Tooltip};
+use gpui_kit::component::{Selectable, tooltip::Tooltip};
 
 fn row() -> Div {
     div().flex().min_w_0().items_center().gap_1()
@@ -410,133 +410,6 @@ impl Batch {
             )
     }
 
-    fn sort(&mut self, col: usize, cx: &mut Context<Self>) {
-        if self.pending || self.busy || self.items.len() != self.preview.names.len() {
-            return;
-        }
-        let descending = self.sorted == Some((col, false));
-        let mut order: Vec<_> = (0..self.items.len()).collect();
-        order.sort_by_cached_key(|&i| {
-            let item = &self.items[i];
-            let key = match col {
-                0 => filename(item),
-                1 => columns::listing_value(item, "extension", true).unwrap_or_default(),
-                2 => self.preview.names[i].clone(),
-                _ => String::new(),
-            };
-            (
-                if col == 3 { item.size } else { None },
-                if col == 4 {
-                    item.metadata.modified
-                } else {
-                    None
-                },
-                key.to_lowercase(),
-                filename(item),
-            )
-        });
-        if descending {
-            order.reverse();
-        }
-        self.items = Arc::new(order.iter().map(|&i| self.items[i].clone()).collect());
-        if let Some(names) = &mut self.manual {
-            *names = order.iter().map(|&i| names[i].clone()).collect();
-        }
-        self.sorted = Some((col, descending));
-        self.recalculate(cx);
-    }
-    fn table(&self, cx: &Context<Self>) -> Div {
-        let headings = [
-            "batch_old",
-            "field_extension",
-            "batch_new",
-            "size",
-            "batch_date",
-            "prop_path",
-        ];
-        let cell = |col| match col {
-            0 | 2 | 5 => div().flex_1().min_w_0().truncate(),
-            1 => div().w(px(58.)).truncate(),
-            3 => div().w_20().truncate().text_right(),
-            _ => div().w_32().truncate(),
-        };
-        let head = row()
-            .px_2()
-            .bg(cx.theme().muted)
-            .h_7()
-            .flex_shrink_0()
-            .children(headings.into_iter().enumerate().map(|(i, key)| {
-                let arrow = match self.sorted {
-                    Some((c, true)) if c == i => " ↓",
-                    Some((c, false)) if c == i => " ↑",
-                    _ => "",
-                };
-                cell(i)
-                    .id(("batch-col", i))
-                    .child(format!("{}{arrow}", label(key)))
-                    .when(i != 5, |d| {
-                        d.cursor_pointer()
-                            .on_click(cx.listener(move |s, _, _, cx| s.sort(i, cx)))
-                    })
-            }));
-        let list = uniform_list(
-            "batch-table",
-            self.items.len(),
-            cx.processor(move |s, range: Range<usize>, _, cx| {
-                range
-                    .map(|i| {
-                        let item = &s.items[i];
-                        let old = filename(item);
-                        let error = s.preview.errors.get(i).copied().flatten();
-                        let new = s.preview.names.get(i).cloned().unwrap_or_default();
-                        let changed = old != new;
-                        let tip = match error {
-                            Some(key) => format!("{} · {old} → {new}", label(key)),
-                            None => format!("{old} → {new}"),
-                        };
-                        let value =
-                            |id| columns::listing_value(item, id, false).unwrap_or_default();
-                        row()
-                            .px_2()
-                            .h_7()
-                            .id(("batch-row", i))
-                            .test_support()
-                            .when(i % 2 == 1, |d| d.bg(cx.theme().muted.opacity(0.28)))
-                            .when(error.is_some(), |d| d.bg(cx.theme().danger.opacity(0.09)))
-                            .hover(|d| d.bg(cx.theme().muted))
-                            .child(cell(0).child(old))
-                            .child(cell(1).child(value("extension")))
-                            .child(
-                                cell(2)
-                                    .when(changed, |d| d.font_weight(FontWeight::SEMIBOLD))
-                                    .when(error.is_some(), |d| d.text_color(cx.theme().danger))
-                                    .child(error.map(label).unwrap_or(new)),
-                            )
-                            .child(cell(3).child(value("size")))
-                            .child(cell(4).child(value("modified")))
-                            .child(
-                                cell(5)
-                                    .text_color(cx.theme().muted_foreground)
-                                    .text_ellipsis_middle()
-                                    .child(s.display_path.clone()),
-                            )
-                            .tooltip(move |win, cx| Tooltip::new(tip.clone()).build(win, cx))
-                    })
-                    .collect::<Vec<_>>()
-            }),
-        )
-        .track_scroll(&self.scroll)
-        .size_full();
-        stack().size_full().gap_0().min_h_0().child(head).child(
-            div()
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .child(list)
-                .vertical_scrollbar(&self.scroll),
-        )
-    }
-
     fn footer(&self, cx: &Context<Self>) -> Div {
         let v = &self.preview;
         let message = if let Some(key) = self.blocked {
@@ -563,6 +436,7 @@ impl Batch {
         };
         let warn = self.error.is_some() || v.conflicts != 0 || self.blocked.is_some();
         row()
+            .flex_wrap()
             .flex_shrink_0()
             .pt_1()
             .border_t_1()
@@ -571,7 +445,7 @@ impl Batch {
                 div()
                     .id("batch-status")
                     .test_support()
-                    .min_w_0()
+                    .min_w(px(126.))
                     .flex_1()
                     .truncate()
                     .when(warn, |d| d.text_color(cx.theme().danger))
@@ -579,42 +453,47 @@ impl Batch {
                     .tooltip(move |win, cx| Tooltip::new(message.clone()).build(win, cx)),
             )
             .child(
-                Button::new("batch-run")
-                    .small()
-                    .primary()
-                    .label(label("batch_run"))
-                    .disabled(!self.ready() || self.show_log)
-                    .on_click(cx.listener(|s, _, win, cx| s.execute(false, win, cx))),
-            )
-            .child(
-                Button::new("batch-undo")
-                    .small()
-                    .label(label("batch_undo"))
-                    .disabled(
-                        self.undo.is_empty()
-                            || self.busy
-                            || self.loading_names
-                            || self.blocked.is_some(),
+                row()
+                    .flex_wrap()
+                    .justify_end()
+                    .child(
+                        Button::new("batch-run")
+                            .small()
+                            .primary()
+                            .label(label("batch_run"))
+                            .disabled(!self.ready() || self.show_log)
+                            .on_click(cx.listener(|s, _, win, cx| s.execute(false, win, cx))),
                     )
-                    .on_click(cx.listener(|s, _, win, cx| s.execute(true, win, cx))),
-            )
-            .child(
-                Button::new("batch-log")
-                    .small()
-                    .label(label("batch_log"))
-                    .selected(self.show_log)
-                    .disabled(self.log.is_empty())
-                    .on_click(cx.listener(|s, _, _, cx| {
-                        s.show_log ^= true;
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("batch-close")
-                    .small()
-                    .label(label("batch_close"))
-                    .disabled(self.busy)
-                    .on_click(cx.listener(|s, _, _, cx| s.close(cx))),
+                    .child(
+                        Button::new("batch-undo")
+                            .small()
+                            .label(label("batch_undo"))
+                            .disabled(
+                                self.undo.is_empty()
+                                    || self.busy
+                                    || self.loading_names
+                                    || self.blocked.is_some(),
+                            )
+                            .on_click(cx.listener(|s, _, win, cx| s.execute(true, win, cx))),
+                    )
+                    .child(
+                        Button::new("batch-log")
+                            .small()
+                            .label(label("batch_log"))
+                            .selected(self.show_log)
+                            .disabled(self.log.is_empty())
+                            .on_click(cx.listener(|s, _, _, cx| {
+                                s.show_log ^= true;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("batch-close")
+                            .small()
+                            .label(label("batch_close"))
+                            .disabled(self.busy)
+                            .on_click(cx.listener(|s, _, _, cx| s.close(cx))),
+                    ),
             )
     }
 }
@@ -654,7 +533,9 @@ impl Render for Batch {
                 )
                 .child(div().flex_1().min_h_0().child(list))
         } else {
-            self.table(cx)
+            div().size_full().child(container_query(
+                cx.processor(|s, size: Size<Pixels>, win, cx| s.table(size, win, cx)),
+            ))
         };
         stack()
             .id("batch-tab")
@@ -662,7 +543,9 @@ impl Render for Batch {
             .test_support()
             .key_context("SearchTab")
             .size_full()
+            .min_w_0()
             .min_h_0()
+            .gap_0()
             .text_sm()
             .capture_key_down(cx.listener(|s, ev: &KeyDownEvent, win, cx| {
                 if win.has_active_dialog(cx) {
@@ -693,16 +576,19 @@ impl Render for Batch {
                 win.prevent_default();
                 cx.stop_propagation();
             }))
-            .child(self.header(cx))
+            .child(div().flex_shrink_0().pb_1().child(self.header(cx)))
             .child(
                 div()
                     .id("batch-controls")
                     .max_h(relative(0.54))
                     .flex_shrink_0()
+                    .bg(cx.theme().table_head.opacity(0.60))
+                    .border_t_1()
+                    .border_color(cx.theme().table_row_border.opacity(0.65))
                     .overflow_y_scroll()
                     .child(
                         stack()
-                            .pb_1()
+                            .p_2()
                             .when(self.manual.is_none() && !self.loading_names, |d| {
                                 d.child(self.controls(cx))
                             })
@@ -730,8 +616,9 @@ impl Render for Batch {
                     .min_h_0()
                     .min_w_0()
                     .id("batch-preview")
-                    .overflow_x_scroll()
-                    .child(div().size_full().min_w(px(670.)).child(body)),
+                    .test_support()
+                    .overflow_hidden()
+                    .child(body),
             )
             .child(self.footer(cx))
     }

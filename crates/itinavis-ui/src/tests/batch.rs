@@ -5,6 +5,113 @@ use itinavis_files::{LocalFiles, Location};
 use std::{fs, sync::Arc};
 
 #[gpui_kit::test]
+async fn ctrl_m_keeps_the_split_and_aligns_preview_cells_in_both_themes(cx: &mut TestAppContext) {
+    use crate::SplitAxis;
+    use gpui_kit::component::{ActiveTheme, Theme, ThemeMode};
+    use gpui_kit::{ScrollDelta, point};
+
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["a.txt", "a_much_longer_name_for_the_second_document.yaml"] {
+        fs::write(dir.path().join(name), name).unwrap();
+    }
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: dir.path().to_owned(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::open_workspace(folder, true, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(2460.), px(970.)));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        workspace.update(cx, |w, cx| w.split(SplitAxis::Columns, win, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for key in ["down", "ctrl-a", "ctrl-m"] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.press(key, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    for (mode, full) in [(ThemeMode::Light, false), (ThemeMode::Dark, true)] {
+        cx.update_window(window, |_, win, cx| {
+            Theme::change(mode, Some(win), cx);
+            win.render_frame(cx);
+            let w = workspace.read(cx);
+            assert_eq!(w.active_pane(cx).activity_expanded(cx), full);
+            let preview = win.find("batch-preview").bounds();
+            assert_eq!(preview.size.width > px(1500.), full);
+            assert!(preview.size.height > px(100.));
+            let head = win.find("batch-head").bounds();
+            let scale = win.scale_factor();
+            let quads = win.painted_quads();
+            let edge = cx.theme().table_row_border;
+            let fill = cx
+                .theme()
+                .table_head
+                .blend(edge.opacity(if cx.theme().is_dark() { 0.54 } else { 0.40 }))
+                .opacity(0.84);
+            assert!(
+                quads
+                    .iter()
+                    .any(|q| q.bounds.contains(&head.scale(scale).center())
+                        && q.background.as_solid() == Some(fill))
+            );
+            for i in 0..6usize {
+                let column = win.find(("batch-col", i)).bounds();
+                for row in 0..2usize {
+                    let cell = win.find(("batch-cell", row * 6 + i)).bounds();
+                    assert!(cell.size.width > px(36.));
+                    assert_eq!(cell.left(), column.left(), "row {row}, column {i}");
+                    assert_eq!(cell.right(), column.right(), "row {row}, column {i}");
+                }
+            }
+            win.click("batch-expand", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    cx.simulate_window_resize(window, size(px(1060.), px(720.)));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(!workspace.read(cx).active_pane(cx).activity_expanded(cx));
+        let preview = win.find("batch-preview").bounds();
+        assert!(preview.size.width < px(550.));
+        assert!(preview.size.height > px(80.));
+        assert!(win.find(("batch-col", 2usize)).bounds().right() <= preview.right());
+        assert!(win.find("batch-run").visible());
+        win.scroll(
+            "batch-columns",
+            ScrollDelta::Pixels(point(px(-4096.), px(0.))),
+            cx,
+        );
+        win.render_frame(cx);
+        let last = win.find(("batch-col", 5usize)).bounds();
+        assert!(
+            (last.right() - preview.right()).abs() <= px(1.),
+            "{last:?} {preview:?}"
+        );
+        assert_eq!(
+            last.left(),
+            win.find(("batch-cell", 5usize)).bounds().left()
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn ctrl_m_replaces_text_in_names_only_and_rejects_collisions(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     for name in ["DSCF0295.jpg", "DSCF0301.jpg"] {

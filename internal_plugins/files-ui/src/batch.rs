@@ -16,6 +16,7 @@ mod names;
 mod ops;
 mod rename;
 mod replace;
+mod table;
 mod tools;
 mod view;
 
@@ -176,6 +177,7 @@ pub(super) struct Batch {
     sorted: Option<(usize, bool)>,
     history: [Vec<String>; 4],
     scroll: UniformListScrollHandle,
+    horizontal: ScrollHandle,
 }
 
 impl Batch {
@@ -250,7 +252,7 @@ impl Batch {
             inputs,
             snapshot: pattern.inputs(String::new()),
             pattern,
-            expanded: true,
+            expanded: false,
             busy: false,
             pending: false,
             revision: 0,
@@ -269,6 +271,7 @@ impl Batch {
             sorted: None,
             history: Default::default(),
             scroll: Default::default(),
+            horizontal: Default::default(),
         };
         batch.sync_presets(None, cx);
         batch.recalculate(cx);

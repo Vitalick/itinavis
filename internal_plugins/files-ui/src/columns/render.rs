@@ -536,37 +536,9 @@ impl FilePane {
     fn field_header(&self, inset: Pixels, cx: &Context<Self>) -> Div {
         let owner = cx.weak_entity();
         let simple = self.navigation() == Navigation::Columns;
-        let theme = cx.theme();
-        let edge = theme.table_row_border;
         let design = self.design();
-        let fill = match design {
-            FileDesign::Classic => theme
-                .table_head
-                .blend(edge.opacity(if theme.is_dark() { 0.54 } else { 0.40 }))
-                .opacity(0.84),
-            FileDesign::Explorer => theme.table.opacity(0.94),
-            FileDesign::Finder => theme.table_head.opacity(0.84),
-            FileDesign::Places => theme.group_box.opacity(0.72),
-        };
-        div()
-            .h_8()
-            .flex_shrink_0()
-            .min_w_0()
-            .flex()
-            .items_center()
-            .border_t_1()
-            .border_b_1()
-            .border_color(edge.opacity(if design == FileDesign::Classic {
-                0.80
-            } else {
-                0.60
-            }))
-            .bg(fill)
-            .text_xs()
-            .text_color(theme.table_head_foreground)
-            .when(design != FileDesign::Classic, |d| {
-                d.text_color(theme.muted_foreground)
-            })
+        design
+            .column_header(cx)
             .pl(if simple { inset } else { inset + px(1.) })
             .pr(inset)
             .child(
@@ -642,5 +614,37 @@ impl FilePane {
                         entity.read(cx).column_menu(menu, owner.clone())
                     }),
             )
+    }
+}
+
+impl FileDesign {
+    pub(crate) fn column_header(self, cx: &App) -> Div {
+        let theme = cx.theme();
+        let edge = theme.table_row_border;
+        let fill = match self {
+            Self::Classic => theme
+                .table_head
+                .blend(edge.opacity(if theme.is_dark() { 0.54 } else { 0.40 }))
+                .opacity(0.84),
+            Self::Explorer => theme.table.opacity(0.94),
+            Self::Finder => theme.table_head.opacity(0.84),
+            Self::Places => theme.group_box.opacity(0.72),
+        };
+        div()
+            .h_8()
+            .flex_shrink_0()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .border_t_1()
+            .border_b_1()
+            .border_color(edge.opacity(if self == Self::Classic { 0.80 } else { 0.60 }))
+            .bg(fill)
+            .text_xs()
+            .text_color(if self == Self::Classic {
+                theme.table_head_foreground
+            } else {
+                theme.muted_foreground
+            })
     }
 }
