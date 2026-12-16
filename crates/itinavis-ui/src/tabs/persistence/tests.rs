@@ -97,6 +97,68 @@ async fn close_pair(cx: &mut TestAppContext, empty_first: bool) {
 }
 
 #[gpui_kit::test]
+async fn search_saves_its_source_without_restoring_a_spurious_split(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let root = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let child = root.path.join("second");
+    std::fs::create_dir(&child).unwrap();
+    let (main, owner) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            let folder = root.clone();
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.update_window(main, |_, win, cx| {
+        owner.update(cx, |w, cx| {
+            w.create_tab(0, Some(root.at(child.clone())), win, cx)
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(main, |_, win, cx| {
+        owner.update(cx, |w, cx| {
+            w.update_pane(cx, |pane, cx| pane.search_files(win, cx))
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(main, |_, win, cx| {
+        owner.update(cx, |w, cx| {
+            assert!(w.active_pane(cx).is_search());
+            let saved = w.snapshot(cx);
+            assert!(saved.valid());
+            assert_eq!(saved.groups[&0].selected, 1);
+            assert_eq!(saved.groups[&0].tabs.len(), 2);
+            assert_eq!(saved.groups[&0].tabs[1].path.as_ref(), Some(&child));
+            w.move_tab(w.active, 0, None, crate::tabs::Placement::Right, win, cx);
+            assert_eq!(w.groups.len(), 2);
+            let saved = w.snapshot(cx);
+            assert!(saved.valid());
+            assert_eq!(saved.groups.len(), 1);
+            assert_eq!(saved.layout, Layout::Pane(0));
+            w.close_group(0, win, cx);
+            let detached = w.snapshot(cx);
+            assert!(detached.valid() && detached.groups.is_empty());
+            assert!(
+                saved
+                    .with_desktop_windows([detached].into_iter())
+                    .others
+                    .is_empty()
+            );
+        });
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn closing_empty_primary_first_keeps_the_other_window(cx: &mut TestAppContext) {
     close_pair(cx, true).await;
 }

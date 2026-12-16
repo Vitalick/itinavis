@@ -6,6 +6,7 @@ use gpui_kit::component::tooltip::Tooltip;
 pub(crate) struct Reveal {
     path: PathBuf,
     preview: bool,
+    origin: Option<WeakEntity<Search>>,
 }
 
 struct Hit {
@@ -15,6 +16,7 @@ struct Hit {
 
 pub(crate) struct Panel {
     root: PathBuf,
+    unix_paths: bool,
     hits: Vec<Hit>,
     selected: Option<usize>,
     collapsed: bool,
@@ -37,8 +39,16 @@ impl Search {
             return;
         };
         let path = self.results.archive_targets.get(hit).unwrap_or(hit).clone();
+        let origin = Some(cx.weak_entity());
         self.in_origin(win, cx, move |p, cx| {
-            p.go_to_result(Reveal { path, preview }, cx)
+            p.go_to_result(
+                Reveal {
+                    path,
+                    preview,
+                    origin,
+                },
+                cx,
+            )
         });
     }
 
@@ -57,6 +67,7 @@ impl Search {
         let selected = current.and_then(|path| hits.iter().position(|hit| hit.path == *path));
         let panel = Panel {
             root: self.root.path.clone(),
+            unix_paths: self.root.unix_paths,
             hits,
             selected,
             collapsed: false,
@@ -82,13 +93,16 @@ impl Search {
         let result = self
             .pane
             .update(cx, |p, cx| {
+                if p.search_offline {
+                    return Err("search_source_closed");
+                }
                 if !p.ready() || !self.root.matches(&p.folder) || self.reveal_from != p.folder.path
                 {
                     return Err("map_changed");
                 }
                 apply(p, cx).map(|()| p.activities.clone())
             })
-            .unwrap_or(Err("map_changed"));
+            .unwrap_or(Err("search_source_closed"));
         match result {
             Ok(jobs) => jobs.reveal_origin(win, cx),
             Err(key) => {
@@ -123,6 +137,15 @@ impl FilePane {
     }
 
     pub(crate) fn finish_result(&mut self, reveal: Reveal, cx: &mut Context<Self>) {
+        // A search in a neighbouring split stays visible when it navigates
+        // the source. Accept that destination once the listing succeeds.
+        // A cancelled or superseded Load never reaches this point.
+        if let Some(search) = reveal.origin {
+            let folder = self.folder.path.clone();
+            cx.defer(move |cx| {
+                let _ = search.update(cx, |s, _| s.reveal_from = folder);
+            });
+        }
         // "Include hidden" may have found an entry excluded by the pane settings.
         // Show just this entry until the next refresh without changing preferences.
         if let Some(i) = self.hidden.iter().position(|e| e.path == reveal.path) {
@@ -220,12 +243,8 @@ impl FilePane {
                             range
                                 .map(|i| {
                                     let hit = &panel.hits[i];
-                                    let text = hit
-                                        .path
-                                        .strip_prefix(&panel.root)
-                                        .unwrap_or(&hit.path)
-                                        .display()
-                                        .to_string();
+                                    let text =
+                                        result_path(&hit.path, &panel.root, panel.unix_paths);
                                     let selected = panel.selected == Some(i);
                                     div()
                                         .id(("search-panel-hit", i))
@@ -261,6 +280,7 @@ impl FilePane {
                                                 Reveal {
                                                     path,
                                                     preview: false,
+                                                    origin: None,
                                                 },
                                                 cx,
                                             ) {

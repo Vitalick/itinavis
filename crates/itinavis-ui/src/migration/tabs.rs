@@ -119,6 +119,8 @@ impl Workspace {
                         !p.folder().source.is_remote()
                             && p.folder().path == path
                             && p.filter() == tab.filter
+                            && (tab.filter.is_empty()
+                                || p.filter_mode() == itinavis_files_ui::FilterMode::EXACT)
                             && slot.title.as_deref().unwrap_or("") == tab.title
                     })
                     .copied();
@@ -164,7 +166,9 @@ impl Workspace {
             } else if tab.brief.is_some() {
                 p.set_navigation(itinavis_files_ui::Navigation::Panels, cx);
             }
-            p.set_filter(&tab.filter, cx);
+            if !tab.filter.is_empty() {
+                p.set_filter_with_mode(&tab.filter, itinavis_files_ui::FilterMode::EXACT, cx);
+            }
             p.set_path_locked(tab.locked, cx);
         });
     }

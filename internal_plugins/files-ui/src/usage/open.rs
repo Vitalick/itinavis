@@ -8,7 +8,7 @@ pub(super) fn resolve(
     kind: Kind,
     open: bool,
     options: PaneOptions,
-    mask: &str,
+    mask: &filter::Mask,
 ) -> io::Result<(Visit, Vec<Entry>)> {
     let mut path = root.path.clone();
     if relative.as_os_str().is_empty() || root.source.is_link(&path)? {
@@ -36,7 +36,7 @@ pub(super) fn resolve(
         else {
             return Err(io::Error::other(label("map_changed")));
         };
-        if !filter::visible(entry, if last { mask } else { "" }, options) {
+        if !filter::visible(entry, options) || (last && !mask.accepts(entry)) {
             return Err(io::Error::other(label("map_filtered")));
         }
         if last && !(open && kind == Kind::Folder) {

@@ -6,11 +6,11 @@ use itinavis_plugins::{Addon, registry};
 use serde_json::json;
 use std::{io, time::SystemTime};
 
-const BATCH: usize = 16;
+pub(crate) const BATCH: usize = 16;
 const CACHE_ROWS: usize = 512;
-pub(super) const MAX_COLUMNS: usize = 32;
+pub(crate) const MAX_COLUMNS: usize = 32;
 
-pub(super) fn providers() -> impl Iterator<Item = &'static Addon> {
+pub(crate) fn providers() -> impl Iterator<Item = &'static Addon> {
     registry().addons().iter().filter(|addon| {
         addon.kind == "content" && addon.adapter.as_deref() == Some("wdx") && addon.can_launch()
     })
@@ -55,14 +55,20 @@ fn prefix(addon: &Addon) -> String {
 }
 
 pub(super) fn discover(addon: &Addon) -> io::Result<Vec<String>> {
+    let prefix = prefix(addon);
+    Ok(field_names(addon)?
+        .into_iter()
+        .map(|name| format!("{prefix}{name}"))
+        .collect())
+}
+
+pub(crate) fn field_names(addon: &Addon) -> io::Result<Vec<String>> {
     let bytes = addon.invoke(json!({"op":"content","mode":"fields"}), 1024 * 1024)?;
     let names = serde_json::from_slice::<Vec<String>>(&bytes)?;
-    let prefix = prefix(addon);
     Ok(names
         .into_iter()
         .filter(|name| !name.is_empty() && !name.contains(char::is_control))
         .take(1024)
-        .map(|name| format!("{prefix}{name}"))
         .collect())
 }
 
@@ -102,14 +108,22 @@ impl Query<'_> {
             .filter_map(|s| split(s).map(|(_, f)| f))
             .collect();
         let paths: Vec<_> = self.files.iter().map(|(p, _)| p).collect();
-        let request = json!({"op":"content","mode":"values","fields":fields,"paths":paths});
-        let bytes = self.addon.invoke(request, 1024 * 1024)?;
-        let rows: Vec<Vec<Option<String>>> = serde_json::from_slice(&bytes)?;
-        if rows.len() != paths.len() || rows.iter().any(|r| r.len() != fields.len()) {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        Ok(rows)
+        read_fields(self.addon, &fields, &paths)
     }
+}
+
+pub(crate) fn read_fields(
+    addon: &Addon,
+    fields: &[&str],
+    paths: &[&PathBuf],
+) -> io::Result<Vec<Vec<Option<String>>>> {
+    let request = json!({"op":"content","mode":"values","fields":fields,"paths":paths});
+    let bytes = addon.invoke(request, 1024 * 1024)?;
+    let rows: Vec<Vec<Option<String>>> = serde_json::from_slice(&bytes)?;
+    if rows.len() != paths.len() || rows.iter().any(|r| r.len() != fields.len()) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(rows)
 }
 
 impl Cache {

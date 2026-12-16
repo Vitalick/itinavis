@@ -1,5 +1,6 @@
 //! The search owns the original hits, including archive members. Sort and
 //! filter a list of indices so preview, navigation and copying agree on paths.
+use super::masks::Masks;
 use super::*;
 use gpui_kit::component::{input::InputEvent, menu::PopupMenu, tooltip::Tooltip};
 
@@ -11,21 +12,31 @@ enum Sort {
 
 pub(super) struct View {
     filter: Entity<InputState>,
+    mode: FilterMode,
+    error: Option<&'static str>,
     sort: Option<(Sort, bool)>,
     rows: Vec<usize>,
     _events: Subscription,
 }
 
-fn rows(hits: &[PathBuf], needle: &str, sort: Option<(Sort, bool)>) -> Vec<usize> {
-    let needle = needle.trim().to_lowercase().replace('\\', "/");
+fn rows(
+    hits: &[PathBuf],
+    needle: &str,
+    mode: FilterMode,
+    sort: Option<(Sort, bool)>,
+) -> Result<Vec<usize>, &'static str> {
+    let masks = Masks::for_results(needle, mode)?;
     let mut rows: Vec<_> = (0..hits.len())
         .filter(|&i| {
-            needle.is_empty()
-                || hits[i]
-                    .to_string_lossy()
-                    .to_lowercase()
-                    .replace('\\', "/")
-                    .contains(&needle)
+            let path = &hits[i];
+            if needle.is_empty() {
+                return true;
+            }
+            if mode.regex && !cfg!(windows) && path.as_os_str().as_encoded_bytes().contains(&b'\\')
+            {
+                return masks.matches(Path::new(&path.to_string_lossy().replace('\\', "/")));
+            }
+            masks.matches(path)
         })
         .collect();
     if let Some((sort, descending)) = sort {
@@ -43,7 +54,7 @@ fn rows(hits: &[PathBuf], needle: &str, sort: Option<(Sort, bool)>) -> Vec<usize
             rows.reverse();
         }
     }
-    rows
+    Ok(rows)
 }
 
 impl Search {
@@ -96,7 +107,14 @@ impl Search {
 
     fn update_results(&mut self, cx: &mut Context<Self>) {
         if let Some(v) = &mut self.result_view {
-            v.rows = rows(&self.results.hits, &v.filter.read(cx).value(), v.sort);
+            let result = rows(
+                &self.results.hits,
+                &v.filter.read(cx).value(),
+                v.mode,
+                v.sort,
+            );
+            v.error = result.as_ref().err().copied();
+            v.rows = result.unwrap_or_default();
         }
         let row = self.focused_row();
         if self.cursor.is_some() && row.is_none() {
@@ -196,32 +214,66 @@ impl Search {
     }
 
     fn result_bar(&self, view: &View, cx: &Context<Self>) -> Div {
+        let hint = view.error.unwrap_or("filter_results_hint");
         div()
             .flex()
+            .flex_wrap()
             .items_center()
             .flex_shrink_0()
-            .h_8()
+            .min_h(rems(2.))
             .px_1()
             .gap_1()
             .bg(cx.theme().muted)
             .child(
-                div().min_w_0().flex_1().child(
-                    Input::new(&view.filter)
-                        .id("result-filter")
-                        .small()
-                        .cleanable(true)
-                        .prefix(Icon::new(assets::IconName::Funnel).small())
-                        .aria_label(label("search_result_filter")),
-                ),
+                div()
+                    .min_w(rems(8.))
+                    .flex_1()
+                    .child(
+                        Input::new(&view.filter)
+                            .id("result-filter")
+                            .small()
+                            .cleanable(true)
+                            .prefix(Icon::new(assets::IconName::Funnel).small())
+                            .aria_label(label("search_result_filter")),
+                    )
+                    .id("result-filter-field")
+                    .tooltip(move |win, cx| Tooltip::new(label(hint)).build(win, cx)),
             )
-            .when(view.rows.len() < self.results.hits.len(), |d| {
+            .children(view.mode.controls(
+                ["result-partial", "result-regex"],
+                !self.expanded,
+                cx,
+                |s, mode, cx| {
+                    if let Some(view) = &mut s.result_view {
+                        view.mode = mode;
+                        s.update_results(cx);
+                    }
+                },
+            ))
+            .when_some(view.error, |d, error| {
                 d.child(
                     div()
+                        .id("result-filter-error")
+                        .test_support()
+                        .role(Role::Alert)
+                        .aria_label(label(error))
                         .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(format!("{} / {}", view.rows.len(), self.results.hits.len())),
+                        .text_color(cx.theme().danger)
+                        .child(label("filter_invalid"))
+                        .tooltip(move |win, cx| Tooltip::new(label(error)).build(win, cx)),
                 )
             })
+            .when(
+                view.error.is_none() && view.rows.len() < self.results.hits.len(),
+                |d| {
+                    d.child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(format!("{} / {}", view.rows.len(), self.results.hits.len())),
+                    )
+                },
+            )
             .children(
                 [
                     (Sort::Name, "search_result_name"),
@@ -284,6 +336,8 @@ impl Search {
             let (filter, events) = Self::result_filter(SharedString::default(), win, cx);
             self.result_view = Some(View {
                 filter,
+                mode: FilterMode::default(),
+                error: None,
                 sort: None,
                 rows: (0..self.results.hits.len()).collect(),
                 _events: events,
@@ -297,11 +351,7 @@ impl Search {
                     .map(|row| {
                         let i = s.result_index(row);
                         let path = &s.results.hits[i];
-                        let text = path
-                            .strip_prefix(&s.root.path)
-                            .unwrap_or(path)
-                            .display()
-                            .to_string();
+                        let text = result_path(path, &s.root.path, s.root.unix_paths);
                         let selected = s.cursor == Some(i);
                         let owner = cx.weak_entity();
                         let target = path.clone();
@@ -362,5 +412,38 @@ impl Search {
                     .child(list)
                     .vertical_scrollbar(&self.scroll),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FilterMode, PathBuf, rows};
+
+    #[test]
+    fn result_masks_match_names_and_explicit_paths_with_either_separator() {
+        let hits = [
+            PathBuf::from("/base/sub/result.TXT"),
+            PathBuf::from(r"C:\Program Files\app\result.txt.gz"),
+            PathBuf::from("/base/report.rs"),
+        ];
+        let select = |mask, mode| rows(&hits, mask, mode, None).unwrap();
+        let partial = FilterMode::default();
+        let exact = FilterMode::EXACT;
+        let regex = FilterMode {
+            regex: true,
+            ..partial
+        };
+        assert_eq!(select("", partial), [0, 1, 2]);
+        assert_eq!(select("result.txt", partial), [0, 1]);
+        assert_eq!(select("result.txt", exact), [0]);
+        assert!(select("sub", partial).is_empty());
+        assert_eq!(select("sub/", partial), [0]);
+        assert_eq!(select("sub/*.txt", exact), [0]);
+        assert_eq!(select(r"Program Files\app\*.txt", partial), [1]);
+        assert!(select(r"app\*.txt", exact).is_empty());
+        assert_eq!(select("*.txt|app/", partial), [0]);
+        assert_eq!(select(r"^result\.txt$", regex), [0]);
+        assert_eq!(select(r"^C:\\Program Files\\app\\result.*", regex), [1]);
+        assert_eq!(rows(&hits, "[", regex, None), Err("search_bad_mask"));
     }
 }

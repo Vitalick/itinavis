@@ -9,10 +9,18 @@ pub(crate) struct WindowPlacement {
     width: f32,
     height: f32,
     maximized: bool,
+    #[serde(default)]
+    fullscreen: bool,
 }
 
 impl WindowPlacement {
     pub(crate) fn capture(win: &Window, cx: &App) -> Option<Self> {
+        // A minimized Windows window can still report a valid restore
+        // rectangle, but no longer reports that it was maximized.
+        #[cfg(windows)]
+        if minimized(win) {
+            return None;
+        }
         let state = win.window_bounds();
         let bounds = state.get_bounds();
         // Windows reports iconic windows far outside the desktop.
@@ -31,7 +39,8 @@ impl WindowPlacement {
             top: offset.y.into(),
             width: bounds.size.width.into(),
             height: bounds.size.height.into(),
-            maximized: !matches!(state, WindowBounds::Windowed(_)) || win.is_maximized(),
+            maximized: matches!(state, WindowBounds::Maximized(_)) || win.is_maximized(),
+            fullscreen: matches!(state, WindowBounds::Fullscreen(_)),
         })
     }
 
@@ -41,7 +50,9 @@ impl WindowPlacement {
         let x = screen.origin.x + px(self.left).max(px(0.)).min(screen.size.width - width);
         let y = screen.origin.y + px(self.top).max(px(0.)).min(screen.size.height - height);
         let rect = Bounds::new(point(x, y), size(width, height));
-        if self.maximized {
+        if self.fullscreen {
+            WindowBounds::Fullscreen(rect)
+        } else if self.maximized {
             WindowBounds::Maximized(rect)
         } else {
             WindowBounds::Windowed(rect)
@@ -57,19 +68,54 @@ impl WindowPlacement {
                     .into_iter()
                     .find(|screen| screen.uuid().is_ok_and(|uuid| uuid.to_string() == *id))
             })
-            .or_else(|| cx.primary_display())?;
+            .or_else(|| cx.primary_display())
+            .or_else(|| cx.displays().into_iter().next())?;
         Some((self.clamp(monitor.visible_bounds()), monitor.id()))
+    }
+
+    pub(super) fn save(&self) -> io::Result<()> {
+        settings::write_json(&settings::config_file("window.json")?, self)
+    }
+
+    fn read() -> Option<Self> {
+        let path = settings::config_file("window.json").ok()?;
+        settings::read_json::<Option<Self>>(&path).ok().flatten()
     }
 }
 
-pub(crate) fn initial_bounds(cx: &App) -> WindowBounds {
-    if Settings::read().restore_layout
-        && let Some(place) = read_layout().and_then(|s| s.placement)
-        && let Some((bounds, _)) = place.bounds(cx)
-    {
-        return bounds;
+#[cfg(windows)]
+fn minimized(win: &Window) -> bool {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::UI::WindowsAndMessaging::IsIconic;
+    let Ok(handle) = HasWindowHandle::window_handle(win) else {
+        return false;
+    };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        return false;
+    };
+    // SAFETY: the live GPUI window owns this HWND for the duration of the call.
+    unsafe { IsIconic(handle.hwnd.get() as _) != 0 }
+}
+
+pub(crate) fn initial_bounds(cx: &App) -> (WindowBounds, Option<DisplayId>) {
+    // When restoring a desktop, keep the position belonging to its primary
+    // window (which might have been promoted from a secondary window).
+    // Other startup modes remember geometry without saving any open folders.
+    let desktop = || read_layout().and_then(|s| s.placement);
+    let saved = if Settings::read().restore_layout {
+        desktop().or_else(WindowPlacement::read)
+    } else {
+        WindowPlacement::read().or_else(desktop)
+    };
+    if let Some((bounds, display)) = saved.and_then(|place| place.bounds(cx)) {
+        // The Windows backend validates the supplied bounds against this
+        // specific display and otherwise silently recenters on the primary.
+        return (bounds, Some(display));
     }
-    WindowBounds::Windowed(Bounds::centered(None, size(px(1060.), px(700.)), cx))
+    (
+        WindowBounds::Windowed(Bounds::centered(None, size(px(1060.), px(700.)), cx)),
+        None,
+    )
 }
 
 fn decode(bytes: &[u8]) -> io::Result<SavedLayout> {
@@ -158,11 +204,59 @@ mod tests {
             width: 1050.,
             height: 4500.,
             maximized: true,
+            fullscreen: false,
         };
         let screen = Bounds::new(point(px(-1280.), px(30.)), size(px(1280.), px(690.)));
         let window = place.clamp(screen);
         assert!(matches!(window, WindowBounds::Maximized(_)));
         assert_eq!(window.get_bounds().origin, point(px(-1050.), px(30.)));
         assert_eq!(window.get_bounds().size, size(px(1050.), px(690.)));
+    }
+
+    #[gpui_kit::test]
+    fn startup_keeps_the_display_and_window_mode_without_restoring_tabs(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let second = super::DisplayId::new(72);
+        cx.simulate_display_added(second, None);
+        let mut settings = super::Settings::read();
+        settings.restore_layout = false;
+        settings.save().unwrap();
+        let mut place = WindowPlacement {
+            monitor: cx
+                .update(|cx| Some(cx.find_display(second).unwrap().uuid().unwrap().to_string())),
+            left: 140.,
+            top: 50.,
+            width: 1100.,
+            height: 630.,
+            maximized: true,
+            fullscreen: false,
+        };
+        place.save().unwrap();
+        cx.update(|cx| {
+            let (bounds, display) = super::initial_bounds(cx);
+            assert_eq!(display, Some(second));
+            assert!(matches!(bounds, WindowBounds::Maximized(_)));
+            assert_eq!(bounds.get_bounds().origin, point(px(140.), px(50.)));
+            assert_eq!(bounds.get_bounds().size, size(px(1100.), px(630.)));
+        });
+        cx.simulate_display_removed(second);
+        place.fullscreen = true;
+        place.save().unwrap();
+        cx.update(|cx| {
+            let (bounds, display) = super::initial_bounds(cx);
+            assert_eq!(display, Some(cx.primary_display().unwrap().id()));
+            assert!(matches!(bounds, WindowBounds::Fullscreen(_)));
+        });
+    }
+
+    #[test]
+    fn older_placements_have_a_separate_maximized_state() {
+        let saved: WindowPlacement = serde_json::from_str(
+            r#"{"monitor":null,"left":40,"top":80,"width":940,"height":620,"maximized":true}"#,
+        )
+        .unwrap();
+        let screen = Bounds::new(point(px(0.), px(0.)), size(px(1920.), px(1080.)));
+        assert!(matches!(saved.clamp(screen), WindowBounds::Maximized(_)));
     }
 }

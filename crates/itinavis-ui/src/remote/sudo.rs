@@ -82,7 +82,7 @@ impl Workspace {
             || slot.attempt.is_some()
             || slot.resume.is_some()
             || !session.has_ssh_transport()
-            || pane.is_analysis()
+            || pane.is_activity()
         {
             return None;
         }

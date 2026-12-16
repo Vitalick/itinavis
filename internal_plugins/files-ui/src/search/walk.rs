@@ -10,6 +10,7 @@ struct Group {
     name: Option<String>,
     size: Option<u64>,
     modified: Option<SystemTime>,
+    plugin: Option<String>,
 }
 
 struct Runner {
@@ -23,15 +24,21 @@ struct Runner {
     tick: Instant,
     candidates: BTreeMap<Group, Vec<PathBuf>>,
     seen: Option<HashSet<PathBuf>>,
+    plugin_batch: Vec<Entry>,
+    plugin_failed: bool,
+    server_batch: Vec<Entry>,
+    server_scope: Option<PathBuf>,
 }
 
 pub(super) fn walk(
     root: Location,
     options: PaneOptions,
-    q: Query,
+    mut q: Query,
     scan: Scan,
     send: async_channel::Sender<Batch>,
 ) {
+    q.plugins
+        .set_unix_paths(root.source.is_remote() && !root.source.virtual_directories());
     let mut runner = Runner {
         root,
         options,
@@ -43,6 +50,10 @@ pub(super) fn walk(
         tick: Instant::now(),
         candidates: BTreeMap::new(),
         seen: None,
+        plugin_batch: Vec::new(),
+        plugin_failed: false,
+        server_batch: Vec::new(),
+        server_scope: None,
     };
     runner.run();
     if !runner.scan.is_cancelled() {
@@ -57,7 +68,7 @@ impl Runner {
     }
 
     fn keep_going(&mut self) -> bool {
-        if self.scan.is_cancelled() || self.send.is_closed() {
+        if self.plugin_failed || self.scan.is_cancelled() || self.send.is_closed() {
             return false;
         }
         if self.count >= MAX_RESULTS {
@@ -112,6 +123,10 @@ impl Runner {
     }
 
     fn run(&mut self) {
+        if let Err(e) = self.q.plugins.validate(&self.scan) {
+            self.skipped(e);
+            return;
+        }
         #[cfg(windows)]
         if self.q.index.is_some() {
             if let Err(e) = self.indexed() {
@@ -159,12 +174,44 @@ impl Runner {
                     _ => {}
                 }
             }
+            // Reuse the provider's validated, non-following inventory. A
+            // selected or shallow search must not scan unrelated subtrees.
+            let remote = self.root.source.is_remote();
+            let mut tree = if remote
+                && self.q.depth == usize::MAX
+                && !self.q.rules.selected
+                && self.q.rules.readonly == query::Attr::Any
+                && self.q.plugins.inventory_sufficient()
+            {
+                self.root
+                    .source
+                    .flat_tree(&scope, &|| self.check())
+                    .ok()
+                    .flatten()
+                    .filter(|tree| tree.contains_key(&scope))
+            } else {
+                None
+            };
+            self.batch.server_tree |= tree.is_some();
+            if tree.is_some()
+                && self
+                    .q
+                    .text
+                    .as_ref()
+                    .is_some_and(|t| t.server_literal.is_some())
+            {
+                self.server_scope = Some(scope.clone());
+            }
             let mut pending = vec![(scope.clone(), 0usize)];
             while let Some((dir, depth)) = pending.pop() {
                 if !self.keep_going() {
                     return;
                 }
-                let items = match self.root.source.list_tree(&dir) {
+                let listing = tree
+                    .as_mut()
+                    .and_then(|t| t.remove(&dir))
+                    .map_or_else(|| self.root.source.list_tree(&dir), Ok);
+                let items = match listing {
                     Ok(items) => items,
                     Err(e) => {
                         self.skipped(e);
@@ -198,7 +245,10 @@ impl Runner {
                     self.candidate(item, &scope);
                 }
             }
+            self.flush_server();
+            self.server_scope = None;
         }
+        self.flush_plugins();
         if self.q.rules.duplicates() && self.keep_going() {
             self.duplicates();
         }
@@ -216,7 +266,11 @@ impl Runner {
                 return Ok(());
             }
             match scope.candidate(Path::new(line), &self.q, self.options) {
-                Ok(Some((entry, _guards))) => self.candidate(entry, &base),
+                Ok(Some((entry, _guards))) => {
+                    self.candidate(entry, &base);
+                    // Finish any native reads before releasing the index path guards.
+                    self.flush_plugins();
+                }
                 Ok(None) => self.batch.visited += 1,
                 Err(_) => self.batch.skipped += 1,
             }
@@ -230,7 +284,7 @@ impl Runner {
     fn candidate(&mut self, item: Entry, scope: &Path) {
         let relative = item.path.strip_prefix(scope).unwrap_or(&item.path);
         self.batch.visited += 1;
-        let archive = self.q.archives && item.kind == Kind::File && archives::supported(&item.path);
+        let archive = item.kind == Kind::File && self.q.open_archive(&item.path);
         let match_entry = self.q.accepts_at(&item, relative);
         if !archive && !match_entry {
             return;
@@ -257,7 +311,92 @@ impl Runner {
         if !match_entry {
             return;
         }
-        if let Some(text) = &self.q.text {
+        if self.q.plugins.external() {
+            self.plugin_batch.push(item);
+            if self.plugin_batch.len() >= plugins::BATCH {
+                self.flush_plugins();
+            }
+        } else if self.server_scope.is_some() {
+            self.server_batch.push(item);
+            if self.server_batch.len() >= 512 {
+                self.flush_server();
+            }
+        } else {
+            let group = self.q.plugins.group(&item);
+            self.matched(item, group, false);
+        }
+    }
+
+    fn flush_plugins(&mut self) {
+        if self.plugin_batch.is_empty() || !self.keep_going() {
+            return;
+        }
+        let entries = std::mem::take(&mut self.plugin_batch);
+        match self.q.plugins.evaluate(&entries, &self.scan) {
+            Ok(rows) => {
+                for (entry, row) in entries.into_iter().zip(rows) {
+                    if !self.keep_going() {
+                        return;
+                    }
+                    if row.accepted {
+                        self.matched(entry, row.group, false);
+                    }
+                }
+            }
+            Err(e) => {
+                // Don't keep restarting a failing compatibility worker.
+                self.plugin_failed = true;
+                self.skipped(e);
+                self.batch.skipped += entries.len() - 1;
+            }
+        }
+    }
+
+    fn check(&self) -> io::Result<()> {
+        if self.scan.is_cancelled() || self.send.is_closed() {
+            Err(io::ErrorKind::Interrupted.into())
+        } else {
+            Ok(())
+        }
+    }
+
+    fn flush_server(&mut self) {
+        if self.server_batch.is_empty() || !self.keep_going() {
+            return;
+        }
+        let entries = std::mem::take(&mut self.server_batch);
+        let answers = self.server_scope.as_ref().and_then(|root| {
+            let text = self.q.text.as_ref()?.server_literal.as_ref()?;
+            let paths = entries
+                .iter()
+                .map(|item| item.path.clone())
+                .collect::<Vec<_>>();
+            self.root
+                .source
+                .search_text(root, &paths, text, self.q.rules.case, &|| self.check())
+                .ok()
+                .flatten()
+        });
+        if answers.is_none() {
+            self.server_scope = None;
+        }
+        self.batch.server_text |= answers.as_ref().is_some_and(|a| !a.is_empty());
+        for item in entries {
+            if !self.keep_going() {
+                return;
+            }
+            let answer = answers.as_ref().and_then(|a| a.get(&item.path));
+            if answer == Some(&false) {
+                continue;
+            }
+            // Only a definitive server answer replaces a local content read.
+            let group = self.q.plugins.group(&item);
+            self.matched(item, group, answer.is_some());
+        }
+    }
+
+    fn matched(&mut self, item: Entry, plugin: Option<String>, verified: bool) {
+        if !verified && let Some(text) = &self.q.text {
             match self
                 .root
                 .source
@@ -278,7 +417,10 @@ impl Runner {
             self.count += 1;
             return;
         }
-        if (r.dup_size && item.size.is_none()) || (r.dup_time && item.metadata.modified.is_none()) {
+        if (r.dup_size && item.size.is_none())
+            || (r.dup_time && item.metadata.modified.is_none())
+            || (r.dup_plugin && plugin.is_none())
+        {
             self.batch.skipped += 1;
             return;
         }
@@ -297,6 +439,7 @@ impl Runner {
         });
         let key = Group {
             name,
+            plugin: plugin.map(|v| if r.case { v } else { v.to_lowercase() }),
             size: if r.dup_size { item.size } else { None },
             modified: if r.dup_time {
                 item.metadata.modified

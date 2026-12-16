@@ -6,6 +6,7 @@ use encoding_rs::{CoderResult, Decoder};
 use regex::bytes;
 
 pub(super) struct Content {
+    pub(super) server_literal: Option<String>,
     pattern: bytes::Regex,
     encoding: Option<Encoding>,
     negative: bool,
@@ -103,6 +104,16 @@ impl Content {
             .build()
             .map_err(|_| "search_bad_content")?;
         Ok(Some(Self {
+            // A POSIX regular expression, byte pattern or line match would
+            // change the meaning of the viewer's Unicode search.
+            server_literal: (!rules.text_regex
+                && !rules.hex
+                && !rules.escapes
+                && !rules.whole_word
+                && !rules.negative
+                && matches!(rules.encoding, Encoding::Auto | Encoding::Utf8)
+                && !text.contains(['\n', '\r', '\0', '\u{feff}', '\u{fffd}']))
+            .then(|| text.to_owned()),
             pattern,
             encoding: (!rules.hex).then_some(rules.encoding),
             negative: rules.negative,

@@ -52,7 +52,7 @@ fn modified(time: std::time::SystemTime) -> Option<String> {
     )
 }
 
-pub(super) fn value(entry: &Entry, id: &str, exact: bool) -> Option<String> {
+pub(crate) fn value(entry: &Entry, id: &str, exact: bool) -> Option<String> {
     let meta = entry.metadata;
     match id {
         "name" => Some(entry.path.file_name()?.to_string_lossy().into_owned()),

@@ -131,6 +131,7 @@ actions!(
 );
 
 const WORKSPACE_CONTEXT: &str = "Workspace";
+const SEARCH_CONTEXT: &str = "SearchTab";
 
 struct FileSlot {
     attempt: Option<Entity<remote::Attempt>>,
@@ -263,11 +264,11 @@ impl Workspace {
             next_id: 1,
             preview: None,
             viewer: Arc::new(Viewer::default()),
-            focus: focus.clone(),
+            focus,
             mode: settings.startup.mode,
             layout_startup: settings.startup,
             menus: Default::default(),
-            activities: itinavis_files_ui::Activities::tabbed(focus),
+            activities: itinavis_files_ui::Activities::tabbed(),
             command_dispatch: None,
             tab_popup: None,
             solo: settings.startup.mode != view::WorkMode::Files && !settings.startup.dual,
@@ -290,6 +291,19 @@ impl Workspace {
             start_page: None,
         };
         Self::register_window(window, cx);
+        // All windows share one profile. The first changed copy saves and
+        // propagates it, subsequent observers see the already applied mode.
+        cx.observe_global::<itinavis_viewer_ui::ViewChanged>(|w, cx| {
+            let change = cx.global::<itinavis_viewer_ui::ViewChanged>();
+            if w.settings.viewers.record_mode(&change.0, change.1) {
+                w.configure_viewers(cx);
+                for slot in w.files.values() {
+                    slot.pane.update(cx, |pane, _| w.setup_gallery(pane));
+                }
+                w.save_settings(cx);
+            }
+        })
+        .detach();
         cx.observe_window_bounds(window, |w, win, cx| {
             if let Some(placement) = tabs::WindowPlacement::capture(win, cx) {
                 w.placement = Some(placement);
@@ -375,7 +389,7 @@ impl Workspace {
     ) {
         let remote = pane.read(cx).folder().source.is_remote();
         let events = Self::subscribe_pane(id, &pane, window, cx);
-        let command = (!remote && !pane.read(cx).is_analysis())
+        let command = (!remote && !pane.read(cx).is_activity())
             .then(|| commands::CommandLine::new(id, &pane, window, cx));
         self.files.insert(
             id,
@@ -420,7 +434,7 @@ impl Workspace {
             pane,
             window,
             move |workspace, pane, event, win, cx| match event {
-                PaneEvent::OpenAnalysis(report) => {
+                PaneEvent::OpenActivity(host) => {
                     workspace.dismiss_preview();
                     let group = workspace.group(id);
                     let tabs = &mut workspace.groups.get_mut(&group).unwrap().tabs;
@@ -428,13 +442,18 @@ impl Workspace {
                     let next = workspace.next_id;
                     workspace.next_id += 1;
                     tabs.insert(index + 1, next);
-                    workspace.attach_pane(next, report.clone(), win, cx);
+                    workspace.attach_pane(next, host.clone(), win, cx);
                     workspace.select_tab(next, win, cx);
                 }
-                PaneEvent::CloseAnalysis => workspace.close_tab(id, win, cx),
-                PaneEvent::ExpandAnalysis => workspace.select_tab(id, win, cx),
+                PaneEvent::CloseActivity => workspace.close_tab(id, win, cx),
+                PaneEvent::ExpandActivity => workspace.select_tab(id, win, cx),
                 PaneEvent::DropFiles(drop) => workspace.drop_on_folder(id, drop, win, cx),
-                PaneEvent::Reveal => workspace.select_tab(id, win, cx),
+                PaneEvent::Reveal => {
+                    if !win.is_window_active() {
+                        win.activate_window();
+                    }
+                    workspace.select_tab(id, win, cx);
+                }
                 PaneEvent::Activate => {
                     workspace.activate(id, cx);
                     cx.notify();
@@ -618,20 +637,6 @@ impl Workspace {
             &pane,
             |_, _, _: &itinavis_viewer_ui::EditabilityChanged, cx| cx.notify(),
         )
-        .detach();
-        cx.subscribe(&pane, |w, _, ev: &itinavis_viewer_ui::ViewChanged, cx| {
-            if w.settings.viewers.remember
-                && let Some(rule) = w
-                    .settings
-                    .viewers
-                    .formats
-                    .iter_mut()
-                    .find(|r| r.kind == ev.0)
-            {
-                rule.mode = ev.1;
-                w.save_settings(cx);
-            }
-        })
         .detach();
         self.preview = Some(QuickView {
             source,
@@ -972,7 +977,7 @@ impl Workspace {
                 w.perform(menus::Item::SendCommand, win, cx)
             }))
             .on_action(cx.listener(|w, _: &Dismiss, win, cx| w.dismiss(win, cx)))
-            .child(if self.solo || self.active_pane(cx).analysis_expanded(cx) {
+            .child(if self.solo || self.active_pane(cx).activity_expanded(cx) {
                 let mut visible = Layout::Pane(self.group(self.active));
                 if let Some(preview) = &self.preview {
                     visible.split(self.group(self.active), preview.target, SplitAxis::Columns);
@@ -1001,10 +1006,6 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let aura = itinavis_files_ui::workspace_background(window.viewport_size(), window, cx);
         self.window_areas.retain_groups(&self.groups);
-        if let Some(page) = self.activities.page(window, cx) {
-            self.cancel_dispatch(cx);
-            return commands::without_target(page, cx);
-        }
         if self.files.is_empty() {
             return commands::without_target(self.empty_window(aura, window, cx), cx);
         }
@@ -1088,7 +1089,6 @@ impl Render for Workspace {
                 }))
             })
             .child(self.menu_bar(window, cx))
-            .children(self.activities.tab_strip(window, cx))
             .when(
                 !self.expanded && self.settings.bars.top && self.has_toolbar(menus::Bar::Top),
                 |d| d.child(self.toolbar(menus::Bar::Top, window, cx)),
@@ -1162,6 +1162,23 @@ impl Render for Workspace {
 
 fn bind_keys(cx: &mut App) {
     terminal::bind_input_keys(cx);
+    // Keep workspace navigation in a search tab, but leave editing and
+    // result navigation (including Enter, arrows and F3) to the search.
+    let search = Some(SEARCH_CONTEXT);
+    cx.bind_keys([
+        KeyBinding::new("ctrl-tab", NextTab, search),
+        KeyBinding::new("ctrl-shift-tab", PreviousTab, search),
+        KeyBinding::new("ctrl-t", NewTab, search),
+        KeyBinding::new("ctrl-f", FindEntry, search),
+        KeyBinding::new("alt-f7", FindFiles, search),
+        KeyBinding::new("f10", MainMenu, search),
+    ]);
+    if cx.platform_info().is_mac() {
+        cx.bind_keys([
+            KeyBinding::new("cmd-t", NewTab, search),
+            KeyBinding::new("cmd-f", FindEntry, search),
+        ]);
+    }
     let context = Some(WORKSPACE_CONTEXT);
     cx.bind_keys([
         KeyBinding::new("alt", ToggleMenuWithAlt, None),
@@ -1308,13 +1325,15 @@ fn main() {
             }
         })
         .detach();
+        let (bounds, display_id) = tabs::initial_bounds(cx);
         let options = WindowOptions {
+            display_id,
             window_min_size: Some(size(px(760.), px(480.))),
             titlebar: Some(TitlebarOptions {
                 title: Some("Itinavis".into()),
                 ..Default::default()
             }),
-            window_bounds: Some(tabs::initial_bounds(cx)),
+            window_bounds: Some(bounds),
             ..Default::default()
         };
         gpui_kit::open_window(options, cx, move |window, cx| {

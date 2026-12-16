@@ -397,7 +397,7 @@ impl Workspace {
                     .disabled(slot.attempt.is_some()),
             )
             .when(
-                !slot.pane.read(cx).is_analysis() && (slot.terminal_tab || enabled(Plugin::Files)),
+                !slot.pane.read(cx).is_activity() && (slot.terminal_tab || enabled(Plugin::Files)),
                 |menu| {
                     menu.item(action("tab_duplicate", |w, id, win, cx| {
                         w.create_tab(id, None, win, cx)
@@ -443,7 +443,7 @@ impl Workspace {
                 .checked(slot.pinned),
             )
             .when(
-                enabled(Plugin::Files) && !slot.pane.read(cx).is_analysis(),
+                enabled(Plugin::Files) && !slot.pane.read(cx).is_activity(),
                 |menu| {
                     menu.item(
                         action("tab_lock", |w, id, _, cx| {
@@ -678,6 +678,8 @@ impl Workspace {
             assets::IconName::Lock
         } else if slot.pinned {
             assets::IconName::Pin
+        } else if slot.pane.read(cx).is_search() {
+            assets::IconName::Search
         } else if slot.pane.read(cx).is_analysis() {
             assets::IconName::ChartPie
         } else if slot.pane.read(cx).path_locked() {
@@ -875,8 +877,13 @@ impl Workspace {
         let view = projected.as_ref().unwrap_or(data);
         let shown_tabs = &view.tabs;
         let selected_id = view.active;
-        let show =
-            self.settings.show_tabs && (!self.settings.tab_bar.hide_single || shown_tabs.len() > 1);
+        // A background search must remain reachable even in single-pane
+        // mode with the regular file strip hidden.
+        let show = (self.settings.show_tabs
+            && (!self.settings.tab_bar.hide_single || shown_tabs.len() > 1))
+            || shown_tabs
+                .iter()
+                .any(|id| self.files[id].pane.read(cx).is_search());
         let min = if self.settings.tab_bar.width == TabWidth::Fixed {
             f32::from(win.rem_size()) * FIXED_WIDTH
         } else {
@@ -1250,7 +1257,7 @@ impl Workspace {
             root: layout,
             extent,
             ratios: Rc::default(),
-            isolated: self.solo || self.active_pane(cx).analysis_expanded(cx),
+            isolated: self.solo || self.active_pane(cx).activity_expanded(cx),
         };
         self.layout_branch(layout, area, toolbar, &frame, win, cx)
     }
@@ -1518,7 +1525,7 @@ impl Workspace {
                         !slot.terminal_tab
                             && slot.attempt.is_none()
                             && slot.resume.is_none()
-                            && !slot.pane.read(cx).is_analysis(),
+                            && !slot.pane.read(cx).is_activity(),
                         |d| {
                             d.on_any_mouse_down(cx.listener(
                                 move |w, event: &MouseDownEvent, win, cx| {
@@ -1570,6 +1577,9 @@ impl Workspace {
                             .when(slot.pane.read(cx).is_analysis(), |body| {
                                 body.key_context(WORKSPACE_CONTEXT)
                             })
+                            .when(slot.pane.read(cx).is_search(), |body| {
+                                body.key_context(SEARCH_CONTEXT)
+                            })
                             .map(|body| self.file_drop_target(body, id, false, cx))
                             .when(slot.privilege_marker(cx).is_some(), |d| {
                                 d.border_2().border_color(cx.theme().button_danger)
@@ -1583,11 +1593,12 @@ impl Workspace {
                                 MouseButton::Left,
                                 cx.listener(move |w, _, win, cx| {
                                     w.activate(id, cx);
-                                    if let Some(focus) =
-                                        w.files[&id].pane.read(cx).analysis_focus(cx)
-                                    {
-                                        win.focus(&focus, cx);
-                                    } else if !w.files[&id].terminal_tab
+                                    if w.files[&id].pane.read(cx).is_analysis() {
+                                        w.files[&id]
+                                            .pane
+                                            .update(cx, |p, cx| p.focus_activity(win, cx));
+                                    } else if !w.files[&id].pane.read(cx).is_search()
+                                        && !w.files[&id].terminal_tab
                                         && w.files[&id].attempt.is_none()
                                     {
                                         win.focus(&w.focus, cx);

@@ -10,6 +10,7 @@ use std::time::SystemTime;
 pub(super) struct Criteria {
     pub fields: std::collections::BTreeMap<String, String>,
     pub rules: Rules,
+    pub plugins: plugins::Spec,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,14 +28,18 @@ impl Attr {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Rules {
     pub current_only: bool,
     pub case: bool,
+    // Presets written before this switch used whole-name wildcard masks.
+    #[serde(default)]
+    pub partial: bool,
     pub name_regex: bool,
     pub selected: bool,
     pub archives: bool,
+    pub documents: bool,
     pub all_entries: bool,
     pub text_regex: bool,
     pub whole_word: bool,
@@ -44,6 +49,9 @@ pub(super) struct Rules {
     pub encoding: Encoding,
     pub unit: Units,
     pub age_unit: Age,
+    pub older_unit: Age,
+    pub comparison: SizeComparison,
+    pub without_text: bool,
     pub kind: ObjectKind,
     pub hidden: Attr,
     pub system: Attr,
@@ -55,12 +63,52 @@ pub(super) struct Rules {
     pub dup_size: bool,
     pub dup_content: bool,
     pub dup_time: bool,
+    pub dup_plugin: bool,
     pub ignore_extension: bool,
+}
+
+impl Default for Rules {
+    fn default() -> Self {
+        Self {
+            partial: true,
+            current_only: false,
+            case: false,
+            name_regex: false,
+            selected: false,
+            archives: false,
+            documents: false,
+            all_entries: false,
+            text_regex: false,
+            whole_word: false,
+            hex: false,
+            negative: false,
+            escapes: false,
+            encoding: Encoding::default(),
+            unit: Units::default(),
+            age_unit: Age::default(),
+            older_unit: Age::default(),
+            comparison: SizeComparison::default(),
+            without_text: false,
+            kind: ObjectKind::default(),
+            hidden: Attr::Any,
+            system: Attr::Any,
+            readonly: Attr::Any,
+            archive_bit: Attr::Any,
+            compressed: Attr::Any,
+            encrypted: Attr::Any,
+            dup_name: false,
+            dup_size: false,
+            dup_content: false,
+            dup_time: false,
+            dup_plugin: false,
+            ignore_extension: false,
+        }
+    }
 }
 
 impl Rules {
     pub fn duplicates(&self) -> bool {
-        self.dup_name || self.dup_size || self.dup_content || self.dup_time
+        self.dup_name || self.dup_size || self.dup_content || self.dup_time || self.dup_plugin
     }
 }
 
@@ -103,8 +151,43 @@ pub(super) enum ObjectKind {
     Folders,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) enum SizeComparison {
+    #[default]
+    Range,
+    Equal,
+    Greater,
+    AtLeast,
+    Less,
+    AtMost,
+}
+
+impl SizeComparison {
+    fn limits(
+        self,
+        value: &str,
+        end: &str,
+        unit: Units,
+    ) -> Result<(Option<u64>, Option<u64>), &'static str> {
+        let n = size(value, unit)?;
+        if self == Self::Range {
+            return Ok((n, size(end, unit)?));
+        }
+        let n = n.ok_or("search_numbers")?;
+        Ok(match self {
+            Self::Equal => (Some(n), Some(n)),
+            Self::Greater => (Some(n.checked_add(1).ok_or("search_numbers")?), None),
+            Self::AtLeast => (Some(n), None),
+            Self::Less => (None, Some(n.checked_sub(1).ok_or("search_numbers")?)),
+            Self::AtMost => (None, Some(n)),
+            Self::Range => unreachable!(),
+        })
+    }
+}
+
 pub(super) struct Query {
     masks: Masks,
+    pub plugins: plugins::Filter,
     #[cfg(windows)]
     pub index: Option<index::Executable>,
     pub text: Option<Content>,
@@ -241,13 +324,16 @@ impl Query {
             from,
             until,
             age,
+            older,
         ] = values;
-        let (min, max) = (size(min, rules.unit)?, size(max, rules.unit)?);
+        let content = if rules.without_text { "" } else { content };
+        let (min, max) = rules.comparison.limits(min, max, rules.unit)?;
         if min.zip(max).is_some_and(|(lo, hi)| lo > hi) {
             return Err("search_numbers");
         }
         let mut from = date(from, false)?;
         let mut until = date(until, true)?;
+        let now = Local::now();
         if !age.trim().is_empty() {
             let age = age
                 .trim()
@@ -255,10 +341,20 @@ impl Query {
                 .ok()
                 .filter(|n| *n > 0)
                 .ok_or("search_bad_date")?;
-            let now = Local::now();
             let start = recent(now, age, rules.age_unit).ok_or("search_bad_date")?;
             from = Some(from.map_or(start, |date| date.max(start)));
             until = Some(until.map_or(now.into(), |date| date.min(now.into())));
+        }
+        if !older.trim().is_empty() {
+            let end = older
+                .trim()
+                .parse::<u32>()
+                .ok()
+                .filter(|&n| n > 0)
+                .and_then(|n| recent(now, n, rules.older_unit))
+                .and_then(|end| end.checked_sub(Duration::from_nanos(100)))
+                .ok_or("search_bad_date")?;
+            until = Some(until.map_or(end, |date| date.min(end)));
         }
         if from.zip(until).is_some_and(|(lo, hi)| lo > hi) {
             return Err("search_bad_date");
@@ -266,7 +362,8 @@ impl Query {
         if rules.selected && selection.is_empty() {
             return Err("search_empty_selection");
         }
-        if rules.archives && rules.duplicates() {
+        let archives = rules.archives || (rules.documents && !content.is_empty());
+        if archives && rules.duplicates() {
             return Err("search_duplicate_archive");
         }
         if rules.kind == ObjectKind::Folders
@@ -292,15 +389,26 @@ impl Query {
                 .collect()
         };
         Ok(Self {
-            masks: Masks::compile(pattern, exclude, rules.name_regex, rules.case)?,
+            plugins: plugins::Filter::default(),
+            masks: Masks::compile(
+                pattern,
+                exclude,
+                rules.name_regex,
+                rules.case,
+                rules.partial,
+            )?,
             #[cfg(windows)]
             index: None,
-            text: Content::compile(content, rules)?,
+            text: if rules.without_text {
+                None
+            } else {
+                Content::compile(content, rules)?
+            },
             rules,
             roots,
             selection,
             depth,
-            archives: rules.archives,
+            archives,
             min,
             max,
             from,
@@ -343,15 +451,25 @@ impl Query {
             && r.compressed.accepts(attr(0x800))
             && r.encrypted.accepts(attr(0x4000))
             && self.masks.matches(relative)
+            && self.plugins.accepts(item)
     }
 
     pub(super) fn descend(&self, relative: &Path) -> bool {
         self.masks.descend(relative)
     }
 
+    pub(super) fn open_archive(&self, path: &Path) -> bool {
+        self.archives
+            && if self.rules.archives {
+                archives::supported(path)
+            } else {
+                archives::document(path)
+            }
+    }
+
     #[cfg(windows)]
     pub(super) fn index_candidate(&self, relative: &Path) -> bool {
-        self.masks.matches(relative) || (self.archives && archives::supported(relative))
+        self.masks.matches(relative) || self.open_archive(relative)
     }
 
     pub(super) fn visible(&self, item: &Entry, mut options: PaneOptions) -> bool {
@@ -362,7 +480,7 @@ impl Query {
         if self.rules.all_entries || self.rules.system == Attr::Required {
             options.show_system = true;
         }
-        filter::visible(item, "", options)
+        filter::visible(item, options)
     }
 }
 
@@ -377,11 +495,16 @@ impl Search {
             }
             selection.extend(p.selected_items().into_iter().map(|item| item.path));
         }
-        let query = Query::compile(
+        let mut query = Query::compile(
             self.values(cx).each_ref().map(|s| s.as_str()),
             self.rules,
             selection,
         )?;
+        let local = !_root.source.is_remote() && _root.source.local_staging() && !query.archives;
+        query.plugins = self
+            .plugins
+            .snapshot(cx)
+            .compile(local, self.rules.dup_plugin)?;
         #[cfg(windows)]
         let query = self.index.attach(query, _root)?;
         Ok(query)
@@ -395,6 +518,7 @@ impl Search {
                 .map(|(key, value)| (key.to_string(), value.to_string()))
                 .collect(),
             rules: self.rules,
+            plugins: self.plugins.snapshot(cx),
         }
     }
 
@@ -410,6 +534,13 @@ impl Search {
             self.index = Default::default();
         }
         self.rules = data.rules;
+        self.collapsed = false;
+        self.help_open = false;
+        #[cfg(windows)]
+        {
+            self.index_open = false;
+        }
+        self.plugins = plugins::Editor::new(data.plugins, win, cx);
         self.section = form::Section::default();
         for (key, field) in FIELDS.iter().zip(&self.fields) {
             let text = data.fields.get(*key).cloned().unwrap_or_default();

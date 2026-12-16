@@ -399,6 +399,24 @@ impl Workspace {
         )
     }
 
+    // A second search from the open form starts in the same file pane.
+    // Never use the activity's inert backing location as a file provider.
+    fn search_source(&self, cx: &App) -> Option<&Entity<FilePane>> {
+        let current = self.files.get(&self.active)?;
+        let slot = if let Some(origin) = current.pane.read(cx).activity_origin(cx) {
+            self.files.values().find(|s| s.pane.entity_id() == origin)?
+        } else {
+            current
+        };
+        (!slot.terminal_tab
+            && slot.resume.is_none()
+            && slot.attempt.is_none()
+            && !self.expanded
+            && slot.pane.read(cx).ready()
+            && slot.session.as_ref().is_none_or(|s| !s.disconnected()))
+        .then_some(&slot.pane)
+    }
+
     fn reason(&self, cmd: Item, cx: &App) -> Option<&'static str> {
         use Item::*;
         let Some(slot) = self.files.get(&self.active) else {
@@ -419,10 +437,14 @@ impl Workspace {
             .then_some("window_empty");
         };
         let p = slot.pane.read(cx);
+        if cmd == Search {
+            return self.search_source(cx).is_none().then_some("needs_dir");
+        }
         let file_actions = Self::file_action(cmd);
         if file_actions
             && (slot.terminal_tab
                 || slot.attempt.is_some()
+                || p.is_activity()
                 || slot.resume.is_some()
                 || self.expanded)
         {
@@ -457,7 +479,6 @@ impl Workspace {
                 Some("needs_selection")
             }
             Copy | Move if self.destination(cx).is_none() => Some("needs_destination"),
-            Search if !p.ready() => Some("needs_dir"),
             Create if !p.can_create() => Some("needs_dir"),
             Mark | Measure if p.current().is_none() || !p.ready() => Some("needs_selection"),
             Computer if p.folder().source.is_remote() => Some("needs_local"),
@@ -553,7 +574,11 @@ impl Workspace {
             MarkMask | UnmarkMask => self.mask_dialog(cmd, win, cx),
             Filter => self.update_pane(cx, |p, cx| p.edit_filter(win, cx)),
             ClearFilter => self.update_pane(cx, FilePane::clear_filter),
-            Search => self.update_pane(cx, |p, cx| p.search_files(win, cx)),
+            Search => {
+                if let Some(pane) = self.search_source(cx) {
+                    pane.update(cx, |p, cx| p.search_files(win, cx));
+                }
+            }
             QuickFind => self.search_dialog(win, cx),
             Next => self.update_pane(cx, FilePane::find_next),
             Measure => self.update_pane(cx, FilePane::measure),
@@ -734,12 +759,13 @@ impl Workspace {
                     } else {
                         ActivityKind::Search
                     };
-                    let source = (available && self.active_pane(cx).ready()).then(|| {
-                        (
-                            self.files[&self.active].pane.downgrade(),
-                            self.active_pane(cx).on_folder(),
-                        )
-                    });
+                    let source = if cmd == Item::Search {
+                        self.search_source(cx)
+                    } else {
+                        (available && self.active_pane(cx).ready())
+                            .then(|| &self.files[&self.active].pane)
+                    }
+                    .map(|pane| (pane.downgrade(), pane.read(cx).on_folder()));
                     if source.is_some() || self.activities.has(kind) {
                         Some(
                             self.activities

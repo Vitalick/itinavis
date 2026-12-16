@@ -1,5 +1,5 @@
 //! Jobs belong to one window. The desktop workspace gives each job a tab.
-//! An embedded file pane without a workspace can present the same job in a dialog.
+//! A standalone file pane supplies its own search tab switcher.
 //! Returning to a job never starts another walk.
 use super::*;
 use crate::{search::Search, usage::SpaceAnalysis};
@@ -8,7 +8,10 @@ use gpui_kit::component::{
     menu::{DropdownMenu, PopupMenu},
     tooltip::Tooltip,
 };
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 mod tabs;
 
@@ -60,10 +63,14 @@ impl Status {
 }
 
 #[derive(Clone, Default)]
-pub struct Activities(Rc<RefCell<Vec<Job>>>, Option<Rc<tabs::Deck>>);
+pub struct Activities {
+    jobs: Rc<RefCell<Vec<Job>>>,
+    workspace: bool,
+    embedded: Rc<Cell<Option<EntityId>>>,
+}
 
 #[derive(Clone)]
-enum Job {
+pub(super) enum Job {
     Search(Entity<Search>),
     Space(Entity<SpaceAnalysis>),
 }
@@ -108,9 +115,21 @@ impl Job {
     }
     fn show(&self, jobs: &Activities, win: &mut Window, cx: &mut App) {
         if jobs.in_tabs() {
-            jobs.activate(self, win, cx);
+            let host = match self {
+                Self::Search(s) => s.read(cx).host.clone(),
+                Self::Space(s) => s.read(cx).host.clone(),
+            };
+            if let Some(host) = host {
+                let _ = host.update(cx, |_, cx| cx.emit(PaneEvent::Reveal));
+            }
             return;
         }
+        let Self::Space(space) = self else {
+            jobs.select_embedded(self, win, cx);
+            return;
+        };
+        let space = space.clone();
+        let view = space.clone();
         let job = self.clone();
         let jobs = jobs.clone();
         win.open_dialog(cx, move |dialog, win, cx| {
@@ -167,7 +186,7 @@ impl Job {
                         .accessibility_label(label("job_close"))
                         .tooltip(label("job_close"))
                         .on_click(move |_, win, cx| {
-                            close.0.borrow_mut().retain(|j| j.id() != id);
+                            close.jobs.borrow_mut().retain(|j| j.id() != id);
                             win.close_dialog(cx);
                         }),
                 );
@@ -186,44 +205,25 @@ impl Job {
                     let jobs = jobs.clone();
                     move |_, _, cx| {
                         // Escape hides live work. Do not accumulate untouched blank forms.
-                        jobs.0
+                        jobs.jobs
                             .borrow_mut()
                             .retain(|j| j.id() != id || j.state(cx).0 != Status::Draft);
                         true
                     }
                 });
-            match &job {
-                Self::Search(s) => {
-                    let query = s.clone();
-                    dialog
-                        .on_ok(move |_, win, cx| {
-                            query.update(cx, |s, cx| s.confirm(win, cx));
-                            false
-                        })
-                        .child(s.clone())
-                }
-                Self::Space(s) => dialog.child(s.clone()),
-            }
+            dialog.child(view.clone())
         });
-        let job = self.clone();
-        win.defer(cx, move |win, cx| match job {
-            Self::Search(s) => s.update(cx, |s, cx| s.focus(win, cx)),
-            Self::Space(s) => s.focus_handle(cx).focus(win, cx),
-        });
+        win.defer(cx, move |win, cx| space.focus_handle(cx).focus(win, cx));
     }
 }
 
 impl Activities {
     pub fn has(&self, kind: ActivityKind) -> bool {
-        self.0.borrow().iter().any(|j| j.kind() == kind)
-    }
-
-    pub(crate) fn add_search(&self, search: Entity<Search>, win: &mut Window, cx: &mut App) {
-        self.add(Job::Search(search), win, cx);
+        self.jobs.borrow().iter().any(|j| j.kind() == kind)
     }
 
     fn add(&self, job: Job, win: &mut Window, cx: &mut App) {
-        self.0.borrow_mut().push(job.clone());
+        self.jobs.borrow_mut().push(job.clone());
         job.show(self, win, cx);
     }
 
@@ -235,7 +235,7 @@ impl Activities {
         current: Option<EntityId>,
         cx: &App,
     ) -> PopupMenu {
-        let jobs = self.0.borrow();
+        let jobs = self.jobs.borrow();
         let items: Vec<_> = jobs
             .iter()
             .rev()
@@ -293,9 +293,17 @@ impl Activities {
                         }
                         let list = list.clone();
                         win.defer(cx, move |win, cx| {
-                            let next = list.0.borrow().iter().find(|job| job.id() == id).cloned();
+                            let next = list
+                                .jobs
+                                .borrow()
+                                .iter()
+                                .find(|job| job.id() == id)
+                                .cloned();
                             if let Some(job) = next {
-                                if current.is_some() && !list.in_tabs() {
+                                if current.is_some()
+                                    && !list.in_tabs()
+                                    && kind == ActivityKind::Space
+                                {
                                     win.close_dialog(cx);
                                 }
                                 job.show(&list, win, cx);
@@ -373,26 +381,71 @@ impl Activities {
 }
 
 impl FilePane {
+    pub fn is_activity(&self) -> bool {
+        self.activity.is_some()
+    }
+
+    pub fn is_search(&self) -> bool {
+        matches!(&self.activity, Some(Job::Search(_)))
+    }
+
     pub fn is_analysis(&self) -> bool {
-        self.analysis.is_some()
+        matches!(&self.activity, Some(Job::Space(_)))
     }
 
-    pub fn analysis_caption(&self, cx: &App) -> Option<String> {
-        self.analysis.as_ref().map(|view| view.read(cx).caption())
+    pub fn activity_origin(&self, cx: &App) -> Option<EntityId> {
+        Some(match self.activity.as_ref()? {
+            Job::Space(view) => view.read(cx).pane.entity_id(),
+            Job::Search(view) => view.read(cx).pane.entity_id(),
+        })
     }
 
-    pub fn analysis_focus(&self, cx: &App) -> Option<FocusHandle> {
-        self.analysis.as_ref().map(|view| view.focus_handle(cx))
+    pub fn activity_caption(&self, cx: &App) -> Option<String> {
+        Some(match self.activity.as_ref()? {
+            Job::Space(view) => view.read(cx).caption(),
+            Job::Search(view) => {
+                format!("{} · {}", label("search_files"), view.read(cx).summary(cx))
+            }
+        })
     }
 
-    pub fn analysis_expanded(&self, cx: &App) -> bool {
-        self.analysis
-            .as_ref()
-            .is_some_and(|view| view.read(cx).expanded)
+    pub fn focus_activity(&self, win: &mut Window, cx: &mut App) {
+        match &self.activity {
+            Some(Job::Space(s)) => s.focus_handle(cx).focus(win, cx),
+            Some(Job::Search(s)) => s.update(cx, |s, cx| s.focus(win, cx)),
+            None => {}
+        }
     }
 
-    pub fn analysis_summary(&self, cx: &App) -> Option<String> {
-        self.analysis.as_ref().map(|view| view.read(cx).summary())
+    pub fn activity_expanded(&self, cx: &App) -> bool {
+        self.activity.as_ref().is_some_and(|job| job.expanded(cx))
+    }
+
+    pub fn activity_summary(&self, cx: &App) -> Option<String> {
+        let job = self.activity.as_ref()?;
+        Some(match job {
+            Job::Space(view) => view.read(cx).summary(),
+            Job::Search(view) => label(view.read(cx).status().key()),
+        })
+    }
+
+    pub(crate) fn open_search_tab(
+        &self,
+        search: Entity<Search>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.activities.in_tabs() {
+            self.activities.add(Job::Search(search), win, cx);
+            return;
+        }
+        let mut folder = self.folder.clone();
+        if folder.source.is_remote() {
+            folder.source = Arc::new(tabs::SearchFolder {
+                elevated: folder.source.is_elevated(),
+            });
+        }
+        self.open_activity(folder, Job::Search(search), cx);
     }
 
     pub(crate) fn open_analysis(&self, selected: bool, win: &mut Window, cx: &mut Context<Self>) {
@@ -405,26 +458,33 @@ impl FilePane {
             self.activities.add(Job::Space(view), win, cx);
             return;
         }
-        // A report has a real pane in the source group. Its visual content
-        // is the report itself, so no additional folder listing is issued.
         let location = if selected {
             self.folder.at(self.current().unwrap().path.clone())
         } else {
             self.folder.clone()
         };
+        self.open_activity(location, Job::Space(view), cx);
+    }
+
+    // Both kinds of work get a normal, independently movable tab. The host
+    // renders the original job, so opening it never lists the directory twice.
+    fn open_activity(&self, location: Location, job: Job, cx: &mut Context<Self>) {
         let host = cx.new(|cx| {
-            let mut host = Self::new_inner(location, self.options, Some(view.clone()), cx);
+            let mut host = Self::new_inner(location, self.options, Some(job.clone()), cx);
             host.activities = self.activities.clone();
-            let id = view.entity_id();
+            let id = job.id();
             cx.on_release(move |pane, _| {
-                pane.activities.0.borrow_mut().retain(|j| j.id() != id);
+                pane.activities.jobs.borrow_mut().retain(|j| j.id() != id);
             })
             .detach();
             host
         });
-        view.update(cx, |view, _| view.host = Some(host.downgrade()));
-        self.activities.0.borrow_mut().push(Job::Space(view));
-        cx.emit(PaneEvent::OpenAnalysis(host));
+        match &job {
+            Job::Search(view) => view.update(cx, |view, _| view.host = Some(host.downgrade())),
+            Job::Space(view) => view.update(cx, |view, _| view.host = Some(host.downgrade())),
+        }
+        self.activities.jobs.borrow_mut().push(job);
+        cx.emit(PaneEvent::OpenActivity(host));
     }
 
     pub fn set_activities(&mut self, jobs: Activities) {

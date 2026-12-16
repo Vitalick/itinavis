@@ -31,6 +31,39 @@ fn run(folder: &Path, query: Query) -> Batch {
 }
 
 #[test]
+fn comparison_age_and_disabling_content_apply_to_the_compiled_query() {
+    use super::query::SizeComparison;
+    let rules = Rules {
+        comparison: SizeComparison::Greater,
+        unit: Units::KiB,
+        without_text: true,
+        text_regex: true,
+        ..Default::default()
+    };
+    let q = compile(
+        &[
+            (1, "["),
+            (2, "1"),
+            (3, "bad hidden bound"),
+            (9, "10"),
+            (10, "2"),
+        ],
+        rules,
+    );
+    assert!(q.text.is_none());
+    let accepts = |size, days| {
+        let mut item = Entry::posix("report".into(), Kind::File, Some(size));
+        item.metadata.modified =
+            Some(std::time::SystemTime::now() - std::time::Duration::from_secs(days * 86400u64));
+        q.accepts(&item)
+    };
+    assert!(!accepts(1024, 5));
+    assert!(accepts(1025, 5));
+    assert!(!accepts(2048, 1));
+    assert!(!accepts(2048, 14));
+}
+
+#[test]
 fn relative_masks_exclusions_and_regular_expressions() {
     let q = compile(
         &[(0, r#"\src\**\"new *".rs *.ts | vendor\ *.test.ts"#)],

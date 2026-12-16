@@ -27,7 +27,7 @@ fn folders<'a>(
     options: PaneOptions,
 ) -> Vec<(Arc<Path>, bool, bool)> {
     let mut paths: Vec<_> = entries
-        .filter(|e| e.kind == Kind::Folder && filter::visible(e, "", options))
+        .filter(|e| e.kind == Kind::Folder && filter::visible(e, options))
         .map(|e| (Arc::<Path>::from(e.path.as_path()), e.hidden, e.system))
         .collect();
     paths.sort_by_cached_key(|(p, ..)| name(p).to_lowercase());

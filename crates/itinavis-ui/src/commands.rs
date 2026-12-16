@@ -441,7 +441,7 @@ impl Workspace {
             && !slot.terminal_tab
             && slot.shell.is_none()
             && !pane.is_computer()
-            && !pane.is_analysis()
+            && !pane.is_activity()
             && if pane.folder().source.is_remote() {
                 slot.session
                     .as_ref()

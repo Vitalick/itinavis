@@ -746,7 +746,7 @@ fn rejects_links_and_parent_paths_before_opening_a_nested_file() {
                 Kind::File,
                 false,
                 PaneOptions::default(),
-                ""
+                &Default::default()
             )
             .is_err()
         );
@@ -786,7 +786,9 @@ fn nested_hidden_bytes_stay_inside_their_folder_and_live_attributes_gate_navigat
         assert!(visible.iter().any(|t| t.target == Target::Entry(c)));
         for (path, kind) in [("A/C", Kind::Folder), ("A/C/little", Kind::File)] {
             let resolve = |options, mask: &str| {
-                open::resolve(&root, Path::new(path), kind, true, options, mask)
+                let mask =
+                    crate::filter::Mask::new(mask.to_owned().into(), crate::FilterMode::EXACT);
+                open::resolve(&root, Path::new(path), kind, true, options, &mask)
             };
             assert!(resolve(options, "").is_err());
             assert!(resolve(shown, "*.zip").is_err());
@@ -837,7 +839,7 @@ fn entering_a_filtered_tile_cannot_open_another_file_and_a_list_choice_leaves_zo
     cx.run_until_parked();
     pane.update(cx, |p, cx| {
         assert!(p.on_parent());
-        p.set_mask("?".into(), cx);
+        p.set_filter_with_mode("?", crate::FilterMode::EXACT, cx);
         p.toggle_map(cx);
     });
     cx.run_until_parked();

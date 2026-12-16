@@ -195,6 +195,19 @@ fn pin_folder(path: &Path) -> io::Result<Vec<File>> {
     Ok(guards)
 }
 
+/// Pin a local search result and all parent directories during property reads.
+/// The returned handles deny renames until the caller finishes reading.
+pub(super) fn pin_property(path: &Path) -> io::Result<(Vec<File>, File, Entry)> {
+    let parent = path.parent().ok_or_else(scope_error)?;
+    let mut guards = pin_folder(parent)?;
+    if guards.is_empty() {
+        guards.push(pin(parent)?.0);
+    }
+    let path = child_path(parent, path.file_name().ok_or_else(scope_error)?)?;
+    let (file, entry) = pin(&path)?;
+    Ok((guards, file, entry))
+}
+
 pub(super) struct Scope {
     path: PathBuf,
     _guards: Vec<File>,

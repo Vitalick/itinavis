@@ -161,7 +161,9 @@ impl Workspace {
                     pane.set_columns(columns, cx);
                     pane.set_navigation(navigation, cx);
                     if let Some(view) = view {
-                        pane.set_filter(&view.filter, cx);
+                        if !view.filter.is_empty() {
+                            pane.set_filter_with_mode(&view.filter, view.filter_mode, cx);
+                        }
                         pane.restore_position(view.position, cx);
                     }
                     pane.set_path_locked(locked, cx);

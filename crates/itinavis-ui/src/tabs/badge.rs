@@ -129,7 +129,7 @@ impl FileSlot {
     }
 
     pub(crate) fn tab_badge(&self, cx: &App) -> Option<TabBadge> {
-        if self.pane.read(cx).is_analysis() {
+        if self.pane.read(cx).is_activity() {
             return None;
         }
         if let Some(attempt) = &self.attempt {

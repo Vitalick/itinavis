@@ -228,7 +228,6 @@ impl Workspace {
                         .size_full(),
                 )
             })
-            .children(self.activities.tab_strip(win, cx))
             .on_key_down(cx.listener(|w, event: &KeyDownEvent, win, cx| {
                 let key = &event.keystroke;
                 let m = key.modifiers;

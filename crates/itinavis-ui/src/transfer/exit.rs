@@ -36,7 +36,7 @@ impl Workspace {
                 slot.session.is_none() && slot.shell.as_ref().is_none_or(|s| !s.read(cx).running())
             })
         {
-            self.finish_layout(cx);
+            self.finish_window(win, cx);
             return true;
         }
         self.transfers.exit = Exit::Confirm;
@@ -187,8 +187,17 @@ impl Workspace {
         if self.transfers.busy() {
             win.refresh();
         } else {
-            self.finish_layout(cx);
+            self.finish_window(win, cx);
             win.remove_window();
         }
+    }
+
+    fn finish_window(&mut self, win: &Window, cx: &mut Context<Self>) {
+        // Closing immediately after a move or maximize can precede the
+        // debounced bounds notification. Keep the last valid position if minimized.
+        if let Some(placement) = crate::tabs::WindowPlacement::capture(win, cx) {
+            self.placement = Some(placement);
+        }
+        self.finish_layout(cx);
     }
 }

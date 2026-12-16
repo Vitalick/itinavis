@@ -10,8 +10,9 @@ mod content;
 mod form;
 #[cfg(windows)]
 mod index;
-mod masks;
+pub(super) mod masks;
 mod panel;
+mod plugins;
 pub(super) use panel::{Panel, Reveal};
 mod presets;
 mod query;
@@ -33,6 +34,8 @@ const BLOCK: usize = 64 * 1024;
 
 #[derive(Default)]
 struct Batch {
+    server_tree: bool,
+    server_text: bool,
     hits: Vec<PathBuf>,
     archive_targets: std::collections::HashMap<PathBuf, PathBuf>,
     visited: usize,
@@ -43,17 +46,23 @@ struct Batch {
 
 pub(crate) struct Search {
     pub(crate) expanded: bool,
-    in_tab: bool,
-    advanced: bool,
+    pub(crate) host: Option<WeakEntity<FilePane>>,
+    collapsed: bool,
+    help_open: bool,
+    #[cfg(windows)]
+    index_open: bool,
     pub(crate) pane: WeakEntity<FilePane>,
     root: Scope,
-    _source_release: Subscription,
+    _source_events: [Subscription; 2],
     focus_handle: FocusHandle,
     reveal_from: PathBuf,
     options: PaneOptions,
     fields: [Entity<InputState>; FIELDS.len()],
+    // Keep query text local to this tab, including on shared workstations.
+    recent: [Vec<SharedString>; FIELDS.len()],
     submitted: Option<[SharedString; FIELDS.len()]>,
     rules: Rules,
+    plugins: plugins::Editor,
     section: form::Section,
     presets: presets::Presets,
     #[cfg(windows)]
@@ -75,6 +84,7 @@ struct Scope {
     path: PathBuf,
     source: std::sync::Weak<dyn itinavis_files::FileSource>,
     remote: bool,
+    unix_paths: bool,
     title: String,
 }
 
@@ -84,10 +94,24 @@ impl Scope {
     }
 
     fn display_path(&self, path: &Path) -> String {
-        self.source.upgrade().map_or_else(
+        let text = self.source.upgrade().map_or_else(
             || path.to_string_lossy().into_owned(),
             |source| source.display_path(path),
-        )
+        );
+        if self.unix_paths {
+            text.replace('\\', "/")
+        } else {
+            text
+        }
+    }
+}
+
+fn result_path(path: &Path, root: &Path, unix_paths: bool) -> String {
+    let relative = path.strip_prefix(root).unwrap_or(path).to_string_lossy();
+    if unix_paths {
+        relative.replace('\\', "/")
+    } else {
+        relative.into_owned()
     }
 }
 
@@ -97,7 +121,7 @@ impl Drop for Search {
     }
 }
 
-const FIELDS: [&str; 10] = [
+const FIELDS: [&str; 11] = [
     "search_mask",
     "search_content",
     "search_min_size",
@@ -108,11 +132,25 @@ const FIELDS: [&str; 10] = [
     "search_from",
     "search_until",
     "search_age",
+    "search_older",
 ];
 
+// A disconnected SSH session can keep its file pane (and cached listing)
+// alive. Notify searches by source entity, even across native windows.
+struct SearchOffline;
+impl EventEmitter<SearchOffline> for FilePane {}
+
 impl FilePane {
+    pub fn disconnect_searches(&mut self, cx: &mut Context<Self>) {
+        if !self.search_offline {
+            self.search_offline = true;
+            cx.emit(SearchOffline);
+            cx.notify();
+        }
+    }
+
     pub fn search_files(&self, win: &mut Window, cx: &mut Context<Self>) {
-        if !crate::ActivityKind::Search.enabled() {
+        if !crate::ActivityKind::Search.enabled() || self.is_activity() {
             return;
         }
         let owner = cx.entity();
@@ -121,27 +159,32 @@ impl FilePane {
             let fields = Search::inputs(Default::default(), win, cx);
             Search {
                 expanded: false,
-                in_tab: self.activities.in_tabs(),
-                advanced: !self.activities.in_tabs(),
+                host: None,
+                collapsed: false,
+                help_open: false,
+                #[cfg(windows)]
+                index_open: false,
                 pane,
                 root: Scope {
                     path: self.folder.path.clone(),
                     source: Arc::downgrade(&self.folder.source),
                     remote: self.folder.source.is_remote(),
-                    title: self.folder.source.display_path(&self.folder.path),
+                    unix_paths: self.folder.source.is_remote()
+                        && !self.folder.source.virtual_directories(),
+                    title: self.folder.display_path(),
                 },
                 focus_handle: cx.focus_handle(),
-                _source_release: cx.observe_release(&owner, |s, _, cx| {
-                    s.scan.cancel();
-                    s.running = None;
-                    s.error = Some(label("search_source_closed"));
-                    cx.notify();
-                }),
+                _source_events: [
+                    cx.observe_release(&owner, |s, _, cx| s.source_closed(cx)),
+                    cx.subscribe(&owner, |s, _, _: &SearchOffline, cx| s.source_closed(cx)),
+                ],
                 reveal_from: self.folder.path.clone(),
                 options: self.options,
                 fields,
                 submitted: None,
+                recent: Default::default(),
                 rules: Rules::default(),
+                plugins: plugins::Editor::new(Default::default(), win, cx),
                 section: form::Section::default(),
                 presets: presets::Presets::new(win, cx),
                 #[cfg(windows)]
@@ -154,14 +197,22 @@ impl FilePane {
                 running: None,
                 started: false,
                 stopped: false,
-                error: None,
+                error: self.search_offline.then(|| label("search_source_closed")),
             }
         });
-        self.activities.add_search(search, win, cx);
+        self.open_search_tab(search, win, cx);
     }
 }
 
 impl Search {
+    fn source_closed(&mut self, cx: &mut Context<Self>) {
+        self.scan.cancel();
+        self.running = None;
+        self.stopped = false;
+        self.error = Some(label("search_source_closed"));
+        cx.notify();
+    }
+
     fn inputs(
         values: [SharedString; FIELDS.len()],
         win: &mut Window,
@@ -186,6 +237,7 @@ impl Search {
     }
 
     pub(crate) fn rebind(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.plugins = plugins::Editor::new(self.plugins.snapshot(cx), win, cx);
         self.fields = Self::inputs(self.values(cx), win, cx);
         let name = self.presets.name.read(cx).value();
         self.presets.name = cx.new(|cx| {
@@ -234,7 +286,10 @@ impl Search {
         self.running = None;
         self.results = Batch::default();
         self.result_view = None;
-        self.error = None;
+        self.error = self
+            .location(cx)
+            .is_none()
+            .then(|| label("search_source_closed"));
         self.started = false;
         self.stopped = false;
         self.cursor = None;
@@ -244,7 +299,11 @@ impl Search {
 
     fn location(&self, cx: &App) -> Option<Location> {
         let owner = self.pane.upgrade()?;
-        let folder = &owner.read(cx).folder;
+        let pane = owner.read(cx);
+        if pane.search_offline {
+            return None;
+        }
+        let folder = &pane.folder;
         self.root
             .matches(folder)
             .then(|| folder.at(self.root.path.clone()))
@@ -258,7 +317,6 @@ impl Search {
         };
         let values = self.values(cx);
         self.reset(cx);
-        self.submitted = Some(values.clone());
         let query = match self.query(&root, cx) {
             Ok(query) => query,
             Err(key) => {
@@ -267,6 +325,19 @@ impl Search {
                 return;
             }
         };
+        for i in [0, 1, 4, 6] {
+            if values[i].is_empty()
+                || (i == 1 && self.rules.without_text)
+                || (i == 4 && self.rules.selected)
+            {
+                continue;
+            }
+            let list = &mut self.recent[i];
+            list.retain(|v| v != &values[i]);
+            list.insert(0, values[i].clone());
+            list.truncate(12);
+        }
+        self.submitted = Some(values);
         self.scan = Scan::default();
         self.started = true;
         let (tx, rx) = async_channel::bounded(4);
@@ -281,6 +352,8 @@ impl Search {
                         s.results.hits.extend(batch.hits);
                         s.results.archive_targets.extend(batch.archive_targets);
                         s.results.visited += batch.visited;
+                        s.results.server_tree |= batch.server_tree;
+                        s.results.server_text |= batch.server_text;
                         s.results.skipped += batch.skipped;
                         s.results.problem = s.results.problem.take().or(batch.problem);
                         s.results.limited |= batch.limited;
@@ -324,6 +397,7 @@ impl Search {
 impl Render for Search {
     fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let busy = self.running.is_some();
+        let online = self.location(cx).is_some();
         let mut state = if busy {
             label("search_running")
         } else if self.stopped {
@@ -336,6 +410,16 @@ impl Render for Search {
             String::new()
         };
         if self.started {
+            if self.results.server_text || self.results.server_tree {
+                state = format!(
+                    "{} · {state}",
+                    label(if self.results.server_text {
+                        "search_server_text"
+                    } else {
+                        "search_server_tree"
+                    })
+                );
+            }
             state.push_str(&format!(
                 " {}   ·   {} {}   ·   {} {}",
                 self.results.hits.len(),
@@ -348,7 +432,9 @@ impl Render for Search {
         let results = self.result_list(win, cx);
         div()
             .track_focus(&self.focus_handle)
-            .when(self.in_tab, |d| d.size_full())
+            .size_full()
+            .min_h_0()
+            .min_w_0()
             .flex()
             .flex_col()
             .gap_2()
@@ -373,24 +459,25 @@ impl Render for Search {
             .capture_action(cx.listener(|s, _: &MoveUp, _, cx| s.step(true, cx)))
             .child(
                 div()
-                    .text_xs()
-                    .text_ellipsis_middle()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .child(self.root.title.clone()),
-            )
-            .child(self.criteria(win, cx))
-            .child(
-                div()
                     .flex()
-                    .items_center()
+                    .flex_shrink_0()
                     .gap_2()
+                    .items_center()
+                    .child(
+                        div()
+                            .text_xs()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_ellipsis_middle()
+                            .child(self.root.title.clone()),
+                    )
                     .child(
                         Button::new("search-go")
                             .small()
-                            .disabled(!busy && self.location(cx).is_none())
+                            .disabled(!busy && !online)
                             .primary()
-                            .label(label(if busy { "search_stop" } else { "find" }))
+                            .label(label(if busy { "search_stop" } else { "search_start" }))
                             .on_click(cx.listener(|s, _, _, cx| {
                                 if s.running.is_some() {
                                     s.scan.cancel();
@@ -401,65 +488,71 @@ impl Render for Search {
                                     s.start(cx)
                                 }
                             })),
-                    )
-                    .child(div().min_w_0().flex_1().truncate().text_xs().child(state))
-                    .when(
-                        self.first_result().is_some() && PaneCommand::View.available(),
-                        |d| {
-                            d.child(
-                                Button::new("result-preview")
-                                    .small()
-                                    .ghost()
-                                    .label(format!("{}  F3", label("preview")))
-                                    .on_click(cx.listener(|s, _, win, cx| {
-                                        if let Some(i) = s.cursor.or_else(|| s.first_result()) {
-                                            s.preview(i, win, cx);
-                                        }
-                                    })),
-                            )
-                        },
-                    )
-                    .when(self.first_result().is_some(), |d| {
-                        d.child(
-                            Button::new("search-show-panel")
-                                .small()
-                                .label(label("search_show_panel"))
-                                .on_click(cx.listener(|s, _, win, cx| s.show_results(win, cx))),
-                        )
-                    }),
+                    ),
             )
+            .child(self.criteria(cx))
+            .when(self.started, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .flex_shrink_0()
+                        .items_center()
+                        .gap_2()
+                        .child(div().min_w_0().flex_1().truncate().text_xs().child(state))
+                        .when(
+                            online
+                                && self.first_result().is_some()
+                                && PaneCommand::View.available(),
+                            |d| {
+                                d.child(
+                                    Button::new("result-preview")
+                                        .small()
+                                        .ghost()
+                                        .label(format!("{}  F3", label("preview")))
+                                        .on_click(cx.listener(|s, _, win, cx| {
+                                            if let Some(i) = s.cursor.or_else(|| s.first_result()) {
+                                                s.preview(i, win, cx);
+                                            }
+                                        })),
+                                )
+                            },
+                        )
+                        .when(online && self.first_result().is_some(), |d| {
+                            d.child(
+                                Button::new("search-show-panel")
+                                    .small()
+                                    .label(label("search_show_panel"))
+                                    .on_click(cx.listener(|s, _, win, cx| s.show_results(win, cx))),
+                            )
+                        }),
+                )
+            })
             .when_some(
                 self.error.clone().or_else(|| self.results.problem.clone()),
                 |d, error| d.child(div().text_color(cx.theme().danger).truncate().child(error)),
             )
-            .child(
-                div()
-                    .when(self.in_tab, |d| d.flex_1().min_h_24())
-                    .when(!self.in_tab, |d| {
-                        d.h({
-                            let available = (win.viewport_size().height - px(412.)).max(px(84.));
-                            if self.expanded {
-                                available
-                            } else {
-                                available.min(px(350.))
-                            }
-                        })
-                    })
-                    .relative()
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .rounded_md()
-                    .child(results),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(label(if self.root.remote {
-                        "search_remote_hint"
-                    } else {
-                        "search_hint"
-                    })),
-            )
+            .when(self.started, |d| {
+                d.child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .relative()
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .rounded_md()
+                        .child(results),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(label(if self.root.remote {
+                            "search_remote_hint"
+                        } else {
+                            "search_hint"
+                        })),
+                )
+            })
     }
 }

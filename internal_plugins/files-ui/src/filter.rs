@@ -1,8 +1,130 @@
 use super::*;
+use crate::search::masks::Masks;
 use gpui_kit::component::{
+    checkbox::Checkbox,
     input::{Input, InputEvent, InputState},
     menu::DropdownMenu,
 };
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+pub struct FilterMode {
+    pub partial: bool,
+    pub regex: bool,
+}
+
+impl FilterMode {
+    pub const EXACT: Self = Self {
+        partial: false,
+        regex: false,
+    };
+
+    pub(super) fn controls<T: 'static>(
+        self,
+        [partial_id, regex_id]: [&'static str; 2],
+        compact: bool,
+        cx: &Context<T>,
+        set: fn(&mut T, Self, &mut Context<T>),
+    ) -> [Checkbox; 2] {
+        let partial = label("filter_partial");
+        let regex = label("filter_regex");
+        [
+            Checkbox::new(partial_id)
+                .small()
+                .label(if compact {
+                    "*…*".to_owned()
+                } else {
+                    partial.clone()
+                })
+                .accessibility_label(partial)
+                .tooltip(label("filter_partial_hint"))
+                .checked(self.partial && !self.regex)
+                .disabled(self.regex)
+                .on_click(cx.listener(move |owner, value: &bool, _, cx| {
+                    set(
+                        owner,
+                        Self {
+                            partial: *value,
+                            ..self
+                        },
+                        cx,
+                    )
+                })),
+            Checkbox::new(regex_id)
+                .small()
+                .label(if compact {
+                    ".*".to_owned()
+                } else {
+                    regex.clone()
+                })
+                .accessibility_label(regex)
+                .tooltip(label("filter_regex_hint"))
+                .checked(self.regex)
+                .on_click(cx.listener(move |owner, value: &bool, _, cx| {
+                    set(
+                        owner,
+                        Self {
+                            regex: *value,
+                            ..self
+                        },
+                        cx,
+                    )
+                })),
+        ]
+    }
+}
+
+impl Default for FilterMode {
+    fn default() -> Self {
+        Self {
+            partial: true,
+            regex: false,
+        }
+    }
+}
+
+// Compile only on edits. Columns and background map requests reuse this snapshot.
+#[derive(Clone)]
+pub(super) struct Mask {
+    text: SharedString,
+    mode: FilterMode,
+    compiled: Result<Option<Arc<Masks>>, &'static str>,
+}
+
+impl Default for Mask {
+    fn default() -> Self {
+        Self::new(SharedString::default(), FilterMode::default())
+    }
+}
+
+impl Mask {
+    pub(super) fn new(text: SharedString, mode: FilterMode) -> Self {
+        let compiled = if text.is_empty() {
+            Ok(None)
+        } else {
+            Masks::compile(&text, "", mode.regex, false, mode.partial).map(|m| Some(Arc::new(m)))
+        };
+        Self {
+            text,
+            mode,
+            compiled,
+        }
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.text.is_empty()
+    }
+
+    pub(super) fn accepts(&self, entry: &Entry) -> bool {
+        match &self.compiled {
+            Err(_) => false,
+            Ok(None) => true,
+            Ok(Some(m)) => entry
+                .path
+                .file_name()
+                .is_some_and(|name| m.matches(Path::new(name))),
+        }
+    }
+}
 
 pub(super) struct Bar {
     field: Entity<InputState>,
@@ -52,11 +174,19 @@ fn matches(mask: &str, name: &str) -> bool {
 
 impl FilePane {
     pub fn filter(&self) -> &str {
-        &self.mask
+        &self.mask.text
+    }
+
+    pub fn filter_mode(&self) -> FilterMode {
+        self.mask.mode
     }
 
     pub fn set_filter(&mut self, mask: &str, cx: &mut Context<Self>) {
-        self.set_mask(mask.trim().to_owned().into(), cx);
+        self.set_filter_with_mode(mask, FilterMode::default(), cx);
+    }
+
+    pub fn set_filter_with_mode(&mut self, mask: &str, mode: FilterMode, cx: &mut Context<Self>) {
+        self.restore_mask(mask.to_owned().into(), mode, cx);
     }
 
     pub fn invert_marks(&mut self, cx: &mut Context<Self>) {
@@ -99,23 +229,33 @@ impl FilePane {
     }
 
     pub(super) fn set_mask(&mut self, mask: SharedString, cx: &mut Context<Self>) {
+        self.restore_mask(mask, FilterMode::default(), cx);
+    }
+
+    fn restore_mask(&mut self, mask: SharedString, mode: FilterMode, cx: &mut Context<Self>) {
         if self.filter_bar.take().is_some() {
             cx.notify();
         }
-        self.remember_mask(mask.clone());
-        self.apply_mask(mask, cx);
+        self.apply_mask(mask, mode, cx);
+        self.remember_mask();
     }
 
-    fn remember_mask(&mut self, mask: SharedString) {
-        if !mask.is_empty() {
-            self.masks.retain(|m| *m != mask);
-            self.masks.push_front(mask);
+    fn remember_mask(&mut self) {
+        if !self.mask.is_empty() && self.mask.compiled.is_ok() {
+            self.masks.retain(|(m, _)| *m != self.mask.text);
+            self.masks
+                .push_front((self.mask.text.clone(), self.mask.mode));
             self.masks.truncate(32);
         }
     }
 
-    fn apply_mask(&mut self, mask: SharedString, cx: &mut Context<Self>) {
-        if self.mask == mask {
+    fn apply_mask(&mut self, mask: SharedString, mode: FilterMode, cx: &mut Context<Self>) {
+        if self.mask.text == mask && self.mask.mode == mode {
+            return;
+        }
+        if self.mask.is_empty() && mask.is_empty() {
+            self.mask.mode = mode;
+            cx.notify();
             return;
         }
         self.interrupt_navigation(cx);
@@ -131,7 +271,7 @@ impl FilePane {
                 cursor.clone_from(&draft.cursor);
             }
         }
-        self.mask = mask;
+        self.mask = Mask::new(mask, mode);
         self.side.filter_columns(&self.mask, self.options);
         self.refilter(cursor, cx);
     }
@@ -145,7 +285,7 @@ impl FilePane {
         {
             self.hidden.extend(
                 self.entries
-                    .extract_if(.., |e| !visible(e, &self.mask, self.options)),
+                    .extract_if(.., |e| !visible(e, self.options) || !self.mask.accepts(e)),
             );
         }
         if !self.marked.is_empty() {
@@ -206,7 +346,7 @@ impl FilePane {
     pub(super) fn init_filter(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         let field = cx.new(|cx| {
             InputState::new(win, cx)
-                .default_value(self.mask.clone())
+                .default_value(self.mask.text.clone())
                 .placeholder(format!("{}  *.txt", label("filter")))
         });
         let events =
@@ -215,7 +355,9 @@ impl FilePane {
                 win,
                 |pane, field, event: &InputEvent, win, cx| match event {
                     InputEvent::Focus => cx.emit(PaneEvent::Activate),
-                    InputEvent::Change => pane.apply_mask(field.read(cx).value(), cx),
+                    InputEvent::Change => {
+                        pane.apply_mask(field.read(cx).value(), pane.mask.mode, cx)
+                    }
                     InputEvent::PressEnter { .. } => pane.finish_filter(false, win, cx),
                     InputEvent::Blur => {
                         pane.commit_filter();
@@ -232,16 +374,19 @@ impl FilePane {
     }
 
     fn commit_filter(&mut self) {
-        if let Some(bar) = &mut self.filter_bar
+        if self.mask.compiled.is_ok()
+            && let Some(bar) = &mut self.filter_bar
             && bar.draft.take().is_some()
         {
-            self.remember_mask(self.mask.clone());
+            self.remember_mask();
         }
     }
 
     fn finish_filter(&mut self, clear: bool, win: &mut Window, cx: &mut Context<Self>) {
         if clear {
-            self.apply_mask(SharedString::default(), cx);
+            self.apply_mask(SharedString::default(), FilterMode::default(), cx);
+        } else if self.mask.compiled.is_err() {
+            return;
         } else {
             self.commit_filter();
         }
@@ -258,9 +403,17 @@ impl FilePane {
         cx.notify();
     }
 
-    pub(super) fn filter_row(&self, cx: &Context<Self>) -> Option<Div> {
+    pub(super) fn filter_row(&self, width: f32, cx: &Context<Self>) -> Option<Div> {
         let bar = self.filter_bar.as_ref().filter(|_| !self.is_computer())?;
         let visible = self.entries.len();
+        let mode = self.mask.mode;
+        let error = self.mask.compiled.as_ref().err().copied();
+        let hint = error.unwrap_or(if mode.regex {
+            "filter_regex_hint"
+        } else {
+            "mask_hint"
+        });
+        let compact = width < 35.;
         Some(
             div()
                 .h_8()
@@ -271,6 +424,19 @@ impl FilePane {
                 .gap_1()
                 .px_1()
                 .bg(cx.theme().muted)
+                .capture_key_down(cx.listener(|pane, event: &KeyDownEvent, win, cx| {
+                    let key = &event.keystroke;
+                    let primary = key.modifiers.control || key.modifiers.secondary(cx);
+                    if key.key == "escape" || (primary && key.key == "f10") {
+                        pane.finish_filter(true, win, cx);
+                    } else if primary && key.key == "f12" {
+                        pane.edit_filter(win, cx);
+                    } else {
+                        return;
+                    }
+                    win.prevent_default();
+                    cx.stop_propagation();
+                }))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|_, _, _, cx| {
@@ -283,19 +449,6 @@ impl FilePane {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .capture_key_down(cx.listener(|pane, event: &KeyDownEvent, win, cx| {
-                            let key = &event.keystroke;
-                            let primary = key.modifiers.control || key.modifiers.secondary(cx);
-                            if key.key == "escape" || (primary && key.key == "f10") {
-                                pane.finish_filter(true, win, cx);
-                            } else if primary && key.key == "f12" {
-                                pane.edit_filter(win, cx);
-                            } else {
-                                return;
-                            }
-                            win.prevent_default();
-                            cx.stop_propagation();
-                        }))
                         .child(
                             Input::new(&bar.field)
                                 .cleanable(true)
@@ -307,20 +460,41 @@ impl FilePane {
                                     div()
                                         .id("filter-count")
                                         .text_xs()
-                                        .text_color(cx.theme().muted_foreground)
-                                        .aria_label(format!("{} {visible}", label("items")))
-                                        .child(visible.to_string()),
+                                        .when(error.is_some(), |row| row.role(Role::Alert))
+                                        .text_color(if error.is_some() {
+                                            cx.theme().danger
+                                        } else {
+                                            cx.theme().muted_foreground
+                                        })
+                                        .aria_label(error.map(label).unwrap_or_else(|| {
+                                            format!("{} {visible}", label("items"))
+                                        }))
+                                        .child(if error.is_some() {
+                                            if compact {
+                                                "!".to_owned()
+                                            } else {
+                                                label("filter_invalid")
+                                            }
+                                        } else {
+                                            visible.to_string()
+                                        }),
                                 ),
                         )
                         .id("filter-field")
-                        .tooltip(|win, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(label("mask_hint"))
-                                .build(win, cx)
+                        .tooltip(move |win, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(label(hint)).build(win, cx)
                         }),
                 )
+                .children(mode.controls(
+                    ["filter-partial", "filter-regex"],
+                    compact,
+                    cx,
+                    |pane, mode, cx| pane.apply_mask(pane.mask.text.clone(), mode, cx),
+                ))
                 .when(!self.masks.is_empty(), |d| {
                     let field = bar.field.clone();
                     let masks = self.masks.clone();
+                    let owner = cx.weak_entity();
                     d.child(
                         Button::new("filter-history")
                             .small()
@@ -329,11 +503,16 @@ impl FilePane {
                             .tooltip(label("recent_masks"))
                             .accessibility_label(label("recent_masks"))
                             .dropdown_menu(move |mut menu, _, _| {
-                                for mask in &masks {
+                                for (mask, mode) in &masks {
                                     let field = field.clone();
                                     let mask = mask.clone();
+                                    let mode = *mode;
+                                    let owner = owner.clone();
                                     menu = menu.item(PopupMenuItem::new(mask.clone()).on_click(
                                         move |_, win, cx| {
+                                            let _ = owner.update(cx, |pane, cx| {
+                                                pane.apply_mask(mask.clone(), mode, cx)
+                                            });
                                             field.update(cx, |f, cx| {
                                                 f.replace_all(mask.clone(), win, cx);
                                                 f.focus(win, cx);
@@ -364,7 +543,7 @@ impl FilePane {
     }
 }
 
-pub(super) fn visible(entry: &Entry, mask: &str, options: PaneOptions) -> bool {
+pub(super) fn visible(entry: &Entry, options: PaneOptions) -> bool {
     (options.show_hidden || !entry.hidden)
         && (options.show_system || !entry.system)
         && (options.show_dots
@@ -373,11 +552,6 @@ pub(super) fn visible(entry: &Entry, mask: &str, options: PaneOptions) -> bool {
                 .path
                 .file_name()
                 .is_some_and(|s| s.as_encoded_bytes().starts_with(b".")))
-        && (mask.is_empty()
-            || matches(
-                mask,
-                &entry.path.file_name().unwrap_or_default().to_string_lossy(),
-            ))
 }
 
 #[cfg(test)]

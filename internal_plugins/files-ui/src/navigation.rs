@@ -54,13 +54,12 @@ impl Column {
         }
     }
 
-    fn filter(&mut self, mask: &str, options: PaneOptions) {
+    fn filter(&mut self, mask: &filter::Mask, options: PaneOptions) {
         self.visible.clear();
         self.visible.extend(
-            self.entries
-                .iter()
-                .enumerate()
-                .filter_map(|(ix, e)| filter::visible(e, mask, options).then_some(ix)),
+            self.entries.iter().enumerate().filter_map(|(ix, e)| {
+                (filter::visible(e, options) && mask.accepts(e)).then_some(ix)
+            }),
         );
     }
 
@@ -176,7 +175,7 @@ impl Side {
             .then_some(child.entries)
     }
 
-    pub(super) fn filter_columns(&mut self, mask: &str, options: PaneOptions) {
+    pub(super) fn filter_columns(&mut self, mask: &filter::Mask, options: PaneOptions) {
         if let Self::Columns(columns) = self {
             for column in columns.parents.iter_mut().chain(&mut columns.child) {
                 column.filter(mask, options);

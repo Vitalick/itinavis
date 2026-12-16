@@ -137,7 +137,7 @@ impl Workspace {
         if let Some(title) = &slot.title {
             return title.clone();
         }
-        if let Some(title) = slot.pane.read(cx).analysis_caption(cx) {
+        if let Some(title) = slot.pane.read(cx).activity_caption(cx) {
             return title;
         }
         if slot.terminal_tab
@@ -199,8 +199,10 @@ impl Workspace {
         self.dismiss_preview();
         self.expanded = false;
         self.activate(id, cx);
-        if let Some(focus) = self.files[&id].pane.read(cx).analysis_focus(cx) {
-            win.focus(&focus, cx);
+        if self.files[&id].pane.read(cx).is_activity() {
+            self.files[&id]
+                .pane
+                .update(cx, |p, cx| p.focus_activity(win, cx));
         } else if self.files[&id].terminal_tab {
             self.focus_command(win, cx);
         } else {
@@ -216,6 +218,11 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if folder.is_none() && self.files[&from].pane.read(cx).is_activity() {
+            // Activities have no file listing to duplicate.
+            self.select_tab(from, win, cx);
+            return;
+        }
         if folder.is_none() && self.files[&from].terminal_tab {
             self.open_terminal(from, win, cx);
             return;
@@ -237,12 +244,13 @@ impl Workspace {
             let design = source.design_override();
             let columns = source.columns().clone();
             let filter = source.filter().to_owned();
+            let filter_mode = source.filter_mode();
             self.files[&id].pane.update(cx, |p, cx| {
                 p.set_navigation(mode, cx);
                 p.set_design(design, cx);
                 p.set_columns(columns, cx);
                 if !filter.is_empty() {
-                    p.set_filter(&filter, cx);
+                    p.set_filter_with_mode(&filter, filter_mode, cx);
                 }
             });
         }
@@ -301,7 +309,7 @@ impl Workspace {
         if let Some(slot) = self.files.remove(&id) {
             let pane = slot.pane.read(cx);
             let folder = pane.folder();
-            if !folder.source.is_remote() && !pane.is_analysis() {
+            if !folder.source.is_remote() && !pane.is_activity() {
                 self.closed.push_front(ClosedTab {
                     path: folder.path.clone(),
                     view: FileTabView::capture(pane),

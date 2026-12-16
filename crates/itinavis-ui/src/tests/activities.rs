@@ -17,6 +17,209 @@ fn assert_report_layout(win: &gpui_kit::Window) {
 }
 
 #[gpui_kit::test]
+async fn search_tabs_keep_independent_queries_and_return_to_the_source(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["first.txt", "second.txt", "only.log"] {
+        std::fs::write(dir.path().join(name), b"item").unwrap();
+    }
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: dir.path().to_owned(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1200.), px(820.)));
+    cx.run_until_parked();
+    let source = cx.update(|cx| {
+        workspace.update(cx, |w, _| {
+            w.settings.show_tabs = false;
+            w.settings.tab_bar.hide_single = true;
+            w.settings.tab_bar.bottom = true;
+            w.settings.legacy_pane_keys = true;
+            w.active
+        })
+    });
+    let step = |cx: &mut TestAppContext, action: &'static str| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(!win.has_active_dialog(cx));
+            assert!(win.try_find("activity-strip").is_none());
+            let w = workspace.read(cx);
+            match action {
+                "first" | "only" => {
+                    assert!(w.active_pane(cx).is_search());
+                    assert!(win.find(("tab", source)).visible());
+                    assert!(win.find(("tab", w.active)).visible());
+                    assert_eq!(win.find("search_mask").focused(), Some(true));
+                    win.input(action, cx);
+                    win.press("enter", cx);
+                }
+                "check-first" | "check-only" => {
+                    assert!(w.active_pane(cx).is_search());
+                    let mask = action.strip_prefix("check-").unwrap();
+                    assert_eq!(win.find("search_mask").value(), Some(mask));
+                    assert!(win.find(("search-result", 0usize)).visible());
+                    assert!(win.try_find(("search-result", 1usize)).is_none());
+                }
+                "source" => {
+                    assert_eq!(w.active, source);
+                    assert!(win.try_find("search_mask").is_none());
+                }
+                "hit" => win.click(("search-result", 0usize), cx),
+                "first-tab" => win.click(("job-item", 1usize), cx),
+                "job-hide" | "job-list" => win.click(action, cx),
+                _ => win.press(action, cx),
+            }
+        })
+        .unwrap();
+        cx.background_executor
+            .advance_clock(std::time::Duration::from_millis(330));
+        cx.run_until_parked();
+    };
+    for action in [
+        "ctrl-f",
+        "first",
+        "check-first",
+        "ctrl-tab",
+        "source",
+        "ctrl-tab",
+        "check-first",
+        "alt-f7",
+        "only",
+        "check-only",
+        "job-list",
+        "first-tab",
+        "check-first",
+        "ctrl-shift-tab",
+        "check-only",
+        "hit",
+        "source",
+        "ctrl-tab",
+        "check-only",
+        "ctrl-w",
+    ] {
+        step(cx, action);
+    }
+    cx.update(|cx| {
+        let w = workspace.read(cx);
+        assert_eq!(w.files.len(), 2);
+        assert_eq!(
+            w.files[&source].pane.read(cx).current().unwrap().path,
+            dir.path().join("only.log")
+        );
+    });
+}
+
+#[gpui_kit::test]
+async fn remote_search_retains_results_but_releases_the_disconnected_provider(
+    cx: &mut TestAppContext,
+) {
+    use itinavis_files::{Entry, FileSource, Kind};
+    use std::{io, path::Path};
+    struct Remote;
+    impl FileSource for Remote {
+        fn is_remote(&self) -> bool {
+            true
+        }
+        fn is_link(&self, _: &Path) -> io::Result<bool> {
+            Ok(false)
+        }
+        fn list(&self, root: &Path) -> io::Result<Vec<Entry>> {
+            Ok(vec![Entry::posix(
+                root.join("only.log"),
+                Kind::File,
+                Some(4),
+            )])
+        }
+        fn open(&self, _: &Path) -> io::Result<Box<dyn io::Read + Send>> {
+            Err(io::ErrorKind::Unsupported.into())
+        }
+    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let remote = Location {
+        source: Arc::new(Remote),
+        path: "/root".into(),
+    };
+    let provider = Arc::downgrade(&remote.source);
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| {
+                    let mut w = Workspace::open_workspace(folder, true, win, cx);
+                    w.add_files(0, remote, win, cx);
+                    w
+                })
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1200.), px(820.)));
+    cx.run_until_parked();
+    for action in [
+        "ctrl-f",
+        "run",
+        "disconnect",
+        "offline",
+        "close-source",
+        "released",
+        "ctrl-w",
+    ] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(!win.has_active_dialog(cx));
+            match action {
+                "run" => {
+                    win.input("only", cx);
+                    win.press("enter", cx);
+                }
+                "disconnect" => {
+                    assert!(win.find(("search-result", 0usize)).visible());
+                    let pane = workspace.read(cx).files[&0].pane.clone();
+                    pane.update(cx, itinavis_files_ui::FilePane::disconnect_searches);
+                }
+                "offline" => {
+                    assert_eq!(win.find("search-go").disabled(), Some(true));
+                    win.click(("search-result", 0usize), cx);
+                }
+                "close-source" => workspace.update(cx, |w, cx| {
+                    assert!(w.active_pane(cx).is_search());
+                    w.close_tab(0, win, cx);
+                }),
+                "released" => {
+                    assert!(provider.upgrade().is_none());
+                    assert!(win.find(("search-result", 0usize)).visible());
+                    assert_eq!(win.find("job-hide").disabled(), Some(true));
+                    assert_eq!(win.find("search-go").disabled(), Some(true));
+                }
+                _ => win.press(action, cx),
+            }
+        })
+        .unwrap();
+        cx.background_executor
+            .advance_clock(std::time::Duration::from_millis(330));
+        cx.run_until_parked();
+    }
+    cx.update(|cx| assert!(workspace.read(cx).files.is_empty()));
+}
+
+#[gpui_kit::test]
 async fn folder_preview_opens_a_regular_report_tab_and_keeps_the_source(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let target = dir.path().join("projects");
@@ -129,16 +332,23 @@ async fn mac_file_commands_and_background_tabs_share_the_original_folder(cx: &mu
         .unwrap();
     cx.simulate_window_resize(window, size(px(1100.), px(750.)));
     cx.run_until_parked();
+    let source = cx.update(|cx| workspace.read(cx).active);
     let step = |cx: &mut TestAppContext, action: &'static str| {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             assert!(!win.has_active_dialog(cx), "{action} opened a dialog");
             match action {
-                "simple" => {
+                "form" => {
+                    let w = workspace.read(cx);
+                    assert_ne!(w.active, source);
+                    assert_eq!(w.group(source), w.group(w.active));
+                    assert!(w.active_pane(cx).is_search());
+                    assert!(win.find(("tab", w.active)).visible());
+                    assert!(win.find(("tab", source)).visible());
+                    assert!(win.try_find("activity-strip").is_none());
+                    assert!(win.find("search_general").visible());
                     assert!(win.find("search_mask").visible());
-                    assert!(win.try_find("search_general").is_none());
                 }
-                "advanced" => assert!(win.find("search_general").visible()),
                 "query" => {
                     win.input("*.txt", cx);
                     win.press("enter", cx);
@@ -149,17 +359,35 @@ async fn mac_file_commands_and_background_tabs_share_the_original_folder(cx: &mu
                     assert!(win.try_find(("search-result", 1usize)).is_none());
                 }
                 "files" => {
-                    assert!(win.find("activity-strip").visible());
+                    assert!(win.try_find("activity-strip").is_none());
                     assert!(win.try_find("search_mask").is_none());
+                    assert_eq!(workspace.read(cx).active, source);
                     assert_eq!(workspace.read(cx).active_pane(cx).folder().path, path);
                 }
-                "search-tab" => win.click(("activity-tab", 0usize), cx),
-                "map-tab" => win.click(("activity-tab", 1usize), cx),
-                "analysis" => assert_report_layout(win),
-                "closed" => assert!(win.try_find("activity-strip").is_none()),
-                "job-close" | "search-mode" | "job-hide" | "job-expand" | "job_current" => {
-                    win.click(action, cx)
+                "search-tab" | "map-tab" => {
+                    let w = workspace.read(cx);
+                    let (&id, _) = w
+                        .files
+                        .iter()
+                        .find(|(_, slot)| {
+                            let pane = slot.pane.read(cx);
+                            if action == "search-tab" {
+                                pane.is_search()
+                            } else {
+                                pane.is_analysis()
+                            }
+                        })
+                        .unwrap();
+                    win.click(("tab", id), cx);
                 }
+                "analysis" => assert_report_layout(win),
+                "closed" => {
+                    let w = workspace.read(cx);
+                    assert_eq!(w.files.len(), 1);
+                    assert_eq!(w.active, source);
+                    assert!(!w.activities.has(itinavis_files_ui::ActivityKind::Search));
+                }
+                "job-close" | "job-hide" | "job-expand" | "job_current" => win.click(action, cx),
                 _ => win.press(action, cx),
             }
         })
@@ -175,10 +403,7 @@ async fn mac_file_commands_and_background_tabs_share_the_original_folder(cx: &mu
     for action in [
         "cmd-[",
         "cmd-f",
-        "simple",
-        "search-mode",
-        "advanced",
-        "search-mode",
+        "form",
         "query",
         "results",
         "escape",
@@ -195,7 +420,6 @@ async fn mac_file_commands_and_background_tabs_share_the_original_folder(cx: &mu
         "map-tab",
         "analysis",
         "job-close",
-        "files",
         "search-tab",
         "cmd-w",
         "closed",

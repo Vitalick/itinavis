@@ -26,6 +26,7 @@ pub use drives::{DriveStyle, system_places};
 mod file_drag;
 mod filter;
 pub use file_drag::{DraggedFiles, DropSource, ExternalHover, FileDrag, FolderDrop};
+pub use filter::FilterMode;
 mod navigation;
 mod selection;
 pub use navigation::Navigation;
@@ -54,9 +55,9 @@ use std::{
 };
 
 pub enum PaneEvent {
-    OpenAnalysis(Entity<FilePane>),
-    CloseAnalysis,
-    ExpandAnalysis,
+    OpenActivity(Entity<FilePane>),
+    CloseActivity,
+    ExpandActivity,
     DropFiles(Box<FolderDrop>),
     Activate,
     Reveal,
@@ -118,7 +119,8 @@ type HeaderTools = Box<dyn Fn(&FilePane, &App) -> Option<AnyElement>>;
 pub struct FilePane {
     folder: Location,
     header_tools: Option<HeaderTools>,
-    analysis: Option<Entity<usage::SpaceAnalysis>>,
+    activity: Option<activity::Job>,
+    search_offline: bool,
     drives: drives::Drives,
     activities: Activities,
     side: navigation::Side,
@@ -126,8 +128,8 @@ pub struct FilePane {
     places_hidden: bool,
     entries: Vec<Entry>,
     hidden: Vec<Entry>,
-    mask: SharedString,
-    masks: VecDeque<SharedString>,
+    mask: filter::Mask,
+    masks: VecDeque<(SharedString, FilterMode)>,
     filter_bar: Option<filter::Bar>,
     search_panel: Option<search::Panel>,
     selected: Option<Row>,
@@ -233,14 +235,15 @@ impl FilePane {
     fn new_inner(
         folder: Location,
         options: PaneOptions,
-        analysis: Option<Entity<usage::SpaceAnalysis>>,
+        activity: Option<activity::Job>,
         cx: &mut Context<Self>,
     ) -> Self {
         let options = options.for_source(folder.source.is_remote());
         let mut pane = Self {
             drives: drives::Drives::new(&folder, cx),
             header_tools: None,
-            analysis,
+            activity,
+            search_offline: false,
             activities: Activities::default(),
             folder,
             side: navigation::Side::default(),
@@ -248,7 +251,7 @@ impl FilePane {
             places_hidden: false,
             entries: Vec::new(),
             hidden: Vec::new(),
-            mask: SharedString::default(),
+            mask: Default::default(),
             masks: VecDeque::new(),
             filter_bar: None,
             search_panel: None,
@@ -279,7 +282,7 @@ impl FilePane {
             report: None,
             search: None,
         };
-        if pane.analysis.is_none() {
+        if pane.activity.is_none() {
             pane.reload(cx);
         }
         pane
@@ -374,7 +377,7 @@ impl FilePane {
     }
 
     pub fn ready(&self) -> bool {
-        !self.is_analysis()
+        !self.is_activity()
             && self.load.is_none()
             && !self.history.is_empty()
             && !self.is_computer()
@@ -559,7 +562,7 @@ impl FilePane {
     }
 
     pub fn reload(&mut self, cx: &mut Context<Self>) {
-        if self.is_analysis() {
+        if self.is_activity() {
             return;
         }
         if let Some(load) = &self.load
@@ -746,7 +749,7 @@ impl FilePane {
     }
 
     fn load_directory(&mut self, target: Visit, history_ix: Option<usize>, cx: &mut Context<Self>) {
-        if self.is_analysis() {
+        if self.is_activity() {
             return;
         }
         if self.sizes.map_after_open.as_ref() != Some(&target.path) {
@@ -1297,13 +1300,8 @@ impl FilePane {
 
 impl FilePane {
     fn body(&self, size: Size<Pixels>, window: &Window, cx: &Context<Self>) -> Div {
-        if let Some(view) = &self.analysis {
-            return div()
-                .size_full()
-                .p_2()
-                .min_h_0()
-                .min_w_0()
-                .child(view.clone());
+        if let Some(view) = self.activity_body(cx) {
+            return view;
         }
         // A horizontal split may leave little more than two file rows. Keep
         // access to mounted volumes and the address on one line when possible.
@@ -1422,7 +1420,11 @@ impl FilePane {
                         }),
                 )
             })
-            .when_some(self.filter_row(cx), |d, row| d.child(row))
+            .children(self.activities.embedded_picker())
+            .when_some(
+                self.filter_row(width - if sidebar && tall_sidebar { 12.5 } else { 0. }, cx),
+                |d, row| d.child(row),
+            )
             .when_some(self.result_panel(panel_height, cx), |d, panel| {
                 d.child(panel)
             })

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::{cell::Cell, collections::BTreeMap};
 
 mod brief;
-mod content;
+pub(super) mod content;
 mod cursor;
 mod editor;
 mod header;
@@ -17,6 +17,7 @@ pub use position::PanePosition;
 #[cfg(test)]
 mod tests;
 mod values;
+pub(super) use values::value as listing_value;
 
 pub(super) fn status_metadata(entry: &Entry) -> impl Iterator<Item = String> + '_ {
     ["modified", "attributes", "permissions"]

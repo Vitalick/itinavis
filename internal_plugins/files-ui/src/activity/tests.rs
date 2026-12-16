@@ -30,6 +30,7 @@ async fn hidden_searches_keep_independent_results_and_close_individually(cx: &mu
     let action = |cx: &mut TestAppContext, action: &'static str| {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
+            assert!(!win.has_active_dialog(cx), "{action} opened a dialog");
             match action {
                 "new" => pane.update(cx, |p, cx| p.search_files(win, cx)),
                 "*.txt" | "*.log" => {
@@ -38,7 +39,7 @@ async fn hidden_searches_keep_independent_results_and_close_individually(cx: &mu
                 }
                 "resume" => {
                     assert!(!win.has_active_dialog(cx));
-                    let job = jobs.0.borrow()[0].clone();
+                    let job = jobs.jobs.borrow()[0].clone();
                     job.show(&jobs, win, cx);
                 }
                 "first" => win.click(("job-item", 1usize), cx),
@@ -77,7 +78,7 @@ async fn hidden_searches_keep_independent_results_and_close_individually(cx: &mu
         action(cx, command);
     }
     let first = cx.update(|cx| {
-        let jobs = jobs.0.borrow();
+        let jobs = jobs.jobs.borrow();
         assert_eq!(jobs.len(), 2);
         assert!(jobs.iter().all(|job| job.state(cx).0 == Status::Done));
         assert!(jobs[0].expanded(cx) && !jobs[1].expanded(cx));
@@ -101,7 +102,7 @@ async fn hidden_searches_keep_independent_results_and_close_individually(cx: &mu
         action(cx, command);
     }
     cx.update(|cx| {
-        let jobs = jobs.0.borrow();
+        let jobs = jobs.jobs.borrow();
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].id(), first);
         assert!(jobs[0].expanded(cx));

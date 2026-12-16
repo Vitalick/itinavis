@@ -939,7 +939,14 @@ async fn restore_local_tabs_after_docking_and_protect_pinned_paths(cx: &mut Test
             slot.title = Some("keep".into());
             slot.pane.update(cx, |p, cx| {
                 p.set_path_locked(true, cx);
-                p.set_filter("*.log", cx);
+                p.set_filter_with_mode(
+                    r"\.log$",
+                    itinavis_files_ui::FilterMode {
+                        partial: false,
+                        regex: true,
+                    },
+                    cx,
+                );
                 let mut columns = p.columns().clone();
                 columns.local.brief = true;
                 columns.local.brief_width = 240;
@@ -966,7 +973,9 @@ async fn restore_local_tabs_after_docking_and_protect_pinned_paths(cx: &mut Test
         assert_eq!(state.groups[&state.layout.first()].tabs.len(), 2);
         assert_eq!(state.active_pane(cx).folder().path, child);
         assert!(state.active_pane(cx).path_locked());
-        assert_eq!(state.active_pane(cx).filter(), "*.log");
+        assert_eq!(state.active_pane(cx).filter(), r"\.log$");
+        assert!(state.active_pane(cx).filter_mode().regex);
+        assert!(!state.active_pane(cx).filter_mode().partial);
         assert!(state.active_pane(cx).columns().local.brief);
         assert_eq!(state.active_pane(cx).columns().local.brief_width, 240);
         assert!(

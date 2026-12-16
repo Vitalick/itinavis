@@ -38,6 +38,13 @@ pub(super) fn supported(path: &Path) -> bool {
     format(path).is_some()
 }
 
+pub(super) fn document(path: &Path) -> bool {
+    matches!(format(path), Some(Format::Office))
+        || path
+            .extension()
+            .is_some_and(|s| s.eq_ignore_ascii_case("epub"))
+}
+
 pub(super) fn search(
     root: &Location,
     archive: &Entry,
@@ -60,8 +67,7 @@ pub(super) fn search(
         .unwrap_or(&archive.path);
     // Office stores document text in XML parts. A "*.docx" content search
     // should match these parts as well as an explicit "*.xml" search.
-    let document =
-        matches!(kind, Format::Office) && q.text.is_some() && q.accepts_at(archive, relative);
+    let document = document(&archive.path) && q.text.is_some() && q.accepts_at(archive, relative);
     let layer = Layer {
         inside: PathBuf::new(),
         relative: relative.to_owned(),
@@ -302,10 +308,11 @@ impl Visit<'_> {
         let relative = layer.relative.join(&item.path);
         let depth = relative.components().count().saturating_sub(2);
         let part = layer.document
-            && item
-                .path
-                .extension()
-                .is_some_and(|s| s.eq_ignore_ascii_case("xml"));
+            && item.path.extension().is_some_and(|s| {
+                ["xml", "html", "xhtml", "htm"]
+                    .iter()
+                    .any(|ext| s.eq_ignore_ascii_case(ext))
+            });
         if (!part && depth > self.q.depth) || !self.q.visible(&item, self.options) {
             return Ok(());
         }
@@ -342,7 +349,7 @@ impl Visit<'_> {
                 inside,
                 relative,
                 depth: layer.depth + 1,
-                document: matched && self.q.text.is_some() && matches!(kind, Format::Office),
+                document: matched && self.q.text.is_some() && document(&item.path),
             };
             if let Err(e) = self.unpack(input, item.size, kind, &nested)
                 && !self.scan.is_cancelled()

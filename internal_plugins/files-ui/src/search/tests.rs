@@ -21,7 +21,7 @@ fn wildcards_alternatives_and_literal_names_respect_case() {
     assert!(matches(" *.log ; отчёт?.txt ", false, "ОТЧЁТя.TXT"));
     assert!(!matches("*.log;отчёт?.txt", true, "ОТЧЁТя.TXT"));
     assert!(!matches("*.log;отчёт?.txt", false, "отчёт11.txt"));
-    assert!(!matches("*.log;*.txt", false, "data.log.tmp"));
+    assert!(matches("*.log;*.txt", false, "data.log.tmp"));
     assert!(matches("[a]+", true, "copy[a]+.txt"));
     assert!(!matches("[a]+", true, "aaa.txt"));
     assert!(matches("*.*", false, "LICENSE"));
@@ -166,6 +166,114 @@ fn walk_obeys_depth_visibility_and_link_rules_before_opening_files() {
 }
 
 #[test]
+fn remote_results_and_editor_use_the_same_unix_separators() {
+    let remote = root().at(PathBuf::from(r"/root/sub\node\file.yml"));
+    assert_eq!(remote.display_path(), "/root/sub/node/file.yml");
+    assert_eq!(
+        super::result_path(&remote.path, Path::new("/root"), true),
+        "sub/node/file.yml"
+    );
+    assert_eq!(
+        super::result_path(&remote.path, Path::new("/other"), true),
+        "/root/sub/node/file.yml"
+    );
+    let native = Path::new(r"C:\x\file.yml");
+    assert_eq!(
+        super::result_path(native, Path::new("/other"), false),
+        native.to_string_lossy()
+    );
+}
+
+#[test]
+fn server_inventory_filters_before_grep_and_only_reads_unresolved_matches() {
+    struct Server;
+    impl FileSource for Server {
+        fn is_remote(&self) -> bool {
+            true
+        }
+        fn list(&self, _: &Path) -> io::Result<Vec<Entry>> {
+            panic!("a complete remote inventory needs no per-folder requests")
+        }
+        fn flat_tree(
+            &self,
+            base: &Path,
+            check: &dyn Fn() -> io::Result<()>,
+        ) -> io::Result<Option<itinavis_files::TreeListing>> {
+            check()?;
+            let sub = base.join("sub");
+            let file = |name| Entry::posix(sub.join(name), Kind::File, Some(12));
+            Ok(Some(
+                [
+                    (
+                        base.to_owned(),
+                        vec![Entry::posix(sub.clone(), Kind::Folder, None)],
+                    ),
+                    (
+                        sub.clone(),
+                        vec![
+                            file("hit.txt"),
+                            file("miss.txt"),
+                            file("utf16.txt"),
+                            file("ignored.bin"),
+                        ],
+                    ),
+                ]
+                .into(),
+            ))
+        }
+        fn search_text(
+            &self,
+            base: &Path,
+            paths: &[PathBuf],
+            text: &str,
+            case: bool,
+            check: &dyn Fn() -> io::Result<()>,
+        ) -> io::Result<Option<std::collections::HashMap<PathBuf, bool>>> {
+            check()?;
+            assert_eq!(base, Path::new("/root"));
+            assert_eq!(text, "hello");
+            assert!(!case);
+            assert_eq!(paths.len(), 3);
+            assert!(paths.iter().all(|p| p.extension().unwrap() == "txt"));
+            Ok(Some(
+                [
+                    (base.join("sub/hit.txt"), true),
+                    (base.join("sub/miss.txt"), false),
+                ]
+                .into(),
+            ))
+        }
+        fn open(&self, path: &Path) -> io::Result<Box<dyn Read + Send>> {
+            assert_eq!(path, Path::new("/root/sub/utf16.txt"));
+            Ok(Box::new(Cursor::new(b"\xff\xfeH\0e\0l\0l\0o\0")))
+        }
+    }
+
+    let (tx, rx) = async_channel::unbounded();
+    let q = Query::new(["txt", "hello", "", ""], true, false).unwrap();
+    walk(
+        Location {
+            path: "/root".into(),
+            source: Arc::new(Server),
+        },
+        PaneOptions::default(),
+        q,
+        Scan::default(),
+        tx,
+    );
+    let batches = std::iter::from_fn(|| rx.try_recv().ok()).collect::<Vec<_>>();
+    assert!(batches.iter().any(|b| b.server_text));
+    let hits = batches.into_iter().flat_map(|b| b.hits).collect::<Vec<_>>();
+    assert_eq!(
+        hits,
+        [
+            Path::new("/root/sub/hit.txt"),
+            Path::new("/root/sub/utf16.txt")
+        ]
+    );
+}
+
+#[test]
 fn cancelled_walk_does_not_publish_matches() {
     let (tx, rx) = async_channel::unbounded();
     let q = Query::new(["", "", "", ""], true, false).unwrap();
@@ -261,12 +369,12 @@ async fn criteria_tabs_keep_values_and_apply_hidden_filters(cx: &mut TestAppCont
     let (window, _) = open_search(cx).await;
     frame(cx, window, |win, cx| {
         win.input("*.txt", cx);
-        win.click("search_limits", cx);
+        win.click("search_advanced", cx);
     });
     frame(cx, window, |win, cx| {
         win.click("search_min_size", cx);
         win.input("7", cx);
-        win.click("search_text", cx);
+        win.click("search_general", cx);
     });
     frame(cx, window, |win, cx| {
         win.click("search_content", cx);
@@ -274,8 +382,8 @@ async fn criteria_tabs_keep_values_and_apply_hidden_filters(cx: &mut TestAppCont
         win.click("search_content_regex", cx);
     });
     for tab in [
-        "search_attributes",
-        "search_duplicates",
+        "search_advanced",
+        "search_plugins",
         "search_presets",
         "search_general",
     ] {
@@ -361,6 +469,47 @@ async fn dialog_stop_then_escape_keeps_the_current_folder(cx: &mut TestAppContex
         assert!(win.try_find("search-go").is_none());
         assert_eq!(pane.read(cx).folder.path, Path::new("/root"));
         assert_eq!(pane.read(cx).filter(), "*.log");
+    });
+}
+
+#[gpui_kit::test]
+async fn result_filter_switches_modes_and_recovers_from_invalid_regex(cx: &mut TestAppContext) {
+    let (window, _) = open_search(cx).await;
+    frame(cx, window, |win, cx| {
+        win.input("*.txt", cx);
+        win.press("enter", cx);
+    });
+    frame(cx, window, |win, cx| {
+        win.click("result-filter", cx);
+        win.input("res", cx);
+    });
+    frame(cx, window, |win, cx| {
+        assert!(
+            win.find(("search-result", 0usize))
+                .label()
+                .unwrap()
+                .ends_with("result.TXT")
+        );
+        win.click("result-partial", cx);
+    });
+    frame(cx, window, |win, cx| {
+        assert!(win.try_find(("search-result", 0usize)).is_none());
+        win.click("result-regex", cx);
+    });
+    frame(cx, window, |win, cx| {
+        assert!(win.find(("search-result", 0usize)).visible());
+        win.click("result-filter", cx);
+        win.press("secondary-a", cx);
+        win.input("[", cx);
+    });
+    frame(cx, window, |win, cx| {
+        assert!(win.find("result-filter-error").visible());
+        assert!(win.try_find(("search-result", 0usize)).is_none());
+        win.within("result-filter").click("clean", cx);
+    });
+    frame(cx, window, |win, _| {
+        assert!(win.try_find("result-filter-error").is_none());
+        assert!(win.find(("search-result", 1usize)).visible());
     });
 }
 

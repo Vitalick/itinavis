@@ -592,7 +592,7 @@ impl Render for SpaceAnalysis {
                                 .on_click(cx.listener(move |view, _, _, cx| {
                                     view.expanded = !view.expanded;
                                     let _ =
-                                        host.update(cx, |_, cx| cx.emit(PaneEvent::ExpandAnalysis));
+                                        host.update(cx, |_, cx| cx.emit(PaneEvent::ExpandActivity));
                                     cx.notify();
                                 })),
                         )
@@ -605,7 +605,7 @@ impl Render for SpaceAnalysis {
                                 .tooltip(label("job_close"))
                                 .on_click(move |_, _, cx| {
                                     let _ =
-                                        close.update(cx, |_, cx| cx.emit(PaneEvent::CloseAnalysis));
+                                        close.update(cx, |_, cx| cx.emit(PaneEvent::CloseActivity));
                                 }),
                         )
                     }),

@@ -433,11 +433,15 @@ impl Workspace {
                 // Refresh all affected strips, but make at most one sound.
                 let enabled = cx.update(|cx| {
                     let mut enabled = false;
+                    let mut sources = Vec::new();
                     for target in Self::workspaces(cx).collect::<Vec<_>>() {
                         let w = target.read(cx);
                         let mut refresh = false;
                         for slot in w.files.values().filter(|s| s.belongs_to(&live)) {
                             refresh = true;
+                            if !slot.terminal_tab {
+                                sources.push(slot.pane.clone());
+                            }
                             enabled |= w.settings.transfer.sound_disconnect
                                 && (!slot.terminal_tab
                                     || slot
@@ -448,6 +452,9 @@ impl Workspace {
                         if refresh {
                             cx.notify(target.entity_id());
                         }
+                    }
+                    for pane in sources {
+                        pane.update(cx, FilePane::disconnect_searches);
                     }
                     enabled
                 });

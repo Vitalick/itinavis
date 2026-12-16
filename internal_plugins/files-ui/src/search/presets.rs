@@ -187,7 +187,7 @@ impl Search {
                 div()
                     .flex()
                     .flex_col()
-                    .h_24()
+                    .min_h_24()
                     .pr_3()
                     .overflow_y_scrollbar()
                     .when(p.saved.is_empty() && p.error.is_none(), |d| {

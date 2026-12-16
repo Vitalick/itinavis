@@ -432,14 +432,14 @@ fn dot_name_and_native_hidden_attribute_are_independent_on_windows() {
     let mut entry = Entry::posix(".config".into(), Kind::File, Some(0));
     entry.hidden = false;
     let mut options = PaneOptions::default();
-    assert!(super::filter::visible(&entry, "", options));
+    assert!(super::filter::visible(&entry, options));
     options.show_dots = false;
-    assert!(!super::filter::visible(&entry, "", options));
+    assert!(!super::filter::visible(&entry, options));
     options.show_dots = true;
     entry.hidden = true;
-    assert!(!super::filter::visible(&entry, "", options));
+    assert!(!super::filter::visible(&entry, options));
     options.show_hidden = true;
-    assert!(super::filter::visible(&entry, "", options));
+    assert!(super::filter::visible(&entry, options));
 }
 
 #[gpui_kit::test]
@@ -1283,7 +1283,8 @@ async fn inline_filter_previews_names_and_keeps_only_committed_masks(cx: &mut Te
         win.input("О", cx);
     });
     pane.update(cx, |p, _| {
-        assert!(p.entries.is_empty());
+        assert_eq!(p.entries.len(), 1);
+        assert!(p.filter_mode().partial);
         assert!(p.masks.is_empty());
     });
     act(cx, |win, cx| win.within("filter-mask").click("clean", cx));
@@ -1305,7 +1306,8 @@ async fn inline_filter_previews_names_and_keeps_only_committed_masks(cx: &mut Te
     act(cx, |win, cx| win.press("enter", cx));
     pane.update(cx, |p, _| {
         assert_eq!(p.masks.len(), 1);
-        assert_eq!(p.masks[0].as_ref(), "ОТ*?.txt");
+        assert_eq!(p.masks[0].0.as_ref(), "ОТ*?.txt");
+        assert_eq!(p.masks[0].1, crate::FilterMode::default());
         assert_eq!(p.selected_items().len(), 1);
     });
     act(cx, |win, cx| {
@@ -1337,6 +1339,17 @@ async fn inline_filter_previews_names_and_keeps_only_committed_masks(cx: &mut Te
         assert!(p.mask.is_empty());
         assert!(p.filter_bar.is_none());
         assert_eq!(p.entries.len(), 4);
+    });
+    pane.update(cx, |p, cx| p.set_filter("О", cx));
+    act(cx, |win, cx| win.click("filter-partial", cx));
+    pane.update(cx, |p, _| {
+        assert!(p.entries.is_empty());
+        assert_eq!(p.filter_mode(), crate::FilterMode::EXACT);
+    });
+    act(cx, |win, cx| win.click("filter-regex", cx));
+    pane.update(cx, |p, _| {
+        assert!(p.filter_mode().regex);
+        assert_eq!(p.entries.len(), 1);
     });
     pane.update(cx, |p, cx| p.set_filter("a*", cx));
     act(cx, |win, cx| {

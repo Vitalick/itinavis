@@ -14,6 +14,7 @@ pub(crate) use windows::{LayoutWriter, WindowPlacement, initial_bounds};
 #[derive(Default)]
 pub(crate) struct ResumeView {
     filter: String,
+    filter_mode: itinavis_files_ui::FilterMode,
     position: itinavis_files_ui::PanePosition,
     pub(crate) linked_files: Option<EntityId>,
 }
@@ -56,6 +57,8 @@ struct SavedTab {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     filter: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    filter_mode: Option<itinavis_files_ui::FilterMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     columns: Option<itinavis_files_ui::ColumnSet>,
     #[serde(default)]
     position: itinavis_files_ui::PanePosition,
@@ -74,6 +77,7 @@ impl SavedTab {
             navigation,
             design: None,
             filter: String::new(),
+            filter_mode: None,
             columns: None,
             position: Default::default(),
             linked_files: None,
@@ -162,16 +166,19 @@ impl Workspace {
         let mut groups: BTreeMap<_, _> = self
             .groups
             .iter()
-            .map(|(&id, group)| {
+            .filter_map(|(&id, group)| {
+                let origin = self.files[&group.active].pane.read(cx).activity_origin(cx);
                 let mut selected = 0;
                 let mut tabs = Vec::new();
+                let mut activity_only = true;
                 let defaults = self.settings.columns_for(id);
                 for &tab in &group.tabs {
                     let slot = &self.files[&tab];
                     let pane = slot.pane.read(cx);
-                    if pane.is_analysis() {
+                    if pane.is_activity() {
                         continue;
                     }
+                    activity_only = false;
                     let folder = pane.folder();
                     let mut resume = Resume::capture(slot, cx);
                     if !named {
@@ -202,7 +209,7 @@ impl Workspace {
                     {
                         continue;
                     }
-                    if tab == group.active {
+                    if tab == group.active || origin == Some(slot.pane.entity_id()) {
                         selected = tabs.len();
                     }
                     let pending = slot.resume.as_ref().and(slot.resume_view.as_deref());
@@ -250,32 +257,50 @@ impl Workspace {
                         } else {
                             String::new()
                         },
+                        filter_mode: (resume.is_none() || addon_files).then(|| {
+                            pending.map_or_else(|| pane.filter_mode(), |view| view.filter_mode)
+                        }),
                         resume,
                         columns,
                     });
                 }
+                if activity_only {
+                    // Search terms and results are session-local. A detached
+                    // search must not restore as a second empty folder window.
+                    layout.close(id);
+                    return None;
+                }
                 if tabs.is_empty() {
                     tabs.push(SavedTab::local(self.settings.startup.navigation));
                 }
-                (id, SavedGroup { selected, tabs })
+                Some((id, SavedGroup { selected, tabs }))
             })
             .collect();
         for (group, index, target) in links {
             groups.get_mut(&group).unwrap().tabs[index].linked_files =
                 references.get(&target).copied();
         }
+        let mut ratios = self.ratios.clone();
+        let active = if groups.is_empty() {
+            layout = Layout::Pane(0);
+            ratios.clear();
+            0
+        } else {
+            let current = self.group(self.active);
+            if groups.contains_key(&current) {
+                current
+            } else {
+                layout.panes()[0]
+            }
+        };
         SavedLayout {
             version: 1,
             // A new startup preference must take precedence over this window on restart.
             startup: self.layout_startup,
             layout,
-            active: if groups.is_empty() {
-                0
-            } else {
-                self.group(self.active)
-            },
+            active,
             groups,
-            ratios: self.ratios.clone(),
+            ratios,
             servers_pinned: self.server_view.visible && self.server_view.pinned,
             server_view: {
                 let mut state = self.server_view;
@@ -301,6 +326,12 @@ impl Workspace {
     /// Keep a single writer after the first window closes. Retain its panes
     /// when the user then closes the rest of the desktop.
     pub(crate) fn finish_layout(&mut self, cx: &mut Context<Self>) {
+        if !self.secondary_window
+            && let Some(placement) = &self.placement
+            && let Err(error) = placement.save()
+        {
+            self.settings_error = Some(error.to_string());
+        }
         self.save_layout(cx);
         if self.secondary_window {
             // The last real tab can have moved out of the primary window.
@@ -534,6 +565,9 @@ impl Workspace {
                 if matches!(resume, Resume::AddonFiles { .. }) || tab.linked_files.is_some() {
                     slot.resume_view = Some(Box::new(ResumeView {
                         filter: tab.filter,
+                        filter_mode: tab
+                            .filter_mode
+                            .unwrap_or(itinavis_files_ui::FilterMode::EXACT),
                         position: tab.position,
                         linked_files: None,
                     }));
@@ -559,7 +593,14 @@ impl Workspace {
                         columns.local = local;
                         p.set_columns(columns, cx);
                     }
-                    p.set_filter(&tab.filter, cx);
+                    if !tab.filter.is_empty() {
+                        p.set_filter_with_mode(
+                            &tab.filter,
+                            tab.filter_mode
+                                .unwrap_or(itinavis_files_ui::FilterMode::EXACT),
+                            cx,
+                        );
+                    }
                     p.restore_position(tab.position, cx);
                 }
                 p.set_path_locked(tab.locked && restored, cx);

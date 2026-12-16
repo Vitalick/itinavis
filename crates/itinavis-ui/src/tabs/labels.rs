@@ -89,7 +89,7 @@ impl Workspace {
         if let Some(attempt) = &slot.attempt {
             return attempt.read(cx).tab_tooltip();
         }
-        if let Some(summary) = slot.pane.read(cx).analysis_summary(cx) {
+        if let Some(summary) = slot.pane.read(cx).activity_summary(cx) {
             return format!("{}\n{summary}", self.display_name(id, cx));
         }
         let mut lines = vec![match &slot.resume {
