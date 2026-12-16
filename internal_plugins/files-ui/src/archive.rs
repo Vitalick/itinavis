@@ -33,6 +33,16 @@ pub(crate) fn format(path: &Path) -> Option<Format> {
     }
 }
 
+#[cfg(target_os = "linux")]
+mod appimage;
+
+pub fn app_image(path: &Path) -> bool {
+    cfg!(target_os = "linux")
+        && path
+            .extension()
+            .is_some_and(|s| s.eq_ignore_ascii_case("appimage"))
+}
+
 pub fn supported(path: &Path) -> bool {
     matches!(
         format(path),
@@ -49,7 +59,11 @@ pub fn name(location: &Location) -> Option<&str> {
 }
 
 pub fn tag(location: &Location) -> Option<&'static str> {
-    match format(Path::new(name(location)?))? {
+    let path = Path::new(name(location)?);
+    if app_image(path) {
+        return Some("AppImage");
+    }
+    match format(path)? {
         Format::Zip => Some("ZIP"),
         Format::Tar => Some("TAR"),
         Format::TarGz => Some("TGZ"),
@@ -121,6 +135,8 @@ impl Index {
 }
 
 enum Contents {
+    #[cfg(target_os = "linux")]
+    AppImage(Box<backhand::FilesystemReader<'static>>),
     Zip(zip::ZipArchive<File>),
     Tar(File, bool),
 }
@@ -184,6 +200,8 @@ pub fn open(path: &Path, temporary: Option<tempfile::TempDir>) -> io::Result<Loc
             drop(tar);
             Contents::Tar(file, gzip)
         }
+        #[cfg(target_os = "linux")]
+        _ if app_image(path) => appimage::mount(file, &mut index)?,
         _ => return Err(io::ErrorKind::Unsupported.into()),
     };
     Ok(Location {
@@ -255,6 +273,8 @@ impl FileSource for Mount {
             .lock()
             .map_err(|_| io::ErrorKind::InvalidData)?;
         match &mut *data {
+            #[cfg(target_os = "linux")]
+            Contents::AppImage(fs) => appimage::open_member(fs, index, size),
             Contents::Zip(zip) => read_member(zip.by_index(index)?, size),
             Contents::Tar(file, gzip) => {
                 let mut tar = tar_stream(file, *gzip)?;

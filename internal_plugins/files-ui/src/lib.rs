@@ -1067,6 +1067,25 @@ impl FilePane {
     }
 
     pub fn open(&mut self, cx: &mut Context<Self>) {
+        self.open_entry(false, cx);
+    }
+
+    pub fn open_external(&mut self, cx: &mut Context<Self>) {
+        self.open_entry(true, cx);
+    }
+
+    fn app_bundle(&self, entry: &Entry) -> bool {
+        cfg!(target_os = "macos")
+            && entry.kind == Kind::Folder
+            && (self.folder.source.as_ref() as &dyn std::any::Any)
+                .is::<itinavis_files::LocalFiles>()
+            && entry
+                .path
+                .extension()
+                .is_some_and(|s| s.eq_ignore_ascii_case("app"))
+    }
+
+    fn open_entry(&mut self, external: bool, cx: &mut Context<Self>) {
         if self.can_interrupt_navigation() {
             self.interrupt_navigation(cx);
             return;
@@ -1087,10 +1106,12 @@ impl FilePane {
             return;
         };
         match entry.kind {
-            Kind::Folder => self.navigate(entry.path.clone(), None, cx),
-            Kind::File => cx.emit(PaneEvent::Launch {
+            Kind::Folder if !(external && self.app_bundle(entry)) => {
+                self.navigate(entry.path.clone(), None, cx)
+            }
+            Kind::File | Kind::Folder => cx.emit(PaneEvent::Launch {
                 file: self.folder.at(entry.path.clone()),
-                external: false,
+                external,
             }),
             Kind::Other => {}
         }
@@ -1302,7 +1323,11 @@ impl FilePane {
                 if toggle {
                     pane.mark(cx);
                 } else if event.click_count() == 2 {
-                    pane.open(cx);
+                    let launch = pane.current().is_some_and(|entry| {
+                        pane.app_bundle(entry)
+                            || (entry.kind == Kind::File && archive::app_image(&entry.path))
+                    });
+                    pane.open_entry(launch, cx);
                 }
             }))
             .map(|row| {
@@ -1335,21 +1360,18 @@ impl FilePane {
         let path = Arc::<Path>::from(path);
         let marks = Arc::new(self.marked.clone());
         // The context menu requests the system association even for archives.
-        if self.entries[i].kind == Kind::File {
+        if self.entries[i].kind == Kind::File || self.app_bundle(&self.entries[i]) {
             let target = path.clone();
             let owner = cx.weak_entity();
-            menu = menu.item(
-                menu_item(label("open"), "", None).on_click(move |_, _, cx| {
+            menu = menu.item(menu_item(label("open"), "Ctrl+Enter", None).on_click(
+                move |_, _, cx| {
                     let _ = owner.update(cx, |p, cx| {
-                        if let Some(file) = p.selected_file().filter(|f| f.path == *target) {
-                            cx.emit(PaneEvent::Launch {
-                                file,
-                                external: true,
-                            });
+                        if p.current().is_some_and(|e| e.path == *target) {
+                            p.open_external(cx);
                         }
                     });
-                }),
-            );
+                },
+            ));
         }
         for (key, shortcut, action) in [
             ("rename_entry", "F2", None),

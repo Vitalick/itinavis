@@ -119,6 +119,8 @@ On the first save after an upgrade, Itinavis backs up the old `appearance` file 
 
 ## File panes
 
+**Ctrl+Enter** on Windows and Linux or **⌘Enter** on macOS uses the same action as **Open** in the context menu. On macOS, **Enter** browses a local `.app` folder. On Linux, **Enter** opens a type 2 `.AppImage` as a read-only SquashFS archive without running it. Double-click or use **Open** to launch the application. An AppImage needs execute permission.
+
 Press **Enter** or double-click to run a program or open a file with its default application. **F3** opens the built-in viewer. ZIP, TAR and compressed TAR archives (`.tgz`, `.tar.gz`) open in a separate read-only tab in the current pane. To use the system application for an archive, choose **Open** from the context menu. Right-click, or hold the right button if you use it for selection.
 
 Before opening a remote file or an archive member, Itinavis shows the source and temporary destination. Cancelling skips the copy. Changes to a temporary copy are not sent back. Save any changes you want to keep elsewhere before closing Itinavis.

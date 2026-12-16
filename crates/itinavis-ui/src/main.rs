@@ -72,6 +72,7 @@ actions!(
         ToggleMenuWithAlt,
         ShortcutHelp,
         OpenEntry,
+        OpenExternalEntry,
         ParentFolder,
         RefreshFolder,
         CopyFile,
@@ -902,6 +903,9 @@ impl Workspace {
             .on_action(
                 cx.listener(|w, _: &OpenEntry, win, cx| w.perform(menus::Item::Open, win, cx)),
             )
+            .on_action(cx.listener(|w, _: &OpenExternalEntry, _, cx| {
+                w.update_pane(cx, FilePane::open_external);
+            }))
             .on_action(
                 cx.listener(|w, _: &ParentFolder, _, cx| w.update_pane(cx, FilePane::parent)),
             )
@@ -1300,6 +1304,15 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("home", FirstItem, context),
         KeyBinding::new("end", LastItem, context),
         KeyBinding::new("enter", OpenEntry, context),
+        KeyBinding::new(
+            if cx.platform_info().is_mac() {
+                "cmd-enter"
+            } else {
+                "ctrl-enter"
+            },
+            OpenExternalEntry,
+            context,
+        ),
         KeyBinding::new("backspace", ParentFolder, context),
         KeyBinding::new("f2", RenameEntry, context),
         KeyBinding::new("f3", ViewFile, context),

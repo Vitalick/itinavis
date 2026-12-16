@@ -68,7 +68,11 @@ fn system_open(path: &Path) -> io::Result<()> {
     #[cfg(not(target_os = "macos"))]
     let mut command = {
         use std::os::unix::fs::PermissionsExt;
-        if std::fs::metadata(path)?.permissions().mode() & 0o111 != 0 {
+        let executable = std::fs::metadata(path)?.permissions().mode() & 0o111 != 0;
+        if archive::app_image(path) && !executable {
+            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        }
+        if executable && !archive::supported(path) {
             let mut command = Command::new(path);
             if let Some(parent) = path.parent() {
                 command.current_dir(parent);
@@ -100,7 +104,7 @@ fn prepare(file: &Location, external: bool, temp: Option<TempDir>) -> io::Result
         None => return Err(io::ErrorKind::PermissionDenied.into()),
     };
     if !external {
-        if archive::supported(&path) {
+        if archive::supported(&path) || archive::app_image(&path) {
             return archive::open(&path, temp).map(Ready::Archive);
         }
         // Only a registered, enabled archive provider with an explicit
@@ -350,7 +354,20 @@ mod tests {
         .unwrap();
         cx.run_until_parked();
         for action in [
-            "menu", "down", "enter", "marking", "hold", "release", "down", "enter", "double",
+            "menu",
+            "down",
+            "enter",
+            "marking",
+            "hold",
+            "release",
+            "down",
+            "enter",
+            if cfg!(target_os = "macos") {
+                "cmd-enter"
+            } else {
+                "ctrl-enter"
+            },
+            "double",
         ] {
             let delay = if action == "release" { 650 } else { 300 };
             cx.background_executor
@@ -402,7 +419,10 @@ mod tests {
             cx.run_until_parked();
         }
         cx.update(|cx| {
-            assert_eq!(cx.global::<Copies>().opened, [path.clone(), path]);
+            assert_eq!(
+                cx.global::<Copies>().opened,
+                [path.clone(), path.clone(), path]
+            );
             assert_eq!(w.read(cx).files.len(), initial + 2);
             assert_eq!(
                 archive::tag(w.read(cx).active_pane(cx).folder()),
