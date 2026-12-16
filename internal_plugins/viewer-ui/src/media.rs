@@ -46,7 +46,27 @@ pub(super) struct Picture {
     pub height: u32,
     pub document: Option<Document>,
     pub transparent: bool,
+    pub format: Option<image::ImageFormat>,
     pub xml: Option<gpui_kit::SharedString>,
+}
+
+pub(super) fn mismatched_extension(format: image::ImageFormat, name: &str) -> Option<&str> {
+    let ext = std::path::Path::new(name).extension()?.to_str()?;
+    (!ext.is_empty()
+        && !format
+            .extensions_str()
+            .iter()
+            .any(|known| known.eq_ignore_ascii_case(ext)))
+    .then_some(ext)
+}
+
+#[test]
+fn jpeg_signature_with_an_unrelated_suffix_is_flagged() {
+    let fmt = image::guess_format(b"\xff\xd8\xff\xe0\0\x10JFIF").unwrap();
+    assert_eq!(mismatched_extension(fmt, "mesh.stl"), Some("stl"));
+    for name in ["file.JpG", "file.jpeg", "unnamed"] {
+        assert_eq!(mismatched_extension(fmt, name), None);
+    }
 }
 
 impl Picture {
@@ -69,6 +89,7 @@ impl Picture {
             height,
             document,
             transparent,
+            format: None,
             xml: None,
         })
     }
@@ -252,9 +273,11 @@ pub(super) fn load(
                 Err(_) => display(Err(ErrorKind::InvalidData.into())),
             });
         }
-        return Ok(display(
-            raster::decode(&bytes).and_then(|pixels| Picture::new(pixels, None)),
-        ));
+        return Ok(display(raster::decode(&bytes).and_then(|pixels| {
+            let mut picture = Picture::new(pixels, None)?;
+            picture.format = image::guess_format(&bytes).ok();
+            Ok(picture)
+        })));
     }
     let mut preview = viewer.read(&file.path, bytes.as_slice())?;
     if preview.format == itinavis_viewer::Format::Text {

@@ -1919,3 +1919,4 @@ plugins_no_options: "У этого плагина нет отдельных па
 pref_read_ini: "Открыть файл INI…"
 pref_import_panels: "Файловые панели, вкладки и оформление · wincmd.ini"
 pref_import_connections: "Подключения к серверам · XML"
+image_format_mismatch: "Внутри {format} · расширение .{ext}"

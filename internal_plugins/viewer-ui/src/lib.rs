@@ -356,6 +356,20 @@ impl PreviewPane {
                         .on_click(cx.listener(|p, _, _, cx| p.turn(1, cx))),
                 );
         } else {
+            if let Some(format) = picture.format {
+                let kind = format!("{format:?}").to_ascii_uppercase();
+                let mut detail = div().text_xs().whitespace_nowrap();
+                if let Some(ext) = media::mismatched_extension(format, &self.name) {
+                    detail = detail.text_color(cx.theme().warning).child(
+                        label("image_format_mismatch")
+                            .replace("{format}", &kind)
+                            .replace("{ext}", ext),
+                    );
+                } else {
+                    detail = detail.text_color(cx.theme().muted_foreground).child(kind);
+                }
+                controls = controls.child(detail);
+            }
             controls = controls.child(
                 div()
                     .text_xs()
