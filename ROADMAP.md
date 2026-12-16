@@ -26,6 +26,14 @@ While the pointer is over a result row, the rows will stay in place. The scan wi
 
 As soon as the pointer leaves the result rows, the table will sort by the latest values and the pause indicator will disappear. Hovering over the header or empty space will keep live sorting active.
 
+### Terminal font
+
+On macOS, Windows and Linux, the terminal will use the system’s default monospaced font so that characters and columns line up.
+
+Under **Settings > Terminal**, choose an installed monospaced font for local and SSH terminals or restore the system default. A font set in an SSH profile will take precedence for that connection.
+
+If a font specified in imported settings or an SSH profile is missing on the destination computer, Itinavis will automatically select that system’s default monospaced font.
+
 ### Add keys to the macOS SSH agent
 
 Itinavis 0.3.1 can use keys already loaded in the macOS `ssh-agent`. In 0.4.0, you’ll be able to add a key to the agent from Itinavis.
