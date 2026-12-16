@@ -756,12 +756,12 @@ async fn retry_chooses_a_file_without_discarding_the_failed_login_on_cancel(
     cx: &mut TestAppContext,
 ) {
     use super::AuthMethod;
+    // Keep retry pending while the UI checks the new key and cancels. A real
+    // login thread can otherwise wake the test scheduler after teardown.
+    cx.update(|cx| cx.set_global(PendingHandshake::default()));
     let (temp, window, _w, attempt) = login_tab(cx).await;
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     cx.update_window(window, |_, win, cx| {
         attempt.update(cx, |a, cx| {
-            a.request.options.host = "127.0.0.1".into();
-            a.request.options.port = listener.local_addr().unwrap().port();
             a.request.method = AuthMethod::Password;
             a.problem = Some("ssh_rejected_password");
             a.notify(cx);
