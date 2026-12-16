@@ -326,8 +326,8 @@ mod tests {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             assert!(win.find("file-places").visible());
-            assert_eq!(win.find(pin()).selected(), Some(true));
-            assert_ne!(win.find("place_downloads").selected(), Some(true));
+            assert_eq!(win.find(pin()).checked(), Some(true));
+            assert_ne!(win.find("place_downloads").checked(), Some(true));
             assert!(
                 win.find("places-computer").bounds().top()
                     < win.find("place_downloads").bounds().top()
@@ -346,10 +346,10 @@ mod tests {
                 win.find("places-computer").bounds().top()
                     > win.find("place_downloads").bounds().top()
             );
-            assert_eq!(win.find("place_downloads").selected(), Some(true));
+            assert_eq!(win.find("place_downloads").checked(), Some(true));
             win.click("places-computer", cx);
             assert!(pane.read(cx).is_computer());
-            assert_eq!(win.find("places-computer").selected(), Some(true));
+            assert_eq!(win.find("places-computer").checked(), Some(true));
             win.click(pin(), cx);
         })
         .unwrap();
@@ -393,7 +393,7 @@ mod tests {
             assert!(win.try_find("places-computer").is_none());
             assert!(win.try_find("place_home").is_none());
             assert_eq!(
-                win.find(path_id(Path::new("/work"), "volume")).selected(),
+                win.find(path_id(Path::new("/work"), "volume")).checked(),
                 Some(true)
             );
             win.click(root(), cx);
@@ -405,9 +405,9 @@ mod tests {
             pane.update(cx, |p, cx| p.set_path_locked(false, cx));
             win.click(root(), cx);
             win.render_frame(cx);
-            assert_eq!(win.find(root()).selected(), Some(true));
+            assert_eq!(win.find(root()).checked(), Some(true));
             assert_eq!(
-                win.find(path_id(Path::new("/work"), "volume")).selected(),
+                win.find(path_id(Path::new("/work"), "volume")).checked(),
                 Some(false)
             );
             assert!(win.find("remote-listing-progress").visible());

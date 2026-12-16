@@ -58,9 +58,9 @@ impl FilePane {
             error: None,
             _events: events,
         });
-        field.update(cx, |f,cx| {
-            f.focus(win,cx);
-            f.select_all(win,cx);
+        field.update(cx, |f, cx| {
+            f.focus(win, cx);
+            f.select_all(win, cx);
         });
         cx.notify();
     }
