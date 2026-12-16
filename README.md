@@ -147,7 +147,7 @@ Click a drive button or use the selector for more drives. The active drive shows
 | Ctrl+F12 / Ctrl+F10 | Edit the name filter above the list. It stays visible while active. Ctrl+F10 clears it. |
 | Insert / Ctrl+click / Ctrl+A | Mark items or toggle all marks. Insert advances the cursor. |
 | Shift+click / Shift+arrows / Shift+Space | Select a range. Shift+Space marks from the anchor to the cursor. |
-| Space | Toggle a mark. By default marking a local folder also measures it. Under **Settings > File panes > Mouse and keys**, choose what Space does and whether right-click opens a menu or marks items. In selection mode, drag with the right button to mark multiple rows. Hold for a second or press Shift+F10 for the menu. |
+| Space | Toggle a mark. By default marking a local folder also measures it. Under **Settings > File panes > Mouse and keys**, choose what Space does and whether right-click opens a menu or marks items. Set **Right mouse button** to **Selection** and drag over rows to mark them. Start on a marked row to clear marks. Hold for a second or press Shift+F10 for the menu. |
 | Ctrl+Shift+S | Analyze the current or selected folder, or return to an existing size map. |
 | Ctrl+Shift+E | Inspect skipped paths and errors after a partial scan. |
 | Ctrl+F / Alt+F7 | Open a new file search. Enter starts it. Select a result with Up or Down, then press F3 to preview or Enter to reveal it. |
@@ -163,7 +163,7 @@ Click a drive button or use the selector for more drives. The active drive shows
 | F8 / Delete | Review the list and choose recycling or confirm permanent deletion. |
 | Ctrl+Down | Focus the local command line or switch from SFTP to the linked SSH terminal. |
 
-**Batch rename.** Select files or folders in one directory and press **Ctrl+M**. The tab previews names as you type. For example, enter `DSCF` in **Find** and `Trip-` in **Replace with** to turn `DSCF0295.jpg` into `Trip-0295.jpg`. Clear **Include extension** to keep replacements in the stem. The contents of the files stay unchanged.
+**Batch rename.** Select files or folders in one directory and press **Ctrl+M**. The preview opens in the current pane and updates as you type. Use **Fill window** to see more columns, then **Restore size** to return to the split view. For example, enter `DSCF` in **Find** and `Trip-` in **Replace with** to turn `DSCF0295.jpg` into `Trip-0295.jpg`. Clear **Include extension** to keep replacements in the stem. The contents of the files stay unchanged.
 
 - The name and extension masks start at `[N]` and `[E]`. Try `[YMD]_[C]_[N-4-]` for the modification date, a counter and the last four characters of the stem. Sort the preview to change the counter order.
 - Use `a|b` and `x|y` to replace two strings together. In regular expressions, use `$1` for the first capture. **Replace whole name** uses just the substituted match. **F2** opens saved presets. **Name list** loads one name per line or sends the list to a text editor that waits until you close the file.
