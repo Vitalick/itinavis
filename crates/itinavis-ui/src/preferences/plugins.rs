@@ -20,6 +20,30 @@ pub(super) struct Plugins {
 }
 
 impl Plugins {
+    pub(super) fn snapshot(&mut self, cx: &App) -> Result<plugin_settings::State, String> {
+        self.read_inputs(cx)?;
+        self.draft
+            .as_ref()
+            .map(Draft::snapshot)
+            .ok_or_else(|| label("plugins_read_error"))
+    }
+
+    pub(super) fn import(
+        &mut self,
+        state: plugin_settings::State,
+        installed: &std::collections::BTreeSet<String>,
+        win: &mut Window,
+        cx: &mut Context<Preferences>,
+    ) -> Result<usize, String> {
+        let mut draft = self
+            .draft
+            .clone()
+            .ok_or_else(|| label("plugins_read_error"))?;
+        let missing = draft.import(state, installed, registry().entries())?;
+        self.load(draft, win, cx);
+        Ok(missing)
+    }
+
     pub(super) fn new(win: &mut Window, cx: &mut Context<Preferences>) -> Self {
         let filter = cx.new(|cx| InputState::new(win, cx).placeholder(label("plugins_filter")));
         cx.subscribe(&filter, |form, _, event, cx| {

@@ -3,6 +3,7 @@ mod associations;
 mod extras;
 mod pages;
 mod plugins;
+mod portability;
 mod samples;
 mod start_folders;
 mod transfers;
@@ -120,6 +121,7 @@ enum Role {
 }
 
 struct Preferences {
+    transfer_notice: Option<String>,
     owner: WeakEntity<Workspace>,
     draft: Settings,
     original: Option<Vec<u8>>,
@@ -286,11 +288,7 @@ impl Preferences {
         {
             self.draft.configured = true;
         }
-        for rule in &mut self.draft.viewers.formats {
-            if let Some(input) = self.patterns.get(rule.kind.name()) {
-                rule.patterns = input.read(cx).value().trim().to_owned();
-            }
-        }
+        self.collect_patterns(cx);
         let pending = match self.associations.read(cx).prepare(win, cx) {
             Ok(pending) => pending,
             Err(error) => {
@@ -352,6 +350,7 @@ impl Preferences {
             cx.notify();
         });
         self.error = None;
+        self.transfer_notice = None;
         self.reset_layout = false;
         self.update_session = false;
         cx.notify();
@@ -367,7 +366,10 @@ impl Preferences {
             .border_color(cx.theme().border)
             .pt_3()
             .gap_2()
+            .flex_wrap()
             .justify_end()
+            .child(self.portability(cx))
+            .child(div().flex_1())
             .child(
                 Button::new("cancel")
                     .label(label("cancel"))
@@ -626,6 +628,20 @@ impl Render for Preferences {
             .flex_col()
             .text_sm()
             .gap_3()
+            .when_some(
+                self.transfer_notice
+                    .clone()
+                    .filter(|_| self.error.is_none()),
+                |d, text| {
+                    d.child(
+                        div()
+                            .id("settings-notice")
+                            .test_support()
+                            .text_sm()
+                            .child(text),
+                    )
+                },
+            )
             .when_some(self.error.clone(), |d, error| {
                 d.child(
                     div()
@@ -662,6 +678,14 @@ impl Workspace {
         }
         let old = std::mem::replace(&mut self.settings, next);
         self.settings.viewers.size_units.apply();
+        self.configure_viewers(cx);
+        self.settings_error = None;
+        for &id in self.files.keys() {
+            self.update_tab_settings(id, Some(&old), cx);
+        }
+    }
+
+    pub(super) fn configure_viewers(&self, cx: &mut Context<Self>) {
         if let Some(editor) = &self.editor {
             editor.update(cx, |ed, cx| ed.configure(self.settings.viewers.clone(), cx));
         }
@@ -669,10 +693,6 @@ impl Workspace {
             preview
                 .pane
                 .update(cx, |pane, _| pane.configure(self.settings.viewers.clone()));
-        }
-        self.settings_error = None;
-        for &id in self.files.keys() {
-            self.update_tab_settings(id, Some(&old), cx);
         }
     }
 
@@ -752,6 +772,7 @@ impl Workspace {
             })
             .detach();
             Preferences {
+                transfer_notice: None,
                 owner,
                 search,
                 plugins: plugins::Plugins::new(window, cx),

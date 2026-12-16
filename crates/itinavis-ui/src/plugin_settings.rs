@@ -7,8 +7,9 @@ use itinavis_plugins::{
 use serde_json::Value;
 use std::{collections::BTreeSet, io, path::Path};
 
-#[derive(Clone, Default, PartialEq)]
-struct State {
+#[derive(Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct State {
     excluded: BTreeSet<String>,
     values: Values,
 }
@@ -22,12 +23,50 @@ impl State {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct Draft {
     base: State,
     edited: State,
 }
 
 impl Draft {
+    pub(crate) fn snapshot(&self) -> State {
+        self.edited.clone()
+    }
+
+    // Merge known fields into the draft. A backup from a different machine
+    // cannot add a plugin, disable the core, or erase local-only options.
+    pub(crate) fn import(
+        &mut self,
+        data: State,
+        installed: &BTreeSet<String>,
+        entries: &[Entry],
+    ) -> Result<usize, String> {
+        let mut next = self.clone();
+        let mut skipped = 0;
+        for (id, fields) in data.values {
+            let Some(entry) = entries.iter().find(|e| e.id == id) else {
+                skipped += fields.len();
+                continue;
+            };
+            for (key, value) in fields {
+                let Some(field) = entry.settings().iter().find(|f| f.key == key) else {
+                    skipped += 1;
+                    continue;
+                };
+                if !field.accepts(&value) {
+                    return Err(format!("{} · {id} / {key}", label("settings_error")));
+                }
+                next.set(&id, &key, value);
+            }
+        }
+        for entry in entries.iter().filter(|e| installed.contains(&e.id)) {
+            next.toggle(entry, !data.excluded.contains(&entry.id));
+        }
+        self.edited = next.edited;
+        Ok(skipped)
+    }
+
     pub(crate) fn read() -> io::Result<Self> {
         Ok(Self::new(State::read()?))
     }
@@ -232,6 +271,58 @@ mod tests {
             .find(|e| e.id == id)
             .unwrap()
             .clone()
+    }
+
+    #[test]
+    fn portable_plugins_merge_checks_values_and_preserves_machine_only_modules() {
+        let files = sample("files");
+        let viewer = sample("viewer");
+        let mut draft = Draft::new(State::default());
+        draft.toggle(&viewer, false);
+        let mut incoming = State::default();
+        incoming.excluded.insert("files".into());
+        incoming
+            .values
+            .entry("not-installed".into())
+            .or_default()
+            .insert("missing".into(), json!("old"));
+        let entries = [files.clone(), viewer.clone()];
+        assert_eq!(
+            draft
+                .import(incoming, &BTreeSet::from(["files".into()]), &entries)
+                .unwrap(),
+            1
+        );
+        assert!(draft.checked(&files));
+        assert!(!draft.checked(&viewer));
+        draft
+            .import(
+                State::default(),
+                &BTreeSet::from(["viewer".into()]),
+                &entries,
+            )
+            .unwrap();
+        assert!(draft.checked(&viewer));
+        if let Some(entry) = registry()
+            .entries()
+            .iter()
+            .find(|e| !e.settings().is_empty())
+        {
+            let key = entry.settings()[0].key.clone();
+            let mut invalid = State::default();
+            invalid
+                .values
+                .entry(entry.id.clone())
+                .or_default()
+                .insert(key, json!(["invalid"]));
+            let before = draft.snapshot();
+            assert!(
+                draft
+                    .import(invalid, &BTreeSet::new(), registry().entries())
+                    .is_err()
+            );
+            assert!(draft.snapshot() == before);
+        }
     }
 
     #[test]

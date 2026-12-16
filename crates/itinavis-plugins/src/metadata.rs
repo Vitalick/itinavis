@@ -111,7 +111,8 @@ impl Setting {
         local(&self.description, lang, "")
     }
 
-    pub(super) fn accepts(&self, value: &Value) -> bool {
+    /// Validate a proposed preference before changing the settings draft.
+    pub fn accepts(&self, value: &Value) -> bool {
         match (&self.default, value) {
             (Value::Bool(_), Value::Bool(_)) => self.choices.is_empty(),
             (Value::String(_), Value::String(s)) => {

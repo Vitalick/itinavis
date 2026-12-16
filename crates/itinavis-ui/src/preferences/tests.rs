@@ -6,6 +6,81 @@ use itinavis_files_ui::{FileDesign, FileLayout};
 use std::sync::Arc;
 
 #[gpui_kit::test]
+async fn portable_settings_are_staged_and_cancelled_or_applied_with_plugins(
+    cx: &mut TestAppContext,
+) {
+    let temp = tempfile::tempdir().unwrap();
+    let export = temp.path().join("settings.json");
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(920.), px(660.)));
+    let action = |cx: &mut TestAppContext, id: &'static str| {
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            if id == "ctrl-," {
+                win.press(id, cx);
+            } else {
+                assert!(win.find(id).visible(), "{id}");
+                win.click(id, cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    let original = cx.update(|cx| workspace.read(cx).settings.options.compact);
+    action(cx, "ctrl-,");
+    action(cx, "settings-export");
+    assert!(cx.did_prompt_for_new_path());
+    cx.simulate_new_path_selection(|_| Some(export.clone()));
+    cx.run_until_parked();
+    let mut json: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&export).unwrap()).unwrap();
+    assert_eq!(json["format"], "itinavis-preferences-v1");
+    assert!(json["plugins"]["values"].is_object());
+    assert!(json["plugins"]["excluded"].is_array());
+    assert!(json["preferences"]["startup_profile"].is_null());
+    json["preferences"]["options"]["compact"] = (!original).into();
+    let external = cx.update(|cx| workspace.read(cx).settings.viewers.external);
+    json["preferences"]["viewers"]["external"] = (!external).into();
+    std::fs::write(&export, serde_json::to_vec(&json).unwrap()).unwrap();
+    for finish in ["cancel", "ok"] {
+        if finish == "ok" {
+            action(cx, "ctrl-,");
+        }
+        action(cx, "settings-import");
+        cx.simulate_path_prompt_response(|_| Some(vec![export.clone()]));
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.find("settings-notice").visible());
+        })
+        .unwrap();
+        assert_eq!(
+            cx.update(|cx| workspace.read(cx).settings.options.compact),
+            original
+        );
+        action(cx, finish);
+    }
+    let saved = Settings::read();
+    assert_eq!(saved.options.compact, !original);
+    assert_eq!(saved.viewers.external, external);
+}
+
+#[gpui_kit::test]
 async fn compact_settings_keep_sections_listing_and_startup_controls_reachable(
     cx: &mut TestAppContext,
 ) {
