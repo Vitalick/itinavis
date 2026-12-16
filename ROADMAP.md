@@ -6,6 +6,16 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 ## Planned for 0.4.0
 
+### Launch applications and browse packages and archives
+
+In a file pane, **Ctrl+Enter** on Windows and Linux or **⌘Enter** on macOS will perform the same action as **Open** in the right-click menu.
+
+| Selected item | Enter | Double-click | Open or keyboard shortcut |
+| --- | --- | --- | --- |
+| Executable file, including Windows `.exe` files and executables without an extension on Linux and macOS | Run the program | Run the program | Run the program |
+| macOS `.app` bundle or Linux AppImage | Browse the contents in Itinavis without launching the app | Launch the app | Launch the app |
+| Supported archive | Browse the archive in Itinavis | Browse the archive in Itinavis | Open in the system’s default application for this archive type |
+
 ### Add keys to the macOS SSH agent
 
 Itinavis 0.3.1 can use keys already loaded in the macOS `ssh-agent`. In 0.4.0, you’ll be able to add a key to the agent from Itinavis.
