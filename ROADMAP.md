@@ -26,6 +26,8 @@ While the pointer is over a result row, the rows will stay in place. The scan wi
 
 As soon as the pointer leaves the result rows, the table will sort by the latest values and the pause indicator will disappear. Hovering over the header or empty space will keep live sorting active.
 
+Hovering over a size map tile will show the size in a readable unit alongside the exact byte count, for example **1.5 GiB (1,610,612,736 bytes)**. Digit grouping and the decimal separator will follow the interface language. The tooltip will also keep the path and percentage shares.
+
 ### Terminal font
 
 On macOS, Windows and Linux, the terminal will use the system’s default monospaced font so that characters and columns line up.
@@ -33,6 +35,15 @@ On macOS, Windows and Linux, the terminal will use the system’s default monosp
 Under **Settings > Terminal**, choose an installed monospaced font for local and SSH terminals or restore the system default. A font set in an SSH profile will take precedence for that connection.
 
 If a font specified in imported settings or an SSH profile is missing on the destination computer, Itinavis will automatically select that system’s default monospaced font.
+
+### Terminal alerts and new output
+
+Local and SSH terminals will respond to audible (BEL) and visual bell signals from the shell or running program. For example, a shell may signal when you press Backspace at the start of a line or Tab with no matching completions. A keystroke alone will never trigger an alert.
+
+- Under **Settings > Terminal**, choose a system sound, a visual cue, both or neither. Preview the alert and mute sound for an individual tab.
+- For a visual alert, briefly highlight the terminal border and show a small notice without taking focus. Combine repeated signals while a key is held down.
+- Mark a background tab with a bell icon until you return to it. Keep this indicator separate from the unread output marker.
+- When you scroll up to read earlier lines, keep your place as output arrives. Show a **New output ↓** button to jump to the latest line and resume automatic scrolling.
 
 ### Add keys to the macOS SSH agent
 
