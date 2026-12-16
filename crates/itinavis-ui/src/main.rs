@@ -23,7 +23,6 @@ mod versions;
 mod view;
 #[cfg(all(test, target_os = "windows"))]
 mod visual_check;
-use commands::PathAction;
 use gpui_kit::component::{
     WindowExt,
     dialog::DialogButtonProps,
@@ -444,8 +443,8 @@ impl Workspace {
             pane,
             window,
             move |workspace, pane, event, win, cx| match event {
-                PaneEvent::Renamed(folder) => {
-                    workspace.refresh_panes(folder, None, cx);
+                PaneEvent::Renamed(folder, path) => {
+                    workspace.refresh_panes(folder, path.as_deref().map(|p| (pane, p)), cx);
                     for other in Workspace::other_workspaces(cx) {
                         other.update(cx, |w, cx| w.refresh_panes(folder, None, cx));
                     }

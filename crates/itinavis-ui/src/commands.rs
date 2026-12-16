@@ -129,20 +129,12 @@ use std::{
     process::{Command, Stdio},
 };
 
-#[derive(Clone, Copy)]
-pub(super) enum PathAction {
-    Create,
-    Rename,
-}
-
 struct PathForm {
     field: Entity<InputState>,
     dialog: Option<gpui_kit::component::dialog::DialogId>,
     folder: Location,
-    original: Option<PathBuf>,
     pane: Entity<FilePane>,
     owner: WeakEntity<Workspace>,
-    action: PathAction,
     busy: bool,
     error: Option<String>,
 }
@@ -162,23 +154,13 @@ impl PathForm {
             cx.notify();
             return false;
         };
-        if self.original.as_ref() == Some(&path) {
-            return true;
-        }
         self.error = None;
         self.busy = true;
         cx.notify();
         let folder = self.folder.clone();
-        let original = self.original.clone();
         let job = cx.background_spawn(async move {
-            if let Some(original) = original {
-                folder
-                    .at(original)
-                    .rename(std::ffi::OsStr::new(name.as_str()))
-            } else {
-                folder.source.create_dir(&path)?;
-                Ok(path)
-            }
+            folder.source.create_dir(&path)?;
+            Ok::<_, io::Error>(path)
         });
         cx.spawn_in(win, async move |this, cx| {
             let result = job.await;
@@ -212,20 +194,15 @@ impl PathForm {
 
 impl Render for PathForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let key = match self.action {
-            PathAction::Create => "folder_name",
-            PathAction::Rename => "new_name",
-        };
         div()
             .flex()
             .flex_col()
             .gap_2()
             .text_sm()
-            .when(self.original.is_some(), |d| d.child(label(key)))
             .child(
                 Input::new(&self.field)
                     .id("path-entry")
-                    .aria_label(label(key))
+                    .aria_label(label("folder_name"))
                     .disabled(self.busy),
             )
             .when(self.busy, |d| d.child(label("working")))
@@ -1229,47 +1206,23 @@ impl Workspace {
         window.on_next_frame(move |win, cx| focus.update(cx, |field, cx| field.focus(win, cx)));
     }
 
-    pub(super) fn path_dialog(
-        &self,
-        action: PathAction,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn create_folder_dialog(&self, window: &mut Window, cx: &mut Context<Self>) {
         let pane = self.files[&self.active].pane.clone();
         let view = pane.read(cx);
+        if !view.can_create() {
+            return;
+        }
         let folder = view.folder().clone();
-        let (initial, title, button, original) = match action {
-            PathAction::Create if view.can_create() => {
-                (String::new(), label("folder_name"), "create", None)
-            }
-            PathAction::Rename if view.writable() && view.has_single_selection() => {
-                let Some(item) = view.selected_items().pop() else {
-                    return;
-                };
-                let Ok(name) = folder.source.transfer_name(&item.path) else {
-                    return;
-                };
-                let name = name.to_string_lossy().into_owned();
-                let title = format!("{} · {name}", label("rename"));
-                (name, title, "rename", Some(item.path))
-            }
-            _ => return,
-        };
-        let field = cx.new(|cx| {
-            let mut field = InputState::new(window, cx).default_value(initial);
-            field.select_all(window, cx);
-            field
-        });
+        let title = label("folder_name");
+        let field = cx.new(|cx| InputState::new(window, cx));
         let focus = field.clone();
         let owner = cx.weak_entity();
         let form = cx.new(|_| PathForm {
             field,
             dialog: None,
             folder,
-            original,
             pane,
             owner,
-            action,
             busy: false,
             error: None,
         });
@@ -1284,7 +1237,7 @@ impl Workspace {
             dialog
                 .confirm()
                 .title(title.clone())
-                .button_props(buttons(button))
+                .button_props(buttons("create"))
                 .child(content.clone())
                 .on_cancel(move |_, _, cx| !cancel.read(cx).busy)
                 .on_ok(move |_, win, cx| submit.update(cx, |form, cx| form.submit(win, cx)))

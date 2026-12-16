@@ -3,6 +3,7 @@ pub use activity::{Activities, ActivityKind};
 mod address;
 mod appearance;
 mod batch;
+mod rename;
 mod system_icons;
 pub use system_icons::FileIcon;
 mod design;
@@ -80,7 +81,7 @@ use std::{
 
 pub enum PaneEvent {
     OpenActivity(Entity<FilePane>),
-    Renamed(Location),
+    Renamed(Location, Option<PathBuf>),
     CloseActivity,
     ExpandActivity,
     DropFiles(Box<FolderDrop>),
@@ -162,6 +163,7 @@ pub struct FilePane {
     active: bool,
     path_locked: bool,
     address: Option<address::Editor>,
+    rename: Option<rename::Editor>,
     restore: Option<PanePosition>,
     scroll: UniformListScrollHandle,
     error: Option<String>,
@@ -285,6 +287,7 @@ impl FilePane {
             active: true,
             path_locked: false,
             address: None,
+            rename: None,
             restore: None,
             scroll: Default::default(),
             error: None,
@@ -778,6 +781,7 @@ impl FilePane {
         if self.is_activity() {
             return;
         }
+        self.rename = None;
         if self.sizes.map_after_open.as_ref() != Some(&target.path) {
             self.sizes.map_after_open = None;
         }
@@ -1126,7 +1130,10 @@ impl FilePane {
                 |row| self.folder_drop(row, i, cx),
             )
             .when(
-                entry.kind != Kind::Other && self.ready() && !self.nested_map_selection(),
+                entry.kind != Kind::Other
+                    && self.ready()
+                    && self.rename.is_none()
+                    && !self.nested_map_selection(),
                 |row| {
                     row.on_drag(FileDrag::default(), move |drag, _, _, cx| {
                         drag.start(&drag_owner, i, &drag_path, cx)
@@ -1453,6 +1460,21 @@ impl FilePane {
                 let available = width - if sidebar && tall_sidebar { 12.5 } else { 0. };
                 d.child(self.browser_header(available, places, compact, options.show_path, cx))
             })
+            .when_some(
+                self.rename.as_ref().and_then(|r| r.error.clone()),
+                |d, message| {
+                    d.child(
+                        div()
+                            .id("rename-error")
+                            .test_support()
+                            .role(Role::Alert)
+                            .text_color(cx.theme().danger)
+                            .px_3()
+                            .py_1()
+                            .child(message),
+                    )
+                },
+            )
             .when_some(self.error.as_ref(), |d, error| {
                 let message = format!("{} · {error}", label("failed"));
                 d.child(

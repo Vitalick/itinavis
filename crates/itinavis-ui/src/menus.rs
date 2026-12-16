@@ -552,7 +552,7 @@ impl Workspace {
             return;
         }
         match cmd {
-            Rename => self.path_dialog(PathAction::Rename, win, cx),
+            Rename => self.update_pane(cx, |pane, cx| pane.begin_rename(win, cx)),
             Batch => self.update_pane(cx, |p, cx| p.batch_rename(win, cx)),
             View => self.view_file(win, cx),
             Properties => self.property_dialog(win, cx),
@@ -561,7 +561,7 @@ impl Workspace {
             ExternalEditor => self.edit_file(cx),
             Copy | CopyTo => self.copy_file(win, cx),
             Move | MoveTo | Delete => self.confirm_file(cmd == Delete, win, cx),
-            Create => self.path_dialog(PathAction::Create, win, cx),
+            Create => self.create_folder_dialog(win, cx),
             Open => self.update_pane(cx, FilePane::open),
             Path => self.update_pane(cx, |p, cx| p.edit_path(win, cx)),
             Refresh => self.update_pane(cx, FilePane::reload),

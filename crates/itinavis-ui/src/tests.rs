@@ -167,6 +167,7 @@ async fn rename_checks_collisions_and_keeps_each_panes_command_draft(cx: &mut Te
     let name = |cx: &mut TestAppContext, text: &str| {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
+            assert!(win.try_find("ok").is_none());
             assert_eq!(win.find("path-entry").value(), Some(text));
             assert_eq!(win.find("path-entry").focused(), Some(true));
         })
@@ -388,6 +389,14 @@ async fn file_actions_respect_the_parent_row_command_focus_and_raw_folder_name(
         settle_dialog(cx);
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
+            let row = win
+                .find(Arc::<std::path::Path>::from(entry.as_path()))
+                .bounds();
+            assert!(
+                row.contains(&win.find("path-entry").bounds().center()),
+                "{key}"
+            );
+            assert!(win.try_find("ok").is_none());
             assert_eq!(win.find("path-entry").value(), Some("[docs]"), "{key}");
             assert_eq!(win.find("path-entry").focused(), Some(true), "{key}");
         })

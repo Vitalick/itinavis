@@ -220,7 +220,7 @@ impl FilePane {
         name: SharedString,
         selected: bool,
         marked: bool,
-        cx: &App,
+        cx: &Context<Self>,
     ) -> Div {
         let style = self.options.selection;
         let title = style
@@ -237,7 +237,7 @@ impl FilePane {
             .items_center()
             .gap_1()
             .child(self.entry_icon(entry, marked, 1., cx))
-            .child(title)
+            .child(self.editable_name(Some(entry), title, cx))
     }
 
     fn cells(&self, mut make: impl FnMut(usize, &Column, Pixels) -> AnyElement) -> Div {

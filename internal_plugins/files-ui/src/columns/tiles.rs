@@ -86,7 +86,7 @@ impl FilePane {
         name: SharedString,
         selected: bool,
         marked: bool,
-        cx: &App,
+        cx: &Context<Self>,
     ) -> Div {
         let compact = self.layout() == FileLayout::Gallery && self.table.tiles.compact_strip.get();
         let size = if compact {
@@ -129,7 +129,8 @@ impl FilePane {
                     .when_some(self.ink(selected, marked, cx), |d, color| {
                         d.text_color(color)
                     })
-                    .child(name),
+                    .child(name)
+                    .map(|title| self.editable_name(entry, title, cx)),
             )
     }
 

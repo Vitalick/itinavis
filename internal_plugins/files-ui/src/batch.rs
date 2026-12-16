@@ -538,7 +538,7 @@ impl Batch {
                     }
                 }
                 if let Some(host) = &s.host {
-                    let _ = host.update(cx, |_, cx| cx.emit(PaneEvent::Renamed(target)));
+                    let _ = host.update(cx, |_, cx| cx.emit(PaneEvent::Renamed(target, None)));
                 }
                 cx.notify();
             });
