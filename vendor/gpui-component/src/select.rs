@@ -584,6 +584,13 @@ where
                         .when(allow_open, |this| {
                             this.on_click(cx.listener(Self::toggle_menu))
                         })
+                        .map(|trigger| {
+                            crate::motion::hover_fill(
+                                trigger,
+                                allow_open.then_some(cx.theme().button_hover),
+                            )
+                            .pressed_color(cx.theme().button_active)
+                        })
                         .child(
                             h_flex()
                                 .flex_row_dir(cx)

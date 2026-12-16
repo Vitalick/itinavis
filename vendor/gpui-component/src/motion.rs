@@ -148,6 +148,13 @@ pub struct HoverFill<E: Element + StatefulInteractiveElement + Styled + ParentEl
     border: Option<Hsla>,
 }
 
+impl<E: Element + StatefulInteractiveElement + Styled + ParentElement> HoverFill<E> {
+    pub(crate) fn pressed_color(mut self, color: Hsla) -> Self {
+        self.active = Some(color);
+        self
+    }
+}
+
 /// Animate a custom row without introducing an extra layout or hit-test box.
 pub fn hover_fill<E: Element + StatefulInteractiveElement + Styled + ParentElement>(
     base: E,

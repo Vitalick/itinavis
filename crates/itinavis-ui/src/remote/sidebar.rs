@@ -1,5 +1,6 @@
 use super::*;
 use gpui_kit::component::{
+    button::ButtonCustomVariant,
     resizable::{HandleEdge, resize_handle},
     tooltip::Tooltip,
 };
@@ -42,8 +43,10 @@ fn rail_button(
     icon: assets::IconName,
     active: bool,
     win: &Window,
+    cx: &App,
 ) -> Button {
-    let font_size = win.rem_size() * 0.75;
+    let scale = win.scale_factor();
+    let font_size = (win.rem_size() * 0.8125 * scale).round() / scale;
     let text: SharedString = title.clone().into();
     let run = win.text_style().to_run(text.len());
     let line =
@@ -51,7 +54,7 @@ fn rail_button(
             .shape_line(text.clone(), font_size, std::slice::from_ref(&run), None);
     // The label runs along the vertical axis. Account for the icon, gap,
     // both end insets and fractional glyph bounds before laying out the rail.
-    let inset = win.rem_size() * 2.25;
+    let inset = win.rem_size() * 2.;
     let extent = line.width.ceil();
     let height = extent + inset;
     let minimum = extent * 0.85 + inset;
@@ -60,29 +63,47 @@ fn rail_button(
         move |bounds, _, win, cx| {
             let available = (bounds.size.height - px(2.)).max(px(1.));
             let line = if available < extent {
-                win.text_system()
-                    .shape_line(text, font_size * (available / extent), &[run], None)
+                win.text_system().shape_line(
+                    text,
+                    (font_size * (available / extent) * scale).floor() / scale,
+                    &[run],
+                    None,
+                )
             } else {
                 line
             };
-            let center = bounds.center().scale(win.scale_factor());
-            let turn = TransformationMatrix::unit()
-                .translate(center)
-                .rotate(Radians(-std::f32::consts::FRAC_PI_2))
-                .translate(point(-center.x, -center.y));
+            // Start the horizontal run on the pixel grid, then rotate its
+            // rasterized glyphs exactly once. Rotating around a fractional
+            // centre resamples the strokes and blurs alternating labels.
+            let center = bounds.center();
             let height = bounds.size.width;
-            let origin = bounds.center() - point(line.width / 2., height / 2.);
+            let origin = bounds.origin.map(|v| (v * scale).round() / scale);
+            let turn = TransformationMatrix {
+                rotation_scale: [[0., 1.], [-1., 0.]],
+                translation: [
+                    f32::from((center.x - origin.y - height / 2.) * scale).round(),
+                    f32::from((center.y + origin.x + line.width / 2.) * scale).round(),
+                ],
+            };
             let _ = line.paint_transformed(origin, height, TextAlign::Left, None, turn, win, cx);
         },
     )
     .w_full()
     .flex_1()
     .min_h_0();
+    // The rail itself is close to the usual ghost hover colour. Tint its
+    // actual surface so the change stays visible in both themes.
+    let ink = cx.theme().sidebar_foreground;
+    let variant = ButtonCustomVariant::new(cx)
+        .foreground(ink)
+        .hover(ink.opacity(0.09))
+        .active(ink.opacity(0.17));
     Button::new(id)
         .occlude()
         .small()
         .compact()
-        .ghost()
+        .custom(variant)
+        .selected(active)
         .toggled(active)
         .accessibility_label(title.clone())
         .tooltip(title)
@@ -91,7 +112,7 @@ fn rail_button(
         .flex_shrink_1()
         .min_h(minimum)
         .px_0()
-        .py_1()
+        .py_0p5()
         .child(
             div()
                 .size_full()
@@ -375,6 +396,7 @@ impl Workspace {
                                 assets::IconName::MonitorDot,
                                 shown,
                                 window,
+                                cx,
                             )
                             .tooltip(format!("{title}  {}", itinavis::shortcut("Ctrl+N")))
                             .on_click(cx.listener(|w, _, win, cx| w.toggle_servers(win, cx))),
@@ -387,6 +409,7 @@ impl Workspace {
                                     assets::IconName::BookOpen,
                                     library,
                                     window,
+                                    cx,
                                 )
                                 .on_click(cx.listener(|w, _, win, cx| w.toggle_library(win, cx))),
                             )

@@ -416,6 +416,102 @@ async fn footer_hints_only_add_missing_information(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn footer_interpolates_from_the_actual_button_fill_and_cancels_outside(
+    cx: &mut TestAppContext,
+) {
+    use crate::settings::Appearance;
+    use gpui_kit::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, point};
+    use std::time::Duration;
+    let dir = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: dir.path().into(),
+    };
+    let (window, _) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(false);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1200.), px(750.)));
+    cx.run_until_parked();
+    let id = Item::Create.label();
+    let frame = |cx: &mut TestAppContext, ms| {
+        cx.background_executor
+            .advance_clock(Duration::from_millis(ms));
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let bounds = win.find(id).bounds().scale(win.scale_factor());
+            win.painted_quads()
+                .iter()
+                .find_map(|q| {
+                    (q.bounds.contains(&bounds.center())
+                        && (q.bounds.size.width - bounds.size.width).as_f32().abs() <= 1.)
+                        .then(|| q.background.as_solid())
+                        .flatten()
+                })
+                .expect("footer button background")
+        })
+        .unwrap()
+    };
+    for mode in [Appearance::Light, Appearance::Dark] {
+        let (rest, hover, down) = cx
+            .update_window(window, |_, win, cx| {
+                win.activate_window();
+                mode.apply(win, cx);
+                win.simulate_mouse_move(point(px(1.), px(1.)), cx);
+                win.render_frame(cx);
+                let t = cx.theme();
+                (t.button.opacity(0.86), t.button_hover, t.button_active)
+            })
+            .unwrap();
+        assert_eq!(frame(cx, 120), rest);
+        cx.update_window(window, |_, win, cx| win.hover(id, cx))
+            .unwrap();
+        let moving = frame(cx, 32);
+        assert_ne!(moving, rest);
+        assert_ne!(moving, hover);
+        assert_eq!(frame(cx, 80), hover);
+        cx.update_window(window, |_, win, cx| {
+            win.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: win.find(id).bounds().center(),
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            win.render_frame(cx);
+        })
+        .unwrap();
+        let pressing = frame(cx, 20);
+        assert_ne!(pressing, hover);
+        assert_ne!(pressing, down);
+        assert_eq!(frame(cx, 50), down);
+        cx.update_window(window, |_, win, cx| {
+            win.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: point(px(1.), px(1.)),
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            win.render_frame(cx);
+            assert!(!win.has_active_dialog(cx));
+        })
+        .unwrap();
+        assert_eq!(frame(cx, 120), rest);
+    }
+}
+
+#[gpui_kit::test]
 async fn footer_paints_available_commands_in_both_themes(cx: &mut TestAppContext) {
     use crate::settings::Appearance;
     use gpui_kit::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput};

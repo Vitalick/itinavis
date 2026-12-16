@@ -15,7 +15,7 @@ pub(super) fn apply(theme: &mut Theme) {
     let control = pair(0xffffff, 0x393b3f);
     let hover = pair(0xecedef, 0x343539);
     let selected = pair(0xe5e4ed, 0x3d3c47);
-    let pressed = pair(0xd9dade, 0x494b50);
+    let pressed = pair(0xd5d6e0, 0x53555c);
     let edge = pair(0xc6c8cc, 0x4c4e53);
     let c = &mut theme.colors;
 
@@ -91,7 +91,7 @@ pub(super) fn apply(theme: &mut Theme) {
     c.secondary_active = pressed;
     c.button = control;
     c.button_foreground = text;
-    c.button_hover = pair(0xf1f1f5, 0x414349);
+    c.button_hover = pair(0xe9eaf0, 0x45474d);
     c.button_active = pressed;
     c.button_primary = accent;
     c.button_primary_foreground = on_accent;
@@ -219,8 +219,8 @@ mod tests {
             for bg in [c.title_bar, hover, open] {
                 readable(ink, bg);
             }
-            assert_ne!(c.button, c.button_hover);
-            assert_ne!(c.button_hover, c.button_active);
+            check_contrast(c.button, c.button_hover, 1.15);
+            check_contrast(c.button_hover, c.button_active, 1.15);
             for bg in [c.button, c.button_hover, c.button_active] {
                 readable(c.button_foreground, bg);
                 check_contrast(c.button_primary, bg, 3.);

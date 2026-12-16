@@ -690,20 +690,56 @@ impl RenderOnce for Button {
             super::logical_corners_edges(self.border_corners, self.border_edges, cx);
         let mut base = self.base;
         let children = self.children;
-        let instance_style = base.style().clone();
-        let mut normal_style = style.normal(self.outline, cx);
-        let motion = (interactive && !selected && !cx.reduce_motion()).then(|| {
-            let (state, [hover, press]) = Pointer::attach(self.id.clone(), window, cx);
-            if hover > 0. {
-                normal_style.tint(style.hovered(self.outline, cx), hover);
+        let mut instance_style = base.style().clone();
+        let normal_style = style.normal(self.outline, cx);
+        let selected_style = style.selected(self.outline, cx);
+        // Builder colours are the resting surface. Resolve them before interpolating:
+        // replaying them afterwards would paint over every frame of the transition.
+        let mut resting = if selected {
+            selected_style
+        } else {
+            normal_style
+        };
+        if let Some(bg) = instance_style
+            .background
+            .as_ref()
+            .and_then(|fill| fill.color())
+        {
+            resting.bg = bg;
+        }
+        resting.border = instance_style.border_color.unwrap_or(resting.border);
+        resting.fg = instance_style.text.color.unwrap_or(resting.fg);
+        let hovered = |cx: &mut App| {
+            if selected {
+                resting.emphasized(0.08)
+            } else {
+                style.hovered(self.outline, cx)
             }
-            if press > 0. {
-                normal_style.tint(style.active(self.outline, cx), press);
+        };
+        let pressed = |cx: &mut App| {
+            if selected {
+                resting.emphasized(0.17)
+            } else {
+                style.active(self.outline, cx)
+            }
+        };
+        let motion = (interactive && !cx.reduce_motion()).then(|| {
+            let (state, [hover, press]) = Pointer::attach(self.id.clone(), window, cx);
+            if hover > 0. || press > 0. {
+                let mut paint = resting;
+                if hover > 0. {
+                    paint.tint(hovered(cx), hover);
+                }
+                if press > 0. {
+                    paint.tint(pressed(cx), press);
+                }
+                instance_style.background = Some(paint.bg.into());
+                instance_style.border_color = Some(paint.border);
+                instance_style.text.color = Some(paint.fg);
             }
             state
         });
         let on_hover = self.on_hover.filter(|_| hoverable);
-        let selected_style = style.selected(self.outline, cx);
         let disabled_style = style.disabled(self.outline, cx);
         let icon_size = self.icon_size.unwrap_or_else(|| match self.size {
             Size::Size(v) => Size::Size(v * 0.75),
@@ -806,33 +842,30 @@ impl RenderOnce for Button {
                         })
                     })
             })
-            .when(
-                interactive && (!selected || self.active_style.is_some()),
-                |this| {
-                    this.active(|this| {
-                        let this = if selected || motion.is_some() {
-                            this
-                        } else {
-                            let active_style = style.active(self.outline, cx);
-                            this.bg(active_style.bg)
-                                .border_color(active_style.border)
-                                .text_color(active_style.fg)
-                        };
-                        match &self.active_style {
-                            Some(caller_style) => this.refine_style(caller_style),
-                            None => this,
-                        }
-                    })
-                },
-            )
+            .when(interactive, |this| {
+                this.active(|this| {
+                    let this = if motion.is_some() {
+                        this
+                    } else {
+                        let active_style = pressed(cx);
+                        this.bg(active_style.bg)
+                            .border_color(active_style.border)
+                            .text_color(active_style.fg)
+                    };
+                    match &self.active_style {
+                        Some(caller_style) => this.refine_style(caller_style),
+                        None => this,
+                    }
+                })
+            })
             .hover(|this| {
                 // Always register the hover style: GPUI only refreshes the cached
                 // hover state while one is present. If a selected button skipped it,
                 // the stale state would keep hover colors after unselecting.
-                if !interactive || selected || motion.is_some() {
+                if !interactive || motion.is_some() {
                     return this;
                 }
-                let hover_style = style.hovered(self.outline, cx);
+                let hover_style = hovered(cx);
                 this.bg(hover_style.bg)
                     .border_color(hover_style.border)
                     .text_color(hover_style.fg)
@@ -1031,6 +1064,7 @@ impl RenderOnce for Button {
     }
 }
 
+#[derive(Clone, Copy)]
 struct ButtonVariantStyle {
     bg: Background,
     border: Hsla,
@@ -1040,6 +1074,16 @@ struct ButtonVariantStyle {
 }
 
 impl ButtonVariantStyle {
+    // Keep the selected tint visible, even when the variant uses the same
+    // background for selected and pressed.
+    fn emphasized(mut self, amount: f32) -> Self {
+        if let Some(bg) = self.bg.as_solid() {
+            self.bg = mix(bg, self.fg, amount).into();
+        }
+        self.border = mix(self.border, self.fg, amount);
+        self
+    }
+
     fn tint(&mut self, other: Self, amount: f32) {
         if let (Some(a), Some(b)) = (self.bg.as_solid(), other.bg.as_solid()) {
             self.bg = mix(a, b, amount).into();
