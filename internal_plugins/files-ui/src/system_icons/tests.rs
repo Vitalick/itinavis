@@ -102,3 +102,76 @@ fn shell_returns_visible_folder_document_and_program_images_at_each_scale() {
         assert!(folder != document && local != program);
     }
 }
+
+#[test]
+fn remote_sources_and_file_type_mode_never_read_individual_icons() {
+    use crate::{IconDetails, IconMode, IconOptions};
+    use itinavis_files::drives::DriveKind;
+    let path = std::env::temp_dir().join("launch.desktop");
+    let file = IconKey::by_type(&path, false);
+    let mut options = IconOptions {
+        network: IconDetails::Both,
+        ..Default::default()
+    };
+    assert_eq!(IconKey::for_drive(&path, false, None, options, false), file);
+    assert_eq!(
+        IconKey::for_drive(&path, false, Some(DriveKind::Removable), options, false),
+        file
+    );
+    options.mode = IconMode::ByType;
+    assert_eq!(
+        IconKey::for_drive(&path, false, Some(DriveKind::Local), options, false),
+        file
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn network_lookups_require_an_explicit_opt_in_for_each_kind() {
+    use crate::{IconDetails, IconOptions};
+    use itinavis_files::drives::DriveKind;
+    let exe = Path::new(r"\\server\share\tool.exe");
+    let shortcut = Path::new(r"Z:\link.lnk");
+    let key = |path, network| {
+        IconKey::for_drive(
+            path,
+            false,
+            Some(DriveKind::Network),
+            IconOptions {
+                network,
+                ..Default::default()
+            },
+            false,
+        )
+    };
+    assert_eq!(key(exe, IconDetails::Both), IconKey::Network(exe.into()));
+    assert_eq!(
+        key(exe, IconDetails::Shortcuts),
+        IconKey::by_type(exe, false)
+    );
+    assert_eq!(
+        key(shortcut, IconDetails::Shortcuts),
+        IconKey::Network(shortcut.into())
+    );
+    assert_eq!(
+        key(shortcut, IconDetails::Programs),
+        IconKey::by_type(shortcut, false)
+    );
+}
+
+#[test]
+fn refresh_invalidates_shared_associations_and_only_the_current_folders_items() {
+    let mut state = super::State::default();
+    let folder = Path::new("docs");
+    let association = (IconKey::File("txt".into()), 16);
+    let item = (IconKey::Local(folder.join("file"), false), 16);
+    let other = (IconKey::Local("other/folder".into(), true), 16);
+    for key in [&association, &item, &other] {
+        state.ready.insert(key.clone(), Cached::new(None));
+    }
+    state.invalidate(Some(folder));
+    assert!(state.ready[&association].stale && state.ready[&item].stale);
+    assert!(!state.ready[&other].stale);
+    state.invalidate(None);
+    assert!(state.ready[&other].stale);
+}

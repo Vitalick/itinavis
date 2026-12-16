@@ -266,7 +266,6 @@ async fn compact_settings_keep_sections_listing_and_startup_controls_reachable(
             "viewer-size-units",
             "startup_listing",
             "file_design",
-            "hidden_badge",
             "show_hidden",
             "dim_hidden",
         ]
@@ -277,6 +276,27 @@ async fn compact_settings_keep_sections_listing_and_startup_controls_reachable(
             controls.extend(["show_system", "dot_files"].map(ElementId::from));
         }
         check_page(win, cx, controls);
+        win.click("pref_icons", cx);
+        win.render_frame(cx);
+        check_page(
+            win,
+            cx,
+            [
+                "icons_mode",
+                "icons_local",
+                "icons_network",
+                "icons_removable",
+                "icons_list",
+                "icons_tiles",
+                "icons_shortcuts",
+                "hidden_badge",
+                "icons_system_badge",
+                "icons_bind",
+                "icons_folder",
+            ]
+            .map(ElementId::from)
+            .to_vec(),
+        );
         assert!(win.find("settings-search").visible());
         win.click("startup_view", cx);
         win.render_frame(cx);

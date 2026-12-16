@@ -68,6 +68,7 @@ pub struct PaneOptions {
     pub status_bar: bool,
     pub status_fields: StatusFields,
     pub hidden_overlay: bool,
+    pub icons: IconOptions,
     pub trailing_separator: bool,
     pub show_dots: bool,
     #[serde(deserialize_with = "read_selection")]
@@ -100,6 +101,7 @@ impl Default for PaneOptions {
             status_bar: true,
             status_fields: StatusFields::default(),
             hidden_overlay: true,
+            icons: IconOptions::default(),
             trailing_separator: false,
             show_dots: true,
             selection: SelectionStyle::default(),

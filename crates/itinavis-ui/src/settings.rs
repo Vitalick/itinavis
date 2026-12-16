@@ -137,6 +137,8 @@ pub struct Settings {
     #[serde(default)]
     pub imported: crate::migration::Saved,
     pub options: PaneOptions,
+    #[serde(default)]
+    pub icon_rules: Vec<itinavis_files_ui::IconRule>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pane_overrides: BTreeMap<PaneId, PaneOptions>,
     pub startup: Environment,
@@ -401,6 +403,7 @@ impl Settings {
             terminal_bell: Default::default(),
             buttons: lines.next() != Some("no_buttons"),
             command: lines.next() != Some("no_command"),
+            icon_rules: Vec::new(),
             options: PaneOptions {
                 compact: lines.next() == Some("compact"),
                 show_hidden: lines.next() != Some("no_dots"),

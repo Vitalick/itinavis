@@ -20,7 +20,7 @@ pub(super) struct Tiles {
 }
 
 impl FileLayout {
-    fn icon_size(self) -> f32 {
+    pub fn icon_size(self) -> f32 {
         match self {
             Self::LargeIcons => 4.5,
             Self::SmallIcons | Self::Gallery => 2.25,
@@ -98,8 +98,10 @@ impl FilePane {
             self.entry_icon(entry, marked, size, cx)
         } else {
             div()
-                .size(rems(size))
-                .child(Icon::new(IconName::ArrowUp).size(rems(size)))
+                .size(rems(self.options.icons.size(size).max(1.)))
+                .child(
+                    Icon::new(IconName::ArrowUp).size(rems(self.options.icons.size(size).max(1.))),
+                )
         };
         div()
             .size_full()
@@ -176,7 +178,8 @@ impl FilePane {
         let rem = window.rem_size();
         let layout = self.layout();
         let width = rem * layout.tile_width();
-        let height = rem * (layout.icon_size() + 1.5) + self.min_row_height().max(rem * 1.5);
+        let height = rem * (self.options.icons.size(layout.icon_size()).max(1.) + 1.5)
+            + self.min_row_height().max(rem * 1.5);
         let tiles = &self.table.tiles;
         let entries = div()
             .id("entries")

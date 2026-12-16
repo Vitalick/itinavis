@@ -79,11 +79,17 @@ impl Preferences {
                     "top_bar" | "side_bar" | "pref_rail" | "pref_command" | "buttons",
                 ) => "pref_visibility",
                 (Section::Bars, _) => "bar_order",
+                (Section::Icons, "icons_mode" | "icons_hint") => "pref_display_group",
+                (Section::Icons, "icons_list" | "icons_tiles") => "icons_sizes",
+                (Section::Icons, "icons_shortcuts" | "icons_system_badge" | "hidden_badge") => {
+                    "icons_overlay"
+                }
+                (Section::Icons, "icons_rules") => "icons_rules",
+                (Section::Icons, _) => "icons_detail",
                 (Section::Listing, "file_design" | "startup_listing") => "pref_layout_group",
-                (
-                    Section::Listing,
-                    "hidden_badge" | "show_hidden" | "dim_hidden" | "dot_files" | "show_system",
-                ) => "pref_hidden_group",
+                (Section::Listing, "show_hidden" | "dim_hidden" | "dot_files" | "show_system") => {
+                    "pref_hidden_group"
+                }
                 (Section::Listing, _) => "pref_display_group",
                 (Section::Startup, "ask_at_start" | "start_server" | "use_question") => {
                     "pref_session_group"
@@ -487,6 +493,7 @@ impl Preferences {
                     cx,
                 ),
             ],
+            Section::Icons => self.icon_fields(cx),
             Section::Listing => {
                 let columns = self.columns().local;
                 let mut fields = vec![
@@ -514,7 +521,6 @@ impl Preferences {
                         |p, (layout, brief)| p.set_listing(layout, brief),
                         cx,
                     ),
-                    self.pane_check("hidden_badge", |o| &mut o.hidden_overlay, cx),
                     self.pane_check("show_hidden", |o| &mut o.show_hidden, cx),
                     self.pane_check("dim_hidden", |o| &mut o.selection.dim_hidden, cx),
                 ];

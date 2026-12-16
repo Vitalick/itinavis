@@ -4,7 +4,7 @@ English | [Русский](ROADMAP.ru.md)
 
 For features available today, see the [user guide](docs/USER_GUIDE.md).
 
-## Planned for 0.4.0
+## 0.4.0 in development
 
 ### Launch applications and browse packages and archives
 

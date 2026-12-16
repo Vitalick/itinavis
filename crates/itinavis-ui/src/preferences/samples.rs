@@ -34,6 +34,7 @@ impl Preferences {
             }
             Section::Selection => return Some(self.selection_sample(cx)),
             Section::Listing => self.list_sample(cx),
+            Section::Icons => self.icon_sample(win, cx),
             Section::Tabs => {
                 let keys = "Ctrl+T  /  Ctrl+W";
                 let shift = "Ctrl+Shift+T  /  Ctrl+Shift+W";
@@ -103,7 +104,7 @@ impl Preferences {
                 .px_3()
                 .h_8()
                 .when(o.compact, |d| d.h_6())
-                .child(itinavis_files_ui::FileIcon::by_type(text.as_ref(), folder))
+                .child(o.icons.sample(folder, 1., cx))
                 .child(o.selection.name(text.into(), false, false, hidden, cx))
                 .when_some(bytes, |d, bytes| d.child(format_size(bytes, o.exact_bytes)))
         };

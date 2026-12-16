@@ -69,6 +69,7 @@ impl Drop for Apartment {
 
 pub(crate) fn load(key: &IconKey, edge: u32) -> Option<Arc<RenderImage>> {
     let (mut path, attributes) = match key {
+        IconKey::Network(path) => (path.as_os_str().encode_wide().collect(), 0),
         IconKey::Local(path, _) => {
             let path: Vec<u16> = path.as_os_str().encode_wide().collect();
             let drive = match path.as_slice() {

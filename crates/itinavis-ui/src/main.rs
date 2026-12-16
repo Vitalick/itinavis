@@ -319,7 +319,7 @@ impl Workspace {
             if w.settings.viewers.record_mode(&change.0, change.1) {
                 w.configure_viewers(cx);
                 for slot in w.files.values() {
-                    slot.pane.update(cx, |pane, _| w.setup_gallery(pane));
+                    slot.pane.update(cx, |pane, _| w.setup_file_content(pane));
                 }
                 w.save_settings(cx);
             }
@@ -359,7 +359,8 @@ impl Workspace {
         workspace
     }
 
-    fn setup_gallery(&self, pane: &mut FilePane) {
+    fn setup_file_content(&self, pane: &mut FilePane) {
+        pane.set_icon_rules(&self.settings.icon_rules);
         if !itinavis_plugins::enabled(itinavis_plugins::Plugin::Viewer) {
             return;
         }
@@ -394,7 +395,7 @@ impl Workspace {
                 slot.pane.read(cx).navigation()
             });
         pane.update(cx, |p, cx| {
-            self.setup_gallery(p);
+            self.setup_file_content(p);
             p.set_activities(self.activities.clone());
             p.set_active(self.active == id, cx);
             p.set_design(design, cx);

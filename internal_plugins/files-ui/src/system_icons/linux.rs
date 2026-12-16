@@ -1,19 +1,67 @@
-//! Freedesktop theme lookup on the icon worker. Only the theme and MIME
-//! databases are read, never the listed documents or their .desktop files.
+//! Freedesktop lookup runs on the icon worker. Only opted-in local launcher
+//! entries can supply a theme icon name. Never execute them or follow icon paths.
 use super::IconKey;
 use image::RgbaImage;
 use resvg::{tiny_skia, usvg};
 use std::{
+    cell::RefCell,
     collections::{HashMap, HashSet},
     env, fs,
+    io::Read,
     path::{Component, Path, PathBuf},
     process::Command,
-    sync::OnceLock,
+    sync::atomic::{AtomicUsize, Ordering},
+    time::Instant,
 };
 
+static GENERATION: AtomicUsize = AtomicUsize::new(0);
+
+pub(super) fn invalidate() {
+    GENERATION.fetch_add(1, Ordering::Relaxed);
+}
+
 pub(super) fn load(key: &IconKey, edge: u32) -> Option<RgbaImage> {
-    static DESKTOP: OnceLock<Desktop> = OnceLock::new();
-    DESKTOP.get_or_init(Desktop::discover).icon(key, edge)
+    thread_local! {
+        static DESKTOP: RefCell<Option<(usize, Instant, Desktop)>> = const { RefCell::new(None) };
+    }
+    DESKTOP.with_borrow_mut(|slot| {
+        let version = GENERATION.load(Ordering::Relaxed);
+        if slot.as_ref().is_none_or(|(old, time, _)| {
+            *old != version || time.elapsed() >= super::REFRESH_INTERVAL
+        }) {
+            *slot = Some((version, Instant::now(), Desktop::discover()));
+        }
+        slot.as_ref()?.2.icon(key, edge)
+    })
+}
+
+fn launcher_icon(path: &Path) -> Option<String> {
+    if !path.extension()?.eq_ignore_ascii_case("desktop")
+        || !path.symlink_metadata().ok()?.is_file()
+    {
+        return None;
+    }
+    let mut text = String::new();
+    fs::File::open(path)
+        .ok()?
+        .take(65536)
+        .read_to_string(&mut text)
+        .ok()?;
+    let mut header = false;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            header = line == "[Desktop Entry]";
+        } else if header && let Some(icon) = line.strip_prefix("Icon=") {
+            let name = icon.trim();
+            return (!name.is_empty()
+                && name.len() < 256
+                && name
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.')))
+            .then(|| name.to_owned());
+        }
+    }
+    None
 }
 
 #[derive(Default)]
@@ -257,7 +305,14 @@ impl Desktop {
             })
         };
         let ext = match key {
-            IconKey::Local(path, false) => path.extension().unwrap_or_default(),
+            IconKey::Local(path, false) => {
+                if let Some(name) = launcher_icon(path)
+                    && let Some(icon) = lookup(&name)
+                {
+                    return Some(icon);
+                }
+                path.extension().unwrap_or_default()
+            }
             IconKey::File(ext) => ext.as_os_str(),
             IconKey::Local(path, true) => return lookup(self.folders.get(path)?),
             IconKey::Folder => return lookup("folder").or_else(|| lookup("inode-directory")),
@@ -320,6 +375,22 @@ fn render(path: &Path, edge: u32) -> Option<RgbaImage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launchers_only_contribute_theme_names_from_the_main_section() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("app.desktop");
+        fs::write(&path, "[Desktop Entry]\nIcon=my-app\n[Other]\nIcon=other\n").unwrap();
+        assert_eq!(launcher_icon(&path).as_deref(), Some("my-app"));
+        for contents in [
+            "[Desktop Entry]\nIcon=../bad",
+            "[Other]\nIcon=bad",
+            "Icon=bad",
+        ] {
+            fs::write(&path, contents).unwrap();
+            assert!(launcher_icon(&path).is_none());
+        }
+    }
 
     #[test]
     fn special_directories_inheritance_and_high_dpi_png() {

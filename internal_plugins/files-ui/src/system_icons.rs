@@ -1,7 +1,9 @@
 //! Resolve only visible objects. The UI never waits for the desktop shell.
 //! One worker and one bounded cache serve all windows and all file designs.
 use super::*;
+use crate::icon_options::shortcut;
 use hashlink::LinkedHashMap;
+use itinavis_files::drives::DriveKind;
 use std::{cell::RefCell, collections::HashMap, ffi::OsString, time::Instant};
 
 #[cfg(target_os = "linux")]
@@ -14,6 +16,8 @@ mod tests;
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum IconKey {
     Local(PathBuf, bool),
+    #[cfg(windows)]
+    Network(PathBuf),
     Folder,
     File(OsString),
 }
@@ -34,7 +38,11 @@ impl IconKey {
             return Self::by_type(path, folder);
         }
         #[cfg(target_os = "linux")]
-        if !folder {
+        if !folder
+            && !path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("desktop"))
+        {
             return Self::by_type(path, false);
         }
         #[cfg(windows)]
@@ -71,9 +79,50 @@ impl IconKey {
         Self::Local(path.to_owned(), folder)
     }
 
+    fn for_drive(
+        path: &Path,
+        folder: bool,
+        drive: Option<DriveKind>,
+        icons: IconOptions,
+        link: bool,
+    ) -> Self {
+        if drive.is_none() || icons.mode != IconMode::System || !path.is_absolute() {
+            return Self::by_type(path, folder);
+        }
+        let details = match drive {
+            Some(DriveKind::Network) => icons.network,
+            Some(DriveKind::Removable | DriveKind::Optical) => icons.removable,
+            _ => icons.local,
+        };
+        let is_link = link || shortcut(path);
+        let program = path.extension().is_some_and(|ext| {
+            ["exe", "scr", "msc", "app", "appimage"]
+                .iter()
+                .any(|suffix| ext.eq_ignore_ascii_case(suffix))
+        });
+        if is_link || program {
+            if !details.allows(is_link) {
+                return Self::by_type(path, folder);
+            }
+            #[cfg(windows)]
+            if drive == Some(DriveKind::Network)
+                && !folder
+                && (drives::is_share(path)
+                    || matches!(Self::from_path(path, false, true), Self::Local(..)))
+            {
+                return Self::Network(path.to_owned());
+            }
+        } else if drive != Some(DriveKind::Local) {
+            return Self::by_type(path, folder);
+        }
+        Self::from_path(path, folder, true)
+    }
+
     fn fallback(&self) -> Option<Self> {
         match self {
             Self::Local(path, folder) => Some(Self::by_type(path, *folder)),
+            #[cfg(windows)]
+            Self::Network(path) => Some(Self::by_type(path, false)),
             Self::File(ext) if !ext.is_empty() => Some(Self::File(OsString::new())),
             _ => None,
         }
@@ -89,6 +138,11 @@ pub struct FileIcon {
 }
 
 impl FileIcon {
+    pub(crate) fn sized(mut self, size: f32) -> Self {
+        self.size = size;
+        self
+    }
+
     pub fn local_folder(path: &Path) -> Self {
         Self {
             key: IconKey::from_path(path, true, true),
@@ -107,13 +161,22 @@ impl FileIcon {
 
 impl FilePane {
     pub fn current_folder_icon(&self) -> FileIcon {
-        self.path_icon(&self.folder.path, true, 1.)
+        self.path_icon(&self.folder.path, true, 1., false)
     }
 
-    pub(crate) fn path_icon(&self, path: &Path, folder: bool, size: f32) -> FileIcon {
+    pub(crate) fn path_icon(&self, path: &Path, folder: bool, size: f32, link: bool) -> FileIcon {
         let local = self.folder.source.local_staging() && !self.folder.source.is_remote();
+        let drive = local.then(|| {
+            #[cfg(windows)]
+            if drives::is_share(path) {
+                return DriveKind::Network;
+            }
+            self.drives
+                .current(path)
+                .map_or(DriveKind::Local, |d| d.kind)
+        });
         FileIcon {
-            key: IconKey::from_path(path, folder, local),
+            key: IconKey::for_drive(path, folder, drive, self.options.icons, link),
             size,
         }
     }
@@ -133,6 +196,14 @@ impl RenderOnce for FileIcon {
         let neutral = cx.theme().muted_foreground;
         let cache = Icons::shared(cx);
         let mut state = cache.state.borrow_mut();
+        let appearance = win.appearance();
+        if state
+            .appearance
+            .replace(appearance)
+            .is_some_and(|old| old != appearance)
+        {
+            state.invalidate(None);
+        }
         let mut request = (self.key, edge);
         let content = loop {
             if let Some(image) = cache.lookup(&mut state, &request, owner) {
@@ -175,6 +246,7 @@ type Loaded = Option<Arc<RenderImage>>;
 struct Cached {
     icon: Loaded,
     seen: Instant,
+    loaded: Instant,
     stale: bool,
 }
 
@@ -183,6 +255,7 @@ impl Cached {
         Self {
             icon,
             seen: Instant::now(),
+            loaded: Instant::now(),
             stale: false,
         }
     }
@@ -191,6 +264,7 @@ impl Cached {
 #[derive(Default)]
 struct State {
     ready: LinkedHashMap<Request, Cached>,
+    appearance: Option<WindowAppearance>,
     pending: HashMap<Request, HashSet<EntityId>>,
     deferred: HashSet<EntityId>,
 }
@@ -294,7 +368,7 @@ impl Icons {
     fn lookup(&self, state: &mut State, request: &Request, view: EntityId) -> Loaded {
         let current = if let Some(cached) = state.ready.to_back(request) {
             cached.seen = Instant::now();
-            if !cached.stale {
+            if !cached.stale && cached.loaded.elapsed() < REFRESH_INTERVAL {
                 return cached.icon.clone();
             }
             cached.icon.clone()
@@ -323,15 +397,31 @@ impl Icons {
     }
 }
 
+// Revalidate associations on the next render without blanking visible rows.
+const REFRESH_INTERVAL: Duration = Duration::from_secs(60);
+
+impl State {
+    fn invalidate(&mut self, folder: Option<&Path>) {
+        #[cfg(target_os = "linux")]
+        linux::invalidate();
+        for ((key, _), cached) in &mut self.ready {
+            let item = match key {
+                IconKey::Local(path, _) => Some(path),
+                #[cfg(windows)]
+                IconKey::Network(path) => Some(path),
+                _ => None,
+            };
+            cached.stale |= match (folder, item) {
+                (Some(path), Some(item)) => item == path || item.parent() == Some(path),
+                _ => true,
+            };
+        }
+    }
+}
+
 pub(super) fn refresh_folder(path: &Path, cx: &App) {
     if let Some(icons) = cx.try_global::<Icons>() {
-        for ((key, _), cached) in &mut icons.state.borrow_mut().ready {
-            if let IconKey::Local(item, _) = key
-                && (item == path || item.parent() == Some(path))
-            {
-                cached.stale = true;
-            }
-        }
+        icons.state.borrow_mut().invalidate(Some(path));
     }
 }
 

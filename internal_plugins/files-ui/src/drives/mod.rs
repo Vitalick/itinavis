@@ -31,7 +31,7 @@ fn mac_disk_id(device: Option<&Path>) -> Option<&str> {
 }
 
 #[cfg(windows)]
-fn is_share(root: &Path) -> bool {
+pub(super) fn is_share(root: &Path) -> bool {
     use std::path::{Component, Prefix};
     matches!(root.components().next(), Some(Component::Prefix(prefix))
         if matches!(prefix.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..)))
@@ -103,7 +103,7 @@ impl Drives {
         }
     }
 
-    fn current(&self, path: &Path) -> Option<&Drive> {
+    pub(super) fn current(&self, path: &Path) -> Option<&Drive> {
         self.items
             .iter()
             .filter(|drive| path.starts_with(&drive.root))

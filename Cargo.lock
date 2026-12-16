@@ -4917,6 +4917,7 @@ version = "0.4.0"
 dependencies = [
  "async-channel",
  "backhand",
+ "base64 0.22.1",
  "chrono",
  "dirs 6.0.0",
  "embed-resource",

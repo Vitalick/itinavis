@@ -1,6 +1,7 @@
 //! Modal settings editor. Only a successful Apply or OK publishes the draft.
 mod associations;
 mod extras;
+mod icons;
 mod pages;
 mod plugins;
 mod portability;
@@ -25,6 +26,7 @@ enum Section {
     Startup,
     Tabs,
     Listing,
+    Icons,
     Selection,
     Marking,
     Navigation,
@@ -49,6 +51,7 @@ impl Section {
             "pref_panes",
             &[
                 Self::Listing,
+                Self::Icons,
                 Self::Selection,
                 Self::Marking,
                 Self::Navigation,
@@ -82,6 +85,7 @@ impl Section {
             Self::Startup => "startup_view",
             Self::Tabs => "pref_tabs",
             Self::Listing => "file_list",
+            Self::Icons => "pref_icons",
             Self::Selection => "selection",
             Self::Marking => "pref_marking",
             Self::Navigation => "pref_navigation",
@@ -96,6 +100,7 @@ impl Section {
         matches!(
             self,
             Self::Listing
+                | Self::Icons
                 | Self::Selection
                 | Self::Marking
                 | Self::Navigation
@@ -122,6 +127,7 @@ struct Preferences {
     profiles: BTreeMap<u64, String>,
     startup_paths: [Entity<InputState>; 2],
     search: Entity<InputState>,
+    icon_pattern: Entity<InputState>,
     plugins: plugins::Plugins,
     associations: Entity<associations::Editor>,
     section: Section,
@@ -204,12 +210,22 @@ impl Preferences {
                     p.brackets = options.brackets;
                     p.show_dots = options.show_dots;
                     p.trailing_separator = options.trailing_separator;
-                    p.hidden_overlay = options.hidden_overlay;
                     p.show_hidden = options.show_hidden;
                     p.show_system = options.show_system;
                     p.selection.dim_hidden = options.selection.dim_hidden;
                     p.exact_bytes = options.exact_bytes;
                 });
+            }
+            Section::Icons => {
+                self.edit(|p| {
+                    p.icons = options.icons;
+                    p.hidden_overlay = options.hidden_overlay;
+                });
+                if !self.current {
+                    self.draft.icon_rules.clear();
+                    self.icon_pattern
+                        .update(cx, |input, cx| input.set_value("", win, cx));
+                }
             }
             Section::Marking => self.edit(|p| {
                 p.right_button_marks = options.right_button_marks;
@@ -708,7 +724,7 @@ impl Workspace {
         let mut columns = self.settings.columns_for(group);
         let previous = old.unwrap_or(&self.settings).columns_for(group);
         self.files[&id].pane.update(cx, |p, cx| {
-            self.setup_gallery(p);
+            self.setup_file_content(p);
             // Keep each tab's sort and format across unrelated edits, including SSH profile overrides.
             let live = p.columns();
             for (dst, src, before) in [
@@ -793,6 +809,8 @@ impl Workspace {
                 pending_import: Default::default(),
                 owner,
                 search,
+                icon_pattern: cx
+                    .new(|cx| InputState::new(window, cx).placeholder("png, jpg, jpeg")),
                 plugins: plugins::Plugins::new(window, cx),
                 associations: cx.new(|cx| associations::Editor::new(window, cx)),
                 draft: self.settings.clone(),

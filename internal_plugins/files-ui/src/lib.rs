@@ -4,6 +4,8 @@ pub use activity::{Activities, ActivityKind};
 mod access;
 mod address;
 mod appearance;
+mod icon_options;
+pub use icon_options::{IconDetails, IconMode, IconOptions, IconRule, IconScale};
 pub mod archive;
 mod batch;
 mod branch;
@@ -161,6 +163,7 @@ pub struct FilePane {
     activity: Option<activity::Job>,
     search_offline: bool,
     drives: drives::Drives,
+    icon_rules: Vec<IconRule>,
     activities: Activities,
     side: navigation::Side,
     design: Option<FileDesign>,
@@ -283,6 +286,7 @@ impl FilePane {
         let options = options.for_source(folder.source.is_remote());
         let mut pane = Self {
             drives: drives::Drives::new(&folder, cx),
+            icon_rules: Vec::new(),
             header_tools: None,
             activity,
             search_offline: false,
