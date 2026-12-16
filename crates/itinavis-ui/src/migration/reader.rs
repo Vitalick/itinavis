@@ -112,10 +112,13 @@ pub(super) fn parse(bytes: &[u8], charset: Charset, display: Display) -> io::Res
     }
     // SAFETY: the versioned export has the SDK Decode signature.
     let decode = unsafe {
-        itinavis_plugins::native_symbol::<wire::Decode>(itinavis_plugins::Plugin::Ini, wire::SYMBOL)
+        itinavis_plugins::native_symbol::<wire::Decode>(
+            itinavis_plugins::Plugin::Import,
+            wire::SYMBOL,
+        )
     };
     #[cfg(test)]
-    let decode = decode.or(Some(itinavis_ini_plugin::itinavis_ini_v1));
+    let decode = decode.or(Some(itinavis_import_plugin::itinavis_ini_v1));
     let decode = decode.ok_or(io::ErrorKind::Unsupported)?;
     let mut result = None::<Profile>;
     // SAFETY: both buffers remain live across this synchronous call.

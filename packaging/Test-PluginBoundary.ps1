@@ -8,7 +8,7 @@ try {
     . "$PSScriptRoot/PluginNames.ps1"
     $ext = if ($IsWindows) { 'dll' } elseif ($IsMacOS) { 'dylib' } else { 'so' }
     $catalog = Get-ItinavisModuleNames $ext
-    $count = if ($IsWindows) { 21 } else { 19 }
+    $count = if ($IsWindows) { 20 } else { 18 }
     if ($catalog.Count -ne $count -or $catalog['network'] -cne "service-network.$ext") {
         throw "Unexpected native module layout for $ext."
     }
@@ -63,7 +63,6 @@ try {
         webdav = @('itinavis-network-sdk')
         analysis = @()
         import = @()
-        ini = @()
         json = @()
         yaml = @('yaml-rust')
         markdown = @('pulldown-cmark')

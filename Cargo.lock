@@ -4776,22 +4776,14 @@ dependencies = [
 name = "itinavis-import-plugin"
 version = "0.3.0"
 dependencies = [
+ "encoding_rs",
  "itinavis-ssh-api",
  "itinavis-terminal",
  "roxmltree 0.21.2",
  "serde",
  "serde_json",
- "zeroize",
-]
-
-[[package]]
-name = "itinavis-ini-plugin"
-version = "0.3.0"
-dependencies = [
- "encoding_rs",
- "serde",
- "serde_json",
  "tempfile",
+ "zeroize",
 ]
 
 [[package]]
@@ -5119,7 +5111,7 @@ dependencies = [
  "itinavis-files",
  "itinavis-files-ui",
  "itinavis-ftp",
- "itinavis-ini-plugin",
+ "itinavis-import-plugin",
  "itinavis-network-tls",
  "itinavis-plugins",
  "itinavis-rclone",

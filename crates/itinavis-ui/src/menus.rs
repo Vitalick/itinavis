@@ -196,8 +196,7 @@ impl Item {
             View | Quick | Gallery => has(Plugin::Viewer),
             Edit | NewFile => has(Plugin::Editor),
             Sqlite => has(Plugin::Sql),
-            ImportXml => has(Plugin::Import),
-            Import | Undo => has(Plugin::Ini),
+            Import | ImportXml | Undo => has(Plugin::Import),
             Copy | CopyTo | Move | MoveTo | Delete | Synchronize | Transfers => {
                 has(Plugin::Transfers)
             }

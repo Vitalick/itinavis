@@ -6,9 +6,7 @@ use std::{collections::BTreeMap, io};
 #[cfg(test)]
 use std::{io::Read, path::Path};
 mod columns;
-#[path = "../register.rs"]
-pub mod policy;
-#[path = "../../../sdk/native/ini.rs"]
+#[path = "../../../../sdk/native/ini.rs"]
 pub mod wire;
 use wire::*;
 mod tabs;

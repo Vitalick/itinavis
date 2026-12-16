@@ -371,6 +371,6 @@ impl Preferences {
         self.destinations(&[Item::Servers, Item::Sidebar], cx)
     }
     pub(super) fn import_page(&self, cx: &Context<Self>) -> Vec<Field> {
-        self.destinations(&[Item::Import, Item::Undo], cx)
+        self.destinations(&[Item::Import, Item::ImportXml, Item::Undo], cx)
     }
 }

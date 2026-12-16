@@ -1,11 +1,11 @@
 {
   "name": {
-    "en": "Connection import",
-    "ru": "Импорт подключений"
+    "en": "Settings import",
+    "ru": "Импорт настроек"
   },
   "description": {
-    "en": "Import supported server profiles from XML files.",
-    "ru": "Импорт поддерживаемых профилей серверов из XML."
+    "en": "Import file panel settings and tabs from wincmd.ini, or server profiles from XML.",
+    "ru": "Импорт настроек файловых панелей и вкладок из wincmd.ini или профилей серверов из XML."
   },
   "kinds": [
     "interface"

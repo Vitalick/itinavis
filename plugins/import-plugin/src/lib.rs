@@ -1,4 +1,6 @@
-//! Trusted session importer. Only the vetted export model leaves this library.
+//! Read-only settings import. Each format has a separate bounded decoder.
+pub mod ini;
+pub use ini::itinavis_ini_v1;
 #[path = "../register.rs"]
 mod policy;
 pub use policy::{format, sdk};
