@@ -1,0 +1,155 @@
+import contextlib
+import io
+import os
+from pathlib import Path
+import plistlib
+import shutil
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import build
+import install
+import release
+
+
+class PackageTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.release = self.root / "release"
+        self.package = self.root / "package"
+        self.dest = self.root / "installed"
+        self.package.mkdir()
+        (self.release / "plugins").mkdir(parents=True)
+        for binary in build.BINARIES:
+            (self.release / binary).write_bytes(binary.encode())
+        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+
+    def stage(self, mac=False, core=False):
+        target = "aarch64-apple-darwin" if mac else "x86_64-unknown-linux-gnu"
+        ext = build.extension(target)
+        modules = {} if core else build.catalog(ext)
+        for key, info in modules.items():
+            src = self.release / build.library(key, ext)
+            src.write_bytes(key.encode())
+            shutil.copyfile(src, self.release / "plugins" / info["file"])
+        (self.release / "plugins/third-party.so").write_bytes(b"not bundled")
+        # A Windows checkout may not have the symlink privilege.
+        links = patch.object(Path, "symlink_to") if mac and os.name == "nt" else contextlib.nullcontext()
+        with links:
+            build.stage_package(self.package, self.release, target, "1.2.3", [], modules)
+        return modules
+
+    def test_native_catalog_and_dependency_order(self):
+        for ext, count in (("dll", 20), ("so", 18), ("dylib", 18)):
+            modules = build.catalog(ext)
+            self.assertEqual(len(modules), count)
+            for key, deps in {"http": ["network", "webdav"], "sftp": ["ssh"],
+                              "s3": ["network"], "ftp": []}.items():
+                self.assertEqual(install.resolve(modules, [key]), deps + [key])
+        with self.assertRaises(ValueError):
+            install.resolve({"a": {"requires": ["a"]}}, ["a"])
+
+    def test_limited_install_update_and_explicit_opt_out(self):
+        modules = self.stage()
+        self.assertFalse((self.package / "plugins/third-party.so").exists())
+        self.assertEqual(install.install(self.package, self.dest, ["sftp"]), ["ssh", "sftp"])
+        folder = self.dest / "plugins"
+        current = folder / modules["ssh"]["file"]
+        outdated = folder / modules["sftp"]["file"]
+        unchanged = current.stat().st_ino
+        custom = folder / "third-party.so"
+        custom.write_bytes(b"independent")
+        outdated.write_bytes(b"previous")
+        install.install(self.package, self.dest, core=True)
+        self.assertEqual(outdated.read_bytes(), b"previous")
+        with patch("builtins.input", side_effect=["none", ""]):
+            install.install(self.package, self.dest)
+        self.assertEqual(outdated.read_bytes(), b"previous")
+        selected = install.install(self.package, self.dest, ["json"])
+        self.assertEqual(set(selected), {"ssh", "sftp", "json"})
+        self.assertEqual(current.stat().st_ino, unchanged)
+        self.assertEqual(outdated.read_bytes(), b"sftp")
+        self.assertEqual(custom.read_bytes(), b"independent")
+        self.assertFalse((folder / "filesystem-ftp.so").exists())
+
+    def test_default_choices_and_corrupt_payload(self):
+        modules = self.stage()
+        with patch("builtins.input", return_value=""):
+            self.assertEqual(set(install.install(self.package, self.dest)), set(modules))
+        (self.package / "plugins/terminal-ssh.so").write_bytes(b"damaged")
+        with self.assertRaisesRegex(ValueError, "Checksum mismatch"):
+            install.install(self.package, self.dest, ["ssh"])
+        self.assertEqual((self.dest / "plugins/terminal-ssh.so").read_bytes(), b"ssh")
+
+    def test_core_archive(self):
+        self.stage(core=True)
+        self.assertEqual(install.install(self.package, self.dest), [])
+        self.assertFalse((self.dest / "plugins").exists())
+
+    def test_mac_bundle(self):
+        self.stage(mac=True)
+        install.install(self.package, self.dest, ["http"])
+        contents = self.dest / "Contents"
+        self.assertEqual(plistlib.loads((contents / "Info.plist").read_bytes())["CFBundleExecutable"], "itinavis-ui")
+        self.assertEqual((contents / "Resources/Itinavis.icns").read_bytes()[:4], b"icns")
+        plugins = contents / "MacOS/plugins"
+        self.assertEqual({p.name for p in plugins.iterdir()},
+                         {"filesystem-http.dylib", "filesystem-webdav.dylib", "service-network.dylib"})
+        self.assertFalse((contents / "MacOS/filesystem-http.dylib").exists())
+        if os.name != "nt":
+            self.assertEqual(os.readlink(self.package / "itinavis-cli"), install.MAC_BIN + "itinavis-cli")
+
+    def test_unmanaged_and_linked_destinations(self):
+        self.stage()
+        self.dest.mkdir()
+        (self.dest / "data").write_bytes(b"keep")
+        with self.assertRaisesRegex(ValueError, "Unmanaged"):
+            install.install(self.package, self.dest, everything=True)
+        if os.name != "nt":
+            (self.dest / install.MARKER).write_text("Itinavis v1\n")
+            (self.dest / "plugins").symlink_to(self.release / "plugins")
+            with self.assertRaisesRegex(ValueError, "symbolic link"):
+                install.install(self.package, self.dest, everything=True)
+
+    def test_rollback(self):
+        self.stage()
+        install.install(self.package, self.dest, everything=True)
+        for name in build.BINARIES:
+            (self.dest / name).write_bytes(b"old")
+        replace = os.replace
+
+        def fail(source, dest):
+            if dest.name == "itinavis-ui":
+                raise OSError("locked")
+            replace(source, dest)
+
+        with patch("install.os.replace", side_effect=fail), self.assertRaises(OSError):
+            install.install(self.package, self.dest, everything=True)
+        for name in build.BINARIES:
+            self.assertEqual((self.dest / name).read_bytes(), b"old")
+
+    def test_release_plan_and_verification(self):
+        self.assertEqual(release.plan("1.2.3", None), "preview")
+        self.assertEqual(release.plan("1.2.3", "v1.2.3"), "stable")
+        self.assertEqual(release.plan("1.2.3-rc.2", "v1.2.3-rc.2"), "preview")
+        with self.assertRaises(ValueError):
+            release.plan("1.2.3", "v1.2.4")
+        self.stage()
+        target = "x86_64-unknown-linux-gnu"
+        out = self.root / "dist"
+        out.mkdir()
+        name = release.filename(target, "1.2.3", "stable")
+        with tarfile.open(out / name, "w:gz") as archive:
+            for src in self.package.iterdir():
+                archive.add(src, arcname=src.name)
+        (out / (name + ".sha256")).write_text(f"{install.digest(out/name)}  {name}\n")
+        release.verify_assets(out, "1.2.3", "stable", [target])
+        with self.assertRaisesRegex(ValueError, "Missing"):
+            release.verify_assets(out, "1.2.3", "stable")
+        (out / name).write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            release.verify_assets(out, "1.2.3", "stable", [target])

@@ -8,12 +8,12 @@ To copy between folders, press **Ctrl+Shift+T** to add a pane, open the destinat
 
 ## Run
 
-For a first build, see [Windows](#windows), [macOS](#macos) or [Linux](#linux). With the tools installed, run these commands from the repository root in PowerShell, zsh or Bash to start a debug build with the plugins available on your platform.
+Prepare [Windows](#windows), [macOS](#macos) or [Linux](#linux). From the repository root, build the debug plugins once for the current platform.
 
-```sh
-pwsh -NoProfile -File ./packaging/Build-Plugins.ps1
-cargo run --locked -p itinavis-ui
-```
+- Windows (PowerShell 7) - `./packaging/Build-Plugins.ps1`
+- macOS and Linux (Terminal) - `python3 packaging/build.py plugins`
+
+Start the application with `cargo run --locked -p itinavis-ui`.
 
 Append `-- "path/to/folder"` to the Cargo command to choose a starting directory. After UI changes, repeat just the Cargo command. See [Local builds](#local-builds) for release builds, individual plugins and packaging.
 
@@ -23,9 +23,13 @@ The [plugin guide](PLUGINS.md) covers installation, dependencies and the two SDK
 
 Run `itinavis-ui --portable` or `Portable.cmd` to keep application data in the `data` folder beside the executable. Use `itinavis-ui --workspace "D:\Itinavis\Lab"` to select a separate directory. Both options also work in [Itinavis CLI](crates/itinavis-cli/README.md). Custom workspaces keep their own SSH host trust file, settings, connections, bookmarks and viewer associations. External AWS profiles, rclone connections and SSH agents belong to the operating system.
 
-On Windows, extract the ZIP to an empty folder. For per-user installation, run `.\Install-Itinavis.ps1` from the extracted folder in PowerShell. Close Itinavis before updating from a new archive. The installer checks the included SHA-256 manifest. Compare the archive hash against one you trust before installation. Run the installed script with `-Uninstall` to remove managed files and retain user data. On Unix, extract the native tar archive and run `./itinavis-ui`. **Help** includes the offline manuals and a diagnostic report limited to build and workspace information.
+Check the archive against a trusted SHA-256 hash, close Itinavis and extract the archive to a new folder. For a per-user installation, run the installer in that folder.
 
-On macOS, extract the archive and open `Itinavis.app`. Keep the plugin libraries inside the bundle. You can also run the command-line tools from the extracted directory. The Mac app uses the application icon in the Dock. This preview is unsigned.
+- **Windows** - double-click `Install.cmd` and tick the plugins to install. The installer uses PowerShell 7 on PATH or the built-in Windows PowerShell. If script execution is restricted, install [PowerShell 7](https://learn.microsoft.com/en-us/powershell/scripting/install/install-powershell-on-windows) or run `itinavis-ui.exe` directly from the extracted folder. Run `.\Install-Itinavis.ps1 -Uninstall` in the installation folder to remove managed files and keep user data.
+- **Linux** - run `python3 install.py` to install in `~/.local/opt/itinavis`. To run directly from the archive folder, use `./itinavis-ui`.
+- **macOS** - run `python3 install.py` to install in `~/Applications/Itinavis.app`, or open the extracted `Itinavis.app`. Keep the plugins inside the bundle. This preview is unsigned.
+
+The installers verify the package manifest and include required dependencies. Already installed plugins with a different SHA-256 are selected for update. Matching plugins are left in place. On Linux and macOS, press Enter to accept the selection or enter the plugin numbers. **Help** includes the offline manuals and a diagnostic report limited to build and workspace information.
 
 Use **⌘T** and **⌘W** for tabs, **⌘N** for a new window, **⌥⌘W** to detach a tab, **⌘1** through **⌘0** to select a tab, **⌘F** for search, **⌘Y** for quick view and **⌥⌘S** for servers. **⌘↑** opens the parent folder, **⌘[** goes back and **⌘]** goes forward. Press **⌘,** for settings. In the terminal, **⌘C** copies a selection and **⌘V** pastes. Control sequences such as **⌃C** and Tab go to the shell.
 
@@ -88,8 +92,8 @@ Window size, position, display and maximized or full-screen state are remembered
 
 | View | How to navigate |
 | --- | --- |
-| Detailed list | Open a folder with Enter or a double-click. |
-| Small icons or large icons | Move between items with the arrow keys. Double-click a folder or press Enter to open it. |
+| Detailed list | Press Enter or double-click to open the selected item. |
+| Small icons or large icons | Move between items with the arrow keys. Press Enter or double-click to open an item. |
 | Gallery | Select an item in the strip to preview it above the strip. |
 | Names in columns | Move down the list with Up and Down or between columns with Left and Right. |
 | Folder tree | Expand branches with the arrows and click a folder to open it in the list. |
@@ -116,6 +120,12 @@ Open **Settings** with `Ctrl+,` or the gear button. Search for a setting, choose
 On the first save after an upgrade, Itinavis backs up the old `appearance` file as `appearance.bak` and writes versioned JSON to `appearance`. Unreadable files and unknown versions are left intact.
 
 ## File panes
+
+Press **Enter** or double-click to run a program or open a file with its default application. **F3** opens the built-in viewer. ZIP, TAR and compressed TAR archives (`.tgz`, `.tar.gz`) open in a separate read-only tab in the current pane. To use the system application for an archive, choose **Open** from the context menu. Right-click, or hold the right button if you use it for selection.
+
+Before opening a remote file or an archive member, Itinavis shows the source and temporary destination. Cancelling skips the copy. Changes to a temporary copy are not sent back. Save any changes you want to keep elsewhere before closing Itinavis.
+
+Press **Ctrl+B** to list files in this folder and its subfolders together. The relative folder distinguishes files with the same name. Press **Ctrl+B** again to restore the normal view.
 
 **Alt+Enter** opens properties. Copy the path or URI, check the owner and group when available, or change the Windows read-only attribute or Unix permissions where supported. To navigate matching subfolders in two panes, open the two roots and enable **Link folder navigation**. The second pane stays in place if its folder is missing.
 
@@ -152,7 +162,8 @@ Click a drive button or use the selector for more drives. The active drive shows
 | Alt+F1 / Alt+F2 / Alt+D | Open the drive selector in the first, second or active pane. |
 | Up / Down / Home / End | Move the cursor in the list. |
 | Left / Right | In the detailed list, Left goes to the first row like Home, or to the root if configured. In tree and column views, Left goes up one level and Right enters the selected folder. |
-| Enter or double-click | Open a folder or show a quick preview. |
+| Enter or double-click | Open a folder, browse a supported archive or open a file in its default application. |
+| Ctrl+B | Toggle the combined list of files in subfolders. |
 | Backspace / Ctrl+L | Go up or enter a folder path. |
 | Alt+Left / Alt+Right | Go back or forward through up to 128 visits in this pane, restoring the cursor where possible. Mouse back and forward buttons follow the pane under the pointer. Right-click either arrow to choose a visit. |
 | Ctrl+D | Open the bookmarks menu. Save a folder or open the manager to search, rename, group or reorder bookmarks. Removing a bookmark keeps the folder. |
@@ -356,12 +367,11 @@ Include each file and directory with its parent and the root. Rows may be out of
 
 ## Local builds
 
-Install [Rust with Cargo](https://rust-lang.org/tools/install/) 1.100 or later. The plugin and packaging scripts require PowerShell 7.2 or later (`pwsh`). Run the commands from the directory containing the workspace `Cargo.toml`. Check the active tools in the same terminal you use for the build.
+Install [Rust with Cargo](https://rust-lang.org/tools/install/) 1.100 or later. Run the commands from the directory containing the workspace `Cargo.toml`. Use Python 3.9 or later for the macOS and Linux scripts.
 
 ```sh
 rustc -vV
 cargo --version
-pwsh --version
 ```
 
 ### Windows
@@ -370,31 +380,42 @@ Install [PowerShell 7](https://learn.microsoft.com/en-us/powershell/scripting/in
 
 ### macOS
 
-The [GPUI Kit requirements](https://gpui-kit.com/docs/installation/) specify macOS 15 or later. If needed, run `xcode-select --install` and finish installing Xcode Command Line Tools. Check the selected directory with `xcode-select -p`. Install [PowerShell for macOS](https://learn.microsoft.com/en-us/powershell/scripting/install/install-powershell-on-macos) or use [`brew install powershell`](https://formulae.brew.sh/formula/powershell) with Homebrew.
+The [GPUI Kit requirements](https://gpui-kit.com/docs/installation/) specify macOS 15 or later. Run `xcode-select --install` if needed. Check the developer tools with `xcode-select -p` and Python with `python3 --version`.
 
 In Terminal, check the `host` line from `rustc -vV`. Use `aarch64-apple-darwin` on Apple silicon and `x86_64-apple-darwin` on Intel. Build the app and plugins in the same shell for the same architecture. The packaging script uses the host architecture, so omit `--target`. The commands below work directly in zsh.
 
 ### Linux
 
-On Ubuntu 24.04, install [PowerShell for Ubuntu](https://learn.microsoft.com/en-us/powershell/scripting/install/install-ubuntu) and the build dependencies below. On other distributions, install the equivalent development packages. To launch the GUI, use a graphical session with X11 or Wayland and a working Vulkan driver.
+On Ubuntu 24.04, install the packages below. On other distributions, install the equivalent development packages. To launch the GUI, use a graphical session with X11 or Wayland and a working Vulkan driver.
 
 ```bash
 sudo apt-get update
 sudo apt-get install -y build-essential pkg-config libasound2-dev libfontconfig1-dev \
   libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libvulkan-dev libssl-dev \
   libzstd-dev libxcb1-dev libxcb-shape0-dev libxcb-xfixes0-dev libx11-xcb-dev \
-  libclang-dev libudev-dev
+  libclang-dev libudev-dev python3 xdg-utils
 ```
 
 ### Release build and launch
 
 On all three platforms, close the copy you are rebuilding. Build the UI, CLI and native plugins, then check the plugin registry.
 
+**macOS and Linux**
+
 ```sh
 cargo build --locked --release -p itinavis-ui -p itinavis-cli
-pwsh -NoProfile -File ./packaging/Build-Plugins.ps1 -Release
+python3 packaging/build.py plugins --release
 ./target/release/itinavis-cli plugins
 ./target/release/itinavis-ui
+```
+
+**Windows**
+
+```powershell
+cargo build --locked --release -p itinavis-ui -p itinavis-cli
+./packaging/Build-Plugins.ps1 -Release
+./target/release/itinavis-cli.exe plugins
+./target/release/itinavis-ui.exe
 ```
 
 The Windows executables have an `.exe` suffix. The script puts `.dll` (Windows), `.dylib` (macOS) or `.so` (Linux) files in `target/release/plugins/`. A plain Cargo build does not stage these files. The `pdf` and `compat` plugins are Windows-only. You can also check loaded modules in **Settings > Plugins**.
@@ -405,8 +426,8 @@ The Windows executables have an `.exe` suffix. The script puts `.dll` (Windows),
 | --- | --- |
 | UI or a built-in module, including files, terminal and batch rename | `cargo build --locked --release -p itinavis-ui` |
 | CLI | `cargo build --locked --release -p itinavis-cli` |
-| One native plugin, for example SSH | `pwsh -NoProfile -File ./packaging/Build-Plugins.ps1 -Release -Name ssh` |
-| SFTP and its required SSH plugin | `pwsh -NoProfile -File ./packaging/Build-Plugins.ps1 -Release -Name sftp` |
+| SSH plugin | macOS/Linux - `python3 packaging/build.py plugins --release --name ssh`. Windows - `./packaging/Build-Plugins.ps1 -Release -Name ssh`. |
+| SFTP and its required SSH plugin | macOS/Linux - `python3 packaging/build.py plugins --release --name sftp`. Windows - `./packaging/Build-Plugins.ps1 -Release -Name sftp`. |
 | Shared plugin SDK or host interface | Repeat the full release build above. |
 
 For development, omit `--release` and `-Release`. The debug application loads `target/debug/plugins/`. After building those plugins once, run `itinavis-ui` from your IDE or use the [debug launch command](#run). Restart the app after updating plugins.
@@ -415,11 +436,10 @@ For development, omit `--release` and `-Release`. The debug application loads `t
 
 After the release build, run the following command only if you want a distributable archive.
 
-```sh
-pwsh -NoProfile -File ./packaging/Package.ps1
-```
+- macOS and Linux - `python3 packaging/build.py package`. Add `--core-only` for a local build without optional plugins.
+- Windows - `./packaging/Package.ps1`. Add `-CoreOnly` for the same option.
 
-The script checks staged plugins against Cargo artifacts and prints the archive path under `target/packages/`. Add `-CoreOnly` to omit optional plugins. Each archive has a matching `.sha256` file.
+The scripts verify staged plugins against Cargo artifacts and write the archive and its `.sha256` file to `target/packages/`. Tagged releases include all supported plugins for Windows x64, Linux x64 and both Mac architectures.
 
 - **Windows** - extract the ZIP and open `itinavis-ui.exe`.
 - **macOS** - extract the `.tar.gz` in Finder and open `Itinavis.app`. Keep the plugins in `Itinavis.app/Contents/MacOS/plugins/`. To update this copy after a rebuild, package and extract it again.
@@ -450,15 +470,25 @@ The host lives in `crates/`, the SDK in `sdk/`, built-in plugins in `internal_pl
 | `itinavis-viewer` / `itinavis-viewer-ui` | Stream previews, external viewers, Windows plugin host and preview pane. |
 | `itinavis-analysis` | Analyzer interface, progress, cancellation and directory size calculation. |
 
-Implement `FileSource` to add storage, `PreviewHandler` to register a stream format with `Viewer::register`, or `Analyzer` to add a scanner. Prepare the native libraries before running the test suite. Use `-Offline` with the build script if Cargo has already cached every dependency.
+Implement `FileSource` to add storage, `PreviewHandler` to register a stream format with `Viewer::register`, or `Analyzer` to add a scanner. Prepare the native libraries before running the test suite. Use `--offline` on macOS and Linux or `-Offline` on Windows with the build script if Cargo has already cached every dependency.
+
+**macOS and Linux**
 
 ```sh
-pwsh -NoProfile -File ./packaging/Build-Plugins.ps1
-pwsh -NoProfile -File ./packaging/Test-PluginBoundary.ps1
-cargo test --locked --workspace
+python3 packaging/build.py plugins
+python3 packaging/check_dependencies.py
+cargo test --locked --workspace --all-features
 ```
 
-Run local protocol checks from the repository with PowerShell 7.3 or later, Docker running Linux containers and the Cargo dependencies already downloaded. The Azure and GCS checks also need rclone on PATH. The first run downloads images and some test servers install Debian packages. The scripts use temporary credentials, publish ports on loopback and remove the test containers on exit.
+**Windows**
+
+```powershell
+./packaging/Build-Plugins.ps1
+./packaging/Test-PluginBoundary.ps1
+cargo test --locked --workspace --all-features
+```
+
+On Windows, run local protocol checks from the repository with PowerShell 7.3 or later, Docker running Linux containers and the Cargo dependencies already downloaded. The Azure and GCS checks also need rclone on PATH. The first run downloads images and some test servers install Debian packages. The scripts use temporary credentials, publish ports on loopback and remove the test containers on exit.
 
 ```powershell
 ./testing/docker/Test-Protocols.ps1

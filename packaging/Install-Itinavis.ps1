@@ -1,4 +1,4 @@
-# Windows per-user install. Only managed files in the application folder are touched.
+﻿# Windows per-user install. Only managed files in the application folder are touched.
 [CmdletBinding(SupportsShouldProcess, DefaultParameterSetName='Full')]
 param(
     [Parameter(ParameterSetName='Remove')]
@@ -8,6 +8,8 @@ param(
     [Parameter(ParameterSetName='Selected')]
     [ValidateNotNullOrEmpty()]
     [string[]]$Plugins,
+    [Parameter(ParameterSetName='Choose')]
+    [switch]$ChoosePlugins,
     [switch]$NoShortcut,
     [string]$Destination = (Join-Path $env:LOCALAPPDATA 'Programs\Itinavis')
 )
@@ -41,18 +43,21 @@ $requested = @($Plugins -split ',' | ForEach-Object {
     $_.Trim() -replace '^itinavis-(outline|table)$','$1' -replace '^outline$','markdown'
 } | Where-Object { $_ })
 if ($Plugins -and !$requested.Count) { throw 'Specify plugin identifiers or use -CoreOnly.' }
-if ('sftp' -in $requested) { $requested += 'ssh' }
-if ('http' -in $requested) { $requested += 'webdav' }
-if ('webdav' -in $requested -or 's3' -in $requested) { $requested += 'network' }
-$selected = foreach ($id in $requested) {
-    if ($native.ContainsKey($id)) { $native[$id] }
-    elseif ($id -notin $builtins) { throw "Unknown plugin: $id" }
+function Resolve-ItinavisSelection([string[]]$Ids) {
+    if ('sftp' -in $Ids) { $Ids += 'ssh' }
+    if ('http' -in $Ids) { $Ids += 'webdav' }
+    if ('webdav' -in $Ids -or 's3' -in $Ids) { $Ids += 'network' }
+    foreach ($id in $Ids) {
+        if ($native.ContainsKey($id)) { $native[$id] }
+        elseif ($id -notin $builtins) { throw "Unknown plugin: $id" }
+    }
 }
+$selected = @(Resolve-ItinavisSelection $requested)
 $files = @('itinavis-ui.exe', 'itinavis-cli.exe') + $pluginFiles + @(
     'LICENSE', 'README.md', 'README.ru.md', 'PLUGINS.md', 'PLUGINS.ru.md', 'crates\itinavis-cli\README.md', 'crates\itinavis-cli\README.ru.md',
     'sdk\itinavis-viewer-sdk\README.md','sdk\itinavis-viewer-sdk\README.ru.md','sdk\itinavis-viewer-sdk\src\languages.rs',
     'sdk\itinavis-viewer-sdk\examples\flow-syntax.rs','sdk\itinavis-viewer-sdk\examples\plugin.json',
-    'ThirdPartyNotices.txt', 'Install-Itinavis.ps1', 'Portable.cmd', 'SHA256SUMS')
+    'ThirdPartyNotices.txt', 'Install-Itinavis.ps1', 'Portable.cmd', 'Install.cmd', 'SHA256SUMS')
 $marker = Join-Path $Destination '.itinavis-install'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Itinavis.lnk'
 function Assert-ItinavisManagedPath([string]$Path) {
@@ -114,7 +119,7 @@ $managedPlugins = foreach ($name in ($pluginFiles + $legacyPlugins)) {
     if ($previousHashes[$name] -eq (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash) {
         $name
     } elseif ($name -in $pluginFiles) {
-        # Independently installed or updated DLL. It has its own lifecycle.
+        # Leave it alone unless the incoming catalog selects a replacement.
         $preserve[$name] = $true
     }
 }
@@ -159,13 +164,92 @@ foreach ($line in (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'SHA256SUMS
     }
     $hashes[$name] = $Matches[1]
 }
+# Only compare registered payloads. Extra plugins and locally customized
+# legacy paths never enter the replacement set.
+$available = @()
+$updates = @()
+$identical = @()
+$upgrades = @($legacy.Keys | Where-Object { $_ -in $managedPlugins } | ForEach-Object { $legacy[$_] })
+foreach ($id in ($native.Keys | Sort-Object)) {
+    $name = $native[$id]
+    if (!$hashes.ContainsKey($name) -or !(Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf)) { continue }
+    $available += $id
+    $path = Join-Path $Destination $name
+    if (Test-Path -LiteralPath $path -PathType Leaf) {
+        if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -eq $hashes[$name]) {
+            $identical += $id
+        } else {
+            $updates += $id
+        }
+    } elseif ($name -in $upgrades) {
+        # Previously managed libraries can also have the old filename.
+        $updates += $id
+    }
+}
+if ($ChoosePlugins -and $available.Count) {
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+    [System.Windows.Forms.Application]::EnableVisualStyles()
+    $form = New-Object System.Windows.Forms.Form
+    try {
+        $ru = [Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName -eq 'ru'
+        $form.Text = 'Itinavis'
+        $form.StartPosition = 'CenterScreen'
+        $form.ClientSize = New-Object System.Drawing.Size(490,535)
+        $form.FormBorderStyle = 'FixedDialog'
+        $form.MaximizeBox = $false
+        $form.Font = New-Object System.Drawing.Font('Segoe UI',10)
+        $help = New-Object System.Windows.Forms.Label
+        $help.SetBounds(14,12,465,52)
+        $help.Text = if ($ru) {
+            'Выберите плагины. Зависимости добавятся автоматически. Остальные плагины останутся без изменений.'
+        } else {
+            'Select plugins to install or update. Required plugins are included automatically. Unchecked plugins stay as they are.'
+        }
+        $list = New-Object System.Windows.Forms.CheckedListBox
+        $list.SetBounds(14,66,462,406)
+        $list.CheckOnClick = $true
+        foreach ($id in $available) {
+            $caption = $id
+            if ($id -in $updates) { $caption += if ($ru) { '   (обновить)' } else { '   (update)' } }
+            elseif ($id -in $identical) { $caption += if ($ru) { '   (установлен)' } else { '   (installed)' } }
+            $checked = !$installed -or $id -in $updates -or $id -in $identical
+            [void]$list.Items.Add($caption, $checked)
+        }
+        $all = New-Object System.Windows.Forms.Button
+        $all.Text = if ($ru) { 'Все' } else { 'All' }
+        $all.SetBounds(14,480,66,36)
+        $all.Add_Click({ for ($i=0; $i -lt $list.Items.Count; $i++) { $list.SetItemChecked($i, $true) } })
+        $none = New-Object System.Windows.Forms.Button
+        $none.Text = if ($ru) { 'Снять' } else { 'None' }
+        $none.SetBounds(86,480,74,36)
+        $none.Add_Click({ for ($i=0; $i -lt $list.Items.Count; $i++) { $list.SetItemChecked($i, $false) } })
+        $ok = New-Object System.Windows.Forms.Button
+        $ok.Text = if ($ru) { 'Установить' } else { 'Install' }
+        $ok.SetBounds(258,480,105,36)
+        $ok.DialogResult = 'OK'
+        $cancel = New-Object System.Windows.Forms.Button
+        $cancel.Text = if ($ru) { 'Отмена' } else { 'Cancel' }
+        $cancel.SetBounds(371,480,105,36)
+        $cancel.DialogResult = 'Cancel'
+        $form.AcceptButton = $ok
+        $form.CancelButton = $cancel
+        $form.Controls.AddRange(@($help,$list,$all,$none,$ok,$cancel))
+        if ($form.ShowDialog() -ne 'OK') { return }
+        $requested = @($list.CheckedIndices | ForEach-Object { $available[$_] })
+    } finally { $form.Dispose() }
+} elseif (!$CoreOnly) {
+    $requested = @($requested) + $updates
+}
+$selected = @(Resolve-ItinavisSelection $requested)
+foreach ($name in $selected) { $preserve.Remove($name) }
 foreach ($name in $files) {
     if ($name -eq 'SHA256SUMS') { continue }
     $source = Join-Path $PSScriptRoot $name
     if ($name -in $pluginFiles) {
         # A partial archive may have omitted optional payloads. An explicit
         # request for one still requires a verified copy in the package.
-        if ($name -notin $selected -and ($CoreOnly -or $Plugins -or !(Test-Path -LiteralPath $source -PathType Leaf))) {
+        if ($name -notin $selected -and ($CoreOnly -or $ChoosePlugins -or $Plugins -or !(Test-Path -LiteralPath $source -PathType Leaf))) {
             $preserve[$name] = $true
             continue
         }
@@ -175,6 +259,7 @@ foreach ($name in $files) {
 }
 # Selective updates may keep binaries from another release. Carry their
 # actual ownership forward instead of claiming files we did not install.
+$unchanged = @($identical | ForEach-Object { $native[$_] })
 $installedHashes = $hashes.Clone()
 foreach ($name in $preserve.Keys) {
     if ($name -in $managedPlugins) {
@@ -214,7 +299,7 @@ try {
         }
     }
     foreach ($name in $files) {
-        if ($preserve.ContainsKey($name)) { continue }
+        if ($preserve.ContainsKey($name) -or ($name -in $pluginFiles -and $name -in $unchanged)) { continue }
         $target = Join-Path $Destination $name
         $parent = Split-Path -Parent $target
         [IO.Directory]::CreateDirectory($parent) | Out-Null

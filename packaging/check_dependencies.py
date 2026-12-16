@@ -1,0 +1,52 @@
+"""Check the host and provider dependency boundaries on Unix runners."""
+import re
+from build import catalog, extension, host, output
+
+
+def dependencies(package, *extra):
+    graph = output("cargo", "tree", "--locked", "-p", package, "--edges", "normal",
+                   "--prefix", "none", "--format", "{p}", *extra)
+    return {line.split()[0] for line in graph.splitlines() if line.strip()}
+
+
+def check(package, blocked, required, *args):
+    names = dependencies(package, *args)
+    invalid = {name for name in names if name in blocked or
+               (name != package and re.fullmatch("itinavis-.*-plugin", name))}
+    missing = (required | {package}) - names
+    if missing or invalid:
+        raise ValueError(f"{package}: missing {missing}, unexpected {invalid}")
+
+
+def main():
+    engines = {"itinavis-ssh", "russh", "russh-sftp", "ssh-key", "itinavis-s3", "aws-sigv4",
+               "aws-credential-types", "rusqlite", "libsqlite3-sys", "itinavis-compat",
+               "oxc_codegen", "oxc_parser", "malva"}
+    for package in ("itinavis-ui", "itinavis-cli"):
+        check(package, engines | {"pulldown-cmark", "yaml-rust"}, {"itinavis-network-tls", "ring", "rustls"})
+    check("itinavis-viewer", {"image", "windows", "pulldown-cmark", "yaml-rust", "serde_json",
+                              "toml_edit", "csv", "malva", "oxc_parser", "resvg"}, set(), "--depth", "1")
+    required = {
+        "ssh": {"itinavis-ssh", "russh", "ssh-key"},
+        "sftp": {"russh-sftp"},
+        "s3": {"itinavis-s3", "aws-sigv4", "aws-credential-types", "itinavis-network-sdk"},
+        "sql": {"rusqlite", "libsqlite3-sys"},
+        "ftp": {"itinavis-tls-sdk"},
+        "network": {"hyper", "itinavis-network-sdk", "itinavis-tls-sdk"},
+        "webdav": {"itinavis-network-sdk"},
+        "yaml": {"yaml-rust"}, "markdown": {"pulldown-cmark"}, "toml": {"toml_edit"},
+        "image": {"image"}, "table": {"csv"}, "svg": {"resvg"},
+        "web": {"oxc_parser", "oxc_codegen", "malva"}, "compat": {"itinavis-compat"},
+    }
+    for key in catalog(extension(host())):
+        allowed = required.get(key, set())
+        blocked = (engines - allowed) | {"itinavis-network-tls", "gpui", "gpui-kit", "gpui-fast", "gpui-component"}
+        if key != "network":
+            blocked.update(("hyper", "hyper-util"))
+        if key in {"s3", "ftp", "webdav", "http", "network"}:
+            blocked.update(("rustls", "ring", "hyper-rustls", "tokio-rustls"))
+        check(f"itinavis-{key}-plugin", blocked, allowed)
+
+
+if __name__ == "__main__":
+    main()

@@ -2,7 +2,7 @@
 
 # Командная строка Itinavis
 
-Из корня репозитория выполните `cargo build --locked -p itinavis-cli`. Для SSH, SFTP, подробных отчётов о занятом месте и других нативных модулей дополнительно запустите `./packaging/Build-Plugins.ps1` в PowerShell 7.2 или новее. Скрипт поместит библиотеки в `target/debug/plugins/` рядом с программой. Для релизной сборки добавьте `--release` к команде Cargo и `-Release` к команде запуска скрипта.
+Из корня репозитория выполните `cargo build --locked -p itinavis-cli`. Для SSH, SFTP, подробных отчётов об использовании диска и других нативных модулей запустите `python3 packaging/build.py plugins` в macOS или Linux либо `./packaging/Build-Plugins.ps1` в Windows. Библиотеки попадут в `target/debug/plugins/` рядом с CLI. Для релизной сборки добавьте `--release` к командам Cargo и Python или `-Release` к скрипту Windows.
 
 Справка доступна через `itinavis-cli --help` или `itinavis-cli sync --help`. Команды выводят JSON в stdout. Справка и версия выводятся обычным текстом. Параметр `--workspace ПАПКА` или `--portable` позволяет выбрать то же рабочее пространство, что и в настольном клиенте.
 

@@ -10,8 +10,8 @@ The core package runs with an empty `plugins/` directory. Put trusted modules in
 - Open **Plugin settings** from a row in the list. Use the dropdown to switch modules. Each page shows the module status and any options it provides, such as image orientation handling or table column width. Apply the changes and reopen the preview. Cancelling leaves the last applied values in place.
 - If a provider fails to load, the other modules remain available. A restored tab displays the missing plugin ID. Restore or enable the module and restart to use that tab again.
 - Run `itinavis-cli plugins` to print the same registry. `--workspace DIRECTORY` or `--portable` selects the profile. For a single process, `ITINAVIS_DISABLE_PLUGINS=ssh,s3` disables the named modules.
-- On Windows, run `.\Install-Itinavis.ps1 -CoreOnly` in the extracted package for a new local installation. With a full archive, `.\Install-Itinavis.ps1 -Plugins sftp,json,markdown` installs those modules and SSH. Selecting HTTP adds WebDAV and the shared network service. Selecting S3 or WebDAV also adds that service. Selective updates retain other installed modules. Use Settings to disable them.
-- To build a package from source, build the release applications as described in the README. For the full set, run `./packaging/Build-Plugins.ps1 -Release` and then `./packaging/Package.ps1`. Run `./packaging/Package.ps1 -CoreOnly` to omit the optional binaries.
+- Install from the full archive using `Install.cmd` on Windows or `python3 install.py` on macOS and Linux. For a scripted installation, use `.\Install-Itinavis.ps1 -Plugins sftp,json,markdown` on Windows or `python3 install.py --plugins sftp,json,markdown` on macOS and Linux. SFTP also installs SSH. HTTP adds WebDAV and the shared network service. S3 and WebDAV require that service too.
+- Updated plugins are preselected by comparing SHA-256 with the bundled version. A scripted selection also updates installed modules with different hashes. Use `-CoreOnly` (Windows) or `--core-only` (macOS and Linux) to leave all plugins alone. Unrelated third-party plugins stay in place. See the [build instructions](README.md#local-builds) to create a package.
 
 Both packages ship the same UI and CLI executables. Local files, local shells, text and hex previews, syntax highlighting, search, editing, transfers, serial ports, TCP, Telnet and the rclone adapter are built in. The adapter needs a separate rclone executable. You can still disable built-in tools under **Settings > Plugins**. The local file and terminal surfaces always remain available there.
 
@@ -101,7 +101,7 @@ The `interface` kind covers extensions to the user interface. API v1 supports me
 
 Interface, content, archive and filesystem programs receive the argument `itinavis-plugin-v1`, one JSON request on standard input and EOF. Return bytes on standard output and exit with code 0. Requests are limited to 64 KiB, text replies to 256 KiB and each call to 15 seconds. The host treats response text as data. It does not execute it.
 
-Virtual folders receive `{"op":"list","path":"/"}` and return a JSON array such as `[{"name":"docs","kind":"folder"},{"name":"note.txt","kind":"file","size":3}]`. Names must be unique direct children. A request such as `{"op":"read","path":"/note.txt"}` returns the raw bytes. Archive requests also contain an absolute local `archive` path. Limits are 100,000 rows, 8 MiB per listing, 64 MiB per file and 4,096 UTF-8 bytes per path. See `sdk/examples/zip` and `sdk/examples/virtual-files`. Run `./packaging/Test-PluginSdk.ps1` to build both examples and read their data through the application adapter.
+Virtual folders receive `{"op":"list","path":"/"}` and return a JSON array such as `[{"name":"docs","kind":"folder"},{"name":"note.txt","kind":"file","size":3}]`. Names must be unique direct children. A request such as `{"op":"read","path":"/note.txt"}` returns the raw bytes. Archive requests also contain an absolute local `archive` path. Limits are 100,000 rows, 8 MiB per listing, 64 MiB per file and 4,096 UTF-8 bytes per path. See `sdk/examples/zip` and `sdk/examples/virtual-files`. On Windows, run `./packaging/Test-PluginSdk.ps1` to build both examples and read their data through the application adapter.
 
 ## Folder totals and maps
 
@@ -111,7 +111,7 @@ To install a map provider, use `"kind":"content","adapter":"size-map"` with the 
 
 ## Share a service between native plugins
 
-Update the applications and network modules together when switching from an older package. A selective build such as `./packaging/Build-Plugins.ps1 -Name http` stages `network`, `webdav` and `http` in dependency order. Disabling `network` blocks S3, WebDAV and HTTP on the next launch. FTP, FTPS, SSH and SFTP remain independent of it.
+Update the applications and network modules together when switching from an older package. A selective build such as `python3 packaging/build.py plugins --name http` (macOS/Linux) or `./packaging/Build-Plugins.ps1 -Name http` (Windows) stages `network`, `webdav` and `http` in dependency order. Disabling `network` blocks S3, WebDAV and HTTP on the next launch. FTP, FTPS, SSH and SFTP remain independent of it.
 
 The UI and CLI each supply the TLS client for their process through `itinavis-tls-sdk`. The built-in implementation owns Rustls, Ring, certificate validation and TLS sessions. The plugin owns the socket. The HTTP service provides a single runtime, separate connection pools and streaming responses through `itinavis-network-sdk`. The caller controls credentials, request signing and redirects. A network service handles sensitive headers and data, so install only trusted modules. SSH uses its own protocol implementation. Rendering stays in the GUI application.
 
@@ -121,7 +121,7 @@ Declare each directly used provider in `requires` or `optional` in the consumer'
 
 ## Update a native module
 
-Run `./packaging/Build-Plugins.ps1` before testing. Add `-Release` for release builds or `-Offline` to use cached dependencies. The script installs libraries under the selected Cargo profile in `plugins/`. To replace a single release module, run `./packaging/Build-Plugin.ps1 -Name ssh -Destination ./target/release/plugins`. Restart Itinavis to load the new version.
+On macOS and Linux, run `python3 packaging/build.py plugins` before testing. Use `--release` for release builds, `--offline` to use cached dependencies and `--name ssh` for a single plugin. On Windows, use `./packaging/Build-Plugins.ps1` with `-Release`, `-Offline` or `-Name ssh`. The scripts install libraries in the selected Cargo profile's `plugins/` directory. Restart Itinavis to load the new version.
 
 `crates/` contains the host, CLI, configuration and runtime registry. SDK crates and native contracts live in `sdk/`. Built-in modules keep their metadata with the implementation in `internal_plugins/`. In `plugins/`, related crates share a prefix, for example `ssh`, `ssh-client` and `ssh-plugin`. A native provider includes its `metadata.json` in the library via `register!`. List each supported type in `kinds`. Native code can read its current preferences with `sdk::setting` and `sdk::setting_bool`.
 

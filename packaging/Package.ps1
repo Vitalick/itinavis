@@ -63,7 +63,7 @@ try {
         Add-ItinavisPackageFile $path $path
     }
     if ($IsWindows) {
-        foreach ($path in 'Portable.cmd','Install-Itinavis.ps1') {
+        foreach ($path in 'Portable.cmd','Install.cmd','Install-Itinavis.ps1') {
             Add-ItinavisPackageFile (Join-Path $PSScriptRoot $path) $path
         }
     }

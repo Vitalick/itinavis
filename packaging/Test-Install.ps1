@@ -209,7 +209,21 @@ $inventory = Get-ItinavisTestModules $storage
 foreach ($id in $nativeIds) {
     if ($inventory[$id].enabled -ne ($id -eq 'ftp')) { throw "Unexpected FTP dependencies: $id" }
 }
+# A selective upgrade must also replace an older, managed library
+# shipped under its previous name.
+$ftp = Join-Path $storage 'plugins/filesystem-ftp.dll'
+$oldFtp = Join-Path $storage 'plugins/itinavis-ftp.dll'
+$ftpManifest = Join-Path $storage 'SHA256SUMS'
+Move-Item -LiteralPath $ftp -Destination $oldFtp
+Set-Content -LiteralPath $oldFtp -Value 'previous ftp'
+$oldFtpHash = (Get-FileHash -LiteralPath $oldFtp).Hash
+$ftpLines = (Get-Content -LiteralPath $ftpManifest) -replace '^\w+  plugins/filesystem-ftp.dll$', "$oldFtpHash  plugins/itinavis-ftp.dll"
+Set-Content -LiteralPath $ftpManifest -Value $ftpLines -Encoding ascii
 & $setup -NoShortcut -Destination $storage -Plugins s3
+if ((Test-Path -LiteralPath $oldFtp) -or
+    (Get-FileHash -LiteralPath $ftp).Hash -ne (Get-FileHash -LiteralPath (Join-Path $source 'plugins/filesystem-ftp.dll')).Hash) {
+    throw 'Skipped an outdated plugin with its legacy name'
+}
 $inventory = Get-ItinavisTestModules $storage
 foreach ($id in $nativeIds) {
     if ($inventory[$id].enabled -ne ($id -in 'ftp','s3','network')) { throw "Unexpected S3 dependencies: $id" }
@@ -246,13 +260,18 @@ $modules = Get-ItinavisTestModules $target
 foreach ($id in 'ssh','sftp') {
     if (!$modules[$id].enabled -or $modules[$id].status -ne 'ready') { throw "Module did not recover: $id" }
 }
-# An independently replaced module and a third-party file must survive
-# both update and uninstall. Do not execute test placeholders.
+# A targeted upgrade still refreshes every mismatching catalog DLL.
+# An unrelated third-party file must survive update and uninstall.
 $customModule = Join-Path $plugins 'interface-sql.dll'
 $extraModule = Join-Path $plugins 'third-party.dll'
 Set-Content -LiteralPath $customModule -Value 'custom SQL module'
 Set-Content -LiteralPath $extraModule -Value 'additional plugin'
-& $setup -NoShortcut -Destination $target
+$originalTime = (Get-Item -LiteralPath $ssh).LastWriteTimeUtc
+& $setup -NoShortcut -Destination $target -Plugins json
+if ((Get-FileHash -LiteralPath $customModule).Hash -ne (Get-FileHash -LiteralPath (Join-Path $source 'plugins/interface-sql.dll')).Hash) {
+    throw 'A mismatching installed plugin was not preselected'
+}
+if ((Get-Item -LiteralPath $ssh).LastWriteTimeUtc -ne $originalTime) { throw 'Rewrote a current plugin' }
 & $setup -NoShortcut -Destination $target -Uninstall
 if ((Get-Content -LiteralPath $settings -Raw).Trim() -ne 'preserve') {throw 'Settings lost'}
 if (Test-Path -LiteralPath (Join-Path $target 'itinavis-ui.exe')) {throw 'Binary left behind'}
@@ -262,10 +281,9 @@ if (!(Test-Path -LiteralPath (Join-Path $plugins 'itinavis-table/itinavis-table.
 }
 if ((Get-Content -LiteralPath $customTable -Raw).Trim() -ne 'custom table') { throw 'Modified legacy helper lost' }
 if ((Get-Content -LiteralPath $customAnalyzer -Raw).Trim() -ne 'custom analyzer') { throw 'Third-party plugin lost' }
-if ((Get-Content -LiteralPath $customModule -Raw).Trim() -ne 'custom SQL module') { throw 'Customized module lost' }
 if ((Get-Content -LiteralPath $extraModule -Raw).Trim() -ne 'additional plugin') { throw 'Third-party module lost' }
 foreach ($id in $nativeIds) {
-    if ($id -ne 'sql' -and (Test-Path -LiteralPath (Join-Path $plugins $libraries[$id]))) {
+    if ((Test-Path -LiteralPath (Join-Path $plugins $libraries[$id]))) {
         throw "Installed module left behind: $id"
     }
 }
