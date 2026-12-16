@@ -99,6 +99,7 @@ items! {
     Colors => ("view_colors", "Ctrl+Shift+P"),
     Design => ("file_design", ""),
     List => ("list_columns", ""),
+    Branch => ("menu_branch", "Ctrl+B"),
     Brief => ("menu_brief", "Ctrl+F1"),
     Detailed => ("menu_detailed", "Ctrl+F2"),
     SmallIcons => ("view_small_icons", ""),
@@ -204,8 +205,8 @@ impl Item {
             Rename | Batch | Properties | ExternalEditor | Create | Open | Path | Refresh
             | LinkFolders | Mark | MarkRange | All | Invert | MarkMask | UnmarkMask | Filter
             | ClearFilter | QuickFind | Next | Measure | Bookmarks | Drive | Computer | Design
-            | List | Brief | Detailed | SmallIcons | LargeIcons | Hidden | Brackets | ResetTab
-            | Reopen | Launch | Manage => has(Plugin::Files),
+            | List | Branch | Brief | Detailed | SmallIcons | LargeIcons | Hidden | Brackets
+            | ResetTab | Reopen | Launch | Manage => has(Plugin::Files),
             Workspace | Remember | Startup | NewWindow | SaveWorkspace | OpenWorkspace | Detach
             | CloseTab | CloseWindow | Swap | Close | Settings | Bars | Theme | Appearance
             | Language | Shortcuts | Handbook | Diagnostics | Plugins | About => true,
@@ -329,6 +330,7 @@ impl Workspace {
         match cmd {
             Item::Hidden => options.show_hidden,
             Item::Brackets => options.brackets,
+            Item::Branch => self.active_pane(cx).branch_view(),
             Item::Brief => self.active_pane(cx).brief(),
             Item::Detailed => {
                 let pane = self.active_pane(cx);
@@ -390,6 +392,7 @@ impl Workspace {
                 | Quick
                 | Design
                 | List
+                | Branch
                 | Brief
                 | Detailed
                 | SmallIcons
@@ -611,6 +614,7 @@ impl Workspace {
             Colors => self.colors_dialog(win, cx),
             Design => self.listing_settings(win, cx),
             List => self.update_pane(cx, |p, cx| p.edit_columns(win, cx)),
+            Branch => self.update_pane(cx, FilePane::toggle_branch_view),
             Brief | Detailed => self.update_pane(cx, |p, cx| p.set_brief(cmd == Brief, cx)),
             SmallIcons | LargeIcons | Gallery => self.update_pane(cx, |p, cx| {
                 let layout = match cmd {

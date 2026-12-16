@@ -5,6 +5,7 @@ mod access;
 mod address;
 mod appearance;
 mod batch;
+mod branch;
 mod rename;
 mod system_icons;
 pub use system_icons::FileIcon;
@@ -161,6 +162,7 @@ pub struct FilePane {
     places_hidden: bool,
     entries: Vec<Entry>,
     hidden: Vec<Entry>,
+    branch: Option<usize>,
     mask: filter::Mask,
     masks: VecDeque<(SharedString, FilterMode)>,
     filter_bar: Option<filter::Bar>,
@@ -173,7 +175,7 @@ pub struct FilePane {
     restore: Option<PanePosition>,
     scroll: UniformListScrollHandle,
     error: Option<String>,
-    retry: Option<(Visit, Option<usize>)>,
+    retry: Option<(Visit, Option<usize>, bool)>,
     load: Option<Load>,
     last_listing: ListingStatus,
     marked: HashSet<PathBuf>,
@@ -210,6 +212,7 @@ struct Visit {
 }
 
 struct Load {
+    branch: bool,
     _task: Task<()>,
     history_ix: Option<usize>,
     result: Option<search::Reveal>,
@@ -285,6 +288,7 @@ impl FilePane {
             places_hidden: false,
             entries: Vec::new(),
             hidden: Vec::new(),
+            branch: None,
             mask: Default::default(),
             masks: VecDeque::new(),
             filter_bar: None,
@@ -377,6 +381,25 @@ impl FilePane {
             self.selected = (!self.entries.is_empty()).then_some(Row::Entry(0));
             self.scroll_to_cursor();
             cx.emit(PaneEvent::Selection);
+        }
+        if refilter
+            && self
+                .load
+                .as_ref()
+                .map_or(self.branch_view(), |job| job.branch)
+        {
+            self.start_listing(
+                Visit {
+                    path: self.folder.path.clone(),
+                    cursor: self.current().map(|e| e.path.clone()),
+                    computer: false,
+                },
+                Some(self.history_ix),
+                false,
+                true,
+                cx,
+            );
+            return;
         }
         if refilter {
             let cursor = self.current().map(|e| e.path.clone());
@@ -708,10 +731,22 @@ impl FilePane {
         entries: Vec<Entry>,
         cx: &mut Context<Self>,
     ) {
+        self.install_listing(target, ix, entries, None, cx);
+    }
+
+    fn install_listing(
+        &mut self,
+        target: Visit,
+        ix: Option<usize>,
+        entries: Vec<Entry>,
+        branch: Option<usize>,
+        cx: &mut Context<Self>,
+    ) {
         self.last_listing = ListingStatus::Ready;
         // A descent in columns mode moves the current entries into a side column.
         let cursor = self.current().map(|e| e.path.clone());
         self.prepare_columns(&target.path);
+        self.branch = branch;
         if self.folder.path != target.path {
             self.reset_cursor_motion();
             self.sizes.leave(&target.path);
@@ -767,7 +802,7 @@ impl FilePane {
             return;
         };
         if self.history.is_empty() {
-            self.retry = Some((visit.clone(), None));
+            self.retry = Some((visit.clone(), None, false));
             self.last_listing = ListingStatus::Failed;
             self.error = Some(label("cancelled"));
         }
@@ -786,7 +821,10 @@ impl FilePane {
     fn load_directory(&mut self, target: Visit, history_ix: Option<usize>, cx: &mut Context<Self>) {
         // Restoring tabs and automatic refreshes must not bring up UAC.
         let explicit = !self.history.is_empty() && history_ix != Some(self.history_ix);
-        self.start_listing(target, history_ix, explicit, cx);
+        let branch = self.branch_view()
+            && target.path == self.folder.path
+            && history_ix == Some(self.history_ix);
+        self.start_listing(target, history_ix, explicit, branch, cx);
     }
 
     fn start_listing(
@@ -794,6 +832,7 @@ impl FilePane {
         target: Visit,
         history_ix: Option<usize>,
         _explicit: bool,
+        branch: bool,
         cx: &mut Context<Self>,
     ) {
         if self.is_activity() {
@@ -812,21 +851,28 @@ impl FilePane {
             return;
         }
         self.error = None;
-        if let Some(entries) = self.side.take_child(&target.path) {
+        if !branch && let Some(entries) = self.side.take_child(&target.path) {
             self.load = None;
             self.accept_listing(target, history_ix, entries, cx);
             return;
         }
         cx.emit(PaneEvent::Selection);
         let source = self.folder.source.clone();
-        let remote = source.is_remote().then(|| target.clone());
+        let options = self.options;
+        let remote = (source.is_remote() || branch || self.branch_view()).then(|| target.clone());
         #[cfg(windows)]
         let local = self.folder.at(target.path.clone());
         let lifetime = Arc::new(());
         let check = listing_probe(&lifetime);
         let owner = Arc::downgrade(&lifetime);
         let job = cx.background_spawn(async move {
-            let result = source.list_checked(&target.path, &check);
+            let result = if branch {
+                branch::collect(source.as_ref(), &target.path, options, &check)
+            } else {
+                source
+                    .list_checked(&target.path, &check)
+                    .map(|rows| (rows, 0))
+            };
             (target, result)
         });
         // Replacing this foreground task cancels delivery even if LIST is still running.
@@ -854,8 +900,14 @@ impl FilePane {
                 }
                 let reveal = pane.load.take().and_then(|load| load.result);
                 match result {
-                    Ok(entries) => {
-                        pane.accept_listing(target, history_ix, entries, cx);
+                    Ok((entries, skipped)) => {
+                        pane.install_listing(
+                            target,
+                            history_ix,
+                            entries,
+                            branch.then_some(skipped),
+                            cx,
+                        );
                         if let Some(reveal) = reveal {
                             pane.finish_result(reveal, cx);
                         }
@@ -885,7 +937,7 @@ impl FilePane {
                         pane.last_listing = ListingStatus::Failed;
                         pane.failed_address();
                         pane.error = Some(format!("{} · {error}", pane.path_label(&target.path)));
-                        pane.retry = Some((target, history_ix));
+                        pane.retry = Some((target, history_ix, branch));
                         cx.emit(PaneEvent::Selection);
                         cx.notify();
                     }
@@ -893,6 +945,7 @@ impl FilePane {
             });
         });
         self.load = Some(Load {
+            branch,
             _task: task,
             history_ix,
             result: None,
@@ -1432,7 +1485,8 @@ impl FilePane {
         // A horizontal split may leave little more than two file rows. Keep
         // access to mounted volumes and the address on one line when possible.
         let progress = self.scan.is_some() || self.partial.is_some() || self.report.is_some();
-        let alerts = usize::from(self.error.is_some())
+        let alerts = usize::from(self.branch_view())
+            + usize::from(self.error.is_some())
             + usize::from(self.filter_bar.is_some() && !self.is_computer())
             + usize::from(progress);
         let panel_height = self.result_panel_height(size.height, window);
@@ -1513,6 +1567,7 @@ impl FilePane {
                 let available = width - if sidebar && tall_sidebar { 12.5 } else { 0. };
                 d.child(self.browser_header(available, places, compact, options.show_path, cx))
             })
+            .when_some(self.branch, |d, n| d.child(self.branch_bar(n, cx)))
             .when_some(
                 self.rename.as_ref().and_then(|r| r.error.clone()),
                 |d, message| {
@@ -1550,8 +1605,8 @@ impl FilePane {
                                     .ghost()
                                     .label(label("drive_retry"))
                                     .on_click(cx.listener(|pane, _, _, cx| {
-                                        if let Some((visit, ix)) = pane.retry.take() {
-                                            pane.start_listing(visit, ix, true, cx);
+                                        if let Some((visit, ix, branch)) = pane.retry.take() {
+                                            pane.start_listing(visit, ix, true, branch, cx);
                                         }
                                     })),
                             )

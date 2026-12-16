@@ -118,6 +118,7 @@ impl FilePane {
         }
         self.load = None;
         self.retry = None;
+        self.branch = None;
         self.error = None;
         self.map = None;
         self.finish_address(cx);

@@ -1380,3 +1380,25 @@ async fn inline_filter_previews_names_and_keeps_only_committed_masks(cx: &mut Te
     });
     assert_eq!(source.0.load(Ordering::Relaxed), 1);
 }
+
+#[gpui_kit::test]
+fn branch_read_is_cancellable_and_reports_inaccessible_directories(cx: &mut TestAppContext) {
+    let pane = cx.new(|cx| FilePane::new(root(Arc::default()), PaneOptions::default(), cx));
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        p.toggle_branch_view(cx);
+        assert!(p.can_interrupt_navigation());
+        p.toggle_branch_view(cx);
+        assert!(!p.can_interrupt_navigation());
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.branch, None);
+        p.toggle_branch_view(cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, _| {
+        assert_eq!(p.branch, Some(1));
+        assert!(p.entries.iter().all(|e| e.kind == Kind::File));
+    });
+}

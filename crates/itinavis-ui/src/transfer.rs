@@ -686,7 +686,12 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         for slot in self.files.values() {
-            if same_folder(slot.pane.read(cx).folder(), target) {
+            let pane = slot.pane.read(cx);
+            if same_folder(pane.folder(), target)
+                || (pane.branch_view()
+                    && pane.folder().same_storage(target)
+                    && target.path.starts_with(&pane.folder().path))
+            {
                 slot.pane.update(cx, |p, cx| {
                     if let Some((pane, path)) = select
                         && pane == &slot.pane

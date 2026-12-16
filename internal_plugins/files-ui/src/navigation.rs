@@ -242,7 +242,10 @@ impl FilePane {
             return;
         };
         columns.child = None;
-        if target.parent() == Some(&self.folder.path) && !self.history.is_empty() {
+        if self.branch.is_none()
+            && target.parent() == Some(&self.folder.path)
+            && !self.history.is_empty()
+        {
             // Move the existing listing into its level instead of issuing another LIST.
             let mut parent = Column::new(Arc::from(self.folder.path.as_path()));
             parent.entries = std::mem::take(&mut self.entries);

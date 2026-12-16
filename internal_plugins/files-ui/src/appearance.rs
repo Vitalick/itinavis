@@ -226,6 +226,15 @@ impl FilePane {
             .file_name()
             .unwrap_or(path.as_os_str())
             .to_string_lossy();
+        if !folder
+            && self.branch_view()
+            && let Some(dir) = path
+                .parent()
+                .and_then(|parent| parent.strip_prefix(&self.folder.path).ok())
+            && !dir.as_os_str().is_empty()
+        {
+            return format!("{name}  ·  {}", self.folder.source.display_path(dir)).into();
+        }
         if folder && path.file_name().is_some() && (options.brackets || options.trailing_separator)
         {
             let sep = if !options.trailing_separator {

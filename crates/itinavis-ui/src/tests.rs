@@ -1443,3 +1443,59 @@ async fn quick_preview_uses_the_same_handler_for_remote_and_local(cx: &mut TestA
     assert_eq!(calls[0], bytes[..PREVIEW_LIMIT]);
     assert_eq!(calls[0], calls[1]);
 }
+
+#[gpui_kit::test]
+async fn ctrl_b_keeps_distinct_paths_and_restores_the_original_folder(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let nested = root.join("sub");
+    std::fs::create_dir(&nested).unwrap();
+    for dir in [root, &nested] {
+        std::fs::write(dir.join("same.txt"), b"text").unwrap();
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(root, nested.join("loop")).unwrap();
+    let location = Location {
+        source: Arc::new(LocalFiles),
+        path: root.to_owned(),
+    };
+    let (window, w) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(location, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    for branch in [true, false] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.press("ctrl-b", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let pane = w.read(cx).files[&0].pane.clone();
+            pane.update(cx, |p, cx| {
+                assert_eq!(p.folder().path, root);
+                assert_eq!(p.branch_view(), branch);
+                p.mark_all(cx);
+                let items = p.selected_items();
+                assert_eq!(items.len(), 2);
+                assert!(items.iter().any(|e| e.path == root.join("same.txt")));
+                assert!(items.iter().any(|e| e.path
+                    == if branch {
+                        nested.join("same.txt")
+                    } else {
+                        nested.clone()
+                    }));
+                p.mark_all(cx);
+            });
+        })
+        .unwrap();
+    }
+}

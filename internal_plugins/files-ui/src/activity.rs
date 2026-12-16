@@ -492,6 +492,11 @@ impl FilePane {
         self.activities.in_tabs()
             && !self.search_offline
             && self.can_move()
+            && (!self.branch_view()
+                || self
+                    .selected_items()
+                    .iter()
+                    .all(|e| e.path.parent() == Some(&self.folder.path)))
             && self.folder.source.publication() == itinavis_files::Publication::Staged
     }
 

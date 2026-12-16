@@ -713,6 +713,40 @@ impl Workspace {
         {
             return;
         }
+        // The transfer plan validates each direct child against its actual
+        // parent. Reuse the multi-folder review used by external drops.
+        let mut groups = BTreeMap::<PathBuf, Vec<Entry>>::new();
+        let (source, source_name, items) = if items
+            .iter()
+            .any(|entry| entry.path.parent() != Some(&source.path))
+            && self.files.values().any(|slot| {
+                let pane = slot.pane.read(cx);
+                pane.branch_view()
+                    && Arc::ptr_eq(&pane.folder().source, &source.source)
+                    && pane.folder().path == source.path
+            }) {
+            for entry in items {
+                let Some(dir) = entry.path.parent() else {
+                    return;
+                };
+                if !dir.starts_with(&source.path)
+                    || dir
+                        .components()
+                        .any(|p| matches!(p, std::path::Component::ParentDir))
+                {
+                    return;
+                }
+                groups.entry(dir.to_owned()).or_default().push(entry);
+            }
+            let Some((folder, entries)) = groups.pop_first() else {
+                return;
+            };
+            let source = source.at(folder);
+            let name = self.describe(&source, cx);
+            (source, name, entries)
+        } else {
+            (source, source_name, items)
+        };
         let mut selected = None;
         let mut destinations = Vec::new();
         if action != TaskAction::Delete {
@@ -843,7 +877,12 @@ impl Workspace {
                 source,
                 source_name,
                 items,
-                more: target_tab.map(|target| target.more).unwrap_or_default(),
+                more: {
+                    if let Some(target) = target_tab {
+                        groups.extend(target.more);
+                    }
+                    groups
+                },
                 action,
                 plan: None,
                 dialog: None,

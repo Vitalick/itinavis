@@ -75,7 +75,10 @@ impl FilePane {
         let Some(edit) = &mut self.rename else { return };
         let name = edit.field.read(cx).value();
         let folder = self.folder.clone();
-        let Ok(destination) = folder.source.child(&folder.path, OsStr::new(name.as_str())) else {
+        let Ok(destination) = folder.source.child(
+            edit.path.parent().unwrap_or(&folder.path),
+            OsStr::new(name.as_str()),
+        ) else {
             edit.error = Some(label("name_invalid"));
             cx.notify();
             return;

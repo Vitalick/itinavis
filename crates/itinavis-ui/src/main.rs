@@ -76,6 +76,7 @@ actions!(
         PasteFiles,
         NextPane,
         TogglePreview,
+        BranchView,
         BriefList,
         DetailedList,
         Dismiss,
@@ -929,6 +930,9 @@ impl Workspace {
                 cx.listener(|w, _: &TogglePreview, win, cx| w.perform(menus::Item::Quick, win, cx)),
             )
             .on_action(
+                cx.listener(|w, _: &BranchView, win, cx| w.perform(menus::Item::Branch, win, cx)),
+            )
+            .on_action(
                 cx.listener(|w, _: &BriefList, win, cx| w.perform(menus::Item::Brief, win, cx)),
             )
             .on_action(
@@ -1336,6 +1340,7 @@ fn bind_keys(cx: &mut App) {
     command!("ctrl-c", CopyFilesToClipboard);
     command!("ctrl-v", PasteFiles);
     command!("ctrl-q", TogglePreview);
+    command!("ctrl-b", BranchView);
     command!("ctrl-f1", BriefList);
     command!("ctrl-f2", DetailedList);
     command!("ctrl-t", NewTab);

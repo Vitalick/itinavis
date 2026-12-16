@@ -111,7 +111,7 @@ pub(crate) const MENUS: &[Menu] = &[
                 None,
                 &[Brief, Detailed, SmallIcons, LargeIcons, Gallery, List],
             ),
-            Section(None, &[Hidden, Brackets]),
+            Section(None, &[Branch, Hidden, Brackets]),
             Section(None, &[Quick, Refresh]),
             Section(None, &[ResetTab]),
         ],
