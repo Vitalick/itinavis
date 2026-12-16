@@ -4,8 +4,8 @@
     "ru": "Импорт настроек"
   },
   "description": {
-    "en": "Import file panel settings and tabs from wincmd.ini, or server profiles from XML.",
-    "ru": "Импорт настроек файловых панелей и вкладок из wincmd.ini или профилей серверов из XML."
+    "en": "Import file panel settings and tabs from wincmd.ini, or server profiles from XML. SecureCRT and SecureFX are trademarks of VanDyke Software, Inc. Itinavis is an independent project and is not affiliated with VanDyke Software, Inc.",
+    "ru": "Импорт настроек файловых панелей и вкладок из wincmd.ini или профилей серверов из XML. SecureCRT и SecureFX - товарные знаки VanDyke Software, Inc. Itinavis - независимый проект, не связанный с VanDyke Software, Inc."
   },
   "kinds": [
     "interface"
