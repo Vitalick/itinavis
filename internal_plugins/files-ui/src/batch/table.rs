@@ -114,8 +114,10 @@ impl Batch {
                     .child(Grid::text(i, format!("{}{arrow}", label(key))))
                     .when(i != 5, |d| {
                         d.cursor_pointer()
-                            .hover(move |d| d.bg(hover))
                             .on_click(cx.listener(move |s, _, _, cx| s.sort(i, cx)))
+                    })
+                    .map(|cell| {
+                        gpui_kit::component::motion::hover_fill(cell, (i != 5).then_some(hover))
                     })
             }));
         let list = uniform_list(
@@ -156,7 +158,6 @@ impl Batch {
                             .border_color(edge.opacity(0.34))
                             .when(i % 2 == 1, |d| d.bg(stripe))
                             .when(error.is_some(), |d| d.bg(theme.danger.opacity(0.10)))
-                            .hover(move |d| d.bg(hover))
                             .child(cell(0).child(Grid::text(0, old)))
                             .child(cell(1).child(Grid::text(1, value("extension"))))
                             .child(
@@ -181,6 +182,7 @@ impl Batch {
                                 ),
                             )
                             .tooltip(move |win, cx| Tooltip::new(tip.clone()).build(win, cx))
+                            .map(|row| gpui_kit::component::motion::hover_fill(row, Some(hover)))
                     })
                     .collect::<Vec<_>>()
             }),

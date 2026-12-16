@@ -361,7 +361,9 @@ impl FilePane {
                         .items_center()
                         .px_2()
                         .gap_2()
-                        .when(!selected, |d| d.hover(move |s| s.bg(hover)))
+                        .map(|d| {
+                            gpui_kit::component::motion::hover_fill(d, (!selected).then_some(hover))
+                        })
                         .child(self.entry_icon(entry, false, 1., cx))
                         .child(style.name(item, selected, false, entry.hidden, cx))
                         .when(directory, |d| {

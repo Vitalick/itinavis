@@ -920,8 +920,14 @@ async fn shared_command_bar_preserves_local_drafts_and_confirms_each_new_audienc
             });
             win.render_frame(cx);
             let bounds = win.find("command-footer").bounds();
-            assert_eq!(bounds.bottom(), win.viewport_size().height);
-            assert_eq!(*baseline.get_or_insert(bounds), bounds);
+            if expanded {
+                assert_eq!(bounds.bottom(), win.viewport_size().height);
+                assert_eq!(bounds.left(), gpui_kit::px(0.));
+            } else {
+                assert_eq!(bounds.left(), win.find("workspace-rail").bounds().right());
+                assert_eq!(bounds.bottom(), win.find("function-keys").bounds().top());
+                assert_eq!(*baseline.get_or_insert(bounds), bounds);
+            }
         })
         .unwrap();
         cx.run_until_parked();

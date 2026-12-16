@@ -878,7 +878,7 @@ impl PreviewPane {
                 .pr_1()
                 .rounded_sm()
                 .when(self.text.selected == Some(i), |s| s.bg(t.accent))
-                .hover(|s| s.bg(t.muted))
+                .map(|d| gpui_kit::component::motion::hover_fill(d, Some(t.muted)))
                 .cursor_pointer()
                 .when(numbers, |s| {
                     s.child(
@@ -932,7 +932,7 @@ impl PreviewPane {
             .gap_1()
             .items_start()
             .when(self.text.selected == Some(i), |d| d.bg(t.accent))
-            .hover(|s| s.bg(t.muted))
+            .map(|d| gpui_kit::component::motion::hover_fill(d, Some(t.muted)))
             .on_click(cx.listener(move |p, _, _, cx| p.jump(i, cx)));
         if row.children > 0 {
             item = item.child(

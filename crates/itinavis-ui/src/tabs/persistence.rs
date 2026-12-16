@@ -323,12 +323,55 @@ impl Workspace {
         primary.with_desktop_windows(saved.into_iter().chain(others))
     }
 
+    // Capture on move/resize even when tab restoration is disabled. Like
+    // the desktop writer, a final close supersedes any queued disk write.
+    pub(crate) fn schedule_placement_save(&mut self, cx: &mut Context<Self>) {
+        if self.secondary_window || !self.closed_windows.is_empty() {
+            return;
+        }
+        let wait = cx
+            .background_executor()
+            .timer(std::time::Duration::from_millis(300));
+        self.pending_placement = Some(cx.spawn(async move |owner, cx| {
+            wait.await;
+            let Ok(Some((writer, placement))) = owner.update(cx, |w, _| {
+                let placement = w.placement.clone()?;
+                Some((w.layout_writer.advance(), placement))
+            }) else {
+                return;
+            };
+            let path = settings::config_file("window.json");
+            if let Err(error) = cx
+                .background_spawn(async move { writer.write_placement(path?, &placement) })
+                .await
+            {
+                let _ = owner.update(cx, |w, cx| {
+                    w.settings_error = Some(error.to_string());
+                    cx.notify();
+                });
+            }
+        }));
+    }
+
     /// Keep a single writer after the first window closes. Retain its panes
     /// when the user then closes the rest of the desktop.
     pub(crate) fn finish_layout(&mut self, cx: &mut Context<Self>) {
+        self.pending_placement.take();
+        // Closing the primary first promotes a different writer. Its window
+        // must not replace the geometry belonging to the restored primary.
         if !self.secondary_window
-            && let Some(placement) = &self.placement
-            && let Err(error) = placement.save()
+            && let Some(placement) = if self.should_save_layout()
+                && (!self.closed_windows.is_empty() || self.files.is_empty())
+            {
+                self.desktop_snapshot(cx).placement
+            } else {
+                self.placement.clone()
+            }
+            && let Err(error) = settings::config_file("window.json").and_then(|path| {
+                self.layout_writer
+                    .advance()
+                    .write_placement(path, &placement)
+            })
         {
             self.settings_error = Some(error.to_string());
         }

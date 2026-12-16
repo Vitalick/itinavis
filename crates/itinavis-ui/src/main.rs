@@ -173,6 +173,7 @@ struct Workspace {
     restored: bool,
     placement: Option<tabs::WindowPlacement>,
     pending_save: Option<Task<()>>,
+    pending_placement: Option<Task<()>>,
     layout_writer: tabs::LayoutWriter,
     closed_windows: Vec<tabs::SavedLayout>,
     layout_epoch: usize,
@@ -186,6 +187,9 @@ struct Workspace {
     menus: menus::MenuState,
     activities: itinavis_files_ui::Activities,
     command_dispatch: Option<Entity<terminal::Dispatch>>,
+    command_library: Option<Entity<terminal::Library>>,
+    library_visible: bool,
+    command_left: std::rc::Rc<std::cell::Cell<Pixels>>,
     tab_popup: Option<tabs::TabPopup>,
     mode: view::WorkMode,
     solo: bool,
@@ -258,6 +262,7 @@ impl Workspace {
             restored: false,
             placement: tabs::WindowPlacement::capture(window, cx),
             pending_save: None,
+            pending_placement: None,
             layout_writer: Default::default(),
             closed_windows: Vec::new(),
             layout_epoch: 0,
@@ -271,6 +276,9 @@ impl Workspace {
             menus: Default::default(),
             activities: itinavis_files_ui::Activities::tabbed(),
             command_dispatch: None,
+            command_library: None,
+            library_visible: false,
+            command_left: Default::default(),
             tab_popup: None,
             solo: settings.startup.mode != view::WorkMode::Files && !settings.startup.dual,
             settings,
@@ -306,8 +314,11 @@ impl Workspace {
         })
         .detach();
         cx.observe_window_bounds(window, |w, win, cx| {
-            if let Some(placement) = tabs::WindowPlacement::capture(win, cx) {
+            if let Some(placement) = tabs::WindowPlacement::capture(win, cx)
+                && w.placement.as_ref() != Some(&placement)
+            {
                 w.placement = Some(placement);
+                w.schedule_placement_save(cx);
                 w.schedule_layout_save(cx);
             }
         })
@@ -1028,6 +1039,24 @@ impl Render for Workspace {
             self.file_area(aura.as_ref(), window, cx)
         };
         let command_bar = self.bottom_command_bar(window, cx);
+        let command_left = self.command_left.clone();
+        let work_area = div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .min_h_0()
+            .min_w_0()
+            .child(div().min_h_0().flex_1().child(body))
+            .relative()
+            .child(commands::footer(command_bar, cx))
+            .child(
+                canvas(
+                    move |bounds, _, _| command_left.set(bounds.left()),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0(),
+            );
         div()
             .relative()
             .size_full()
@@ -1127,7 +1156,7 @@ impl Render for Workspace {
                             && !self.divider_toolbar(),
                         |d| d.child(self.toolbar(menus::Bar::Side, window, cx)),
                     )
-                    .child(self.with_servers(body, window, cx)),
+                    .child(self.with_servers(work_area.into_any_element(), window, cx)),
             )
             .when_some(self.settings_error.as_ref(), |d, e| {
                 d.child(format!("{} · {e}", label("settings_error")))
@@ -1168,7 +1197,6 @@ impl Render for Workspace {
                 |d| d.child(self.toolbar(menus::Bar::Bottom, window, cx)),
             )
             .children(self.operations_panel(cx))
-            .child(commands::footer(command_bar, cx))
             .into_any_element()
     }
 }
@@ -1321,6 +1349,17 @@ fn bind_keys(cx: &mut App) {
         ]);
     }
 }
+fn workspace_options(bounds: WindowBounds, display_id: Option<DisplayId>) -> WindowOptions {
+    let mut options = gpui_kit::component::TitleBar::window_options();
+    if let Some(titlebar) = &mut options.titlebar {
+        titlebar.title = Some("Itinavis".into());
+    }
+    options.display_id = display_id;
+    options.window_bounds = Some(bounds);
+    options.window_min_size = Some(size(px(760.), px(480.)));
+    options
+}
+
 fn main() {
     itinavis_network_tls::install();
     itinavis_viewer::run_plugin_host();
@@ -1340,16 +1379,7 @@ fn main() {
         })
         .detach();
         let (bounds, display_id) = tabs::initial_bounds(cx);
-        let options = WindowOptions {
-            display_id,
-            window_min_size: Some(size(px(760.), px(480.))),
-            titlebar: Some(TitlebarOptions {
-                title: Some("Itinavis".into()),
-                ..Default::default()
-            }),
-            window_bounds: Some(bounds),
-            ..Default::default()
-        };
+        let options = workspace_options(bounds, display_id);
         gpui_kit::open_window(options, cx, move |window, cx| {
             let folder = Location {
                 source: Arc::new(LocalFiles),

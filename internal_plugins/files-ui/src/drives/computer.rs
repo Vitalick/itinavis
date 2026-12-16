@@ -412,7 +412,7 @@ impl FilePane {
             .flex()
             .gap_3()
             .items_center()
-            .when(!selected, |d| d.hover(move |s| s.bg(hover)))
+            .map(|d| gpui_kit::component::motion::hover_fill(d, (!selected).then_some(hover)))
             .child(icon)
             .child(
                 div()

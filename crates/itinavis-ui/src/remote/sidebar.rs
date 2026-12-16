@@ -35,6 +35,76 @@ impl Default for ServerView {
     }
 }
 
+/// Keep a single readable line on the narrow rail, including at non-integer DPI.
+fn rail_button(
+    id: &'static str,
+    title: String,
+    icon: assets::IconName,
+    active: bool,
+    win: &Window,
+) -> Button {
+    let font_size = win.rem_size() * 0.75;
+    let text: SharedString = title.clone().into();
+    let run = win.text_style().to_run(text.len());
+    let line =
+        win.text_system()
+            .shape_line(text.clone(), font_size, std::slice::from_ref(&run), None);
+    // The label runs along the vertical axis. Account for the icon, gap,
+    // both end insets and fractional glyph bounds before laying out the rail.
+    let inset = win.rem_size() * 2.25;
+    let extent = line.width.ceil();
+    let height = extent + inset;
+    let minimum = extent * 0.85 + inset;
+    let label = canvas(
+        |_, _, _| (),
+        move |bounds, _, win, cx| {
+            let available = (bounds.size.height - px(2.)).max(px(1.));
+            let line = if available < extent {
+                win.text_system()
+                    .shape_line(text, font_size * (available / extent), &[run], None)
+            } else {
+                line
+            };
+            let center = bounds.center().scale(win.scale_factor());
+            let turn = TransformationMatrix::unit()
+                .translate(center)
+                .rotate(Radians(-std::f32::consts::FRAC_PI_2))
+                .translate(point(-center.x, -center.y));
+            let height = bounds.size.width;
+            let origin = bounds.center() - point(line.width / 2., height / 2.);
+            let _ = line.paint_transformed(origin, height, TextAlign::Left, None, turn, win, cx);
+        },
+    )
+    .w_full()
+    .flex_1()
+    .min_h_0();
+    Button::new(id)
+        .occlude()
+        .small()
+        .compact()
+        .ghost()
+        .toggled(active)
+        .accessibility_label(title.clone())
+        .tooltip(title)
+        .w(rems(1.75))
+        .h(height)
+        .flex_shrink_1()
+        .min_h(minimum)
+        .px_0()
+        .py_1()
+        .child(
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap_1()
+                .child(gpui_kit::component::Icon::new(icon).small().flex_shrink_0())
+                .child(label),
+        )
+}
+
 struct ResizeServerList;
 
 impl Render for ResizeServerList {
@@ -71,7 +141,7 @@ impl Workspace {
     }
 
     pub(crate) fn servers_visible(&self) -> bool {
-        self.server_view.visible && self.servers.is_some()
+        !self.library_visible && self.server_view.visible && self.servers.is_some()
     }
 
     pub(crate) fn floating_servers(&self) -> bool {
@@ -104,6 +174,7 @@ impl Workspace {
             return;
         }
         self.server_view.visible = !self.servers_visible();
+        self.library_visible = false;
         if self.server_view.visible {
             self.server_dialog_return = None;
             self.expanded = false;
@@ -135,7 +206,7 @@ impl Workspace {
             rem * 2.
         };
         let available = (window.viewport_size().width - rail).max(px(0.));
-        if self.server_view.pinned {
+        if self.server_view.pinned || self.library_visible {
             // Leave a strip of the file pane accessible in compact windows.
             let reserved = (rem * 12.).min(available * 0.25);
             (available - reserved)
@@ -171,7 +242,7 @@ impl Workspace {
             .use_keyed_state("server-resize-focus", cx, |_, cx| cx.focus_handle())
             .read(cx)
             .clone();
-        let (edge, direction) = if self.server_view.right {
+        let (edge, direction) = if self.server_view.right && !self.library_visible {
             (HandleEdge::Leading, -1.)
         } else {
             (HandleEdge::Trailing, 1.)
@@ -180,19 +251,28 @@ impl Workspace {
         // mouse moves can arrive before GPUI draws the next frame.
         let width = self.panel_width(window);
         let maximum = f64::from(self.max_server_width(window) / window.rem_size());
+        let hint = if self.library_visible {
+            "snippet_resize"
+        } else {
+            "ssh_resize"
+        };
         resize_handle("server-resize", Axis::Horizontal)
             .inside(edge)
             .track_focus(&focus)
             .tab_stop(true)
             .role(Role::Splitter)
-            .aria_label(label("ssh_servers"))
-            .aria_description(label("ssh_resize"))
+            .aria_label(label(if self.library_visible {
+                "snippet_library"
+            } else {
+                "ssh_servers"
+            }))
+            .aria_description(label(hint))
             .aria_orientation(Orientation::Vertical)
             .aria_numeric_value(f64::from(width / window.rem_size()))
             .aria_numeric_value_step(1.)
             .aria_min_numeric_value(maximum.min(f64::from(MIN_WIDTH)))
             .aria_max_numeric_value(maximum)
-            .tooltip(|win, cx| Tooltip::new(label("ssh_resize")).build(win, cx))
+            .tooltip(move |win, cx| Tooltip::new(label(hint)).build(win, cx))
             .focus_visible(|s| s.bg(cx.theme().primary))
             .on_key_down(cx.listener(move |w, event: &KeyDownEvent, win, cx| {
                 let delta = match event.keystroke.key.as_str() {
@@ -225,7 +305,7 @@ impl Workspace {
 
     pub(crate) fn server_width(&self, window: &Window) -> Pixels {
         let bar = window.rem_size() * 2.;
-        if self.servers_visible() && self.server_view.pinned {
+        if self.library_visible || self.servers_visible() && self.server_view.pinned {
             bar + self.panel_width(window)
         } else {
             bar
@@ -264,6 +344,7 @@ impl Workspace {
         let pinned = shown && self.server_view.pinned;
         let side = self.server_view.right;
         let title = label("ssh_servers");
+        let library = self.library_visible && !self.expanded && !self.files.is_empty();
         div()
             .flex()
             .flex_1()
@@ -274,9 +355,13 @@ impl Workspace {
                 d.child(
                     div()
                         .flex()
+                        .id("workspace-rail")
+                        .test_support()
+                        .overflow_y_scroll()
                         .flex_col()
                         .items_center()
-                        .pt_1()
+                        .gap_1()
+                        .py_1()
                         .w(rems(2.))
                         .flex_shrink_0()
                         .h_full()
@@ -284,16 +369,28 @@ impl Workspace {
                         .border_r_1()
                         .border_color(cx.theme().border)
                         .child(
-                            Button::new("server-button")
-                                .occlude()
-                                .small()
-                                .ghost()
-                                .icon(assets::IconName::MonitorDot)
-                                .accessibility_label(title.clone())
-                                .tooltip(format!("{title}  {}", itinavis::shortcut("Ctrl+N")))
-                                .toggled(shown)
-                                .on_click(cx.listener(|w, _, win, cx| w.toggle_servers(win, cx))),
-                        ),
+                            rail_button(
+                                "server-button",
+                                title.clone(),
+                                assets::IconName::MonitorDot,
+                                shown,
+                                window,
+                            )
+                            .tooltip(format!("{title}  {}", itinavis::shortcut("Ctrl+N")))
+                            .on_click(cx.listener(|w, _, win, cx| w.toggle_servers(win, cx))),
+                        )
+                        .when(!self.files.is_empty(), |d| {
+                            d.child(
+                                rail_button(
+                                    "commands-library",
+                                    label("snippet_library"),
+                                    assets::IconName::BookOpen,
+                                    library,
+                                    window,
+                                )
+                                .on_click(cx.listener(|w, _, win, cx| w.toggle_library(win, cx))),
+                            )
+                        }),
                 )
             })
             .child(
@@ -304,6 +401,34 @@ impl Workspace {
                     .min_h_0()
                     .flex_1()
                     .h_full()
+                    .when(library, |d| {
+                        d.child(
+                            div()
+                                .id("library-panel")
+                                .test_support()
+                                .relative()
+                                .flex_shrink_0()
+                                .h_full()
+                                .w(self.panel_width(window))
+                                .bg(cx.theme().sidebar.opacity(0.82))
+                                .border_r_1()
+                                .border_color(cx.theme().border)
+                                .on_key_down(cx.listener(|w, event: &KeyDownEvent, win, cx| {
+                                    if event.keystroke.key == "escape"
+                                        && w.library_visible
+                                        && !win.has_active_dialog(cx)
+                                    {
+                                        w.toggle_library(win, cx);
+                                        cx.stop_propagation();
+                                    }
+                                }))
+                                .children(self.command_library.clone())
+                                .child(self.server_resize_handle(window, cx))
+                                .with_animation("library-enter", commands::opening(), |d, t| {
+                                    d.opacity(t)
+                                }),
+                        )
+                    })
                     .when(pinned && !side, |d| d.child(panel(window, cx)))
                     .child(div().min_h_0().min_w_0().flex_1().h_full().child(body))
                     .when(pinned && side, |d| d.child(panel(window, cx)))
@@ -314,7 +439,10 @@ impl Workspace {
                                 .top_0()
                                 .shadow_lg()
                                 .when(side, |d| d.right_0())
-                                .when(!side, |d| d.left_0()),
+                                .when(!side, |d| d.left_0())
+                                .with_animation("servers-enter", commands::opening(), |d, t| {
+                                    d.opacity(t)
+                                }),
                         )
                     }),
             )

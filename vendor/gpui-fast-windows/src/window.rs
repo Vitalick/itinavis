@@ -401,7 +401,15 @@ impl WindowsWindowInner {
             self.state.callbacks.request_frame.set(Some(request_frame));
         }
         unsafe {
+            // A launcher's STARTUPINFO can override the first ShowWindow.
+            // Reapply an explicit maximized restore only for a visible window.
+            let maximize = show == SW_SHOWMAXIMIZED || self.state.is_maximized();
             let _ = ShowWindow(self.hwnd, show);
+            if maximize && IsWindowVisible(self.hwnd).as_bool()
+                && !IsIconic(self.hwnd).as_bool() && !self.state.is_maximized()
+            {
+                let _ = ShowWindow(self.hwnd, SW_SHOWMAXIMIZED);
+            }
         }
     }
 
@@ -637,6 +645,8 @@ impl WindowsWindow {
         // `SW_SHOWNOACTIVATE` would restore a maximized window.
         let show = if params.show && !params.focus {
             SW_SHOWNA
+        } else if matches!(params.window_bounds, WindowBounds::Maximized(_)) {
+            SW_SHOWMAXIMIZED
         } else {
             SW_SHOW
         };

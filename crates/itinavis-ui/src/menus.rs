@@ -970,8 +970,105 @@ impl Workspace {
         }
     }
 
+    pub(crate) fn title_row(&self, row: Div, win: &Window, cx: &Context<Self>) -> AnyElement {
+        if cfg!(target_os = "linux") && matches!(win.window_decorations(), Decorations::Server) {
+            return row.into_any_element();
+        }
+        static ICON: std::sync::OnceLock<Arc<Image>> = std::sync::OnceLock::new();
+        let icon = ICON.get_or_init(|| {
+            Arc::new(Image::from_bytes(
+                ImageFormat::Png,
+                include_bytes!(concat!(env!("OUT_DIR"), "/title.png")).to_vec(),
+            ))
+        });
+        let (ink, _, _) = menu_button_colors(cx.theme());
+        gpui_kit::component::TitleBar::new()
+            .bg(cx.theme().title_bar)
+            .text_color(ink)
+            .on_close_window(cx.listener(|w, _, win, cx| {
+                if w.request_exit(win, cx) {
+                    win.remove_window();
+                }
+            }))
+            .child(img(icon.clone()).size_4().mx_1().flex_shrink_0())
+            .child(row.flex_1().min_w_0())
+            .into_any_element()
+    }
+
+    pub(crate) fn window_actions(&self, narrow: bool, cx: &Context<Self>) -> Div {
+        let (ink, hover, pressed) = menu_button_colors(cx.theme());
+        let variant = ButtonCustomVariant::new(cx)
+            .foreground(ink)
+            .hover(hover)
+            .active(pressed);
+        let settings = if self.files.is_empty() {
+            "empty-settings"
+        } else {
+            "preferences"
+        };
+        let title = label("window_new");
+        div()
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .gap_1()
+            .when(!self.files.is_empty() && Item::Search.available(), |d| {
+                let reason = self.reason(Item::Search, cx);
+                let mut tip = format!(
+                    "{}  {} · {}",
+                    label("search_files"),
+                    itinavis::shortcut("Ctrl+F"),
+                    itinavis::shortcut("Alt+F7")
+                );
+                if let Some(reason) = reason {
+                    tip.push_str(&format!(" · {}", label(reason)));
+                }
+                d.child(
+                    Button::new("search_files")
+                        .occlude()
+                        .custom(variant)
+                        .small()
+                        .icon(IconName::Search)
+                        .accessibility_label(label("search_files"))
+                        .tooltip(tip)
+                        .disabled(reason.is_some())
+                        .on_click(cx.listener(|w, _, win, cx| w.perform(Item::Search, win, cx))),
+                )
+            })
+            .when(Item::Transfers.available(), |d| {
+                d.child(self.operations_button(cx).occlude().custom(variant))
+            })
+            .child(
+                Button::new(settings)
+                    .occlude()
+                    .custom(variant)
+                    .small()
+                    .icon(assets::IconName::Settings)
+                    .accessibility_label(label("settings"))
+                    .tooltip(format!(
+                        "{}  {}",
+                        label("settings"),
+                        itinavis::shortcut("Ctrl+,")
+                    ))
+                    .on_click(cx.listener(|w, _, win, cx| w.preferences(win, cx))),
+            )
+            .child(
+                Button::new("window-new")
+                    .occlude()
+                    .custom(variant)
+                    .small()
+                    .compact()
+                    .icon(assets::IconName::CopyPlus)
+                    .when(!narrow, |b| b.label(title.clone()))
+                    .accessibility_label(title.clone())
+                    .tooltip(format!("{title}  {}", itinavis::shortcut("Ctrl+Alt+N")))
+                    .on_click(cx.listener(|w, _, win, cx| w.new_window(None, win, cx))),
+            )
+    }
+
     pub(super) fn menu_bar(&self, win: &Window, cx: &Context<Self>) -> AnyElement {
-        let narrow = win.viewport_size().width < win.rem_size() * 58.;
+        let narrow = win.viewport_size().width < win.rem_size() * 70.;
+        let tight = win.viewport_size().width < win.rem_size() * 52.;
         let (ink, hover, active) = menu_button_colors(cx.theme());
         let trigger = ButtonCustomVariant::new(cx)
             .foreground(ink)
@@ -981,7 +1078,7 @@ impl Workspace {
             .iter()
             .enumerate()
             .filter(|(i, _)| self.settings.bars.has_menu(*i));
-        div()
+        let row = div()
             .id("main-menu")
             .role(Role::MenuBar)
             // PopupMenu handles entering and leaving a submenu before it passes
@@ -1011,6 +1108,7 @@ impl Workspace {
                 let open = self.menus.popup.as_ref().filter(|m| m.index == i);
                 div()
                     .id(("menu-tab", i))
+                    .occlude()
                     .relative()
                     .child(
                         Button::new(id)
@@ -1018,6 +1116,7 @@ impl Workspace {
                             .compact()
                             .small()
                             .when(narrow, |b| b.xsmall())
+                            .when(tight, |b| b.px_0p5())
                             .label(label(caption))
                             .open(open.is_some())
                             .on_mouse_down(
@@ -1047,8 +1146,8 @@ impl Workspace {
                         ))
                     })
             }))
-            .child(div().flex_1())
-            .child(self.window_button(narrow, cx))
-            .into_any_element()
+            .child(div().flex_1().min_w_1())
+            .child(self.window_actions(narrow, cx));
+        self.title_row(div().flex().min_w_0().child(row.w_full()), win, cx)
     }
 }

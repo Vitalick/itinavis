@@ -213,7 +213,10 @@ impl Preferences {
         let entries = self.draft.bars.entries(bar);
         let all = entries
             .iter()
-            .chain(Item::ALL.iter().filter(|item| !entries.contains(item)));
+            .chain(Item::ALL.iter().filter(|item| !entries.contains(item)))
+            .filter(|item| {
+                bar != Bar::Top || !matches!(item, Item::Search | Item::Settings | Item::Transfers)
+            });
         for (i, &item) in all.enumerate() {
             let enabled = i < entries.len();
             let change = move |step| {

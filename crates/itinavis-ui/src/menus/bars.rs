@@ -157,16 +157,24 @@ fn read_menus<'de, D: serde::Deserializer<'de>>(
 
 fn read_top_items<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<Item>, D::Error> {
     use Item::*;
-    let saved = Vec::<Item>::deserialize(de)?;
+    let mut saved = Vec::<Item>::deserialize(de)?;
     if saved
         == [
             Columns, Rows, Close, Quick, Servers, Search, Language, Theme, Settings, Transfers,
         ]
     {
-        Ok(self::Bars::default().top_items)
-    } else {
-        Ok(saved)
+        return Ok(self::Bars::default().top_items);
     }
+    // Migrate the former fixed cluster, including on customized bars.
+    // Users can still explicitly add the two selectors back.
+    if saved.ends_with(&[Language, Theme, Settings, Transfers]) {
+        saved.truncate(saved.len() - 4);
+    }
+    if saved == [Quick, Servers, Search] {
+        saved.clear();
+    }
+    saved.retain(|item| !matches!(item, Search | Settings | Transfers));
+    Ok(saved)
 }
 
 impl Default for Bars {
@@ -176,7 +184,7 @@ impl Default for Bars {
             top: true,
             vertical: false,
             commands: Vec::new(),
-            top_items: vec![Quick, Servers, Search, Language, Theme, Settings, Transfers],
+            top_items: Vec::new(),
             side_items: vec![Swap, Copy, Move, Create, Delete],
             bottom_items: vec![Rename, View, Edit, Copy, Move, Create, Delete],
             menus: BTreeMap::new(),
@@ -283,6 +291,76 @@ impl Bars {
     }
 }
 
+// Measure once per toolbar, with the same font, gaps and padding as its buttons.
+// Reserve the direction indicator even when no destination is currently selected.
+fn caption_width(win: &Window, text: &str, size: Pixels, weight: FontWeight) -> Pixels {
+    let mut run = win.text_style().to_run(text.len());
+    run.font.weight = weight;
+    win.text_system()
+        .shape_line(text.to_owned().into(), size, &[run], None)
+        .width
+        .ceil()
+}
+
+fn footer_width(win: &Window, item: Item, title: &str, font: Pixels) -> Pixels {
+    let arrow = if matches!(item, Item::Copy | Item::Move) {
+        font * 1.1 + win.rem_size() * 0.25
+    } else {
+        px(0.)
+    };
+    caption_width(win, title, font, FontWeight::NORMAL) + arrow
+}
+
+#[derive(Clone, Copy)]
+struct ToolSize {
+    narrow: bool,
+    font: Pixels,
+    gap: Pixels,
+}
+
+impl ToolSize {
+    fn for_bar(bar: Bar, tools: &[(Item, String)], legacy: bool, win: &Window) -> Self {
+        let rem = win.rem_size();
+        let width = win.viewport_size().width;
+        let font = rem * 0.875;
+        if bar != Bar::Bottom {
+            return Self {
+                narrow: width < rem * 55.,
+                font,
+                gap: rem * 0.25,
+            };
+        }
+        let count = tools.len().max(1) as f32;
+        let gap = rem * if width / count < rem * 6. { 0.25 } else { 0.5 };
+        let slot = (width - gap * (count + 1.)) / count;
+        let available = (slot - gap - px(4.)).max(px(0.));
+        let mut widest = px(1.);
+        let mut narrow = false;
+        for (item, title) in tools {
+            let action = footer_width(win, *item, bar.caption(title), font);
+            widest = widest.max(action);
+            let key = item.shortcut(legacy);
+            if !narrow && !key.is_empty() {
+                let key_width = caption_width(
+                    win,
+                    &itinavis::shortcut(key),
+                    rem * 0.75,
+                    FontWeight::MEDIUM,
+                );
+                let badge = (key_width + rem * 0.5 + px(2.)).max(rem * 1.65);
+                narrow = action + badge + rem * 0.25 > available;
+            }
+        }
+        // Drop the badges before reducing the type. All names share one size.
+        let font = (font * (available / widest).min(1.)).max(rem * 0.6875);
+        Self {
+            narrow: narrow || widest > available,
+            font,
+            gap,
+        }
+    }
+}
+
 impl Workspace {
     pub(crate) fn has_toolbar(&self, bar: Bar) -> bool {
         self.settings
@@ -306,20 +384,19 @@ impl Workspace {
             )
     }
 
-    fn tool(&self, bar: Bar, item: Item, narrow: bool, cx: &Context<Self>) -> AnyElement {
+    fn tool(
+        &self,
+        bar: Bar,
+        item: Item,
+        title: &str,
+        size: ToolSize,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         use Item::*;
-        if item == Transfers && bar == Bar::Top {
-            return self.operations_button(cx).into_any_element();
-        }
         let key = item.shortcut(self.settings.legacy_pane_keys);
-        let title = if item == Focus && self.command_available(self.active, cx) {
-            label("menu_cmdline")
-        } else {
-            label(item.label())
-        };
-        let title = bar.caption(&title);
+        let narrow = size.narrow;
+        let title = bar.caption(title);
         let id = match (bar, item) {
-            (Bar::Top, Settings) => "preferences",
             (Bar::Top, Servers) => "ssh",
             (Bar::Top, Quick) => "quick-preview",
             (Bar::Top, Theme) => "theme",
@@ -329,13 +406,9 @@ impl Workspace {
         let direction = matches!(item, Copy | Move)
             .then(|| self.transfer_direction(cx))
             .flatten();
-        // The footer already spells out the command and its binding. Explain
-        // a missing prerequisite or a destination, and name a badge-only action.
-        let show_title = bar != Bar::Bottom || (narrow && !key.is_empty() && reason.is_none());
-        let mut tip = show_title.then(|| title.to_owned());
-        if bar != Bar::Bottom
-            && let Some(text) = &mut tip
-        {
+        // A hidden shortcut stays discoverable on hover and by screen reader.
+        let mut tip = (bar != Bar::Bottom || (narrow && !key.is_empty())).then(|| title.to_owned());
+        if let Some(text) = &mut tip {
             if !key.is_empty() {
                 text.push_str(&format!("  {}", itinavis::shortcut(key)));
             }
@@ -456,6 +529,7 @@ impl Workspace {
             button = button
                 .w_full()
                 .h_8()
+                .px(size.gap * 0.5)
                 .bg(if disabled {
                     theme.muted.opacity(0.56)
                 } else {
@@ -470,7 +544,7 @@ impl Workspace {
                 }])
                 .border_color(outline)
                 .text_color(ink)
-                .when(!key.is_empty(), |b| {
+                .when(!narrow && !key.is_empty(), |b| {
                     b.child(
                         div()
                             .id(SharedString::from(format!("footer-shortcut-{key}")))
@@ -492,17 +566,18 @@ impl Workspace {
                             .child(itinavis::shortcut(key)),
                     )
                 })
-                .when(!narrow || key.is_empty(), |b| {
-                    b.child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .font_weight(FontWeight::NORMAL)
-                            .child(title.to_owned()),
-                    )
-                })
-                .when_some(direction.filter(|_| !disabled && !narrow), |b, arrow| {
-                    b.child(div().flex_shrink_0().child(arrow))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("footer-title-{id}")))
+                        .test_support()
+                        .text_size(size.font)
+                        .whitespace_nowrap()
+                        .flex_shrink_0()
+                        .font_weight(FontWeight::NORMAL)
+                        .child(title.to_owned()),
+                )
+                .when_some(direction.filter(|_| !disabled), |b, arrow| {
+                    b.child(div().text_size(size.font).flex_shrink_0().child(arrow))
                 });
         } else {
             button = match item {
@@ -566,15 +641,17 @@ impl Workspace {
             .entries(bar)
             .iter()
             .copied()
-            .filter(|item| item.available());
-        // A customized bar can run out of space even in a wide window.
-        // Badge-only actions keep their accessible name at every width.
-        let narrow = if bar == Bar::Bottom {
-            window.viewport_size().width
-                < window.rem_size() * (9. * items.clone().count() as f32 + 0.5)
-        } else {
-            window.viewport_size().width < window.rem_size() * 55.
-        };
+            .filter(|item| item.available())
+            .map(|item| {
+                let title = if item == Item::Focus && self.command_available(self.active, cx) {
+                    label("menu_cmdline")
+                } else {
+                    label(item.label())
+                };
+                (item, title)
+            })
+            .collect::<Vec<_>>();
+        let size = ToolSize::for_bar(bar, &items, self.settings.legacy_pane_keys, window);
         let id = match bar {
             Bar::Top => "toolbar",
             Bar::Side => "side-tools",
@@ -587,34 +664,38 @@ impl Workspace {
             .flex()
             .items_center()
             .flex_shrink_0()
+            .gap(size.gap)
             .border_color(cx.theme().border)
             .when(side, |d| {
-                d.flex_col()
-                    .w_10()
-                    .gap_1()
-                    .py_2()
-                    .border_r_1()
-                    .overflow_y_scroll()
+                d.flex_col().w_10().py_2().border_r_1().overflow_y_scroll()
             })
             .when(!side, |d| d.px_2().overflow_x_scroll())
             .when(bar == Bar::Top, |d| {
-                d.h_9()
-                    .gap_1()
-                    .border_b_1()
-                    .bg(cx.theme().list_head.opacity(0.7))
+                d.h_9().border_b_1().bg(cx.theme().list_head.opacity(0.7))
             })
             .when(bar == Bar::Bottom, |d| {
                 d.py_2()
-                    .gap_2()
+                    .px(size.gap)
                     .border_t_1()
                     .bg(cx.theme().sidebar.opacity(0.72))
             })
-            .children(items.map(|item| {
+            .children(items.into_iter().map(|(item, title)| {
                 div()
-                    .when(bar == Bar::Bottom, |d| d.flex_1().min_w(rems(2.5)))
+                    .when(bar == Bar::Bottom, |d| {
+                        let mut min = window.rem_size() * 2.5;
+                        if size.font <= window.rem_size() * 0.6875 {
+                            // Very long custom commands may borrow room from shorter neighbors.
+                            min = min.max(
+                                footer_width(window, item, bar.caption(&title), size.font)
+                                    + size.gap
+                                    + px(2.),
+                            );
+                        }
+                        d.flex_1().min_w(min)
+                    })
                     .when(bar != Bar::Bottom, |d| d.flex_shrink_0())
                     .when(item == Item::Language && bar == Bar::Top, |d| d.ml_auto())
-                    .child(self.tool(bar, item, narrow, cx))
+                    .child(self.tool(bar, item, &title, size, cx))
             }))
             .into_any_element()
     }

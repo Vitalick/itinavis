@@ -265,7 +265,9 @@ impl FilePane {
                         .w_full()
                         .pr_2()
                         .pl(rems(0.25 + row.depth.min(6) as f32 * 0.75))
-                        .when(!selected, |d| d.hover(move |s| s.bg(hover)))
+                        .map(|d| {
+                            gpui_kit::component::motion::hover_fill(d, (!selected).then_some(hover))
+                        })
                         .child(
                             div()
                                 .w_5()

@@ -72,20 +72,6 @@ pub(crate) const MENUS: &[Menu] = &[
         ],
     },
     Menu {
-        title: "view",
-        id: "view-menu",
-        sections: &[
-            Section(None, &[Design]),
-            Section(
-                None,
-                &[Brief, Detailed, SmallIcons, LargeIcons, Gallery, List],
-            ),
-            Section(None, &[Hidden, Brackets]),
-            Section(None, &[Quick, Refresh]),
-            Section(None, &[ResetTab]),
-        ],
-    },
-    Menu {
         title: "menu_search",
         id: "search-menu",
         sections: &[
@@ -114,6 +100,20 @@ pub(crate) const MENUS: &[Menu] = &[
             ),
             Section(None, &[TerminalLock, LockAll]),
             Section(Some("menu_launch"), &[Launch, Manage]),
+        ],
+    },
+    Menu {
+        title: "view",
+        id: "view-menu",
+        sections: &[
+            Section(None, &[Design]),
+            Section(
+                None,
+                &[Brief, Detailed, SmallIcons, LargeIcons, Gallery, List],
+            ),
+            Section(None, &[Hidden, Brackets]),
+            Section(None, &[Quick, Refresh]),
+            Section(None, &[ResetTab]),
         ],
     },
     Menu {

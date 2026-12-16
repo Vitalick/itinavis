@@ -96,7 +96,7 @@ impl Workspace {
                     "tab-menu-enter",
                     Animation::new(std::time::Duration::from_millis(120))
                         .with_easing(|t| 1. - (1. - t).powi(3)),
-                    move |d, t| d.top(px(shift * (1. - t))).opacity(t),
+                    move |d, t| d.top(px(shift * (1. - t))),
                 ),
             )
         } else {

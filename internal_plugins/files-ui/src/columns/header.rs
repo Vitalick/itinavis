@@ -89,7 +89,7 @@ impl FilePane {
                             .text_color(cx.theme().foreground)
                     })
                     .when(!classic && field.id == "name", |d| d.pl_2())
-                    .hover(move |d| d.bg(hover))
+                    .map(|d| gpui_kit::component::motion::hover_fill(d, Some(hover)))
                     .child(
                         div()
                             .min_w_0()

@@ -1,7 +1,7 @@
 use super::*;
 use std::io;
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct WindowPlacement {
     monitor: Option<String>,
     left: f32,
@@ -73,7 +73,8 @@ impl WindowPlacement {
         Some((self.clamp(monitor.visible_bounds()), monitor.id()))
     }
 
-    pub(super) fn save(&self) -> io::Result<()> {
+    #[cfg(test)]
+    fn save(&self) -> io::Result<()> {
         settings::write_json(&settings::config_file("window.json")?, self)
     }
 
@@ -98,15 +99,9 @@ fn minimized(win: &Window) -> bool {
 }
 
 pub(crate) fn initial_bounds(cx: &App) -> (WindowBounds, Option<DisplayId>) {
-    // When restoring a desktop, keep the position belonging to its primary
-    // window (which might have been promoted from a secondary window).
-    // Other startup modes remember geometry without saving any open folders.
-    let desktop = || read_layout().and_then(|s| s.placement);
-    let saved = if Settings::read().restore_layout {
-        desktop().or_else(WindowPlacement::read)
-    } else {
-        WindowPlacement::read().or_else(desktop)
-    };
+    // The window can have moved since the last tab snapshot. A separate
+    // file also works with session restore disabled and on the start page.
+    let saved = WindowPlacement::read().or_else(|| read_layout().and_then(|s| s.placement));
     if let Some((bounds, display)) = saved.and_then(|place| place.bounds(cx)) {
         // The Windows backend validates the supplied bounds against this
         // specific display and otherwise silently recenters on the primary.
@@ -159,6 +154,7 @@ pub(super) fn read_layout() -> Option<SavedLayout> {
 #[derive(Clone, Default)]
 pub(crate) struct LayoutWriter {
     revision: u64,
+    placed: Arc<std::sync::Mutex<u64>>,
     completed: Arc<std::sync::Mutex<u64>>,
 }
 
@@ -167,6 +163,19 @@ impl LayoutWriter {
         self.revision += 1;
         self.clone()
     }
+    pub(super) fn write_placement(
+        self,
+        path: PathBuf,
+        placement: &WindowPlacement,
+    ) -> io::Result<()> {
+        let mut last = self.placed.lock().unwrap_or_else(|e| e.into_inner());
+        if *last < self.revision {
+            *last = self.revision;
+            settings::write_json(&path, placement)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn write(self, path: PathBuf, layout: SavedLayout) -> io::Result<()> {
         let mut last = self.completed.lock().unwrap_or_else(|e| e.into_inner());
         if *last >= self.revision {
@@ -248,6 +257,57 @@ mod tests {
             assert_eq!(display, Some(cx.primary_display().unwrap().id()));
             assert!(matches!(bounds, WindowBounds::Fullscreen(_)));
         });
+    }
+
+    #[gpui_kit::test]
+    async fn moving_without_session_restore_persists_before_close(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use super::{LocalFiles, Location, Workspace, settings};
+        use gpui_kit::AppContext as _;
+        let dir = tempfile::tempdir().unwrap();
+        let folder = Location {
+            source: std::sync::Arc::new(LocalFiles),
+            path: dir.path().into(),
+        };
+        let (_, workspace) = cx
+            .update(|cx| {
+                gpui_kit::init(cx);
+                gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                    cx.new(|cx| Workspace::new(folder, win, cx))
+                })
+            })
+            .await
+            .unwrap();
+        cx.run_until_parked();
+        let place = WindowPlacement {
+            monitor: None,
+            left: 110.,
+            top: 35.,
+            width: 940.,
+            height: 610.,
+            maximized: true,
+            fullscreen: false,
+        };
+        let older = cx.update(|cx| {
+            workspace.update(cx, |w, cx| {
+                w.settings.restore_layout = false;
+                w.placement = Some(place.clone());
+                w.schedule_placement_save(cx);
+                w.layout_writer.advance()
+            })
+        });
+        cx.background_executor
+            .advance_clock(std::time::Duration::from_millis(350));
+        cx.run_until_parked();
+        assert_eq!(WindowPlacement::read().as_ref(), Some(&place));
+        let path = settings::config_file("window.json").unwrap();
+        let stale = WindowPlacement {
+            maximized: false,
+            ..place.clone()
+        };
+        older.write_placement(path, &stale).unwrap();
+        assert_eq!(WindowPlacement::read(), Some(place));
     }
 
     #[test]

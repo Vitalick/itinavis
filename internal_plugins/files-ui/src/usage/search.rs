@@ -253,7 +253,9 @@ impl<T: TileHost> Render for Search<T> {
                             .gap_2()
                             .py_1()
                             .cursor_pointer()
-                            .hover(|d| d.bg(cx.theme().muted))
+                            .map(|d| {
+                                gpui_kit::component::motion::hover_fill(d, Some(cx.theme().muted))
+                            })
                             .child(div().min_w_0().flex_1().truncate().child(path))
                             .child(bytes)
                             .on_click(cx.listener(move |s, _, win, cx| {

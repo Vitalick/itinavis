@@ -105,29 +105,6 @@ impl Workspace {
         self.select_tab(id, win, cx);
     }
 
-    pub(crate) fn window_button(
-        &self,
-        narrow: bool,
-        cx: &Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let (ink, hover, pressed) = menus::menu_button_colors(cx.theme());
-        let title = label("window_new");
-        Button::new("window-new")
-            .custom(
-                ButtonCustomVariant::new(cx)
-                    .foreground(ink)
-                    .hover(hover)
-                    .active(pressed),
-            )
-            .small()
-            .compact()
-            .icon(assets::IconName::CopyPlus)
-            .when(!narrow, |b| b.label(title.clone()))
-            .accessibility_label(title.clone())
-            .tooltip(format!("{title}  {}", itinavis::shortcut("Ctrl+Alt+N")))
-            .on_click(cx.listener(|w, _, win, cx| w.new_window(None, win, cx)))
-    }
-
     pub(crate) fn empty_window(
         &self,
         aura: Option<Arc<RenderImage>>,
@@ -274,37 +251,28 @@ impl Workspace {
                 cx.stop_propagation();
             }))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .h_7()
-                    .flex_shrink_0()
-                    .px_1()
-                    .bg(cx.theme().title_bar)
-                    .child(
-                        Button::new("empty-plugins")
-                            .small()
-                            .compact()
-                            .custom(variant)
-                            .label(label("plugins_status"))
-                            .on_click(cx.listener(|w, _, win, cx| w.show_plugins(win, cx))),
-                    )
-                    .child(
-                        Button::new("empty-settings")
-                            .small()
-                            .compact()
-                            .custom(variant)
-                            .icon(assets::IconName::Settings)
-                            .when(!narrow, |b| b.label(label("settings")))
-                            .accessibility_label(label("settings"))
-                            .tooltip(label("settings"))
-                            .on_click(cx.listener(|w, _, win, cx| w.preferences(win, cx))),
-                    )
-                    .when(transfers, |d| {
-                        d.child(self.operations_button(cx).compact().custom(variant))
-                    })
-                    .child(self.window_button(narrow, cx)),
+                self.title_row(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .h_7()
+                        .flex_shrink_0()
+                        .px_1()
+                        .bg(cx.theme().title_bar)
+                        .child(
+                            Button::new("empty-plugins")
+                                .occlude()
+                                .small()
+                                .compact()
+                                .custom(variant)
+                                .label(label("plugins_status"))
+                                .on_click(cx.listener(|w, _, win, cx| w.show_plugins(win, cx))),
+                        )
+                        .child(self.window_actions(narrow, cx)),
+                    win,
+                    cx,
+                ),
             )
             .child(
                 div()

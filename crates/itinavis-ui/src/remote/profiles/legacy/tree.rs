@@ -176,7 +176,7 @@ impl Preview {
             )
     }
 
-    fn line(&self, key: (&'static str, usize), level: usize, cx: &Context<Self>) -> Stateful<Div> {
+    fn line(&self, key: (&'static str, usize), level: usize, _cx: &Context<Self>) -> Stateful<Div> {
         div()
             .id(key)
             .role(Role::TreeItem)
@@ -188,7 +188,6 @@ impl Preview {
             .gap_1()
             .pl_2()
             .pr_4()
-            .hover(|s| s.bg(cx.theme().list_hover))
     }
 
     fn session_row(&self, i: usize, level: usize, cx: &Context<Self>) -> Stateful<Div> {
@@ -290,6 +289,12 @@ impl Preview {
                                 .map(|index| match rows[index] {
                                     (Row::Folder(id), depth) => p.branch_row(id, depth, cx),
                                     (Row::Session(i), depth) => p.session_row(i, depth, cx),
+                                })
+                                .map(|row| {
+                                    gpui_kit::component::motion::hover_fill(
+                                        row,
+                                        Some(cx.theme().list_hover),
+                                    )
                                 })
                                 .collect::<Vec<_>>()
                         }),

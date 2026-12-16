@@ -63,7 +63,7 @@ pub fn menu_panel(menu: &Entity<PopupMenu>, anchor: Anchor, animate: bool) -> An
         .with_animation(
             ("menu-enter", menu.entity_id()),
             Animation::new(Duration::from_millis(125)).with_easing(|t| 1. - (1. - t).powi(3)),
-            move |d, t| d.top(px(offset * (1. - t))).opacity(t),
+            move |d, t| d.top(px(offset * (1. - t))),
         )
         .into_any_element()
 }

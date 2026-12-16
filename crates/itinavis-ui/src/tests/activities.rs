@@ -60,6 +60,14 @@ async fn search_tabs_keep_independent_queries_and_return_to_the_source(cx: &mut 
                     assert!(win.find(("tab", source)).visible());
                     assert!(win.find(("tab", w.active)).visible());
                     assert_eq!(win.find("search_mask").focused(), Some(true));
+                    let name = win.find("search-name-group").bounds();
+                    let location = win.find("search-location-group").bounds();
+                    let content = win.find("search-content-group").bounds();
+                    assert!(name.size.width > px(0.));
+                    assert!(name.right() <= location.left() || name.bottom() <= location.top());
+                    assert!(
+                        location.right() <= content.left() || location.bottom() <= content.top()
+                    );
                     win.input(action, cx);
                     win.press("enter", cx);
                 }

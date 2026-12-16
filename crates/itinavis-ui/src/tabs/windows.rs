@@ -85,18 +85,10 @@ impl Workspace {
         empty: bool,
         cx: &mut App,
     ) -> Task<gpui_kit::Result<(AnyWindowHandle, Entity<Self>)>> {
-        let options = WindowOptions {
-            display_id,
-            window_min_size: Some(size(px(760.), px(480.))),
-            titlebar: Some(TitlebarOptions {
-                title: Some("Itinavis".into()),
-                ..Default::default()
-            }),
-            window_bounds: Some(bounds.unwrap_or_else(|| {
-                WindowBounds::Windowed(Bounds::centered(None, size(px(1060.), px(700.)), cx))
-            })),
-            ..Default::default()
-        };
+        let bounds = bounds.unwrap_or_else(|| {
+            WindowBounds::Windowed(Bounds::centered(None, size(px(1060.), px(700.)), cx))
+        });
+        let options = crate::workspace_options(bounds, display_id);
         gpui_kit::open_window(options, cx, move |win, cx| {
             let workspace = cx.new(|cx| Self::init_workspace(folder, true, empty, win, cx));
             let closing = workspace.downgrade();

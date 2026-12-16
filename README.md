@@ -58,9 +58,11 @@ To migrate a previous profile tree, open **Import > Import sessions.toml** in th
 
 Press **Ctrl+Alt+P** in a local folder, choose an installed shell, and run a command such as `Get-Location` in PowerShell. Windows options include PowerShell, CMD and WSL when installed. Unix supports local PTYs. Xterm, Xterm-256color, VT100, VT220, Linux and ANSI are terminal profiles. Compatibility depends on the remote application. Direct Telnet over TLS, Telnet, raw TCP, serial ports and local pipes or sockets are separate connection types. Choose encrypted transports for sensitive work.
 
+The main window remembers its display, position, size and maximized or full-screen state independently of tab restoration. If that display is disconnected, the window opens on an available display. On supported desktops, the main menu shares the title bar with the window controls.
+
 **Ctrl+Alt+N** opens a window. On startup, session restore skips empty windows when at least one window has tabs. If all windows were empty, it restores just one. **Ctrl+Alt+W** moves a tab to a new window. **Alt+1** through **Alt+0** select a tab. **Ctrl+Alt+K** locks terminal input and display. **Ctrl+Shift+M** shows the recipients in the command bar. Check each recipient before sending. **Ctrl+Shift+H** searches terminal history. Logging is optional and may capture private data. Named layouts restore connections as inactive tabs for manual review. Moving the last tab to another window closes the source window after checking for unsaved work. On Windows a placeholder follows the tab outside the window.
 
-The command bar at the bottom follows the active tab. In a local folder it uses that folder as the working directory. In a connected SFTP folder, **Enter** places the command in the linked SSH terminal's draft for review. It leaves any existing terminal draft intact. In a terminal it sends the draft to the current session. Select individual sessions, a pane group, all visible sessions or all connected terminals in this window. Review the targets before confirming a broadcast. Send a line to all recipients at once or in order with a 150 ms delay between recipients. **Direct input** sends each keystroke as you type. Press **Esc** to leave that mode. Click the path or recipient name, or right-click the bar to open its menu at the pointer. The SFTP header contains the SSH, change directory and sudo actions. The bar stays in place on tabs that cannot execute commands. Double-click a splitter to equalize the two adjacent panes.
+The command bar sits above the function keys and follows the active tab. Press **Shift+Enter** or click the return arrow to add a line to the draft. The field grows up to five lines, then scrolls. In a local folder it uses that folder as the working directory. In a connected SFTP folder, **Enter** places the command in the linked SSH terminal's draft for review. It leaves any existing terminal draft intact. In a terminal it sends the draft to the current session. Select individual sessions, a pane group, all visible sessions or all connected terminals in this window. Review the targets before confirming a broadcast. Send a line to all recipients at once or in order with a 150 ms delay between recipients. **Direct input** sends each keystroke as you type. Press **Esc** to leave that mode. Click the path or recipient name, or right-click the bar to open its menu at the pointer. The SFTP header contains the SSH, change directory and sudo actions. The bar stays in place on tabs that cannot execute commands. Double-click a splitter to equalize the two adjacent panes.
 
 Open detailed analysis from a folder preview. A new tab beside the folder shows a live breakdown above the size map. Drag the divider to resize them. While scanning, each percentage is a share of the bytes counted so far. Use the search button on a size map to filter the snapshot by name, path, extension, size or UTC date. Selecting a result locates it on the map. **Show in folder** checks the live location before moving the file cursor.
 
@@ -97,7 +99,11 @@ Window size, position, display and maximized or full-screen state are remembered
 
 **Alt** or **F10** opens the menu. Use Left and Right to switch menus, Up and Down to choose an action, Enter to run it and Esc to return. **Help > Keyboard shortcuts** (F1) shows the current bindings. **Settings > Toolbars** lets you add, remove and reorder buttons on the top, side and bottom bars. Under **Main menu items**, pick a menu to change its order or hide individual actions. Keyboard shortcuts remain active. You can restore a single menu or reset the whole section. In **Tools > Launch** you can save local commands. Review the command and working folder before each run. Omit secrets because these commands are stored in plain text.
 
-The top-right monitor, sun or moon opens the theme selector. Choose **System**, **Light** or **Dark** here or in **Settings > Appearance**. The globe opens the language selector.
+The magnifying glass in the menu bar opens **Find files**. Click the gear next to **New window** to open **Settings**. Choose the interface language under **General** and the system, light or dark theme under **Appearance**. The two arrows open **Operations** (Ctrl+J). During a batch transfer, the outer ring shows overall progress and the inner ring tracks the current file. Hover for details.
+
+The optional top toolbar takes up space only when you add buttons to it. The server list is on the left. Use **F3** for the viewer and **Ctrl+Q** for quick preview.
+
+In a narrow window the bottom bar keeps each action on one line. Shortcut badges move into tooltips before the text shrinks. All shortcuts still work.
 
 Under **Settings > Navigation**, choose status fields for all panes or the current pane. Counts and totals for marked items are separate from details of the item under the cursor.
 
@@ -194,7 +200,7 @@ Each search and size map has its own tab. Switch to another tab or press **Esc**
 
 **Name filters** match the full name of a file or folder, ignoring case. Use `*.log` for names ending in `.log` or `part-?.txt` for a single character after the dash. The filter follows the pane across folders. Hiding an item clears its mark. Each pane remembers up to 32 recent filters.
 
-**Local commands** run in the current folder. Each local tab keeps up to 100 commands in memory and separate drafts for the last 100 folders. Up and Down recall them. Down past the newest command restores your draft. Esc returns focus to the files. Use `cd` followed by a path to change folders. Other commands run separately in `cmd.exe` on Windows or `/bin/sh` on Unix. The output area shows up to 16 KiB. Press Ctrl+Down to focus it. Use the clock button to copy the folder path, recall a command without running it or clear this tab’s command history.
+**Local commands** run in the current folder. Each local tab keeps up to 100 commands in memory and separate drafts for the last 100 folders. Up and Down recall history in a single-line draft. In multiline drafts they move the cursor. Down past the newest command restores your draft. Esc returns focus to the files. Use `cd` followed by a path to change folders. Other commands run separately in `cmd.exe` on Windows or `/bin/sh` on Unix. The output area shows up to 16 KiB. Press Ctrl+Down to focus it. Use the clock button to copy the folder path, recall a command without running it or clear this tab’s command history.
 
 ## Transfers
 
@@ -273,7 +279,7 @@ Open **Settings > Import settings**. Check the proposed path or choose a `wincmd
 
 ## SSH terminal
 
-In **Ctrl+Shift+M**, open **Saved commands**. Enter a name such as `Tools/Location` and a command such as `Get-Location`. Use `{{value}}` for a single literal parameter. **Open TOML** lists commands from a selected copy of `sessions.toml` for individual review. **Save** records the template in plain text in the workspace. Keep secrets out of it. **Insert into draft** does not send anything. Check the expanded command and recipients before sending.
+Open **Saved commands** on the left, below **Server list**. Enter a name such as `Tools/Location` and a command such as `Get-Location`. Use `{{value}}` for a single literal parameter. **Open TOML** lists commands from a selected copy of `sessions.toml` for individual review. **Save** records the template in plain text in the workspace. Keep secrets out of it. **Insert into draft** does not send anything. Check the expanded command and recipients before sending.
 
 The terminal menu can save the selection or screen as text. The optional HEX/ASCII viewer records the latest 8 KiB of incoming bytes after confirmation. Pausing holds a separate snapshot. Closing the viewer or locking the terminal clears the buffers.
 

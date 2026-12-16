@@ -184,7 +184,12 @@ impl SpaceAnalysis {
             .gap_2()
             .px_2()
             .when(selected, |d| d.bg(cx.theme().list_active))
-            .when(!selected, |d| d.hover(|d| d.bg(cx.theme().list_hover)))
+            .map(|d| {
+                gpui_kit::component::motion::hover_fill(
+                    d,
+                    (!selected).then_some(cx.theme().list_hover),
+                )
+            })
             .child(Icon::new(icon).small())
             .child(div().min_w_0().flex_1().truncate().child(name))
             .when(pending, |d| {

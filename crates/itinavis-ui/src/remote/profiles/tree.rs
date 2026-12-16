@@ -190,8 +190,11 @@ impl Manager {
             .rounded_sm()
             .px_1()
             .when(selected || checked, |d| d.bg(cx.theme().list_active))
-            .when(!(selected || checked), |d| {
-                d.hover(|s| s.bg(cx.theme().list_hover))
+            .map(|d| {
+                gpui_kit::component::motion::hover_fill(
+                    d,
+                    (!(selected || checked)).then_some(cx.theme().list_hover),
+                )
             })
             .when(store.show_checks, |d| {
                 d.child(
@@ -392,8 +395,11 @@ impl Manager {
             .py_0p5()
             .rounded_sm()
             .when(selected || checked, |d| d.bg(cx.theme().list_active))
-            .when(!(selected || checked), |d| {
-                d.hover(|s| s.bg(cx.theme().list_hover))
+            .map(|d| {
+                gpui_kit::component::motion::hover_fill(
+                    d,
+                    (!(selected || checked)).then_some(cx.theme().list_hover),
+                )
             })
             .on_key_down(cx.listener(move |m, event: &KeyDownEvent, win, cx| {
                 match event.keystroke.key.as_str() {

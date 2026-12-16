@@ -8,7 +8,6 @@ mod recovery;
 mod scheduling;
 mod sync;
 use gpui_kit::component::{
-    Icon,
     notification::{Notification, NotificationType},
     progress::{Progress, ProgressCircle},
 };
@@ -720,6 +719,8 @@ impl Workspace {
             .any(|j| matches!(j.state, Status::Failed(_)));
         let button = Button::new("operations")
             .small()
+            .size_6()
+            .p_0()
             .ghost()
             .selected(self.transfers.open)
             .toggled(self.transfers.open)
@@ -731,16 +732,22 @@ impl Workspace {
             ))
             .on_click(cx.listener(|w, _, _, cx| w.toggle_transfers(cx)));
         if running.clone().any(|j| j.progress.waiting()) {
-            return button.label(format!("? {count}")).tooltip(format!(
-                "{}  {}",
-                label("tx_need_choice"),
-                itinavis::shortcut("Ctrl+J")
-            ));
+            return button
+                .icon(IconName::TriangleAlert)
+                .text_color(cx.theme().warning)
+                .tooltip(format!(
+                    "{}  {}",
+                    label("tx_need_choice"),
+                    itinavis::shortcut("Ctrl+J")
+                ));
         }
         if self.transfers.busy() && paused {
-            button
-                .icon(assets::IconName::Pause)
-                .label(count.to_string())
+            button.icon(assets::IconName::Pause).tooltip(format!(
+                "{} · {} · {count}  {}",
+                label("operations"),
+                label("paused"),
+                itinavis::shortcut("Ctrl+J")
+            ))
         } else if count > 0 {
             let total = value.map_or_else(|| count.to_string(), |v| format!("{}%", v as u32));
             let current = running
@@ -752,47 +759,51 @@ impl Workspace {
                         || format_size(bytes, false),
                         |n| format!("{}%", file_percent(bytes, n) as u32),
                     );
-                    Some((format!("{} · {text}", stats.current.display()), text))
+                    Some((
+                        format!("{} · {text}", stats.current.display()),
+                        limit.map(|n| file_percent(bytes, n)),
+                    ))
                 });
-            button
-                .accessibility_label(format!("{} · {total}", label("operations")))
-                .child(
-                    ProgressCircle::new("combined")
-                        .small()
-                        .accessibility_label(label("operations"))
-                        .loading(value.is_none())
-                        .value(value.unwrap_or_default()),
-                )
-                .child(total.clone())
-                .when_some(current, |button, (path, text)| {
-                    button
-                        .tooltip(format!(
-                            "{} · {total}  {}\n{path}",
-                            label("operations"),
-                            itinavis::shortcut("Ctrl+J")
-                        ))
+            // The outer ring shows the whole queue. For a batch, the inner
+            // ring tracks the current file, without resizing the title bar.
+            let caption = format!("{} · {total}", label("operations"));
+            let mut tip = format!("{caption}  {}", itinavis::shortcut("Ctrl+J"));
+            let mut ring = ProgressCircle::new("combined")
+                .large()
+                .accessibility_label(caption.clone())
+                .loading(value.is_none())
+                .value(value.unwrap_or_default());
+            if let Some((path, percent)) = current {
+                tip.push('\n');
+                tip.push_str(&path);
+                ring = ring.child(
+                    div()
+                        .id("tx-current-file")
+                        .test_support()
+                        .aria_label(path)
                         .child(
-                            div()
-                                .id("tx-current-file")
-                                .test_support()
-                                .aria_label(path)
-                                .flex()
-                                .items_center()
-                                .gap_1()
-                                .child(Icon::new(IconName::File).small())
-                                .child(text),
-                        )
-                })
+                            ProgressCircle::new("file-progress")
+                                .size(rems(0.65))
+                                .loading(percent.is_none())
+                                .value(percent.unwrap_or_default()),
+                        ),
+                );
+            }
+            button.accessibility_label(caption).tooltip(tip).child(ring)
         } else {
             button
-                .icon(IconName::ArrowDown)
-                .label(label("operations"))
-                .when(failed, |b| b.label(label("error")))
-                .when(!failed && !self.transfers.jobs.is_empty(), |b| {
-                    b.label(format!(
-                        "{} · {}",
+                .icon(assets::IconName::ArrowLeftRight)
+                .when(failed, |b| b.text_color(cx.theme().danger))
+                .when(!self.transfers.jobs.is_empty(), |b| {
+                    let state = if failed {
+                        label("error")
+                    } else {
+                        self.transfers.jobs.len().to_string()
+                    };
+                    b.tooltip(format!(
+                        "{} · {state}  {}",
                         label("operations"),
-                        self.transfers.jobs.len()
+                        itinavis::shortcut("Ctrl+J")
                     ))
                 })
         }
@@ -1070,6 +1081,9 @@ impl Workspace {
                             d.child(div().p_3().child(label("no_jobs")))
                         }),
                 )
+                .with_animation("transfers-enter", crate::commands::opening(), |d, t| {
+                    d.opacity(t)
+                })
                 .into_any_element(),
         )
     }

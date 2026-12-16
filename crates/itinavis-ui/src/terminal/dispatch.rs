@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 
 mod delivery;
 mod library;
+pub(crate) use library::Library;
 mod row;
 mod targets;
 use delivery::{Message, Packet};
@@ -37,9 +38,7 @@ enum Intent {
 
 impl Dispatch {
     fn new_input(win: &mut Window, cx: &mut Context<TextareaState>) -> TextareaState {
-        TextareaState::new(win, cx)
-            .auto_grow(1, 1)
-            .context_menu(false)
+        commands::draft_state(win, cx)
     }
 
     // Both the buttons and the keyboard/menu routes use this gate. Changing
@@ -219,7 +218,7 @@ impl Dispatch {
         cx.stop_propagation();
         if event.secondary != self.switch_enter || event.shift {
             self.input
-                .update(cx, |field, cx| field.insert("\n", win, cx));
+                .update(cx, |field, cx| field.replace("\n", win, cx));
         } else {
             self.request(Intent::Line, win, cx);
         }

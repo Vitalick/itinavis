@@ -765,11 +765,12 @@ impl Workspace {
             })
             // Hover must not pre-light the tab. Otherwise clicking it would
             // briefly darken the surface before the rise starts.
-            .when(!selected, |d| {
-                d.hover(|s| {
-                    s.text_color(cx.theme().tab_active_foreground)
-                        .border_color(cx.theme().border)
-                })
+            .map(|d| {
+                gpui_kit::component::motion::hover_outline(
+                    d,
+                    (!selected && !preview).then_some(cx.theme().border),
+                    Some(cx.theme().tab_active_foreground),
+                )
             })
             .when_some(privilege, |d, marker| {
                 d.child(Self::privilege_badge(id, marker, cx))

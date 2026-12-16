@@ -258,15 +258,25 @@ impl Render for Dispatch {
                         })),
                 )
             })
-            .child(
-                Button::new("commands-library")
-                    .small()
-                    .ghost()
-                    .disabled(self.direct)
-                    .icon(assets::IconName::BookOpen)
-                    .accessibility_label(label("snippet_library"))
-                    .tooltip(label("snippet_library"))
-                    .on_click(cx.listener(Self::library)),
+            .when(!self.direct, |bar| {
+                bar.child(commands::newline_button(&self.input))
+            })
+            .when(
+                self.owner.upgrade().is_some_and(|w| w.read(cx).expanded),
+                |bar| {
+                    bar.child(
+                        Button::new("commands-library-expanded")
+                            .small()
+                            .compact()
+                            .ghost()
+                            .icon(assets::IconName::BookOpen)
+                            .accessibility_label(label("snippet_library"))
+                            .tooltip(label("snippet_library"))
+                            .on_click(cx.listener(|s, _, win, cx| {
+                                let _ = s.owner.update(cx, |w, cx| w.toggle_library(win, cx));
+                            })),
+                    )
+                },
             )
             .child(
                 Button::new("direct")
@@ -319,41 +329,50 @@ impl Render for Dispatch {
             .when(self.picker && !busy, |bar| {
                 let viewport = win.viewport_size();
                 let rem = win.rem_size();
-                let x = self.picker_x.unwrap_or(rem * 0.75);
+                let left = self
+                    .owner
+                    .upgrade()
+                    .map_or(px(0.), |w| w.read(cx).command_left.get());
+                let x = self.picker_x.unwrap_or(left + rem * 0.75);
                 let align = if x > viewport.width / 2. {
                     Anchor::BottomRight
                 } else {
                     Anchor::BottomLeft
                 };
-                bar.child(deferred(
-                    anchored()
-                        .anchor(align)
-                        .position(point(
-                            x,
-                            viewport.height - rem * crate::commands::BAR_HEIGHT,
-                        ))
-                        .snap_to_window_with_margin(rem * 0.25)
-                        .child(
-                            div()
-                                .occlude()
-                                .on_mouse_down_out(cx.listener(|s, _, _, cx| {
-                                    if s.picker {
-                                        s.picker = false;
-                                        cx.notify();
-                                    }
-                                }))
-                                .w((rem * 32.).min(viewport.width * 0.95))
-                                .px_3()
-                                .py_2()
-                                .rounded_lg()
-                                .shadow_lg()
-                                .border_1()
-                                .border_color(cx.theme().border)
-                                .bg(cx.theme().popover)
-                                .text_color(cx.theme().popover_foreground)
-                                .child(self.recipient_list(cx)),
-                        ),
-                ))
+                bar.child(
+                    div().absolute().left_0().top_0().child(deferred(
+                        anchored()
+                            .anchor(align)
+                            .offset(point(x - left, -rem * 0.25))
+                            .snap_to_window_with_margin(rem * 0.25)
+                            .child(
+                                div()
+                                    .occlude()
+                                    .on_mouse_down_out(cx.listener(|s, _, _, cx| {
+                                        if s.picker {
+                                            s.picker = false;
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .w((rem * 32.).min(viewport.width * 0.95))
+                                    .px_3()
+                                    .py_2()
+                                    .rounded_lg()
+                                    .shadow_lg()
+                                    .border_1()
+                                    .border_color(cx.theme().border)
+                                    .bg(cx.theme().popover)
+                                    .text_color(cx.theme().popover_foreground)
+                                    .child(self.recipient_list(cx))
+                                    .relative()
+                                    .with_animation(
+                                        "recipient-menu-enter",
+                                        commands::opening(),
+                                        |d, t| d.top(px(5. * (1. - t))).opacity(t),
+                                    ),
+                            ),
+                    )),
+                )
             })
             .when(!self.picker && (self.error.is_some() || count > 1), |bar| {
                 let status = label(if busy {
@@ -388,7 +407,10 @@ impl Render for Dispatch {
                                 .test_support()
                                 .truncate()
                                 .child(text),
-                        ),
+                        )
+                        .with_animation("command-feedback-enter", commands::opening(), |d, t| {
+                            d.opacity(t)
+                        }),
                 )
             })
     }

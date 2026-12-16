@@ -6,7 +6,7 @@ use std::{path::Path, sync::LazyLock};
 
 mod colors;
 mod dispatch;
-pub(crate) use dispatch::Dispatch;
+pub(crate) use dispatch::{Dispatch, Library};
 mod frame;
 mod output;
 mod paste;

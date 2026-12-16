@@ -86,6 +86,16 @@ fn file_actions_are_grouped_in_function_key_order() {
     assert_eq!(MENUS[0].items().next(), Some(Item::New));
     assert_eq!(MENUS[0].items().last(), Some(Item::CloseWindow));
     assert_eq!(MENUS[1].title, "menu_actions");
+    let right = MENUS
+        .iter()
+        .rev()
+        .take(4)
+        .map(|menu| menu.id)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        right,
+        ["help-menu", "config-menu", "window-menu", "view-menu"]
+    );
     let bars = Bars::default();
     let keys = bars.entries(Bar::Bottom);
     assert_eq!(MENUS[1].items().take(keys.len()).collect::<Vec<_>>(), keys);
@@ -250,6 +260,16 @@ fn function_keys_keep_command_names_without_dialog_suffixes() {
 fn customization_updates_one_bar_and_keeps_shortcuts() {
     let old:Bars=serde_json::from_str(r#"{"top_items":["columns","rows","close","quick","servers","search","language","theme","settings","transfers"]}"#).unwrap();
     assert_eq!(old.entries(Bar::Top), Bars::default().entries(Bar::Top));
+    let recent: Bars = serde_json::from_str(
+        r#"{"top_items":["quick","servers","search","language","theme","settings","transfers"]}"#,
+    )
+    .unwrap();
+    assert!(recent.entries(Bar::Top).is_empty());
+    let custom: Bars = serde_json::from_str(
+        r#"{"top_items":["search","quick","language","theme","settings","transfers"]}"#,
+    )
+    .unwrap();
+    assert_eq!(custom.entries(Bar::Top), [Item::Quick]);
     assert!(!old.entries(Bar::Top).contains(&Item::Close));
     let custom: Bars = serde_json::from_str(r#"{"top_items":["columns","rows","close"]}"#).unwrap();
     assert_eq!(
@@ -259,7 +279,7 @@ fn customization_updates_one_bar_and_keeps_shortcuts() {
     let mut bars = Bars::default();
     let before = bars.entries(Bar::Bottom).to_owned();
     bars.edit(Bar::Top, Item::Quick, None);
-    assert!(!bars.entries(Bar::Top).contains(&Item::Quick));
+    assert_eq!(bars.entries(Bar::Top), [Item::Quick]);
     bars.edit(Bar::Top, Item::New, None);
     bars.edit(Bar::Top, Item::New, Some(-1));
     assert_eq!(bars.entries(Bar::Bottom), before);
@@ -363,7 +383,7 @@ async fn footer_hints_only_add_missing_information(cx: &mut TestAppContext) {
         })
         .await
         .unwrap();
-    for (width, compact) in [(1400., false), (760., true)] {
+    for width in [1400., 760.] {
         cx.simulate_window_resize(window, size(px(width), px(720.)));
         cx.run_until_parked();
         cx.update_window(window, |_, win, cx| {
@@ -375,18 +395,21 @@ async fn footer_hints_only_add_missing_information(cx: &mut TestAppContext) {
                 (Item::Delete, "needs_selection"),
             ] {
                 let button = win.find(item.label());
-                assert_eq!(
-                    button.description(),
-                    Some(itinavis::label(reason).as_str()),
-                    "{item:?}"
-                );
+                let description = button.description().unwrap();
+                assert!(description.ends_with(&itinavis::label(reason)), "{item:?}");
+                if width == 1400. {
+                    assert_eq!(description, itinavis::label(reason));
+                } else {
+                    assert!(description.contains(item.shortcut(false)), "{description}");
+                }
             }
             let create = win.find(Item::Create.label());
             assert!(create.label().is_some());
-            assert_eq!(
-                create.description(),
-                if compact { create.label() } else { None }
-            );
+            if width == 1400. {
+                assert!(create.description().is_none());
+            } else {
+                assert!(create.description().unwrap().contains("F7"));
+            }
         })
         .unwrap();
     }
@@ -711,6 +734,12 @@ async fn toolbar_selectors_animate_each_open_and_restore_focus(cx: &mut TestAppC
         win.activate_window();
         let focus = workspace.read(cx).focus.clone();
         win.focus(&focus, cx);
+        // Selectors are opt-in now. Keep the animation coverage for custom bars.
+        workspace.update(cx, |w, cx| {
+            w.settings.bars.edit(Bar::Top, Item::Theme, None);
+            w.settings.bars.edit(Bar::Top, Item::Language, None);
+            cx.notify();
+        });
     })
     .unwrap();
     cx.run_until_parked();
@@ -799,6 +828,31 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
     };
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
+        for id in ["toolbar", "theme", "language", "quick-preview", "ssh"] {
+            assert!(win.try_find(id).is_none());
+        }
+        let settings = win.find("preferences").bounds();
+        let new_window = win.find("window-new").bounds();
+        let help = win.find("help-menu").bounds();
+        let actions = if Item::Transfers.available() {
+            let operations = win.find("operations").bounds();
+            assert!(operations.right() <= settings.left());
+            assert!(operations.size.width <= win.rem_size() * 1.5);
+            operations
+        } else {
+            settings
+        };
+        let search = win.find("search_files").bounds();
+        assert!(help.right() <= search.left(), "{help:?} {search:?}");
+        assert!(search.right() <= actions.left(), "{search:?} {actions:?}");
+        assert!(settings.right() <= new_window.left());
+        assert!(new_window.right() <= win.viewport_size().width);
+        assert!(help.contains(&gpui_kit::point(help.center().x, settings.center().y)));
+        let rail = win.find("workspace-rail").bounds();
+        let servers = win.find("server-button").bounds();
+        let commands = win.find("commands-library").bounds();
+        assert!(rail.top() <= servers.top() && servers.bottom() < commands.top());
+        assert!(commands.bottom() <= rail.bottom(), "{commands:?} {rail:?}");
         for menu in super::MENUS {
             let id = &menu.id;
             assert!(win.find(*id).visible(), "{id}");
@@ -842,6 +896,13 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
             .advance_clock(std::time::Duration::from_millis(300));
         cx.run_until_parked();
     }
+    // Add the optional shortcut to exercise changing themes from the toolbar.
+    cx.update(|cx| {
+        w.update(cx, |w, cx| {
+            w.settings.bars.edit(Bar::Top, Item::Theme, None);
+            cx.notify();
+        })
+    });
     use crate::settings::Appearance;
     for (down, mode) in [
         (3, Appearance::Dark),
@@ -900,30 +961,54 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             let bar = win.find("function-keys").bounds();
-            let gap = win.rem_size() * 0.5;
+            let gap = win.rem_size() * if width == 560. { 0.25 } else { 0.5 };
             let expected = (bar.size.width - gap * 8.) / 7.;
             let mut last = bar.left();
             for item in Bars::default().entries(Bar::Bottom) {
                 let button = win.find(item.label());
                 let bounds = button.bounds();
                 let name = button.label().unwrap();
-                let badge = win
-                    .find(SharedString::from(format!(
-                        "footer-shortcut-{}",
-                        item.shortcut(false)
-                    )))
+                let text = win
+                    .find(SharedString::from(format!("footer-title-{}", item.label())))
                     .bounds();
                 assert!(
-                    badge.left() >= bounds.left() && badge.right() <= bounds.right(),
-                    "{badge:?} {bounds:?}"
+                    text.size.width > px(0.)
+                        && text.left() >= bounds.left()
+                        && text.right() <= bounds.right(),
+                    "{width} {name} {text:?} {bounds:?}"
                 );
-                assert!(badge.size.width >= win.rem_size() * 1.5);
+                assert!(text.size.height < bounds.size.height);
+                let badge = win.try_find(SharedString::from(format!(
+                    "footer-shortcut-{}",
+                    item.shortcut(false)
+                )));
+                if width >= 1400. {
+                    assert!(badge.is_some(), "{name}");
+                } else if width <= 760. {
+                    assert!(badge.is_none(), "{name}");
+                }
+                if let Some(badge) = badge {
+                    let badge = badge.bounds();
+                    assert!(
+                        badge.left() >= bounds.left() && badge.right() <= text.left(),
+                        "{badge:?} {text:?}"
+                    );
+                    assert!(badge.size.width >= win.rem_size() * 1.5);
+                }
                 assert!(!name.ends_with('…') && !name.ends_with("..."), "{name}");
                 assert!((bounds.left() - last - gap).abs() <= px(1.), "{name}");
-                assert!((bounds.size.width - expected).abs() <= px(1.), "{name}");
+                if width >= 760. {
+                    assert!(
+                        (bounds.size.width - expected).abs() <= px(1.),
+                        "{width} {name} {bounds:?}"
+                    );
+                }
                 last = bounds.right();
             }
-            assert!((bar.right() - last - gap).abs() <= px(1.));
+            assert!(
+                (bar.right() - last - gap).abs() <= px(1.),
+                "width {width}, bar {bar:?}, last {last:?}, gap {gap:?}"
+            );
         })
         .unwrap();
     }

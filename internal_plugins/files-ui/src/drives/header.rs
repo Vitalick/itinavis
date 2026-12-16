@@ -657,7 +657,12 @@ impl FilePane {
                             } else {
                                 cx.theme().muted_foreground
                             })
-                            .hover(|s| s.bg(cx.theme().list_hover.opacity(0.85)))
+                            .map(|d| {
+                                gpui_kit::component::motion::hover_fill(
+                                    d,
+                                    Some(cx.theme().list_hover.opacity(0.85)),
+                                )
+                            })
                             .child(title)
                             .on_click(cx.listener(move |pane, _, _, cx| pane.jump_up(&folder, cx))),
                     )

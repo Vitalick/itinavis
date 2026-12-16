@@ -69,7 +69,25 @@ async fn local_command_focus_history_and_drafts_follow_their_tab_and_folder(
         })
         .unwrap();
     };
-    keys(cx, &["ctrl-down", "=left draft"]);
+    let draft_height = |cx: &mut TestAppContext, expected: &str| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let line = workspace.read(cx).files[&0].command.as_ref().unwrap();
+            assert_eq!(line.input.read(cx).value(), expected);
+            win.find("command-footer").bounds().size.height
+        })
+        .unwrap()
+    };
+    keys(cx, &["ctrl-down", "=first"]);
+    let single = draft_height(cx, "first");
+    keys(cx, &["shift-enter", "=second"]);
+    assert!(draft_height(cx, "first\nsecond") > single);
+    cx.update_window(window, |_, win, cx| win.click("command-newline", cx))
+        .unwrap();
+    cx.run_until_parked();
+    keys(cx, &["=third"]);
+    draft_height(cx, "first\nsecond\nthird");
+    keys(cx, &["ctrl-a", "backspace", "=left draft"]);
     keys(cx, &["escape", "tab"]);
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
@@ -137,4 +155,11 @@ async fn local_command_focus_history_and_drafts_follow_their_tab_and_folder(
     .unwrap();
     cx.run_until_parked();
     cx.update(|cx| assert_eq!(workspace.read(cx).active, 0));
+}
+
+#[test]
+fn local_command_executes_every_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let result = super::execute("echo first\necho second", dir.path()).unwrap();
+    assert_eq!(result.lines().collect::<Vec<_>>(), ["first", "second"]);
 }

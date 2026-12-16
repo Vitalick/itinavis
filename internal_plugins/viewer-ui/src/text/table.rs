@@ -101,7 +101,7 @@ impl State {
                     .items_center()
                     .border_l_1()
                     .border_color(t.border)
-                    .hover(|s| s.bg(t.accent))
+                    .map(|d| gpui_kit::component::motion::hover_fill(d, Some(t.accent)))
                     .cursor_pointer()
                     .child(div().flex_1().min_w_0().truncate().child(name))
                     .when_some(active, |d, order| {
@@ -142,7 +142,7 @@ impl State {
                             .flex()
                             .items_center()
                             .when(index % 2 == 1, |s| s.bg(t.muted.opacity(0.35)))
-                            .hover(|s| s.bg(t.muted))
+                            .map(|d| gpui_kit::component::motion::hover_fill(d, Some(t.muted)))
                             .when(pane.text.selected == Some(i), |s| s.bg(t.accent))
                             .on_click(cx.listener(move |pane, _, _, cx| pane.jump(i, cx)))
                             .child(

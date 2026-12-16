@@ -130,7 +130,7 @@ impl PreviewPane {
         grid: &Grid,
         widths: &[usize],
         cx: &Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> gpui_kit::component::motion::HoverFill<Stateful<Div>> {
         let t = cx.theme();
         let header = grid.header == index;
         let mut line = TableRow::new()
@@ -145,7 +145,6 @@ impl PreviewPane {
             .when(!header && (index - grid.header).is_multiple_of(2), |d| {
                 d.bg(t.muted.opacity(0.35))
             })
-            .hover(|d| d.bg(t.table_hover))
             .when(self.text.selected == Some(index), |d| {
                 d.bg(t.accent).text_color(t.accent_foreground)
             });
@@ -179,6 +178,7 @@ impl PreviewPane {
             .when(header, |d| d.border_t_1().rounded_t_md().overflow_hidden())
             .child(line)
             .on_click(cx.listener(move |pane, _, _, cx| pane.jump(index, cx)))
+            .map(|d| gpui_kit::component::motion::hover_fill(d, Some(t.table_hover)))
     }
 }
 

@@ -1,4 +1,5 @@
 use super::*;
+use gpui_kit::component::input::{MoveDown, MoveUp, Textarea, TextareaState};
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
 
 /// Keep the same footer in views that have no active execution target.
@@ -11,22 +12,27 @@ pub(crate) fn without_target(page: impl IntoElement, cx: &App) -> AnyElement {
         .child(footer(
             command_strip(
                 div().truncate().child(label("command")),
-                div()
-                    .h(px(26.))
-                    .rounded_md()
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .flex()
-                    .items_center()
-                    .text_xs()
-                    .px_2()
-                    .child(label("terminal_missing")),
+                inactive_field("command_select_terminal", cx),
                 div(),
             )
             .text_color(cx.theme().muted_foreground),
             cx,
         ))
         .into_any_element()
+}
+
+fn inactive_field(message: &str, cx: &App) -> Div {
+    div()
+        .h(px(26.))
+        .rounded_md()
+        .border_1()
+        .border_color(cx.theme().border)
+        .flex()
+        .items_center()
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .px_2()
+        .child(div().min_w_0().truncate().child(label(message)))
 }
 
 pub(crate) fn footer(bar: impl IntoElement, cx: &App) -> AnyElement {
@@ -40,7 +46,35 @@ pub(crate) fn footer(bar: impl IntoElement, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-pub(crate) const BAR_HEIGHT: f32 = 2.5;
+pub(crate) fn opening() -> Animation {
+    Animation::new(std::time::Duration::from_millis(115)).with_easing(|t| 1. - (1. - t).powi(3))
+}
+
+pub(crate) fn draft_state(win: &mut Window, cx: &mut Context<TextareaState>) -> TextareaState {
+    TextareaState::new(win, cx)
+        .auto_grow(1, 5)
+        .context_menu(false)
+}
+
+pub(crate) fn newline_button(input: &Entity<TextareaState>) -> Button {
+    let input = input.clone();
+    let hint = format!("{} · Shift+Enter", label("command_newline"));
+    Button::new("command-newline")
+        .small()
+        .compact()
+        .ghost()
+        .icon(assets::IconName::CornerDownLeft)
+        .accessibility_label(hint.clone())
+        .tooltip(hint)
+        .on_click(move |_, win, cx| {
+            input.update(cx, |field, cx| {
+                if !field.is_composing() {
+                    field.replace("\n", win, cx);
+                }
+                field.focus(win, cx);
+            })
+        })
+}
 
 /// One baseline and the same three slots across local folders and terminals.
 pub(crate) fn command_strip(
@@ -52,7 +86,8 @@ pub(crate) fn command_strip(
         .relative()
         .flex()
         .items_center()
-        .h(rems(BAR_HEIGHT))
+        .min_h(rems(2.5))
+        .py_1()
         .flex_shrink_0()
         .min_w_0()
         .px_3()
@@ -72,13 +107,11 @@ pub(crate) fn command_strip(
                 .test_support()
                 .flex_1()
                 .min_w_0()
-                .max_h(rems(2.25))
-                .overflow_hidden()
                 .child(editor),
         )
         .child(
             div()
-                .w(rems(10.))
+                .w(rems(12.))
                 .flex_shrink_0()
                 .flex()
                 .justify_end()
@@ -203,7 +236,7 @@ impl Render for PathForm {
 }
 
 pub(super) struct CommandLine {
-    input: Entity<InputState>,
+    input: Entity<TextareaState>,
     pub(crate) opening_ssh: bool,
     _events: Subscription,
     _folder_events: Subscription,
@@ -240,7 +273,7 @@ impl CommandLine {
     ) -> Self {
         let remote = pane.read(cx).folder().source.is_remote();
         let input = cx.new(|cx| {
-            let input = InputState::new(window, cx).context_menu(false);
+            let input = draft_state(window, cx).submit_on_enter(true);
             if remote {
                 input.placeholder(label("command_ssh_draft"))
             } else {
@@ -269,7 +302,7 @@ impl CommandLine {
             }
             match event {
                 InputEvent::Focus => w.activate(id, cx),
-                InputEvent::PressEnter { .. }
+                InputEvent::PressEnter { shift: false, .. }
                     if w.active == id && input.focus_handle(cx).is_focused(window) =>
                 {
                     let text = input.read(cx).value();
@@ -383,13 +416,30 @@ pub(super) fn edit(path: &Path) -> io::Result<()> {
 pub(super) use itinavis_files_ui::directory;
 
 fn execute(text: &str, cwd: &Path) -> io::Result<String> {
+    // cmd /c stops at the first newline. Run one UTF-8 batch for a block
+    // so directory and environment changes carry over to subsequent lines.
+    #[cfg(windows)]
+    let script = if text.contains(['\r', '\n']) {
+        use std::io::Write as _;
+        let mut file = tempfile::Builder::new().suffix(".cmd").tempfile()?;
+        file.write_all(b"@echo off\r\nchcp 65001 >nul\r\n")?;
+        for line in text.replace("\r\n", "\n").replace('\r', "\n").split('\n') {
+            write!(file, "{line}\r\n")?;
+        }
+        Some(file.into_temp_path())
+    } else {
+        None
+    };
     #[cfg(windows)]
     let mut command = {
         use std::os::windows::process::CommandExt;
         let mut c = Command::new("cmd.exe");
-        c.creation_flags(0x08000000)
-            .args(["/d", "/s", "/c"])
-            .raw_arg(format!("\"{text}\""));
+        c.creation_flags(0x08000000).args(["/d", "/s", "/c"]);
+        if let Some(script) = &script {
+            c.raw_arg(format!("\"\"{}\"\"", script.display()));
+        } else {
+            c.raw_arg(format!("\"{text}\""));
+        }
         c
     };
     #[cfg(not(windows))]
@@ -429,8 +479,21 @@ impl Workspace {
         self.files.get_mut(&self.active)?.command.as_mut()
     }
 
-    // Virtual locations and connection screens keep a backing pane whose
-    // last directory must never become an implicit command target.
+    pub(crate) fn insert_file_draft(&self, text: &str, win: &mut Window, cx: &mut App) -> bool {
+        let Some(line) = self.file_command(self.active, cx) else {
+            return false;
+        };
+        if line.input.read(cx).is_composing() || line.opening_ssh {
+            return false;
+        }
+        line.input.update(cx, |field, cx| {
+            field.replace(text.to_owned(), win, cx);
+            field.focus(win, cx);
+        });
+        true
+    }
+
+    // A backing folder for a virtual view must never become a command target.
     fn file_command(&self, id: PaneId, cx: &App) -> Option<&CommandLine> {
         let slot = self.files.get(&id)?;
         let line = slot.command.as_ref()?;
@@ -668,7 +731,7 @@ impl Workspace {
         let action = if connect {
             "terminal_here"
         } else {
-            "terminal_missing"
+            "command_select_terminal"
         };
         let title = Button::new("command-targets")
             .small()
@@ -680,17 +743,7 @@ impl Workspace {
             .on_click(cx.listener(|w, _, win, cx| {
                 w.show_recipients(Some(win.mouse_position().x), win, cx)
             }));
-        let editor = div()
-            .border_1()
-            .rounded_md()
-            .border_color(cx.theme().border)
-            .px_2()
-            .h(px(26.))
-            .flex()
-            .items_center()
-            .text_xs()
-            .text_color(cx.theme().muted_foreground)
-            .child(label(action));
+        let editor = inactive_field(action, cx);
         let actions = div().when(connect, |d| {
             d.child(
                 Button::new("link-terminal")
@@ -759,6 +812,21 @@ impl Workspace {
             .into_any_element()
     }
 
+    fn history_key(&mut self, id: PaneId, older: bool, win: &mut Window, cx: &mut Context<Self>) {
+        if self.active == id
+            && self.file_command(id, cx).is_some_and(|line| {
+                let field = line.input.read(cx);
+                !field.is_composing() && (line.browsing.is_some() || !field.value().contains('\n'))
+            })
+            && let Some(line) = self.command_mut()
+        {
+            line.recall(older, win, cx);
+            cx.stop_propagation();
+        } else {
+            cx.propagate();
+        }
+    }
+
     fn command_bar(&self, id: PaneId, command: &CommandLine, cx: &Context<Self>) -> AnyElement {
         let context = cx.weak_entity();
         let history = context.clone();
@@ -823,6 +891,12 @@ impl Workspace {
         let editor = div()
             .flex_1()
             .min_w_0()
+            .capture_action(
+                cx.listener(move |w, _: &MoveDown, win, cx| w.history_key(id, false, win, cx)),
+            )
+            .capture_action(
+                cx.listener(move |w, _: &MoveUp, win, cx| w.history_key(id, true, win, cx)),
+            )
             .capture_key_down(cx.listener(move |w, e: &KeyDownEvent, win, cx| {
                 if w.active != id || w.file_command(id, cx).is_none() {
                     return;
@@ -843,17 +917,12 @@ impl Workspace {
                 }
                 match e.keystroke.key.as_str() {
                     "escape" => win.focus(&w.focus, cx),
-                    "up" | "down" => {
-                        if let Some(line) = w.command_mut() {
-                            line.recall(e.keystroke.key == "up", win, cx);
-                        }
-                    }
                     _ => return,
                 }
                 cx.stop_propagation();
             }))
             .child(
-                Input::new(&command.input)
+                Textarea::new(&command.input)
                     .id((
                         if remote {
                             "ssh-command"
@@ -869,6 +938,7 @@ impl Workspace {
             .flex()
             .gap_1()
             .items_center()
+            .child(newline_button(&command.input))
             .when(linked && !remote, |bar| {
                 bar.child(self.cd_here_button(id, cx))
             })
@@ -942,7 +1012,8 @@ impl Workspace {
         {
             return false;
         }
-        if let Some((verb, rest)) = text.split_once(' ')
+        if !text.contains(['\n', '\r'])
+            && let Some((verb, rest)) = text.split_once(' ')
             && verb.eq_ignore_ascii_case("cd")
         {
             let Some(path) = directory(&folder, rest) else {
