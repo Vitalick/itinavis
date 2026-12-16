@@ -16,6 +16,14 @@ In a file pane, **Ctrl+Enter** on Windows and Linux or **⌘Enter** on macOS wil
 | macOS `.app` bundle or Linux AppImage | Browse the contents in Itinavis without launching the app | Launch the app | Launch the app |
 | Supported archive | Browse the archive in Itinavis | Browse the archive in Itinavis | Open in the system’s default application for this archive type |
 
+### Live sorting in the disk usage tab
+
+During a scan, the dedicated disk usage tab will sort results by **Space used** as sizes update, with the largest items first.
+
+While the pointer is over a result row, the rows will stay in place. The scan will continue and sizes will keep updating. A yellow pause icon and **Sorting paused** will appear above the table.
+
+As soon as the pointer leaves the result rows, the table will sort by the latest values and the pause indicator will disappear. Hovering over the header or empty space will keep live sorting active.
+
 ### Add keys to the macOS SSH agent
 
 Itinavis 0.3.1 can use keys already loaded in the macOS `ssh-agent`. In 0.4.0, you’ll be able to add a key to the agent from Itinavis.
