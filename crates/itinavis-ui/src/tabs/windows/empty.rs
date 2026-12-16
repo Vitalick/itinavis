@@ -452,17 +452,31 @@ mod tests {
             assert!(win.find("cancel").visible());
             assert!(win.find("apply").visible());
             assert!(win.find("ok").visible());
-            let has_options = itinavis_plugins::registry()
-                .entries()
-                .iter()
-                .any(|e| e.enabled && !e.settings().is_empty());
-            assert_eq!(win.try_find("plugin_options").is_some(), has_options);
+            // The details page also reports disabled or missing providers.
+            assert!(win.find("plugin_options").visible());
             win.click("plugins-filter", cx);
             win.input("viewer-image", cx);
         })
         .unwrap();
         cx.run_until_parked();
-        if enabled(Plugin::Image) {
+        if !enabled(Plugin::Image) {
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                win.click("plugin-configure-image", cx);
+                win.render_frame(cx);
+                assert!(win.find("plugin-options-page").visible());
+                assert!(
+                    win.try_find("plugin-option-image/auto_orientation")
+                        .is_none()
+                );
+                win.click("plugins-back", cx);
+                win.render_frame(cx);
+                assert_eq!(win.find("plugins-filter").value(), Some("viewer-image"));
+                win.click("cancel", cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        } else {
             let before = itinavis_plugins::settings().unwrap();
             cx.update_window(window, |_, win, cx| {
                 win.render_frame(cx);
