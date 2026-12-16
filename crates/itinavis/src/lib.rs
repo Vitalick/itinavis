@@ -133,7 +133,8 @@ mod tests {
             keys(include_str!("../locales/ru.yml"))
         );
         assert_eq!(rust_i18n::t!("copy", locale = "ru"), "Копировать");
-        assert_eq!(rust_i18n::t!("operations", locale = "en"), "Transfers");
+        assert_eq!(rust_i18n::t!("operations", locale = "en"), "Operations");
+        assert_eq!(rust_i18n::t!("operations", locale = "ru"), "Операции");
     }
     #[test]
     fn moving_panes_keeps_existing_subtrees_and_display_order() {
