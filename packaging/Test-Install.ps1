@@ -28,6 +28,10 @@ if ($IsWindows -and ($notices -notmatch 'gpui-fast-windows 0\.1\.22\b' -or $noti
 }
 $setup = Join-Path $source 'Install-Itinavis.ps1'
 & $setup -NoShortcut -Destination $target
+foreach ($doc in 'README.md','README.ru.md','ROADMAP.md','ROADMAP.ru.md',
+    'docs\USER_GUIDE.md','docs\USER_GUIDE.ru.md','docs\BUILD.md','docs\BUILD.ru.md') {
+    if (!(Test-Path -LiteralPath (Join-Path $target $doc) -PathType Leaf)) { throw "Missing installed document: $doc" }
+}
 $plugins = Join-Path $target 'plugins'
 foreach ($directory in $source, $target) {
     if ((Get-FileHash -LiteralPath (Join-Path $directory 'LICENSE')).Hash -ne (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot '../LICENSE')).Hash) {

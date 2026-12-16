@@ -85,15 +85,22 @@ class PackageTests(unittest.TestCase):
             install.install(self.package, self.dest, ["ssh"])
         self.assertEqual((self.dest / "plugins/terminal-ssh.so").read_bytes(), b"ssh")
 
+    def assert_installed_docs(self, root):
+        for doc in build.DOCUMENTS:
+            if doc.endswith(".md"):
+                self.assertEqual((root / doc).read_bytes(), (build.ROOT / doc).read_bytes(), doc)
+
     def test_core_archive(self):
         self.stage(core=True)
         self.assertEqual(install.install(self.package, self.dest), [])
+        self.assert_installed_docs(self.dest)
         self.assertFalse((self.dest / "plugins").exists())
 
     def test_mac_bundle(self):
         self.stage(mac=True)
         install.install(self.package, self.dest, ["http"])
         contents = self.dest / "Contents"
+        self.assert_installed_docs(contents / "Resources")
         self.assertEqual(plistlib.loads((contents / "Info.plist").read_bytes())["CFBundleExecutable"], "itinavis-ui")
         self.assertEqual((contents / "Resources/Itinavis.icns").read_bytes()[:4], b"icns")
         plugins = contents / "MacOS/plugins"

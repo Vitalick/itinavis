@@ -7,7 +7,7 @@ import tarfile
 import tomllib
 import zipfile
 
-from build import ROOT, catalog, extension
+from build import DOCUMENTS, ROOT, catalog, extension
 from install import MAC_BIN, digest
 
 TARGETS = (
@@ -42,7 +42,7 @@ def verify_payload(path, target):
     if len(set(names)) != len(names) or any(
             n.startswith("/") or "\\" in n or {"..", "private", ".git"} & set(n.split("/")) for n in names):
         raise ValueError(f"Unexpected paths in {path}")
-    expected = {"LICENSE", "SHA256SUMS", "ThirdPartyNotices.txt", "README.md", "README.ru.md"}
+    expected = {*DOCUMENTS, "SHA256SUMS", "ThirdPartyNotices.txt"}
     expected.update(prefix + name + (".exe" if windows else "") for name in ("itinavis-ui", "itinavis-cli"))
     expected.update(("Install.cmd", "Install-Itinavis.ps1") if windows else ("install.py", "plugins.json"))
     modules = {prefix + "plugins/" + info["file"] for info in catalog(ext).values()}

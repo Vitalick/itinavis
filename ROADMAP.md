@@ -1,0 +1,56 @@
+English | [Русский](ROADMAP.ru.md)
+
+# Itinavis roadmap
+
+For features available today, see the [user guide](docs/USER_GUIDE.md).
+
+## Planned for 0.4.0
+
+### Add keys to the macOS SSH agent
+
+Itinavis 0.3.1 can use keys already loaded in the macOS `ssh-agent`. In 0.4.0, you’ll be able to add a key to the agent from Itinavis.
+
+For example, the first time you connect over SFTP, you’ll enter the key’s passphrase and choose whether to add the key. While it’s loaded, other clients using the same agent, including `ssh` in Terminal and Git over SSH, can use it without asking for the passphrase again.
+
+We’ll evaluate adding keys to Windows agents separately.
+
+### Customize file icons
+
+The new **Icons** section in file pane settings will let you choose how much detail to show and where to load icons from.
+
+- Keep system icons by default, show only file type icons, use a standard set or hide icons. Selected items will stay clearly marked in every mode.
+- Choose separately for local, network and removable drives whether to read individual icons from programs and shortcuts. SFTP and cloud panes will use file type icons without downloading the files.
+- Preview icon sizes for lists and tiles at the current display scale. Choose which markers to show for shortcuts, hidden files and system files.
+- Assign custom icons to folders and groups of extensions, set rule priority and restore system defaults. Cached icons will refresh when system associations or the OS theme change.
+
+## Plans without a target version
+
+### Video and animated images
+
+The viewer currently shows the first frame of an animated image. Videos and animated images will play automatically when you open a preview or select another file with the preview pane open.
+
+| Media | Playback |
+| --- | --- |
+| Video | A seek bar shows the current position. Drag it to jump to another point in the video. |
+| Animated GIF, WebP and APNG | Frames play with the timing and loop count stored in the file. Animated images have no seek bar. |
+
+### Files, transfers and storage
+
+- Resume interrupted SFTP transfers and multipart S3 uploads after restarting Itinavis. Verify the source and the parts already transferred before continuing.
+- Recover unsaved drafts after a crash. When an external editor saves a temporary copy, offer to upload the changes after checking the remote version.
+- Add FTP and FTPS uploads, WebDAV file locking and support for SCP. Extend cloud storage support with automatic renewal of temporary credentials and management of S3 buckets and object versions.
+- Schedule folder synchronization in the desktop app and review conflicts before applying changes.
+
+### Terminals and automation
+
+Itinavis already starts [local, reverse and SOCKS5 forwarding](docs/USER_GUIDE.md#port-forwarding) when you connect using an SSH profile with enabled rules.
+
+- Connect through multiple SSH jump hosts and manage active tunnels. Open an SFTP command tab even when the server does not provide a shell.
+- Add parameters and prompts to saved commands, and let scripts work with windows, tabs and session events.
+- Open remote desktops in RDP tabs on Windows.
+
+### Viewers, settings and updates
+
+- Extend PDF viewing to macOS and Linux and add table previews for Parquet, ORC and Avro.
+- Review changes and sync workspace settings through Git. Keys, local paths, logs and live session data will stay on the device.
+- Offer signed builds and a choice between stable and preview updates.

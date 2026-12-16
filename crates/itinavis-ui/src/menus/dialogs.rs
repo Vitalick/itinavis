@@ -44,16 +44,28 @@ impl Workspace {
             let text = if cmd == Item::Handbook {
                 if self.settings.language == "ru" {
                     concat!(
-                        include_str!("../../../../README.ru.md"),
+                        include_str!("../../../../docs/USER_GUIDE.ru.md"),
                         "\n\n",
-                        include_str!("../../../itinavis-cli/README.ru.md")
+                        include_str!("../../../../docs/BUILD.ru.md"),
+                        "\n\n",
+                        include_str!("../../../../ROADMAP.ru.md"),
+                        "\n\n",
+                        include_str!("../../../itinavis-cli/README.ru.md"),
+                        "\n\n",
+                        include_str!("../../../../README.ru.md")
                     )
                     .to_owned()
                 } else {
                     concat!(
-                        include_str!("../../../../README.md"),
+                        include_str!("../../../../docs/USER_GUIDE.md"),
                         "\n\n",
-                        include_str!("../../../itinavis-cli/README.md")
+                        include_str!("../../../../docs/BUILD.md"),
+                        "\n\n",
+                        include_str!("../../../../ROADMAP.md"),
+                        "\n\n",
+                        include_str!("../../../itinavis-cli/README.md"),
+                        "\n\n",
+                        include_str!("../../../../README.md")
                     )
                     .to_owned()
                 }

@@ -54,7 +54,9 @@ function Resolve-ItinavisSelection([string[]]$Ids) {
 }
 $selected = @(Resolve-ItinavisSelection $requested)
 $files = @('itinavis-ui.exe', 'itinavis-cli.exe') + $pluginFiles + @(
-    'LICENSE', 'README.md', 'README.ru.md', 'PLUGINS.md', 'PLUGINS.ru.md', 'crates\itinavis-cli\README.md', 'crates\itinavis-cli\README.ru.md',
+    'LICENSE', 'README.md', 'README.ru.md', 'ROADMAP.md', 'ROADMAP.ru.md', 'PLUGINS.md', 'PLUGINS.ru.md',
+    'docs\USER_GUIDE.md', 'docs\USER_GUIDE.ru.md', 'docs\BUILD.md', 'docs\BUILD.ru.md',
+    'crates\itinavis-cli\README.md', 'crates\itinavis-cli\README.ru.md',
     'sdk\itinavis-viewer-sdk\README.md','sdk\itinavis-viewer-sdk\README.ru.md','sdk\itinavis-viewer-sdk\src\languages.rs',
     'sdk\itinavis-viewer-sdk\examples\flow-syntax.rs','sdk\itinavis-viewer-sdk\examples\plugin.json',
     'ThirdPartyNotices.txt', 'Install-Itinavis.ps1', 'Portable.cmd', 'Install.cmd', 'SHA256SUMS')
@@ -69,7 +71,7 @@ function Assert-ItinavisManagedPath([string]$Path) {
     }
 }
 Assert-ItinavisManagedPath $Destination
-foreach ($dir in 'plugins','crates','crates\itinavis-cli','sdk','sdk\itinavis-viewer-sdk','sdk\itinavis-viewer-sdk\src','sdk\itinavis-viewer-sdk\examples') {
+foreach ($dir in 'plugins','docs','crates','crates\itinavis-cli','sdk','sdk\itinavis-viewer-sdk','sdk\itinavis-viewer-sdk\src','sdk\itinavis-viewer-sdk\examples') {
     Assert-ItinavisManagedPath (Join-Path $Destination $dir)
 }
 foreach ($id in $helperIds) {

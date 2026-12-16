@@ -1,6 +1,7 @@
 /target
 .idea
 /private
+/docs/private/
 /.agents
 skills-lock.json
 /packaging/__pycache__/

@@ -11,7 +11,7 @@ The core package runs with an empty `plugins/` directory. Put trusted modules in
 - If a provider fails to load, the other modules remain available. A restored tab displays the missing plugin ID. Restore or enable the module and restart to use that tab again.
 - Run `itinavis-cli plugins` to print the same registry. `--workspace DIRECTORY` or `--portable` selects the profile. For a single process, `ITINAVIS_DISABLE_PLUGINS=ssh,s3` disables the named modules.
 - Install from the full archive using `Install.cmd` on Windows or `python3 install.py` on macOS and Linux. For a scripted installation, use `.\Install-Itinavis.ps1 -Plugins sftp,json,markdown` on Windows or `python3 install.py --plugins sftp,json,markdown` on macOS and Linux. SFTP also installs SSH. HTTP adds WebDAV and the shared network service. S3 and WebDAV require that service too.
-- Updated plugins are preselected by comparing SHA-256 with the bundled version. A scripted selection also updates installed modules with different hashes. Use `-CoreOnly` (Windows) or `--core-only` (macOS and Linux) to leave all plugins alone. Unrelated third-party plugins stay in place. See the [build instructions](README.md#local-builds) to create a package.
+- Updated plugins are preselected by comparing SHA-256 with the bundled version. A scripted selection also updates installed modules with different hashes. Use `-CoreOnly` (Windows) or `--core-only` (macOS and Linux) to leave all plugins alone. Unrelated third-party plugins stay in place. See the [build instructions](docs/BUILD.md#local-builds) to create a package.
 
 Both packages ship the same UI and CLI executables. Local files, local shells, text and hex previews, syntax highlighting, search, editing, transfers, serial ports, TCP, Telnet and the rclone adapter are built in. The adapter needs a separate rclone executable. You can still disable built-in tools under **Settings > Plugins**. The local file and terminal surfaces always remain available there.
 
@@ -95,7 +95,7 @@ IDs use lowercase ASCII letters, digits and hyphens, up to 64 characters. They m
 | `archive` | Specify `extensions`, for example `["zip"]`. Opens the selected local archive as a read-only tab. |
 | `filesystem` | Opens a read-only virtual root in a file tab. |
 | `terminal` | Runs the local program in an interactive PTY. It receives terminal I/O directly. |
-| `viewer` | Requires `viewer`. Supports text, structured previews and syntax highlighting. F3 honors explicit associations first when external viewers are enabled. See the [viewer guide](README.md). |
+| `viewer` | Requires `viewer`. Supports text, structured previews and syntax highlighting. F3 honors explicit associations first when external viewers are enabled. See the [viewer guide](docs/USER_GUIDE.md#viewers-and-analysis). |
 
 The `interface` kind covers extensions to the user interface. API v1 supports menu commands. Themes and other appearance settings are planned for this kind. Existing manifests with `"kind":"menu"` still load and appear as `interface`.
 

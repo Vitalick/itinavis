@@ -19,7 +19,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 BINARIES = ("itinavis-ui", "itinavis-cli")
 DOCUMENTS = (
-    "LICENSE", "README.md", "README.ru.md", "PLUGINS.md", "PLUGINS.ru.md",
+    "LICENSE", "README.md", "README.ru.md", "ROADMAP.md", "ROADMAP.ru.md", "PLUGINS.md", "PLUGINS.ru.md",
+    "docs/USER_GUIDE.md", "docs/USER_GUIDE.ru.md", "docs/BUILD.md", "docs/BUILD.ru.md",
     "crates/itinavis-cli/README.md", "crates/itinavis-cli/README.ru.md",
     "sdk/itinavis-viewer-sdk/README.md", "sdk/itinavis-viewer-sdk/README.ru.md",
     "sdk/itinavis-viewer-sdk/src/languages.rs",
