@@ -691,6 +691,18 @@ impl Workspace {
         } else {
             assets::IconName::Folder
         };
+        let reconnect = !preview
+            && (slot.connection_lost(cx)
+                || matches!(
+                    slot.resume,
+                    Some(Resume::Server {
+                        profile: Some(_),
+                        ..
+                    })
+                ))
+            && slot.resume_state.get().is_none()
+            && !self.locked(id, cx)
+            && !slot.pane.read(cx).path_locked();
         let close = selected && !self.locked(id, cx) && !slot.pinned;
         let tab = div()
             .id(if preview {
@@ -774,7 +786,21 @@ impl Workspace {
             .when_some(privilege, |d, marker| {
                 d.child(Self::privilege_badge(id, marker, cx))
             })
-            .when(privilege.is_none(), |d| {
+            .when(reconnect, |d| {
+                d.child(
+                    Button::new(("tab-reconnect", id))
+                        .xsmall()
+                        .ghost()
+                        .icon(assets::IconName::RefreshCw)
+                        .tooltip(label("tab_reconnect"))
+                        .accessibility_label(label("tab_reconnect"))
+                        .on_click(cx.listener(move |w, _, win, cx| {
+                            cx.stop_propagation();
+                            w.reconnect_tab(id, win, cx);
+                        })),
+                )
+            })
+            .when(privilege.is_none() && !reconnect, |d| {
                 if icon == assets::IconName::Folder {
                     d.child(slot.pane.read(cx).current_folder_icon())
                 } else {

@@ -648,6 +648,50 @@ impl Workspace {
         self.resolve_profile(ProfileRef::Id(id), None, win, cx);
     }
 
+    pub(crate) fn reconnect_tab(
+        &mut self,
+        tab: tabs::TabId,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(slot) = self.files.get(&tab) else {
+            return;
+        };
+        if slot.resume_state.get().is_some()
+            || self.locked(tab, cx)
+            || slot.pane.read(cx).path_locked()
+        {
+            return;
+        }
+        if slot.resume.is_some() {
+            self.connect_restored_tab(tab, win, cx);
+            return;
+        }
+        if !slot.connection_lost(cx) {
+            return;
+        }
+        self.select_tab(tab, win, cx);
+        let slot = &self.files[&tab];
+        if let Some(session) = &slot.session {
+            if let Some(profile) = session.profile {
+                let pane = slot.pane.entity_id();
+                slot.set_resume_state(Some(tabs::TabState::Connecting), cx);
+                self.resolve_profile(ProfileRef::Id(profile), Some(pane), win, cx);
+            } else if let Some(profile) = &session.diagnostics.quick_profile {
+                let mut req = Request::from_profile(profile, &catalog::Catalog::default(), tab);
+                if self.resume_target(&mut req, Some(slot.pane.entity_id()), cx) {
+                    self.queue_connections(vec![req], win, cx);
+                }
+            } else {
+                // A manual or nested route needs the user to select its first hop.
+                self.connect_at(Some(tab), win, cx);
+            }
+        } else {
+            slot.set_resume_state(Some(tabs::TabState::Connecting), cx);
+            self.clone_local_terminal(tab, None, win, cx);
+        }
+    }
+
     pub(crate) fn connect_restored_tab(
         &mut self,
         tab: tabs::TabId,
@@ -712,7 +756,7 @@ impl Workspace {
                 match result {
                     Ok(mut req) => {
                         if saved {
-                            let restored = w.resume_target(&mut req, exact);
+                            let restored = w.resume_target(&mut req, exact, cx);
                             if exact.is_some() && !restored {
                                 return;
                             }
@@ -729,8 +773,43 @@ impl Workspace {
         .detach();
     }
 
-    pub(super) fn resume_target(&self, req: &mut Request, exact: Option<EntityId>) -> bool {
+    pub(super) fn resume_target(
+        &self,
+        req: &mut Request,
+        exact: Option<EntityId>,
+        cx: &App,
+    ) -> bool {
         let ssh = req.storage.is_none();
+        if let Some(entity) = exact
+            && let Some(slot) = self.files.get(&req.anchor)
+            && let Some(live) = &slot.session
+        {
+            if entity != slot.pane.entity_id()
+                || live.profile != req.profile
+                || !slot.connection_lost(cx)
+                || !live.has_ssh_transport()
+                || !ssh
+            {
+                return false;
+            }
+            // Recreate just this tab, even for a profile that normally opens a pair.
+            req.target = Destination::Active;
+            req.replace = Some(entity);
+            req.restored = true;
+            req.prefs.local_dir = None;
+            req.prefs.mode = Some(if slot.terminal_tab {
+                Mode::Terminal
+            } else {
+                Mode::Files
+            });
+            if !slot.terminal_tab
+                && !slot.is_elevated(cx)
+                && let Some(path) = saved_sftp_path(&slot.pane.read(cx).folder().path)
+            {
+                req.prefs.remote_dir = Some(path.to_string_lossy().to_string());
+            }
+            return true;
+        }
         // A user clicking Connect on a specific tab requests its saved mode,
         // even if startup or double-click preferences have changed since then.
         let mode = match self.settings.startup.mode {

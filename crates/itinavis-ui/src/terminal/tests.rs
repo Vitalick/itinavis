@@ -20,6 +20,90 @@ struct Loopback {
     output: Receiver<Vec<u8>>,
 }
 
+#[gpui_kit::test]
+async fn hidden_terminal_marks_new_output_and_shows_reconnect_after_loss(cx: &mut TestAppContext) {
+    use crate::remote::{Live, channels::terminal_location};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let temp = tempfile::tempdir().unwrap();
+    let local = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().join("unavailable"),
+    };
+    let initial = local.clone();
+    let (window, w) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(initial, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1400.), px(840.)));
+    cx.run_until_parked();
+    let (input, _rx) = async_channel::bounded(2);
+    let (tx, output) = async_channel::bounded(4);
+    let lost = Arc::new(AtomicBool::new(false));
+    let shell = cx
+        .update_window(window, |_, win, cx| {
+            w.update(cx, |w, cx| {
+                let first = w.active;
+                assert!(
+                    w.tab_hint_text(first, cx)
+                        .starts_with(&itinavis::label("tab_local_files"))
+                );
+                assert!(
+                    !w.tab_hint_text(first, cx)
+                        .contains(&itinavis::label("tab_folder_failed"))
+                );
+                let folder = terminal_location().at("/initial".into());
+                let live = Live::for_test_connection("fixture", folder.clone(), lost.clone());
+                w.create_tab(first, Some(folder), win, cx);
+                let id = w.active;
+                let scope = w.files[&id].bookmarks.clone();
+                let term =
+                    w.install_channels(id, live, scope, Some(Loopback { input, output }), win, cx);
+                w.create_tab(term, Some(local), win, cx);
+                term
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    tx.try_send(b"background update\r\n".to_vec()).unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(
+            w.read(cx)
+                .tab_hint_text(shell, cx)
+                .contains(&itinavis::label("tab_unread"))
+        );
+        assert!(win.try_find(("tab-reconnect", shell)).is_none());
+        w.update(cx, |w, cx| w.select_tab(shell, win, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(
+            w.read(cx)
+                .tab_hint_text(shell, cx)
+                .contains(&itinavis::label("ssh_ready"))
+        );
+        lost.store(true, Ordering::Relaxed);
+        w.update(cx, |_, cx| cx.notify());
+        win.render_frame(cx);
+        assert!(
+            w.read(cx)
+                .tab_hint_text(shell, cx)
+                .contains(&itinavis::label("tab_connection_lost"))
+        );
+        assert!(win.find(("tab-reconnect", shell)).visible());
+    })
+    .unwrap();
+}
+
 impl Session for Loopback {
     fn output(&self) -> Receiver<Vec<u8>> {
         self.output.clone()

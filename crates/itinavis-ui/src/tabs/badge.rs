@@ -6,6 +6,7 @@ use itinavis_files_ui::ListingStatus;
 pub(crate) enum TabState {
     Local,
     Running,
+    Unread,
     Offline,
     Connecting,
     Waiting,
@@ -34,6 +35,7 @@ impl TabState {
         let theme = cx.theme();
         let ink = match self {
             Self::Local | Self::Running | Self::Connected | Self::Listed => theme.success,
+            Self::Unread => Hsla::from(rgb(if theme.is_dark() { 0x72b5ff } else { 0x1664b5 })),
             Self::Connecting | Self::Waiting | Self::Loading => {
                 // Use a yellow fill with dark lettering on light surfaces.
                 return (
@@ -89,6 +91,7 @@ impl TabBadge {
         };
         let status = match self.state {
             TabState::Local => return kind,
+            TabState::Unread => "tab_unread",
             TabState::Running => "tab_process_running",
             TabState::Offline => "snapshot_offline",
             TabState::Connecting => "connecting",
@@ -123,9 +126,19 @@ impl TabBadge {
 
 impl FileSlot {
     pub(crate) fn set_resume_state(&self, state: Option<TabState>, cx: &mut Context<Workspace>) {
-        if self.resume.is_some() && self.resume_state.replace(state) != state {
+        if (self.resume.is_some() || self.session.is_some() || self.terminal_tab)
+            && self.resume_state.replace(state) != state
+        {
             cx.notify();
         }
+    }
+
+    pub(crate) fn connection_lost(&self, cx: &App) -> bool {
+        self.attempt.is_none()
+            && self.resume.is_none()
+            && (self.session.as_ref().is_some_and(|s| s.disconnected())
+                || (self.terminal_tab
+                    && self.shell.as_ref().is_some_and(|s| !s.read(cx).running())))
     }
 
     pub(crate) fn tab_badge(&self, cx: &App) -> Option<TabBadge> {
@@ -181,12 +194,17 @@ impl FileSlot {
         let terminal = self.terminal_tab;
         let shell = self.shell.as_ref().filter(|_| terminal).map(|s| s.read(cx));
         let ended = shell.is_some_and(|s| !s.running());
+        let unread = shell.is_some_and(|s| s.unread);
         if let Some(live) = &self.session {
             let storage = live.storage_protocol();
-            let state = if live.disconnected() {
+            let state = if let Some(pending) = self.resume_state.get() {
+                pending
+            } else if live.disconnected() {
                 TabState::Disconnected
             } else if ended {
                 TabState::Ended
+            } else if unread {
+                TabState::Unread
             } else if storage.is_some() {
                 // Object stores and FTP open connections per request.
                 TabState::listing(self.pane.read(cx))
@@ -196,8 +214,12 @@ impl FileSlot {
             return Some(TabBadge::server(storage, !terminal, terminal, state));
         }
         let stream = shell.and_then(Shell::stream_protocol);
-        let state = if ended {
+        let state = if let Some(pending) = self.resume_state.get() {
+            pending
+        } else if ended {
             TabState::Ended
+        } else if unread {
+            TabState::Unread
         } else if stream.is_some() {
             TabState::Connected
         } else if terminal && shell.is_none() {
@@ -205,7 +227,7 @@ impl FileSlot {
         } else if terminal {
             TabState::Running
         } else {
-            TabState::listing(self.pane.read(cx))
+            TabState::Local
         };
         Some(TabBadge {
             tag: stream.unwrap_or("LOCAL"),
@@ -247,6 +269,7 @@ mod tests {
             for state in [Offline, Failed, ListingFailed, Disconnected, Ended] {
                 assert_eq!(state.colors(cx).0, theme.danger, "{state:?}");
             }
+            assert!(Unread.colors(cx).0 != theme.danger && Unread.colors(cx).0 != theme.success);
             for state in [Connecting, Waiting, Loading] {
                 assert_eq!(state.colors(cx).0, theme.warning, "{state:?}");
             }

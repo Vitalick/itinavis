@@ -425,6 +425,9 @@ impl Render for Form {
 
 impl FileSlot {
     pub(super) fn resumes_terminal(&self, split: Option<SplitAxis>) -> bool {
+        if self.terminal_tab && self.session.is_none() && self.resume.is_none() {
+            return split.is_none() && self.resume_state.get() == Some(tabs::TabState::Connecting);
+        }
         split.is_none()
             && self.resume.as_ref().is_some_and(|r| {
                 matches!(r, tabs::Resume::Local { .. } | tabs::Resume::Stream { .. })
@@ -896,7 +899,7 @@ impl Workspace {
                     view.local = Some(launch);
                     view
                 });
-                if restore {
+                if restore || (resuming && w.files[&id].connection_lost(cx)) {
                     let slot = w.files.get_mut(&id).unwrap();
                     slot.resume = None;
                     slot.resume_view = None;

@@ -432,6 +432,7 @@ pub(super) struct Shell {
     auto_files: bool,
     error: Option<String>,
     closed: bool,
+    pub(crate) unread: bool,
     pointer: pointer::Pointer,
     search: history::Search,
     recording: Option<async_channel::Sender<Vec<u8>>>,
@@ -537,6 +538,7 @@ impl Shell {
             auto_files: false,
             error: None,
             closed: false,
+            unread: false,
             pointer: pointer::Pointer::default(),
             search: history::Search::default(),
             recording: None,
@@ -799,6 +801,12 @@ impl Render for Shell {
             .is_some_and(|handle| handle != window.window_handle())
         {
             return div().into_any_element();
+        }
+        if !self.locked()
+            && std::mem::take(&mut self.unread)
+            && let Some(owner) = self.owner.upgrade()
+        {
+            gpui_kit::App::notify(cx, owner.entity_id());
         }
         if self.locked() {
             let owner = self.owner.clone();

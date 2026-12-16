@@ -468,7 +468,13 @@ impl Workspace {
                             shell.scheme = w.settings.scheme;
                             shell
                         });
-                        if anchor.is_none() {
+                        if resuming && w.files[&id].connection_lost(cx) {
+                            w.files.get_mut(&id).unwrap().shell = Some(shell);
+                            if id == w.active {
+                                w.focus_command(win, cx);
+                            }
+                            cx.notify();
+                        } else if anchor.is_none() {
                             // Allocate the first tab only after the user has
                             // confirmed and a connection has actually opened.
                             w.first_tab(remote::channels::terminal_location(), win, cx);

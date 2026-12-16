@@ -91,6 +91,40 @@ fn live_ssh_channel_modes_and_folder() {
 }
 
 #[gpui_kit::test]
+async fn lost_session_reconnects_only_to_the_requested_pane(cx: &mut TestAppContext) {
+    use crate::remote::{Live, channels};
+    let (_temp, window, workspace, attempt) = login_tab(cx).await;
+    cx.update_window(window, |_, win, cx| {
+        workspace.update(cx, |w, cx| {
+            let mut req = attempt.read(cx).request.clone();
+            let path = channels::terminal_location().at("/work".into());
+            w.create_tab(w.active, Some(path.clone()), win, cx);
+            let id = w.active;
+            let closed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let slot = w.files.get_mut(&id).unwrap();
+            slot.pinned = true;
+            slot.session = Some(Live::for_test_connection("fixture", path, closed.clone()));
+            let pane = slot.pane.entity_id();
+            req.anchor = id;
+            req.profile = Some(1);
+            assert!(!w.resume_target(&mut req, Some(pane), cx));
+            closed.store(true, std::sync::atomic::Ordering::Relaxed);
+            if !itinavis_plugins::enabled(itinavis_plugins::Plugin::Sftp) {
+                return;
+            }
+            assert!(w.resume_target(&mut req, Some(pane), cx));
+            assert_eq!(req.replace, Some(pane));
+            assert_eq!(req.prefs.mode, Some(catalog::Mode::Files));
+            assert_eq!(req.prefs.remote_dir.as_deref(), Some("/work"));
+            assert!(w.restored_target_exists(&req, cx));
+            req.profile = Some(99);
+            assert!(!w.restored_target_exists(&req, cx));
+        })
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn shared_sftp_transport_signals_loss_only_once(cx: &mut TestAppContext) {
     use crate::{
         remote::{Live, channels},
@@ -475,11 +509,11 @@ async fn startup_reuses_pinned_sftp_tab_and_keeps_remote_folder(cx: &mut TestApp
                 let mut req =
                     Request::from_profile(&profile, &catalog::Catalog::default(), w.active);
                 if !itinavis_plugins::enabled(itinavis_plugins::Plugin::Sftp) {
-                    assert!(!w.resume_target(&mut req, None));
+                    assert!(!w.resume_target(&mut req, None, cx));
                     assert!(w.files[&id].resume.is_some() && w.files[&id].attempt.is_none());
                     return None;
                 }
-                assert!(w.resume_target(&mut req, None));
+                assert!(w.resume_target(&mut req, None, cx));
                 assert!(req.target == Destination::Active);
                 assert_eq!(req.anchor, id);
                 assert_eq!(req.prefs.mode, Some(catalog::Mode::Both));

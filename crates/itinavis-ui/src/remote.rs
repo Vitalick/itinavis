@@ -137,6 +137,9 @@ pub(super) struct Live {
 
 #[derive(Default)]
 struct Diagnostics {
+    // One-off connections have no catalog record. This contains the endpoint
+    // and key choices only, never the active connection or password.
+    quick_profile: Option<Box<catalog::Profile>>,
     storage: Option<&'static str>,
     storage_plugin: Option<Plugin>,
     root_login: bool,
@@ -303,6 +306,7 @@ impl Workspace {
         if req.target == Destination::Active
             && let Some(slot) = self.files.get(&req.anchor)
             && slot.session.is_some()
+            && !slot.connection_lost(cx)
             && req.replace == Some(slot.pane.entity_id())
         {
             let detail = self.closing_details(&[req.anchor], cx);
@@ -334,13 +338,18 @@ impl Workspace {
         self.files.get(&req.anchor).is_some_and(|slot| {
             req.replace == Some(slot.pane.entity_id())
                 && slot.attempt.is_none()
-                && slot.session.is_none()
                 && !slot.pane.read(cx).path_locked()
                 && !self.locked(req.anchor, cx)
-                && matches!(
-                    &slot.resume,
-                    Some(tabs::Resume::Server { profile: Some(id), .. }) if Some(*id) == req.profile
-                )
+                && match &slot.session {
+                    Some(live) => {
+                        live.profile == req.profile
+                            && slot.connection_lost(cx)
+                            && (live.profile.is_some() || live.diagnostics.quick_profile.is_some())
+                    }
+                    None => matches!(&slot.resume,
+                        Some(tabs::Resume::Server {profile:Some(id),..}) if Some(*id)==req.profile
+                    ),
+                }
         })
     }
 
@@ -371,7 +380,9 @@ impl Workspace {
         // succeeds, so cancellation restores the previous connection intact.
         let replace = req.target == Destination::Active
             && anchor == req.anchor
-            && (!self.files[&anchor].pinned || self.files[&anchor].resume.is_some())
+            && (!self.files[&anchor].pinned
+                || self.files[&anchor].resume.is_some()
+                || req.restored)
             && !self.locked(anchor, cx)
             && !self.files[&anchor].pane.read(cx).path_locked()
             && req.replace == Some(self.files[&anchor].pane.entity_id());
@@ -495,6 +506,12 @@ impl Workspace {
             .unwrap_or_else(channels::terminal_location);
         // Use the effective SSH login after any retry, never a profile title
         // or a host name that happens to contain "root".
+        if req.profile.is_none() && opened.connection.is_some() && req.via.is_none() {
+            let mut profile = req.original.clone();
+            profile.id = 0;
+            profile.user.clone_from(&req.options.user);
+            opened.diagnostics.quick_profile = Some(Box::new(profile));
+        }
         opened.diagnostics.root_login = opened.connection.is_some() && req.options.user == "root";
         opened.diagnostics.storage = req.storage.as_ref().map(Storage::protocol);
         opened.diagnostics.storage_plugin = req.storage.as_ref().and_then(Storage::plugin);
@@ -510,14 +527,13 @@ impl Workspace {
             diagnostics: opened.diagnostics,
         });
         let file_view = (!terminal_only
-            && matches!(
-                self.files[&id].resume,
-                Some(tabs::Resume::Server { files: true, .. })
-            ))
+            && (req.restored
+                || matches!(
+                    self.files[&id].resume,
+                    Some(tabs::Resume::Server { files: true, .. })
+                )))
         .then(|| tabs::FileTabView::capture(self.files[&id].pane.read(cx)));
-        let restored = self.files[&id]
-            .resume
-            .is_some()
+        let restored = (req.restored || self.files[&id].resume.is_some())
             .then(|| (self.files[&id].title.clone(), self.files[&id].pinned));
         self.add_files(id, folder, win, cx);
         if let Some((title, pinned)) = restored

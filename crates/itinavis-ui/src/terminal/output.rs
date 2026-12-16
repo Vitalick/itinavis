@@ -52,7 +52,26 @@ impl Shell {
             return None;
         }
         cx.notify();
-        changed.then(|| (self.owner.clone(), self.auto_files))
+        // Only invalidate the strip on the first output burst in a hidden tab.
+        let newly_unread = !self.unread
+            && bytes > 0
+            && self.owner.upgrade().is_some_and(|owner| {
+                let w = owner.read(cx);
+                let visible = w.groups.values().any(|g| {
+                    (!w.solo || g.active == w.active)
+                        && w.files.get(&g.active).is_some_and(|slot| {
+                            slot.terminal_tab
+                                && slot.attempt.is_none()
+                                && slot
+                                    .shell
+                                    .as_ref()
+                                    .is_some_and(|s| s.entity_id() == cx.entity_id())
+                        })
+                });
+                !visible
+            });
+        self.unread |= newly_unread;
+        (changed || newly_unread).then(|| (self.owner.clone(), changed && self.auto_files))
     }
 }
 
