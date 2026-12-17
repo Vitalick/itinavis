@@ -6,15 +6,15 @@ Itinavis is a file manager for Windows, macOS and Linux. Work with local folders
 
 **[Download latest release](https://github.com/Vitalick/itinavis/releases)** · [Installation](docs/USER_GUIDE.md#profiles-portable-use-and-installation) · [Star history](https://www.star-history.com/#Vitalick/itinavis&Date)
 
-## Support development
-
-If you find Itinavis useful, you can [donate any amount](https://app.lava.top/4026101527). Donations are optional and do not include paid services.
-
 ## Documentation
 
 [User guide](docs/USER_GUIDE.md) · [Plugins](PLUGINS.md) · [Command line](crates/itinavis-cli/README.md) · [Roadmap](ROADMAP.md)
 
 If a build for your platform isn’t available yet, [build Itinavis from source](docs/BUILD.md).
+
+## Support development
+
+If you find Itinavis useful, you can [donate any amount](https://app.lava.top/4026101527). Donations are optional and do not include paid services.
 
 ## License
 
