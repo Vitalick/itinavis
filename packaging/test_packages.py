@@ -219,6 +219,35 @@ class PackageTests(unittest.TestCase):
             expected.add(".DirIcon")
         self.assertEqual(files, expected)
 
+    def test_macos_packaging_uses_local_environment_if_needed(self):
+        with (
+            patch.object(build, "ROOT", self.root),
+            patch("build.find_spec") as find,
+            patch("build.os.execv") as restart,
+        ):
+            build.require_dmgbuild()
+            restart.assert_not_called()
+            find.return_value = None
+            with self.assertRaisesRegex(SystemExit, "dmgbuild==1.6.7"):
+                build.require_dmgbuild()
+            python = self.root / "target/dmg-venv/bin/python"
+            python.parent.mkdir(parents=True)
+            python.touch()
+            build.require_dmgbuild()
+            restart.assert_called_once_with(python, [str(python), *build.sys.argv])
+            with patch("build.sys.prefix", str(python.parent.parent)), self.assertRaisesRegex(SystemExit, "dmgbuild"):
+                build.require_dmgbuild()
+
+    def test_macos_041_packaging_backport(self):
+        script = self.root / "packaging/native.py"
+        script.parent.mkdir()
+        original = b'        "icon": "test.icns", "hide_extensions": [app.name],\n'
+        script.write_bytes(original)
+        distribute.prepare_mac_package(self.root, "0.4.2")
+        self.assertEqual(script.read_bytes(), original)
+        distribute.prepare_mac_package(self.root, "0.4.1")
+        self.assertEqual(script.read_bytes(), b'        "icon": "test.icns",\n')
+
     def test_dmg_layout_and_detach_on_failed_launch(self):
         modules = self.stage(mac=True)
         volume = self.root / "volume"
@@ -231,6 +260,7 @@ class PackageTests(unittest.TestCase):
         def create(path, title, *, settings):
             self.assertEqual(settings["files"], [str(volume / "Itinavis.app")])
             self.assertEqual(settings["symlinks"], {"Applications": "/Applications"})
+            self.assertNotIn("Itinavis.app", settings.get("hide_extensions", []))
             self.assertEqual(settings["background"], "builtin-arrow")
             self.assertEqual(settings["window_rect"][1], (640, 240))
             self.assertEqual(settings["icon_size"], 128)
@@ -259,6 +289,8 @@ class PackageTests(unittest.TestCase):
             view["arrangeBy"] = "name"
             with self.assertRaisesRegex(ValueError, "Finder layout"):
                 native.verify_finder_layout(mounted)
+        commands.assert_any_call(["codesign", "--verify", "--deep", "--strict", mounted / "Itinavis.app"],
+                                 check=True)
         commands.assert_called_with(["hdiutil", "detach", mounted], check=True)
         self.assertEqual({p.name for p in volume.iterdir()}, {"Applications", "Itinavis.app", ".background.tiff"})
         resources = volume / "Itinavis.app/Contents/Resources"

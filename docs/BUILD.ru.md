@@ -87,7 +87,16 @@ cargo build --locked --release -p itinavis-ui -p itinavis-cli
 Для упаковки после релизной сборки нужен Python 3.11 или новее. Скрипты сверяют плагины со сборкой Cargo и сохраняют готовые файлы и суммы SHA-256 в `target/packages/`.
 
 - **Windows x64** - установите .NET SDK 8 или новее и выполните `dotnet tool install wix --version 5.0.2 --tool-path target/wix --allow-roll-forward`. Перейдите в `target/wix`, выполните `./wix.exe extension add WixToolset.UI.wixext/5.0.2` и `./wix.exe extension add WixToolset.Util.wixext/5.0.2`, затем вернитесь в корень проекта. Команда `./packaging/Package.ps1` создаёт MSI и переносной ZIP. При проверке скрипт извлекает файлы MSI без установки, запускает CLI из ZIP и проверяет переносной профиль.
-- **macOS ARM64** - установите `dmgbuild` командой `python3 -m pip install dmgbuild==1.6.7`, затем выполните `python3 packaging/build.py package`. Скрипт подписывает приложение локально, создаёт и подключает DMG, проверяет подпись и плагины. Он также проверяет расположение значков в Finder и фон со стрелкой. Для публикации с Developer ID потребуется отдельное подписание и нотариальное заверение Apple.
+- **macOS ARM64** - один раз установите `dmgbuild` в отдельное окружение проекта, затем запустите упаковку.
+
+  ```sh
+  python3 -m venv target/dmg-venv
+  target/dmg-venv/bin/python -m pip install dmgbuild==1.6.7
+  python3 packaging/build.py package
+  ```
+
+  Команды `build.py package` и `distribute.py build` автоматически используют это окружение, если в текущем Python нет `dmgbuild`. Скрипт подписывает приложение локально, создаёт и подключает DMG, проверяет подпись и плагины. Он также проверяет расположение значков в Finder и фон со стрелкой. Для публикации с Developer ID потребуется отдельное подписание и нотариальное заверение Apple.
+
 - **Linux x64** - на Debian или Ubuntu установите `squashfs-tools` и `patchelf`. Выполните `python3 packaging/build.py package`. Скрипт загружает [среду запуска AppImage](https://github.com/AppImage/type2-runtime/releases/tag/20251108), проверяет SHA-256 и запускает готовый образ без FUSE. Для автономной сборки укажите путь к файлу `runtime-x86_64` в переменной `ITINAVIS_APPIMAGE_RUNTIME`.
 
 Чтобы собрать приложение без дополнительных плагинов, добавьте `-CoreOnly` в PowerShell или `--core-only` в Python. В релиз входят полные версии с плагинами.
@@ -133,7 +142,7 @@ git fetch origin tag v0.4.1
 python packaging/distribute.py build v0.4.1 --platform windows-linux
 ```
 
-На Mac с Apple Silicon используйте штатные инструменты сборки macOS.
+На Mac с Apple Silicon сначала установите [инструменты для создания DMG](#пакеты-для-установки). Для `v0.4.1` скрипт собирает приложение и плагины из исходников тега без изменений. Чтобы сохранить подпись, он удаляет параметр скрытия расширения `.app` из временной копии скрипта упаковки.
 
 ```sh
 git fetch origin tag v0.4.1

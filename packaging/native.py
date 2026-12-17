@@ -258,9 +258,10 @@ def dmg(stage, path, modules):
     binaries = volume / MAC_BIN
     for code in [*sorted((binaries / "plugins").glob("*.dylib")), binaries / "itinavis-cli", app]:
         subprocess.run(["codesign", "--force", "--sign", "-", code], check=True)
+    # Hiding the .app extension adds FinderInfo after signing and fails strict verification.
     build_dmg(str(path), "Itinavis", settings={
         "format": "UDZO", "files": [str(app)], "symlinks": {"Applications": "/Applications"},
-        "icon": str(resources / "Itinavis.icns"), "hide_extensions": [app.name],
+        "icon": str(resources / "Itinavis.icns"),
         "background": "builtin-arrow", "window_rect": ((100, 100), (640, 240)),
         "default_view": "icon-view", "arrange_by": None, "icon_locations": DMG_LOCATIONS,
         "icon_size": 128, "text_size": 14, "show_toolbar": False, "show_sidebar": False,

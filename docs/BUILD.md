@@ -87,7 +87,16 @@ For development, omit `--release` and `-Release`. The debug application loads `t
 After the release build, use Python 3.11 or later to package Itinavis. The scripts compare plugins against Cargo artifacts and write the packages and SHA-256 sums to `target/packages/`.
 
 - **Windows x64** - install .NET SDK 8 or later and run `dotnet tool install wix --version 5.0.2 --tool-path target/wix --allow-roll-forward`. In `target/wix`, run `./wix.exe extension add WixToolset.UI.wixext/5.0.2` and `./wix.exe extension add WixToolset.Util.wixext/5.0.2`, then return to the project root. Run `./packaging/Package.ps1` to create the MSI and portable ZIP. Verification extracts the MSI cabinet without installing it and runs the CLI from the ZIP to test its portable profile.
-- **macOS ARM64** - install `dmgbuild` with `python3 -m pip install dmgbuild==1.6.7`, then run `python3 packaging/build.py package`. The script signs the application ad hoc, creates and mounts the DMG and verifies the signature and plugins. It also checks the Finder icon positions and arrow background. Developer ID signing and Apple notarization require separate steps.
+- **macOS ARM64** - set up `dmgbuild` once in a project environment, then run the packaging command.
+
+  ```sh
+  python3 -m venv target/dmg-venv
+  target/dmg-venv/bin/python -m pip install dmgbuild==1.6.7
+  python3 packaging/build.py package
+  ```
+
+  Both `build.py package` and `distribute.py build` use this environment automatically if the current Python lacks `dmgbuild`. The script signs the application ad hoc, creates and mounts the DMG and verifies the signature and plugins. It also checks the Finder icon positions and arrow background. Developer ID signing and Apple notarization require separate steps.
+
 - **Linux x64** - on Debian or Ubuntu install `squashfs-tools` and `patchelf`. Run `python3 packaging/build.py package`. The script downloads the [AppImage runtime](https://github.com/AppImage/type2-runtime/releases/tag/20251108), verifies SHA-256 and runs the image without FUSE. For offline packaging set `ITINAVIS_APPIMAGE_RUNTIME` to the path of the pinned `runtime-x86_64` file.
 
 For a local build without optional plugins, add `-CoreOnly` in PowerShell or `--core-only` in Python. Releases include all supported plugins.
@@ -133,7 +142,7 @@ git fetch origin tag v0.4.1
 python packaging/distribute.py build v0.4.1 --platform windows-linux
 ```
 
-On an Apple silicon Mac, use the native SDK and packaging tools.
+On an Apple silicon Mac, install the [DMG tools](#packaging) first. For `v0.4.1`, the local build uses the original tagged sources for the app and plugins. To preserve the signature, it removes the option to hide the `.app` extension from the temporary copy of the packaging script.
 
 ```sh
 git fetch origin tag v0.4.1

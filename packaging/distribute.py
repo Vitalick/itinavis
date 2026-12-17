@@ -11,7 +11,7 @@ import tempfile
 import tomllib
 import zipfile
 
-from build import ROOT, host, output
+from build import ROOT, host, output, require_dmgbuild
 from native import filenames
 from release import TARGETS, plan, verify_assets
 
@@ -62,6 +62,18 @@ def collect(path, dest, commit, version, channel, target):
                 shutil.copyfileobj(src, dst)
 
 
+def prepare_mac_package(tree, version):
+    # v0.4.1 adds FinderInfo to the signed app. Backport only the DMG setting
+    # in the temporary packager, after building the unmodified tagged sources.
+    if version == "0.4.1":
+        script = tree / "packaging/native.py"
+        source = script.read_bytes()
+        option = b', "hide_extensions": [app.name]'
+        if option in source:
+            print("Packaging v0.4.1 without hiding the signed .app extension", flush=True)
+            script.write_bytes(source.replace(option, b"", 1))
+
+
 def build(out, commit, version, channel, platform):
     targets = [WINDOWS, LINUX] if platform == "windows-linux" else [PLATFORMS[platform]]
     # Only the tagged tree is passed to the build, including the Docker context.
@@ -88,9 +100,12 @@ def build(out, commit, version, channel, platform):
                     ["cargo", "fetch", "--locked", "--target", target],
                     ["cargo", "build", "--locked", "--release", "-p", "itinavis-ui", "-p", "itinavis-cli"],
                     [sys.executable, "packaging/build.py", "plugins", "--release"],
-                    [sys.executable, "packaging/build.py", "package", "--channel", channel],
                 ]:
                     subprocess.run(cmd, cwd=tree, env=env, check=True)
+                if target == MACOS:
+                    prepare_mac_package(tree, version)
+                subprocess.run([sys.executable, "packaging/build.py", "package", "--channel", channel],
+                               cwd=tree, env=env, check=True)
             bundle(out / f"v{version}-{target}.zip", packages, commit, version, channel, target)
 
 
@@ -140,6 +155,8 @@ def main():
             sub.add_argument("--commit", help="Expected commit from the CI plan")
             sub.add_argument("--packages", type=Path, help="Raw CI packages verified by the artifact download step")
     args = parser.parse_args()
+    if args.command == "build" and args.platform == "macos" and sys.platform == "darwin":
+        require_dmgbuild()
     commit, version, channel = tag_info(args.tag)
     if args.command == "plan":
         values = (f"version={version}\nchannel={channel}\ncommit={commit}\n"

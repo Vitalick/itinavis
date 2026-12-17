@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build registered providers, verify the staging tree and produce native packages."""
 import argparse
+from importlib.util import find_spec
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,7 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 
 import native
@@ -38,6 +40,19 @@ def host():
 
 def extension(platform):
     return "dylib" if platform.endswith("-apple-darwin") else "dll" if "-windows-" in platform else "so"
+
+
+def require_dmgbuild():
+    """Run the packaging command in the project's DMG environment when needed."""
+    if find_spec("dmgbuild") is not None:
+        return
+    env = ROOT / "target/dmg-venv"
+    python = env / "bin/python"
+    if not python.is_file() or Path(sys.prefix).resolve() == env.resolve():
+        raise SystemExit("macOS packaging requires dmgbuild. Run these commands from the project root.\n"
+                         "  python3 -m venv target/dmg-venv\n"
+                         "  target/dmg-venv/bin/python -m pip install dmgbuild==1.6.7")
+    os.execv(python, [str(python), *sys.argv])
 
 
 def catalog(ext):
@@ -224,6 +239,9 @@ def smoke(root, modules, scratch, mac):
 
 def package(args):
     platform = host()
+    ext = extension(platform)
+    if ext == "dylib":
+        require_dmgbuild()
     meta = json.loads(output("cargo", "metadata", "--locked", "--offline", "--format-version", "1",
                              "--filter-platform", platform))
     version = next(p["version"] for p in meta["packages"] if p["name"] == "itinavis-ui")
@@ -232,7 +250,6 @@ def package(args):
     dest.mkdir(exist_ok=True)
     suffix = "-core" if args.core_only else ""
     names = native.filenames(platform, version, args.channel + suffix)
-    ext = extension(platform)
     modules = {} if args.core_only else catalog(ext)
     with tempfile.TemporaryDirectory(dir=target) as tmp:
         scratch = Path(tmp)
