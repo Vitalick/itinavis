@@ -1,16 +1,18 @@
 import contextlib
+import hashlib
 import io
 import os
 from pathlib import Path
 import plistlib
 import shutil
-import tarfile
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 import build
 import install
+import native
 import distribute
 import release
 
@@ -150,17 +152,101 @@ class PackageTests(unittest.TestCase):
         target = "x86_64-unknown-linux-gnu"
         out = self.root / "dist"
         out.mkdir()
-        name = release.filename(target, "1.2.3", "stable")
-        with tarfile.open(out / name, "w:gz") as archive:
-            for src in self.package.iterdir():
-                archive.add(src, arcname=src.name)
+        name, = native.filenames(target, "1.2.3", "stable")
+        self.assertTrue(name.endswith(".AppImage"))
+        runtime = b"\x7fELF" + bytes(native.RUNTIME_SIZE - 4)
+        (out / name).write_bytes(runtime + b"hsqs")
         (out / (name + ".sha256")).write_text(f"{install.digest(out/name)}  {name}\n")
-        release.verify_assets(out, "1.2.3", "stable", [target])
+        with self.assertRaisesRegex(ValueError, "Invalid native"):
+            release.verify_assets(out, "1.2.3", "stable", [target])
+        with patch("release.RUNTIME_SHA256", hashlib.sha256(runtime).hexdigest()):
+            release.verify_assets(out, "1.2.3", "stable", [target])
         with self.assertRaisesRegex(ValueError, "Missing"):
             release.verify_assets(out, "1.2.3", "stable")
         (out / name).write_bytes(b"changed")
         with self.assertRaisesRegex(ValueError, "checksum"):
             release.verify_assets(out, "1.2.3", "stable", [target])
+
+    def test_windows_outputs_and_portable_layout(self):
+        modules = build.catalog("dll")
+        names = native.filenames(distribute.WINDOWS, "1.2.3", "stable")
+        self.assertEqual([Path(n).suffix for n in names], [".msi", ".zip"])
+        self.assertEqual(len(distribute.assets(distribute.WINDOWS, "1.2.3", "stable")), 4)
+        files = native.portable_files(modules)
+        self.assertEqual({name.split("/")[1] for name in files.values()}, {"Itinavis.exe", "app"})
+        self.assertEqual(len(files), 24)
+        _, cabinet = native.wix_source(self.package, "1.2.3-rc.2", modules)
+        self.assertEqual(set(cabinet.values()), set(files))
+        path = self.root / names[1]
+        with zipfile.ZipFile(path, "w") as archive:
+            for name in files.values():
+                archive.writestr(name, "fixture")
+        release.verify_payload(path)
+        with zipfile.ZipFile(path, "a") as archive:
+            archive.writestr("Itinavis/Install.cmd", "unexpected")
+        with self.assertRaisesRegex(ValueError, "Incorrect portable"):
+            release.verify_payload(path)
+
+    def test_appdir_only_ships_runtime_and_notices(self):
+        modules = self.stage()
+        links = patch.object(Path, "symlink_to") if os.name == "nt" else contextlib.nullcontext()
+        with links:
+            root = native.appdir(self.package, build.icon_images()[256])
+        files = {path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()}
+        expected = {"AppRun", "itinavis.desktop", "itinavis.png", "usr/bin/itinavis-cli", "usr/bin/itinavis-ui"}
+        expected.update("usr/bin/plugins/" + module["file"] for module in modules.values())
+        expected.update("usr/share/doc/itinavis/" + name for name in native.NOTICES)
+        if os.name != "nt":
+            expected.add(".DirIcon")
+        self.assertEqual(files, expected)
+
+    def test_dmg_layout_and_detach_on_failed_launch(self):
+        modules = self.stage(mac=True)
+        volume = self.root / "volume"
+        mounted = self.root / "mounted"
+
+        def run(command, **kwargs):
+            if command[:2] == ["hdiutil", "attach"]:
+                shutil.copytree(volume, mounted, symlinks=True)
+
+        def link(path, dest):
+            self.assertEqual(dest, "/Applications")
+            path.touch()
+
+        with (
+            patch("native.subprocess.run", side_effect=run) as commands,
+            patch.object(Path, "symlink_to", link),
+            patch("native.os.readlink", return_value="/Applications"),
+            patch("native.check_cli", side_effect=ValueError("test launch")),
+        ):
+            with self.assertRaisesRegex(ValueError, "test launch"):
+                native.dmg(self.package, self.root / "fixture.dmg", modules)
+        commands.assert_called_with(["hdiutil", "detach", mounted], check=True)
+        self.assertEqual({p.name for p in volume.iterdir()}, {"Applications", "Itinavis.app"})
+        resources = volume / "Itinavis.app/Contents/Resources"
+        self.assertEqual({p.name for p in resources.iterdir()}, {*native.NOTICES, "Itinavis.icns"})
+
+    def test_public_downloads_are_four_native_files(self):
+        out = self.root / "downloads"
+        out.mkdir()
+        windows, linux, mac = release.TARGETS
+        msi, portable = native.filenames(windows, "1.2.3", "stable")
+        (out / msi).write_bytes(bytes.fromhex("D0CF11E0A1B11AE1"))
+        with zipfile.ZipFile(out / portable, "w") as archive:
+            for name in native.portable_files(build.catalog("dll")).values():
+                archive.writestr(name, "fixture")
+        dmg, = native.filenames(mac, "1.2.3", "stable")
+        (out / dmg).write_bytes(b"koly" + bytes(508))
+        image, = native.filenames(linux, "1.2.3", "stable")
+        runtime = bytes(native.RUNTIME_SIZE)
+        (out / image).write_bytes(runtime + b"hsqs")
+        reference = self.root / "original"
+        shutil.copytree(out, reference)
+        with patch("release.RUNTIME_SHA256", hashlib.sha256(runtime).hexdigest()):
+            release.verify_assets(out, "1.2.3", "stable", reference=reference, checksums=False)
+            (reference / msi).write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "differs"):
+                release.verify_assets(out, "1.2.3", "stable", reference=reference, checksums=False)
 
     def test_release_matrix(self):
         rows = distribute.matrix("all")["include"]
@@ -172,10 +258,9 @@ class PackageTests(unittest.TestCase):
     def test_transfer_one_bundle_and_require_exact_commit(self):
         self.stage(mac=True)
         args = ("1.2.3", "stable", distribute.MACOS)
-        name = release.filename(distribute.MACOS, *args[:2])
-        with tarfile.open(self.root / name, "w:gz") as archive:
-            for src in self.package.iterdir():
-                archive.add(src, arcname=src.name)
+        name, = native.filenames(distribute.MACOS, *args[:2])
+        self.assertTrue(name.endswith(".dmg"))
+        (self.root / name).write_bytes(b"koly" + bytes(508))
         (self.root / (name + ".sha256")).write_text(f"{install.digest(self.root/name)}  {name}")
         path = self.root / "transfer.zip"
         distribute.bundle(path, self.root, "abc", *args)

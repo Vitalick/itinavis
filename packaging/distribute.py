@@ -12,7 +12,8 @@ import tomllib
 import zipfile
 
 from build import ROOT, host, output
-from release import TARGETS, filename, plan, verify_assets
+from native import filenames
+from release import TARGETS, plan, verify_assets
 
 WINDOWS, LINUX, MACOS = TARGETS
 PLATFORMS = {"windows": WINDOWS, "linux": LINUX, "macos": MACOS}
@@ -33,8 +34,7 @@ def matrix(platform):
 
 
 def assets(target, version, channel):
-    name = filename(target, version, channel)
-    return name, name + ".sha256"
+    return [asset for name in filenames(target, version, channel) for asset in (name, name + ".sha256")]
 
 
 def bundle(path, source, commit, version, channel, target):
@@ -88,9 +88,7 @@ def build(out, commit, version, channel, platform):
                     ["cargo", "fetch", "--locked", "--target", target],
                     ["cargo", "build", "--locked", "--release", "-p", "itinavis-ui", "-p", "itinavis-cli"],
                     [sys.executable, "packaging/build.py", "plugins", "--release"],
-                    (["pwsh", "-NoProfile", "-File", "packaging/Package.ps1", "-Channel", channel]
-                     if target == WINDOWS else
-                     [sys.executable, "packaging/build.py", "package", "--channel", channel]),
+                    [sys.executable, "packaging/build.py", "package", "--channel", channel],
                 ]:
                     subprocess.run(cmd, cwd=tree, env=env, check=True)
             bundle(out / f"v{version}-{target}.zip", packages, commit, version, channel, target)
@@ -108,7 +106,7 @@ def publish(directory, commit, version, channel):
         subprocess.run(["gh", "release", *args], check=True, cwd=ROOT)
 
     check_remote()
-    files = sorted(directory.iterdir())
+    files = sorted(path for path in directory.iterdir() if path.suffix != ".sha256")
     try:
         draft = output("gh", "release", "view", tag, "--json", "isDraft", "--jq", ".isDraft").strip()
     except subprocess.CalledProcessError:
@@ -121,7 +119,7 @@ def publish(directory, commit, version, channel):
         release("upload", tag, "--clobber", *files)
     with tempfile.TemporaryDirectory() as tmp:
         release("download", tag, "--dir", tmp)
-        verify_assets(Path(tmp), version, channel, reference=directory)
+        verify_assets(Path(tmp), version, channel, reference=directory, checksums=False)
     check_remote()
     flags = ["--prerelease", "--latest=false"] if channel == "preview" else ["--prerelease=false", "--latest"]
     release("edit", tag, "--draft=false", *flags)
@@ -140,7 +138,7 @@ def main():
         else:
             sub.add_argument("--macos", type=Path, help="Transferred macOS bundle")
             sub.add_argument("--commit", help="Expected commit from the CI plan")
-            sub.add_argument("--packages", type=Path, help="Unpacked CI artifacts")
+            sub.add_argument("--packages", type=Path, help="Raw CI packages verified by the artifact download step")
     args = parser.parse_args()
     commit, version, channel = tag_info(args.tag)
     if args.command == "plan":
@@ -164,7 +162,7 @@ def main():
             for target in TARGETS:
                 path = args.macos if target == MACOS and args.macos else out / f"{args.tag}-{target}.zip"
                 collect(path, directory, commit, version, channel, target)
-        verify_assets(directory, version, channel)
+        verify_assets(directory, version, channel, checksums=not args.packages)
         print(f"Verified {args.tag} ({commit}) for {', '.join(PLATFORMS)}")
         if args.command == "publish":
             publish(directory, commit, version, channel)

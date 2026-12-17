@@ -110,10 +110,9 @@ impl ViewerPlugin {
                 let mut selected = Self::resolve(file, &config)?;
                 if let Some(plugin) = &mut selected
                     && plugin.is_preview()
-                    && let Ok(exe) = itinavis_config::installation_exe()
-                    && let Some(app) = exe.parent()
+                    && let Ok(app) = itinavis_config::installation_dir()
                 {
-                    if let Some(moved) = relocated_viewer(&plugin.program, app) {
+                    if let Some(moved) = relocated_viewer(&plugin.program, &app) {
                         plugin.program = moved;
                     } else if let Some(stem @ ("itinavis-outline" | "itinavis-table")) =
                         plugin.program.file_stem().and_then(|s| s.to_str())

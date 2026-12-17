@@ -178,9 +178,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> io::Result<Launch> {
 
 pub fn configure() -> io::Result<PathBuf> {
     let launch = parse(std::env::args_os().skip(1))?;
-    if let Some(root) = launch.workspace {
-        itinavis_config::set_workspace(root)?;
-    }
+    itinavis_config::configure_workspace(launch.workspace)?;
     let _ = EXPLICIT.set(launch.folder.is_some());
     launch.folder.map_or_else(std::env::current_dir, Ok)
 }

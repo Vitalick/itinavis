@@ -1,15 +1,13 @@
-# Exercise the packaged scripts without touching the actual profile or Start menu.
+# Exercise the legacy migration scripts in staging, without shipping them to users.
 [CmdletBinding()]
-param([string]$Archive)
+param([string]$Source)
 $ErrorActionPreference = 'Stop'
-if (!$Archive) {
-    $packages = Join-Path (Split-Path -Parent $PSScriptRoot) 'target/packages'
-    $Archive = (Get-ChildItem -LiteralPath $packages -Filter '*.zip' | Where-Object Name -NotLike '*-core-*' | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
+if (!$Source) {
+    & "$PSScriptRoot/Package.ps1" -TestInstall
+    return
 }
-$base = Join-Path (Split-Path -Parent $PSScriptRoot) 'target/release/install-test' ([guid]::NewGuid().ToString('N'))
-$source = Join-Path $base 'extracted'
+$base = Split-Path -Parent $Source
 $target = Join-Path $base 'installation'
-Expand-Archive -LiteralPath $Archive -DestinationPath $source
 $notices = Get-Content -LiteralPath (Join-Path $source 'ThirdPartyNotices.txt') -Raw
 if (!$notices.Contains([IO.File]::ReadAllText((Join-Path $PSScriptRoot '../LICENSE')).Trim())) {
     throw 'Missing Itinavis license'

@@ -15,15 +15,14 @@ To copy between folders, press **Ctrl+Shift+T** to add a pane, open the destinat
 
 The [plugin guide](../PLUGINS.md) covers installation, dependencies and the two SDKs. The core package includes local files and shells, search, transfers, editing and a text and hex viewer with syntax highlighting. The full package also includes network, viewer and tool modules in `plugins/`. In **Settings > Plugins**, review the loaded providers and enable or disable them for the next launch. Run `itinavis-cli plugins` to see the same information as JSON.
 
-Run `itinavis-ui --portable` or `Portable.cmd` to keep application data in the `data` folder beside the executable. Use `itinavis-ui --workspace "D:\Itinavis\Lab"` to select a separate directory. Both options also work in [Itinavis CLI](../crates/itinavis-cli/README.md). Custom workspaces keep their own SSH host trust file, settings, connections, bookmarks and viewer associations. External AWS profiles, rclone connections and SSH agents belong to the operating system.
+Choose the package for your system. Before updating, close Itinavis and compare the download with a trusted SHA-256 digest.
 
-Check the archive against a trusted SHA-256 hash, close Itinavis and extract the archive to a new folder. For a per-user installation, run the installer in that folder.
+- **Windows installation** - open the MSI to install in Program Files and add a Start menu shortcut. Uninstall from Installed apps.
+- **Windows portable** - extract `portable.zip` to a writable folder and open `Itinavis.exe`. Keep the adjacent `app` folder with the plugins and `itinavis-cli.exe`. The first launch creates a `data` folder. Keep it when updating.
+- **macOS** - open the DMG, drag Itinavis to Applications and eject the image. This build lacks Developer ID signing and Apple notarization. Find the CLI in `Itinavis.app/Contents/MacOS/`.
+- **Linux** - allow execution in file properties or run `chmod +x Itinavis-*.AppImage`, then open the AppImage. Pass `--cli` for the command line. If FUSE is unavailable, pass `--appimage-extract-and-run` first.
 
-- **Windows** - double-click `Install.cmd` and tick the plugins to install. The installer uses PowerShell 7 on PATH or the built-in Windows PowerShell. If script execution is restricted, install [PowerShell 7](https://learn.microsoft.com/en-us/powershell/scripting/install/install-powershell-on-windows) or run `itinavis-ui.exe` directly from the extracted folder. Run `.\Install-Itinavis.ps1 -Uninstall` in the installation folder to remove managed files and keep user data.
-- **Linux** - run `python3 install.py` to install in `~/.local/opt/itinavis`. To run directly from the archive folder, use `./itinavis-ui`.
-- **macOS** - run `python3 install.py` to install in `~/Applications/Itinavis.app`, or open the extracted `Itinavis.app`. Keep the plugins inside the bundle. This preview is unsigned.
-
-The installers verify the package manifest and include required dependencies. Already installed plugins with a different SHA-256 are selected for update. Matching plugins are left in place. On Linux and macOS, press Enter to accept the selection or enter the plugin numbers. **Help** includes the offline manuals and a diagnostic report limited to build and workspace information.
+The portable ZIP selects its own profile automatically. When running from an ordinary writable directory, `--portable` keeps data beside the executable. Use `itinavis-ui --workspace "D:\Itinavis\Lab"` to select a separate directory. Both options also work in [Itinavis CLI](../crates/itinavis-cli/README.md). Custom workspaces keep their own SSH host trust file, settings, connections, bookmarks and viewer associations. External AWS profiles, rclone connections and SSH agents belong to the operating system.
 
 On macOS, use **⌘T** and **⌘W** for tabs, **⌘N** for a new window, **⌥⌘W** to detach a tab, **⌘1** through **⌘0** to select a tab, **⌘F** for search, **Ctrl+Q** or **⌘Y** for quick view and **⌥⌘S** for servers. **⌘↑** opens the parent folder, **⌘[** goes back and **⌘]** goes forward. Press **⌘,** for settings, **⌘M** to minimize the window and **⌘Q** to quit Itinavis. You can cancel quitting if a window has unsaved edits, live sessions or active transfers. In the terminal, **⌘C** copies a selection and **⌘V** pastes. Control sequences such as **⌃C** and Tab go to the shell.
 

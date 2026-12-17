@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build registered providers, stage a Unix package and test the shipped installer."""
+"""Build registered providers, verify the staging tree and produce native packages."""
 import argparse
 import json
 import os
@@ -9,10 +9,9 @@ import re
 import shutil
 import struct
 import subprocess
-import sys
-import tarfile
 import tempfile
 
+import native
 from install import MAC_BIN, digest, install, resolve, verify
 
 HERE = Path(__file__).resolve().parent
@@ -105,7 +104,7 @@ def stage_plugins(args):
         print(dst)
 
 
-def mac_icon():
+def icon_images():
     ico = (HERE / "itinavis.ico").read_bytes()
     images = {}
     for i in range(struct.unpack_from("<H", ico, 4)[0]):
@@ -115,6 +114,11 @@ def mac_icon():
         if png[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack_from(">II", png, 16) != (edge, edge):
             raise ValueError(f"Invalid icon at {edge}px")
         images[edge] = png
+    return images
+
+
+def mac_icon():
+    images = icon_images()
     chunks = {b"icp4": 16, b"icp5": 32, b"ic07": 128, b"ic08": 256, b"ic11": 32, b"ic12": 64, b"ic13": 256}
     body = b"".join(tag + struct.pack(">I", len(images[edge]) + 8) + images[edge]
                     for tag, edge in chunks.items())
@@ -145,12 +149,19 @@ def stage_package(stage, release, target, version, packages, modules):
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / doc, dst)
     (stage / "ThirdPartyNotices.txt").write_text(notices(packages), encoding="utf-8")
-    (stage / "plugins.json").write_text(json.dumps({"target": target, "modules": modules}, indent=2), encoding="utf-8")
-    shutil.copyfile(HERE / "install.py", stage / "install.py")
-    (stage / "install.py").chmod(0o755)
+    windows = extension(target) == "dll"
+    if windows:
+        for name in ("Portable.cmd", "Install.cmd", "Install-Itinavis.ps1"):
+            shutil.copyfile(HERE / name, stage / name)
+    else:
+        (stage / "plugins.json").write_text(json.dumps({"target": target, "modules": modules}, indent=2), encoding="utf-8")
+        shutil.copyfile(HERE / "install.py", stage / "install.py")
+        (stage / "install.py").chmod(0o755)
     binaries = stage / prefix
     binaries.mkdir(parents=True, exist_ok=True)
     for binary in BINARIES:
+        if windows:
+            binary += ".exe"
         digest(release / binary)
         shutil.copyfile(release / binary, binaries / binary)
         (binaries / binary).chmod(0o755)
@@ -197,33 +208,22 @@ def smoke(root, modules, scratch, mac):
         if not os.access(root / binary, os.X_OK):
             raise ValueError(f"Missing executable: {binary}")
 
-    def check_cli(cli, expected):
-        env = os.environ.copy()
-        env.pop("ITINAVIS_DISABLE_PLUGINS", None)
-        data = subprocess.check_output([cli, "--workspace", scratch / "profile", "plugins"], cwd=scratch, env=env)
-        rows = json.loads(data)["plugins"]
-        ready = {p["id"] for p in rows if not p["builtin"] and p["enabled"] and p["status"] == "ready"}
-        if ready != set(expected) or not any(p["builtin"] and p["enabled"] for p in rows):
-            raise ValueError(f"Incorrect plugins at {cli}: {ready}")
-
-    check_cli(root / "itinavis-cli", modules)
+    native.check_cli([root / "itinavis-cli"], modules, scratch)
     dest = scratch / ("Installed.app" if mac else "installed")
     cli = dest / ("Contents/MacOS/itinavis-cli" if mac else "itinavis-cli")
     if modules:
         install(root, dest, ["sftp"])
-        check_cli(cli, {"ssh", "sftp"})
+        native.check_cli([cli], {"ssh", "sftp"}, scratch)
         plugin = cli.parent / "plugins" / modules["sftp"]["file"]
         plugin.write_bytes(b"old version")
         install(root, dest, ["json"])
-        check_cli(cli, {"ssh", "sftp", "json"})
+        native.check_cli([cli], {"ssh", "sftp", "json"}, scratch)
     install(root, dest, everything=True)
-    check_cli(cli, modules)
+    native.check_cli([cli], modules, scratch)
 
 
 def package(args):
     platform = host()
-    if extension(platform) == "dll":
-        raise ValueError("Use packaging/Package.ps1 on Windows")
     meta = json.loads(output("cargo", "metadata", "--locked", "--offline", "--format-version", "1",
                              "--filter-platform", platform))
     version = next(p["version"] for p in meta["packages"] if p["name"] == "itinavis-ui")
@@ -231,24 +231,30 @@ def package(args):
     dest = target / "packages"
     dest.mkdir(exist_ok=True)
     suffix = "-core" if args.core_only else ""
-    name = f"Itinavis-{version}-{args.channel}{suffix}-{platform}.tar.gz"
-    modules = {} if args.core_only else catalog(extension(platform))
+    names = native.filenames(platform, version, args.channel + suffix)
+    ext = extension(platform)
+    modules = {} if args.core_only else catalog(ext)
     with tempfile.TemporaryDirectory(dir=target) as tmp:
         scratch = Path(tmp)
         stage = scratch / "stage"
         stage.mkdir()
         stage_package(stage, target / "release", platform, version, meta["packages"], modules)
-        with tarfile.open(scratch / name, "w:gz") as archive:
-            for path in sorted(stage.iterdir()):
-                archive.add(path, arcname=path.name)
-        unpacked = scratch / "unpacked"
-        with tarfile.open(scratch / name) as archive:
-            # Only our own freshly written staging tree is read here.
-            archive.extractall(unpacked, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
-        smoke(unpacked, modules, scratch, extension(platform) == "dylib")
-        os.replace(scratch / name, dest / name)
-        (dest / (name + ".sha256")).write_text(f"{digest(dest/name)}  {name}\n", encoding="ascii")
-        print(dest / name)
+        if ext == "dll":
+            native.portable(stage, scratch / names[1], modules)
+            native.msi(stage, scratch / names[0], modules, version)
+            if args.test_install:
+                subprocess.run(["pwsh", "-NoProfile", "-File", HERE / "Test-Install.ps1",
+                                "-Source", stage], check=True)
+        else:
+            smoke(stage, modules, scratch, ext == "dylib")
+            if ext == "dylib":
+                native.dmg(stage, scratch / names[0], modules)
+            else:
+                native.appimage(stage, scratch / names[0], modules, icon_images()[256])
+        for name in names:
+            os.replace(scratch / name, dest / name)
+            (dest / (name + ".sha256")).write_text(f"{digest(dest/name)}  {name}\n", encoding="ascii")
+            print(dest / name)
 
 
 if __name__ == "__main__":
@@ -262,6 +268,7 @@ if __name__ == "__main__":
     pkg = commands.add_parser("package")
     pkg.add_argument("--channel", choices=("preview", "stable"), default="preview")
     pkg.add_argument("--core-only", action="store_true")
+    pkg.add_argument("--test-install", action="store_true", help="Run Windows installer migration tests")
     pkg.set_defaults(run=package)
     options = parser.parse_args()
     options.run(options)

@@ -22,10 +22,64 @@ pub fn installation_exe() -> io::Result<PathBuf> {
     Ok(exe)
 }
 
-/// Return the data directory beside the running executable.
+// The portable ZIP has one visible launcher and a self-contained app folder.
+// Both executables must resolve the same profile, even from a different cwd.
+fn portable_root(exe: &Path) -> Option<&Path> {
+    let dir = exe.parent()?;
+    let root = if exe.ends_with("Itinavis.exe") {
+        dir
+    } else if exe.ends_with("app/itinavis-cli.exe") {
+        dir.parent()?
+    } else {
+        return None;
+    };
+    (root.join("Itinavis.exe").is_file() && root.join("app/itinavis-cli.exe").is_file())
+        .then_some(root)
+}
+
+/// Directory containing the plugins folder of this distribution.
+pub fn installation_dir() -> io::Result<PathBuf> {
+    let exe = installation_exe()?;
+    if let Some(root) = portable_root(&exe) {
+        return Ok(root.join("app"));
+    }
+    Ok(exe.parent().ok_or(io::ErrorKind::NotFound)?.to_owned())
+}
+
+/// Use the ZIP's data directory unless the caller chose a workspace.
+pub fn configure_workspace(explicit: Option<PathBuf>) -> io::Result<()> {
+    if let Some(path) = explicit {
+        set_workspace(path)?;
+    } else if cfg!(windows)
+        && let Some(root) = portable_root(&installation_exe()?)
+    {
+        set_workspace(root.join("data"))?;
+    }
+    Ok(())
+}
+
+/// Return the data directory beside the portable launcher.
 pub fn portable_dir() -> io::Result<PathBuf> {
     let exe = std::env::current_exe()?;
-    Ok(exe.parent().ok_or(io::ErrorKind::NotFound)?.join("data"))
+    let dir = portable_root(&exe)
+        .or_else(|| exe.parent())
+        .ok_or(io::ErrorKind::NotFound)?;
+    Ok(dir.join("data"))
+}
+
+#[test]
+fn portable_layout_has_one_profile_for_both_executables() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let ui = root.join("Itinavis.exe");
+    let cli = root.join("app/itinavis-cli.exe");
+    fs::create_dir(root.join("app")).unwrap();
+    fs::write(&cli, []).unwrap();
+    assert_eq!(portable_root(&cli), None);
+    fs::write(&ui, []).unwrap();
+    assert_eq!(portable_root(&ui), Some(root));
+    assert_eq!(portable_root(&cli), Some(root));
+    assert_eq!(portable_root(&root.join("itinavis-ui.exe")), None);
 }
 
 /// Resolve an explicitly selected plugin independently of the working directory.
@@ -46,7 +100,7 @@ pub fn plugin_path(path: &Path) -> io::Result<PathBuf> {
     {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let path = installation_exe()?.with_file_name("plugins").join(tail);
+    let path = installation_dir()?.join("plugins").join(tail);
     if cfg!(windows) && path.extension().is_none() {
         return Ok(path.with_extension("exe"));
     }

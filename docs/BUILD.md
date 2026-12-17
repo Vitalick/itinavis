@@ -84,16 +84,13 @@ For development, omit `--release` and `-Release`. The debug application loads `t
 
 ### Packaging
 
-After the release build, run the following command only if you want a distributable archive.
+After the release build, use Python 3.11 or later to package Itinavis. The scripts compare plugins against Cargo artifacts and write the packages and SHA-256 sums to `target/packages/`.
 
-- macOS and Linux - `python3 packaging/build.py package`. Add `--core-only` for a local build without optional plugins.
-- Windows - `./packaging/Package.ps1`. Add `-CoreOnly` for the same option.
+- **Windows x64** - install .NET SDK 8 or later and run `dotnet tool install wix --version 5.0.2 --tool-path target/wix --allow-roll-forward`. Run `./packaging/Package.ps1` to create the MSI and portable ZIP. Verification extracts the MSI cabinet without installing it and runs the CLI from the ZIP to test its portable profile.
+- **macOS ARM64** - run `python3 packaging/build.py package`. The script signs the application ad hoc, creates and mounts the DMG and verifies the signature and plugins. The image shows Itinavis and a link to Applications. Developer ID signing and Apple notarization require separate steps.
+- **Linux x64** - on Debian or Ubuntu install `squashfs-tools` and `patchelf`. Run `python3 packaging/build.py package`. The script downloads the [AppImage runtime](https://github.com/AppImage/type2-runtime/releases/tag/20251108), verifies SHA-256 and runs the image without FUSE. For offline packaging set `ITINAVIS_APPIMAGE_RUNTIME` to the path of the pinned `runtime-x86_64` file.
 
-The scripts verify staged plugins against Cargo artifacts and write the archive and its `.sha256` file to `target/packages/`. Tagged releases include all supported plugins for Windows x64, Linux x64 and macOS ARM64.
-
-- **Windows** - extract the ZIP and open `itinavis-ui.exe`.
-- **macOS** - extract the `.tar.gz` in Finder and open `Itinavis.app`. Keep the plugins in `Itinavis.app/Contents/MacOS/plugins/`. To update this copy after a rebuild, package and extract it again.
-- **Linux** - extract the `.tar.gz` and run `./itinavis-ui` from the extracted directory. Keep `plugins/` beside the executable.
+For a local build without optional plugins, add `-CoreOnly` in PowerShell or `--core-only` in Python. Releases include all supported plugins.
 
 ## Release a tag
 
@@ -151,7 +148,7 @@ gh auth login
 python packaging/distribute.py publish v0.4.0
 ```
 
-Verification works offline. Publication requires an existing remote tag and GitHub CLI with write access. Both commands also accept `--macos PATH` for a bundle in another folder. They check the commit, plugin list and SHA-256 sums. Publication creates or updates a draft, downloads the six assets for verification and publishes only after a match. Existing published releases are protected. A prerelease tag such as `v0.4.0-rc.1` produces a preview.
+Verification works offline. Publication requires an existing remote tag and GitHub CLI with write access. Both commands also accept `--macos PATH` for a bundle in another folder. They check the commit, package formats and SHA-256 sums. Publication creates or updates a draft, downloads the four packages for verification and publishes only after a match. Existing published releases are protected. A prerelease tag such as `v0.4.0-rc.1` produces a preview.
 
 ## Components and tests
 

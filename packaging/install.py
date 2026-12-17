@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Per-user installer shipped with the Linux and macOS archives."""
+"""Per-user installer for staged Unix builds and migration tests."""
 import argparse
 import hashlib
 import json

@@ -2,7 +2,7 @@ English | [Русский](PLUGINS.ru.md)
 
 # Itinavis plugins
 
-The core package runs with an empty `plugins/` directory. Put trusted modules in `plugins/` beside the executable, or in `Itinavis.app/Contents/MacOS/plugins/` on macOS. Close the application before replacing a library. Restart after changing the directory or the enabled list.
+The portable Windows build stores plugins in `app/plugins/`, the installed version in `plugins/` beside the executable and macOS in `Itinavis.app/Contents/MacOS/plugins/`. Linux includes them inside the AppImage. Use a [local build](docs/BUILD.md#local-builds) for a custom set. Load only trusted libraries. Restart after changing modules or the enabled list.
 
 ## Choose a set
 
@@ -10,8 +10,7 @@ The core package runs with an empty `plugins/` directory. Put trusted modules in
 - Open **Plugin settings** from a row in the list. Use the dropdown to switch modules. Each page shows the module status and any options it provides, such as image orientation handling or table column width. Apply the changes and reopen the preview. Cancelling leaves the last applied values in place.
 - If a provider fails to load, the other modules remain available. A restored tab displays the missing plugin ID. Restore or enable the module and restart to use that tab again.
 - Run `itinavis-cli plugins` to print the same registry. `--workspace DIRECTORY` or `--portable` selects the profile. For a single process, `ITINAVIS_DISABLE_PLUGINS=ssh,s3` disables the named modules.
-- Install from the full archive using `Install.cmd` on Windows or `python3 install.py` on macOS and Linux. For a scripted installation, use `.\Install-Itinavis.ps1 -Plugins sftp,json,markdown` on Windows or `python3 install.py --plugins sftp,json,markdown` on macOS and Linux. SFTP also installs SSH. HTTP adds WebDAV and the shared network service. S3 and WebDAV require that service too.
-- Updated plugins are preselected by comparing SHA-256 with the bundled version. A scripted selection also updates installed modules with different hashes. Use `-CoreOnly` (Windows) or `--core-only` (macOS and Linux) to leave all plugins alone. Unrelated third-party plugins stay in place. See the [build instructions](docs/BUILD.md#local-builds) to create a package.
+- Releases include all modules for the platform. Choose which ones to enable in settings. SFTP requires SSH. HTTP needs WebDAV and the shared network service. S3 and WebDAV require that service too.
 
 Both packages ship the same UI and CLI executables. Local files, local shells, text and hex previews, syntax highlighting, search, editing, transfers, serial ports, TCP, Telnet and the rclone adapter are built in. The adapter needs a separate rclone executable. You can still disable built-in tools under **Settings > Plugins**. The local file and terminal surfaces always remain available there.
 

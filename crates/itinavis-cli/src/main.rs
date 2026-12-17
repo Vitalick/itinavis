@@ -266,12 +266,14 @@ fn summary(plan: &Plan, job: &Job) -> Value {
 }
 
 fn configure(args: &ArgMatches) -> io::Result<()> {
-    if let Some(path) = args.get_one::<String>("workspace") {
-        itinavis_config::set_workspace(std::path::absolute(path)?)?;
+    let workspace = if let Some(path) = args.get_one::<String>("workspace") {
+        Some(std::path::absolute(path)?)
     } else if args.get_flag("portable") {
-        itinavis_config::set_workspace(itinavis_config::portable_dir()?)?;
-    }
-    Ok(())
+        Some(itinavis_config::portable_dir()?)
+    } else {
+        None
+    };
+    itinavis_config::configure_workspace(workspace)
 }
 
 fn dispatch(

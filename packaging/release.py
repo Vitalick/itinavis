@@ -1,14 +1,15 @@
 """GitHub release planning and asset verification. Requires Python 3.11+."""
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import re
-import tarfile
 import tomllib
 import zipfile
 
-from build import DOCUMENTS, ROOT, catalog, extension
-from install import MAC_BIN, digest
+from build import ROOT, catalog
+from install import digest
+from native import filenames, portable_files, RUNTIME_SHA256, RUNTIME_SIZE
 
 TARGETS = (
     "x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu",
@@ -24,46 +25,42 @@ def plan(version, tag):
     return "stable" if tag and "-" not in version else "preview"
 
 
-def filename(target, version, channel):
-    suffix = "zip" if extension(target) == "dll" else "tar.gz"
-    return f"Itinavis-{version}-{channel}-{target}.{suffix}"
-
-
-def verify_payload(path, target):
-    ext = extension(target)
-    windows = ext == "dll"
-    prefix = MAC_BIN if ext == "dylib" else ""
-    if windows:
+def verify_payload(path):
+    # Builders mount the DMG, extract the MSI cabinet and run the AppImage.
+    # Check format and integrity on the release host without executing uploads.
+    if path.suffix == ".zip":
+        expected = sorted(portable_files(catalog("dll")).values())
         with zipfile.ZipFile(path) as archive:
-            names = archive.namelist()
-    else:
-        with tarfile.open(path) as archive:
-            names = [entry.name for entry in archive if not entry.isdir()]
-    if len(set(names)) != len(names) or any(
-            n.startswith("/") or "\\" in n or {"..", "private", ".git"} & set(n.split("/")) for n in names):
-        raise ValueError(f"Unexpected paths in {path}")
-    expected = {*DOCUMENTS, "SHA256SUMS", "ThirdPartyNotices.txt"}
-    expected.update(prefix + name + (".exe" if windows else "") for name in ("itinavis-ui", "itinavis-cli"))
-    expected.update(("Install.cmd", "Install-Itinavis.ps1") if windows else ("install.py", "plugins.json"))
-    modules = {prefix + "plugins/" + info["file"] for info in catalog(ext).values()}
-    actual = {name for name in names if name.startswith(prefix + "plugins/") and not name.endswith("/")}
-    if actual != modules or not expected.issubset(names):
-        raise ValueError(f"Incorrect payload for {target}: {expected.difference(names)} {actual ^ modules}")
+            if sorted(archive.namelist()) != expected or archive.testzip() is not None:
+                raise ValueError(f"Incorrect portable payload: {path}")
+        return
+    with path.open("rb") as stream:
+        if path.suffix == ".msi" and stream.read(8) == bytes.fromhex("D0CF11E0A1B11AE1"):
+            return
+        if path.suffix == ".dmg" and path.stat().st_size >= 512:
+            stream.seek(-512, os.SEEK_END)
+            if stream.read(4) == b"koly":
+                return
+        if path.suffix == ".AppImage":
+            runtime = stream.read(RUNTIME_SIZE)
+            if hashlib.sha256(runtime).hexdigest() == RUNTIME_SHA256 and stream.read(4) == b"hsqs":
+                return
+    raise ValueError(f"Invalid native package: {path}")
 
 
-def verify_assets(directory, version, channel, targets=TARGETS, reference=None):
-    names = {filename(target, version, channel) for target in targets}
-    expected = names | {name + ".sha256" for name in names}
+def verify_assets(directory, version, channel, targets=TARGETS, reference=None, *, checksums=True):
+    names = {name for target in targets for name in filenames(target, version, channel)}
+    expected = names | {name + ".sha256" for name in names} if checksums else names
     found = {file.name for file in directory.iterdir()}
     if expected != found:
         raise ValueError(f"Missing or unexpected release assets: {expected ^ found}")
-    for target in targets:
-        name = filename(target, version, channel)
+    for name in names:
         sha = digest(directory / name)
-        recorded = (directory / (name + ".sha256")).read_text("ascii").strip()
-        if recorded.lower() != f"{sha}  {name}".lower() or not recorded.endswith("  " + name):
-            raise ValueError(f"Invalid checksum for {name}")
-        verify_payload(directory / name, target)
+        if checksums:
+            recorded = (directory / (name + ".sha256")).read_text("ascii").strip()
+            if recorded.lower() != f"{sha}  {name}".lower() or not recorded.endswith("  " + name):
+                raise ValueError(f"Invalid checksum for {name}")
+        verify_payload(directory / name)
     if reference:
         for name in expected:
             if digest(directory / name) != digest(reference / name):
