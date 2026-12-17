@@ -40,31 +40,49 @@ impl<'a> Listings<'a> {
         details: bool,
     ) -> io::Result<Self> {
         let parallel = root.source.parallel_tree_reads();
-        if parallel {
-            scan.set_method(if has_cache || root.source.is_elevated() {
-                ScanMethod::Sftp
-            } else {
-                ScanMethod::SshFind
-            });
-        }
-        // A whole-tree export cannot skip the subtrees already in the cache.
-        let flat = if parallel && has_cache {
-            None
-        } else if parallel && details {
-            let tree = root
-                .source
-                .flat_tree_observed(&root.path, &|| scan.check(), &mut |row| scan.receive(row));
-            if !matches!(tree, Ok(Some(_))) || scan.is_cancelled() {
-                scan.clear_incoming();
-            }
-            tree?
-        } else {
+        let flat = if !parallel {
             root.source.flat_tree(&root.path, &|| scan.check())?
+        } else {
+            let mut notes = super::ScanNotes {
+                detailed: details,
+                du: if details { None } else { scan.notes().du },
+                ..Default::default()
+            };
+            // A whole-tree export cannot skip the subtrees already in the cache.
+            if root.source.is_elevated() {
+                notes.find = Some(itinavis_files::ScanFailure::Elevated);
+                if !details {
+                    notes.du = notes.find;
+                }
+                scan.set_method(ScanMethod::Sftp, notes);
+                None
+            } else if has_cache {
+                notes.cached_branches = true;
+                scan.set_method(ScanMethod::Sftp, notes);
+                None
+            } else {
+                scan.set_method(ScanMethod::SshFind, notes);
+                let mut report = |row| scan.receive(row);
+                let tree = root.source.probe_tree(
+                    &root.path,
+                    None,
+                    &|| scan.check(),
+                    details.then_some(&mut report),
+                );
+                if !matches!(tree, Ok(Ok(_))) || scan.is_cancelled() {
+                    scan.clear_incoming();
+                }
+                match tree? {
+                    Ok(listing) => Some(listing),
+                    Err(reason) => {
+                        notes.find = Some(reason);
+                        scan.set_method(ScanMethod::Sftp, notes);
+                        None
+                    }
+                }
+            }
         };
         scan.check()?;
-        if parallel && flat.is_none() {
-            scan.set_method(ScanMethod::Sftp);
-        }
         let local = (root.source.as_ref() as &dyn std::any::Any).is::<super::LocalFiles>();
         let pool = if flat.is_none() && (parallel || (details && local && scan.threads() > 1)) {
             Some(Pool::new(&root.source, scan)?)

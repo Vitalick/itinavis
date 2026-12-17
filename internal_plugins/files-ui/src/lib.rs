@@ -1772,7 +1772,10 @@ impl FilePane {
                                 format!("{} · {name}", label("usage.method.du"))
                             } else {
                                 let prefix = usage::method_label(method)
-                                    .map(|s| format!("{s} · "))
+                                    .map(|s| match usage::scan_reason(job.scan.notes()) {
+                                        Some(reason) => format!("{s} · {reason} · "),
+                                        None => format!("{s} · "),
+                                    })
                                     .unwrap_or_default();
                                 format!(
                                     "{prefix}{name} · {} · {}",
@@ -1780,21 +1783,33 @@ impl FilePane {
                                     job.scan.progress().files
                                 )
                             };
-                            d.child(div().min_w_0().truncate().child(text)).child(
-                                Button::new("stop-scan")
-                                    .small()
-                                    .ghost()
-                                    .label(label("common.cancel"))
-                                    .on_click(cx.listener(move |pane, _, _, cx| {
-                                        pane.stop_measurement(&path, cx)
-                                    })),
-                            )
+                            d.child(usage::scan_note("size-scan-summary", text, cx))
+                                .child(
+                                    Button::new("stop-scan")
+                                        .small()
+                                        .ghost()
+                                        .label(label("common.cancel"))
+                                        .on_click(cx.listener(move |pane, _, _, cx| {
+                                            pane.stop_measurement(&path, cx)
+                                        })),
+                                )
                         })
                         .when_some(self.partial.as_ref(), |d, partial| {
                             d.child(partial.button(cx))
                         })
                         .when_some(self.report.clone(), |d, r| {
-                            d.child(div().flex_1().min_w_0().truncate().child(r))
+                            d.child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .id("pane-report")
+                                    .child(r.clone())
+                                    .tooltip(move |win, cx| {
+                                        gpui_kit::component::tooltip::Tooltip::new(r.clone())
+                                            .build(win, cx)
+                                    }),
+                            )
                         }),
                 )
             });

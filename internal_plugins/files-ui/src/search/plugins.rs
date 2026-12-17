@@ -198,9 +198,8 @@ impl Filter {
         self.unix_paths = unix;
     }
 
-    pub(super) fn inventory_sufficient(&self) -> bool {
-        // The SSH inventory has names, sizes and timestamps, but no
-        // ownership, mode bits or platform-specific attributes.
+    pub(super) fn inventory_sufficient(&self, posix: bool) -> bool {
+        // Older providers cannot supply POSIX ownership and mode bits.
         self.builtins
             .iter()
             .map(|(name, _)| name)
@@ -220,7 +219,11 @@ impl Filter {
                         | "hidden"
                         | "folder"
                         | "system"
-                )
+                ) || posix
+                    && matches!(
+                        name.as_str(),
+                        "permissions" | "owner" | "group" | "readonly"
+                    )
             })
     }
 

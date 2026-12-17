@@ -148,8 +148,68 @@ fn check_text_search(folder: &itinavis_files::Location) {
     for (path, mut bytes) in paths.iter().zip(content) {
         source.write_new(path, &mut bytes).unwrap();
     }
+    let nested = root.join("sub");
+    let leaf = nested.join("child");
+    source.create_dir(&nested).unwrap();
+    source.create_dir(&leaf).unwrap();
+    let shallow = source
+        .probe_tree(&root.join(""), Some(1), &|| Ok(()), None)
+        .unwrap()
+        .unwrap();
+    assert!(shallow[&nested].is_empty());
+    assert!(
+        shallow[&root]
+            .iter()
+            .all(|e| e.metadata.permissions.is_some()
+                && e.metadata.uid.is_some()
+                && e.metadata.gid.is_some())
+    );
+    let deep = source
+        .probe_tree(&root, None, &|| Ok(()), None)
+        .unwrap()
+        .unwrap();
+    assert_eq!(deep[&nested][0].path, leaf);
+    // The test login owns this disposable subtree. Verify that real stderr
+    // survives both plugin boundaries as a code without leaking server text.
+    let mut info = source.transfer_info(&nested).unwrap().unwrap().metadata;
+    let original = info.permissions;
+    info.permissions = Some(0);
+    source.set_file_info(&nested, &info, false, true).unwrap();
+    let denied = source.probe_tree(&root, None, &|| Ok(()), None);
+    let denied_size = source.probe_du(&root, &|| Ok(()));
+    info.permissions = original;
+    source.set_file_info(&nested, &info, false, true).unwrap();
+    assert_eq!(
+        denied.unwrap().unwrap_err(),
+        itinavis_files::ScanFailure::Permission
+    );
+    assert_eq!(
+        denied_size.unwrap().unwrap_err(),
+        itinavis_files::ScanFailure::Permission
+    );
+    source.remove(&leaf, Kind::Folder).unwrap();
+    source.remove(&nested, Kind::Folder).unwrap();
+
+    let multiline = root.join("not\none line");
+    source.create_dir(&multiline).unwrap();
+    assert_eq!(
+        source
+            .probe_tree(&multiline, None, &|| Ok(()), None)
+            .unwrap()
+            .unwrap_err(),
+        itinavis_files::ScanFailure::InvalidPath
+    );
+    assert_eq!(
+        source
+            .probe_du(&multiline, &|| Ok(()))
+            .unwrap()
+            .unwrap_err(),
+        itinavis_files::ScanFailure::InvalidPath
+    );
+    source.remove(&multiline, Kind::Folder).unwrap();
+
     let summary = source
-        .du_summary(&root, &|| Ok(()))
+        .probe_du(&root.join(""), &|| Ok(()))
         .unwrap()
         .expect("GNU du");
     assert_eq!(summary.files, paths.len() as u64);
@@ -165,7 +225,7 @@ fn check_text_search(folder: &itinavis_files::Location) {
     assert_eq!(inventory[&root].len(), paths.len());
     let search = |text, case| {
         source
-            .search_text(&root, &paths, text, case, &|| Ok(()))
+            .probe_text(&root, &paths, text, case, &|| Ok(()))
             .unwrap()
             .expect("grep")
     };

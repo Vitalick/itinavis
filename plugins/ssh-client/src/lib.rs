@@ -112,6 +112,18 @@ fn attach(stream: channel::Stream) -> Result<Location, ConnectError> {
     // Older versions of either plugin can still use the normal SFTP walker.
     // SAFETY: the two versioned exports agree on the tree-only channel ABI.
     unsafe {
+        if let (Some(scan), Some(bind_scan)) = (
+            itinavis_plugins::native_symbol::<channel::ScanV2>(
+                Plugin::Ssh,
+                b"itinavis_ssh_scan_v2\0",
+            ),
+            itinavis_plugins::native_symbol::<channel::BindScanV2>(
+                Plugin::Sftp,
+                b"itinavis_sftp_bind_scan_v2\0",
+            ),
+        ) {
+            bind_scan(scan);
+        }
         if let (Some(tree), Some(bind_tree)) = (
             itinavis_plugins::native_symbol::<channel::Tree>(
                 Plugin::Ssh,

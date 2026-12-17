@@ -185,9 +185,117 @@ fn remote_results_and_editor_use_the_same_unix_separators() {
 }
 
 #[test]
+fn sftp_search_reports_exact_fallback_without_losing_matches() {
+    use super::{SearchReason, SearchStep};
+    use itinavis_files::{ScanFailure, ServerResult, TextMatches, TreeListing, TreeUpdate};
+
+    struct Server(Option<ScanFailure>);
+    impl FileSource for Server {
+        fn is_remote(&self) -> bool {
+            true
+        }
+        fn parallel_tree_reads(&self) -> bool {
+            true
+        }
+        fn is_elevated(&self) -> bool {
+            self.0 == Some(ScanFailure::Elevated)
+        }
+        fn probe_tree(
+            &self,
+            root: &Path,
+            levels: Option<u32>,
+            check: &dyn Fn() -> io::Result<()>,
+            _: Option<&mut dyn FnMut(TreeUpdate)>,
+        ) -> ServerResult<TreeListing> {
+            check()?;
+            assert!(!self.is_elevated());
+            assert_eq!(levels, Some(3));
+            if let Some(reason) = self.0 {
+                return Ok(Err(reason));
+            }
+            let mut item = Entry::posix(root.join("match"), Kind::File, Some(5));
+            item.metadata.permissions = Some(0o444);
+            item.metadata.uid = Some(12);
+            item.metadata.gid = Some(42);
+            Ok(Ok([(root.to_owned(), vec![item])].into()))
+        }
+        fn is_link(&self, _: &Path) -> io::Result<bool> {
+            Ok(false)
+        }
+        fn list(&self, dir: &Path) -> io::Result<Vec<Entry>> {
+            assert!(self.0.is_some(), "find succeeded, no SFTP listing expected");
+            let mut item = Entry::posix(dir.join("match"), Kind::File, Some(5));
+            item.metadata.permissions = Some(0o444);
+            Ok(vec![item])
+        }
+        fn probe_text(
+            &self,
+            _: &Path,
+            _: &[PathBuf],
+            _: &str,
+            _: bool,
+            _: &dyn Fn() -> io::Result<()>,
+        ) -> ServerResult<TextMatches> {
+            assert!(self.0.is_none(), "grep requires a verified inventory");
+            Ok(Err(ScanFailure::MissingGrep))
+        }
+        fn open(&self, _: &Path) -> io::Result<Box<dyn Read + Send>> {
+            Ok(Box::new(Cursor::new(b"hello")))
+        }
+    }
+
+    for reason in [
+        None,
+        Some(ScanFailure::Permission),
+        Some(ScanFailure::Timeout),
+        Some(ScanFailure::Elevated),
+    ] {
+        let (tx, rx) = async_channel::unbounded();
+        let mut query = Query::new(["match", "hello", "", ""], true, false).unwrap();
+        query.depth = 2;
+        query.rules.readonly = super::query::Attr::Required;
+        let root = Location {
+            path: "/root".into(),
+            source: Arc::new(Server(reason)),
+        };
+        walk(root, PaneOptions::default(), query, Scan::default(), tx);
+        let batches: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert_eq!(
+            batches.iter().map(|b| b.hits.len()).sum::<usize>(),
+            1,
+            "{reason:?}"
+        );
+        assert!(
+            batches
+                .iter()
+                .all(|b| b.problem.is_none() && b.skipped == 0)
+        );
+        assert_eq!(
+            batches.iter().find_map(|b| b.find_reason),
+            reason.map(SearchReason::Scan)
+        );
+        assert_eq!(
+            batches.iter().any(|b| b.step == Some(SearchStep::Find)),
+            reason != Some(ScanFailure::Elevated)
+        );
+        assert_eq!(
+            batches.iter().find_map(|b| b.grep_reason),
+            Some(if reason.is_none() {
+                SearchReason::Scan(ScanFailure::MissingGrep)
+            } else {
+                SearchReason::Unverified
+            })
+        );
+    }
+}
+
+#[test]
 fn server_inventory_filters_before_grep_and_only_reads_unresolved_matches() {
     struct Server;
     impl FileSource for Server {
+        fn parallel_tree_reads(&self) -> bool {
+            true
+        }
         fn is_remote(&self) -> bool {
             true
         }
@@ -263,6 +371,22 @@ fn server_inventory_filters_before_grep_and_only_reads_unresolved_matches() {
     );
     let batches = std::iter::from_fn(|| rx.try_recv().ok()).collect::<Vec<_>>();
     assert!(batches.iter().any(|b| b.server_text));
+    assert_eq!(batches[0].step, Some(super::SearchStep::Find));
+    assert_eq!(batches.iter().map(|b| b.sftp_reads).sum::<usize>(), 1);
+    assert_eq!(
+        batches.iter().find_map(|b| b.first_read.as_deref()),
+        Some(Path::new("/root/sub/utf16.txt"))
+    );
+    assert!(
+        batches
+            .iter()
+            .any(|b| b.step == Some(super::SearchStep::Grep))
+    );
+    assert!(
+        batches
+            .iter()
+            .any(|b| b.grep_reason == Some(super::SearchReason::UncertainText))
+    );
     let hits = batches.into_iter().flat_map(|b| b.hits).collect::<Vec<_>>();
     assert_eq!(
         hits,
@@ -270,6 +394,97 @@ fn server_inventory_filters_before_grep_and_only_reads_unresolved_matches() {
             Path::new("/root/sub/hit.txt"),
             Path::new("/root/sub/utf16.txt")
         ]
+    );
+}
+
+#[test]
+fn selected_text_search_limits_find_to_selected_subtrees_and_inverts_grep_hits() {
+    use itinavis_files::{ServerResult, TextMatches, TreeListing, TreeUpdate};
+
+    struct Server;
+    impl FileSource for Server {
+        fn is_remote(&self) -> bool {
+            true
+        }
+        fn parallel_tree_reads(&self) -> bool {
+            true
+        }
+        fn list(&self, _: &Path) -> io::Result<Vec<Entry>> {
+            panic!("verified inventory should cover the selection")
+        }
+        fn probe_tree(
+            &self,
+            root: &Path,
+            levels: Option<u32>,
+            _: &dyn Fn() -> io::Result<()>,
+            _: Option<&mut dyn FnMut(TreeUpdate)>,
+        ) -> ServerResult<TreeListing> {
+            let file = Entry::posix(root.join("file"), Kind::File, Some(10));
+            let items = if root == Path::new("/root") {
+                assert_eq!(levels, Some(1));
+                vec![
+                    file,
+                    Entry::posix(root.join("selected"), Kind::Folder, None),
+                    Entry::posix(root.join("excluded"), Kind::Folder, None),
+                    Entry::posix(root.join("other"), Kind::File, Some(10)),
+                ]
+            } else {
+                assert_eq!(root, Path::new("/root/selected"));
+                assert_eq!(levels, Some(2));
+                vec![file]
+            };
+            Ok(Ok([(root.to_owned(), items)].into()))
+        }
+        fn probe_text(
+            &self,
+            root: &Path,
+            paths: &[PathBuf],
+            text: &str,
+            _: bool,
+            _: &dyn Fn() -> io::Result<()>,
+        ) -> ServerResult<TextMatches> {
+            assert_eq!(paths, [root.join("file")]);
+            assert_eq!(text, "hello\tworld");
+            Ok(Ok([(paths[0].clone(), root == Path::new("/root"))].into()))
+        }
+        fn open(&self, _: &Path) -> io::Result<Box<dyn Read + Send>> {
+            panic!("grep resolved both files")
+        }
+    }
+
+    let (tx, rx) = async_channel::unbounded();
+    let rules = super::Rules {
+        selected: true,
+        negative: true,
+        escapes: true,
+        ..Default::default()
+    };
+    let q = Query::compile(
+        ["", r"hello\tworld", "", "", "", "2", "", "", "", "", ""],
+        rules,
+        [PathBuf::from("/root/file"), PathBuf::from("/root/selected")].into(),
+    )
+    .unwrap();
+    walk(
+        Location {
+            path: "/root".into(),
+            source: Arc::new(Server),
+        },
+        PaneOptions::default(),
+        q,
+        Scan::default(),
+        tx,
+    );
+    let batches = std::iter::from_fn(|| rx.try_recv().ok()).collect::<Vec<_>>();
+    assert!(
+        batches
+            .iter()
+            .all(|b| b.find_reason.is_none() && b.grep_reason.is_none() && b.sftp_reads == 0)
+    );
+    assert_eq!(batches.iter().filter(|b| b.server_text).count(), 2);
+    assert_eq!(
+        batches.into_iter().flat_map(|b| b.hits).collect::<Vec<_>>(),
+        [PathBuf::from("/root/selected/file")]
     );
 }
 

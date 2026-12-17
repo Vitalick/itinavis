@@ -1,12 +1,20 @@
 //! Parse GNU find's NUL-delimited metadata. Reject the entire snapshot on
 //! disagreement with SFTP, malformed paths or a truncated record.
 use super::{Entry, FileSource, Kind, Path, Remote, child, io, wire};
-use itinavis_files::{FolderSummary, TreeListing, TreeUpdate};
+use itinavis_files::{FolderSummary, ScanFailure, TreeListing, TreeUpdate};
 use std::{
     collections::{HashMap, HashSet},
     io::ErrorKind::InvalidData,
     time::{Duration, UNIX_EPOCH},
 };
+
+// SFTP accepts trailing separators. Use the same non-following path for
+// lstat and the command, which only accepts a canonical absolute path.
+fn scan_root(root: &Path) -> io::Result<String> {
+    let mut path = wire(root)?;
+    path.truncate(path.trim_end_matches('/').len().max(1));
+    Ok(path)
+}
 
 fn summary_line(line: &[u8]) -> io::Result<FolderSummary> {
     let text = str::from_utf8(line).map_err(|_| InvalidData)?;
@@ -35,14 +43,16 @@ pub(super) fn summary(
     root: &Path,
     check: &dyn Fn() -> io::Result<()>,
 ) -> io::Result<FolderSummary> {
-    let dir = remote.transfer_info(root)?.ok_or(InvalidData)?;
-    if dir.kind != Kind::Folder {
-        return Err(InvalidData.into());
-    }
+    let path = scan_root(root)?;
+    let root = Path::new(&path);
+    let dir = remote
+        .transfer_info(root)?
+        .filter(|e| e.kind == Kind::Folder)
+        .ok_or_else(|| io::Error::other(ScanFailure::RootUnavailable))?;
     let mut inventory = Inventory::default();
     let mut header = Vec::new();
     let mut summary = None;
-    remote.connection.du(&wire(root)?, check, &mut |mut data| {
+    remote.connection.du(&path, check, &mut |mut data| {
         if summary.is_none() {
             let end = data.iter().position(|&b| b == b'\n').unwrap_or(data.len());
             if header.len() + end > 96 {
@@ -60,7 +70,7 @@ pub(super) fn summary(
     let tree = inventory.finish(&mut |_| {})?;
     let actual = remote.list_checked(root, check)?;
     if !matches_root(&actual, &tree[root]) {
-        return Err(InvalidData.into());
+        return Err(io::Error::other(ScanFailure::RootMismatch));
     }
     summary.ok_or_else(|| InvalidData.into())
 }
@@ -68,16 +78,19 @@ pub(super) fn summary(
 pub(super) fn snapshot(
     remote: &Remote,
     root: &Path,
+    levels: Option<u32>,
     check: &dyn Fn() -> io::Result<()>,
     report: &mut dyn FnMut(TreeUpdate),
 ) -> io::Result<TreeListing> {
-    let dir = remote.transfer_info(root)?.ok_or(InvalidData)?;
-    if dir.kind != Kind::Folder {
-        return Err(InvalidData.into());
-    }
+    let path = scan_root(root)?;
+    let root = Path::new(&path);
+    let dir = remote
+        .transfer_info(root)?
+        .filter(|e| e.kind == Kind::Folder)
+        .ok_or_else(|| io::Error::other(ScanFailure::RootUnavailable))?;
     check()?;
     let mut inventory = Inventory::default();
-    remote.connection.tree(&wire(root)?, check, &mut |data| {
+    remote.connection.tree(&path, levels, check, &mut |data| {
         inventory.feed(&dir, data, report)
     })?;
     let tree = inventory.finish(report)?;
@@ -85,7 +98,7 @@ pub(super) fn snapshot(
     // with the very same login. Verify its first level before accepting.
     let actual = remote.list_checked(root, check)?;
     if !matches_root(&actual, &tree[root]) {
-        return Err(InvalidData.into());
+        return Err(io::Error::other(ScanFailure::RootMismatch));
     }
     Ok(tree)
 }
@@ -131,7 +144,8 @@ impl Inventory {
             if b == 0 {
                 fields += 1;
                 if fields == 4 {
-                    let record = str::from_utf8(&chunk[start..i]).map_err(|_| InvalidData)?;
+                    let record = str::from_utf8(&chunk[start..i])
+                        .map_err(|_| io::Error::other(ScanFailure::Encoding))?;
                     self.record(dir, record, report)?;
                     start = i + 1;
                     fields = 0;
@@ -151,7 +165,7 @@ impl Inventory {
 
     fn finish(mut self, report: &mut dyn FnMut(TreeUpdate)) -> io::Result<TreeListing> {
         if !self.tail.is_empty() || self.entries.is_empty() {
-            return Err(InvalidData.into());
+            return Err(io::ErrorKind::UnexpectedEof.into());
         }
         self.complete_branch(report);
         Ok(self.entries)
@@ -177,7 +191,28 @@ impl Inventory {
             .ok_or(InvalidData)?
             .parse::<u64>()
             .map_err(|_| InvalidData)?;
-        let timestamp = fields.next().ok_or(InvalidData)?;
+        let mut metadata = fields.next().ok_or(InvalidData)?.split(' ');
+        let timestamp = metadata.next().ok_or(InvalidData)?;
+        // Legacy SSH providers return only the timestamp.
+        let attrs = if let Some(mode) = metadata.next() {
+            let mode = u32::from_str_radix(mode, 8).map_err(|_| InvalidData)?;
+            let uid = metadata
+                .next()
+                .ok_or(InvalidData)?
+                .parse::<u32>()
+                .map_err(|_| InvalidData)?;
+            let gid = metadata
+                .next()
+                .ok_or(InvalidData)?
+                .parse::<u32>()
+                .map_err(|_| InvalidData)?;
+            if metadata.next().is_some() || mode > 0o7777 {
+                return Err(InvalidData.into());
+            }
+            Some((mode, uid, gid))
+        } else {
+            None
+        };
         let (seconds, fraction) = timestamp.split_once('.').ok_or(InvalidData)?;
         if fraction.is_empty() || !fraction.bytes().all(|c| c.is_ascii_digit()) {
             return Err(InvalidData.into());
@@ -196,8 +231,11 @@ impl Inventory {
             _ => return Err(InvalidData.into()),
         };
         if self.entries.is_empty() {
-            if !name.is_empty() || kind != Kind::Folder || dir.metadata.modified != Some(modified) {
+            if !name.is_empty() || kind != Kind::Folder {
                 return Err(InvalidData.into());
+            }
+            if dir.metadata.modified != Some(modified) {
+                return Err(io::Error::other(ScanFailure::RootChanged));
             }
             self.entries.insert(dir.path.clone(), Vec::new());
             return Ok(());
@@ -206,11 +244,13 @@ impl Inventory {
         self.path_bytes = self
             .path_bytes
             .saturating_add(dir.path.as_os_str().len() + name.len());
-        if name.len() > 4096
-            || self.seen.len() >= 200_000
-            || self.path_bytes > 32 << 20
-            || !self.seen.insert(name.to_owned())
-        {
+        if self.seen.len() >= 200_000 {
+            return Err(io::Error::other(ScanFailure::EntryLimit));
+        }
+        if name.len() > 4096 || self.path_bytes > 32 << 20 {
+            return Err(io::Error::other(ScanFailure::PathLimit));
+        }
+        if !self.seen.insert(name.to_owned()) {
             return Err(InvalidData.into());
         }
         let mut path = dir.path.clone();
@@ -222,6 +262,11 @@ impl Inventory {
         let parent = path.parent().ok_or(InvalidData)?;
         let children = self.entries.get_mut(parent).ok_or(InvalidData)?;
         let mut entry = Entry::posix(path.clone(), kind, (kind == Kind::File).then_some(bytes));
+        if let Some((mode, uid, gid)) = attrs {
+            entry.metadata.permissions = Some(mode);
+            entry.metadata.uid = Some(uid);
+            entry.metadata.gid = Some(gid);
+        }
         entry.metadata.modified = Some(modified);
         entry.metadata.symlink = (kind == Kind::Other).then_some(ty == "l");
         children.push(entry);

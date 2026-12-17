@@ -71,6 +71,11 @@ fn ssh_summary_does_not_list_descendants_and_detailed_maps_use_the_tree() {
             .scan(&root.at(name.into()), &Scan::default(), details)
             .unwrap();
         assert_eq!(report.method, ScanMethod::SshFind);
+        assert_eq!(report.notes.detailed, details);
+        assert_eq!(
+            report.notes.du,
+            (!details).then_some(itinavis_files::ScanFailure::Unreported)
+        );
         assert_eq!(!report.nodes.is_empty(), details);
     }
     let result = Snapshots::default().scan(&root.at("cancel".into()), &Scan::default(), false);
@@ -272,6 +277,7 @@ fn only_opted_in_flat_trees_skip_per_folder_probes_and_avoid_export_on_cache_hit
         source.links.lock().unwrap().clear();
         let report = run(&snapshots, &root);
         assert_eq!(report.progress.bytes, 12);
+        assert_eq!(report.notes.cached_branches, parallel);
         assert_eq!(report.progress.skipped, 0);
         assert_eq!(
             source.exports.load(Ordering::Relaxed),

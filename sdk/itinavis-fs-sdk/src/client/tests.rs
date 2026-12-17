@@ -283,7 +283,37 @@ fn server_total_crosses_the_plugin_boundary_and_observes_cancellation() {
             .unwrap()
             .is_none()
     );
+    assert_eq!(
+        source.probe_du(Path::new("/"), &|| panic!("sudo")).unwrap(),
+        Err(ScanFailure::Elevated)
+    );
+    assert_eq!(
+        source
+            .probe_tree(Path::new("/"), None, &|| panic!("sudo"), None)
+            .unwrap()
+            .unwrap_err(),
+        ScanFailure::Elevated
+    );
     source.1.elevated = false;
+    let mut rows = Vec::new();
+    let tree = source
+        .probe_tree(
+            Path::new("/"),
+            None,
+            &|| Ok(()),
+            Some(&mut |row| rows.push(row)),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(tree[Path::new("/")][0].size, Some(3));
+    assert_eq!(rows.len(), 3);
+    assert_eq!(
+        source
+            .probe_tree(Path::new("/"), Some(1), &|| Ok(()), None)
+            .unwrap()
+            .unwrap_err(),
+        ScanFailure::MissingPluginSupport
+    );
     let summary = source
         .du_summary(Path::new("/"), &|| Ok(()))
         .unwrap()
@@ -306,8 +336,21 @@ fn older_descriptors_use_the_original_flat_request() {
     legacy.as_object_mut().unwrap().remove("tree_updates");
     legacy.as_object_mut().unwrap().remove("search_text");
     legacy.as_object_mut().unwrap().remove("du_summary");
+    legacy.as_object_mut().unwrap().remove("scan_diagnostics");
     legacy["elevated"] = false.into();
     let remote = Remote(handle, serde_json::from_value(legacy).unwrap());
+    assert_eq!(
+        remote
+            .probe_du(Path::new("/"), &|| panic!("legacy"))
+            .unwrap(),
+        Err(ScanFailure::MissingPluginSupport)
+    );
+    assert!(
+        remote
+            .probe_tree(Path::new("/"), None, &|| Ok(()), None)
+            .unwrap()
+            .is_ok()
+    );
     assert!(
         remote
             .du_summary(Path::new("/"), &|| panic!("legacy"))

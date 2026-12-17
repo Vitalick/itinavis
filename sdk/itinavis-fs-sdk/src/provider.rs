@@ -109,6 +109,7 @@ impl Call {
                 tree_updates: true,
                 search_text: true,
                 du_summary: true,
+                scan_diagnostics: true,
             }),
             Resolve(uri) => Reply::json(fs.resolve_uri(&uri)),
             Storage(p) => Reply::json(fs.storage_path(&p)),
@@ -134,7 +135,16 @@ impl Call {
                 self.progress(0)?;
                 Reply::json(result)
             }
-            FlatObserved(p) => {
+            ProbeDu(p) => Reply::json(fs.probe_du(&p, &|| self.progress(0))?),
+            ProbeText(root, paths, text, case) => {
+                let result = fs.probe_text(&root, &paths, &text, case, &|| self.progress(0))?;
+                self.progress(0)?;
+                Reply::json(result)
+            }
+            ProbeTree(p, levels, false) => {
+                Reply::json(fs.probe_tree(&p, levels, &|| self.progress(0), None)?)
+            }
+            query @ (FlatObserved(_) | ProbeTree(_, _, true)) => {
                 // Both callbacks run on this thread. Batch rows between
                 // cancellation checks to avoid a round trip for every file.
                 let pending = std::cell::RefCell::new(Vec::new());
@@ -146,13 +156,20 @@ impl Call {
                     }
                     self.progress(0)
                 };
-                let listing = fs.flat_tree_observed(&p, &check, &mut |update| {
-                    pending.borrow_mut().push(update);
-                })?;
+                let mut report = |update| pending.borrow_mut().push(update);
+                let reply = match query {
+                    FlatObserved(p) => {
+                        Reply::json(fs.flat_tree_observed(&p, &check, &mut report)?)
+                    }
+                    ProbeTree(p, levels, _) => {
+                        Reply::json(fs.probe_tree(&p, levels, &check, Some(&mut report))?)
+                    }
+                    _ => unreachable!(),
+                };
                 if !pending.borrow().is_empty() {
                     check()?;
                 }
-                Reply::json(listing)
+                reply
             }
             Link(p) => Reply::json(fs.is_link(&p)?),
             Info(p) => Reply::json(fs.transfer_info(&p)?),

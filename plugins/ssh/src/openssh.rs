@@ -136,6 +136,15 @@ fn live_openssh_tree() {
     assert_eq!(quick.progress, fast.progress);
     assert_eq!(fast.method, ScanMethod::SshFind);
     assert_eq!(plain.method, ScanMethod::Sftp);
+    assert_eq!(
+        plain.notes.find,
+        Some(itinavis_files::ScanFailure::InvalidPath)
+    );
+    let total = FolderSize
+        .analyze(&home.at(fallback.clone()), &Scan::default())
+        .unwrap();
+    assert_eq!(total.notes.du, plain.notes.find);
+    assert_eq!(total.notes.find, plain.notes.find);
     assert_eq!(plain.progress, fast.progress);
     assert_eq!(plain.sizes, fast.sizes);
     assert_eq!(plain.progress.bytes, 5);

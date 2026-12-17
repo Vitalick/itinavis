@@ -82,14 +82,19 @@ impl Content {
                 Ok(None)
             };
         }
+        let escaped;
+        let literal = if rules.escapes && !rules.hex && !rules.text_regex {
+            escaped = escaped_text(text);
+            escaped.as_str()
+        } else {
+            text
+        };
         let mut expression = if rules.hex {
             hex_pattern(text)?
         } else if rules.text_regex {
             text.to_owned()
-        } else if rules.escapes {
-            regex::escape(&escaped_text(text))
         } else {
-            regex::escape(text)
+            regex::escape(literal)
         };
         let whole_word = rules.whole_word && !rules.hex;
         if whole_word {
@@ -108,12 +113,10 @@ impl Content {
             // change the meaning of the viewer's Unicode search.
             server_literal: (!rules.text_regex
                 && !rules.hex
-                && !rules.escapes
                 && !rules.whole_word
-                && !rules.negative
                 && matches!(rules.encoding, Encoding::Auto | Encoding::Utf8)
-                && !text.contains(['\n', '\r', '\0', '\u{feff}', '\u{fffd}']))
-            .then(|| text.to_owned()),
+                && !literal.contains(['\n', '\r', '\0', '\u{feff}', '\u{fffd}']))
+            .then(|| literal.to_owned()),
             pattern,
             encoding: (!rules.hex).then_some(rules.encoding),
             negative: rules.negative,

@@ -266,6 +266,9 @@ impl FilePane {
                     method_label(job.scan.method())
                         .unwrap_or_else(|| label("usage.folder.running")),
                 )
+                .when_some(scan_reason(job.scan.notes()), |d, text| {
+                    d.child(scan_note("folder-scan-note", text, cx))
+                })
                 .child(
                     div()
                         .text_lg()
@@ -289,7 +292,11 @@ impl FilePane {
         } else if let Some(error) = pane.sizes.errors.get(&path) {
             info = info.child(div().text_color(theme.danger).child(error.clone()));
         } else if let Some((report, root)) = &cached {
-            info = info.children(method_label(report.method));
+            info = info
+                .children(method_label(report.method))
+                .when_some(scan_reason(report.notes), |d, text| {
+                    d.child(scan_note("folder-scan-note", text, cx))
+                });
             let node = &report.nodes[*root];
             info = info.child(
                 div()
@@ -331,7 +338,11 @@ impl FilePane {
             details = true;
             refresh = true;
         } else if let Some(report) = pane.snapshots.total(&location) {
-            info = info.children(method_label(report.method));
+            info = info
+                .children(method_label(report.method))
+                .when_some(scan_reason(report.notes), |d, text| {
+                    d.child(scan_note("folder-scan-note", text, cx))
+                });
             let progress = report.progress;
             info = info
                 .child(

@@ -11,6 +11,19 @@ pub struct Stream {
     pub password: bool,
 }
 
+#[path = "../../native/scan.rs"]
+mod scan;
+pub use scan::ScanFailure;
+
+/// Optional scan ABI. Same ownership and sink rules as Tree. The operation
+/// is a fixed command ID, never shell source. Zero levels means unlimited.
+/// The result is zero on success or a stable ScanFailure code.
+pub const SCAN_TREE: u32 = 1;
+pub const SCAN_DU: u32 = 2;
+pub const SCAN_TEXT: u32 = 3;
+pub type ScanV2 = unsafe extern "C" fn(u64, u32, u32, *const u8, usize, TreeSink) -> u32;
+pub type BindScanV2 = unsafe extern "C" fn(ScanV2);
+
 pub const READ: u32 = 1;
 pub const WRITE: u32 = 2;
 pub const FLUSH: u32 = 3;

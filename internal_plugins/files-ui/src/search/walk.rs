@@ -122,6 +122,129 @@ impl Runner {
         Ok(paths)
     }
 
+    // Send a status before blocking on the command and before any slow
+    // fallback read. These batches never count as hits or skipped files.
+    fn publish_step(&mut self, step: Option<SearchStep>) {
+        self.batch.step = step;
+        let _ = self.send.send_blocking(std::mem::take(&mut self.batch));
+        self.tick = Instant::now();
+    }
+
+    fn inventory(&mut self, root: &Path, depth: usize) -> Option<itinavis_files::TreeListing> {
+        use itinavis_files::ScanFailure;
+        if !self.root.source.is_remote() {
+            return None;
+        }
+        let sftp = self.root.source.parallel_tree_reads();
+        let selected_root = self.q.rules.selected && depth == 0;
+        let levels = if selected_root {
+            Some(1)
+        } else {
+            self.q
+                .depth
+                .checked_add(1)
+                .map(|total| u32::try_from(total.saturating_sub(depth)).unwrap_or(u32::MAX))
+        };
+        let requires_attrs = self.q.rules.readonly != query::Attr::Any
+            || !self.q.plugins.inventory_sufficient(false);
+        if !sftp {
+            if levels.is_some() || requires_attrs || self.q.rules.selected {
+                return None;
+            }
+            return self
+                .root
+                .source
+                .flat_tree(root, &|| self.check())
+                .ok()
+                .flatten()
+                .filter(|tree| tree.contains_key(root));
+        }
+        let reason = if self.root.source.is_elevated() {
+            SearchReason::Scan(ScanFailure::Elevated)
+        } else if selected_root && self.q.text.is_none() {
+            // One READDIR suffices for name filters. Text searches instead
+            // verify just this level for grep, then scan selected subtrees.
+            SearchReason::Selection
+        } else if levels == Some(1) && self.q.text.is_none() {
+            // One direct listing already supplies everything needed. Running
+            // find would still require the same SFTP namespace check.
+            SearchReason::CurrentFolder
+        } else if !self.q.plugins.inventory_sufficient(true) {
+            SearchReason::Metadata
+        } else {
+            self.publish_step(Some(SearchStep::Find));
+            let result = self
+                .root
+                .source
+                .probe_tree(root, levels, &|| self.check(), None)
+                .unwrap_or_else(|e| Err(ScanFailure::from_error(&e)));
+            if self.check().is_err() {
+                return None;
+            }
+            match result {
+                Ok(tree) if !tree.contains_key(root) => SearchReason::Scan(ScanFailure::Incomplete),
+                Ok(tree)
+                    if requires_attrs
+                        && tree.values().flatten().any(|e| {
+                            e.kind != Kind::Other
+                                && (e.metadata.permissions.is_none()
+                                    || e.metadata.uid.is_none()
+                                    || e.metadata.gid.is_none())
+                        }) =>
+                {
+                    SearchReason::Metadata
+                }
+                Ok(tree) => {
+                    self.batch.server_tree = true;
+                    if self
+                        .q
+                        .text
+                        .as_ref()
+                        .is_some_and(|t| t.server_literal.is_none())
+                    {
+                        let rules = self.q.rules;
+                        self.batch.grep_reason = Some(SearchReason::ContentOptions(if rules.hex {
+                            "search.progress.hex"
+                        } else if rules.text_regex {
+                            "search.progress.regex"
+                        } else if rules.whole_word {
+                            "search.progress.whole_word"
+                        } else if !matches!(
+                            rules.encoding,
+                            query::Encoding::Auto | query::Encoding::Utf8
+                        ) {
+                            "search.progress.encoding"
+                        } else {
+                            "search.progress.content_options"
+                        }));
+                    }
+                    self.publish_step(None);
+                    return Some(tree);
+                }
+                Err(reason) => SearchReason::Scan(reason),
+            }
+        };
+        self.batch.find_reason = Some(reason);
+        if self.q.text.is_some() {
+            self.batch.grep_reason = Some(SearchReason::Unverified);
+        }
+        self.publish_step(None);
+        None
+    }
+
+    fn start_scope(&mut self, root: &Path, depth: usize) -> Option<itinavis_files::TreeListing> {
+        let tree = self.inventory(root, depth);
+        self.batch.server_tree |= tree.is_some();
+        self.server_scope = (tree.is_some()
+            && self
+                .q
+                .text
+                .as_ref()
+                .is_some_and(|t| t.server_literal.is_some()))
+        .then(|| root.to_owned());
+        tree
+    }
+
     fn run(&mut self) {
         if let Err(e) = self.q.plugins.validate(&self.scan) {
             self.skipped(e);
@@ -167,6 +290,10 @@ impl Runner {
             if scope != self.root.path && scope.parent().is_some() {
                 match self.root.source.transfer_info(&scope) {
                     Ok(Some(entry)) if entry.kind == Kind::File => {
+                        if self.root.source.parallel_tree_reads() {
+                            self.batch.find_reason = Some(SearchReason::SingleFile);
+                            self.publish_step(None);
+                        }
                         self.candidate(entry, scope.parent().unwrap_or(&scope));
                         continue;
                     }
@@ -174,38 +301,18 @@ impl Runner {
                     _ => {}
                 }
             }
-            // Reuse the provider's validated, non-following inventory. A
-            // selected or shallow search must not scan unrelated subtrees.
-            let remote = self.root.source.is_remote();
-            let mut tree = if remote
-                && self.q.depth == usize::MAX
-                && !self.q.rules.selected
-                && self.q.rules.readonly == query::Attr::Any
-                && self.q.plugins.inventory_sufficient()
-            {
-                self.root
-                    .source
-                    .flat_tree(&scope, &|| self.check())
-                    .ok()
-                    .flatten()
-                    .filter(|tree| tree.contains_key(&scope))
-            } else {
-                None
-            };
-            self.batch.server_tree |= tree.is_some();
-            if tree.is_some()
-                && self
-                    .q
-                    .text
-                    .as_ref()
-                    .is_some_and(|t| t.server_literal.is_some())
-            {
-                self.server_scope = Some(scope.clone());
-            }
+            let mut tree = self.start_scope(&scope, 0);
             let mut pending = vec![(scope.clone(), 0usize)];
             while let Some((dir, depth)) = pending.pop() {
                 if !self.keep_going() {
                     return;
+                }
+                if depth == 1 && self.q.rules.selected && self.root.source.parallel_tree_reads() {
+                    self.flush_server();
+                    tree = self.start_scope(&dir, depth);
+                    if !self.keep_going() {
+                        return;
+                    }
                 }
                 let listing = tree
                     .as_mut()
@@ -365,28 +472,51 @@ impl Runner {
             return;
         }
         let entries = std::mem::take(&mut self.server_batch);
+        let sftp = self.root.source.parallel_tree_reads();
+        if sftp {
+            self.publish_step(Some(SearchStep::Grep));
+        }
         let answers = self.server_scope.as_ref().and_then(|root| {
             let text = self.q.text.as_ref()?.server_literal.as_ref()?;
             let paths = entries
                 .iter()
                 .map(|item| item.path.clone())
                 .collect::<Vec<_>>();
-            self.root
-                .source
-                .search_text(root, &paths, text, self.q.rules.case, &|| self.check())
-                .ok()
-                .flatten()
+            Some(
+                self.root
+                    .source
+                    .probe_text(root, &paths, text, self.q.rules.case, &|| self.check())
+                    .unwrap_or_else(|e| Err(itinavis_files::ScanFailure::from_error(&e))),
+            )
         });
-        if answers.is_none() {
-            self.server_scope = None;
+        if self.check().is_err() {
+            return;
         }
-        self.batch.server_text |= answers.as_ref().is_some_and(|a| !a.is_empty());
+        let answers = match answers {
+            Some(Ok(matches)) => {
+                if sftp && matches.len() != entries.len() {
+                    self.batch.grep_reason = Some(SearchReason::UncertainText);
+                }
+                self.batch.server_text |= !matches.is_empty();
+                Some(matches)
+            }
+            failed => {
+                if sftp && let Some(Err(reason)) = failed {
+                    self.batch.grep_reason = Some(SearchReason::Scan(reason));
+                }
+                self.server_scope = None;
+                None
+            }
+        };
+        if sftp {
+            self.publish_step(None);
+        }
         for item in entries {
             if !self.keep_going() {
                 return;
             }
             let answer = answers.as_ref().and_then(|a| a.get(&item.path));
-            if answer == Some(&false) {
+            if answer == Some(&self.q.rules.negative) {
                 continue;
             }
             // Only a definitive server answer replaces a local content read.
@@ -397,6 +527,12 @@ impl Runner {
 
     fn matched(&mut self, item: Entry, plugin: Option<String>, verified: bool) {
         if !verified && let Some(text) = &self.q.text {
+            if self.root.source.parallel_tree_reads() {
+                self.batch.sftp_reads += 1;
+                self.batch
+                    .first_read
+                    .get_or_insert_with(|| item.path.clone());
+            }
             match self
                 .root
                 .source

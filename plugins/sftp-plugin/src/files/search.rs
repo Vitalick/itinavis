@@ -26,7 +26,9 @@ pub(super) fn run(
         || text.contains(['\n', '\r', '\0', '\u{feff}', '\u{fffd}'])
         || !case && text.contains(['K', 'ſ'])
     {
-        return Err(io::ErrorKind::Unsupported.into());
+        return Err(io::Error::other(
+            itinavis_files::ScanFailure::UnsupportedQuery,
+        ));
     }
     wire(root)?;
     let mut request = format!("{mode}\n{text}\n");

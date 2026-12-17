@@ -34,6 +34,73 @@ pub(super) fn method_label(method: ScanMethod) -> Option<String> {
     }))
 }
 
+pub(super) fn failure_label(reason: itinavis_files::ScanFailure) -> String {
+    use itinavis_files::ScanFailure::*;
+    label(match reason {
+        Unreported => "usage.reason.unreported",
+        MissingPluginSupport => "usage.reason.missing_plugin_support",
+        Elevated => "usage.reason.elevated",
+        InvalidPath => "usage.reason.invalid_path",
+        Rejected => "usage.reason.rejected",
+        Transport => "usage.reason.transport",
+        Timeout => "usage.reason.timeout",
+        TooLarge => "usage.reason.too_large",
+        Incomplete => "usage.reason.incomplete",
+        Permission => "usage.reason.permission",
+        MissingCommand => "usage.reason.missing_command",
+        UnsupportedOptions => "usage.reason.unsupported_options",
+        CommandFailed => "usage.reason.command_failed",
+        InvalidOutput => "usage.reason.invalid_output",
+        RootMismatch => "usage.reason.root_mismatch",
+        RootChanged => "usage.reason.root_changed",
+        RootUnavailable => "usage.reason.root_unavailable",
+        UnsupportedQuery => "usage.reason.unsupported_query",
+        Encoding => "usage.reason.encoding",
+        MissingFile => "usage.reason.missing_file",
+        EntryLimit => "usage.reason.entry_limit",
+        PathLimit => "usage.reason.path_limit",
+        MissingFind => "usage.reason.missing_find",
+        MissingDu => "usage.reason.missing_du",
+        MissingGrep => "usage.reason.missing_grep",
+        MissingHelper => "usage.reason.missing_helper",
+    })
+}
+
+pub(super) fn scan_note(id: &'static str, text: String, cx: &App) -> impl IntoElement + use<> {
+    div()
+        .id(id)
+        .role(Role::Status)
+        .min_w_0()
+        .max_w_full()
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .truncate()
+        .child(text.clone())
+        .tooltip(move |win, cx| Tooltip::new(text.clone()).build(win, cx))
+}
+
+pub(super) fn scan_reason(notes: itinavis_analysis::ScanNotes) -> Option<String> {
+    if notes.cached_branches {
+        return Some(label("usage.method.cached"));
+    }
+    if let Some(reason) = notes.find
+        && Some(reason) == notes.du
+    {
+        return Some(format!("du, find - {}", failure_label(reason)));
+    }
+    let mut parts = Vec::new();
+    if let Some(reason) = notes.du {
+        parts.push(format!("du - {}", failure_label(reason)));
+    }
+    if let Some(reason) = notes.find {
+        parts.push(format!("find - {}", failure_label(reason)));
+    }
+    if notes.detailed {
+        parts.push(label("usage.method.detailed"));
+    }
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
 fn grouped_bytes(bytes: u64, russian: bool) -> String {
     let digits = bytes.to_string();
     let mut text = String::new();

@@ -50,6 +50,7 @@ impl Branch {
 #[derive(Debug, Default)]
 pub(super) struct Live {
     method: ScanMethod,
+    notes: super::ScanNotes,
     incoming: Option<Incoming>,
     progress: Progress,
     rows: Vec<Branch>,
@@ -109,8 +110,14 @@ impl Scan {
         self.0.live.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub(super) fn set_method(&self, method: ScanMethod) {
-        self.live().method = method;
+    pub(super) fn set_method(&self, method: ScanMethod, notes: super::ScanNotes) {
+        let mut live = self.live();
+        live.method = method;
+        live.notes = notes;
+    }
+
+    pub fn notes(&self) -> super::ScanNotes {
+        self.live().notes
     }
 
     pub fn method(&self) -> ScanMethod {

@@ -6,7 +6,10 @@ use std::{
 
 use crate::host::{Plugin, dispatch};
 use crate::sftp as abi;
-use itinavis_files::{Entry, EntryMetadata, FileSource, Kind, Listing};
+use itinavis_files::{
+    Entry, EntryMetadata, FileSource, FolderSummary, Kind, Listing, ScanFailure, ServerResult,
+    TextMatches, TreeListing, TreeUpdate,
+};
 use russh_sftp::{
     client::error::Error,
     protocol::{FileAttributes, FileType, OpenFlags, StatusCode},
@@ -163,6 +166,25 @@ fn listed_entry(path: PathBuf, metadata: &FileAttributes) -> Entry {
     entry
 }
 
+impl Remote {
+    fn attempt<T>(
+        &self,
+        check: &dyn Fn() -> io::Result<()>,
+        run: impl FnOnce() -> io::Result<T>,
+    ) -> ServerResult<T> {
+        check()?;
+        if self.elevated {
+            return Ok(Err(ScanFailure::Elevated));
+        }
+        let result = run();
+        check()?;
+        match result {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => Err(error),
+            other => Ok(other.map_err(|error| ScanFailure::from_error(&error))),
+        }
+    }
+}
+
 impl FileSource for Remote {
     fn is_elevated(&self) -> bool {
         self.elevated
@@ -292,51 +314,61 @@ impl FileSource for Remote {
         true
     }
 
+    fn probe_du(
+        &self,
+        root: &Path,
+        check: &dyn Fn() -> io::Result<()>,
+    ) -> ServerResult<FolderSummary> {
+        self.attempt(check, || tree::summary(self, root, check))
+    }
+
+    fn probe_tree(
+        &self,
+        root: &Path,
+        levels: Option<u32>,
+        check: &dyn Fn() -> io::Result<()>,
+        report: Option<&mut dyn FnMut(TreeUpdate)>,
+    ) -> ServerResult<TreeListing> {
+        self.attempt(check, || match report {
+            Some(report) => tree::snapshot(self, root, levels, check, report),
+            None => tree::snapshot(self, root, levels, check, &mut |_| {}),
+        })
+    }
+
+    fn probe_text(
+        &self,
+        root: &Path,
+        paths: &[PathBuf],
+        text: &str,
+        case: bool,
+        check: &dyn Fn() -> io::Result<()>,
+    ) -> ServerResult<TextMatches> {
+        self.attempt(check, || search::run(self, root, paths, text, case, check))
+    }
+
     fn du_summary(
         &self,
         root: &Path,
         check: &dyn Fn() -> io::Result<()>,
-    ) -> io::Result<Option<itinavis_files::FolderSummary>> {
-        if self.elevated {
-            return Ok(None);
-        }
-        check()?;
-        let result = tree::summary(self, root, check);
-        check()?;
-        match result {
-            Ok(total) => Ok(Some(total)),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => Err(error),
-            Err(_) => Ok(None),
-        }
+    ) -> io::Result<Option<FolderSummary>> {
+        Ok(self.probe_du(root, check)?.ok())
     }
 
     fn flat_tree(
         &self,
         root: &Path,
         check: &dyn Fn() -> io::Result<()>,
-    ) -> io::Result<Option<itinavis_files::TreeListing>> {
-        self.flat_tree_observed(root, check, &mut |_| {})
+    ) -> io::Result<Option<TreeListing>> {
+        Ok(self.probe_tree(root, None, check, None)?.ok())
     }
 
     fn flat_tree_observed(
         &self,
         root: &Path,
         check: &dyn Fn() -> io::Result<()>,
-        report: &mut dyn FnMut(itinavis_files::TreeUpdate),
-    ) -> io::Result<Option<itinavis_files::TreeListing>> {
-        if self.elevated {
-            return Ok(None);
-        }
-        check()?;
-        let result = tree::snapshot(self, root, check, report);
-        // Unsupported tools, a restricted shell or any incomplete output
-        // must fall back to ordinary SFTP. Cancellation always wins.
-        check()?;
-        match result {
-            Ok(tree) => Ok(Some(tree)),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => Err(error),
-            Err(_) => Ok(None),
-        }
+        report: &mut dyn FnMut(TreeUpdate),
+    ) -> io::Result<Option<TreeListing>> {
+        Ok(self.probe_tree(root, None, check, Some(report))?.ok())
     }
 
     fn search_text(
@@ -346,18 +378,8 @@ impl FileSource for Remote {
         text: &str,
         case: bool,
         check: &dyn Fn() -> io::Result<()>,
-    ) -> io::Result<Option<std::collections::HashMap<PathBuf, bool>>> {
-        check()?;
-        if self.elevated {
-            return Ok(None);
-        }
-        let result = search::run(self, root, paths, text, case, check);
-        check()?;
-        match result {
-            Ok(found) => Ok(Some(found)),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => Err(error),
-            Err(_) => Ok(None),
-        }
+    ) -> io::Result<Option<TextMatches>> {
+        Ok(self.probe_text(root, paths, text, case, check)?.ok())
     }
 
     fn is_link(&self, path: &Path) -> io::Result<bool> {

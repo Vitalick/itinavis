@@ -2,12 +2,25 @@
 //! command never contains user data. Shells without POSIX read or servers
 //! without GNU find can use the normal SFTP traversal instead.
 use super::{ChannelMsg, ConnectError, Connection, channel_policy};
-use itinavis_ssh_api::channel::{SEARCH_FILES, SEARCH_LIMIT, TREE_LIMIT, TREE_PATH_LIMIT};
+use itinavis_ssh_api::channel::{
+    SEARCH_FILES, SEARCH_LIMIT, ScanFailure, TREE_LIMIT, TREE_PATH_LIMIT,
+};
 use std::{io, time::Duration};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 const INVENTORY: &str =
     r#"IFS= read -r path && LC_ALL=C find -P "$path" -printf '%y\0%s\0%T@\0%P\0'"#;
+
+// v2 adds mode, uid and gid in the timestamp field. Keep the v1 wire format
+// for older consumers. Only a decimal bound and a validated path reach stdin.
+const INVENTORY_V2: &str = r#"
+export LC_ALL=C
+IFS= read -r levels && IFS= read -r path || exit 1
+command -v find >/dev/null || exit 120
+set --
+if [ "$levels" != 0 ]; then set -- -maxdepth "$levels"; fi
+find -P "$path" "$@" -printf '%y\0%s\0%T@ %m %U %G\0%P\0'
+"#;
 
 // A plain du -s includes directory entries and links. Batch only regular
 // files into GNU du (logical bytes, hard links per name, NUL framing).
@@ -17,6 +30,9 @@ const INVENTORY: &str =
 const DU: &str = r#"
 IFS= read -r path || exit 1
 export LC_ALL=C
+command -v find >/dev/null || exit 120
+command -v du >/dev/null || exit 121
+command -v tr >/dev/null && command -v awk >/dev/null || exit 123
 {
     find -P "$path" -type d -printf 'D\0' -o -type l -o -type f -exec du -bl0 -- {} + -o -printf 'X\0' &&
         printf 'OK\0'
@@ -43,6 +59,7 @@ find -P "$path" -maxdepth 1 -printf '%y\0%s\0%T@\0%P\0'
 const GREP: &str = r#"
 LC_ALL=C
 export LC_ALL
+command -v grep >/dev/null || exit 122
 IFS= read -r mode && IFS= read -r needle || exit 2
 set --
 while IFS= read -r file; do
@@ -140,7 +157,60 @@ async fn checked<T>(
     }
 }
 
+// Only classify bounded, C-locale stderr. It may contain sensitive file
+// names and terminal escapes, so never send it to the UI or logs.
+fn stderr_reason(bytes: &[u8]) -> ScanFailure {
+    let line = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]);
+    if line.contains("Permission denied") || line.contains("Operation not permitted") {
+        ScanFailure::Permission
+    } else if line.contains("No such file or directory") {
+        ScanFailure::MissingFile
+    } else if [
+        "unrecognized option",
+        "invalid option",
+        "unknown predicate",
+        "unrecognized:",
+        "unknown option",
+        "unrecognized format directive",
+    ]
+    .iter()
+    .any(|phrase| line.contains(phrase))
+    {
+        ScanFailure::UnsupportedOptions
+    } else {
+        ScanFailure::CommandFailed
+    }
+}
+
+fn exit_reason(status: u32) -> ScanFailure {
+    match status {
+        120 => ScanFailure::MissingFind,
+        121 => ScanFailure::MissingDu,
+        122 => ScanFailure::MissingGrep,
+        123 => ScanFailure::MissingHelper,
+        126 => ScanFailure::Permission,
+        127 => ScanFailure::MissingCommand,
+        _ => ScanFailure::CommandFailed,
+    }
+}
+
 impl Connection {
+    pub fn stream_inventory(
+        &self,
+        path: &str,
+        levels: u32,
+        check: &dyn Fn() -> io::Result<()>,
+        emit: impl FnMut(&[u8]) -> io::Result<()>,
+    ) -> Result<(), ConnectError> {
+        validate_path(path)?;
+        self.stream_scan(
+            INVENTORY_V2,
+            format!("{levels}\n{path}\n").as_bytes(),
+            check,
+            emit,
+        )
+    }
+
     /// Fetch only a size summary and enough metadata to verify the root.
     pub fn stream_du(
         &self,
@@ -212,9 +282,16 @@ impl Connection {
                         ChannelMsg::ExitStatus { exit_status: 0 } if started => success = true,
                         ChannelMsg::WindowAdjusted { .. } => {}
                         ChannelMsg::Close => break,
-                        // This protocol has no usable partial results. Treat
-                        // stderr, signals and failed exits as a fallback.
-                        _ => return Err(ConnectError::Rejected("file scan")),
+                        ChannelMsg::ExtendedData { data, .. } => {
+                            return Err(io::Error::other(stderr_reason(&data)).into());
+                        }
+                        ChannelMsg::ExitStatus { exit_status } => {
+                            return Err(io::Error::other(exit_reason(exit_status)).into());
+                        }
+                        ChannelMsg::Failure => {
+                            return Err(io::Error::other(ScanFailure::Rejected).into());
+                        }
+                        _ => return Err(io::Error::other(ScanFailure::CommandFailed).into()),
                     }
                 }
                 if !success || !eof || left == TREE_LIMIT {
@@ -260,19 +337,50 @@ impl Connection {
     pub(crate) fn tree(
         &self,
         path: &str,
+        levels: Option<u32>,
         check: &dyn Fn() -> io::Result<()>,
         emit: &mut dyn FnMut(&[u8]) -> io::Result<()>,
     ) -> io::Result<()> {
-        self.stream_tree(path, check, emit).map_err(|e| match e {
-            ConnectError::Io(error) => error,
-            other => io::Error::other(other),
-        })
+        self.stream_inventory(path, levels.unwrap_or(0), check, emit)
+            .map_err(|e| match e {
+                ConnectError::Io(error) => error,
+                other => io::Error::other(other),
+            })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failures_are_structured_and_do_not_include_remote_paths() {
+        assert_eq!(
+            stderr_reason(b"find: /sensitive: Permission denied"),
+            ScanFailure::Permission
+        );
+        assert_eq!(
+            stderr_reason(b"find: unrecognized option: -printf"),
+            ScanFailure::UnsupportedOptions
+        );
+        assert_eq!(
+            stderr_reason(b"unknown diagnostic"),
+            ScanFailure::CommandFailed
+        );
+        for (status, reason) in [
+            (120, ScanFailure::MissingFind),
+            (121, ScanFailure::MissingDu),
+            (122, ScanFailure::MissingGrep),
+        ] {
+            assert_eq!(exit_reason(status), reason);
+            assert_eq!(ScanFailure::from_code(reason as u32), Some(reason));
+        }
+        assert_eq!(ScanFailure::from_code(0), None);
+        assert_eq!(
+            ScanFailure::from_code(u32::MAX),
+            Some(ScanFailure::Unreported)
+        );
+    }
 
     #[test]
     fn search_accepts_literal_shell_characters_and_refuses_unframed_data() {

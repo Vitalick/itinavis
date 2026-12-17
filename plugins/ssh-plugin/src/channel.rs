@@ -148,7 +148,7 @@ pub unsafe extern "C" fn itinavis_ssh_tree_v1(
     sink: TreeSink,
 ) -> bool {
     // SAFETY: called with the same borrowed input and sink as the export.
-    unsafe { scan(id, path, len, sink, Scan::Tree) }
+    unsafe { scan(id, path, len, sink, Scan::Tree) == 0 }
 }
 
 /// # Safety
@@ -161,7 +161,7 @@ pub unsafe extern "C" fn itinavis_ssh_du_v1(
     sink: TreeSink,
 ) -> bool {
     // SAFETY: the inputs are borrowed only for this call.
-    unsafe { scan(id, path, len, sink, Scan::Du) }
+    unsafe { scan(id, path, len, sink, Scan::Du) == 0 }
 }
 
 /// # Safety
@@ -175,19 +175,42 @@ pub unsafe extern "C" fn itinavis_ssh_search_text_v1(
     sink: TreeSink,
 ) -> bool {
     // SAFETY: called with the same borrowed input and sink as the export.
-    unsafe { scan(id, request, len, sink, Scan::Search) }
+    unsafe { scan(id, request, len, sink, Scan::Search) == 0 }
+}
+
+/// # Safety
+/// As for the v1 scan exports, the path and sink are exclusive to this call.
+/// No untrusted input is evaluated as a command.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn itinavis_ssh_scan_v2(
+    id: u64,
+    operation: u32,
+    levels: u32,
+    data: *const u8,
+    len: usize,
+    sink: TreeSink,
+) -> u32 {
+    let mode = match operation {
+        SCAN_TREE => Scan::Inventory(levels),
+        SCAN_DU => Scan::Du,
+        SCAN_TEXT => Scan::Search,
+        _ => return ScanFailure::MissingPluginSupport as u32,
+    };
+    // SAFETY: the inputs are borrowed only for this call.
+    unsafe { scan(id, data, len, sink, mode) }
 }
 
 enum Scan {
     Tree,
+    Inventory(u32),
     Du,
     Search,
 }
 
-unsafe fn scan(id: u64, data: *const u8, len: usize, sink: TreeSink, mode: Scan) -> bool {
+unsafe fn scan(id: u64, data: *const u8, len: usize, sink: TreeSink, mode: Scan) -> u32 {
     catch_unwind(AssertUnwindSafe(|| {
         let Ok(src) = get::<Source>(id) else {
-            return false;
+            return ScanFailure::Transport as u32;
         };
         // Never substitute a non-elevated shell for the sudo SFTP view.
         let limit = if matches!(mode, Scan::Search) {
@@ -195,12 +218,15 @@ unsafe fn scan(id: u64, data: *const u8, len: usize, sink: TreeSink, mode: Scan)
         } else {
             TREE_PATH_LIMIT
         };
-        if src.elevated || data.is_null() || len > limit {
-            return false;
+        if src.elevated {
+            return ScanFailure::Elevated as u32;
+        }
+        if data.is_null() || len > limit {
+            return ScanFailure::InvalidPath as u32;
         }
         // SAFETY: the caller keeps the request borrowed through this call.
         let Ok(request) = str::from_utf8(unsafe { std::slice::from_raw_parts(data, len) }) else {
-            return false;
+            return ScanFailure::InvalidPath as u32;
         };
         let emit = |data: &[u8]| {
             // SAFETY: emit is called serially on this thread, never retained.
@@ -211,12 +237,19 @@ unsafe fn scan(id: u64, data: *const u8, len: usize, sink: TreeSink, mode: Scan)
             }
         };
         let check = || emit(&[]);
-        match mode {
+        let result = match mode {
+            Scan::Inventory(levels) => src
+                .connection
+                .stream_inventory(request, levels, &check, emit),
             Scan::Tree => src.connection.stream_tree(request, &check, emit),
             Scan::Du => src.connection.stream_du(request, &check, emit),
             Scan::Search => src.connection.stream_search(request, &check, emit),
+        };
+        match result {
+            Ok(()) => 0,
+            Err(itinavis_ssh::ConnectError::Io(error)) => ScanFailure::from_error(&error) as u32,
+            Err(_) => ScanFailure::Transport as u32,
         }
-        .is_ok()
     }))
-    .unwrap_or(false)
+    .unwrap_or(ScanFailure::Transport as u32)
 }

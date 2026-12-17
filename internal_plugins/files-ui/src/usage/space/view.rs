@@ -496,6 +496,12 @@ impl Render for SpaceAnalysis {
             .as_ref()
             .map(|pending| pending.scan.method())
             .or_else(|| self.map.as_ref().map(|map| map.report.method));
+        let reason = self
+            .pending
+            .as_ref()
+            .map(|pending| pending.scan.notes())
+            .or_else(|| self.map.as_ref().map(|map| map.report.notes))
+            .and_then(scan_reason);
         if let Some(method) = method.and_then(method_label) {
             stats = format!("{method} · {stats}");
         }
@@ -626,6 +632,9 @@ impl Render for SpaceAnalysis {
                         )
                     }),
             )
+            .when_some(reason, |d, text| {
+                d.child(scan_note("space-scan-note", text, cx))
+            })
             .when_some(self.error.clone(), |d, message| {
                 d.child(div().text_color(cx.theme().danger).child(message))
             })

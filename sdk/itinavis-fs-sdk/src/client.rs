@@ -345,6 +345,89 @@ impl FileSource for Remote {
     fn parallel_tree_reads(&self) -> bool {
         self.0.client.plugin == Plugin::Sftp
     }
+    fn probe_du(
+        &self,
+        root: &Path,
+        check: &dyn Fn() -> io::Result<()>,
+    ) -> ServerResult<FolderSummary> {
+        if self.is_elevated() {
+            return Ok(Err(ScanFailure::Elevated));
+        }
+        if !self.1.du_summary || !self.parallel_tree_reads() {
+            return Ok(Err(ScanFailure::MissingPluginSupport));
+        }
+        if !self.1.scan_diagnostics {
+            return Ok(self.du_summary(root, check)?.ok_or(ScanFailure::Unreported));
+        }
+        self.0.with(
+            Request::ProbeDu(root.into()),
+            Context {
+                advance: Some(&mut |_| check()),
+                ..Default::default()
+            },
+        )
+    }
+
+    fn probe_tree(
+        &self,
+        root: &Path,
+        levels: Option<u32>,
+        check: &dyn Fn() -> io::Result<()>,
+        report: Option<&mut dyn FnMut(TreeUpdate)>,
+    ) -> ServerResult<TreeListing> {
+        if self.is_elevated() {
+            return Ok(Err(ScanFailure::Elevated));
+        }
+        if !self.1.scan_diagnostics {
+            if levels.is_some() {
+                return Ok(Err(ScanFailure::MissingPluginSupport));
+            }
+            let listing = match report {
+                Some(report) => self.flat_tree_observed(root, check, report)?,
+                None => self.flat_tree(root, check)?,
+            };
+            return Ok(listing.ok_or(ScanFailure::Unreported));
+        }
+        let request = Request::ProbeTree(root.into(), levels, report.is_some());
+        let mut advance = |_| check();
+        let mut context = Context {
+            advance: Some(&mut advance),
+            ..Default::default()
+        };
+        if let Some(report) = report {
+            context.tree = Some(report);
+        }
+        self.0.with(request, context)
+    }
+
+    fn probe_text(
+        &self,
+        root: &Path,
+        paths: &[PathBuf],
+        text: &str,
+        case: bool,
+        check: &dyn Fn() -> io::Result<()>,
+    ) -> ServerResult<TextMatches> {
+        if self.is_elevated() {
+            return Ok(Err(ScanFailure::Elevated));
+        }
+        if !self.1.search_text {
+            return Ok(Err(ScanFailure::MissingPluginSupport));
+        }
+        if !self.1.scan_diagnostics {
+            return Ok(self
+                .search_text(root, paths, text, case, check)?
+                .ok_or(ScanFailure::Unreported));
+        }
+        self.0.with(
+            Request::ProbeText(root.into(), paths.to_vec(), text.to_owned(), case),
+            Context {
+                advance: Some(&mut |_| check()),
+                ..Default::default()
+            },
+        )
+    }
+
     fn du_summary(
         &self,
         root: &Path,

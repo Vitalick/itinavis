@@ -78,7 +78,8 @@ impl Pipe {
     }
     pub fn scan(
         &self,
-        scan: Tree,
+        operation: u32,
+        levels: Option<u32>,
         request: &str,
         check: &dyn Fn() -> io::Result<()>,
         emit: &mut dyn FnMut(&[u8]) -> io::Result<()>,
@@ -94,14 +95,37 @@ impl Pipe {
             context: std::ptr::from_mut(&mut out).cast(),
             write: receive_tree,
         };
-        // SAFETY: the request, lease and sink live until the synchronous return.
-        let complete = unsafe { scan(self.0.id, request.as_ptr(), request.len(), sink) };
+        // SAFETY: both ABIs borrow the request, lease and sink synchronously.
+        let failure = if let Some(scan) = super::SCAN.get() {
+            let code = unsafe {
+                scan(
+                    self.0.id,
+                    operation,
+                    levels.unwrap_or(0),
+                    request.as_ptr(),
+                    request.len(),
+                    sink,
+                )
+            };
+            itinavis_files::ScanFailure::from_code(code)
+        } else {
+            let legacy = match operation {
+                SCAN_TREE if levels.is_none() => super::TREE.get(),
+                SCAN_DU => super::DU.get(),
+                SCAN_TEXT => super::SEARCH_TEXT.get(),
+                _ => None,
+            }
+            .ok_or(io::ErrorKind::Unsupported)?;
+            // SAFETY: the legacy sink follows the same lifetime contract.
+            let complete = unsafe { legacy(self.0.id, request.as_ptr(), request.len(), sink) };
+            (!complete).then_some(itinavis_files::ScanFailure::Unreported)
+        };
         if let Some(error) = out.error {
             return Err(error);
         }
         check()?;
-        if !complete {
-            return Err(io::ErrorKind::Unsupported.into());
+        if let Some(reason) = failure {
+            return Err(io::Error::other(reason));
         }
         Ok(())
     }

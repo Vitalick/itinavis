@@ -16,7 +16,7 @@ use files::Session as SftpSession;
 use itinavis_files::Location;
 use itinavis_fs_sdk::{Reply, store};
 use itinavis_ssh_api::{
-    channel::{Channels, Du, SearchText, Stream, Tree},
+    channel::{Channels, Du, SCAN_DU, SCAN_TEXT, SCAN_TREE, ScanV2, SearchText, Stream, Tree},
     wire::ConnectError,
 };
 use std::{
@@ -28,6 +28,15 @@ use stream::Pipe;
 use tokio::runtime::Runtime;
 
 static CHANNELS: OnceLock<Channels> = OnceLock::new();
+static SCAN: OnceLock<ScanV2> = OnceLock::new();
+
+/// # Safety
+/// The host pins the scan export from the same SSH provider as CHANNELS.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn itinavis_sftp_bind_scan_v2(scan: ScanV2) {
+    let _ = SCAN.set(scan);
+}
+
 static TREE: OnceLock<Tree> = OnceLock::new();
 static DU: OnceLock<Du> = OnceLock::new();
 static SEARCH_TEXT: OnceLock<SearchText> = OnceLock::new();
@@ -72,17 +81,16 @@ impl Connection {
         check: &dyn Fn() -> io::Result<()>,
         emit: &mut dyn FnMut(&[u8]) -> io::Result<()>,
     ) -> io::Result<()> {
-        let du = DU.get().ok_or(io::ErrorKind::Unsupported)?;
-        self.stream.scan(*du, path, check, emit)
+        self.stream.scan(SCAN_DU, None, path, check, emit)
     }
     fn tree(
         &self,
         path: &str,
+        levels: Option<u32>,
         check: &dyn Fn() -> io::Result<()>,
         emit: &mut dyn FnMut(&[u8]) -> io::Result<()>,
     ) -> io::Result<()> {
-        let tree = TREE.get().ok_or(io::ErrorKind::Unsupported)?;
-        self.stream.scan(*tree, path, check, emit)
+        self.stream.scan(SCAN_TREE, levels, path, check, emit)
     }
     fn search(
         &self,
@@ -90,8 +98,7 @@ impl Connection {
         check: &dyn Fn() -> io::Result<()>,
         emit: &mut dyn FnMut(&[u8]) -> io::Result<()>,
     ) -> io::Result<()> {
-        let search = SEARCH_TEXT.get().ok_or(io::ErrorKind::Unsupported)?;
-        self.stream.scan(*search, request, check, emit)
+        self.stream.scan(SCAN_TEXT, None, request, check, emit)
     }
     fn same_scope(&self, other: &Self) -> bool {
         self.stream.same_scope(&other.stream)

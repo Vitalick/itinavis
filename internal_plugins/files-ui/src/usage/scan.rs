@@ -215,6 +215,14 @@ impl FilePane {
             self.refilter(cursor, cx);
         }
         self.sizes_changed(cx);
+        if !job.show_map
+            && self.report.is_none()
+            && let Some(method) = method_label(report.method)
+            && let Some(reason) = scan_reason(report.notes)
+        {
+            let name = self.entry_name(&job.path, true);
+            self.report = Some(format!("{method} · {reason} · {name}"));
+        }
         if job.show_map && self.ready() {
             if job.path == self.folder.path && !report.nodes.is_empty() {
                 self.map = Some(SizeMap::new(&self.entries, report, 0, self.options));

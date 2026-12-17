@@ -32,10 +32,58 @@ mod tests;
 const MAX_RESULTS: usize = 20_000;
 const BLOCK: usize = 64 * 1024;
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum SearchStep {
+    Find,
+    Grep,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum SearchReason {
+    Scan(itinavis_files::ScanFailure),
+    CurrentFolder,
+    Selection,
+    Metadata,
+    ContentOptions(&'static str),
+    Unverified,
+    UncertainText,
+    SingleFile,
+}
+
+impl SearchReason {
+    fn merge(first: Option<Self>, next: Option<Self>) -> Option<Self> {
+        // A scope choice (e.g. checking the selection) should never hide
+        // a command failure in one of the selected folders.
+        if matches!(next, Some(Self::Scan(_))) {
+            next
+        } else {
+            first.or(next)
+        }
+    }
+
+    fn description(self) -> String {
+        label(match self {
+            Self::Scan(reason) => return usage::failure_label(reason),
+            Self::CurrentFolder => "search.progress.current_folder",
+            Self::Selection => "search.progress.selection",
+            Self::Metadata => "search.progress.metadata",
+            Self::ContentOptions(key) => key,
+            Self::Unverified => "search.progress.unverified",
+            Self::UncertainText => "search.progress.uncertain_text",
+            Self::SingleFile => "search.progress.single_file",
+        })
+    }
+}
+
 #[derive(Default)]
 struct Batch {
+    step: Option<SearchStep>,
+    find_reason: Option<SearchReason>,
+    grep_reason: Option<SearchReason>,
     server_tree: bool,
     server_text: bool,
+    sftp_reads: usize,
+    first_read: Option<PathBuf>,
     hits: Vec<PathBuf>,
     archive_targets: std::collections::HashMap<PathBuf, PathBuf>,
     visited: usize,
@@ -359,6 +407,15 @@ impl Search {
                         s.results.hits.extend(batch.hits);
                         s.results.archive_targets.extend(batch.archive_targets);
                         s.results.visited += batch.visited;
+                        s.results.step = batch.step;
+                        s.results.find_reason =
+                            SearchReason::merge(s.results.find_reason, batch.find_reason);
+                        s.results.grep_reason =
+                            SearchReason::merge(s.results.grep_reason, batch.grep_reason);
+                        s.results.sftp_reads += batch.sftp_reads;
+                        if s.results.first_read.is_none() {
+                            s.results.first_read = batch.first_read;
+                        }
                         s.results.server_tree |= batch.server_tree;
                         s.results.server_text |= batch.server_text;
                         s.results.skipped += batch.skipped;
@@ -417,15 +474,31 @@ impl Render for Search {
             String::new()
         };
         if self.started {
-            if self.results.server_text || self.results.server_tree {
-                state = format!(
-                    "{} · {state}",
-                    label(if self.results.server_text {
-                        "search.progress.server_text"
-                    } else {
-                        "search.progress.server_tree"
-                    })
-                );
+            let sftp = self
+                .root
+                .source
+                .upgrade()
+                .is_some_and(|s| s.parallel_tree_reads());
+            let step = busy.then_some(self.results.step).flatten();
+            let method = if step == Some(SearchStep::Find) {
+                Some("search.progress.find_running")
+            } else if step == Some(SearchStep::Grep) {
+                Some("search.progress.grep_running")
+            } else if sftp && self.results.server_text {
+                Some("search.progress.ssh_text")
+            } else if sftp && self.results.server_tree {
+                Some("search.progress.ssh_tree")
+            } else if self.results.find_reason.is_some() {
+                Some("search.progress.sftp")
+            } else if self.results.server_text {
+                Some("search.progress.server_text")
+            } else if self.results.server_tree {
+                Some("search.progress.server_tree")
+            } else {
+                None
+            };
+            if let Some(key) = method {
+                state = format!("{} · {state}", label(key));
             }
             state.push_str(&format!(
                 " {}   ·   {} {}   ·   {} {}",
@@ -538,6 +611,34 @@ impl Render for Search {
                             )
                         }),
                 )
+            })
+            .when_some(self.results.find_reason, |d, reason| {
+                d.child(usage::scan_note(
+                    "search-find-reason",
+                    format!(
+                        "{} · {}",
+                        label("search.progress.find_fallback"),
+                        reason.description()
+                    ),
+                    cx,
+                ))
+            })
+            .when_some(self.results.grep_reason, |d, reason| {
+                let mut note = format!(
+                    "{} · {}",
+                    label("search.progress.grep_fallback"),
+                    reason.description()
+                );
+                if let Some(path) = &self.results.first_read {
+                    note.push_str(&format!(
+                        " · {} {} · {} {}",
+                        label("search.progress.checked"),
+                        self.results.sftp_reads,
+                        label("search.progress.first_read"),
+                        path.display()
+                    ));
+                }
+                d.child(usage::scan_note("search-grep-reason", note, cx))
             })
             .when_some(
                 self.error.clone().or_else(|| self.results.problem.clone()),

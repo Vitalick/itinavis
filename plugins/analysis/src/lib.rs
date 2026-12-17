@@ -1,5 +1,5 @@
 //! Background file analysis. Each request carries its own source and cancellation handle.
-use itinavis_files::{Entry, Kind, LocalFiles, Location};
+use itinavis_files::{Entry, Kind, LocalFiles, Location, ScanFailure};
 use std::{
     collections::HashMap,
     ffi::OsString,
@@ -103,9 +103,19 @@ pub enum ScanMethod {
     Sftp,
 }
 
+/// Why an SSH command was skipped or discarded for this particular scan.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ScanNotes {
+    pub du: Option<ScanFailure>,
+    pub find: Option<ScanFailure>,
+    pub detailed: bool,
+    pub cached_branches: bool,
+}
+
 #[derive(Debug, Default)]
 #[non_exhaustive]
 pub struct Report {
+    pub notes: ScanNotes,
     pub method: ScanMethod,
     pub progress: Progress,
     /// Only immediate names, never paths to open. Match against the live listing.
@@ -279,10 +289,10 @@ impl Analyzer for FolderSize {
         }
         if root.source.parallel_tree_reads() && !root.source.is_elevated() {
             scan.check()?;
-            scan.set_method(ScanMethod::SshDu);
-            let summary = root.source.du_summary(&root.path, &|| scan.check())?;
+            scan.set_method(ScanMethod::SshDu, ScanNotes::default());
+            let summary = root.source.probe_du(&root.path, &|| scan.check())?;
             scan.check()?;
-            if let Some(total) = summary {
+            if let Ok(total) = summary {
                 let progress = Progress {
                     bytes: total.bytes,
                     files: total.files,
@@ -296,6 +306,13 @@ impl Analyzer for FolderSize {
                     ..Default::default()
                 });
             }
+            scan.set_method(
+                ScanMethod::SshFind,
+                ScanNotes {
+                    du: summary.err(),
+                    ..Default::default()
+                },
+            );
         }
         walk::<false>(root, scan, &HashMap::new())
     }
@@ -388,6 +405,7 @@ fn walk<const DETAILS: bool>(
     }];
     let mut report = Report {
         method: scan.method(),
+        notes: scan.notes(),
         ..Default::default()
     };
     while let Some((

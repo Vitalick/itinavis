@@ -1,4 +1,7 @@
 //! File sources supply directory entries and readable content to independent features.
+#[path = "../../../sdk/native/scan.rs"]
+mod scan;
+pub use scan::ScanFailure;
 pub mod addon;
 pub mod document;
 pub mod drives;
@@ -30,6 +33,11 @@ pub struct Listing {
 
 /// Immediate children grouped by parent from a single recursive query.
 pub type TreeListing = std::collections::HashMap<PathBuf, Vec<Entry>>;
+
+/// A fallback is not a failed operation. Cancellation and fatal I/O errors
+/// are returned separately so a caller cannot accidentally retry cancellation.
+pub type ServerResult<T> = io::Result<Result<T, ScanFailure>>;
+pub type TextMatches = std::collections::HashMap<PathBuf, bool>;
 
 /// Logical bytes of regular files. Count each name, omit symlinks, include the root.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -169,6 +177,47 @@ pub trait FileSource: Send + Sync + std::any::Any {
     fn parallel_tree_reads(&self) -> bool {
         false
     }
+    /// Prefer these methods when the user needs to see the fallback reason.
+    /// Existing providers may return no diagnostic or only offer full trees.
+    fn probe_du(
+        &self,
+        root: &Path,
+        check: &dyn Fn() -> io::Result<()>,
+    ) -> ServerResult<FolderSummary> {
+        Ok(self.du_summary(root, check)?.ok_or(ScanFailure::Unreported))
+    }
+
+    /// Maximum number of levels below root, including files. None means unlimited.
+    fn probe_tree(
+        &self,
+        root: &Path,
+        levels: Option<u32>,
+        check: &dyn Fn() -> io::Result<()>,
+        report: Option<&mut dyn FnMut(TreeUpdate)>,
+    ) -> ServerResult<TreeListing> {
+        if levels.is_some() {
+            return Ok(Err(ScanFailure::MissingPluginSupport));
+        }
+        let tree = match report {
+            Some(report) => self.flat_tree_observed(root, check, report)?,
+            None => self.flat_tree(root, check)?,
+        };
+        Ok(tree.ok_or(ScanFailure::Unreported))
+    }
+
+    fn probe_text(
+        &self,
+        root: &Path,
+        paths: &[PathBuf],
+        text: &str,
+        case: bool,
+        check: &dyn Fn() -> io::Result<()>,
+    ) -> ServerResult<TextMatches> {
+        Ok(self
+            .search_text(root, paths, text, case, check)?
+            .ok_or(ScanFailure::Unreported))
+    }
+
     /// Optional server-side total, without transferring a recursive listing.
     fn du_summary(
         &self,
