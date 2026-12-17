@@ -1,19 +1,56 @@
 //! Explorer's context menu for real local shell items and folder backgrounds.
-//! All COM objects and window procedures stay on the GPUI window thread.
+//! Each COM object stays in the apartment that created it.
 use gpui_kit::Window;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 use windows::{
+    Foundation::Point,
+    UI::Popups::{PopupMenu, UICommand},
     Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
+        Foundation::{
+            E_ABORT, E_ILLEGAL_METHOD_CALL, ERROR_CANCELLED, HWND, LPARAM, LRESULT, POINT, S_OK,
+            WPARAM,
+        },
         System::Com::CoTaskMemFree,
         UI::{
             Shell::{self, Common::ITEMIDLIST, *},
             WindowsAndMessaging::*,
         },
     },
-    core::{HSTRING, Interface, PCSTR},
+    core::{HRESULT, HSTRING, Interface, PCSTR, PSTR},
 };
+
+// Warm shared shell extensions once, without touching the user's selection or
+// passing any COM objects or window handles between threads.
+#[cfg(not(any(test, feature = "test-support")))]
+pub(super) fn preload() {
+    static START: std::sync::Once = std::sync::Once::new();
+    START.call_once(|| {
+        let _ = std::thread::Builder::new()
+            .name("shell-menu".into())
+            .spawn(warm_up);
+    });
+}
+
+#[cfg(any(test, not(feature = "test-support")))]
+fn warm_up() -> Option<()> {
+    use windows::Win32::System::WinRT::{RO_INIT_SINGLETHREADED, RoInitialize, RoUninitialize};
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    // SAFETY: this dedicated STA drops both menus before balancing its own
+    // successful initialization. No UI is shown or command invoked.
+    unsafe {
+        RoInitialize(RO_INIT_SINGLETHREADED).ok()?;
+        // Activate WinRT factories too. Only the UI thread associates the
+        // actual menu with a window, and the classic fallback works without them.
+        drop(PopupMenu::new());
+        drop(UICommand::new());
+        let file = build(dir, &[&exe], HWND::default()).is_some();
+        let folder = build(dir, &[], HWND::default()).is_some();
+        RoUninitialize();
+        (file && folder).then_some(())
+    }
+}
 
 struct Child(*mut ITEMIDLIST);
 impl Drop for Child {
@@ -33,27 +70,37 @@ impl Drop for Popup {
     }
 }
 
-pub(super) struct Menu {
+struct Menu {
     hwnd: HWND,
-    at: POINT,
     popup: Popup,
     handler: IContextMenu,
     _view: Option<IShellView>,
 }
 
-pub(super) fn prepare(dir: &Path, paths: &[&Path], win: &Window) -> Option<Menu> {
+pub(super) fn prepare(
+    dir: &Path,
+    paths: &[&Path],
+    win: &Window,
+) -> Option<impl Future<Output = bool> + use<>> {
     let RawWindowHandle::Win32(handle) = HasWindowHandle::window_handle(win).ok()?.as_raw() else {
         return None;
     };
-    build(dir, paths, HWND(handle.hwnd.get() as _))
+    let mut at = POINT::default();
+    // SAFETY: the screen point is writable for the duration of this call.
+    unsafe { GetCursorPos(&mut at).ok()? };
+    let cursor = win.mouse_position();
+    let point = Point {
+        X: cursor.x.into(),
+        Y: cursor.y.into(),
+    };
+    let menu = build(dir, paths, HWND(handle.hwnd.get() as _))?;
+    Some(menu.show(at, point))
 }
 
 fn build(dir: &Path, paths: &[&Path], hwnd: HWND) -> Option<Menu> {
-    // SAFETY: this is the live GPUI owner on its COM-initialized UI thread.
+    // SAFETY: the owner is a live GPUI window or null during STA warm-up.
     // The UTF-16 paths and all relative identifiers outlive their respective calls.
     unsafe {
-        let mut at = POINT::default();
-        GetCursorPos(&mut at).ok()?;
         let root: IShellItem =
             SHCreateItemFromParsingName(&HSTRING::from(dir.as_os_str()), None).ok()?;
         let folder: IShellFolder = root.BindToHandler(None, &BHID_SFObject).ok()?;
@@ -95,7 +142,6 @@ fn build(dir: &Path, paths: &[&Path], hwnd: HWND) -> Option<Menu> {
         }
         Some(Menu {
             hwnd,
-            at,
             popup,
             handler,
             _view: view,
@@ -137,28 +183,136 @@ unsafe extern "system" fn forward(
 }
 
 impl Menu {
-    pub(super) fn show(self) -> bool {
+    // Keep the shell's localized name, enabled state and exact command ID.
+    // Never invoke a verb inferred from the text of a menu item.
+    fn quick_commands(&self) -> Vec<(u32, String)> {
+        const VERBS: [&str; 7] = [
+            "open",
+            "cut",
+            "copy",
+            "paste",
+            "delete",
+            "properties",
+            "refresh",
+        ];
+        let mut commands = BTreeMap::new();
+        let menu = self.popup.0;
+        // SAFETY: the popup and handler are live on this thread. GCS_VERBW
+        // takes a wide buffer despite GetCommandString's byte-pointer ABI.
+        unsafe {
+            for pos in 0..GetMenuItemCount(Some(menu)) {
+                let id = GetMenuItemID(menu, pos);
+                if !(1..=0x7fff).contains(&id)
+                    || GetMenuState(menu, pos as u32, MF_BYPOSITION) & (MF_DISABLED | MF_GRAYED).0
+                        != 0
+                {
+                    continue;
+                }
+                let mut verb = [0u16; 128];
+                if self
+                    .handler
+                    .GetCommandString(
+                        (id - 1) as usize,
+                        GCS_VERBW,
+                        None,
+                        PSTR(verb.as_mut_ptr().cast()),
+                        verb.len() as u32,
+                    )
+                    .is_err()
+                {
+                    continue;
+                }
+                let name =
+                    String::from_utf16_lossy(verb.split(|&v| v == 0).next().unwrap_or_default());
+                let Some(rank) = VERBS.iter().position(|v| v.eq_ignore_ascii_case(&name)) else {
+                    continue;
+                };
+                let mut text = [0u16; 256];
+                let len = GetMenuStringW(menu, pos as u32, Some(&mut text), MF_BYPOSITION);
+                if len > 0 {
+                    let caption = String::from_utf16_lossy(&text[..len as usize]);
+                    let caption = caption
+                        .split('\t')
+                        .next()
+                        .unwrap_or_default()
+                        .replace('&', "");
+                    commands.entry(rank).or_insert((id, caption));
+                }
+            }
+        }
+        // WinRT accepts six commands. Reserve the last one for all extensions.
+        commands.into_values().take(5).collect()
+    }
+
+    // None opens the full Shell menu. Dismissing a shown popup must not reopen it.
+    async fn compact(&self, point: Point) -> Option<u32> {
+        let popup = PopupMenu::new().ok()?;
+        let init = popup.cast::<IInitializeWithWindow>().ok()?;
+        // SAFETY: the GPUI window is owned by this UI thread.
+        unsafe { init.Initialize(self.hwnd).ok()? };
+        let quick = self.quick_commands();
+        if quick.is_empty() {
+            return None;
+        }
+        let commands = popup.Commands().ok()?;
+        for (_, name) in &quick {
+            commands
+                .Append(&UICommand::Create(&HSTRING::from(name)).ok()?)
+                .ok()?;
+        }
+        let more = itinavis::label("files.more_options");
+        commands
+            .Append(&UICommand::Create(&HSTRING::from(more)).ok()?)
+            .ok()?;
+        let chosen = match popup.ShowAsync(point).ok()?.await {
+            Ok(chosen) => chosen,
+            // Dismissal can return a successful null result (Error::empty)
+            // or cancel the operation, leaving GetResults with no result to read.
+            Err(error)
+                if matches!(error.code(), S_OK | E_ABORT | E_ILLEGAL_METHOD_CALL)
+                    || error.code() == HRESULT::from_win32(ERROR_CANCELLED.0) =>
+            {
+                return Some(0);
+            }
+            Err(_) => return None,
+        };
+        let mut index = 0;
+        if !commands.IndexOf(&chosen, &mut index).unwrap_or(false) {
+            return Some(0);
+        }
+        quick.get(index as usize).map(|(id, _)| *id)
+    }
+
+    async fn show(self, at: POINT, point: Point) -> bool {
+        // SAFETY: IsWindow accepts a possibly stale handle.
+        if !unsafe { IsWindow(Some(self.hwnd)) }.as_bool() {
+            return false;
+        }
+        let selected = self.compact(point).await;
         // SAFETY: called on the creating thread. Shell command identifiers are
         // one-based, InvokeCommand expects their zero-based MAKEINTRESOURCE offset.
         unsafe {
             if !IsWindow(Some(self.hwnd)).as_bool() {
                 return false;
             }
-            let id = std::ptr::from_ref(&self.handler) as usize;
-            let hooked = SetWindowSubclass(self.hwnd, Some(forward), id, id).as_bool();
-            let command = TrackPopupMenu(
-                self.popup.0,
-                TPM_RETURNCMD | TPM_RIGHTBUTTON,
-                self.at.x,
-                self.at.y,
-                None,
-                self.hwnd,
-                None,
-            )
-            .0;
-            if hooked {
-                let _ = RemoveWindowSubclass(self.hwnd, Some(forward), id);
-            }
+            let command = selected.unwrap_or_else(|| {
+                let id = std::ptr::from_ref(&self.handler) as usize;
+                let hooked = SetWindowSubclass(self.hwnd, Some(forward), id, id).as_bool();
+                let command = TrackPopupMenu(
+                    self.popup.0,
+                    TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                    at.x,
+                    at.y,
+                    None,
+                    self.hwnd,
+                    None,
+                )
+                .0;
+                if hooked {
+                    let _ = RemoveWindowSubclass(self.hwnd, Some(forward), id);
+                }
+                command as u32
+            });
             if !(1..=0x7fff).contains(&command) {
                 return false;
             }
@@ -178,6 +332,7 @@ impl Menu {
 #[ignore = "Requires an interactive Windows Shell desktop"]
 fn shell_builds_local_file_selection_and_folder_menus_without_invoking_them() {
     use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+    assert!(std::thread::spawn(warm_up).join().unwrap().is_some());
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     let a = dir.join("документ.txt");
@@ -188,7 +343,25 @@ fn shell_builds_local_file_selection_and_folder_menus_without_invoking_them() {
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap();
         let owner = GetDesktopWindow();
-        assert!(build(dir, &[&a], owner).is_some());
+        let menu = build(dir, &[&a], owner).unwrap();
+        let commands = menu.quick_commands();
+        assert!(!commands.is_empty() && commands.len() <= 5);
+        assert!(
+            commands
+                .iter()
+                .all(|(id, name)| (1..=0x7fff).contains(id) && !name.is_empty())
+        );
+        if let Ok(popup) = PopupMenu::new() {
+            let list = popup.Commands().unwrap();
+            for (_, name) in &commands {
+                list.Append(&UICommand::Create(&HSTRING::from(name)).unwrap())
+                    .unwrap();
+            }
+            let mut index = 0;
+            assert!(list.IndexOf(&list.GetAt(0).unwrap(), &mut index).unwrap());
+            assert_eq!(index, 0);
+        }
+        drop(menu);
         assert!(build(dir, &[&a, &b], owner).is_some());
         assert!(build(dir, &[], owner).is_some());
         CoUninitialize();

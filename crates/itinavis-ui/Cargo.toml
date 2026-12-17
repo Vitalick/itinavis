@@ -47,7 +47,7 @@ itinavis-viewer-ui = { version = "0.4.0", path = "../../internal_plugins/viewer-
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSCell", "NSEvent", "NSMenu", "NSMenuItem"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSCell", "NSEvent", "NSGraphics", "NSMenu", "NSMenuItem"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString"] }
 
 [target.'cfg(windows)'.dependencies]

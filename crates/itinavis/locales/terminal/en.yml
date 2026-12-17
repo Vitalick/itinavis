@@ -102,17 +102,12 @@ terminal:
     warn: "Output may contain secrets. Choose a new file in a private folder. Text logs strip control sequences and include UTC timestamps. Raw logs keep the original bytes. Recording stops after five 8 MiB parts."
 
   options:
-    alerts: "Terminal alerts"
-    audio: "Sound"
-    both: "Sound and flash"
+    alerts: "Play the system sound for the terminal bell"
     default: "System monospace"
     font: "Terminal font"
     mute: "Mute sound for this tab"
-    none: "Off"
     output: "New output ↓"
-    signal: "Terminal bell"
-    test: "Test alert"
-    visual: "Flash"
+    test: "Test sound"
 
   paste:
     confirm: "Review and edit the text before pasting. The shell may run commands immediately."

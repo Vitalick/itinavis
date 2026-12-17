@@ -29,7 +29,7 @@ pub(super) fn apply(theme: &mut Theme) {
     c.popover = pair(0xfafafb, 0x303135);
     c.popover_foreground = text;
     c.overlay = pair(0x10141d, 0x090b10).opacity(if dark { 0.48 } else { 0.25 });
-    c.group_box = control;
+    c.group_box = control.opacity(0.10);
     c.group_box_foreground = text;
     c.title_bar = pair(0xf1f2f4, 0x171719);
     c.title_bar_border = pair(0xc6c8cc, 0x404145);
@@ -214,6 +214,10 @@ mod tests {
             apply(&mut theme);
             let c = &theme.colors;
             assert_eq!(c.background, Hsla::from(rgb(expected)));
+            let group = c.background.blend(c.group_box);
+            assert_eq!(c.group_box.a, 0.1);
+            check_contrast(c.button, group, 1.05);
+            readable(c.group_box_foreground, group);
             let (ink, hover, open) = crate::menus::menu_button_colors(&theme);
             // Kit draws the standard window controls with the theme foreground.
             assert_eq!(ink, c.foreground);
@@ -231,7 +235,7 @@ mod tests {
             }
             for bg in [
                 c.background,
-                c.group_box,
+                group,
                 c.list_even,
                 c.list_active,
                 c.list_hover,

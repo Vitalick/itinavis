@@ -141,7 +141,6 @@ struct Preferences {
     reset_layout: bool,
     session: Option<Entity<Shell>>,
     update_session: bool,
-    preview_bell: bool,
     error: Option<String>,
 }
 
@@ -855,7 +854,6 @@ impl Workspace {
                 reset_layout: false,
                 session: self.shell(),
                 update_session: false,
-                preview_bell: false,
                 error: None,
             }
         });

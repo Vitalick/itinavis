@@ -36,13 +36,18 @@ Under **Settings > Terminal**, choose an installed monospaced font for local and
 
 If a font specified in imported settings or an SSH profile is missing on the destination computer, Itinavis will automatically select that system’s default monospaced font.
 
+### File and folder context menus
+
+On Windows, Linux and macOS, **Settings > File panes > Mouse and keys** will let you choose **System menu** or **Itinavis menu** for local files and folders. Remote folders will keep the Itinavis menu.
+
+Windows will load menu handlers in the background. The compact menu will offer common commands and **Show more options** for the full Shell menu. macOS will use a native menu with Finder actions. On Linux, desktop file manager actions will appear above the Itinavis commands.
+
 ### Terminal alerts and new output
 
-Local and SSH terminals will respond to audible (BEL) and visual bell signals from the shell or running program. For example, a shell may signal when you press Backspace at the start of a line or Tab with no matching completions. A keystroke alone will never trigger an alert.
+Local and SSH terminals will play the system sound when the shell or running program sends a bell. A keystroke alone will never trigger a sound.
 
-- Under **Settings > Terminal**, choose a system sound, a visual cue, both or neither. Preview the alert and mute sound for an individual tab.
-- For a visual alert, briefly highlight the terminal border and show a small notice without taking focus. Combine repeated signals while a key is held down.
-- Mark a background tab with a bell icon until you return to it. Keep this indicator separate from the unread output marker.
+- Under **Settings > Terminal**, test or disable the sound. Mute individual tabs from the terminal context menu.
+- Group repeated signals while a key is held down. A bell alone will leave the terminal and tab appearance unchanged.
 - When you scroll up to read earlier lines, keep your place as output arrives. Show a **New output ↓** button to jump to the latest line and resume automatic scrolling.
 
 ### Add keys to the macOS SSH agent

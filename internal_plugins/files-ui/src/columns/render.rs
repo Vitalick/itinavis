@@ -637,7 +637,7 @@ impl FileDesign {
                 .opacity(0.84),
             Self::Explorer => theme.table.opacity(0.94),
             Self::Finder => theme.table_head.opacity(0.84),
-            Self::Places => theme.group_box.opacity(0.72),
+            Self::Places => theme.secondary.opacity(0.72),
         };
         div()
             .h_8()

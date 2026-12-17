@@ -90,7 +90,8 @@ settings:
   context_menu:
     app: "Itinavis menu"
     hint: "Remote folders and items without a system menu use the Itinavis menu."
-    shell: "Windows Shell menu"
+    linux_hint: "In local folders, System menu adds file manager actions to the top of the Itinavis menu. Remote folders only use Itinavis actions."
+    shell: "System menu"
     title: "File and folder context menu"
 
   drives:

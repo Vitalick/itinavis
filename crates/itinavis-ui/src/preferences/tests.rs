@@ -7,6 +7,52 @@ use itinavis_files_ui::{FileDesign, FileLayout};
 use std::sync::Arc;
 
 #[gpui_kit::test]
+async fn terminal_sound_can_be_tested_disabled_and_reset(cx: &mut TestAppContext) {
+    use crate::{terminal::Bell, transfer::SIGNAL_COUNT};
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1300.), px(980.)));
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| win.press("ctrl-,", cx))
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click("settings.sections.terminal", cx);
+        win.render_frame(cx);
+        let before = SIGNAL_COUNT.get();
+        win.click("terminal.options.test", cx);
+        assert_eq!(SIGNAL_COUNT.get(), before + 1);
+        win.click("terminal.options.alerts", cx);
+        win.render_frame(cx);
+        assert_eq!(win.find("terminal.options.test").disabled(), Some(true));
+        win.click("apply", cx);
+        assert!(workspace.read(cx).settings.terminal_bell == Bell::Off);
+        assert!(Settings::read().terminal_bell == Bell::Off);
+        win.render_frame(cx);
+        win.click("reset-section", cx);
+        win.render_frame(cx);
+        win.click("ok", cx);
+        assert!(Settings::read().terminal_bell == Bell::Audio);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn portable_settings_are_staged_and_cancelled_or_applied_with_plugins(
     cx: &mut TestAppContext,
 ) {
@@ -560,6 +606,11 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
             "navigation.parent_at_root",
             "settings.sections.drives",
             "settings.drives.always_root",
+            "settings.sections.marking",
+            "settings.context_menu.title",
+            "settings.context_menu.app",
+            "settings.context_menu.title",
+            "settings.context_menu.shell",
             "settings.sections.tabs",
             "settings.tabs.show",
             "settings.tabs.legacy",
@@ -576,6 +627,7 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
     );
     let saved = Settings::read();
     assert!(saved.options.parent_at_root && saved.options.always_root);
+    assert!(saved.options.system_context_menu);
     assert!(saved.serial && saved.legacy_pane_keys && !saved.show_tabs && !saved.restore_layout);
     assert_eq!(saved.scheme, itinavis_terminal::Scheme::Amber);
     assert!(saved.pane_options(0).selection.cursor.mono && saved.pane_options(0).always_root);

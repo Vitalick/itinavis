@@ -5,7 +5,7 @@ use percent_encoding::percent_decode_str;
 use std::{path::Path, sync::LazyLock};
 
 mod alerts;
-pub(crate) use alerts::{Bell, FLASH};
+pub(crate) use alerts::Bell;
 mod colors;
 mod dispatch;
 pub(crate) use dispatch::{Dispatch, Library};
@@ -221,7 +221,7 @@ struct Directory {
     replies: Vec<u8>,
     emulation: Emulation,
     focus_events: bool,
-    bell: bool,
+    bell_bytes: usize,
 }
 
 fn absolute(path: &str) -> Option<PathBuf> {
@@ -238,11 +238,11 @@ fn absolute(path: &str) -> Option<PathBuf> {
 
 impl vt100::Callbacks for Directory {
     fn audible_bell(&mut self, _: &mut vt100::Screen) {
-        self.bell = true;
+        self.bell_bytes += 1; // BEL
     }
 
     fn visual_bell(&mut self, _: &mut vt100::Screen) {
-        self.bell = true;
+        self.bell_bytes += 2; // ESC g
     }
 
     fn unhandled_csi(
@@ -482,7 +482,6 @@ pub(super) struct Shell {
     error: Option<String>,
     closed: bool,
     pub(crate) unread: bool,
-    pub(crate) bell_pending: bool,
     alerts: alerts::Alerts,
     pointer: pointer::Pointer,
     search: history::Search,
@@ -590,7 +589,6 @@ impl Shell {
             error: None,
             closed: false,
             unread: false,
-            bell_pending: false,
             alerts: Default::default(),
             pointer: pointer::Pointer::default(),
             search: history::Search::default(),
@@ -856,7 +854,7 @@ impl Render for Shell {
             return div().into_any_element();
         }
         if !self.locked()
-            && (std::mem::take(&mut self.unread) | std::mem::take(&mut self.bell_pending))
+            && std::mem::take(&mut self.unread)
             && let Some(owner) = self.owner.upgrade()
         {
             gpui_kit::App::notify(cx, owner.entity_id());
@@ -987,9 +985,7 @@ impl Render for Shell {
             .bg(rgb(palette.plain().background()))
             .text_color(rgb(palette.plain().foreground()))
             .border_l_2()
-            .border_color(if self.alerts.flash {
-                cx.theme().warning
-            } else if focused {
+            .border_color(if focused {
                 cx.theme().link
             } else {
                 cx.theme().border
@@ -1054,26 +1050,6 @@ impl Render for Shell {
                                 cx.notify();
                             })),
                     ),
-                )
-            })
-            .when(self.alerts.flash, |d| {
-                d.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .border_2()
-                        .border_color(cx.theme().warning)
-                        .child(
-                            div()
-                                .absolute()
-                                .right_2()
-                                .top_2()
-                                .rounded_md()
-                                .px_2()
-                                .bg(cx.theme().warning)
-                                .text_color(cx.theme().warning_foreground)
-                                .child(label("terminal.options.signal")),
-                        ),
                 )
             })
             .context_menu(move |menu, _, _| {

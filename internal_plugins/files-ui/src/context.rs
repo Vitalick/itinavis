@@ -1,6 +1,11 @@
 use super::*;
 use gpui_kit::component::menu::PopupMenu;
 
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+
 impl FilePane {
     pub(super) fn focus_context(&mut self, i: usize, cx: &mut Context<Self>) {
         self.gestures = Default::default();
@@ -13,45 +18,56 @@ impl FilePane {
         cx.emit(PaneEvent::FocusList);
     }
 
+    fn use_system_menu(&self) -> bool {
+        self.options.system_context_menu
+            && self.ready()
+            && self.folder.source.local_staging()
+            && !self.folder.source.is_remote()
+            && !self.nested_map_selection()
+    }
+
+    fn menu_paths<'a>(&'a self, path: Option<&'a Path>) -> Vec<&'a Path> {
+        match path {
+            None => Vec::new(),
+            Some(p) if self.marked.contains(p) => self
+                .entries
+                .iter()
+                .filter(|e| self.marked.contains(&e.path))
+                .map(|e| e.path.as_path())
+                .collect(),
+            Some(p) => vec![p],
+        }
+    }
+
     pub(super) fn system_menu(
         &mut self,
         path: Option<&Path>,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             let _ = (path, win, cx);
             false
         }
+        #[cfg(target_os = "macos")]
+        {
+            self.use_system_menu() && self.finder_menu(path, win, cx)
+        }
         #[cfg(windows)]
         {
-            if !self.options.system_context_menu
-                || !self.ready()
-                || !self.folder.source.local_staging()
-                || self.folder.source.is_remote()
-                || self.nested_map_selection()
-            {
+            if !self.use_system_menu() {
                 return false;
             }
-            let paths = match path {
-                None => Vec::new(),
-                Some(p) if self.marked.contains(p) => self
-                    .entries
-                    .iter()
-                    .filter(|e| self.marked.contains(&e.path))
-                    .map(|e| e.path.as_path())
-                    .collect(),
-                Some(p) => vec![p],
-            };
+            let paths = self.menu_paths(path);
             let folder = self.folder.path.clone();
-            let Some(shell) = shell_menu::prepare(&folder, &paths, win) else {
+            let Some(show) = shell_menu::prepare(&folder, &paths, win) else {
                 return false;
             };
             // TrackPopupMenu spins a native message loop. Release all GPUI window
             // and entity borrows before entering it.
             cx.spawn(async move |owner, cx| {
-                if shell.show() {
+                if show.await {
                     let _ = owner.update(cx, |p, cx| {
                         if p.folder.path == folder
                             && p.ready()
@@ -93,6 +109,8 @@ impl FilePane {
                     if p.system_menu(None, win, cx) {
                         return menu;
                     }
+                    #[cfg(target_os = "linux")]
+                    let menu = p.desktop_actions(menu, None, cx);
                     p.folder_context_items(menu, cx)
                 })
             });

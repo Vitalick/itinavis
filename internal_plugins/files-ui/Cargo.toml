@@ -42,9 +42,12 @@ itinavis = { version = "0.4.0", path = "../../crates/itinavis" }
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
 windows = { version = "0.62.2", features = [
+    "Foundation",
+    "UI_Popups",
     "Win32_Storage_EnhancedStorage",
     "Win32_System_Com",
     "Win32_System_SystemServices",
+    "Win32_System_WinRT",
     "Win32_UI_Controls",
     "Win32_UI_Shell_Common",
     "Win32_UI_Shell",
@@ -62,6 +65,8 @@ windows-sys = { version = "0.61", features = [
 
 [target.'cfg(target_os = "linux")'.dependencies]
 backhand = { version = "0.25.5", default-features = false, features = ["xz", "gzip", "zstd", "lz4"] }
+url = "2"
+zbus = { version = "5", default-features = false, features = ["async-io"] }
 
 resvg = { version = "0.49", default-features = false }
 mime_guess = "2.0.5"
@@ -69,7 +74,7 @@ mime_guess = "2.0.5"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSGeometry", "NSURL", "NSError", "objc2-core-foundation"] }
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSWorkspace", "NSImage", "NSImageRep", "NSGraphicsContext", "objc2-core-graphics"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSWorkspace", "NSImage", "NSImageRep", "NSGraphicsContext", "NSEvent", "NSMenu", "NSMenuItem", "NSResponder", "NSView", "objc2-core-graphics"] }
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGImage", "CGColorSpace", "CGContext", "CGBitmapContext"] }
 
 [dev-dependencies]

@@ -100,7 +100,7 @@ impl FilePane {
             .flex_shrink_0()
             .border_b_1()
             .border_color(theme.border.opacity(0.65))
-            .bg(theme.group_box.opacity(if explorer { 0.62 } else { 0.36 }))
+            .bg(theme.secondary.opacity(if explorer { 0.62 } else { 0.36 }))
             .map(|header| {
                 if split {
                     let address = self.address_bar(cx).unwrap_or_else(|| {

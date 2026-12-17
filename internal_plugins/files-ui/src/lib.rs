@@ -304,6 +304,10 @@ impl FilePane {
         cx: &mut Context<Self>,
     ) -> Self {
         let options = options.for_source(folder.host_entry().source.is_remote());
+        #[cfg(all(windows, not(any(test, feature = "test-support"))))]
+        if options.system_context_menu {
+            shell_menu::preload();
+        }
         let mut pane = Self {
             drives: drives::Drives::new(&folder.host_folder(), cx),
             icon_rules: Vec::new(),
@@ -406,6 +410,10 @@ impl FilePane {
     pub fn set_options(&mut self, options: PaneOptions, cx: &mut Context<Self>) {
         self.gestures = Default::default();
         let options = options.for_source(self.folder.host_entry().source.is_remote());
+        #[cfg(all(windows, not(any(test, feature = "test-support"))))]
+        if options.system_context_menu && !self.options.system_context_menu {
+            shell_menu::preload();
+        }
         let refilter = self.options.show_hidden != options.show_hidden
             || self.options.show_dots != options.show_dots
             || self.options.show_system != options.show_system;
@@ -1417,6 +1425,10 @@ impl FilePane {
         self.select(i, cx);
         let path = Arc::<Path>::from(path);
         let marks = Arc::new(self.marked.clone());
+        #[cfg(target_os = "linux")]
+        {
+            menu = self.desktop_actions(menu, Some(&path), cx);
+        }
         // The context menu requests the system association even for archives.
         if self.entries[i].kind == Kind::File || self.app_bundle(&self.entries[i]) {
             let target = path.clone();

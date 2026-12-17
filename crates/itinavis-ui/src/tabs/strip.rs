@@ -800,16 +800,6 @@ impl Workspace {
                         })),
                 )
             })
-            .when(
-                slot.terminal_tab && slot.shell.as_ref().is_some_and(|s| s.read(cx).bell_pending),
-                |d| {
-                    d.child(
-                        Icon::new(assets::IconName::Bell)
-                            .small()
-                            .text_color(cx.theme().warning),
-                    )
-                },
-            )
             .when(privilege.is_none() && !reconnect, |d| {
                 if icon == assets::IconName::Folder {
                     d.child(slot.pane.read(cx).current_folder_icon())
@@ -1143,20 +1133,6 @@ impl Workspace {
                         .gap_1()
                         .min_w_0()
                         .text_xs()
-                        .when(
-                            self.files[&id].terminal_tab
-                                && self.files[&id]
-                                    .shell
-                                    .as_ref()
-                                    .is_some_and(|s| s.read(cx).bell_pending),
-                            |d| {
-                                d.child(
-                                    Icon::new(assets::IconName::Bell)
-                                        .small()
-                                        .text_color(cx.theme().warning),
-                                )
-                            },
-                        )
                         .when_some(self.files[&id].tab_badge(cx), |d, b| {
                             let d = if b.terminal {
                                 d.child(Icon::new(assets::IconName::SquareTerminal).small())

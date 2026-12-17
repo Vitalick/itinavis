@@ -177,7 +177,7 @@ Click a drive button or use the selector for more drives. The active drive shows
 | Insert / Ctrl+click / Ctrl+A | Mark items or toggle all marks. Insert advances the cursor. |
 | Shift+click / Shift+arrows / Shift+Space | Select a range. Shift+Space marks from the anchor to the cursor. |
 | ⌘⇧. (macOS) / Ctrl+Shift+. (Windows) | Show or hide hidden files and folders in the active file tab. The default for other tabs stays the same. |
-| Space | Toggle a mark. With **Mark and calculate size**, marking a local folder with Space or the right mouse button starts a scan. Dragging starts the scans on release. Remote scans require a separate opt-in. Under **Settings > File panes > Mouse and keys**, choose what Space does and whether right-click opens a menu or marks items. Set **Right mouse button** to **Selection** and drag over rows to mark them. Start on a marked row to clear marks. Hold still until the circle fills to open the menu. In menu mode, right-click directly. Right-click empty space for the current folder's menu. On Windows, **File and folder context menu** selects the system menu or the Itinavis menu for local paths. Remote folders use the Itinavis menu. Shift+F10 opens the Itinavis menu for the current item. |
+| Space | Toggle a mark. With **Mark and calculate size**, marking a local folder with Space or the right mouse button starts a scan. Dragging starts the scans on release. Remote scans require a separate opt-in. Under **Settings > File panes > Mouse and keys**, choose what Space does and whether right-click opens a menu or marks items. Set **Right mouse button** to **Selection** and drag over rows to mark them. Start on a marked row to clear marks. Hold still until the circle fills to open the menu. In menu mode, right-click directly. Right-click empty space for the current folder's menu. For local paths, **File and folder context menu** lets you choose **System menu** or **Itinavis menu** on Windows, Linux and macOS. Remote folders always use the Itinavis menu. Shift+F10 opens the menu for the current item. |
 | Ctrl+Shift+S | Analyze the current or selected folder, or return to an existing size map. |
 | Ctrl+Shift+E | Inspect skipped paths and errors after a partial scan. |
 | Ctrl+F / Alt+F7 | Open a new file search. Enter starts it. Select a result with Up or Down, then press F3 to preview or Enter to reveal it. |
@@ -192,6 +192,8 @@ Click a drive button or use the selector for more drives. The active drive shows
 | F7 | Create a folder. |
 | F8 / Delete | Review the list and choose recycling or confirm permanent deletion. |
 | Ctrl+Down | Focus the local command line or switch from SFTP to the linked SSH terminal. |
+
+**System menu.** Windows loads menu handlers in the background. Choose **Show more options** in the compact menu for all Shell commands. If the compact menu is unavailable, the full menu opens directly. On macOS, use **Show in Finder** for selected items. On Linux, the desktop file manager handles **Show in file manager** and **Properties** above the Itinavis commands.
 
 **Batch rename.** Select files or folders in one directory and press **Ctrl+M**. On macOS you can also press **⌘⇧R**. The preview opens in the current pane and updates as you type. Use **Fill window** to see more columns, then **Restore size** to return to the split view. For example, enter `DSCF` in **Find** and `Trip-` in **Replace with** to turn `DSCF0295.jpg` into `Trip-0295.jpg`. Clear **Include extension** to keep replacements in the stem. The contents of the files stay unchanged.
 
@@ -323,7 +325,7 @@ With the **import** plugin enabled, open **Settings > Import settings > Open INI
 
 **Settings > Terminal** lists installed monospaced fonts. The system default is Consolas on Windows, Menlo on macOS and monospace on Linux. An SSH profile can override it. A missing or proportional font falls back to the system default, including after import.
 
-The default alert is a short flash. You can choose sound, flash, both or neither and test your selection. On Linux, sound uses `canberra-gtk-play`, `paplay` or `pw-play` and the desktop sound theme. Right-click a terminal to mute that tab. Alerts come from bell signals sent by the shell or program. Repeated signals are grouped. A bell on a background tab clears when you return.
+Local and SSH terminals play the system sound when a program sends a bell. Repeated signals are grouped. In **Settings > Terminal**, use **Test sound** to listen or clear **Play the system sound for the terminal bell** to turn it off. To mute just one tab, right-click the terminal and choose **Mute sound for this tab**. On Linux, playback uses the desktop sound theme and `canberra-gtk-play`, `paplay` or `pw-play`.
 
 Scroll up to read previous lines. As output arrives, **New output ↓** takes you back to the latest line.
 

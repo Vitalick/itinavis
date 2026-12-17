@@ -70,7 +70,15 @@ async fn hidden_terminal_marks_new_output_and_shows_reconnect_after_loss(cx: &mu
         })
         .unwrap();
     cx.run_until_parked();
-    tx.try_send(b"background update\r\n".to_vec()).unwrap();
+    let before = crate::transfer::SIGNAL_COUNT.get();
+    tx.try_send(b"\x07\x07\x1bg".to_vec()).unwrap();
+    cx.run_until_parked();
+    assert_eq!(crate::transfer::SIGNAL_COUNT.get(), before + 1);
+    cx.update(|cx| {
+        let terminal = w.read(cx).files[&shell].shell.as_ref().unwrap().read(cx);
+        assert!(!terminal.unread && !terminal.alerts.new_output);
+    });
+    tx.try_send(b"background update\r\n\x07".to_vec()).unwrap();
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);

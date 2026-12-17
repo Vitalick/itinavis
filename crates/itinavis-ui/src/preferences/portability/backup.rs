@@ -229,7 +229,7 @@ mod tests {
     fn terminal_backup_includes_alerts_and_font() {
         let here = Settings::default();
         let mut old = here.clone();
-        old.terminal_bell = crate::terminal::Bell::Both;
+        old.terminal_bell = crate::terminal::Bell::Off;
         old.terminal_font = Some("Example Mono".into());
         let parts = [Part::Terminal].into();
         let mut data = Backup::new(&old, &parts, None).unwrap();

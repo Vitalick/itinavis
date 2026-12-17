@@ -624,7 +624,7 @@ impl Preferences {
                     cx,
                 )
                 .hint("selection.right_marks_hint", cx),
-                #[cfg(windows)]
+                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
                 self.choice(
                     "settings.context_menu.title",
                     [
@@ -635,7 +635,14 @@ impl Preferences {
                     |p, v| p.edit(|o| o.system_context_menu = v),
                     cx,
                 )
-                .hint("settings.context_menu.hint", cx),
+                .hint(
+                    if cfg!(target_os = "linux") {
+                        "settings.context_menu.linux_hint"
+                    } else {
+                        "settings.context_menu.hint"
+                    },
+                    cx,
+                ),
                 self.choice(
                     "usage.folder.space",
                     [
@@ -806,16 +813,12 @@ impl Preferences {
                                     }),
                             ),
                     ),
-                    self.choice(
+                    self.check(
                         "terminal.options.alerts",
-                        [
-                            ("terminal.options.visual", Bell::Visual),
-                            ("terminal.options.audio", Bell::Audio),
-                            ("terminal.options.both", Bell::Both),
-                            ("terminal.options.none", Bell::Off),
-                        ],
-                        draft.terminal_bell,
-                        |p, mode| p.draft.terminal_bell = mode,
+                        draft.terminal_bell == Bell::Audio,
+                        |p, enabled| {
+                            p.draft.terminal_bell = if enabled { Bell::Audio } else { Bell::Off }
+                        },
                         cx,
                     ),
                     Field::new(
@@ -824,21 +827,7 @@ impl Preferences {
                             .small()
                             .label(label("terminal.options.test"))
                             .disabled(draft.terminal_bell == Bell::Off)
-                            .on_click(cx.listener(|p, _, _, cx| {
-                                p.draft.terminal_bell.preview(cx);
-                                if p.draft.terminal_bell.visual() {
-                                    p.preview_bell = true;
-                                    cx.notify();
-                                    cx.spawn(async move |entity, cx| {
-                                        cx.background_executor().timer(terminal::FLASH).await;
-                                        let _ = entity.update(cx, |p, cx| {
-                                            p.preview_bell = false;
-                                            cx.notify();
-                                        });
-                                    })
-                                    .detach();
-                                }
-                            })),
+                            .on_click(cx.listener(|p, _, _, cx| p.draft.terminal_bell.ring(cx))),
                     ),
                     self.choice(
                         "terminal.colors.title",

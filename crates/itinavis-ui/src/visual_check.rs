@@ -245,6 +245,9 @@ fn workspace_snapshots(plugins: bool) {
                                 ("settings.general", "general-"),
                                 ("toolbar.title", "bars-"),
                                 ("settings.sections.marking", "mouse-"),
+                                ("columns.list", "columns-"),
+                                ("settings.sections.files", "viewer-"),
+                                ("settings.sections.terminal", "terminal-"),
                             ] {
                                 win.click(id, cx);
                                 win.render_frame(cx);

@@ -314,7 +314,7 @@ impl FilePane {
             .h_10()
             .flex_shrink_0()
             .min_w_0()
-            .bg(cx.theme().group_box.opacity(0.48))
+            .bg(cx.theme().secondary.opacity(0.48))
             .child(container_query(cx.processor(
                 |pane, size: Size<Pixels>, win, cx| {
                     pane.folder_actions(size.width / win.rem_size(), cx)

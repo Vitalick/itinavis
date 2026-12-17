@@ -69,14 +69,7 @@ impl Preferences {
             Section::Terminal => {
                 let appearance = terminal::Appearance::preferred(&self.draft, cx);
                 let palette = appearance.palette(self.draft.scheme, cx);
-                div()
-                    .border_2()
-                    .border_color(if self.preview_bell {
-                        cx.theme().warning
-                    } else {
-                        cx.theme().border
-                    })
-                    .child(terminal::preview_with(&appearance, &palette, cx))
+                terminal::preview_with(&appearance, &palette, cx)
             }
             _ => return None,
         };

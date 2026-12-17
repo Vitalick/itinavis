@@ -48,14 +48,19 @@ impl Shell {
         }
         self.display.invalidate();
         let changed = std::mem::take(&mut self.parser.callbacks_mut().changed);
-        let bell = std::mem::take(&mut self.parser.callbacks_mut().bell);
+        let bell_bytes = std::mem::take(&mut self.parser.callbacks_mut().bell_bytes);
         if self.locked() {
             return None;
         }
+        if bell_bytes > 0 {
+            self.alerts.bell(cx);
+        }
         cx.notify();
-        // Only invalidate the strip on the first output burst in a hidden tab.
-        self.alerts.new_output |= self.parser.screen().scrollback() > 0 && bytes > 0;
-        let hidden = (bell || !self.unread)
+        // A bell alone is neither unread text nor a reason to leave scrollback.
+        let has_output = bytes > bell_bytes;
+        self.alerts.new_output |= has_output && self.parser.screen().scrollback() > 0;
+        let newly_unread = has_output
+            && !self.unread
             && self.owner.upgrade().is_some_and(|owner| {
                 let w = owner.read(cx);
                 let visible = w.groups.values().any(|g| {
@@ -71,10 +76,8 @@ impl Shell {
                 });
                 !visible
             });
-        let newly_unread = hidden && !self.unread && bytes > 0;
         self.unread |= newly_unread;
-        let alert = bell && self.bell(hidden, cx);
-        (changed || newly_unread || alert).then(|| (self.owner.clone(), changed && self.auto_files))
+        (changed || newly_unread).then(|| (self.owner.clone(), changed && self.auto_files))
     }
 }
 
