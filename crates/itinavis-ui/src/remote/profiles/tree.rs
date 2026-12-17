@@ -263,7 +263,7 @@ impl Manager {
                     .on_key_down(cx.listener(move |m, event: &KeyDownEvent, win, cx| {
                         match event.keystroke.key.as_str() {
                             "enter" => {
-                                m.open_servers(Some(id), primary, win, cx);
+                                m.open_row(id, win, cx);
                             }
                             "f2" if !unavailable => m.open_profile(Some(id), win, cx),
                             "space" if !unavailable => {
@@ -538,6 +538,7 @@ impl Manager {
         group: &str,
         depth: usize,
         query: &str,
+        expand_all: bool,
         rows: &mut Vec<Row<'a>>,
         store: &'a Store,
     ) {
@@ -564,8 +565,8 @@ impl Manager {
                 continue;
             }
             rows.push(Row::Group(path, depth));
-            if !query.is_empty() || store.expanded.contains(path) {
-                Self::branches(path, depth + 1, query, rows, store);
+            if expand_all || !query.is_empty() || store.expanded.contains(path) {
+                Self::branches(path, depth + 1, query, expand_all, rows, store);
             }
         }
         let mut profiles = data
@@ -583,7 +584,7 @@ impl Manager {
         let data = &store.data;
         let mut rows = Vec::new();
         match self.filter {
-            Filter::All => Self::branches("", 0, query, &mut rows, store),
+            Filter::All => Self::branches("", 0, query, false, &mut rows, store),
             Filter::Favorites => {
                 let mut favorites = data
                     .profiles
@@ -605,6 +606,30 @@ impl Manager {
             Filter::Live => {}
         }
         rows
+    }
+
+    pub(super) fn launch_profiles<'a>(
+        &self,
+        single: Option<u64>,
+        store: &'a Store,
+    ) -> Vec<&'a Profile> {
+        if let Some(id) = single {
+            return store.data.profile(id).into_iter().collect();
+        }
+        // Include checked children of collapsed folders. A filtered view can
+        // also have checked rows outside it, which follow in folder order.
+        let mut rows = match self.filter {
+            Filter::Favorites | Filter::Recent => self.catalog_rows("", store),
+            _ => Vec::new(),
+        };
+        let mut remaining = store.checked.clone();
+        Self::branches("", 0, "", true, &mut rows, store);
+        rows.into_iter()
+            .filter_map(|row| match row {
+                Row::Server(profile, _) if remaining.remove(&profile.id) => Some(profile),
+                _ => None,
+            })
+            .collect()
     }
 
     pub(super) fn visible_servers(&self, cx: &App) -> Vec<u64> {

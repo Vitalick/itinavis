@@ -221,6 +221,7 @@ struct Directory {
     replies: Vec<u8>,
     emulation: Emulation,
     focus_events: bool,
+    cursor_sequence: output::CursorSequence,
     bell_bytes: usize,
 }
 

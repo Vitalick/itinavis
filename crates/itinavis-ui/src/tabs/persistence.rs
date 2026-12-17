@@ -642,7 +642,9 @@ impl Workspace {
                 Group {
                     active: tabs[group.selected],
                     tabs,
-                    first_visible: Default::default(),
+                    scroll: Default::default(),
+                    marked: Default::default(),
+                    anchor: None,
                     lifts: Default::default(),
                 },
             );

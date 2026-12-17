@@ -69,7 +69,9 @@ impl FileTabView {
 pub(super) struct Group {
     pub active: TabId,
     pub(super) tabs: Vec<TabId>,
-    first_visible: std::cell::Cell<usize>,
+    scroll: strip::TabScroll,
+    marked: std::collections::BTreeSet<TabId>,
+    anchor: Option<TabId>,
     lifts: std::cell::RefCell<lift::Lifts>,
 }
 
@@ -78,13 +80,19 @@ impl Group {
         Self {
             active: id,
             tabs: vec![id],
-            first_visible: Default::default(),
+            scroll: Default::default(),
+            marked: Default::default(),
+            anchor: None,
             lifts: Default::default(),
         }
     }
 
     fn remove(&mut self, id: TabId) -> Option<TabId> {
         let ix = self.tabs.iter().position(|&t| t == id)?;
+        self.marked.remove(&id);
+        if self.anchor == Some(id) {
+            self.anchor = None;
+        }
         self.tabs.remove(ix);
         if self.tabs.is_empty() {
             return None;
@@ -93,6 +101,38 @@ impl Group {
             self.active = self.tabs[ix.min(self.tabs.len() - 1)];
         }
         Some(self.active)
+    }
+
+    fn mark(&mut self, id: TabId, modifiers: Modifiers) {
+        let extend = modifiers.control || modifiers.platform;
+        if modifiers.shift {
+            let anchor = *self.anchor.get_or_insert(self.active);
+            let index = |id| self.tabs.iter().position(|&t| t == id).unwrap();
+            let (a, b) = (index(anchor), index(id));
+            if !extend {
+                self.marked.clear();
+            }
+            self.marked.extend(&self.tabs[a.min(b)..=a.max(b)]);
+        } else {
+            if self.marked.is_empty() {
+                self.marked.insert(self.active);
+            }
+            if !self.marked.remove(&id) {
+                self.marked.insert(id);
+            }
+            self.anchor = Some(id);
+        }
+    }
+
+    fn moving(&self, id: TabId) -> Vec<TabId> {
+        if !self.marked.contains(&id) {
+            return vec![id];
+        }
+        self.tabs
+            .iter()
+            .copied()
+            .filter(|t| self.marked.contains(t))
+            .collect()
     }
 }
 
@@ -200,6 +240,11 @@ impl Workspace {
             return;
         }
         // Alt+digit can replace the popup's anchor without a mouse press.
+        let group = self.group(id);
+        let tabs = self.groups.get_mut(&group).unwrap();
+        tabs.marked.clear();
+        tabs.anchor = None;
+        tabs.scroll.reveal_active();
         self.tab_popup = None;
         self.dismiss_preview();
         self.expanded = false;
@@ -671,8 +716,9 @@ impl Workspace {
         self.dismiss_preview();
         let source = self.group(id);
         let edge = placement.edge();
-        let single = self.groups[&source].tabs.len() == 1;
-        if single && (source == target || edge.is_some()) {
+        let moving = self.groups[&source].moving(id);
+        let entire = self.groups[&source].tabs.len() == moving.len();
+        if entire && (source == target || edge.is_some()) {
             if source != target {
                 self.dock_group(source, target, placement, cx);
             }
@@ -685,26 +731,43 @@ impl Workspace {
             if before {
                 self.layout.dock(new, target, None);
             }
-            self.groups.insert(new, Group::new(id));
+            let mut group = Group::new(id);
+            group.tabs.clone_from(&moving);
+            self.groups.insert(new, group);
             self.solo = false;
             new
         } else {
             target
         };
-        if self.groups.get_mut(&source).unwrap().remove(id).is_none() {
+        let original = self.groups.get_mut(&source).unwrap();
+        let before = before.and_then(|t| {
+            if dest != source {
+                return Some(t);
+            }
+            let tabs = &original.tabs;
+            let index = tabs.iter().position(|&v| v == t)?;
+            tabs[index..].iter().find(|t| !moving.contains(t)).copied()
+        });
+        for &tab in &moving {
+            original.remove(tab);
+        }
+        if entire {
             self.groups.remove(&source);
             self.layout.close(source);
         }
         if edge.is_none() {
             let tabs = &mut self.groups.get_mut(&dest).unwrap().tabs;
             let index = before.and_then(|t| tabs.iter().position(|&item| item == t));
-            tabs.insert(index.unwrap_or(tabs.len()), id);
+            let index = index.unwrap_or(tabs.len());
+            tabs.splice(index..index, moving.iter().copied());
         }
         if dest != source {
-            self.refresh_tab_columns(id, cx);
+            for tab in moving {
+                self.refresh_tab_columns(tab, cx);
+            }
         }
         self.select_tab(id, win, cx);
-        if edge.is_some() || single {
+        if edge.is_some() || entire {
             self.layout_epoch += 1;
         }
         cx.notify();

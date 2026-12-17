@@ -1,5 +1,6 @@
 """Create native packages from the verified release staging directory."""
 import hashlib
+from importlib.metadata import distribution
 import json
 import os
 from pathlib import Path
@@ -9,7 +10,7 @@ from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 import zipfile
 
-from install import MAC_BIN, digest
+from install import MAC_BIN, digest, resolve
 
 HERE = Path(__file__).resolve().parent
 NOTICES = ("LICENSE", "ThirdPartyNotices.txt")
@@ -74,8 +75,88 @@ def portable(stage, path, modules):
         raise ValueError("Invalid default portable profile")
 
 
+WIX = "http://wixtoolset.org/schemas/v4/wxs"
+WIX_EXTENSIONS = ("WixToolset.UI.wixext", "WixToolset.Util.wixext")
+PLUGIN_NAMES = {
+    "analysis": "Disk usage analysis", "compat": "Compatibility plugins",
+    "image": "Image viewer", "import": "Import connections", "network": "Network services",
+    "table": "Table viewer", "web": "Web viewer", "webdav": "WebDAV",
+}
+
+
+def installer_ui(package, modules):
+    add = ET.SubElement
+    add(package, "ui:WixUI", Id="WixUI_InstallDir", InstallDirectory="INSTALLFOLDER")
+    add(package, "util:CloseApplication", Id="CheckItinavis", Target="itinavis-ui.exe",
+        PromptToContinue="yes", CloseMessage="no", RebootPrompt="no",
+        Description="Itinavis is running. Save your work, close Itinavis and click Retry.")
+    sequence = add(package, "InstallUISequence")
+    add(sequence, "Custom", Action="Wix4CloseApplications_X64", Before="CostInitialize",
+        Condition="NOT Installed AND UILevel = 5")
+
+    add(package, "Property", Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT", Value="Launch Itinavis")
+    add(package, "Property", Id="WixUnelevatedShellExecTarget", Value="[#F_itinavis_ui.exe]")
+    add(package, "CustomAction", Id="LaunchItinavis", BinaryRef="Wix4UtilCA_X64",
+        DllEntry="WixUnelevatedShellExec", Execute="immediate", Return="ignore", Impersonate="yes")
+    ui = add(package, "UI")
+    add(ui, "Publish", Dialog="ExitDialog", Control="Finish", Event="DoAction", Value="LaunchItinavis",
+        Condition='WIXUI_EXITDIALOGOPTIONALCHECKBOX = "1" AND NOT Installed', Order="1")
+    # Override the stock dialog routes after their path validation events.
+    for source, button, target, condition in [
+        ("WelcomeDlg", "Next", "InstallDirDlg", "NOT Installed"),
+        ("InstallDirDlg", "Back", "WelcomeDlg", "1"),
+        ("InstallDirDlg", "Next", "OptionsDlg", 'WIXUI_DONTVALIDATEPATH OR WIXUI_INSTALLDIR_VALID="1"'),
+        ("VerifyReadyDlg", "Back", "OptionsDlg", "NOT Installed"),
+    ]:
+        add(ui, "Publish", Dialog=source, Control=button, Event="NewDialog", Value=target,
+            Order="10", Condition=condition)
+
+    dialog = add(ui, "Dialog", Id="OptionsDlg", Width="370", Height="270", Title="[ProductName] Setup")
+
+    def control(key, kind, x, y, width, height, text="", **attrs):
+        if text:
+            attrs["Text"] = text
+        return add(dialog, "Control", Id=key, Type=kind, X=str(x), Y=str(y),
+                   Width=str(width), Height=str(height), **attrs)
+
+    control("Heading", "Text", 15, 10, 340, 15, "{\\WixUI_Font_Title}Installation options")
+    control("Hint", "Text", 15, 26, 340, 18, "Select plugins. Required dependencies are included automatically."
+            if modules else "This package includes the core application only.")
+    control("Separator", "Line", 0, 198, 370, 1)
+    control("Desktop", "CheckBox", 15, 205, 340, 14, "Create a desktop shortcut", Property="DESKTOP_ICON",
+            CheckBoxValue="1")
+    control("Start", "Text", 15, 221, 340, 12, "Setup always adds Itinavis to the Start menu.")
+    control("Bottom", "Line", 0, 234, 370, 1)
+    back = control("Back", "PushButton", 180, 243, 56, 17, "< &Back")
+    add(back, "Publish", Event="NewDialog", Value="InstallDirDlg")
+    forward = control("Next", "PushButton", 236, 243, 56, 17, "&Next >", Default="yes")
+    cancel = control("Cancel", "PushButton", 304, 243, 56, 17, "Cancel", Cancel="yes")
+    add(cancel, "Publish", Event="SpawnDialog", Value="CancelDlg")
+    # Resolve transitive dependencies both on screen and in the MSI feature
+    # graph so unattended ADDLOCAL installations get the same providers.
+    needs = {key: resolve(modules, [key]) for key in modules}
+    for i, key in enumerate(modules):
+        prop = "PLUGIN_" + key.upper().replace("-", "_")
+        add(package, "Property", Id=prop, Value="1")
+        box = control(prop, "CheckBox", 15 + i // 10 * 172, 44 + i % 10 * 15, 167, 14,
+                      PLUGIN_NAMES.get(key, key.upper()), Property=prop, CheckBoxValue="1")
+        for other in modules:
+            if other == key:
+                continue
+            target = "PLUGIN_" + other.upper().replace("-", "_")
+            if other in needs[key]:
+                add(box, "Publish", Property=target, Value="1", Condition=prop)
+            if key in needs[other]:
+                add(box, "Publish", Property=target, Value="{}", Condition="NOT " + prop)
+        add(forward, "Publish", Event="AddLocal", Value=prop, Condition=prop)
+        add(forward, "Publish", Event="Remove", Value=prop, Condition="NOT " + prop)
+    add(forward, "Publish", Event="AddLocal", Value="Desktop", Condition="DESKTOP_ICON")
+    add(forward, "Publish", Event="Remove", Value="Desktop", Condition="NOT DESKTOP_ICON")
+    add(forward, "Publish", Event="NewDialog", Value="VerifyReadyDlg")
+
+
 def wix_source(stage, version, modules):
-    root = ET.Element("Wix", xmlns="http://wixtoolset.org/schemas/v4/wxs")
+    root = ET.Element("Wix", xmlns=WIX, **{"xmlns:ui": WIX + "/ui", "xmlns:util": WIX + "/util"})
     add = ET.SubElement
     package = add(root, "Package", Name="Itinavis", Manufacturer="Itinavis",
                   Version=version.split("-")[0], Scope="perMachine", InstallerVersion="500",
@@ -85,11 +166,20 @@ def wix_source(stage, version, modules):
     add(package, "MediaTemplate", EmbedCab="yes", CompressionLevel="high")
     add(package, "Icon", Id="Itinavis.ico", SourceFile=str(HERE / "itinavis.ico"))
     add(package, "Property", Id="ARPPRODUCTICON", Value="Itinavis.ico")
+    installer_ui(package, modules)
     add(package, "StandardDirectory", Id="ProgramMenuFolder")
+    add(package, "StandardDirectory", Id="DesktopFolder")
     base = add(package, "StandardDirectory", Id="ProgramFiles64Folder")
     app = add(base, "Directory", Id="INSTALLFOLDER", Name="Itinavis")
     plugins = add(app, "Directory", Id="PluginFolder", Name="plugins") if modules else None
-    feature = add(package, "Feature", Id="Main", Title="Itinavis", Level="1")
+    feature = add(package, "Feature", Id="Main", Title="Itinavis", Level="1", AllowAbsent="no")
+    desktop = add(app, "Component", Id="DesktopShortcut", Guid="*")
+    add(desktop, "Shortcut", Id="ItinavisDesktop", Name="Itinavis", Directory="DesktopFolder",
+        WorkingDirectory="INSTALLFOLDER", Target="[#F_itinavis_ui.exe]", Icon="Itinavis.ico")
+    add(desktop, "RegistryValue", Root="HKLM", Key=r"Software\Itinavis", Name="DesktopShortcut",
+        Type="integer", Value="1", KeyPath="yes")
+    shortcut = add(package, "Feature", Id="Desktop", Title="Desktop shortcut", Level="2", AllowAdvertise="no")
+    add(shortcut, "ComponentRef", Id="DesktopShortcut")
     files = {}
     for name in windows_files(modules):
         key = Path(name).name.replace("-", "_")
@@ -100,7 +190,13 @@ def wix_source(stage, version, modules):
         if name == "itinavis-ui.exe":
             add(file, "Shortcut", Id="ItinavisStart", Name="Itinavis", Directory="ProgramMenuFolder",
                 WorkingDirectory="INSTALLFOLDER", Advertise="yes", Icon="Itinavis.ico")
-        add(feature, "ComponentRef", Id="C_" + key)
+        if directory is app:
+            add(feature, "ComponentRef", Id="C_" + key)
+    for key in modules:
+        plugin = add(package, "Feature", Id="PLUGIN_" + key.upper().replace("-", "_"),
+                     Title=PLUGIN_NAMES.get(key, key.upper()), Level="1", AllowAdvertise="no")
+        for dependency in resolve(modules, [key]):
+            add(plugin, "ComponentRef", Id="C_" + modules[dependency]["file"].replace("-", "_"))
     return ET.ElementTree(root), files
 
 
@@ -110,7 +206,11 @@ def msi(stage, path, modules, version):
     wix = local if local.is_file() else "wix"
     source, files = wix_source(stage, version, modules)
     source.write(scratch / "package.wxs", encoding="utf-8", xml_declaration=True)
-    subprocess.run([wix, "build", "-arch", "x64", "-o", path, "-intermediateFolder", "obj",
+    extensions = []
+    for name in WIX_EXTENSIONS:
+        dll = local.parent / ".wix/extensions" / name / "5.0.2/wixext5" / (name + ".dll")
+        extensions.extend(["-ext", dll if dll.is_file() else name])
+    subprocess.run([wix, "build", "-arch", "x64", *extensions, "-o", path, "-intermediateFolder", "obj",
                     "package.wxs"], cwd=scratch, check=True)
     # Inspect the embedded cabinet without installing on the build host.
     subprocess.run([wix, "msi", "decompile", path, "-x", "payload", "-o", "check.wxs"],
@@ -124,20 +224,47 @@ def msi(stage, path, modules, version):
     check_cli([stage / "itinavis-cli.exe"], modules, scratch)
 
 
+DMG_LOCATIONS = {"Itinavis.app": (140, 120), "Applications": (500, 120)}
+
+
+def verify_finder_layout(mount):
+    from ds_store import DSStore
+
+    with DSStore.open(str(mount / ".DS_Store"), "r") as store:
+        view = store["."]["icvp"]
+        window = store["."]["bwsp"]
+        locations = {name: tuple(store[name]["Iloc"][:2]) for name in DMG_LOCATIONS}
+        if (locations != DMG_LOCATIONS or view["iconSize"] != 128 or view["arrangeBy"] != "none"
+                or view["backgroundType"] != 2 or not view["backgroundImageAlias"]
+                or not (mount / ".background.tiff").is_file()
+                or window["ShowSidebar"] or window["ShowToolbar"]):
+            raise ValueError("Unexpected Finder layout in DMG")
+
 
 def dmg(stage, path, modules):
+    from dmgbuild import build_dmg
+
     scratch = stage.parent
     volume = scratch / "volume"
     app = volume / "Itinavis.app"
     shutil.copytree(stage / app.name, app)
     for name in NOTICES:
         shutil.copyfile(stage / name, app / "Contents/Resources" / name)
+    resources = app / "Contents/Resources"
+    # The built-in arrow background ships in the image.
+    with (resources / "ThirdPartyNotices.txt").open("a", encoding="utf-8") as file:
+        file.write("\ndmgbuild (DMG background)\n")
+        file.write(distribution("dmgbuild").read_text("licenses/LICENSE"))
     binaries = volume / MAC_BIN
     for code in [*sorted((binaries / "plugins").glob("*.dylib")), binaries / "itinavis-cli", app]:
         subprocess.run(["codesign", "--force", "--sign", "-", code], check=True)
-    (volume / "Applications").symlink_to("/Applications")
-    subprocess.run(["hdiutil", "create", "-volname", "Itinavis", "-srcfolder", volume,
-                    "-format", "UDZO", path], check=True)
+    build_dmg(str(path), "Itinavis", settings={
+        "format": "UDZO", "files": [str(app)], "symlinks": {"Applications": "/Applications"},
+        "icon": str(resources / "Itinavis.icns"), "hide_extensions": [app.name],
+        "background": "builtin-arrow", "window_rect": ((100, 100), (640, 240)),
+        "default_view": "icon-view", "arrange_by": None, "icon_locations": DMG_LOCATIONS,
+        "icon_size": 128, "text_size": 14, "show_toolbar": False, "show_sidebar": False,
+    })
     subprocess.run(["hdiutil", "verify", path], check=True)
     mount = scratch / "mounted"
     subprocess.run(["hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, path], check=True)
@@ -145,6 +272,7 @@ def dmg(stage, path, modules):
         if {p.name for p in mount.iterdir() if not p.name.startswith(".")} != {"Itinavis.app", "Applications"} \
                 or os.readlink(mount / "Applications") != "/Applications":
             raise ValueError("Unexpected DMG layout")
+        verify_finder_layout(mount)
         subprocess.run(["codesign", "--verify", "--deep", "--strict", mount / app.name], check=True)
         check_cli([mount / MAC_BIN / "itinavis-cli"], modules, scratch)
     finally:

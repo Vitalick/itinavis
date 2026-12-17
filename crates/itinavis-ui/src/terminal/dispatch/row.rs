@@ -120,10 +120,20 @@ impl Dispatch {
             .into_any_element()
     }
 
-    fn editor(&self, cx: &Context<Self>) -> AnyElement {
+    fn editor(&self, win: &Window, cx: &Context<Self>) -> AnyElement {
         if self.direct {
+            let focused = self.keys.is_focused(win);
+            let mode = label(if focused {
+                "command.dispatch.direct_active"
+            } else {
+                "command.dispatch.direct_paused"
+            });
             return div()
                 .id("command-live")
+                .test_support()
+                .role(Role::TextInput)
+                .aria_label(mode.clone())
+                .tab_stop(true)
                 .track_focus(&self.keys)
                 .key_context(DISPATCH_CONTEXT)
                 .capture_key_down(cx.listener(Self::direct_key))
@@ -135,10 +145,57 @@ impl Dispatch {
                 .items_center()
                 .h_8()
                 .px_2()
-                .text_color(cx.theme().danger)
+                .gap_2()
+                .rounded_md()
+                .border_1()
+                .cursor_text()
+                .border_color(if focused {
+                    cx.theme().ring
+                } else {
+                    cx.theme().input
+                })
+                .bg(cx.theme().background)
                 .overflow_hidden()
-                .whitespace_nowrap()
-                .child(label("command.dispatch.direct_active"))
+                .child(
+                    div()
+                        .text_xs()
+                        .truncate()
+                        .max_w(relative(0.55))
+                        .text_color(if focused {
+                            cx.theme().link
+                        } else {
+                            cx.theme().muted_foreground
+                        })
+                        .child(mode),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .flex()
+                        .items_center()
+                        .child(
+                            div()
+                                .id("command-live-text")
+                                .test_support()
+                                .min_w_0()
+                                .truncate()
+                                .text_ellipsis_start()
+                                .text_color(cx.theme().foreground)
+                                .child(self.preview.clone()),
+                        )
+                        .when(focused, |d| {
+                            d.child(
+                                div()
+                                    .id("command-caret")
+                                    .test_support()
+                                    .flex_none()
+                                    .w(px(2.))
+                                    .h_4()
+                                    .bg(cx.theme().foreground),
+                            )
+                        }),
+                )
                 .into_any_element();
         }
         div()
@@ -209,6 +266,8 @@ impl Render for Dispatch {
         );
         let direct = label(if self.direct {
             "command.dispatch.line"
+        } else if !self.input.read(cx).value().is_empty() {
+            "command.dispatch.send_draft"
         } else {
             "command.dispatch.direct"
         });
@@ -253,7 +312,6 @@ impl Render for Dispatch {
                                 return;
                             }
                             s.serial = !s.serial;
-                            s.armed = false;
                             cx.notify();
                         })),
                 )
@@ -313,7 +371,8 @@ impl Render for Dispatch {
                         .on_click(cx.listener(|s, _, win, cx| s.dismiss(win, cx))),
                 )
             });
-        crate::commands::command_strip(title, self.editor(cx), actions)
+        let live = self.direct && self.keys.is_focused(win);
+        crate::commands::command_strip(title, self.editor(win, cx), actions)
             .id("terminal-command-bar")
             .on_mouse_down(
                 MouseButton::Right,
@@ -323,7 +382,7 @@ impl Render for Dispatch {
                     }
                 }),
             )
-            .when(self.armed || self.direct, |bar| {
+            .when(count > 1 || live, |bar| {
                 bar.bg(cx.theme().danger.opacity(0.08))
             })
             .when(self.picker && !busy, |bar| {
@@ -377,7 +436,7 @@ impl Render for Dispatch {
             .when(!self.picker && (self.error.is_some() || count > 1), |bar| {
                 let status = label(if busy {
                     "command.dispatch.sending"
-                } else if self.armed {
+                } else if live {
                     "command.dispatch.armed"
                 } else {
                     "command.dispatch.selected"
@@ -396,7 +455,7 @@ impl Render for Dispatch {
                         .rounded_md()
                         .bg(cx.theme().popover)
                         .text_xs()
-                        .text_color(if self.armed || self.error.is_some() {
+                        .text_color(if live || self.error.is_some() {
                             cx.theme().danger
                         } else {
                             cx.theme().muted_foreground

@@ -908,6 +908,73 @@ async fn manager_and_sidebar_share_marks_and_expansions_but_only_folders_reopen(
 }
 
 #[gpui_kit::test]
+async fn double_click_opens_the_whole_selection_with_each_servers_own_mode(
+    cx: &mut TestAppContext,
+) {
+    use super::Mode;
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    let mut data = three_profiles();
+    data.profiles[0].prefs.double_click = Some(Mode::Terminal);
+    data.profiles[1].prefs.double_click = Some(Mode::Files);
+    data.profiles[0].name = "Zulu".into();
+    data.profiles[1].name = "Alpha".into();
+    data.profiles[2].name = "Zzz".into();
+    catalog::save(&path, &Catalog::default(), data).unwrap();
+    let (window, panel) = open_sidebar(cx, &path).await;
+    let owner = cx.update(|cx| panel.read(cx).owner.upgrade().unwrap());
+    owner.update(cx, |w, _| w.connecting = true);
+    for checks in [false, true] {
+        panel.update(cx, |m, cx| {
+            m.store.update(cx, |store, cx| {
+                store.alphabetic = checks;
+                cx.notify();
+            })
+        });
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            if checks {
+                win.click("server-check-mode", cx);
+                win.render_frame(cx);
+            }
+            win.click(("server", 1usize), cx);
+            win.click_with_modifiers(
+                ("server", 2usize),
+                gpui_kit::Modifiers {
+                    shift: true,
+                    ..Default::default()
+                },
+                cx,
+            );
+            win.render_frame(cx);
+            win.click(("server", 2usize), cx);
+            assert_eq!(panel.read(cx).store.read(cx).checked, [1, 2].into());
+            win.double_click(("server", 1usize), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        owner.update(cx, |w, _| {
+            let requests: Vec<_> = w
+                .server_queue
+                .drain(..)
+                .map(|r| (r.original.id, r.prefs.mode))
+                .collect();
+            let mut expected = [(1, Some(Mode::Terminal)), (2, Some(Mode::Files))];
+            if checks {
+                expected.reverse();
+            }
+            assert_eq!(requests, expected);
+        });
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click(("server", 3usize), cx);
+            assert!(panel.read(cx).store.read(cx).checked.is_empty());
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
 async fn compact_rows_select_without_checks_and_clear_search_in_place(cx: &mut TestAppContext) {
     use gpui_kit::Modifiers;
     let temp = tempfile::tempdir().unwrap();

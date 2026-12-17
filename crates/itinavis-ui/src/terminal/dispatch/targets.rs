@@ -1,7 +1,7 @@
 use super::*;
 
 /// A tab ID alone is insufficient. A reconnect or a tab transferred to a
-/// different window must not inherit a previous session's confirmation.
+/// different window must not inherit a previous session's selection.
 #[derive(Clone)]
 pub(super) struct Recipient {
     pub(super) id: PaneId,
@@ -100,6 +100,24 @@ impl Workspace {
         targets
     }
 
+    fn command_draft(
+        &self,
+        current: Option<PaneId>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<TextareaState> {
+        let shell = current.and_then(|id| self.command_session(id, cx));
+        shell
+            .and_then(|s| s.read(cx).draft.clone())
+            .unwrap_or_else(|| {
+                let input = cx.new(|cx| Dispatch::new_input(win, cx));
+                if let Some(s) = shell {
+                    s.update(cx, |s, _| s.draft = Some(input.clone()));
+                }
+                input
+            })
+    }
+
     fn create_dispatch(
         &self,
         manual: bool,
@@ -111,27 +129,12 @@ impl Workspace {
         if targets.is_empty() || (!manual && !targets.iter().any(|r| r.checked)) {
             return None;
         }
-        let shell = current.and_then(|id| self.command_session(id, cx));
-        let input = shell
-            .and_then(|s| s.read(cx).draft.clone())
-            .unwrap_or_else(|| {
-                let input = cx.new(|cx| Dispatch::new_input(win, cx));
-                if let Some(s) = shell {
-                    s.update(cx, |s, _| s.draft = Some(input.clone()));
-                }
-                input
-            });
+        let input = self.command_draft(current, win, cx);
         let owner = cx.weak_entity();
         Some(cx.new(|cx: &mut Context<Dispatch>| {
             let keys = cx.focus_handle();
-            cx.on_blur(&keys, win, |bar, _, cx| {
-                if bar.direct {
-                    bar.direct = false;
-                    bar.armed = false;
-                    cx.notify();
-                }
-            })
-            .detach();
+            cx.on_focus(&keys, win, |_, _, cx| cx.notify()).detach();
+            cx.on_blur(&keys, win, |_, _, cx| cx.notify()).detach();
             Dispatch {
                 owner,
                 active: self.active,
@@ -145,7 +148,7 @@ impl Workspace {
                 switch_enter: false,
                 serial: false,
                 direct: false,
-                armed: false,
+                preview: String::new(),
                 keys,
                 pending: VecDeque::new(),
             }
@@ -237,7 +240,25 @@ impl Workspace {
                         .iter()
                         .any(|r| r.id == id && r.live(self, cx).is_some())
                 });
-            if blocked || stale {
+            // Keep the exact live audience while editing individual shells.
+            // Esc must still return to the new terminal's own unsent draft.
+            if !blocked
+                && bar.active != self.active
+                && bar.direct
+                && !bar.sending()
+                && self.command_session(self.active, cx).is_some()
+                && bar.selected().all(|r| r.live(self, cx).is_some())
+            {
+                let input = self.command_draft(Some(self.active), win, cx);
+                let targets = self.recipients(Some(self.active), cx);
+                form.update(cx, |s, cx| {
+                    s.sync_targets(targets);
+                    s.active = self.active;
+                    s.current = Some(self.active);
+                    s.input = input;
+                    cx.notify();
+                });
+            } else if blocked || stale {
                 self.cancel_dispatch(cx);
             }
         }
@@ -251,10 +272,7 @@ impl Workspace {
 }
 
 impl Dispatch {
-    fn refresh(&mut self, mut targets: Vec<Recipient>) {
-        if self.sending() {
-            return;
-        }
+    fn sync_targets(&mut self, mut targets: Vec<Recipient>) {
         for target in &mut targets {
             target.checked = self.selected().any(|old| {
                 old.id == target.id
@@ -263,7 +281,14 @@ impl Dispatch {
             });
         }
         self.targets = targets;
-        self.armed = false;
+    }
+
+    fn refresh(&mut self, targets: Vec<Recipient>) {
+        if self.sending() {
+            return;
+        }
+        self.sync_targets(targets);
+        self.preview.clear();
         self.direct = false;
         self.error = None;
     }

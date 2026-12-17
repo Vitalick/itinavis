@@ -309,12 +309,12 @@ impl Manager {
             });
             return;
         }
+        let store = self.store.read(cx);
+        if store.mark_count() != 0 && !store.checked.contains(&id) {
+            self.clear_marks(cx);
+        }
         if event.click_count() == 2 {
-            let Some(profile) = self.store.read(cx).data.profile(id) else {
-                return;
-            };
-            let mode = profile.list_action(&self.store.read(cx).data.defaults);
-            self.open_servers(Some(id), mode, win, cx);
+            self.open_row(id, win, cx);
             return;
         }
         if !self.sidebar && self.page != Page::Summary {
@@ -322,19 +322,20 @@ impl Manager {
             self.fill_editor(None, win, cx);
         }
         self.page = Page::Summary;
-        // In explicit checkbox mode the marked set is independent of the cursor.
-        if !self.store.read(cx).show_checks && self.store.read(cx).mark_count() != 0 {
-            self.clear_marks(cx);
-        }
         self.point_to(id, cx);
         self.error = None;
         cx.notify();
     }
 
-    pub(super) fn open_servers(
+    pub(super) fn open_row(&mut self, id: u64, win: &mut Window, cx: &mut Context<Self>) {
+        let single = (!self.store.read(cx).checked.contains(&id)).then_some(id);
+        self.open_servers(single, None, win, cx);
+    }
+
+    fn open_servers(
         &mut self,
         single: Option<u64>,
-        mode: Mode,
+        mode: Option<Mode>,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -351,18 +352,13 @@ impl Manager {
             return;
         }
         let mut requests = Vec::new();
-        for profile in &store.data.profiles {
-            if !single.map_or_else(
-                || store.checked.contains(&profile.id),
-                |id| id == profile.id,
-            ) {
-                continue;
-            }
+        for profile in self.launch_profiles(single, store) {
             if let Some(reason) = profile.disabled_reason() {
                 self.error = Some(reason);
                 cx.notify();
                 return;
             }
+            let mode = mode.unwrap_or_else(|| profile.list_action(&store.data.defaults));
             if mode != Mode::Files && profile.storage.is_some() {
                 self.error = Some("server.selection.files_only");
                 cx.notify();
@@ -377,6 +373,7 @@ impl Manager {
                 return;
             }
             request.target = self.profile_destination(cx);
+            request.follow_previous = !requests.is_empty();
             requests.push(request);
         }
         if requests.is_empty() {
@@ -413,7 +410,7 @@ impl Manager {
             .tooltip(hint.clone())
             .accessibility_label(hint)
             .disabled(self.store.read(cx).busy)
-            .on_click(cx.listener(move |m, _, win, cx| m.open_servers(single, mode, win, cx)))
+            .on_click(cx.listener(move |m, _, win, cx| m.open_servers(single, Some(mode), win, cx)))
     }
 
     pub(super) fn selection_actions(&self, cx: &Context<Self>) -> AnyElement {

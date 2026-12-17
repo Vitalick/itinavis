@@ -9,6 +9,32 @@ use std::{
 const BATCH_BYTES: usize = 32 * 1024;
 const BATCH_CHUNKS: usize = 64;
 
+// vt100 0.16 understands CUP but ignores its HVP synonym. Keep only the
+// prefix state across reads so a split sequence needs no extra buffer.
+#[derive(Default, Clone, Copy)]
+pub(super) enum CursorSequence {
+    #[default]
+    Text,
+    Escape,
+    Coordinates,
+}
+
+impl CursorSequence {
+    fn normalize(&mut self, data: &mut [u8]) {
+        for byte in data {
+            *self = match (*self, *byte) {
+                (_, 0x1b) => Self::Escape,
+                (Self::Escape, b'[') | (Self::Coordinates, b'0'..=b'9' | b';') => Self::Coordinates,
+                (Self::Coordinates, b'f') => {
+                    *byte = b'H';
+                    Self::Text
+                }
+                _ => Self::Text,
+            };
+        }
+    }
+}
+
 impl Shell {
     // Keep the parser and the input modes it drives on the same thread.
     // Preserve packet boundaries for the recording, inspector and VT replies;
@@ -28,6 +54,10 @@ impl Shell {
             if let Some(hex) = &self.hex {
                 hex.update(cx, |view, cx| view.append(&data, cx));
             }
+            self.parser
+                .callbacks_mut()
+                .cursor_sequence
+                .normalize(&mut data);
             self.parser.process(&data);
             let replies = std::mem::take(&mut self.parser.callbacks_mut().replies);
             if !replies.is_empty()
@@ -104,4 +134,23 @@ pub(super) async fn yield_to_input(consecutive: &mut u8, cx: &mut AsyncApp) {
         }
     })
     .await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Directory;
+    #[test]
+    fn hvp_places_each_row_even_across_packet_boundaries() {
+        let frame = b"\x1b[?1049h\x1b[3;6fPID\x1b[1;2fcpu\x1b[3;12f42\x1b[2;1f[4;2foo";
+        for split in 0..=frame.len() {
+            let mut parser = vt100::Parser::new_with_callbacks(4, 20, 0, Directory::default());
+            let mut bytes = frame.to_vec();
+            let (head, tail) = bytes.split_at_mut(split);
+            for chunk in [head, tail] {
+                parser.callbacks_mut().cursor_sequence.normalize(chunk);
+                parser.process(chunk);
+            }
+            assert_eq!(parser.screen().contents(), " cpu\n[4;2foo\n     PID   42");
+        }
+    }
 }

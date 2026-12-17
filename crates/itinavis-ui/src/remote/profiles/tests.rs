@@ -986,6 +986,9 @@ async fn group_review_cancel_apply_and_independent_login_tabs(cx: &mut TestAppCo
         win.render_frame(cx);
         win.click("server-group-Team", cx);
         win.render_frame(cx);
+        // The shared store still has the two marks from the batch above.
+        win.click("server-clear-selection", cx);
+        win.render_frame(cx);
         win.double_click(("server", expected.profiles[0].id as usize), cx);
     })
     .unwrap();

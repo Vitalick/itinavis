@@ -852,9 +852,8 @@ async fn local_picker_and_session_dispatch_are_reachable(cx: &mut TestAppContext
     cx.run_until_parked();
     keys(cx, &["ctrl-shift-m", "#all", "#direct"]);
     cx.update_window(window, |_, win, cx| {
-        assert!(win.has_active_dialog(cx));
+        assert!(!win.has_active_dialog(cx));
         assert!(rx_a.is_empty() && rx_b.is_empty());
-        win.click("ok", cx);
     })
     .unwrap();
     cx.background_executor
@@ -887,17 +886,13 @@ async fn local_picker_and_session_dispatch_are_reachable(cx: &mut TestAppContext
     .unwrap();
     cx.run_until_parked();
     keys(cx, &["ctrl-enter", "=echo 2", "enter"]);
-    keys(cx, &["#ok"]);
-    cx.background_executor
-        .advance_clock(std::time::Duration::from_millis(300));
-    cx.run_until_parked();
     cx.update(|cx| {
         let draft = w.read(cx).shell().unwrap().read(cx).draft.clone().unwrap();
         assert_eq!(draft.read(cx).value().as_str(), "echo 1\necho 2");
     });
     assert!(rx_a.is_empty(), "no partial delivery if one queue is full");
     assert_eq!(rx_b.try_recv().unwrap(), Vec::<u8>::new());
-    keys(cx, &["enter", "#ok"]);
+    keys(cx, &["enter"]);
     cx.background_executor
         .advance_clock(std::time::Duration::from_millis(300));
     cx.run_until_parked();
@@ -944,7 +939,7 @@ async fn local_picker_and_session_dispatch_are_reachable(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
-async fn shared_command_bar_preserves_local_drafts_and_confirms_each_new_audience(
+async fn shared_command_bar_sends_without_dialog_and_resumes_only_in_the_field(
     cx: &mut TestAppContext,
 ) {
     use gpui_kit::component::WindowExt;
@@ -1050,15 +1045,8 @@ async fn shared_command_bar_preserves_local_drafts_and_confirms_each_new_audienc
         win.press("enter", cx);
     });
     act(cx, &|win, cx| {
-        assert!(win.has_active_dialog(cx));
-        win.click("cancel", cx);
+        assert!(!win.has_active_dialog(cx));
     });
-    cx.background_executor
-        .advance_clock(Duration::from_millis(300));
-    cx.run_until_parked();
-    assert!(rx_a.is_empty() && rx_b.is_empty());
-    act(cx, &|win, cx| win.click("command-submit", cx));
-    act(cx, &|win, cx| win.click("ok", cx));
     assert_eq!(rx_a.try_recv().unwrap(), b"echo hi\r");
     // Pressing a shortcut or invoking the menu directly must not replace the
     // recipients (or the entire bar) while the second packet is pending.
@@ -1116,18 +1104,38 @@ async fn shared_command_bar_preserves_local_drafts_and_confirms_each_new_audienc
         win.click("direct", cx);
     });
     act(cx, &|win, cx| {
-        assert!(win.has_active_dialog(cx));
-        win.click("ok", cx);
+        assert!(!win.has_active_dialog(cx));
+        assert!(win.find("command-live").visible());
+        assert!(win.find("command-caret").visible());
+        win.press("z", cx);
     });
-    act(cx, &|win, cx| win.press("z", cx));
     assert_eq!(rx_a.try_recv().unwrap(), b"z");
     assert_eq!(rx_b.try_recv().unwrap(), b"z");
     act(cx, &|win, cx| {
-        workspace.update(cx, |w, cx| w.focus_command(win, cx))
+        assert!(win.find("command-live-text").visible());
+        win.click("terminal-screen", cx);
     });
-    act(cx, &|win, cx| win.press("f", cx));
+    act(cx, &|win, cx| {
+        assert!(win.try_find("command-caret").is_none());
+        win.press("f", cx);
+    });
     assert_eq!(rx_a.try_recv().unwrap(), b"f");
     assert!(rx_b.is_empty(), "ordinary PTY input must never broadcast");
+
+    act(cx, &|win, cx| win.click(("tab", 2usize), cx));
+    act(cx, &|win, cx| {
+        win.press("k", cx);
+        win.click("command-live", cx);
+    });
+    assert!(rx_a.is_empty());
+    assert_eq!(rx_b.try_recv().unwrap(), b"k");
+    act(cx, &|win, cx| {
+        assert!(win.find("command-caret").visible());
+        win.press("a", cx);
+        win.press("escape", cx);
+    });
+    assert_eq!(rx_a.try_recv().unwrap(), b"a");
+    assert_eq!(rx_b.try_recv().unwrap(), b"a");
 
     // A real tab change can unmount the bar. It must cancel the remainder
     // explicitly, including packets whose timers are already scheduled.
@@ -1137,7 +1145,6 @@ async fn shared_command_bar_preserves_local_drafts_and_confirms_each_new_audienc
         win.input("pwd", cx);
         win.press("enter", cx);
     });
-    act(cx, &|win, cx| win.click("ok", cx));
     assert_eq!(rx_a.try_recv().unwrap(), b"pwd\r");
     act(cx, &|win, cx| {
         workspace.update(cx, |w, cx| w.select_tab(0, win, cx));

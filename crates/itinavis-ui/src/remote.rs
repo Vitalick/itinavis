@@ -100,6 +100,8 @@ pub(super) struct Request {
     profile: Option<u64>,
     prefs: Preferences,
     anchor: tabs::TabId,
+    /// Insert after the preceding connection in the same multi-launch.
+    follow_previous: bool,
     replace: Option<EntityId>,
     /// Only the original disconnected tab may receive this request.
     restored: bool,
@@ -414,6 +416,9 @@ impl Workspace {
             self.active
         };
         let owner = cx.weak_entity();
+        if let Some(next) = self.server_queue.front_mut().filter(|r| r.follow_previous) {
+            next.anchor = id;
+        }
         let attempt = cx.new(|cx| Attempt::new(owner, id, req, replace, win, cx));
         self.files.get_mut(&id).unwrap().attempt = Some(attempt);
         self.activate(id, cx);

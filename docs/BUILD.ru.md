@@ -86,22 +86,22 @@ cargo build --locked --release -p itinavis-ui -p itinavis-cli
 
 Для упаковки после релизной сборки нужен Python 3.11 или новее. Скрипты сверяют плагины со сборкой Cargo и сохраняют готовые файлы и суммы SHA-256 в `target/packages/`.
 
-- **Windows x64** - установите .NET SDK 8 или новее и выполните `dotnet tool install wix --version 5.0.2 --tool-path target/wix --allow-roll-forward`. Команда `./packaging/Package.ps1` создаёт MSI и переносной ZIP. При проверке скрипт извлекает файлы MSI без установки, запускает CLI из ZIP и проверяет переносной профиль.
-- **macOS ARM64** - выполните `python3 packaging/build.py package`. Скрипт подписывает приложение локально, создаёт и подключает DMG, проверяет подпись и плагины. В образе видны Itinavis и ссылка на «Программы». Для публикации с Developer ID потребуется отдельное подписание и нотариальное заверение Apple.
+- **Windows x64** - установите .NET SDK 8 или новее и выполните `dotnet tool install wix --version 5.0.2 --tool-path target/wix --allow-roll-forward`. Перейдите в `target/wix`, выполните `./wix.exe extension add WixToolset.UI.wixext/5.0.2` и `./wix.exe extension add WixToolset.Util.wixext/5.0.2`, затем вернитесь в корень проекта. Команда `./packaging/Package.ps1` создаёт MSI и переносной ZIP. При проверке скрипт извлекает файлы MSI без установки, запускает CLI из ZIP и проверяет переносной профиль.
+- **macOS ARM64** - установите `dmgbuild` командой `python3 -m pip install dmgbuild==1.6.7`, затем выполните `python3 packaging/build.py package`. Скрипт подписывает приложение локально, создаёт и подключает DMG, проверяет подпись и плагины. Он также проверяет расположение значков в Finder и фон со стрелкой. Для публикации с Developer ID потребуется отдельное подписание и нотариальное заверение Apple.
 - **Linux x64** - на Debian или Ubuntu установите `squashfs-tools` и `patchelf`. Выполните `python3 packaging/build.py package`. Скрипт загружает [среду запуска AppImage](https://github.com/AppImage/type2-runtime/releases/tag/20251108), проверяет SHA-256 и запускает готовый образ без FUSE. Для автономной сборки укажите путь к файлу `runtime-x86_64` в переменной `ITINAVIS_APPIMAGE_RUNTIME`.
 
 Чтобы собрать приложение без дополнительных плагинов, добавьте `-CoreOnly` в PowerShell или `--core-only` в Python. В релиз входят полные версии с плагинами.
 
 ## Выпуск по тегу
 
-Тег должен совпадать с версией проекта, например `v0.4.0`. Для описания релиза используйте аннотированный тег с текстом изменений. При отправке нового тега `v*` GitHub запускает [workflow](../.github/workflows/ci.yml) из отмеченного коммита. Отправка ветки и pull request его не запускают.
+Тег должен совпадать с версией проекта, например `v0.4.1`. Для описания релиза используйте аннотированный тег с текстом изменений. При отправке нового тега `v*` GitHub запускает [workflow](../.github/workflows/ci.yml) из отмеченного коммита. Отправка ветки и pull request его не запускают.
 
 ### Ручной запуск сборки на GitHub
 
 Не задавайте переменную `TAG_APPROVAL_ENABLED`. При отправке тега GitHub пропустит все задачи без выделения машины. У пропущенного запуска нет кнопки подтверждения. Когда будете готовы к сборке, создайте отдельный запуск.
 
 1. Откройте [Actions > Build and verify Itinavis](https://github.com/Vitalick/itinavis/actions/workflows/ci.yml) и нажмите **Run workflow** над списком запусков.
-2. Для workflow оставьте основную ветку (`master`). В поле **Existing release tag (e.g. v0.4.0)** введите тег, уже отправленный на GitHub.
+2. Для workflow оставьте основную ветку (`master`). В поле **Existing release tag (e.g. v0.4.1)** введите тег, уже отправленный на GitHub.
 3. В **Build target** выберите `windows`, `linux`, `macos` или `all` (по умолчанию).
 4. Для сборки без публикации оставьте флажок **Publish after all three builds pass** снятым. Для публикации выберите `all` и установите этот флажок. Нажмите **Run workflow**.
 
@@ -129,26 +129,26 @@ cargo build --locked --release -p itinavis-ui -p itinavis-cli
 На Windows соберите Windows x64 через MSVC и Linux x64 через Docker.
 
 ```powershell
-git fetch origin tag v0.4.0
-python packaging/distribute.py build v0.4.0 --platform windows-linux
+git fetch origin tag v0.4.1
+python packaging/distribute.py build v0.4.1 --platform windows-linux
 ```
 
 На Mac с Apple Silicon используйте штатные инструменты сборки macOS.
 
 ```sh
-git fetch origin tag v0.4.0
-python3 packaging/distribute.py build v0.4.0 --platform macos
+git fetch origin tag v0.4.1
+python3 packaging/distribute.py build v0.4.1 --platform macos
 ```
 
-Перенесите с Mac файл `target/releases/v0.4.0/v0.4.0-aarch64-apple-darwin.zip` в такую же папку на Windows без распаковки. Для пересборки отдельной платформы выберите `--platform windows`, `linux` или `macos`. На Linux x64 сборка Linux проходит напрямую.
+Перенесите с Mac файл `target/releases/v0.4.1/v0.4.1-aarch64-apple-darwin.zip` в такую же папку на Windows без распаковки. Для пересборки отдельной платформы выберите `--platform windows`, `linux` или `macos`. На Linux x64 сборка Linux проходит напрямую.
 
 ```powershell
-python packaging/distribute.py verify v0.4.0
+python packaging/distribute.py verify v0.4.1
 gh auth login
-python packaging/distribute.py publish v0.4.0
+python packaging/distribute.py publish v0.4.1
 ```
 
-Проверка работает без сети. Для публикации нужны существующий тег на сервере и GitHub CLI с правами на запись. Если архив Mac лежит в другом месте, добавьте к обеим командам скрипта `--macos ПУТЬ`. Скрипт сверяет коммит, форматы пакетов и SHA-256. При публикации он создаёт или обновляет черновик, скачивает четыре пакета и публикует релиз только после сверки. Готовые релизы сохраняются без изменений. Для тега вида `v0.4.0-rc.1` получится предварительный выпуск.
+Проверка работает без сети. Для публикации нужны существующий тег на сервере и GitHub CLI с правами на запись. Если архив Mac лежит в другом месте, добавьте к обеим командам скрипта `--macos ПУТЬ`. Скрипт сверяет коммит, форматы пакетов и SHA-256. При публикации он создаёт или обновляет черновик, скачивает четыре пакета и публикует релиз только после сверки. Готовые релизы сохраняются без изменений. Для тега вида `v0.4.1-rc.1` получится предварительный выпуск.
 
 ## Компоненты и тесты
 

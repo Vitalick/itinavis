@@ -222,6 +222,53 @@ fn loopback_profile(listener: &std::net::TcpListener) -> catalog::Profile {
 }
 
 #[gpui_kit::test]
+async fn batch_tabs_follow_request_order_after_the_anchor(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(PendingHandshake::default()));
+    let temp = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let (window, owner) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::open_workspace(folder, true, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    cx.update_window(window, |_, win, cx| {
+        owner.update(cx, |w, cx| {
+            let requests = [7, 3, 5]
+                .into_iter()
+                .map(|id| {
+                    let mut p = loopback_profile(&listener);
+                    p.id = id;
+                    let mut request =
+                        Request::from_profile(&p, &catalog::Catalog::default(), w.active);
+                    request.follow_previous = id != 7;
+                    request
+                })
+                .collect();
+            w.queue_connections(requests, win, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let w = owner.read(cx);
+        let profiles: Vec<_> = w.groups[&0]
+            .tabs
+            .iter()
+            .filter_map(|id| w.files[id].attempt.as_ref()?.read(cx).profile())
+            .collect();
+        assert_eq!(profiles, [7, 3, 5]);
+    });
+}
+
+#[gpui_kit::test]
 async fn empty_window_opens_only_available_channels_and_cancels_cleanly(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_global(PendingHandshake::default()));
     use super::{Mode, SshChannels};

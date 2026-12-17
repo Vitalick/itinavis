@@ -1010,6 +1010,7 @@ impl Manager {
             prefs,
             target,
             restored: false,
+            follow_previous: false,
             anchor: self.anchor,
             replace: self.owner.upgrade().and_then(|w| {
                 w.read(cx)

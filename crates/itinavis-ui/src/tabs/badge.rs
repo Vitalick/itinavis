@@ -111,19 +111,31 @@ impl TabBadge {
     }
 
     pub(crate) fn view(self, id: TabId, cx: &App) -> impl IntoElement + use<> {
+        self.strip_badge(id, false, cx)
+    }
+
+    pub(super) fn strip_badge(
+        self,
+        id: TabId,
+        compact: bool,
+        cx: &App,
+    ) -> impl IntoElement + use<> {
         let (ink, background) = self.state.colors(cx);
         div()
             .id(("tab-status", id))
             .test_support()
             .flex_none()
-            .rounded(px(4.))
-            .px_1()
-            .text_size(rems(0.625))
-            .line_height(rems(1.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .bg(background)
-            .text_color(ink)
-            .child(self.tag)
+            .when(compact, |d| d.size_2().rounded_full().bg(ink))
+            .when(!compact, |d| {
+                d.rounded(px(4.))
+                    .px_1()
+                    .text_size(rems(0.625))
+                    .line_height(rems(1.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .bg(background)
+                    .text_color(ink)
+                    .child(self.tag)
+            })
     }
 }
 

@@ -262,7 +262,7 @@ async fn close_and_switch_use_the_live_session_even_for_the_same_saved_profile(
 }
 
 #[gpui_kit::test]
-async fn equal_tabs_span_the_strip_and_keep_separate_edges(cx: &mut TestAppContext) {
+async fn equal_tabs_share_width_and_keep_separate_edges(cx: &mut TestAppContext) {
     use crate::settings::{Appearance, TabWidth};
     use gpui_kit::{component::ActiveTheme, point, size};
     let temp = tempfile::tempdir().unwrap();
@@ -343,7 +343,7 @@ async fn equal_tabs_span_the_strip_and_keep_separate_edges(cx: &mut TestAppConte
             }
             assert!(widths.iter().all(|w| (*w - widths[0]).abs() <= px(1.)));
             assert!((add.left() - last).abs() <= px(6.));
-            assert!(strip.right() - add.right() < px(68.));
+            assert!(add.right() <= win.find(("tab-list", 0usize)).bounds().left());
             let first = tabs[0];
             let second = tabs[1];
             let selected = w.read(cx).active;

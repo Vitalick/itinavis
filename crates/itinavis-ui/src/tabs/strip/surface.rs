@@ -3,6 +3,8 @@ use super::*;
 
 #[derive(Clone, Copy)]
 pub(super) struct TabFace {
+    pub width: Pixels,
+    pub compact: bool,
     pub dx: Pixels,
     pub preview: bool,
     pub selected: bool,

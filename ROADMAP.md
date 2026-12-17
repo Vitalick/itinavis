@@ -4,7 +4,16 @@ English | [Русский](ROADMAP.ru.md)
 
 For features available today, see the [user guide](docs/USER_GUIDE.md).
 
-## 0.4.0 in development
+## 0.4.1 fixes
+
+- Send commands to selected terminals without a confirmation dialog. Direct input shows recent keystrokes and highlights the field while it has focus. Click a terminal to edit just that session, then click the field to resume.
+- Tabs fit their titles, shrink with an ellipsis and scroll when space runs out. Ctrl-click (⌘-click on Mac) or Shift-click to move several tabs to a group together.
+- Double-click a selected server to open the selection in folder order. Clicking outside the selection clears it.
+- Correct cursor positioning in full-screen terminal programs such as btop.
+- The Windows installer checks for a running copy and offers a destination folder, plugins, an optional desktop shortcut and launch after setup. It always creates the Start menu shortcut.
+- The macOS disk image places Itinavis on the left and Applications on the right, with an arrow between them.
+
+## 0.4.0
 
 ### Launch applications and browse packages and archives
 

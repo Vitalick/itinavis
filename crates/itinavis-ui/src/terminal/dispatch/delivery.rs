@@ -149,7 +149,7 @@ impl Dispatch {
                     label("command.dispatch.series_cancel")
                 ));
                 self.direct = false;
-                self.armed = false;
+                self.preview.clear();
                 self.pending.clear();
                 break;
             }

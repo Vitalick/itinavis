@@ -8,7 +8,7 @@ import shutil
 import tempfile
 import unittest
 import zipfile
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import build
 import install
@@ -187,6 +187,25 @@ class PackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Incorrect portable"):
             release.verify_payload(path)
 
+    def test_windows_wizard_and_plugin_dependencies(self):
+        for modules in ({}, build.catalog("dll")):
+            tree, _ = native.wix_source(self.package, "1.2.3", modules)
+            self.assertIsNotNone(tree.find(".//Shortcut[@Directory='ProgramMenuFolder']"))
+            self.assertIsNotNone(tree.find(".//Feature[@Id='Desktop'][@Level='2']/ComponentRef[@Id='DesktopShortcut']"))
+            self.assertIsNotNone(tree.find(".//InstallUISequence/Custom[@Before='CostInitialize']"))
+            self.assertIsNotNone(tree.find(".//Publish[@Dialog='InstallDirDlg'][@Value='OptionsDlg']"))
+            self.assertIsNotNone(tree.find(".//Publish[@Dialog='ExitDialog'][@Value='LaunchItinavis']"))
+            choices = tree.find(".//Dialog[@Id='OptionsDlg']")
+            self.assertEqual(len(choices.findall("Control[@Type='CheckBox']")), len(modules) + 1)
+            for event in ("AddLocal", "Remove"):
+                actions = choices.findall(f"Control[@Id='Next']/Publish[@Event='{event}']")
+                self.assertEqual({a.get("Value") for a in actions},
+                                 {"Desktop"} | {"PLUGIN_" + name.upper() for name in modules})
+        feature = tree.find(".//Feature[@Id='PLUGIN_SFTP']")
+        self.assertEqual(len(feature.findall("ComponentRef")), 2)
+        self.assertIsNotNone(choices.find("Control[@Id='PLUGIN_SFTP']/Publish[@Property='PLUGIN_SSH'][@Value='1']"))
+        self.assertIsNotNone(choices.find("Control[@Id='PLUGIN_SSH']/Publish[@Property='PLUGIN_SFTP'][@Value='{}']"))
+
     def test_appdir_only_ships_runtime_and_notices(self):
         modules = self.stage()
         links = patch.object(Path, "symlink_to") if os.name == "nt" else contextlib.nullcontext()
@@ -209,21 +228,41 @@ class PackageTests(unittest.TestCase):
             if command[:2] == ["hdiutil", "attach"]:
                 shutil.copytree(volume, mounted, symlinks=True)
 
-        def link(path, dest):
-            self.assertEqual(dest, "/Applications")
-            path.touch()
+        def create(path, title, *, settings):
+            self.assertEqual(settings["files"], [str(volume / "Itinavis.app")])
+            self.assertEqual(settings["symlinks"], {"Applications": "/Applications"})
+            self.assertEqual(settings["background"], "builtin-arrow")
+            self.assertEqual(settings["window_rect"][1], (640, 240))
+            self.assertEqual(settings["icon_size"], 128)
+            self.assertEqual(settings["icon_locations"], {"Itinavis.app": (140, 120), "Applications": (500, 120)})
+            (volume / "Applications").touch()
+            (volume / ".background.tiff").touch()
+
+        builder = MagicMock(build_dmg=create)
+        store = MagicMock()
+        view = {"iconSize": 128, "arrangeBy": "none", "backgroundType": 2, "backgroundImageAlias": b"alias"}
+        store.DSStore.open.return_value.__enter__.return_value = {
+            ".": {"icvp": view, "bwsp": {"ShowToolbar": False, "ShowSidebar": False}},
+            "Itinavis.app": {"Iloc": (140, 120)}, "Applications": {"Iloc": (500, 120)},
+        }
 
         with (
             patch("native.subprocess.run", side_effect=run) as commands,
-            patch.object(Path, "symlink_to", link),
+            patch.dict("sys.modules", {"dmgbuild": builder, "ds_store": store}),
+            patch("native.distribution") as metadata,
             patch("native.os.readlink", return_value="/Applications"),
             patch("native.check_cli", side_effect=ValueError("test launch")),
         ):
+            metadata.return_value.read_text.return_value = "background license"
             with self.assertRaisesRegex(ValueError, "test launch"):
                 native.dmg(self.package, self.root / "fixture.dmg", modules)
+            view["arrangeBy"] = "name"
+            with self.assertRaisesRegex(ValueError, "Finder layout"):
+                native.verify_finder_layout(mounted)
         commands.assert_called_with(["hdiutil", "detach", mounted], check=True)
-        self.assertEqual({p.name for p in volume.iterdir()}, {"Applications", "Itinavis.app"})
+        self.assertEqual({p.name for p in volume.iterdir()}, {"Applications", "Itinavis.app", ".background.tiff"})
         resources = volume / "Itinavis.app/Contents/Resources"
+        self.assertIn("background license", (resources / "ThirdPartyNotices.txt").read_text("utf-8"))
         self.assertEqual({p.name for p in resources.iterdir()}, {*native.NOTICES, "Itinavis.icns"})
 
     def test_public_downloads_are_four_native_files(self):

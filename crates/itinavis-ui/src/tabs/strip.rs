@@ -25,6 +25,8 @@ mod equalize;
 #[cfg(windows)]
 mod placeholder;
 mod receive;
+mod scroll;
+pub(super) use scroll::TabScroll;
 mod surface;
 use surface::TabFace;
 
@@ -513,15 +515,26 @@ impl Workspace {
         }
         if let Some(target) = peer {
             let owner = cx.weak_entity();
-            menu = menu
-                .separator()
-                .item(
-                    PopupMenuItem::new(label("tabs.transfer")).on_click(move |_, win, cx| {
-                        let _ = owner.update(cx, |w, cx| {
-                            w.move_tab(id, target, None, Placement::Center, win, cx)
-                        });
-                    }),
-                );
+            menu = menu.separator().item(
+                PopupMenuItem::new(
+                    if self.groups[&group].marked.contains(&id)
+                        && self.groups[&group].marked.len() > 1
+                    {
+                        format!(
+                            "{} · {}",
+                            label("tabs.transfer_selected"),
+                            self.groups[&group].marked.len()
+                        )
+                    } else {
+                        label("tabs.transfer")
+                    },
+                )
+                .on_click(move |_, win, cx| {
+                    let _ = owner.update(cx, |w, cx| {
+                        w.move_tab(id, target, None, Placement::Center, win, cx)
+                    });
+                }),
+            );
             for (key, place) in [
                 ("pane.swap", Placement::Center),
                 ("pane.left", Placement::Left),
@@ -662,6 +675,8 @@ impl Workspace {
     ) -> AnyElement {
         let slot = &self.files[&id];
         let TabFace {
+            width,
+            compact,
             preview,
             selected,
             focused,
@@ -672,6 +687,8 @@ impl Workspace {
         // The hover outline gives way to the active tab's focus stripe.
         let outline = (lift / lift::HOVER_LIFT).min((1. - lift) / (1. - lift::HOVER_LIFT));
         let stationary = (self.groups[&group].tabs.len() == 1).then_some(group);
+        let marks = &self.groups[&group].marked;
+        let marked = !preview && marks.contains(&id);
         let name = self.display_name(id, cx);
         let privilege = slot.privilege_marker(cx);
         let badge = slot.tab_badge(cx);
@@ -716,24 +733,24 @@ impl Workspace {
                 privilege.map_or_else(|| name.clone(), |marker| format!("{marker} · {name}")),
             )
             .when_some(badge, |d, b| d.aria_description(b.description()))
-            .aria_selected(selected)
+            .aria_selected(if marks.is_empty() { selected } else { marked })
             .flex()
             .items_center()
             .min_w_0()
             .when(self.settings.tab_bar.width == TabWidth::Equal, |d| {
-                d.flex_1()
+                d.flex_1().max_w(width)
             })
             .when(self.settings.tab_bar.width == TabWidth::Fixed, |d| {
-                d.w(rems(FIXED_WIDTH))
+                d.w(width)
             })
             .when(self.settings.tab_bar.width == TabWidth::Title, |d| {
-                d.w_auto().min_w(rems(6.)).max_w(rems(16.))
+                d.w_auto().min_w(rems(6.)).max_w(width)
             })
             .relative()
             .left(dx)
             .h(rems(2. + lift * 0.25))
             .gap_1()
-            .px(rems(0.625))
+            .px(if compact { rems(0.25) } else { rems(0.625) })
             .cursor_pointer()
             .text_xs()
             .border_l_1()
@@ -781,6 +798,11 @@ impl Workspace {
                         )
                     })
             })
+            .when(marked, |d| {
+                d.bg(cx.theme().link.opacity(0.18))
+                    .border_color(cx.theme().link)
+                    .font_weight(FontWeight::SEMIBOLD)
+            })
             .when(!preview, |d| lift::Lifts::track(d, group, id, cx))
             .active(|s| s.border_color(cx.theme().primary))
             .when_some(privilege, |d, marker| {
@@ -800,18 +822,34 @@ impl Workspace {
                         })),
                 )
             })
-            .when(privilege.is_none() && !reconnect, |d| {
-                if icon == assets::IconName::Folder {
-                    d.child(slot.pane.read(cx).current_folder_icon())
-                } else {
-                    d.child(Icon::new(icon).small().text_color(if focused {
-                        cx.theme().link
+            .when(
+                privilege.is_none()
+                    && !reconnect
+                    && (marked
+                        || !compact
+                        || badge.is_none()
+                        || slot.pinned
+                        || self.locked(id, cx)),
+                |d| {
+                    if marked {
+                        return d.child(
+                            Icon::new(IconName::Check)
+                                .small()
+                                .text_color(cx.theme().link),
+                        );
+                    }
+                    if icon == assets::IconName::Folder {
+                        d.child(slot.pane.read(cx).current_folder_icon())
                     } else {
-                        cx.theme().muted_foreground
-                    }))
-                }
-            })
-            .when_some(badge, |d, b| d.child(b.view(id, cx)))
+                        d.child(Icon::new(icon).small().text_color(if focused {
+                            cx.theme().link
+                        } else {
+                            cx.theme().muted_foreground
+                        }))
+                    }
+                },
+            )
+            .when_some(badge, |d, b| d.child(b.strip_badge(id, compact, cx)))
             .child(self.tab_text(id, name.clone(), win));
         if preview {
             // Use the real padding and text metrics in every sizing mode.
@@ -844,7 +882,13 @@ impl Workspace {
                 )
             })
             .on_click(cx.listener(move |w, e: &ClickEvent, win, cx| {
-                if e.click_count() == 2 && !win.has_active_dialog(cx) {
+                let modifiers = e.modifiers();
+                if modifiers.shift || modifiers.control || modifiers.platform {
+                    if let Some(data) = w.groups.get_mut(&group).filter(|g| g.tabs.contains(&id)) {
+                        data.mark(id, modifiers);
+                        cx.notify();
+                    }
+                } else if e.click_count() == 2 && !win.has_active_dialog(cx) {
                     match w.settings.tab_bar.double_click {
                         DoubleClick::None => w.select_tab(id, win, cx),
                         DoubleClick::Close => w.close_tab(id, win, cx),
@@ -859,10 +903,17 @@ impl Workspace {
                 MouseButton::Middle,
                 cx.listener(move |w, _, win, cx| w.close_tab(id, win, cx)),
             )
-            .on_drag(Drag::Tab(id), move |drag, _, win, cx| {
-                cx.stop_propagation();
-                win.refresh();
-                Badge::start(&name, *drag, stationary, win, cx)
+            .on_drag(Drag::Tab(id), {
+                let title = if marked && marks.len() > 1 {
+                    format!("{} · {}", marks.len(), name)
+                } else {
+                    name
+                };
+                move |drag, _, win, cx| {
+                    cx.stop_propagation();
+                    win.refresh();
+                    Badge::start(&title, *drag, stationary, win, cx)
+                }
             })
             .context_menu(move |menu, _, cx| {
                 let Some(owner) = owner.upgrade() else {
@@ -895,10 +946,14 @@ impl Workspace {
             let mut view = Group {
                 active: id,
                 tabs: data.tabs.clone(),
-                first_visible: data.first_visible.clone(),
+                scroll: data.scroll.clone(),
+                marked: Default::default(),
+                anchor: None,
                 lifts: Default::default(),
             };
-            view.remove(tab);
+            for id in data.moving(tab) {
+                view.remove(id);
+            }
             view
         });
         let view = projected.as_ref().unwrap_or(data);
@@ -912,15 +967,22 @@ impl Workspace {
         let show = (self.settings.show_tabs
             && (!self.settings.tab_bar.hide_single || shown_tabs.len() > 1))
             || has_tools;
+        let rem = win.rem_size();
         let min = if self.settings.tab_bar.width == TabWidth::Fixed {
-            f32::from(win.rem_size()) * FIXED_WIDTH
-        } else if has_tools {
-            f32::from(win.rem_size()) * 6.
+            FIXED_WIDTH
+        } else if shown_tabs
+            .iter()
+            .any(|id| self.files[id].connection_number > 1)
+        {
+            // The ordinal is never truncated, even next to a long remote path.
+            8.5
         } else {
-            f32::from(win.rem_size()) * 10.
+            6.75
         };
+        // Leave space for the grip, new tab button and overflow menu.
+        let room = (width - rem * 7.).max(px(0.));
         let limit =
-            (((f32::from(width) - 96.) / min).floor() as usize).max(if has_tools { 2 } else { 1 });
+            ((room / (rem * min + TAB_GAP)).floor() as usize).max(if has_tools { 2 } else { 1 });
         let ix = shown_tabs
             .iter()
             .position(|&t| t == selected_id)
@@ -951,12 +1013,12 @@ impl Workspace {
         {
             end += 1;
         }
-        let from = view
-            .first_visible
-            .get()
-            .clamp(end.saturating_sub(limit), ix.min(origin))
-            .min(shown_tabs.len().saturating_sub(limit));
-        view.first_visible.set(from);
+        let (scroll, from) = view.scroll.page(
+            shown_tabs.len(),
+            limit,
+            end.saturating_sub(limit),
+            ix.min(origin),
+        );
         let visible = &shown_tabs[from..(from + limit).min(shown_tabs.len())];
         let count = if show { visible.len() } else { 1 };
         let measured =
@@ -1018,10 +1080,37 @@ impl Workspace {
         );
         let mut tabs = Vec::new();
         if show {
+            let compact = room < (rem * 10. + TAB_GAP) * order.len() as f32;
+            let width = match self.settings.tab_bar.width {
+                TabWidth::Fixed => rem * FIXED_WIDTH,
+                TabWidth::Title => rem * 16.,
+                // Equal widths stop growing once the longest visible title fits.
+                TabWidth::Equal => order
+                    .iter()
+                    .map(|&id| {
+                        let slot = &self.files[&id];
+                        let tag = slot
+                            .tab_badge(cx)
+                            .map_or(px(0.), |b| text_width(win, b.tag, rem * 0.625) + rem);
+                        let extra =
+                            if slot.privilege_marker(cx).is_some() || slot.connection_number > 1 {
+                                rem
+                            } else {
+                                px(0.)
+                            };
+                        text_width(win, &self.display_name(id, cx), rem * 0.75)
+                            + tag
+                            + rem * 4.75
+                            + extra
+                    })
+                    .fold(rem * 6., Pixels::max),
+            };
             for (index, &tab) in order.iter().enumerate() {
                 let preview = incoming == Some(tab);
                 let selected = incoming.unwrap_or(selected_id) == tab;
                 let face = TabFace {
+                    width,
+                    compact,
                     dx: shifts.get(index).copied().unwrap_or_default(),
                     preview,
                     selected,
@@ -1051,7 +1140,7 @@ impl Workspace {
         );
         let drop_slots = measured.clone();
         let areas = self.window_areas.clone();
-        div()
+        let strip = div()
             .on_children_prepainted(move |mut children, win, cx| {
                 // The background canvas and the grip precede the tab faces.
                 // Paint the live bounds, but hit test the original slots.
@@ -1196,6 +1285,10 @@ impl Workspace {
                     .id(("pane-handle", group))
                     .h_full()
                     .when(
+                        show && self.settings.tab_bar.width == TabWidth::Equal,
+                        |d| d.ml_auto(),
+                    )
+                    .when(
                         show && self.settings.tab_bar.width != TabWidth::Equal,
                         |d| d.flex_grow(1.),
                     )
@@ -1255,7 +1348,12 @@ impl Workspace {
                 }
                 Drag::Group(from) => w.dock_group(from, group, Placement::Center, cx),
             }))
-            .into_any_element()
+            .into_any_element();
+        if show {
+            scroll.wrap(group, strip, self.settings.tab_bar.bottom, cx)
+        } else {
+            strip
+        }
     }
 
     fn drop_areas(&self, group: PaneId, cx: &Context<Self>) -> impl IntoElement + use<> {

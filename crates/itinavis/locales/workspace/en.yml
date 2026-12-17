@@ -123,6 +123,7 @@ tabs:
   title: "Rename tab…"
   to_window: "Move to window"
   transfer: "Move tab to next pane"
+  transfer_selected: "Move selected tabs to next pane"
 
   new_tab:
     files: "Local files"

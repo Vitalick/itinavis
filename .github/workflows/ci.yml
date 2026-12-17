@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag (e.g. v0.4.0)
+        description: Existing release tag (e.g. v0.4.1)
         required: true
         type: string
       platform:
@@ -113,10 +113,19 @@ jobs:
         shell: pwsh
         run: |
           dotnet tool install wix --version 5.0.2 --tool-path target/wix --allow-roll-forward
+          Push-Location target/wix
+          ./wix.exe extension add WixToolset.UI.wixext/5.0.2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./wix.exe extension add WixToolset.Util.wixext/5.0.2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Pop-Location
           ./packaging/Test-MacBundle.ps1
           ./packaging/Package.ps1 -Channel $env:CHANNEL -CoreOnly
           ./packaging/Package.ps1 -Channel $env:CHANNEL -TestInstall
           ./packaging/Test-Compat.ps1 -Release
+      - name: Install Finder layout tools
+        if: runner.os == 'macOS'
+        run: python3 -m pip install dmgbuild==1.6.7
       - name: Package and test Unix installation
         if: runner.os != 'Windows'
         run: |

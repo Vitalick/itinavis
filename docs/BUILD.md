@@ -86,22 +86,22 @@ For development, omit `--release` and `-Release`. The debug application loads `t
 
 After the release build, use Python 3.11 or later to package Itinavis. The scripts compare plugins against Cargo artifacts and write the packages and SHA-256 sums to `target/packages/`.
 
-- **Windows x64** - install .NET SDK 8 or later and run `dotnet tool install wix --version 5.0.2 --tool-path target/wix --allow-roll-forward`. Run `./packaging/Package.ps1` to create the MSI and portable ZIP. Verification extracts the MSI cabinet without installing it and runs the CLI from the ZIP to test its portable profile.
-- **macOS ARM64** - run `python3 packaging/build.py package`. The script signs the application ad hoc, creates and mounts the DMG and verifies the signature and plugins. The image shows Itinavis and a link to Applications. Developer ID signing and Apple notarization require separate steps.
+- **Windows x64** - install .NET SDK 8 or later and run `dotnet tool install wix --version 5.0.2 --tool-path target/wix --allow-roll-forward`. In `target/wix`, run `./wix.exe extension add WixToolset.UI.wixext/5.0.2` and `./wix.exe extension add WixToolset.Util.wixext/5.0.2`, then return to the project root. Run `./packaging/Package.ps1` to create the MSI and portable ZIP. Verification extracts the MSI cabinet without installing it and runs the CLI from the ZIP to test its portable profile.
+- **macOS ARM64** - install `dmgbuild` with `python3 -m pip install dmgbuild==1.6.7`, then run `python3 packaging/build.py package`. The script signs the application ad hoc, creates and mounts the DMG and verifies the signature and plugins. It also checks the Finder icon positions and arrow background. Developer ID signing and Apple notarization require separate steps.
 - **Linux x64** - on Debian or Ubuntu install `squashfs-tools` and `patchelf`. Run `python3 packaging/build.py package`. The script downloads the [AppImage runtime](https://github.com/AppImage/type2-runtime/releases/tag/20251108), verifies SHA-256 and runs the image without FUSE. For offline packaging set `ITINAVIS_APPIMAGE_RUNTIME` to the path of the pinned `runtime-x86_64` file.
 
 For a local build without optional plugins, add `-CoreOnly` in PowerShell or `--core-only` in Python. Releases include all supported plugins.
 
 ## Release a tag
 
-The tag must match the workspace version, for example `v0.4.0`. Use an annotated tag to supply release notes. Pushing a new `v*` tag triggers the [workflow](../.github/workflows/ci.yml) from the tagged commit. Branch pushes and pull requests do not trigger it.
+The tag must match the workspace version, for example `v0.4.1`. Use an annotated tag to supply release notes. Pushing a new `v*` tag triggers the [workflow](../.github/workflows/ci.yml) from the tagged commit. Branch pushes and pull requests do not trigger it.
 
 ### Run a build manually on GitHub
 
 Leave `TAG_APPROVAL_ENABLED` unset. When you push a tag, GitHub skips all jobs without allocating a runner. A skipped run has no approval button. Start a separate run when you are ready.
 
 1. Open [Actions > Build and verify Itinavis](https://github.com/Vitalick/itinavis/actions/workflows/ci.yml) and click **Run workflow** above the run list.
-2. Keep the default branch (`master`) selected for the workflow. Enter the tag already on GitHub in **Existing release tag (e.g. v0.4.0)**.
+2. Keep the default branch (`master`) selected for the workflow. Enter the tag already on GitHub in **Existing release tag (e.g. v0.4.1)**.
 3. Under **Build target**, choose `windows`, `linux`, `macos` or `all` (the default).
 4. For a build only, leave **Publish after all three builds pass** unchecked. To publish a release, select `all` and check that box. Click **Run workflow**.
 
@@ -129,26 +129,26 @@ Use the local prerequisites above, Python 3.11.4+ and Docker Desktop in Linux co
 On Windows, build Windows x64 with MSVC and Linux x64 in Docker.
 
 ```powershell
-git fetch origin tag v0.4.0
-python packaging/distribute.py build v0.4.0 --platform windows-linux
+git fetch origin tag v0.4.1
+python packaging/distribute.py build v0.4.1 --platform windows-linux
 ```
 
 On an Apple silicon Mac, use the native SDK and packaging tools.
 
 ```sh
-git fetch origin tag v0.4.0
-python3 packaging/distribute.py build v0.4.0 --platform macos
+git fetch origin tag v0.4.1
+python3 packaging/distribute.py build v0.4.1 --platform macos
 ```
 
-Copy `target/releases/v0.4.0/v0.4.0-aarch64-apple-darwin.zip` from the Mac into the same folder on Windows. Leave it zipped. For a single rebuild choose `--platform windows`, `linux` or `macos`. Linux also builds natively on Linux x64.
+Copy `target/releases/v0.4.1/v0.4.1-aarch64-apple-darwin.zip` from the Mac into the same folder on Windows. Leave it zipped. For a single rebuild choose `--platform windows`, `linux` or `macos`. Linux also builds natively on Linux x64.
 
 ```powershell
-python packaging/distribute.py verify v0.4.0
+python packaging/distribute.py verify v0.4.1
 gh auth login
-python packaging/distribute.py publish v0.4.0
+python packaging/distribute.py publish v0.4.1
 ```
 
-Verification works offline. Publication requires an existing remote tag and GitHub CLI with write access. Both commands also accept `--macos PATH` for a bundle in another folder. They check the commit, package formats and SHA-256 sums. Publication creates or updates a draft, downloads the four packages for verification and publishes only after a match. Existing published releases are protected. A prerelease tag such as `v0.4.0-rc.1` produces a preview.
+Verification works offline. Publication requires an existing remote tag and GitHub CLI with write access. Both commands also accept `--macos PATH` for a bundle in another folder. They check the commit, package formats and SHA-256 sums. Publication creates or updates a draft, downloads the four packages for verification and publishes only after a match. Existing published releases are protected. A prerelease tag such as `v0.4.1-rc.1` produces a preview.
 
 ## Components and tests
 

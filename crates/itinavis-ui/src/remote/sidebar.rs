@@ -982,6 +982,7 @@ impl Request {
             anchor,
             replace: None,
             restored: false,
+            follow_previous: false,
             target: Destination::Tab,
         }
     }

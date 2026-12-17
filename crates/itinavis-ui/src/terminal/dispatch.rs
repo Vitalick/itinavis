@@ -24,7 +24,7 @@ pub(crate) struct Dispatch {
     picker_x: Option<Pixels>,
     switch_enter: bool,
     serial: bool,
-    armed: bool,
+    preview: String,
     direct: bool,
     keys: FocusHandle,
     pending: VecDeque<(std::time::Instant, Packet)>,
@@ -52,7 +52,7 @@ impl Dispatch {
             return;
         }
         self.direct = false;
-        self.armed = false;
+        self.preview.clear();
         self.error = None;
         for t in &mut self.targets {
             t.checked = select(t);
@@ -69,12 +69,6 @@ impl Dispatch {
             .map(|r| r.name.as_str())
             .collect::<Vec<_>>()
             .join(", ")
-    }
-
-    fn audience(&self) -> Vec<(PaneId, EntityId, u64)> {
-        self.selected()
-            .map(|r| (r.id, r.shell.entity_id(), r.epoch))
-            .collect()
     }
 
     fn forget(&mut self, win: &mut Window, cx: &mut Context<Self>) {
@@ -106,73 +100,6 @@ impl Dispatch {
         if !direct && text.is_empty() {
             return;
         }
-        let confirm_draft = direct && !text.is_empty();
-        if !(confirm_draft || (count > 1 && (!self.armed || direct))) {
-            self.execute(intent, win, cx);
-            return;
-        }
-
-        let owner = cx.weak_entity();
-        let names = self.recipients();
-        let audience = self.audience();
-        let serial = self.serial;
-        let order = self.order_label();
-        let mode = label(if direct {
-            "command.dispatch.direct"
-        } else {
-            "command.dispatch.line"
-        });
-        win.open_alert_dialog(cx, move |d, _, _| {
-            let owner = owner.clone();
-            let text = text.clone();
-            let names = names.clone();
-            let approved = audience.clone();
-            d.confirm()
-                .title(label(if count > 1 {
-                    "command.dispatch.confirm_many"
-                } else {
-                    "command.dispatch.direct"
-                }))
-                .footer(commands::buttons(if direct {
-                    "command.dispatch.direct"
-                } else {
-                    "command.dispatch.submit"
-                }))
-                .child(format!("{mode} · {order}"))
-                .child(label("command.dispatch.no_secrets"))
-                .child(
-                    div()
-                        .id("confirm-recipients")
-                        .max_h(rems(8.))
-                        .overflow_y_scroll()
-                        .child(names),
-                )
-                .when(confirm_draft, |d| {
-                    d.child(label("command.dispatch.send_draft"))
-                })
-                .on_ok(move |_, win, cx| {
-                    let owner = owner.clone();
-                    let text = text.clone();
-                    let approved = approved.clone();
-                    // Wait for the confirmation dialog's own focus restoration.
-                    win.defer(cx, move |win, cx| {
-                        let _ = owner.update(cx, |s, cx| {
-                            if s.input.read(cx).value() == text
-                                && s.audience() == approved
-                                && s.serial == serial
-                            {
-                                s.execute(intent, win, cx);
-                            }
-                        });
-                    });
-                    true
-                })
-        });
-    }
-
-    fn execute(&mut self, intent: Intent, win: &mut Window, cx: &mut Context<Self>) {
-        let text = self.input.read(cx).value();
-        let direct = matches!(intent, Intent::Direct);
         let message = if direct {
             Message::Draft(&text)
         } else {
@@ -180,13 +107,17 @@ impl Dispatch {
         };
         if let Err(error) = self.deliver(message, cx) {
             self.error = Some(error);
-            self.armed = false;
+            self.preview.clear();
             self.direct = false;
         } else {
             self.error = None;
             self.direct = direct;
-            let armed = self.selected().count() > 1;
-            self.armed = armed;
+            self.preview.clear();
+            if direct {
+                self.preview
+                    .push_str(text.rsplit(['\n', '\r']).next().unwrap_or_default());
+                self.trim_preview();
+            }
             self.picker = false;
             self.forget(win, cx);
         }
@@ -205,7 +136,7 @@ impl Dispatch {
     fn toggle(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         if self.direct {
             self.direct = false;
-            self.armed = false;
+            self.preview.clear();
             self.focus(win, cx);
             cx.notify();
         } else {
@@ -258,6 +189,35 @@ impl Dispatch {
         } else if let Err(error) = self.deliver(Message::Key(k), cx) {
             self.error = Some(error);
             self.toggle(win, cx);
+        } else {
+            // Only echo our own recent printable keys. A terminal may have
+            // different prompt contents, history or completion results.
+            match k.key.as_str() {
+                "backspace" if !k.modifiers.control && !k.modifiers.alt => {
+                    self.preview.pop();
+                }
+                _ if k.modifiers.alt || k.modifiers.control => self.preview.clear(),
+                "space" => self.preview.push(' '),
+                key => {
+                    let text = k.key_char.as_deref().unwrap_or(key);
+                    if (k.key_char.is_some() || key.chars().count() == 1)
+                        && !text.contains(char::is_control)
+                    {
+                        self.preview.push_str(text);
+                    } else {
+                        self.preview.clear();
+                    }
+                }
+            }
+            self.trim_preview();
+            cx.notify();
+        }
+    }
+
+    fn trim_preview(&mut self) {
+        if self.preview.len() > 512 {
+            let from = self.preview.ceil_char_boundary(self.preview.len() - 512);
+            self.preview.drain(..from);
         }
     }
 }

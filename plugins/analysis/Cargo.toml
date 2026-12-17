@@ -6,8 +6,8 @@ authors.workspace = true
 license.workspace = true
 
 [dependencies]
-itinavis-config = { version = "0.4.0", path = "../../crates/itinavis-config" }
-itinavis-files = { version = "0.4.0", path = "../../internal_plugins/files" }
+itinavis-config = { version = "0.4.1", path = "../../crates/itinavis-config" }
+itinavis-files = { version = "0.4.1", path = "../../internal_plugins/files" }
 itinavis-plugins.workspace = true
 
 [dev-dependencies]

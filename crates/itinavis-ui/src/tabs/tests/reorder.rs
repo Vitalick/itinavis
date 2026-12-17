@@ -481,8 +481,104 @@ async fn returning_before_the_next_paint_keeps_the_original_order(cx: &mut TestA
 }
 
 #[gpui_kit::test]
+async fn single_tab_fits_title_and_overflow_scrolls_without_changing_focus(
+    cx: &mut TestAppContext,
+) {
+    let strip = Strip::new(cx, 1).await;
+    let [single] = strip.tabs(cx, 0, [0]);
+    assert!(single.size.width < px(200.));
+    strip.frame(cx, 0, |win, cx| {
+        strip.workspace.update(cx, |w, cx| {
+            for _ in 1..22 {
+                w.create_tab(w.active, None, win, cx);
+            }
+            w.select_tab(0, win, cx);
+        });
+    });
+    strip.frame(cx, 0, |win, cx| {
+        assert!(win.find(("tab", 8usize)).visible());
+        assert!(win.find(("tab-scroll", 0usize)).visible());
+        assert!(win.try_find(("tab", 21usize)).is_none());
+        win.scroll(
+            ("strip", 0usize),
+            gpui_kit::ScrollDelta::Pixels(point(px(0.), px(-800.))),
+            cx,
+        );
+    });
+    let thumb = strip.frame(cx, 0, |win, cx| {
+        assert_eq!(strip.workspace.read(cx).active, 0);
+        assert!(win.try_find(("tab", 0usize)).is_none());
+        assert!(win.find(("tab", 21usize)).visible());
+        let track = win.find(("tab-scroll", 0usize)).bounds();
+        point(track.right() - px(20.), track.center().y)
+    });
+    strip.begin(cx, thumb);
+    let shifted = thumb - point(px(200.), px(0.));
+    strip.frame(cx, 0, |win, cx| {
+        win.dispatch_event(
+            PlatformInput::MouseMove(MouseMoveEvent {
+                pressed_button: Some(MouseButton::Left),
+                position: shifted,
+                ..Default::default()
+            }),
+            cx,
+        );
+    });
+    strip.release(cx, shifted);
+    strip.frame(cx, 0, |win, cx| {
+        assert!(win.try_find(("tab", 21usize)).is_none());
+        assert_eq!(strip.workspace.read(cx).active, 0);
+        win.press("ctrl-tab", cx);
+    });
+    strip.frame(cx, 0, |win, cx| {
+        assert_eq!(strip.workspace.read(cx).active, 1);
+        assert!(win.find(("tab", 1usize)).visible());
+    });
+}
+
+#[gpui_kit::test]
+async fn dragging_marked_tabs_moves_the_range_in_strip_order(cx: &mut TestAppContext) {
+    let strip = Strip::new(cx, 6).await;
+    let right = strip.frame(cx, 0, |win, cx| {
+        strip.workspace.update(cx, |w, cx| {
+            w.move_tab(5, 0, None, Placement::Right, win, cx);
+            w.select_tab(0, win, cx);
+            w.group(5)
+        })
+    });
+    strip.frame(cx, 150, |win, cx| {
+        win.click_with_modifiers(
+            ("tab", 3usize),
+            gpui_kit::Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        win.click_with_modifiers(
+            ("tab", 1usize),
+            gpui_kit::Modifiers {
+                control: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        assert_eq!(strip.workspace.read(cx).groups[&0].marked, [0, 2, 3].into());
+    });
+    let [grab, target] = strip.tabs(cx, 150, [2, 5]);
+    let end = point(target.left() + px(3.), target.center().y);
+    strip.begin(cx, grab.center());
+    strip.drag(cx, end);
+    strip.release(cx, end);
+    assert_eq!(strip.order(cx, 0), [1, 4]);
+    assert_eq!(strip.order(cx, right), [0, 2, 3, 5]);
+}
+
+#[gpui_kit::test]
 async fn receiving_strip_retargets_while_sliding_and_closes_on_leave(cx: &mut TestAppContext) {
     let strip = Strip::new(cx, 4).await;
+    // The fourth tab should require compressing its neighbours.
+    cx.simulate_window_resize(strip.window, size(px(800.), px(700.)));
     strip.frame(cx, 0, |win, cx| {
         strip.workspace.update(cx, |w, cx| {
             w.settings.tab_bar.width = TabWidth::Equal;
