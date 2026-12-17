@@ -69,7 +69,7 @@ async fn portable_settings_are_staged_and_cancelled_or_applied_with_plugins(
     let servers_only = temp.path().join("servers.json");
     action(cx, "settings-export");
     action(cx, "portable-all");
-    action(cx, "pref_port_servers");
+    action(cx, "settings.backup.sections.servers");
     action(cx, "enter");
     cx.simulate_new_path_selection(|_| Some(servers_only.clone()));
     cx.run_until_parked();
@@ -161,7 +161,12 @@ async fn plugin_details_and_workspace_visibility_are_independent(cx: &mut TestAp
         assert!(win.find("plugins-page").visible());
     })
     .unwrap();
-    for action in ["custom_bars", "pref_command", "pref_rail", "ok"] {
+    for action in [
+        "toolbar.title",
+        "settings.toolbars.command",
+        "settings.toolbars.rail",
+        "ok",
+    ] {
         cx.run_until_parked();
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
@@ -253,62 +258,71 @@ async fn compact_settings_keep_sections_listing_and_startup_controls_reachable(
         for id in ["cancel", "apply", "ok", "reset-section", "settings-search"] {
             assert!(win.find(id).visible(), "{id}");
         }
-        win.click("file_list", cx);
+        win.click("files.list", cx);
         win.render_frame(cx);
-        for id in ["compact", "exact", "brackets", "pref_current", "pref_all"] {
+        for id in [
+            "files.view.compact",
+            "files.view.exact",
+            "files.brackets",
+            "settings.current",
+            "settings.all",
+        ] {
             assert!(win.find(id).visible(), "{id}");
         }
         let mut controls: Vec<ElementId> = [
-            "compact",
-            "exact",
-            "brackets",
-            "suffix_dir",
+            "files.view.compact",
+            "files.view.exact",
+            "files.brackets",
+            "files.suffix_dir",
             "viewer-size-units",
-            "startup_listing",
-            "file_design",
-            "show_hidden",
-            "dim_hidden",
+            "startup.listing",
+            "files.design",
+            "settings.list.show_hidden",
+            "settings.list.dim_hidden",
         ]
         .into_iter()
         .map(ElementId::from)
         .collect();
         if cfg!(windows) {
-            controls.extend(["show_system", "dot_files"].map(ElementId::from));
+            controls.extend(["settings.list.show_system", "files.dot_files"].map(ElementId::from));
         }
         check_page(win, cx, controls);
-        win.click("pref_icons", cx);
+        win.click("settings.sections.icons", cx);
         win.render_frame(cx);
         check_page(
             win,
             cx,
             [
-                "icons_mode",
-                "icons_local",
-                "icons_network",
-                "icons_removable",
-                "icons_list",
-                "icons_tiles",
-                "icons_shortcuts",
-                "hidden_badge",
-                "icons_system_badge",
-                "icons_bind",
-                "icons_folder",
+                "icons.mode",
+                "icons.sources.local",
+                "icons.sources.network",
+                "icons.sources.removable",
+                "icons.size.list",
+                "icons.size.tiles",
+                "icons.shortcuts",
+                "files.hidden_badge",
+                "icons.system_badge",
+                "icons.rules.bind",
+                "icons.rules.folder",
             ]
             .map(ElementId::from)
             .to_vec(),
         );
         assert!(win.find("settings-search").visible());
-        win.click("startup_view", cx);
+        win.click("startup.view", cx);
         win.render_frame(cx);
-        win.click("startup_open", cx);
+        win.click("startup.open", cx);
         win.render_frame(cx);
-        win.click("startup_pair", cx);
+        win.click("startup.pair", cx);
         win.render_frame(cx);
-        let mut controls: Vec<ElementId> =
-            ["startup_open", "navigation_question", "pref_reset_layout"]
-                .into_iter()
-                .map(ElementId::from)
-                .collect();
+        let mut controls: Vec<ElementId> = [
+            "startup.open",
+            "startup.navigation_question",
+            "settings.reset_layout",
+        ]
+        .into_iter()
+        .map(ElementId::from)
+        .collect();
         for index in 0..2usize {
             controls.push(("startup-browse", index).into());
             controls.push(("startup-path", index).into());
@@ -377,7 +391,8 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
                 match action {
                     "ctrl-," | "escape" => win.press(action, cx),
                     "find-hidden" => {
-                        let query = if label("show_hidden").contains("скрытые") {
+                        let query = if label("settings.list.show_hidden").contains("скрытые")
+                        {
                             "СКРЫТЫЕ"
                         } else {
                             "HIDDEN"
@@ -404,13 +419,19 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
         cx.run_until_parked();
     };
     let (other, locale) = if initial.language == "en" {
-        ("pref_russian", "ru")
+        ("settings.russian", "ru")
     } else {
-        ("pref_english", "en")
+        ("settings.english", "en")
     };
     actions(
         cx,
-        &["ctrl-,", "pref_language", other, "pref_theme", "dark"],
+        &[
+            "ctrl-,",
+            "settings.language",
+            other,
+            "settings.theme",
+            "theme.dark",
+        ],
     );
     cx.update_window(window, |_, _, cx| {
         assert_eq!(&*gpui_kit::component::locale(), locale);
@@ -443,9 +464,9 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
     actions(cx, &["settings-search", "find-hidden"]);
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert!(win.find("show_hidden").visible());
-        assert!(win.try_find("compact").is_none());
-        assert!(win.try_find("selection").is_none());
+        assert!(win.find("settings.list.show_hidden").visible());
+        assert!(win.try_find("files.view.compact").is_none());
+        assert!(win.try_find("settings.selection").is_none());
         win.within("settings-search").click("clean", cx);
     })
     .unwrap();
@@ -453,15 +474,18 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert_eq!(win.find("settings-search").value(), Some(""));
-        assert!(win.find("selection").visible());
+        assert!(win.find("settings.selection").visible());
     })
     .unwrap();
     actions(cx, &["settings-search", "find-hidden"]);
-    actions(cx, &["pref_current", "show_hidden", "apply"]);
+    actions(
+        cx,
+        &["settings.current", "settings.list.show_hidden", "apply"],
+    );
     let saved = Settings::read();
     assert!(saved.options.show_hidden && saved.pane_options(1).show_hidden);
     assert!(!saved.pane_options(0).show_hidden);
-    actions(cx, &["show_hidden", "cancel"]);
+    actions(cx, &["settings.list.show_hidden", "cancel"]);
     cx.update(|cx| {
         let w = workspace.read(cx);
         assert!(!w.settings.pane_options(0).show_hidden);
@@ -469,24 +493,30 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
     });
     actions(
         cx,
-        &["ctrl-,", "selection", "pref_current", "mono_font", "cancel"],
+        &[
+            "ctrl-,",
+            "settings.selection",
+            "settings.current",
+            "font.monospace",
+            "cancel",
+        ],
     );
     assert!(!Settings::read().pane_options(0).selection.cursor.mono);
     actions(
         cx,
         &[
             "ctrl-,",
-            "file_list",
-            "file_design",
-            "design_finder",
-            "startup_listing",
-            "view_gallery",
+            "files.list",
+            "files.design",
+            "files.style.finder",
+            "startup.listing",
+            "files.view.gallery",
             "apply",
-            "pref_current",
-            "file_design",
-            "design_explorer",
-            "startup_listing",
-            "view_large_icons",
+            "settings.current",
+            "files.design",
+            "files.style.explorer",
+            "startup.listing",
+            "files.view.large_icons",
             "ok",
         ],
     );
@@ -506,11 +536,11 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
         cx,
         &[
             "ctrl-,",
-            "selection",
-            "pref_current",
-            "mono_font",
+            "settings.selection",
+            "settings.current",
+            "font.monospace",
             "apply",
-            "file_list",
+            "files.list",
             "reset-section",
             "ok",
         ],
@@ -526,21 +556,21 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
         cx,
         &[
             "ctrl-,",
-            "pref_navigation",
-            "parent_at_root",
-            "pref_drives",
-            "pref_always_root",
-            "pref_tabs",
-            "pref_show_tabs",
-            "pref_legacy",
-            "pref_transfer",
-            "serial",
-            "pref_terminal",
-            "terminal_colors",
-            "terminal_amber",
-            "startup_view",
-            "startup_open",
-            "startup_here",
+            "settings.sections.navigation",
+            "navigation.parent_at_root",
+            "settings.sections.drives",
+            "settings.drives.always_root",
+            "settings.sections.tabs",
+            "settings.tabs.show",
+            "settings.tabs.legacy",
+            "settings.sections.transfer",
+            "transfer.serial",
+            "settings.sections.terminal",
+            "terminal.colors.title",
+            "terminal.colors.amber",
+            "startup.view",
+            "startup.open",
+            "startup.here",
             "ok",
         ],
     );
@@ -552,8 +582,17 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
     actions(cx, &["ctrl-,"]);
     cx.simulate_window_resize(window, size(px(760.), px(480.)));
     cx.run_until_parked();
-    for (language, key) in [("en", "pref_english"), ("ru", "pref_russian")] {
-        actions(cx, &["general", "pref_language", key, "apply", "selection"]);
+    for (language, key) in [("en", "settings.english"), ("ru", "settings.russian")] {
+        actions(
+            cx,
+            &[
+                "settings.general",
+                "settings.language",
+                key,
+                "apply",
+                "settings.selection",
+            ],
+        );
         assert_eq!(Settings::read().language, language);
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
@@ -561,11 +600,11 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
             assert!(bounds.right() <= win.viewport_size().width, "{bounds:?}");
             assert!(bounds.bottom() <= win.viewport_size().height, "{bounds:?}");
             for id in [
-                "pref_current",
-                "both_row",
-                "subtle",
-                "active_sample",
-                "inactive_sample",
+                "settings.current",
+                "settings.style.both_row",
+                "colors.subtle",
+                "settings.style.active_sample",
+                "settings.style.inactive_sample",
                 "reset-section",
                 "apply",
                 "ok",
@@ -578,19 +617,19 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
         .unwrap();
     }
     let original = if initial.language == "en" {
-        "pref_english"
+        "settings.english"
     } else {
-        "pref_russian"
+        "settings.russian"
     };
     actions(
         cx,
         &[
-            "general",
-            "pref_language",
+            "settings.general",
+            "settings.language",
             original,
             "apply",
-            "custom_bars",
-            "buttons",
+            "toolbar.title",
+            "toolbar.buttons",
         ],
     );
     std::fs::write(config_file("appearance").unwrap(), "{").unwrap();

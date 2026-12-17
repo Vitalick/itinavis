@@ -21,14 +21,14 @@ mod tools;
 mod view;
 
 const INPUTS: [&str; 8] = [
-    "batch_name",
-    "batch_ext",
-    "batch_find",
-    "batch_replace",
-    "batch_start",
-    "batch_step",
-    "batch_digits",
-    "batch_preset",
+    "batch.mask.name",
+    "batch.mask.ext",
+    "batch.replace.find",
+    "batch.replace.with",
+    "batch.counter.start",
+    "batch.counter.step",
+    "batch.counter.digits",
+    "batch.preset",
 ];
 type Inputs = [Entity<InputState>; 8];
 const LIMIT: usize = 4096;
@@ -81,13 +81,13 @@ fn preview(
     let mut invalid = vec![None; items.len()];
     let names = if let Some(names) = manual {
         if names.len() != items.len() {
-            return Err(label("batch_names_count"));
+            return Err(label("batch.names.count"));
         }
         names.to_vec()
     } else {
         let m = &pattern.masks;
         if m.name.len() > LIMIT || m.extension.len() > LIMIT {
-            return Err(label("batch_too_long"));
+            return Err(label("batch.error.too_long"));
         }
         let matcher = pattern.search.compile().map_err(label)?;
         let values = if m.name.contains("[=") || m.extension.contains("[=") {
@@ -319,7 +319,7 @@ impl Batch {
         self.first_focus = false;
     }
     fn disconnect(&mut self, cx: &mut Context<Self>) {
-        self.blocked.get_or_insert("batch_disconnected");
+        self.blocked.get_or_insert("batch.error.disconnected");
         cx.notify();
     }
     fn text(&self, index: usize, cx: &App) -> String {
@@ -333,7 +333,7 @@ impl Batch {
     }
     fn read_pattern(&mut self, cx: &App) -> Result<(), String> {
         let [name, extension, find, replacement, start, step, digits, _] = self.values(cx);
-        let bad = || label("batch_bad_count");
+        let bad = || label("batch.error.bad_count");
         let m = &mut self.pattern.masks;
         m.name = name;
         m.extension = extension;
@@ -494,7 +494,7 @@ impl Batch {
                             .zip(&next)
                             .filter(|(a, b)| a.path != b.path)
                             .count();
-                        let title = label(if undo { "batch_undone" } else { "batch_done" });
+                        let title = label(if undo { "batch.undone" } else { "batch.done" });
                         s.log.push(format!("{title} · {count}"));
                         for (a, b) in items.iter().zip(&next).filter(|(a, b)| a.path != b.path) {
                             s.log.push(format!("{} → {}", filename(a), filename(b)));
@@ -520,11 +520,11 @@ impl Batch {
                     Err(e) => {
                         let detail = e.to_string();
                         let (key, suffix) = detail.split_once(" · ").unwrap_or((&detail, ""));
-                        if key == "batch_rollback_failed" {
-                            s.blocked = Some("batch_rollback_failed");
+                        if key == "batch.error.rollback_failed" {
+                            s.blocked = Some("batch.error.rollback_failed");
                             s.show_log = true;
                         }
-                        let msg = if key.starts_with("batch_") {
+                        let msg = if key.starts_with("batch.") {
                             [label(key), suffix.to_owned()]
                                 .into_iter()
                                 .filter(|s| !s.is_empty())

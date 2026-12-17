@@ -5,55 +5,55 @@ impl Preferences {
     pub(super) fn icon_fields(&self, cx: &Context<Self>) -> Vec<Field> {
         let options = self.options().icons;
         let details = [
-            ("icons_both", IconDetails::Both),
-            ("icons_programs", IconDetails::Programs),
-            ("icons_links", IconDetails::Shortcuts),
-            ("icons_neither", IconDetails::Neither),
+            ("icons.sources.both", IconDetails::Both),
+            ("icons.sources.programs", IconDetails::Programs),
+            ("icons.sources.links", IconDetails::Shortcuts),
+            ("icons.sources.neither", IconDetails::Neither),
         ];
         let sizes = [
-            ("icons_small", IconScale::Small),
-            ("icons_normal", IconScale::Normal),
-            ("icons_large", IconScale::Large),
+            ("icons.size.small", IconScale::Small),
+            ("icons.size.normal", IconScale::Normal),
+            ("icons.size.large", IconScale::Large),
         ];
         let mut fields = vec![
             self.choice(
-                "icons_mode",
+                "icons.mode",
                 [
-                    ("icons_desktop", IconMode::System),
-                    ("icons_type", IconMode::ByType),
-                    ("icons_standard", IconMode::Standard),
-                    ("icons_hidden", IconMode::Hidden),
+                    ("icons.desktop", IconMode::System),
+                    ("icons.type", IconMode::ByType),
+                    ("icons.standard", IconMode::Standard),
+                    ("icons.hidden", IconMode::Hidden),
                 ],
                 options.mode,
                 |s, v| s.edit(|o| o.icons.mode = v),
                 cx,
             ),
             Field::new(
-                "icons_hint",
+                "icons.hint",
                 div()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
-                    .child(label("icons_hint")),
+                    .child(label("icons.hint")),
             ),
         ];
         if options.mode == IconMode::System {
             fields.extend([
                 self.choice(
-                    "icons_local",
+                    "icons.sources.local",
                     details,
                     options.local,
                     |s, v| s.edit(|o| o.icons.local = v),
                     cx,
                 ),
                 self.choice(
-                    "icons_network",
+                    "icons.sources.network",
                     details,
                     options.network,
                     |s, v| s.edit(|o| o.icons.network = v),
                     cx,
                 ),
                 self.choice(
-                    "icons_removable",
+                    "icons.sources.removable",
                     details,
                     options.removable,
                     |s, v| s.edit(|o| o.icons.removable = v),
@@ -64,28 +64,28 @@ impl Preferences {
         if options.mode != IconMode::Hidden {
             fields.extend([
                 self.choice(
-                    "icons_list",
+                    "icons.size.list",
                     sizes,
                     options.list,
                     |s, v| s.edit(|o| o.icons.list = v),
                     cx,
                 ),
                 self.choice(
-                    "icons_tiles",
+                    "icons.size.tiles",
                     sizes,
                     options.tiles,
                     |s, v| s.edit(|o| o.icons.tiles = v),
                     cx,
                 ),
-                self.pane_check("icons_shortcuts", |o| &mut o.icons.shortcuts, cx),
+                self.pane_check("icons.shortcuts", |o| &mut o.icons.shortcuts, cx),
                 self.check(
-                    "hidden_badge",
+                    "files.hidden_badge",
                     self.options().hidden_overlay,
                     |s, v| s.edit(|o| o.set_hidden_overlay(v)),
                     cx,
                 ),
                 self.check(
-                    "icons_system_badge",
+                    "icons.system_badge",
                     self.options().system_overlay(),
                     |s, v| s.edit(|o| o.icons.system = Some(v)),
                     cx,
@@ -114,9 +114,9 @@ impl Preferences {
             .rounded(cx.theme().radius)
             .children(
                 [
-                    ("icons_list", FileLayout::List),
-                    ("view_small_icons", FileLayout::SmallIcons),
-                    ("view_large_icons", FileLayout::LargeIcons),
+                    ("icons.size.list", FileLayout::List),
+                    ("files.view.small_icons", FileLayout::SmallIcons),
+                    ("files.view.large_icons", FileLayout::LargeIcons),
                 ]
                 .map(|(key, layout)| {
                     let edge = layout.icon_size();
@@ -141,7 +141,7 @@ impl Preferences {
             div()
                 .text_sm()
                 .text_color(cx.theme().muted_foreground)
-                .child(label("icons_priority")),
+                .child(label("icons.rules.priority")),
         );
         for (i, rule) in self.draft.icon_rules.iter().enumerate() {
             let mut row = div()
@@ -159,8 +159,8 @@ impl Preferences {
                         .child(rule.pattern.clone()),
                 );
             for (id, icon, by) in [
-                ("bar_earlier", IconName::ArrowUp, -1),
-                ("bar_later", IconName::ArrowDown, 1),
+                ("toolbar.earlier", IconName::ArrowUp, -1),
+                ("toolbar.later", IconName::ArrowDown, 1),
             ] {
                 let other = i
                     .checked_add_signed(by)
@@ -187,8 +187,8 @@ impl Preferences {
                         .small()
                         .ghost()
                         .icon(IconName::Close)
-                        .tooltip(label("menu_delete"))
-                        .accessibility_label(label("menu_delete"))
+                        .tooltip(label("menu.items.delete"))
+                        .accessibility_label(label("menu.items.delete"))
                         .on_click(cx.listener(move |s, _, _, cx| {
                             s.draft.icon_rules.remove(i);
                             cx.notify();
@@ -197,8 +197,8 @@ impl Preferences {
             );
         }
         Field::new(
-            "icons_rules",
-            body.child(div().text_sm().child(label("icons_extensions")))
+            "icons.rules.title",
+            body.child(div().text_sm().child(label("icons.rules.extensions")))
                 .child(
                     div()
                         .flex()
@@ -212,15 +212,15 @@ impl Preferences {
                                 .child(Input::new(&self.icon_pattern).small()),
                         )
                         .child(
-                            Button::new("icons_bind")
+                            Button::new("icons.rules.bind")
                                 .small()
-                                .label(label("icons_bind"))
+                                .label(label("icons.rules.bind"))
                                 .on_click(cx.listener(|s, _, win, cx| {
                                     let pattern = s.icon_pattern.read(cx).value().trim().to_owned();
                                     if pattern.trim_matches([',', ';', ' ', '*', '.']).is_empty()
                                         || pattern.contains(['/', '\\'])
                                     {
-                                        s.error = Some(label("icons_extensions"));
+                                        s.error = Some(label("icons.rules.extensions"));
                                         cx.notify();
                                         return;
                                     }
@@ -228,9 +228,9 @@ impl Preferences {
                                 })),
                         )
                         .child(
-                            Button::new("icons_folder")
+                            Button::new("icons.rules.folder")
                                 .small()
-                                .label(label("icons_folder"))
+                                .label(label("icons.rules.folder"))
                                 .on_click(cx.listener(|s, _, win, cx| s.pick_folder(win, cx))),
                         ),
                 ),
@@ -242,7 +242,7 @@ impl Preferences {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some(label("icons_folder").into()),
+            prompt: Some(label("icons.rules.folder").into()),
         });
         cx.spawn_in(win, async move |owner, cx| {
             let Ok(Ok(Some(paths))) = picker.await else {
@@ -253,7 +253,7 @@ impl Preferences {
                 if let Some(path) = folder.to_str() {
                     s.pick_icon(path.to_owned(), true, win, cx);
                 } else {
-                    s.error = Some(label("association_bad_path"));
+                    s.error = Some(label("associations.bad_path"));
                     cx.notify();
                 }
             });
@@ -266,7 +266,7 @@ impl Preferences {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(label("icons_pick").into()),
+            prompt: Some(label("icons.rules.pick").into()),
         });
         cx.spawn_in(win, async move |owner, cx| {
             let Ok(Ok(Some(paths))) = picker.await else {
@@ -287,7 +287,7 @@ impl Preferences {
                     }
                     s.error = None;
                 } else {
-                    s.error = Some(label("icons_bad_image"));
+                    s.error = Some(label("icons.rules.bad_image"));
                 }
                 cx.notify();
             });

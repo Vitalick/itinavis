@@ -97,7 +97,7 @@ impl Form {
                         }
                     }
                     Err(error) => {
-                        form.error = Some(format!("{} · {error}", label("tx_scan_error")))
+                        form.error = Some(format!("{} · {error}", label("transfer.scan_error")))
                     }
                 }
                 cx.notify();
@@ -155,14 +155,14 @@ impl Form {
             if self.recycle {
                 action = TaskAction::Recycle;
             } else if !self.permanent {
-                self.error = Some(label("tx_confirm_permanent"));
+                self.error = Some(label("transfer.delete.confirm_permanent"));
                 cx.notify();
                 return false;
             }
             None
         } else {
             let Some((folder, name, target)) = self.destination(cx) else {
-                self.error = Some(label("invalid_path"));
+                self.error = Some(label("files.invalid_path"));
                 cx.notify();
                 return false;
             };
@@ -176,7 +176,7 @@ impl Form {
                             && folder.storage_path().starts_with(&physical))
                 })
             {
-                self.error = Some(label("tx_self"));
+                self.error = Some(label("transfer.self"));
                 cx.notify();
                 return false;
             }
@@ -203,7 +203,7 @@ impl Form {
                     settings.transfer = self.options.clone();
                     settings.transfer.rate_kib = w.settings.transfer.rate_kib;
                     if let Err(e) = settings.save() {
-                        self.error = Some(format!("{} · {e}", label("settings_error")));
+                        self.error = Some(format!("{} · {e}", label("settings.error")));
                         return false;
                     }
                     w.settings = settings;
@@ -256,7 +256,7 @@ impl Form {
             .checked(value)
             .on_change(cx.listener(move |form, checked, _, cx| {
                 *field(form) = *checked;
-                if key == "tx_recycle" {
+                if key == "transfer.delete.recycle" {
                     form.permanent = false;
                 }
                 if form.plan.is_some() {
@@ -280,29 +280,33 @@ impl Form {
                     .child(
                         Input::new(&self.include)
                             .cleanable(true)
-                            .id("tx_include")
-                            .aria_label(label("tx_include")),
+                            .id("transfer.include")
+                            .aria_label(label("transfer.include")),
                     )
                     .child(
                         Input::new(&self.exclude)
                             .cleanable(true)
-                            .id("tx_exclude")
-                            .aria_label(label("tx_exclude")),
+                            .id("transfer.exclude")
+                            .aria_label(label("transfer.exclude")),
                     ),
             )
             .child(
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(label("tx_mask_hint")),
+                    .child(label("transfer.mask_hint")),
             )
-            .child(label("tx_collision"))
+            .child(label("transfer.conflict.collision"))
             .child(
                 RadioGroup::horizontal("tx-collision")
                     .selected_index(modes.iter().position(|v| *v == self.options.collision))
                     .children(
-                        ["tx_ask", "tx_skip", "tx_both"]
-                            .map(|key| Radio::new(key).label(label(key))),
+                        [
+                            "transfer.conflict.ask",
+                            "transfer.conflict.skip",
+                            "transfer.conflict.both",
+                        ]
+                        .map(|key| Radio::new(key).label(label(key))),
                     )
                     .on_change(cx.listener(move |form, ix, _, cx| {
                         form.options.collision = modes[*ix];
@@ -313,13 +317,13 @@ impl Form {
                 self.destinations[self.index].folder.source.publication() == Publication::Staged,
                 |view| {
                     view.child(self.check(
-                        "tx_time",
+                        "transfer.copy.time",
                         |s| &mut s.options.preserve_time,
                         self.options.preserve_time,
                         cx,
                     ))
                     .child(self.check(
-                        "tx_attrs",
+                        "transfer.copy.attrs",
                         |s| &mut s.options.preserve_attributes,
                         self.options.preserve_attributes,
                         cx,
@@ -327,12 +331,12 @@ impl Form {
                 },
             )
             .child(self.check(
-                "tx_verify",
+                "transfer.copy.verify",
                 |s| &mut s.options.verify,
                 self.options.verify,
                 cx,
             ))
-            .child(self.check("tx_remember", |s| &mut s.remember, self.remember, cx))
+            .child(self.check("transfer.remember", |s| &mut s.remember, self.remember, cx))
     }
 
     fn target_fields(&self, cx: &Context<Self>) -> Div {
@@ -349,9 +353,9 @@ impl Form {
             })
             .unwrap_or_else(|| {
                 label(if self.path.read(cx).value().trim().is_empty() {
-                    "explicit_path"
+                    "transfer.actions.explicit_path"
                 } else {
-                    "invalid_path"
+                    "files.invalid_path"
                 })
             });
         let field = |key: &'static str, input: Input| {
@@ -379,7 +383,11 @@ impl Form {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(label("to")))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(label("transfer.to")),
+                    )
                     .child(detail(
                         "tx-destination",
                         self.destinations[self.index].caption.clone(),
@@ -389,7 +397,7 @@ impl Form {
                             .small()
                             .disabled(self.pending)
                             .dropdown_caret(true)
-                            .label(label("tx_choose"))
+                            .label(label("transfer.choose"))
                             .dropdown_menu(move |mut menu, _, _| {
                                 for (index, destination) in choices.iter().enumerate() {
                                     let owner = owner.clone();
@@ -417,14 +425,14 @@ impl Form {
                     ),
             )
             .child(field(
-                "tx_dest_folder",
+                "transfer.copy.dest_folder",
                 Input::new(&self.path).id("tx-path"),
             ))
             .when(self.items.len() == 1, |d| {
                 let name = if self.action == TaskAction::Copy {
-                    "tx_copy_name"
+                    "transfer.copy.name"
                 } else {
-                    "new_name"
+                    "files.new_name"
                 };
                 d.child(field(name, Input::new(&self.name).id("tx-name")))
             })
@@ -433,7 +441,7 @@ impl Form {
                     .flex()
                     .gap_2()
                     .text_color(cx.theme().muted_foreground)
-                    .child(label("tx_result"))
+                    .child(label("transfer.result"))
                     .child(detail("tx-result", preview)),
             )
             .when(self.pending, |d| {
@@ -441,7 +449,7 @@ impl Form {
                     div()
                         .id("tx-pending")
                         .test_support()
-                        .child(label("tx_copy_pending")),
+                        .child(label("transfer.copy.copy_pending")),
                 )
             })
             .when(!self.pending, |d| {
@@ -452,13 +460,13 @@ impl Form {
                         .justify_between()
                         .items_center()
                         .gap_2()
-                        .child(self.check("tx_queue", |s| &mut s.queue, self.queue, cx))
+                        .child(self.check("transfer.queue.title", |s| &mut s.queue, self.queue, cx))
                         .child(
                             Button::new("tx-advanced")
                                 .small()
                                 .ghost()
                                 .justify_start()
-                                .label(label("tx_advanced"))
+                                .label(label("transfer.advanced"))
                                 .icon(if self.advanced {
                                     IconName::ChevronUp
                                 } else {
@@ -484,16 +492,17 @@ impl Render for Form {
             .as_ref()
             .map_or(self.items.as_slice(), |p| p.entries());
         let info = self.plan.as_ref().map_or_else(
-            || label("tx_scanning"),
+            || label("transfer.queue.scanning"),
             |p| {
-                let bytes = p
-                    .total
-                    .map_or_else(|| label("tx_unknown"), |size| format_size(size, false));
+                let bytes = p.total.map_or_else(
+                    || label("transfer.queue.unknown"),
+                    |size| format_size(size, false),
+                );
                 format!(
                     "{} {} · {} {} · {bytes}",
-                    label("tx_selected"),
+                    label("transfer.queue.selected"),
                     self.items.len(),
-                    label("tx_total"),
+                    label("transfer.queue.total"),
                     entries.len()
                 )
             },
@@ -508,7 +517,11 @@ impl Render for Form {
                     .flex()
                     .gap_2()
                     .items_center()
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(label("from")))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(label("transfer.from")),
+                    )
                     .child(detail("tx-source", self.source_name.clone())),
             )
             .child(
@@ -521,7 +534,7 @@ impl Render for Form {
                         d.child(
                             div()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(label("tx_copy_items")),
+                                .child(label("transfer.copy.items")),
                         )
                     })
                     .child(div().text_color(cx.theme().muted_foreground).child(info)),
@@ -569,7 +582,7 @@ impl Render for Form {
                     |d| {
                         d.child(
                             Button::new("tx-retry-scan")
-                                .label(label("tx_retry"))
+                                .label(label("transfer.recovery.retry"))
                                 .on_click(cx.listener(|form, _, win, cx| form.scan(win, cx))),
                         )
                     },
@@ -580,30 +593,39 @@ impl Render for Form {
             })
             .when(self.action == TaskAction::Delete, |d| {
                 let warning = |key| div().text_color(cx.theme().warning).child(label(key));
-                d.when(self.items.len() > 1, |d| d.child(warning("tx_mass")))
-                    .when(entries.len() > self.items.len(), |d| {
-                        d.child(warning("tx_tree"))
-                    })
-                    .when(self.plan.as_ref().is_some_and(|p| p.protected), |d| {
-                        d.child(warning("tx_protected"))
-                    })
-                    .when(self.source.source.can_recycle(), |d| {
-                        d.child(self.check("tx_recycle", |s| &mut s.recycle, self.recycle, cx))
-                    })
-                    .when(self.recycle, |d| d.child(label("tx_recycle_hint")))
-                    .when(!self.recycle, |d| {
-                        d.child(
-                            div()
-                                .text_color(cx.theme().danger)
-                                .child(label("permanent")),
-                        )
-                        .child(self.check(
-                            "tx_confirm_permanent",
-                            |s| &mut s.permanent,
-                            self.permanent,
-                            cx,
-                        ))
-                    })
+                d.when(self.items.len() > 1, |d| {
+                    d.child(warning("transfer.delete.mass"))
+                })
+                .when(entries.len() > self.items.len(), |d| {
+                    d.child(warning("transfer.delete.tree"))
+                })
+                .when(self.plan.as_ref().is_some_and(|p| p.protected), |d| {
+                    d.child(warning("transfer.delete.protected"))
+                })
+                .when(self.source.source.can_recycle(), |d| {
+                    d.child(self.check(
+                        "transfer.delete.recycle",
+                        |s| &mut s.recycle,
+                        self.recycle,
+                        cx,
+                    ))
+                })
+                .when(self.recycle, |d| {
+                    d.child(label("transfer.delete.recycle_hint"))
+                })
+                .when(!self.recycle, |d| {
+                    d.child(
+                        div()
+                            .text_color(cx.theme().danger)
+                            .child(label("files.permanent")),
+                    )
+                    .child(self.check(
+                        "transfer.delete.confirm_permanent",
+                        |s| &mut s.permanent,
+                        self.permanent,
+                        cx,
+                    ))
+                })
             })
     }
 }
@@ -794,10 +816,10 @@ impl Workspace {
                         .any(|d| same_folder(&d.folder, &bookmark))
                     {
                         destinations.push(Destination {
-                            caption: label("bookmarks"),
+                            caption: label("bookmarks.title"),
                             label: format!(
                                 "{} · {}",
-                                label("bookmarks"),
+                                label("bookmarks.title"),
                                 self.describe(&bookmark, cx)
                             ),
                             folder: bookmark,
@@ -852,12 +874,12 @@ impl Workspace {
             .into_owned();
         let path = cx.new(|cx| {
             InputState::new(win, cx)
-                .placeholder(label("explicit_path"))
+                .placeholder(label("transfer.actions.explicit_path"))
                 .default_value(initial)
         });
         let name = cx.new(|cx| InputState::new(win, cx).default_value(name));
-        let include = cx.new(|cx| InputState::new(win, cx).placeholder(label("tx_include")));
-        let exclude = cx.new(|cx| InputState::new(win, cx).placeholder(label("tx_exclude")));
+        let include = cx.new(|cx| InputState::new(win, cx).placeholder(label("transfer.include")));
+        let exclude = cx.new(|cx| InputState::new(win, cx).placeholder(label("transfer.exclude")));
         let owner = cx.weak_entity();
         let form = cx.new(|cx: &mut Context<Form>| {
             for input in [&path, &name] {
@@ -903,9 +925,9 @@ impl Workspace {
             }
         });
         let key = match action {
-            TaskAction::Copy => "copy",
-            TaskAction::Move => "move",
-            _ => "delete",
+            TaskAction::Copy => "common.copy",
+            TaskAction::Move => "common.move",
+            _ => "common.delete",
         };
         let copy_focus = (action == TaskAction::Copy).then(|| cx.focus_handle().tab_stop(true));
         let focus = copy_focus.clone();
@@ -921,7 +943,7 @@ impl Workspace {
                 .confirm()
                 .width(win.rem_size() * 52.)
                 .title(label(if action == TaskAction::Copy {
-                    "tx_copy_title"
+                    "transfer.copy.title"
                 } else {
                     key
                 }))
@@ -930,13 +952,17 @@ impl Workspace {
                     let cancel = handle.clone();
                     dialog.footer(
                         DialogFooter::new()
-                            .child(Button::new("cancel").label(label("cancel")).on_click(
-                                move |_, win, cx| cancel.dispatch_action(&Cancel, win, cx),
-                            ))
+                            .child(
+                                Button::new("cancel")
+                                    .label(label("common.cancel"))
+                                    .on_click(move |_, win, cx| {
+                                        cancel.dispatch_action(&Cancel, win, cx)
+                                    }),
+                            )
                             .child(
                                 Button::new("ok")
                                     .primary()
-                                    .label(label("copy"))
+                                    .label(label("common.copy"))
                                     .track_focus(&handle)
                                     .disabled(form.read(cx).pending)
                                     .on_click(move |_, win, cx| {

@@ -46,12 +46,12 @@ impl Workspace {
                 }
                 let w = owner.read(cx);
                 let name = if w.files.is_empty() {
-                    label("window_empty").to_string()
+                    label("window.empty").to_string()
                 } else {
                     w.display_name(w.active, cx)
                 };
                 Some((
-                    format!("{} {} · {name}", label("tab_to_window"), i + 1),
+                    format!("{} {} · {name}", label("tabs.to_window"), i + 1),
                     target.clone(),
                 ))
             })
@@ -183,7 +183,7 @@ impl Workspace {
             return false;
         };
         if slot.pane.read(cx).renaming(cx) {
-            self.notice = Some(label("working"));
+            self.notice = Some(label("status.working"));
             cx.notify();
             return false;
         }
@@ -198,7 +198,7 @@ impl Workspace {
                 .count()
                 > 1
         {
-            self.notice = Some(label("tab_shared_shell"));
+            self.notice = Some(label("tabs.shared_shell"));
             cx.notify();
             return false;
         }

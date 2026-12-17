@@ -38,7 +38,7 @@ impl Entries {
                 }
             };
             add(
-                "place_explorer",
+                "places.explorer",
                 pane.pinned_places(cx)
                     .iter()
                     .map(|path| Row {
@@ -53,7 +53,7 @@ impl Entries {
                     .collect(),
             );
             add(
-                "bookmark_system",
+                "bookmarks.system",
                 pane.system_places(cx)
                     .iter()
                     .map(|(name, path)| Row {
@@ -74,7 +74,7 @@ impl Entries {
             let section = *groups.entry(&item.group).or_insert_with(|| {
                 sections.push(Section {
                     name: if item.group.is_empty() {
-                        label("place_favorites")
+                        label("places.favorites")
                     } else {
                         item.group.clone()
                     },

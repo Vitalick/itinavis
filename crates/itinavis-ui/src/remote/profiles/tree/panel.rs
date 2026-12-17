@@ -5,10 +5,10 @@ use itinavis_ui_components::DropdownMenu;
 impl Filter {
     fn caption(self) -> &'static str {
         match self {
-            Self::All => "server_all",
-            Self::Recent => "server_recent",
-            Self::Favorites => "server_favorites",
-            Self::Live => "server_live",
+            Self::All => "server.catalog.all",
+            Self::Recent => "server.catalog.recent",
+            Self::Favorites => "server.catalog.favorites",
+            Self::Live => "server.catalog.live",
         }
     }
 }
@@ -64,7 +64,7 @@ impl Manager {
         let group = group.to_owned();
         menu.when(storage_form::available_kinds().next().is_some(), |menu| {
             menu.item(
-                PopupMenuItem::new(label("ssh_new"))
+                PopupMenuItem::new(label("ssh.profile.new"))
                     .icon(assets::IconName::Plus)
                     .disabled(disabled)
                     .on_click(move |_, win, cx| {
@@ -73,7 +73,7 @@ impl Manager {
             )
         })
         .item(
-            PopupMenuItem::new(label("server_group_new"))
+            PopupMenuItem::new(label("server.groups.new"))
                 .icon(assets::IconName::FolderPlus)
                 .disabled(disabled)
                 .on_click(move |_, win, cx| {
@@ -115,14 +115,14 @@ impl Manager {
         menu = Self::creation_items(menu, owner, "", disabled);
         if include_import && !disabled && enabled(Plugin::Import) {
             let weak = owner.clone();
-            menu = menu.submenu(label("legacy_menu"), win, cx, move |menu, _, _| {
+            menu = menu.submenu(label("legacy.menu"), win, cx, move |menu, _, _| {
                 Self::import_items(menu, &weak, can_undo)
             });
         }
         menu = menu
             .separator()
             .item(
-                action("server_show_details", true, |m, _, cx| {
+                action("server.show_details", true, |m, _, cx| {
                     m.store.update(cx, |s, cx| {
                         s.show_details = !s.show_details;
                         s.save_tree(cx);
@@ -135,10 +135,14 @@ impl Manager {
                 Self::launch_menu(menu, owner, None, win, cx)
             })
             .when(SshChannels::current().any(), |menu| {
-                menu.item(action("server_default_settings", !disabled, |m, w, cx| {
-                    m.open_editor(None, Page::Defaults, w, cx);
-                }))
-                .item(action("keyring_title", true, |m, w, cx| {
+                menu.item(action(
+                    "server.catalog.default_settings",
+                    !disabled,
+                    |m, w, cx| {
+                        m.open_editor(None, Page::Defaults, w, cx);
+                    },
+                ))
+                .item(action("keyring.title", true, |m, w, cx| {
                     m.keyring(false, w, cx)
                 }))
             });
@@ -146,7 +150,11 @@ impl Manager {
             menu = menu
                 .separator()
                 .item(action(
-                    if right { "ssh_left" } else { "ssh_right" },
+                    if right {
+                        "ssh.sidebar.left"
+                    } else {
+                        "ssh.sidebar.right"
+                    },
                     true,
                     |m, _, cx| {
                         let _ = m.owner.update(cx, |w, cx| {
@@ -155,14 +163,16 @@ impl Manager {
                         });
                     },
                 ))
-                .item(action("ssh_window", true, |m, win, cx| {
+                .item(action("ssh.sidebar.window", true, |m, win, cx| {
                     let _ = m.owner.update(cx, |w, cx| w.move_servers(win, cx));
                 }));
         }
         menu.separator().item(
-            action("server_clear_catalog", !disabled && !empty, |m, w, cx| {
-                m.clear_catalog(w, cx)
-            })
+            action(
+                "server.catalog.clear_catalog",
+                !disabled && !empty,
+                |m, w, cx| m.clear_catalog(w, cx),
+            )
             .icon(assets::IconName::Trash),
         )
     }
@@ -172,7 +182,11 @@ impl Manager {
             .owner
             .upgrade()
             .is_some_and(|w| w.read(cx).server_view.pinned);
-        let pin = if pinned { "ssh_unpin" } else { "ssh_sidebar" };
+        let pin = if pinned {
+            "ssh.sidebar.unpin"
+        } else {
+            "ssh.sidebar.title"
+        };
         let store = self.store.read(cx);
         let disabled = store.busy || store.path.is_none();
         let icon = |id: &'static str, icon: assets::IconName, key: &'static str| {
@@ -198,27 +212,27 @@ impl Manager {
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(if self.sidebar {
-                        label("server_profiles")
+                        label("server.catalog.profiles")
                     } else {
                         format!(
                             "{} · {}",
-                            label("server_profiles"),
+                            label("server.catalog.profiles"),
                             store.data.profiles.len()
                         )
                     }),
             )
             .when(storage_form::available_kinds().next().is_some(), |d| {
                 d.child(
-                    icon("ssh-new", assets::IconName::Plus, "ssh_new")
+                    icon("ssh-new", assets::IconName::Plus, "ssh.profile.new")
                         .disabled(disabled)
                         .on_click(cx.listener(|m, _, win, cx| m.open_profile(None, win, cx))),
                 )
             })
             .child(
                 icon(
-                    "server_group_new",
+                    "server.groups.new",
                     assets::IconName::FolderPlus,
-                    "server_group_new",
+                    "server.groups.new",
                 )
                 .disabled(disabled)
                 .on_click(cx.listener(|m, _, win, cx| m.group_dialog(None, win, cx))),
@@ -235,8 +249,8 @@ impl Manager {
                         .small()
                         .ghost()
                         .icon(IconName::Close)
-                        .tooltip(label("ssh_hide"))
-                        .accessibility_label(label("ssh_hide"))
+                        .tooltip(label("ssh.sidebar.hide"))
+                        .accessibility_label(label("ssh.sidebar.hide"))
                         .on_click(cx.listener(|m, _, win, cx| {
                             let _ = m.owner.update(cx, |w, cx| w.toggle_servers(win, cx));
                         })),
@@ -261,7 +275,7 @@ impl Manager {
                 Button::new("server-manage")
                     .xsmall()
                     .ghost()
-                    .label(label("server_manage"))
+                    .label(label("server.catalog.manage"))
                     .dropdown_caret(true)
                     .dropdown_menu(move |menu, win, cx| {
                         Self::action_menu(menu, &owner, win, cx, false)
@@ -294,9 +308,9 @@ impl Manager {
         let alphabetical = self.store.read(cx).alphabetic;
         let order_label = |sorted| {
             if sorted {
-                "server_by_name"
+                "server.catalog.by_name"
             } else {
-                "server_manual"
+                "server.catalog.manual"
             }
         };
         div()
@@ -311,7 +325,7 @@ impl Manager {
                     .ghost()
                     .label(label(filter.caption()))
                     .dropdown_caret(true)
-                    .accessibility_label(label("server_filter"))
+                    .accessibility_label(label("server.catalog.filter"))
                     .dropdown_menu(move |mut menu, _, _| {
                         for entry in [Filter::All, Filter::Favorites, Filter::Recent, Filter::Live]
                         {
@@ -330,13 +344,13 @@ impl Manager {
             .child(div().flex_1())
             .when(matches!(filter, Filter::All | Filter::Favorites), |d| {
                 d.child(
-                    Button::new("server_sort")
+                    Button::new("server.catalog.sort")
                         .xsmall()
                         .ghost()
                         .label(label(order_label(alphabetical)))
                         .dropdown_caret(true)
-                        .tooltip(label("server_sort"))
-                        .accessibility_label(label("server_sort"))
+                        .tooltip(label("server.catalog.sort"))
+                        .accessibility_label(label("server.catalog.sort"))
                         .dropdown_menu(move |mut menu, _, _| {
                             for sorted in [true, false] {
                                 let weak = order.clone();
@@ -360,9 +374,9 @@ impl Manager {
         let (marked, total) = self.matching_state(cx);
         let count = store.mark_count();
         let remove = if count == 0 {
-            label("server_remove_current")
+            label("server.catalog.remove_current")
         } else {
-            format!("{} ({count}) · Del", label("server_remove_many"))
+            format!("{} ({count}) · Del", label("server.edit.remove_many"))
         };
         // Only the selection controls wrap. The trash button keeps its own slot.
         let controls = div()
@@ -379,8 +393,8 @@ impl Manager {
                     .icon(IconName::Check)
                     .selected(store.show_checks)
                     .toggled(store.show_checks)
-                    .accessibility_label(label("server_marks"))
-                    .tooltip(label("server_marks"))
+                    .accessibility_label(label("server.marks"))
+                    .tooltip(label("server.marks"))
                     .on_click(cx.listener(|m, _, _, cx| {
                         m.store.update(cx, |s, cx| {
                             s.show_checks = !s.show_checks;
@@ -391,7 +405,7 @@ impl Manager {
             .when(store.show_checks, |d| {
                 d.child(
                     Checkbox::new("server-toggle-selection")
-                        .accessibility_label(label("server_select_all"))
+                        .accessibility_label(label("server.selection.select_all"))
                         .checked(total > 0 && marked == total)
                         .mixed(marked > 0 && marked < total)
                         .disabled(store.busy || total == 0)
@@ -403,15 +417,15 @@ impl Manager {
                     .xsmall()
                     .child(
                         Button::new("server-select-all")
-                            .label(label("server_select_all"))
+                            .label(label("server.selection.select_all"))
                             .disabled(store.busy || marked == total)
                             .on_click(cx.listener(|m, _, _, cx| m.check_matching(cx))),
                     )
                     .child(
                         Button::new("server-clear-selection")
-                            .label(label("server_clear_all"))
+                            .label(label("server.selection.clear_all"))
                             .disabled(store.mark_count() == 0)
-                            .tooltip(label("server_clear_selection"))
+                            .tooltip(label("server.selection.clear_selection"))
                             .on_click(cx.listener(|m, _, _, cx| m.clear_marks(cx))),
                     ),
             );

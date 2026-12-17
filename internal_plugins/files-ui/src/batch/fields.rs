@@ -122,7 +122,7 @@ mod tests {
             )
         };
         assert_eq!(run(0).as_deref(), Ok("ёж-0-к.txt"));
-        assert_eq!(run(1), Err("batch_no_value"));
+        assert_eq!(run(1), Err("batch.error.no_value"));
     }
 
     #[test]

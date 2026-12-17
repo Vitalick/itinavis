@@ -10,9 +10,9 @@ use std::path::Path;
 fn version(entry: &Entry) -> String {
     let size = entry
         .size
-        .map_or_else(|| label("tx_unknown"), |n| format_size(n, true));
+        .map_or_else(|| label("transfer.queue.unknown"), |n| format_size(n, true));
     let time = entry.metadata.modified.map_or_else(
-        || label("tx_unknown"),
+        || label("transfer.queue.unknown"),
         |time| {
             chrono::DateTime::<chrono::Utc>::from(time)
                 .format("%Y-%m-%d %H:%M:%S UTC")
@@ -84,16 +84,16 @@ impl Render for Prompt {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let q = &self.question;
         let reason = match q.issue {
-            Issue::File => "tx_file_conflict",
-            Issue::Folder => "tx_folder_conflict",
-            Issue::DifferentKinds => "tx_different",
-            Issue::RemoveAfterCopy(_) => "tx_kept",
-            Issue::Failure(_) => "tx_problem",
+            Issue::File => "transfer.conflict.file_conflict",
+            Issue::Folder => "transfer.conflict.folder_conflict",
+            Issue::DifferentKinds => "transfer.conflict.different",
+            Issue::RemoveAfterCopy(_) => "transfer.conflict.kept",
+            Issue::Failure(_) => "transfer.conflict.problem",
         };
         let skip = if matches!(q.issue, Issue::RemoveAfterCopy(_)) {
-            "tx_keep_source"
+            "transfer.conflict.keep_source"
         } else {
-            "tx_skip"
+            "transfer.conflict.skip"
         };
         div()
             .flex()
@@ -105,14 +105,18 @@ impl Render for Prompt {
             .when(!q.detail.is_empty(), |d| {
                 d.child(div().text_color(cx.theme().danger).child(q.detail.clone()))
             })
-            .child(format!("{} · {}", label("from"), q.item.path.display()))
+            .child(format!(
+                "{} · {}",
+                label("transfer.from"),
+                q.item.path.display()
+            ))
             .child(
                 div()
                     .text_color(cx.theme().muted_foreground)
                     .child(version(&q.item)),
             )
             .when_some(q.target.as_ref(), |d, path| {
-                d.child(format!("{} · {}", label("to"), path.display()))
+                d.child(format!("{} · {}", label("transfer.to"), path.display()))
             })
             .when_some(q.existing.as_ref(), |d, item| {
                 d.child(
@@ -122,8 +126,8 @@ impl Render for Prompt {
                 )
             })
             .child(
-                Checkbox::new("tx_all")
-                    .label(label("tx_all"))
+                Checkbox::new("transfer.conflict.all")
+                    .label(label("transfer.conflict.all"))
                     .checked(self.all)
                     .on_change(cx.listener(|form, checked, _, cx| {
                         form.all = *checked;
@@ -133,13 +137,13 @@ impl Render for Prompt {
             .child(
                 div().flex().flex_wrap().gap_2().children(
                     [
-                        ("tx_retry", Decision::Retry),
+                        ("transfer.recovery.retry", Decision::Retry),
                         (skip, Decision::Skip),
-                        ("tx_merge", Decision::Merge),
-                        ("resume", Decision::Resume),
-                        ("tx_replace", Decision::Replace),
-                        ("tx_newer", Decision::Newer),
-                        ("tx_both", Decision::KeepBoth),
+                        ("transfer.conflict.merge", Decision::Merge),
+                        ("common.resume", Decision::Resume),
+                        ("transfer.conflict.replace", Decision::Replace),
+                        ("transfer.conflict.newer", Decision::Newer),
+                        ("transfer.conflict.both", Decision::KeepBoth),
                     ]
                     .into_iter()
                     .filter(|(_, choice)| q.allows(choice))
@@ -156,10 +160,14 @@ impl Render for Prompt {
                             div().min_w_0().flex_1().child(
                                 Input::new(&self.name)
                                     .id("tx-other-name")
-                                    .aria_label(label("new_name")),
+                                    .aria_label(label("files.new_name")),
                             ),
                         )
-                        .child(self.button("tx_rename", Decision::Rename(String::new()), cx)),
+                        .child(self.button(
+                            "transfer.conflict.rename",
+                            Decision::Rename(String::new()),
+                            cx,
+                        )),
                 )
                 .child(
                     div()
@@ -170,21 +178,25 @@ impl Render for Prompt {
                             div().min_w_0().flex_1().child(
                                 Input::new(&self.folder)
                                     .id("tx-other-folder")
-                                    .aria_label(label("tx_other_folder")),
+                                    .aria_label(label("transfer.conflict.other_folder")),
                             ),
                         )
-                        .child(self.button("tx_redirect", Decision::Redirect(PathBuf::new()), cx)),
+                        .child(self.button(
+                            "transfer.conflict.redirect",
+                            Decision::Redirect(PathBuf::new()),
+                            cx,
+                        )),
                 )
             })
             .when(self.invalid, |d| {
                 d.child(
                     div()
                         .text_color(cx.theme().danger)
-                        .child(label("invalid_path")),
+                        .child(label("files.invalid_path")),
                 )
             })
             .child(div().flex().justify_end().child(self.button(
-                "tx_cancel_job",
+                "transfer.queue.cancel_job",
                 Decision::Cancel,
                 cx,
             )))
@@ -201,8 +213,10 @@ impl Workspace {
             return;
         };
         let owner = cx.weak_entity();
-        let name = cx.new(|cx| InputState::new(win, cx).placeholder(label("new_name")));
-        let folder = cx.new(|cx| InputState::new(win, cx).placeholder(label("tx_other_folder")));
+        let name = cx.new(|cx| InputState::new(win, cx).placeholder(label("files.new_name")));
+        let folder = cx.new(|cx| {
+            InputState::new(win, cx).placeholder(label("transfer.conflict.other_folder"))
+        });
         let prompt = cx.new(|_| Prompt {
             remote: job
                 .endpoints
@@ -212,9 +226,9 @@ impl Workspace {
             route: match &job.action {
                 Action::Copy(target) | Action::Move(target) | Action::Sync(target) => format!(
                     "{} · {} · {} · {}",
-                    label("from"),
+                    label("transfer.from"),
                     job.source,
-                    label("to"),
+                    label("transfer.to"),
                     target
                 ),
                 Action::Delete => job.source.clone(),
@@ -227,7 +241,11 @@ impl Workspace {
             all: false,
             invalid: false,
         });
-        let title = format!("{} · {}", job.title(), label("tx_need_choice"));
+        let title = format!(
+            "{} · {}",
+            job.title(),
+            label("transfer.conflict.need_choice")
+        );
         let dialog = win.open_dialog(cx, move |dialog, win, _| {
             dialog
                 .width(win.rem_size() * 46.)
@@ -276,17 +294,21 @@ impl Workspace {
                             .enumerate()
                             .map(|(index, record)| {
                                 let key = match record.outcome {
-                                    Outcome::Completed => "complete",
-                                    Outcome::Cancelled => "cancelled",
-                                    Outcome::Retried => "tx_retried",
-                                    Outcome::Skipped => "tx_skipped",
-                                    Outcome::Failed => "error",
-                                    Outcome::KeptSource => "tx_original",
+                                    Outcome::Completed => "status.complete",
+                                    Outcome::Cancelled => "status.cancelled",
+                                    Outcome::Retried => "transfer.recovery.retried",
+                                    Outcome::Skipped => "transfer.queue.skipped",
+                                    Outcome::Failed => "status.error",
+                                    Outcome::KeptSource => "transfer.recovery.original",
                                 };
                                 let mut lines =
                                     vec![format!("{} · {}", label(key), record.path.display())];
                                 if let Some(path) = record.target {
-                                    lines.push(format!("{} · {}", label("to"), path.display()));
+                                    lines.push(format!(
+                                        "{} · {}",
+                                        label("transfer.to"),
+                                        path.display()
+                                    ));
                                 }
                                 if !record.detail.is_empty() {
                                     lines.push(record.detail);

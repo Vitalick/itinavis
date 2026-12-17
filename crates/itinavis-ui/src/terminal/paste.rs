@@ -38,7 +38,7 @@ impl Shell {
             let height = (win.viewport_size().height * 0.39).min(win.rem_size() * 18.);
             dialog
                 .confirm()
-                .title(label("terminal_paste"))
+                .title(label("terminal.paste.title"))
                 .width((win.viewport_size().width - px(32.)).min(win.rem_size() * 42.))
                 .child(
                     div()
@@ -54,26 +54,28 @@ impl Shell {
                         .child(
                             Textarea::new(&editor)
                                 .h(height)
-                                .aria_label(label("terminal_paste_text")),
+                                .aria_label(label("terminal.paste.text")),
                         ),
                 )
                 .child(
                     div()
                         .text_sm()
                         .text_color(cx.theme().muted_foreground)
-                        .child(label("terminal_paste_confirm")),
+                        .child(label("terminal.paste.confirm")),
                 )
                 .footer(
                     DialogFooter::new()
                         .child(
-                            Button::new("cancel").label(label("cancel")).on_click(
-                                move |_, win, cx| cancel.dispatch_action(&Cancel, win, cx),
-                            ),
+                            Button::new("cancel")
+                                .label(label("common.cancel"))
+                                .on_click(move |_, win, cx| {
+                                    cancel.dispatch_action(&Cancel, win, cx)
+                                }),
                         )
                         .child(
                             Button::new("ok")
                                 .primary()
-                                .label(label("terminal_paste"))
+                                .label(label("terminal.paste.title"))
                                 .track_focus(&accept)
                                 .on_click(move |_, win, cx| {
                                     accept.dispatch_action(&Confirm { secondary: false }, win, cx)

@@ -251,7 +251,7 @@ impl Preview {
                     Button::new(("legacy-details", i))
                         .xsmall()
                         .ghost()
-                        .label(label("legacy_review"))
+                        .label(label("legacy.review.title"))
                         .on_click(cx.listener(move |v, _, win, cx| v.review(i, win, cx))),
                 )
             })
@@ -263,7 +263,7 @@ impl Preview {
             .id("legacy-tree")
             .test_support()
             .role(Role::Tree)
-            .aria_label(label("legacy_tree"))
+            .aria_label(label("legacy.tree"))
             .min_h_0()
             .flex_1()
             .relative()
@@ -277,7 +277,7 @@ impl Preview {
                     .justify_center()
                     .items_center()
                     .text_color(cx.theme().muted_foreground)
-                    .child(label("legacy_no_issues"))
+                    .child(label("legacy.review.no_issues"))
             })
             .when(!rows.is_empty(), |d| {
                 d.child(

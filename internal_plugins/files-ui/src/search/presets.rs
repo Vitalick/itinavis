@@ -27,7 +27,7 @@ fn persist(path: &Path, change: Option<Change>) -> io::Result<Saved> {
     let mut saved: Saved = itinavis_config::read_json(path)?;
     if let Some(change) = change {
         if saved.get(&change.name) != change.old.as_ref() {
-            return Err(io::Error::other(label("search_preset_conflict")));
+            return Err(io::Error::other(label("search.preset.conflict")));
         }
         if let Some(data) = change.new {
             saved.insert(change.name, data);
@@ -41,7 +41,7 @@ fn persist(path: &Path, change: Option<Change>) -> io::Result<Saved> {
 
 impl Presets {
     pub(super) fn new(win: &mut Window, cx: &mut Context<Search>) -> Self {
-        let name = cx.new(|cx| InputState::new(win, cx).placeholder(label("search_preset_name")));
+        let name = cx.new(|cx| InputState::new(win, cx).placeholder(label("search.preset.name")));
         let mut presets = Self {
             name,
             saved: Saved::new(),
@@ -68,7 +68,7 @@ impl Presets {
                 match result {
                     Ok(saved) => s.presets.saved = saved,
                     Err(e) => {
-                        s.presets.error = Some(format!("{} · {e}", label("search_preset_error")))
+                        s.presets.error = Some(format!("{} · {e}", label("search.preset.error")))
                     }
                 }
                 cx.notify();
@@ -98,7 +98,7 @@ impl Search {
         let name = self.presets.name.read(cx).value();
         let name = name.trim();
         if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
-            self.presets.error = Some(label("search_preset_invalid"));
+            self.presets.error = Some(label("search.preset.invalid"));
             cx.notify();
             return;
         }
@@ -110,7 +110,7 @@ impl Search {
         let p = &self.presets;
         let disabled = p.busy || p.pending.is_some();
         let row = || div().flex().gap_1().items_center().min_w_0();
-        crate::form_section(label("search_preset_name"), cx)
+        crate::form_section(label("search.preset.name"), cx)
             .gap_2()
             .child(
                 row()
@@ -120,14 +120,14 @@ impl Search {
                                 .id("search-preset-name")
                                 .small()
                                 .disabled(disabled)
-                                .aria_label(label("search_preset_name")),
+                                .aria_label(label("search.preset.name")),
                         ),
                     )
                     .child(
                         Button::new("search-preset-save")
                             .small()
                             .disabled(disabled)
-                            .label(label("search_preset_save"))
+                            .label(label("search.preset.save"))
                             .on_click(cx.listener(|s, _, _, cx| s.save_preset(cx))),
                     )
                     .child(
@@ -136,8 +136,8 @@ impl Search {
                             .ghost()
                             .disabled(disabled)
                             .icon(assets::IconName::RefreshCw)
-                            .tooltip(label("refresh"))
-                            .accessibility_label(label("refresh"))
+                            .tooltip(label("common.refresh"))
+                            .accessibility_label(label("common.refresh"))
                             .on_click(cx.listener(|s, _, _, cx| {
                                 s.presets.sync(None, cx);
                                 cx.notify();
@@ -146,9 +146,9 @@ impl Search {
             )
             .when_some(p.pending.as_ref(), |d, change| {
                 let key = if change.new.is_some() {
-                    "search_preset_replace"
+                    "search.preset.replace"
                 } else {
-                    "search_preset_remove"
+                    "search.preset.remove"
                 };
                 d.child(
                     row()
@@ -160,7 +160,7 @@ impl Search {
                         .child(
                             Button::new("search-preset-ok")
                                 .small()
-                                .label(label("ok"))
+                                .label(label("common.ok"))
                                 .on_click(cx.listener(|s, _, _, cx| {
                                     let change = s.presets.pending.take();
                                     s.presets.sync(change, cx);
@@ -170,7 +170,7 @@ impl Search {
                         .child(
                             Button::new("search-preset-cancel")
                                 .small()
-                                .label(label("cancel"))
+                                .label(label("common.cancel"))
                                 .on_click(cx.listener(|s, _, _, cx| {
                                     s.presets.pending = None;
                                     cx.notify();
@@ -182,7 +182,7 @@ impl Search {
                 d.child(div().text_xs().text_color(cx.theme().danger).child(text))
             })
             .child(
-                crate::form_section(label("search_presets"), cx)
+                crate::form_section(label("search.presets"), cx)
                     .min_h_24()
                     .pr_3()
                     .overflow_y_scrollbar()
@@ -192,9 +192,9 @@ impl Search {
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground)
                                 .child(label(if p.busy {
-                                    "loading"
+                                    "status.loading"
                                 } else {
-                                    "search_preset_empty"
+                                    "search.preset.empty"
                                 })),
                         )
                     })
@@ -208,7 +208,7 @@ impl Search {
                                 Button::new(("search-preset-load", i))
                                     .small()
                                     .disabled(disabled)
-                                    .label(label("search_preset_load"))
+                                    .label(label("search.preset.load"))
                                     .on_click(cx.listener(move |s, _, win, cx| {
                                         if let Some(data) = s.presets.saved.get(&load).cloned() {
                                             s.presets.name.update(cx, |f, cx| {
@@ -226,9 +226,9 @@ impl Search {
                                     .icon(assets::IconName::Trash)
                                     .accessibility_label(format!(
                                         "{} {name}",
-                                        label("search_preset_remove")
+                                        label("search.preset.remove")
                                     ))
-                                    .tooltip(label("search_preset_remove"))
+                                    .tooltip(label("search.preset.remove"))
                                     .on_click(cx.listener(move |s, _, _, cx| {
                                         s.presets.change(remove.clone(), None, cx)
                                     })),

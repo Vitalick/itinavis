@@ -489,7 +489,7 @@ async fn floating_sidebar_follows_focus_without_stealing_it(cx: &mut TestAppCont
     step(cx, "server-button", true);
     step(cx, "escape", false);
     step(cx, "server-button", true);
-    step(cx, "server_group_new", false);
+    step(cx, "server.groups.new", false);
     cx.update_window(window, |_, win, cx| {
         assert_eq!(win.find("server-group-name").focused(), Some(true));
         win.press("escape", cx);
@@ -540,21 +540,21 @@ async fn sidebar_context_menu_belongs_to_the_list_and_yields_to_rows(cx: &mut Te
             assert_eq!(win.find_all("popup-menu").len(), 1, "{target}");
             let mut menu = win.within("popup-menu");
             let commands: &[&str] = match target {
-                "server" => &["ssh_edit", "server_double_click"],
-                "group" => &["server_group_rename"],
+                "server" => &["ssh.prompt.edit", "server.connection.double_click"],
+                "group" => &["server.groups.rename"],
                 _ => &[
-                    "ssh_new",
-                    "server_group_new",
-                    "legacy_menu",
-                    "server_double_click",
-                    "server_clear_catalog",
+                    "ssh.profile.new",
+                    "server.groups.new",
+                    "legacy.menu",
+                    "server.connection.double_click",
+                    "server.catalog.clear_catalog",
                 ],
             };
             for key in commands {
                 assert!(menu.find_by_label(&itinavis::label(key)).visible(), "{key}");
             }
             if target == "empty" {
-                let action = menu.find_by_label(&itinavis::label("server_group_new"));
+                let action = menu.find_by_label(&itinavis::label("server.groups.new"));
                 menu.click(action.path().last().unwrap().clone(), cx);
             } else {
                 win.press("escape", cx);
@@ -603,7 +603,7 @@ async fn sidebar_can_remove_empty_groups_and_review_the_full_catalogue(cx: &mut 
             match key {
                 "context" => win.right_click("server-group-Other", cx),
                 "up" | "enter" | "delete" => win.press(key, cx),
-                "server_clear_catalog" => {
+                "server.catalog.clear_catalog" => {
                     let mut menu = win.within("popup-menu");
                     let action = menu.find_by_label(&itinavis::label(key));
                     menu.click(action.path().last().unwrap().clone(), cx);
@@ -679,11 +679,21 @@ async fn sidebar_can_remove_empty_groups_and_review_the_full_catalogue(cx: &mut 
         assert_eq!(store.checked, [1].into());
         assert!(store.checked_groups.is_empty());
     });
-    for key in ["server-manage", "server_clear_catalog", "clear", "cancel"] {
+    for key in [
+        "server-manage",
+        "server.catalog.clear_catalog",
+        "clear",
+        "cancel",
+    ] {
         action(cx, key);
     }
     assert_eq!(catalog::load(&path).unwrap(), after);
-    for key in ["server-manage", "server_clear_catalog", "clear", "ok"] {
+    for key in [
+        "server-manage",
+        "server.catalog.clear_catalog",
+        "clear",
+        "ok",
+    ] {
         action(cx, key);
     }
     let empty = catalog::load(&path).unwrap();
@@ -955,7 +965,7 @@ async fn compact_rows_select_without_checks_and_clear_search_in_place(cx: &mut T
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         let mut menu = win.within("popup-menu");
-        let action = menu.find_by_label(&itinavis::label("server_show_details"));
+        let action = menu.find_by_label(&itinavis::label("server.show_details"));
         menu.click(action.path().last().unwrap().clone(), cx);
     })
     .unwrap();
@@ -988,7 +998,7 @@ async fn compact_rows_select_without_checks_and_clear_search_in_place(cx: &mut T
         win.click("server-manage", cx);
         win.render_frame(cx);
         let mut menu = win.within("popup-menu");
-        let action = menu.find_by_label(&itinavis::label("server_show_details"));
+        let action = menu.find_by_label(&itinavis::label("server.show_details"));
         menu.click(action.path().last().unwrap().clone(), cx);
     })
     .unwrap();
@@ -1024,9 +1034,9 @@ async fn double_click_follows_saved_defaults_and_profile_overrides(cx: &mut Test
             win.render_frame(cx);
             let mut menu = win.within("popup-menu");
             let action = menu.find_by_label(&itinavis::label(if profile.is_some() {
-                "ssh_edit"
+                "ssh.prompt.edit"
             } else {
-                "server_default_settings"
+                "server.catalog.default_settings"
             }));
             menu.click(action.path().last().unwrap().clone(), cx);
         })
@@ -1035,7 +1045,7 @@ async fn double_click_follows_saved_defaults_and_profile_overrides(cx: &mut Test
         if profile.is_some() {
             cx.update_window(window, |_, win, cx| {
                 win.render_frame(cx);
-                win.click("server_options", cx);
+                win.click("server.options", cx);
             })
             .unwrap();
             cx.run_until_parked();
@@ -1124,7 +1134,7 @@ async fn launch_submenus_apply_immediately_without_losing_selection(cx: &mut Tes
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             let mut menu = win.within("popup-menu");
-            let action = menu.find_by_label(&itinavis::label("server_double_click"));
+            let action = menu.find_by_label(&itinavis::label("server.connection.double_click"));
             menu.click(action.path().last().unwrap().clone(), cx);
         })
         .unwrap();

@@ -45,14 +45,14 @@ fn byte_limits_are_inclusive_and_reject_invalid_bounds() {
     ] {
         assert_eq!(
             Query::new(["", "", min, max], false, false).err(),
-            Some("search_numbers")
+            Some("search.error.numbers")
         );
     }
     let huge = "x".repeat(4097);
     for fields in [[huge.as_str(), "", "", ""], ["", huge.as_str(), "", ""]] {
         assert_eq!(
             Query::new(fields, false, false).err(),
-            Some("search_too_long")
+            Some("search.error.too_long")
         );
     }
 }
@@ -369,23 +369,23 @@ async fn criteria_tabs_keep_values_and_apply_hidden_filters(cx: &mut TestAppCont
     let (window, _) = open_search(cx).await;
     frame(cx, window, |win, cx| {
         win.input("*.txt", cx);
-        win.click("search_advanced", cx);
+        win.click("search.advanced", cx);
     });
     frame(cx, window, |win, cx| {
         win.click("search_min_size", cx);
         win.input("7", cx);
-        win.click("search_general", cx);
+        win.click("search.general", cx);
     });
     frame(cx, window, |win, cx| {
         win.click("search_content", cx);
         win.input("^cont", cx);
-        win.click("search_content_regex", cx);
+        win.click("search.content.regex", cx);
     });
     for tab in [
-        "search_advanced",
-        "search_plugins",
-        "search_presets",
-        "search_general",
+        "search.advanced",
+        "search.plugins",
+        "search.presets",
+        "search.general",
     ] {
         frame(cx, window, |win, cx| win.click(tab, cx));
     }
@@ -397,7 +397,7 @@ async fn criteria_tabs_keep_values_and_apply_hidden_filters(cx: &mut TestAppCont
     frame(cx, window, |win, cx| {
         assert!(win.find(("search-result", 0usize)).visible());
         assert!(win.try_find(("search-result", 1usize)).is_none());
-        win.click("search_reset", cx);
+        win.click("search.reset", cx);
     });
     frame(cx, window, |win, _| {
         assert_eq!(win.find("search_mask").value(), Some(""));
@@ -530,12 +530,12 @@ async fn result_sort_filter_copy_and_remove_keep_the_source_intact(cx: &mut Test
             menu.click(action.path().last().unwrap().clone(), cx);
         });
     };
-    frame(cx, window, |win, cx| win.click("search_result_name", cx));
+    frame(cx, window, |win, cx| win.click("search.results.name", cx));
     frame(cx, window, |win, _| {
         let first = win.find(("search-result", 0usize));
         assert!(first.label().unwrap().ends_with("result.TXT"));
     });
-    menu_action(cx, 0usize, "search_result_copy_all");
+    menu_action(cx, 0usize, "search.results.copy_all");
     let base = Path::new("/root");
     let first = base.join("sub").join("result.TXT");
     let second = base.join("root.txt");
@@ -548,7 +548,7 @@ async fn result_sort_filter_copy_and_remove_keep_the_source_intact(cx: &mut Test
             text.lines().map(Path::new).collect::<Vec<_>>(),
             [first.as_path(), second.as_path()]
         );
-        win.click("search_result_path", cx);
+        win.click("search.results.path", cx);
     });
     frame(cx, window, |win, _| {
         assert_eq!(
@@ -556,7 +556,7 @@ async fn result_sort_filter_copy_and_remove_keep_the_source_intact(cx: &mut Test
             Some("root.txt")
         );
     });
-    menu_action(cx, 1usize, "search_result_copy");
+    menu_action(cx, 1usize, "search.results.copy");
     frame(cx, window, |win, cx| {
         let text = cx
             .read_from_clipboard()
@@ -586,7 +586,7 @@ async fn result_sort_filter_copy_and_remove_keep_the_source_intact(cx: &mut Test
         win.click("result-filter", cx);
         win.input("sub/res", cx);
     });
-    menu_action(cx, 0usize, "search_result_remove");
+    menu_action(cx, 0usize, "search.results.remove");
     frame(cx, window, |win, cx| {
         assert!(win.try_find(("search-result", 0usize)).is_none());
         assert_eq!(pane.read(cx).folder.path, base);
@@ -650,7 +650,7 @@ async fn result_panel_keeps_the_filtered_order_and_navigates_the_real_pane(
         win.click("result-filter", cx);
         win.input(".txt", cx);
     });
-    frame(cx, window, |win, cx| win.click("search_result_name", cx));
+    frame(cx, window, |win, cx| win.click("search.results.name", cx));
     frame(cx, window, |win, cx| win.click("search-show-panel", cx));
     frame(cx, window, |win, cx| {
         assert!(win.try_find("search-go").is_none());

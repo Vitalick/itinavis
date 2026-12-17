@@ -37,7 +37,7 @@ fn unchanged(base: &Settings, original: &Option<Vec<u8>>) -> io::Result<()> {
         return Err(io::Error::other(error.clone()));
     }
     if &current()? != original {
-        return Err(io::Error::other(label("import_stale")));
+        return Err(io::Error::other(label("import.stale")));
     }
     Ok(())
 }
@@ -91,9 +91,9 @@ impl Workspace {
             let original = original.clone();
             let owner = owner.clone();
             d.confirm()
-                .title(label("undo_import"))
-                .description(label("undo_import_help"))
-                .footer(commands::buttons("undo_import"))
+                .title(label("import.undo"))
+                .description(label("import.undo_help"))
+                .footer(commands::buttons("import.undo"))
                 .on_ok(move |_, _, cx| {
                     let _ = owner.update(cx, |w, cx| match restore(&w.settings, &original) {
                         Ok(next) => w.install_import(next, cx),

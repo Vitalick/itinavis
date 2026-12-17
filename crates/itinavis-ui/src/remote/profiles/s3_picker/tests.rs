@@ -76,7 +76,7 @@ async fn s3_picker_uses_explicit_region_and_confirms_custom_origin_before_query(
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        win.click("s3_regions", cx);
+        win.click("s3.buckets_list.regions", cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -112,13 +112,13 @@ async fn s3_picker_uses_explicit_region_and_confirms_custom_origin_before_query(
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert_eq!(text(&manager.read(cx).storage.region, cx), "eu-west-2");
-        win.click("s3_buckets", cx);
+        win.click("s3.buckets_list.buckets", cx);
     })
     .unwrap();
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert!(win.find("s3_load_buckets").visible());
+        assert!(win.find("s3.buckets_list.load").visible());
         win.press("escape", cx);
         manager.update(cx, |m, cx| {
             m.apply_s3_choice(

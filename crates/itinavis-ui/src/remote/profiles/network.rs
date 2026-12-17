@@ -24,9 +24,9 @@ impl Forward {
             enabled: rule.enabled,
             remote: rule.remote,
             dynamic: rule.dynamic,
-            listen: input("forward_listen", port(rule.listen_port)),
-            host: input("forward_target", rule.host.clone()),
-            port: input("forward_port", port(rule.port)),
+            listen: input("forward.listen", port(rule.listen_port)),
+            host: input("forward.target", rule.host.clone()),
+            port: input("forward.port", port(rule.port)),
         }
     }
 
@@ -52,11 +52,11 @@ impl Forward {
 
 fn direction(remote: bool, dynamic: bool) -> String {
     label(if dynamic {
-        "forward_dynamic"
+        "forward.dynamic"
     } else if remote {
-        "forward_remote"
+        "forward.remote"
     } else {
-        "forward_local"
+        "forward.local"
     })
 }
 
@@ -70,9 +70,9 @@ pub(super) fn summary(rules: &[PortForward]) -> String {
             format!(
                 "{} · {} {}{}",
                 label(if r.enabled {
-                    "forward_enabled"
+                    "forward.enabled"
                 } else {
-                    "forward_disabled"
+                    "forward.disabled"
                 }),
                 direction(r.remote, r.dynamic),
                 r.listen_port,
@@ -108,12 +108,12 @@ impl Manager {
                         div()
                             .flex_1()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(label("server_forwards")),
+                            .child(label("server.connection.forwards")),
                     )
                     .child(
                         Button::new("forward-add")
                             .small()
-                            .label(label("server_forward_add"))
+                            .label(label("server.connection.forward_add"))
                             .disabled(busy)
                             .on_click(cx.listener(|m, _, win, cx| {
                                 let rule = PortForward {
@@ -131,18 +131,18 @@ impl Manager {
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(label("server_forward_hint")),
+                    .child(label("server.connection.forward_hint")),
             )
             .when(batch, |d| {
                 d.child(
                     Checkbox::new("change-server_forwards")
-                        .label(label("server_forward_batch"))
-                        .checked(self.changes.contains("server_forwards"))
+                        .label(label("server.connection.forward_batch"))
+                        .checked(self.changes.contains("server.connection.forwards"))
                         .on_change(cx.listener(|m, on, _, cx| {
                             if *on {
-                                m.changes.insert("server_forwards");
+                                m.changes.insert("server.connection.forwards");
                             } else {
-                                m.changes.remove("server_forwards");
+                                m.changes.remove("server.connection.forwards");
                             }
                             cx.notify();
                         })),
@@ -171,7 +171,7 @@ impl Manager {
                             .gap_1()
                             .child(
                                 Checkbox::new(("forward-enabled", i))
-                                    .label(label("forward_enabled"))
+                                    .label(label("forward.enabled"))
                                     .disabled(busy)
                                     .checked(f.enabled)
                                     .on_change(cx.listener(move |m, v, _, cx| {
@@ -213,8 +213,8 @@ impl Manager {
                                     .xsmall()
                                     .ghost()
                                     .icon(assets::IconName::Trash)
-                                    .accessibility_label(label("menu_delete"))
-                                    .tooltip(label("menu_delete"))
+                                    .accessibility_label(label("menu.items.delete"))
+                                    .tooltip(label("menu.items.delete"))
                                     .disabled(busy)
                                     .on_click(cx.listener(move |m, _, _, cx| {
                                         m.forwards.remove(i);
@@ -227,13 +227,13 @@ impl Manager {
                             .flex()
                             .items_center()
                             .gap_1()
-                            .child(div().w(rems(7.)).child(input("forward_listen", &f.listen)))
+                            .child(div().w(rems(7.)).child(input("forward.listen", &f.listen)))
                             .when(f.dynamic, |d| {
                                 d.child(
                                     div()
                                         .flex_1()
                                         .text_xs()
-                                        .child(label("forward_dynamic_hint")),
+                                        .child(label("forward.dynamic_hint")),
                                 )
                             })
                             .when(!f.dynamic, |d| {
@@ -242,9 +242,9 @@ impl Manager {
                                         div()
                                             .min_w_0()
                                             .flex_1()
-                                            .child(input("forward_target", &f.host)),
+                                            .child(input("forward.target", &f.host)),
                                     )
-                                    .child(div().w(rems(8.)).child(input("forward_port", &f.port)))
+                                    .child(div().w(rems(8.)).child(input("forward.port", &f.port)))
                             }),
                     )
             }))

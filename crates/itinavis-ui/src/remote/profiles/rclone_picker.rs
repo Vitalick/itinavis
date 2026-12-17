@@ -21,7 +21,7 @@ struct RemoteList {
 impl Manager {
     pub(super) fn pick_remote(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         if !enabled(Plugin::Rclone) {
-            self.error = Some("plugin_unavailable");
+            self.error = Some("plugins.unavailable");
             cx.notify();
             return;
         }
@@ -57,7 +57,7 @@ impl Manager {
         });
         win.open_dialog(cx, move |dialog, win, _| {
             dialog
-                .title(label("rclone_remotes"))
+                .title(label("rclone.remotes"))
                 .width((win.viewport_size().width - px(32.)).min(win.rem_size() * 34.))
                 .child(list.clone())
         });
@@ -72,7 +72,7 @@ impl Manager {
         cx: &mut Context<Self>,
     ) {
         if self.storage.generation != generation
-            || value(&self.storage.kind, cx) != "storage_rclone"
+            || value(&self.storage.kind, cx) != "storage.rclone"
         {
             return;
         }
@@ -106,21 +106,21 @@ impl Render for RemoteList {
             .map(|r| r.backend.clone())
             .collect::<BTreeSet<_>>();
         let empty = if self.loading {
-            "loading"
+            "status.loading"
         } else if self.entries.is_empty() {
-            "rclone_empty"
+            "rclone.empty"
         } else {
-            "s3_no_matches"
+            "s3.buckets_list.no_matches"
         };
         let filter = Button::new("remote-backend")
             .small()
             .dropdown_caret(true)
-            .label(self.backend.clone().unwrap_or_else(|| label("rclone_all")))
+            .label(self.backend.clone().unwrap_or_else(|| label("rclone.all")))
             .disabled(types.len() < 2)
             .dropdown_menu(move |mut menu, _, _| {
                 for backend in std::iter::once(None).chain(types.iter().cloned().map(Some)) {
                     let owner = owner.clone();
-                    let title = backend.clone().unwrap_or_else(|| label("rclone_all"));
+                    let title = backend.clone().unwrap_or_else(|| label("rclone.all"));
                     menu = menu.item(PopupMenuItem::new(title).on_click(move |_, win, cx| {
                         let _ = owner.update(cx, |list, cx| {
                             list.backend = backend.clone();
@@ -141,7 +141,7 @@ impl Render for RemoteList {
         let entries = filtered(&self.entries, self.backend.as_deref());
         view = view.child(
             crate::controls::filter_command(&self.command)
-                .placeholder(label("rclone_find"))
+                .placeholder(label("rclone.find"))
                 .max_h(win.viewport_size().height * 0.4)
                 .items(entries.map(|r| {
                     CommandItem::new()

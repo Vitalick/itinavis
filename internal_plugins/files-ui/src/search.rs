@@ -121,18 +121,19 @@ impl Drop for Search {
     }
 }
 
-const FIELDS: [&str; 11] = [
-    "search_mask",
-    "search_content",
-    "search_min_size",
-    "search_max_size",
-    "search_roots",
-    "search_depth",
-    "search_exclude",
-    "search_from",
-    "search_until",
-    "search_age",
-    "search_older",
+// Keep preset field IDs independent of the translation catalog.
+const FIELDS: [(&str, &str); 11] = [
+    ("search_mask", "search.names.mask"),
+    ("search_content", "search.content.pattern"),
+    ("search_min_size", "search.size.min"),
+    ("search_max_size", "search.size.max"),
+    ("search_roots", "search.scope.roots"),
+    ("search_depth", "search.scope.depth"),
+    ("search_exclude", "search.scope.exclude"),
+    ("search_from", "search.date.from"),
+    ("search_until", "search.date.until"),
+    ("search_age", "search.date.age"),
+    ("search_older", "search.date.older"),
 ];
 
 // A disconnected SSH session can keep its file pane (and cached listing)
@@ -197,7 +198,9 @@ impl FilePane {
                 running: None,
                 started: false,
                 stopped: false,
-                error: self.search_offline.then(|| label("search_source_closed")),
+                error: self
+                    .search_offline
+                    .then(|| label("search.results.source_closed")),
             }
         });
         self.open_search_tab(search, win, cx);
@@ -209,7 +212,7 @@ impl Search {
         self.scan.cancel();
         self.running = None;
         self.stopped = false;
-        self.error = Some(label("search_source_closed"));
+        self.error = Some(label("search.results.source_closed"));
         cx.notify();
     }
 
@@ -221,10 +224,10 @@ impl Search {
         std::array::from_fn(|i| {
             let field = cx.new(|cx| {
                 InputState::new(win, cx)
-                    .placeholder(label(if FIELDS[i] == "search_depth" {
-                        "search_all_depths"
+                    .placeholder(label(if FIELDS[i].0 == "search_depth" {
+                        "search.scope.all_depths"
                     } else {
-                        FIELDS[i]
+                        FIELDS[i].1
                     }))
                     .default_value(values[i].clone())
             });
@@ -246,7 +249,7 @@ impl Search {
         let name = self.presets.name.read(cx).value();
         self.presets.name = cx.new(|cx| {
             InputState::new(win, cx)
-                .placeholder(label("search_preset_name"))
+                .placeholder(label("search.preset.name"))
                 .default_value(name)
         });
         self.rebind_filter(win, cx);
@@ -293,7 +296,7 @@ impl Search {
         self.error = self
             .location(cx)
             .is_none()
-            .then(|| label("search_source_closed"));
+            .then(|| label("search.results.source_closed"));
         self.started = false;
         self.stopped = false;
         self.cursor = None;
@@ -315,7 +318,7 @@ impl Search {
 
     fn start(&mut self, cx: &mut Context<Self>) {
         let Some(root) = self.location(cx) else {
-            self.error = Some(label("search_source_closed"));
+            self.error = Some(label("search.results.source_closed"));
             cx.notify();
             return;
         };
@@ -403,13 +406,13 @@ impl Render for Search {
         let busy = self.running.is_some();
         let online = self.location(cx).is_some();
         let mut state = if busy {
-            label("search_running")
+            label("search.progress.running")
         } else if self.stopped {
-            label("search_stopped")
+            label("search.progress.stopped")
         } else if self.results.limited {
-            label("search_limited")
+            label("search.progress.limited")
         } else if self.started {
-            label("search_results")
+            label("search.results.title")
         } else {
             String::new()
         };
@@ -418,18 +421,18 @@ impl Render for Search {
                 state = format!(
                     "{} · {state}",
                     label(if self.results.server_text {
-                        "search_server_text"
+                        "search.progress.server_text"
                     } else {
-                        "search_server_tree"
+                        "search.progress.server_tree"
                     })
                 );
             }
             state.push_str(&format!(
                 " {}   ·   {} {}   ·   {} {}",
                 self.results.hits.len(),
-                label("search_visited"),
+                label("search.progress.visited"),
                 self.results.visited,
-                label("search_skipped"),
+                label("search.progress.skipped"),
                 self.results.skipped
             ));
         }
@@ -481,7 +484,11 @@ impl Render for Search {
                             .small()
                             .disabled(!busy && !online)
                             .primary()
-                            .label(label(if busy { "search_stop" } else { "search_start" }))
+                            .label(label(if busy {
+                                "search.progress.stop"
+                            } else {
+                                "search.start"
+                            }))
                             .on_click(cx.listener(|s, _, _, cx| {
                                 if s.running.is_some() {
                                     s.scan.cancel();
@@ -513,7 +520,7 @@ impl Render for Search {
                                     Button::new("result-preview")
                                         .small()
                                         .ghost()
-                                        .label(format!("{}  F3", label("preview")))
+                                        .label(format!("{}  F3", label("common.preview")))
                                         .on_click(cx.listener(|s, _, win, cx| {
                                             if let Some(i) = s.cursor.or_else(|| s.first_result()) {
                                                 s.preview(i, win, cx);
@@ -526,7 +533,7 @@ impl Render for Search {
                             d.child(
                                 Button::new("search-show-panel")
                                     .small()
-                                    .label(label("search_show_panel"))
+                                    .label(label("search.results.show_panel"))
                                     .on_click(cx.listener(|s, _, win, cx| s.show_results(win, cx))),
                             )
                         }),
@@ -552,9 +559,9 @@ impl Render for Search {
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
                         .child(label(if self.root.remote {
-                            "search_remote_hint"
+                            "search.results.remote_hint"
                         } else {
-                            "search_hint"
+                            "search.results.hint"
                         })),
                 )
             })

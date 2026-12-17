@@ -66,14 +66,14 @@ impl Column {
     fn render(&self, pane: &FilePane, cx: &Context<FilePane>) -> impl IntoElement + Styled + use<> {
         let path = self.path.clone();
         let message = if self.load.is_some() {
-            Some(label("loading"))
+            Some(label("status.loading"))
         } else if let Some(error) = &self.error {
-            Some(format!("{} · {error}", label("failed")))
+            Some(format!("{} · {error}", label("status.failed")))
         } else if self.visible.is_empty() {
             Some(label(if self.entries.is_empty() {
-                "empty"
+                "files.empty"
             } else {
-                "no_match"
+                "filter.no_match"
             }))
         } else {
             None

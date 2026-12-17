@@ -53,7 +53,7 @@ impl Workspace {
 
     fn exit_blocker(&self, cx: &App) -> Option<&'static str> {
         if self.files.keys().any(|id| self.locked(*id, cx)) {
-            return Some("terminal_locked");
+            return Some("terminal.lock.locked");
         }
         if self.files.values().any(|s| s.pane.read(cx).renaming(cx))
             || self
@@ -61,7 +61,7 @@ impl Workspace {
                 .as_ref()
                 .is_some_and(|editor| editor.read(cx).busy)
         {
-            return Some("working");
+            return Some("status.working");
         }
         None
     }
@@ -106,12 +106,12 @@ impl Workspace {
                 .width((win.rem_size() * 40.).min(win.viewport_size().width - px(32.)))
                 .overlay_closable(false)
                 .on_ok(|_, _, _| false)
-                .title(label("exit_title"));
+                .title(label("transfer.exit.title"));
             if w.transfers.exit.stopping() {
                 return dialog
                     .keyboard(false)
                     .close_button(false)
-                    .child(label("exit_wait"));
+                    .child(label("transfer.exit.wait"));
             }
             let mut seen = std::collections::HashSet::new();
             let sessions = w
@@ -137,7 +137,7 @@ impl Workspace {
                 .unwrap_or_default();
             let jobs = w.transfers.jobs.iter().filter(|j| j.pending()).map(|j| {
                 let status = if j.progress.paused() {
-                    label("paused")
+                    label("status.paused")
                 } else {
                     j.summary()
                 };
@@ -158,12 +158,15 @@ impl Workspace {
                         .gap_1()
                         .text_sm()
                         .when(!drafts.is_empty(), |d| {
-                            d.child(label("doc_dirty")).child(drafts.join("\n"))
+                            d.child(label("editor.dirty")).child(drafts.join("\n"))
                         })
                         .when(!sessions.is_empty(), |d| {
-                            d.child(label("exit_sessions")).child(sessions.join("\n"))
+                            d.child(label("transfer.exit.sessions"))
+                                .child(sessions.join("\n"))
                         })
-                        .when(busy, |d| d.child(label("exit_jobs")).children(jobs)),
+                        .when(busy, |d| {
+                            d.child(label("transfer.exit.jobs")).children(jobs)
+                        }),
                 )
                 .on_close(move |_, _, cx| {
                     let _ = dismiss.update(cx, |w, _| w.transfers.exit = Exit::Idle);
@@ -174,16 +177,18 @@ impl Workspace {
                         .flex_wrap()
                         .justify_end()
                         .gap_2()
-                        .child(Button::new("exit-cancel").label(label("cancel")).on_click(
-                            move |_, win, cx| {
-                                let _ = cancel.update(cx, |w, _| w.transfers.exit = Exit::Idle);
-                                win.close_dialog(cx);
-                            },
-                        ))
+                        .child(
+                            Button::new("exit-cancel")
+                                .label(label("common.cancel"))
+                                .on_click(move |_, win, cx| {
+                                    let _ = cancel.update(cx, |w, _| w.transfers.exit = Exit::Idle);
+                                    win.close_dialog(cx);
+                                }),
+                        )
                         .when(busy, |d| {
                             d.child(
                                 Button::new("exit-review")
-                                    .label(label("exit_review"))
+                                    .label(label("transfer.exit.review"))
                                     .on_click(move |_, win, cx| {
                                         win.close_dialog(cx);
                                         let _ = review
@@ -194,7 +199,11 @@ impl Workspace {
                         .child(
                             Button::new("exit-confirm")
                                 .danger()
-                                .label(label(if busy { "exit_stop" } else { "exit_confirm" }))
+                                .label(label(if busy {
+                                    "transfer.exit.stop"
+                                } else {
+                                    "transfer.exit.confirm"
+                                }))
                                 .on_click(move |_, win, cx| {
                                     let _ =
                                         confirm.update(cx, |w, cx| w.stop_and_exit(quit, win, cx));

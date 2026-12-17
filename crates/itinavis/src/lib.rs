@@ -122,21 +122,6 @@ impl Layout {
 mod tests {
     use super::*;
     #[test]
-    fn both_locales_cover_the_same_actions() {
-        let keys = |text: &'static str| {
-            text.lines()
-                .filter_map(|line| line.split_once(':').map(|(key, _)| key))
-                .collect::<std::collections::BTreeSet<_>>()
-        };
-        assert_eq!(
-            keys(include_str!("../locales/en.yml")),
-            keys(include_str!("../locales/ru.yml"))
-        );
-        assert_eq!(rust_i18n::t!("copy", locale = "ru"), "Копировать");
-        assert_eq!(rust_i18n::t!("operations", locale = "en"), "Operations");
-        assert_eq!(rust_i18n::t!("operations", locale = "ru"), "Операции");
-    }
-    #[test]
     fn moving_panes_keeps_existing_subtrees_and_display_order() {
         let mut tree = Layout::Pane(3);
         tree.split(3, 5, Axis::Rows);

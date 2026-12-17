@@ -3,13 +3,13 @@ use gpui_kit::component::input::{Input, InputState};
 use itinavis_analysis::search::{Index, Query};
 const PAGE: usize = 6;
 const KEYS: [&str; 7] = [
-    "name_part",
-    "snapshot_path",
-    "snapshot_ext",
-    "min_bytes",
-    "snapshot_max",
-    "snapshot_since",
-    "snapshot_before",
+    "filter.name_part",
+    "snapshot.path",
+    "snapshot.ext",
+    "filter.min_bytes",
+    "snapshot.max",
+    "snapshot.since",
+    "snapshot.before",
 ];
 
 struct Search<T: TileHost> {
@@ -58,7 +58,7 @@ pub(super) fn snapshot_search<T: TileHost>(host: &T, win: &mut Window, cx: &mut 
         s
     });
     win.open_dialog(cx, move |d, win, _| {
-        d.title(label("snapshot_search"))
+        d.title(label("snapshot.search"))
             .w((win.viewport_size().width - px(36.)).min(px(650.)))
             .child(form.clone())
     });
@@ -109,7 +109,7 @@ impl<T: TileHost> Search<T> {
 
     fn run(&mut self, cx: &mut Context<Self>) {
         let Some(q) = self.query(cx) else {
-            self.error = Some(label("snapshot_invalid"));
+            self.error = Some(label("snapshot.invalid"));
             cx.notify();
             return;
         };
@@ -193,7 +193,7 @@ impl<T: TileHost> Render for Search<T> {
                         Button::new("snapshot-run")
                             .primary()
                             .small()
-                            .label(label("find"))
+                            .label(label("common.find"))
                             .disabled(self.busy)
                             .loading(self.busy)
                             .on_click(cx.listener(|s, _, _, cx| s.run(cx))),
@@ -204,7 +204,7 @@ impl<T: TileHost> Render for Search<T> {
                             .child(format!("{count} · {}/{pages}", self.page + 1)),
                     )
                     .when(!self.report.nodes[self.root].complete, |d| {
-                        d.child(label("partial"))
+                        d.child(label("usage.partial"))
                     })
                     .child(
                         Button::new("snapshot-prev")
@@ -273,7 +273,7 @@ impl<T: TileHost> Render for Search<T> {
                                 if opened {
                                     win.close_dialog(cx)
                                 } else {
-                                    s.error = Some(label("map_changed"));
+                                    s.error = Some(label("usage.map.changed"));
                                     cx.notify()
                                 }
                             }))

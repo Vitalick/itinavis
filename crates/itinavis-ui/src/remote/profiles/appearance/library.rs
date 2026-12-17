@@ -28,19 +28,19 @@ impl Manager {
             let owner = owner.clone();
             let preset = preset.clone();
             let key = if remove {
-                "server_palette_delete"
+                "server.colors.delete"
             } else if create {
-                "server_palette_save"
+                "server.colors.save"
             } else {
-                "server_palette_replace"
+                "server.colors.replace"
             };
             dialog
                 .confirm()
                 .title(label(key))
                 .footer(crate::commands::buttons(if remove {
-                    "delete"
+                    "common.delete"
                 } else {
-                    "ssh_save"
+                    "ssh.profile.save"
                 }))
                 .child(if create {
                     div()
@@ -50,9 +50,9 @@ impl Manager {
                         .child(
                             Input::new(&field)
                                 .id("server-palette-name")
-                                .aria_label(label("server_palette_name")),
+                                .aria_label(label("server.colors.name")),
                         )
-                        .child(div().text_xs().child(label("server_palette_hint_name")))
+                        .child(div().text_xs().child(label("server.colors.name_hint")))
                 } else {
                     div().child(name.clone().unwrap_or_default())
                 })
@@ -70,7 +70,7 @@ impl Manager {
                                     .keys()
                                     .any(|k| k.to_lowercase() == name.to_lowercase())
                             {
-                                m.error = Some("server_palette_duplicate");
+                                m.error = Some("server.colors.duplicate");
                                 cx.notify();
                                 return true;
                             }
@@ -113,7 +113,7 @@ impl Manager {
                 Button::new("server-palettes")
                     .small()
                     .dropdown_caret(true)
-                    .label(label("server_palette_library"))
+                    .label(label("server.colors.library"))
                     .disabled(busy || empty)
                     .dropdown_menu(move |mut menu, win, cx| {
                         menu = menu.scrollable(true);
@@ -136,8 +136,8 @@ impl Manager {
                         }
                         menu = menu.separator();
                         for (key, preset) in [
-                            ("server_palette_replace", Some(snapshot.clone())),
-                            ("server_palette_delete", None),
+                            ("server.colors.replace", Some(snapshot.clone())),
+                            ("server.colors.delete", None),
                         ] {
                             let editing = owner.clone();
                             let names = names.clone();
@@ -170,7 +170,7 @@ impl Manager {
                 Button::new("server-palette-save")
                     .small()
                     .disabled(busy)
-                    .label(label("server_palette_save"))
+                    .label(label("server.colors.save"))
                     .on_click(cx.listener(move |m, _, win, cx| {
                         m.edit_palette(None, Some(save.clone()), win, cx)
                     })),

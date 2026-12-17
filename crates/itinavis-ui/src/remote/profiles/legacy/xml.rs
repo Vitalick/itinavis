@@ -12,7 +12,7 @@ use zeroize::Zeroizing;
 #[cfg(test)]
 mod tests_extended;
 
-const INVALID: &str = "legacy_xml_invalid";
+const INVALID: &str = "legacy.xml.invalid";
 type Export = wire::Export<Emulation, PortForward>;
 
 /// # Safety
@@ -113,13 +113,13 @@ impl Plan {
         let parse = unsafe {
             itinavis_plugins::native_symbol::<rules::ReadXml>(Plugin::Import, rules::XML_SYMBOL)
         }
-        .ok_or("plugin_unavailable")?;
+        .ok_or("plugins.unavailable")?;
         let mut output = None::<Export>;
         let ctx = std::ptr::from_mut(&mut output).cast::<c_void>();
         // SAFETY: neither input nor output is moved or accessed until parse returns.
         match unsafe { parse(bytes.as_ptr(), bytes.len(), ctx, accept) } {
             rules::SUCCESS => (),
-            rules::INVALID_GROUP => return Err("server_group_error"),
+            rules::INVALID_GROUP => return Err("server.groups.error"),
             _ => return Err(INVALID),
         }
         let export = output.ok_or(INVALID)?;
@@ -145,7 +145,7 @@ impl Plan {
                 report: summary,
             } = row;
             if !catalog::valid_group(&group) {
-                return Err("server_group_error");
+                return Err("server.groups.error");
             }
             let mut report = Report {
                 also_sftp: summary.also_sftp,
@@ -159,16 +159,16 @@ impl Plan {
             };
             let result = (|| {
                 match class {
-                    rules::LOCAL => return Err("legacy_local_shell"),
+                    rules::LOCAL => return Err("legacy.review.local_shell"),
                     rules::SSH | rules::SFTP | rules::FTP | rules::FTPS => (),
-                    _ => return Err("legacy_unsupported"),
+                    _ => return Err("legacy.unsupported"),
                 }
                 if draft
                     .profiles
                     .iter()
                     .any(|p| p.group == group && p.name.to_lowercase() == name.to_lowercase())
                 {
-                    return Err("legacy_duplicate");
+                    return Err("legacy.duplicate");
                 }
                 let mut profile = Session {
                     id: String::new(),
@@ -176,7 +176,7 @@ impl Plan {
                     protocol: protocol.clone(),
                     host,
                     username,
-                    port: port.ok_or("ssh_invalid_port")?,
+                    port: port.ok_or("ssh.profile.invalid_port")?,
                     initial_directory,
                     s3: None,
                 }
@@ -205,7 +205,7 @@ impl Plan {
                 name,
                 group,
                 protocol,
-                checked: reason.is_none() || reason == Some("legacy_method_required"),
+                checked: reason.is_none() || reason == Some("legacy.review.method_required"),
                 reason,
                 profile: result.ok(),
             });
@@ -235,7 +235,7 @@ mod tests {
         if super::super::enabled(Plugin::Import) {
             assert_eq!(result.unwrap().rows.len(), 3);
         } else {
-            assert_eq!(result.err(), Some("plugin_unavailable"));
+            assert_eq!(result.err(), Some("plugins.unavailable"));
         }
     }
 
@@ -255,7 +255,7 @@ mod tests {
             plan.skipped_plugins(),
             BTreeMap::from([("ftp", 2), ("sftp", 1)])
         );
-        assert_eq!(plan.rows[4].reason, Some("legacy_unsupported"));
+        assert_eq!(plan.rows[4].reason, Some("legacy.unsupported"));
         let imported = plan.apply(&base).unwrap();
         assert_eq!(imported.profiles.len(), 1);
         assert_eq!(
@@ -264,11 +264,11 @@ mod tests {
         );
         for row in &plan.rows[1..4] {
             assert!(!row.checked && !row.selectable() && !row.in_scope(true));
-            assert_eq!(row.reason, Some("plugin_unavailable"));
+            assert_eq!(row.reason, Some("plugins.unavailable"));
             assert!(row.profile.is_none());
         }
         plan.rows[1].checked = true;
-        assert_eq!(plan.apply(&base).err(), Some("plugin_unavailable"));
+        assert_eq!(plan.apply(&base).err(), Some("plugins.unavailable"));
     }
 
     #[test]
@@ -307,7 +307,7 @@ mod tests {
         let base = Catalog::default();
         let mut plan = Plan::xml(EXPORT, &base).unwrap();
         assert_eq!(plan.rows.len(), 3);
-        assert_eq!(plan.rows[2].reason, Some("legacy_unsupported"));
+        assert_eq!(plan.rows[2].reason, Some("legacy.unsupported"));
         let all = plan.apply(&base).unwrap();
         assert_eq!(all.profiles.len(), 2);
         let one = &all.profiles[0];
@@ -381,7 +381,7 @@ mod tests {
         );
         assert_eq!(p.prefs.remote_dir.as_deref(), Some("/home/data"));
         assert_eq!(p.agent.as_deref(), Some("ssh_prompts_auto"));
-        assert_eq!(plan.rows[1].reason, Some("legacy_local_shell"));
+        assert_eq!(plan.rows[1].reason, Some("legacy.review.local_shell"));
         assert!(
             !serde_json::to_string(&plan.apply(&catalog).unwrap())
                 .unwrap()
@@ -459,7 +459,7 @@ mod tests {
             assert_eq!(plan.rows.iter().filter(|r| r.checked).count(), 75);
             assert!(plan.rows[0].report.review.contains("Scrollback"));
             assert!(plan.rows[0].report.review.contains("Cols"));
-            assert_eq!(plan.rows[77].reason, Some("ssh_invalid_host"));
+            assert_eq!(plan.rows[77].reason, Some("ssh.profile.invalid_host"));
             let applied = plan.apply(&base).unwrap();
             assert_eq!(applied.profiles.len(), 75);
             assert_eq!(applied.profiles[0].group, "Отдел");

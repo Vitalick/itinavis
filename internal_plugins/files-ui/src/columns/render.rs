@@ -341,7 +341,7 @@ impl FilePane {
                 self.column_value(entry, &field.id)
             };
             let missing = value.is_none();
-            let text = value.unwrap_or_else(|| label("field_none"));
+            let text = value.unwrap_or_else(|| label("columns.none"));
             cell.px_1()
                 .child(
                     div()
@@ -374,11 +374,13 @@ impl FilePane {
         cx: &mut Context<Self>,
     ) -> Div {
         let message = if self.history.is_empty() && self.load.is_some() {
-            self.loading_message().is_none().then(|| label("loading"))
+            self.loading_message()
+                .is_none()
+                .then(|| label("status.loading"))
         } else if self.entries.is_empty() && !self.hidden.is_empty() {
-            Some(label("no_match"))
+            Some(label("filter.no_match"))
         } else if self.entries.is_empty() && self.error.is_none() {
-            Some(label("empty"))
+            Some(label("files.empty"))
         } else {
             None
         };
@@ -564,7 +566,7 @@ impl FilePane {
                                 Button::new(key)
                                     .ghost()
                                     .small()
-                                    .label(label(key))
+                                    .label(column_title(key))
                                     .on_click(cx.listener(move |p, _, _, cx| p.sort(size, cx)))
                             }))
                             .into_any_element()
@@ -584,20 +586,20 @@ impl FilePane {
                             assets::IconName::Columns3
                         })
                         .accessibility_label(label(if self.brief() {
-                            "detail_mode"
+                            "files.view.detail"
                         } else {
-                            "menu_brief"
+                            "menu.items.brief"
                         }))
                         .tooltip(if self.brief() {
                             format!(
                                 "{} · {}",
-                                label("detail_mode"),
+                                label("files.view.detail"),
                                 itinavis::shortcut("Ctrl+F2")
                             )
                         } else {
                             format!(
                                 "{} · {}",
-                                label("menu_brief"),
+                                label("menu.items.brief"),
                                 itinavis::shortcut("Ctrl+F1")
                             )
                         })
@@ -612,8 +614,8 @@ impl FilePane {
                     .ghost()
                     .small()
                     .icon(assets::IconName::Settings)
-                    .accessibility_label(label("field_menu"))
-                    .tooltip(label("field_menu"))
+                    .accessibility_label(label("columns.editor.menu"))
+                    .tooltip(label("columns.editor.menu"))
                     .dropdown_menu(move |menu, _, cx| {
                         let Some(entity) = owner.upgrade() else {
                             return menu;

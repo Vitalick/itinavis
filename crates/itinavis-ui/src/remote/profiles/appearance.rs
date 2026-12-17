@@ -76,7 +76,7 @@ fn color(value: Option<u32>, win: &mut Window, cx: &mut Context<Manager>) -> Col
 impl Form {
     pub(super) fn new(win: &mut Window, cx: &mut Context<Manager>) -> Self {
         let mut field = || {
-            let f = cx.new(|cx| InputState::new(win, cx).placeholder(label("server_inherit")));
+            let f = cx.new(|cx| InputState::new(win, cx).placeholder(label("server.inherit")));
             cx.subscribe(&f, |m, _, event, cx| {
                 if matches!(event, InputEvent::Change) {
                     m.error = None;
@@ -155,7 +155,7 @@ impl Form {
         let retries = text(&self.keepalive_max, cx);
         let read = |f: &Color| f.read(cx).value().map(terminal::packed);
         Preferences {
-            terminal_scheme: (scheme != "server_inherit").then(|| scheme.to_owned()),
+            terminal_scheme: (scheme != "server.inherit").then(|| scheme.to_owned()),
             font_family: (!family.is_empty()).then_some(family),
             font_size: (!size.is_empty()).then(|| size.parse().unwrap_or(0)),
             face: self.face,
@@ -192,13 +192,17 @@ impl Manager {
     }
 
     fn apply_colors(&mut self, colors: &Preferences, win: &mut Window, cx: &mut Context<Self>) {
-        let scheme = colors.scheme().map_or("server_inherit", Scheme::key);
+        let scheme = colors.scheme().map_or("server.inherit", Scheme::key);
         self.scheme
             .update(cx, |f, cx| f.set_selected_value(&scheme, win, cx));
         self.appearance.load_colors(colors, win, cx);
         if self.page == Page::Batch {
-            self.changes
-                .extend(["ssh_scheme", "base_text", "base_bg", "server_ansi"]);
+            self.changes.extend([
+                "ssh.profile.scheme",
+                "settings.style.text",
+                "settings.style.background",
+                "server.colors.ansi",
+            ]);
         }
         cx.notify();
     }
@@ -216,7 +220,7 @@ impl Manager {
         Button::new("server-copy-colors")
             .small()
             .ghost()
-            .label(label("server_copy_colors"))
+            .label(label("server.copy_colors"))
             .disabled(data.busy || !data.data.profiles.iter().any(custom))
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, cx| {
@@ -261,8 +265,8 @@ impl Manager {
         let colors = palette.ansi_colors();
         let mut rows = div().flex().flex_col().flex_shrink_0().gap_1();
         for (name, field) in [
-            ("server_font", &form.font),
-            ("server_font_size", &form.size),
+            ("server.font.title", &form.font),
+            ("server.font.size", &form.size),
         ] {
             rows = rows.child(row(
                 name,
@@ -274,7 +278,7 @@ impl Manager {
                     .into_any_element(),
             ));
         }
-        rows = rows.child(row("server_face", self.face_editor(busy, cx)));
+        rows = rows.child(row("server.font.style", self.face_editor(busy, cx)));
         if let Err(key) = prefs.validate() {
             rows = rows.child(
                 div()
@@ -287,12 +291,12 @@ impl Manager {
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(label("server_font_fallback")),
+                    .child(label("server.font.fallback")),
             );
         }
         for (key, field) in [
-            ("base_text", &form.foreground),
-            ("base_bg", &form.background),
+            ("settings.style.text", &form.foreground),
+            ("settings.style.background", &form.background),
         ] {
             let reset = field.clone();
             rows = rows.child(row(
@@ -306,7 +310,7 @@ impl Manager {
                             ColorSelect::new(field)
                                 .small()
                                 .featured_colors(colors.map(|c| rgb(c).into()).to_vec())
-                                .placeholder(label("server_inherit"))
+                                .placeholder(label("server.inherit"))
                                 .accessibility_label(label(key)),
                         ),
                     )
@@ -314,7 +318,7 @@ impl Manager {
                         Button::new(("reset-color", field.entity_id()))
                             .small()
                             .ghost()
-                            .label(label("server_reset_color"))
+                            .label(label("server.colors.reset_color"))
                             .disabled(busy || field.read(cx).value().is_none())
                             .on_click(cx.listener(move |_, _, win, cx| {
                                 reset.update(cx, |f, cx| f.clear_value(win, cx));
@@ -348,9 +352,9 @@ impl Manager {
                     Button::new("server-ansi-toggle")
                         .small()
                         .label(label(if custom {
-                            "server_reset_ansi"
+                            "server.colors.reset_ansi"
                         } else {
-                            "server_edit_ansi"
+                            "server.colors.edit_ansi"
                         }))
                         .disabled(busy)
                         .on_click(cx.listener(move |m, _, win, cx| {
@@ -361,13 +365,13 @@ impl Manager {
                 )
                 .child(self.copy_colors_menu(cx)),
         );
-        rows.child(row("server_ansi", ansi.into_any_element()))
+        rows.child(row("server.colors.ansi", ansi.into_any_element()))
             .child(self.palette_library(scheme, &palette, busy, cx))
             .child(
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(label("server_palette_hint")),
+                    .child(label("server.colors.hint")),
             )
             .child(terminal::preview_with(&appearance, &palette, cx).max_h(rems(10.)))
     }
@@ -379,24 +383,28 @@ pub(super) fn apply_changes(
     fields: &BTreeSet<&str>,
     update: &mut impl FnMut(&'static str, String, String) -> bool,
 ) {
-    let inherited = || label("server_inherit");
+    let inherited = || label("server.inherit");
     let family = |name: &Option<String>| name.clone().unwrap_or_else(inherited);
     if update(
-        "server_font",
+        "server.font.title",
         family(&p.font_family),
         family(&patch.font_family),
     ) {
         p.font_family.clone_from(&patch.font_family);
     }
     let size = |v: Option<u16>| v.map_or_else(inherited, |n| n.to_string());
-    if update("server_font_size", size(p.font_size), size(patch.font_size)) {
+    if update("server.font.size", size(p.font_size), size(patch.font_size)) {
         p.font_size = patch.font_size;
     }
     extras::apply_changes(p, patch, update);
     let hex = |v: Option<u32>| v.map_or_else(inherited, |v| format!("#{v:06X}"));
     for (key, current, next) in [
-        ("base_text", &mut p.foreground, patch.foreground),
-        ("base_bg", &mut p.background, patch.background),
+        ("settings.style.text", &mut p.foreground, patch.foreground),
+        (
+            "settings.style.background",
+            &mut p.background,
+            patch.background,
+        ),
     ] {
         let next = next.filter(|_| fields.contains(key));
         if update(key, hex(*current), hex(next)) {
@@ -406,8 +414,10 @@ pub(super) fn apply_changes(
     let palette = |colors: Option<[u32; 16]>| {
         colors.map_or_else(inherited, |a| a.map(|c| hex(Some(c))).join(" "))
     };
-    let ansi = patch.ansi_colors.filter(|_| fields.contains("server_ansi"));
-    if update("server_ansi", palette(p.ansi_colors), palette(ansi)) {
+    let ansi = patch
+        .ansi_colors
+        .filter(|_| fields.contains("server.colors.ansi"));
+    if update("server.colors.ansi", palette(p.ansi_colors), palette(ansi)) {
         p.ansi_colors = ansi;
     }
 }
@@ -455,8 +465,8 @@ mod tests {
         apply_changes(
             &mut current,
             &defaults,
-            &["server_font_size", "base_text"].into(),
-            &mut |key, _, _| matches!(key, "server_font_size" | "base_text"),
+            &["server.font.size", "settings.style.text"].into(),
+            &mut |key, _, _| matches!(key, "server.font.size" | "settings.style.text"),
         );
         assert_eq!(current.font_size, defaults.font_size);
         assert_eq!(current.foreground, defaults.foreground);
@@ -466,12 +476,12 @@ mod tests {
                 && current.ansi_colors.is_none()
         );
         current.font_size = Some(97);
-        assert_eq!(current.validate(), Err("server_size_error"));
+        assert_eq!(current.validate(), Err("server.font.size_error"));
         current.font_size = None;
         current.foreground = Some(0x1000000);
-        assert_eq!(current.validate(), Err("server_rgb_error"));
+        assert_eq!(current.validate(), Err("server.colors.rgb_error"));
         current.font_family = Some("name\nline".into());
-        assert_eq!(current.validate(), Err("server_font_error"));
+        assert_eq!(current.validate(), Err("server.font.error"));
     }
 
     async fn test_window(
@@ -552,10 +562,10 @@ mod tests {
             .unwrap();
             cx.run_until_parked();
         };
-        click(cx, "server_options");
-        choose(cx, "server-face-weight", &label("server_face_bold"));
-        click(cx, "server_face_italic");
-        click(cx, "server_face_strike");
+        click(cx, "server.options");
+        choose(cx, "server-face-weight", &label("server.font.bold"));
+        click(cx, "server.font.italic");
+        click(cx, "server.font.strike");
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             win.scroll(
@@ -568,14 +578,22 @@ mod tests {
         cx.run_until_parked();
         click(cx, "server-add-key");
         choose(cx, "server-key-target-backspace", "HOME");
-        choose(cx, "server_logging", &label("terminal_log_text"));
-        click(cx, "server_keepalive_max");
+        choose(cx, "server.terminal.logging", &label("terminal.log.text"));
+        click(cx, "server.transport.keepalive_max");
         cx.update_window(window, |_, win, cx| win.input("8", cx))
             .unwrap();
         cx.run_until_parked();
-        choose(cx, "server_ip_family", "IPv4");
-        choose(cx, "server_nodelay", &label("server_option_off"));
-        choose(cx, "server_compression", &label("server_option_on"));
+        choose(cx, "server.transport.ip_family", "IPv4");
+        choose(
+            cx,
+            "server.transport.nodelay",
+            &label("server.transport.option_off"),
+        );
+        choose(
+            cx,
+            "server.transport.compression",
+            &label("server.transport.option_on"),
+        );
         let mut expected = before.clone();
         let p = &mut expected.profiles[0].prefs;
         p.face = Some(Face {
@@ -739,7 +757,10 @@ mod tests {
                 m.appearance
                     .size
                     .update(cx, |f, cx| f.set_value("invalid", win, cx));
-                assert_eq!(m.profile(cx).prefs.validate(), Err("server_size_error"));
+                assert_eq!(
+                    m.profile(cx).prefs.validate(),
+                    Err("server.font.size_error")
+                );
                 m.set_prefs(&Preferences::default(), win, cx);
                 assert_eq!(m.profile(cx).prefs, Preferences::default());
                 m.copy_colors(source_id, win, cx);
@@ -754,10 +775,12 @@ mod tests {
                     terminal_scheme: Some(Scheme::Light.key().into()),
                     ..Default::default()
                 };
-                let report = editor::apply_changes(&mut source, &preset, &["server_font"].into());
+                let report =
+                    editor::apply_changes(&mut source, &preset, &["server.font.title"].into());
                 assert_eq!(report.len(), 1);
                 assert_eq!(source.prefs.ansi_colors, prefs.ansi_colors);
-                let report = editor::apply_changes(&mut source, &preset, &["ssh_scheme"].into());
+                let report =
+                    editor::apply_changes(&mut source, &preset, &["ssh.profile.scheme"].into());
                 assert_eq!(report.len(), 4);
                 assert_eq!(source.prefs.ansi_colors, None);
                 assert_eq!(source.prefs.foreground, None);
@@ -768,7 +791,7 @@ mod tests {
         cx.run_until_parked();
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            win.click("ssh-scheme", cx);
+            win.click("ssh.profile.scheme", cx);
         })
         .unwrap();
         cx.run_until_parked();

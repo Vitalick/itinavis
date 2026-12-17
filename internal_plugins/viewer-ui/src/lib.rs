@@ -364,7 +364,7 @@ impl PreviewPane {
 
     fn media_view(&self, picture: &Picture, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let zoom_label = if self.actual_size {
-            label("preview_fit")
+            label("viewer.fit")
         } else {
             "100%".to_owned()
         };
@@ -385,8 +385,8 @@ impl PreviewPane {
                         .small()
                         .ghost()
                         .label("‹")
-                        .accessibility_label(label("preview_page_back"))
-                        .tooltip(label("preview_page_back"))
+                        .accessibility_label(label("viewer.page_back"))
+                        .tooltip(label("viewer.page_back"))
                         .disabled(doc.index == 0)
                         .on_click(cx.listener(|p, _, _, cx| p.turn(-1, cx))),
                 )
@@ -400,8 +400,8 @@ impl PreviewPane {
                         .small()
                         .ghost()
                         .label("›")
-                        .accessibility_label(label("preview_page_next"))
-                        .tooltip(label("preview_page_next"))
+                        .accessibility_label(label("viewer.page_next"))
+                        .tooltip(label("viewer.page_next"))
                         .disabled(doc.index + 1 == doc.count)
                         .on_click(cx.listener(|p, _, _, cx| p.turn(1, cx))),
                 );
@@ -411,7 +411,7 @@ impl PreviewPane {
                 let mut detail = div().text_xs().whitespace_nowrap();
                 if let Some(ext) = media::mismatched_extension(format, &self.name) {
                     detail = detail.text_color(cx.theme().warning).child(
-                        label("image_format_mismatch")
+                        label("viewer.image_format_mismatch")
                             .replace("{format}", &kind)
                             .replace("{ext}", ext),
                     );
@@ -508,7 +508,7 @@ impl Render for PreviewPane {
                     div().p_1().child(
                         Button::new("svg-image")
                             .small()
-                            .label(label("preview_image"))
+                            .label(label("viewer.background.image"))
                             .on_click(cx.listener(|pane, _, _, cx| {
                                 pane.remember_mode(Some(Mode::Formatted), cx);
                                 if let Some(picture) = pane.svg_picture.take() {
@@ -539,7 +539,7 @@ impl Render for PreviewPane {
                     .text_sm()
                     .child(div().truncate().child(self.name.clone()))
                     .child(
-                        label("preview_media_remote").replace(
+                        label("viewer.media.remote").replace(
                             "{limit}",
                             &self
                                 .rules
@@ -551,12 +551,12 @@ impl Render for PreviewPane {
                         d.child(format!(
                             "{} · {size} {}",
                             self.rules.size_units.format(size),
-                            label("unit")
+                            label("units.byte")
                         ))
                     })
                     .child(
                         Button::new("preview-download")
-                            .label(label("preview_media_load"))
+                            .label(label("viewer.media.load"))
                             .on_click(cx.listener(|pane, _, _, cx| {
                                 if let Content::Request(request) = &pane.content {
                                     pane.approved = true;
@@ -572,7 +572,7 @@ impl Render for PreviewPane {
                     )
                     .child(
                         Button::new("preview-cancel")
-                            .label(label("cancel"))
+                            .label(label("common.cancel"))
                             .on_click(cx.listener(|pane, _, _, cx| {
                                 pane.discard(cx);
                                 cx.notify();
@@ -580,9 +580,9 @@ impl Render for PreviewPane {
                     )
                     .into_any_element();
             }
-            Content::Idle => (String::new(), label("pick").into()),
-            Content::Loading => (String::new(), label("loading").into()),
-            Content::Error(e) => (label("failed"), e.clone()),
+            Content::Idle => (String::new(), label("viewer.pick").into()),
+            Content::Loading => (String::new(), label("status.loading").into()),
+            Content::Error(e) => (label("status.failed"), e.clone()),
             Content::Ready {
                 format,
                 body,
@@ -591,20 +591,20 @@ impl Render for PreviewPane {
                 ..
             } => {
                 let mut summary = match format {
-                    Format::Text | Format::Syntax(_) => label("text"),
-                    Format::Hex => label("hex"),
+                    Format::Text | Format::Syntax(_) => label("viewer.text"),
+                    Format::Hex => label("viewer.hex"),
                     Format::Custom(name) => name.clone(),
                 };
                 if *fallback {
                     summary.push_str(" · ");
-                    summary.push_str(&label("preview_fallback"));
+                    summary.push_str(&label("viewer.fallback"));
                 }
                 if *truncated {
                     summary.push_str(" · ");
-                    summary.push_str(&label("limit"));
+                    summary.push_str(&label("viewer.limit"));
                 }
                 let body = if body.is_empty() {
-                    label("emptyfile").into()
+                    label("viewer.empty").into()
                 } else {
                     body.clone()
                 };

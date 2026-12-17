@@ -18,18 +18,18 @@ fn search(
     replacement: Option<&str>,
 ) -> Result<Outcome, &'static str> {
     if pattern.is_empty() || pattern.len() > 4096 {
-        return Err("doc_invalid_pattern");
+        return Err("editor.search.invalid_pattern");
     }
     let re = RegexBuilder::new(pattern)
         .size_limit(1024 * 1024)
         .build()
-        .map_err(|_| "doc_invalid_pattern")?;
+        .map_err(|_| "editor.search.invalid_pattern")?;
     let Some(value) = replacement else {
         return re
             .find_at(text, start.min(text.len()))
             .or_else(|| re.find(text))
             .map(|hit| Outcome::Match(hit.range()))
-            .ok_or("doc_no_matches");
+            .ok_or("editor.search.no_matches");
     };
     let mut result = String::new();
     let mut previous = 0;
@@ -41,7 +41,7 @@ fn search(
             || result.len() + prefix.len() + value.len() > 4 * 1024 * 1024
             || clock.elapsed() > Duration::from_secs(3)
         {
-            return Err("doc_replace_limit");
+            return Err("editor.search.replace_limit");
         }
         result.push_str(prefix);
         result.push_str(value);
@@ -49,11 +49,11 @@ fn search(
         previous = hit.end();
     }
     if n == 0 {
-        return Err("doc_no_matches");
+        return Err("editor.search.no_matches");
     }
     result.push_str(&text[previous..]);
     if result.len() > 4 * 1024 * 1024 || result.lines().count() > 50_000 {
-        return Err("doc_replace_limit");
+        return Err("editor.search.replace_limit");
     }
     Ok(Outcome::Changed(result, n))
 }
@@ -67,16 +67,17 @@ impl Documents {
         let field = cx.new(|cx| {
             InputState::new(win, cx)
                 .default_value(tab.pattern.clone())
-                .placeholder(label("doc_pattern"))
+                .placeholder(label("editor.search.pattern"))
         });
-        let other = cx.new(|cx| InputState::new(win, cx).placeholder(label("doc_literal")));
+        let other =
+            cx.new(|cx| InputState::new(win, cx).placeholder(label("editor.search.literal")));
         let weak = cx.weak_entity();
         let id = tab.input.entity_id();
         let focus = field.clone();
         let key = if replace {
-            "doc_regex_replace"
+            "editor.search.regex_replace"
         } else {
-            "doc_regex"
+            "editor.search.regex"
         };
         win.open_alert_dialog(cx, move |dlg, _, _| {
             let weak = weak.clone();
@@ -88,11 +89,11 @@ impl Documents {
                 .child(
                     Input::new(&field)
                         .cleanable(true)
-                        .aria_label(label("doc_pattern")),
+                        .aria_label(label("editor.search.pattern")),
                 )
                 .when(replace, |d| {
-                    d.child(Input::new(&other).aria_label(label("doc_literal")))
-                        .child(label("doc_literal_hint"))
+                    d.child(Input::new(&other).aria_label(label("editor.search.literal")))
+                        .child(label("editor.search.literal_hint"))
                 })
                 .on_ok(move |_, win, cx| {
                     let pattern = query.read(cx).value().to_string();
@@ -127,7 +128,7 @@ impl Documents {
                                     }
                                     Ok(Outcome::Changed(text, n)) => {
                                         input.update(cx, |s, cx| s.replace_all(text, win, cx));
-                                        format!("{} · {n}", label("doc_replacements"))
+                                        format!("{} · {n}", label("editor.search.replacements"))
                                     }
                                     Err(message) => label(message),
                                 };
@@ -154,8 +155,14 @@ mod tests {
         let text = "аaбa";
         assert_eq!(search(text, "a", 3, None), Ok(Outcome::Match(5..6)));
         assert_eq!(search(text, "a", 6, None), Ok(Outcome::Match(2..3)));
-        assert_eq!(search(text, "[", 0, None), Err("doc_invalid_pattern"));
-        assert_eq!(search(text, "xyz", 0, None), Err("doc_no_matches"));
+        assert_eq!(
+            search(text, "[", 0, None),
+            Err("editor.search.invalid_pattern")
+        );
+        assert_eq!(
+            search(text, "xyz", 0, None),
+            Err("editor.search.no_matches")
+        );
     }
     #[test]
     fn replacement_is_literal_and_bounded() {
@@ -165,7 +172,7 @@ mod tests {
         );
         assert_eq!(
             search(&"x".repeat(5000), "x", 0, Some(&"y".repeat(1000))),
-            Err("doc_replace_limit")
+            Err("editor.search.replace_limit")
         );
     }
 }

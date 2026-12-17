@@ -43,7 +43,7 @@ async fn check(cx: &mut TestAppContext, os: OperatingSystem) {
                 let owner = cx.weak_entity();
                 assert!(
                     w.tab_hint_text(w.active, cx)
-                        .starts_with(&itinavis::label("tab_local_files"))
+                        .starts_with(&itinavis::label("tabs.local_files"))
                 );
                 let shell =
                     cx.new(|cx| Shell::new(Loopback { input, output }, "test".into(), owner, cx));
@@ -52,7 +52,7 @@ async fn check(cx: &mut TestAppContext, os: OperatingSystem) {
                 slot.shell = Some(shell.clone());
                 assert!(
                     w.tab_hint_text(w.active, cx)
-                        .starts_with(&itinavis::label("tab_local_terminal"))
+                        .starts_with(&itinavis::label("tabs.local_terminal"))
                 );
                 win.focus(&shell.read(cx).focus.clone(), cx);
                 cx.notify();

@@ -122,7 +122,7 @@ impl Workspace {
         if self.active_pane(cx).selected_file_path() != Some(target.path()) {
             self.notice = Some(format!(
                 "{} · {}",
-                label("doc_error"),
+                label("editor.versions.error"),
                 target.path().display()
             ));
             cx.notify();
@@ -160,10 +160,10 @@ impl Workspace {
             .as_ref()
             .is_some_and(|ed| !ed.read(cx).dirty_names(cx).is_empty())
         {
-            return Some("admin_unsaved");
+            return Some("admin.unsaved");
         }
         if self.files.keys().any(|id| self.locked(*id, cx)) {
-            return Some("terminal_locked");
+            return Some("terminal.lock.locked");
         }
         if self.transfers.busy()
             || self.connecting
@@ -173,7 +173,7 @@ impl Workspace {
                 .values()
                 .any(|slot| slot.pane.read(cx).renaming(cx))
         {
-            return Some("admin_busy");
+            return Some("admin.busy");
         }
         None
     }
@@ -202,11 +202,11 @@ impl Workspace {
             let target = target.clone();
             dialog
                 .confirm()
-                .title(label("admin_request"))
+                .title(label("admin.request"))
                 .width((win.rem_size() * 35.).min(win.viewport_size().width - px(32.)))
                 .child(div().truncate().child(target.path().display().to_string()))
-                .child(label("admin_detail"))
-                .footer(commands::buttons("admin_restart"))
+                .child(label("admin.detail"))
+                .footer(commands::buttons("admin.restart"))
                 .on_ok(move |_, win, cx| {
                     let _ = owner.update(cx, |w, cx| {
                         if id == w.active {
@@ -231,7 +231,7 @@ impl Workspace {
             .folder()
             .and_then(|path| self.restart_snapshot(path, cx))
         else {
-            self.notice = Some(label("admin_failed"));
+            self.notice = Some(label("admin.failed"));
             cx.notify();
             return;
         };
@@ -248,7 +248,7 @@ impl Workspace {
             })
             .unwrap_or(0);
         cx.default_global::<Restarting>().0 = true;
-        self.notice = Some(label("admin_wait"));
+        self.notice = Some(label("admin.wait"));
         cx.notify();
         let work =
             cx.background_spawn(
@@ -268,9 +268,9 @@ impl Workspace {
                 }
                 let _ = owner.update(cx, |w, cx| {
                     w.notice = match result {
-                        Err(e) if e.raw_os_error() == Some(1223) => Some(label("admin_cancelled")),
-                        Err(e) => Some(format!("{} · {e}", label("admin_failed"))),
-                        Ok(_) => Some(label("admin_preserved")),
+                        Err(e) if e.raw_os_error() == Some(1223) => Some(label("admin.cancelled")),
+                        Err(e) => Some(format!("{} · {e}", label("admin.failed"))),
+                        Ok(_) => Some(label("admin.preserved")),
                     };
                     cx.notify();
                 });

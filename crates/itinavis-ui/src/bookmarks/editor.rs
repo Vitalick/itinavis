@@ -42,8 +42,8 @@ impl Render for Editor {
                     .text_ellipsis_middle()
                     .child(self.item.path.clone()),
             )
-            .child(field("bookmark_name", &self.name))
-            .child(field("bookmark_group", &self.group))
+            .child(field("bookmarks.name", &self.name))
+            .child(field("bookmarks.group", &self.group))
             .child(
                 div()
                     .text_color(if self.error {
@@ -52,9 +52,9 @@ impl Render for Editor {
                         cx.theme().muted_foreground
                     })
                     .child(label(if self.error {
-                        "bookmark_error"
+                        "bookmarks.error"
                     } else {
-                        "bookmark_group_hint"
+                        "bookmarks.group_hint"
                     })),
             )
     }
@@ -82,8 +82,8 @@ impl BookmarkList {
             let owner = owner.clone();
             let form = form.clone();
             d.confirm()
-                .title(label("bookmark_edit"))
-                .footer(commands::buttons("apply"))
+                .title(label("bookmarks.edit"))
+                .footer(commands::buttons("common.apply"))
                 .child(form.clone())
                 .on_ok(move |_, _, cx| {
                     let Some(updated) = form.update(cx, |form, cx| form.value(cx)) else {

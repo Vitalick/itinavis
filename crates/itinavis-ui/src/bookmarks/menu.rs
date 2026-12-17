@@ -20,7 +20,7 @@ impl Workspace {
         let list = self.bookmark_list(win, cx);
         PopupMenu::build(win, cx, |menu, win, cx| {
             let menu = menu
-                .accessibility_label(label("bookmarks"))
+                .accessibility_label(label("bookmarks.title"))
                 .scrollable(true)
                 .min_w((win.rem_size() * 19.).min(win.viewport_size().width - px(16.)))
                 .max_w((win.rem_size() * 30.).min(win.viewport_size().width - px(16.)))
@@ -33,7 +33,7 @@ impl Workspace {
                     menu.rebuild(win, cx, |m, _, cx| BookmarkList::items(m, &pending, cx));
                 })
                 .detach();
-                menu.item(PopupMenuItem::new(label("loading")).disabled(true))
+                menu.item(PopupMenuItem::new(label("status.loading")).disabled(true))
             } else {
                 BookmarkList::items(menu, &list, cx)
             }
@@ -64,7 +64,7 @@ impl BookmarkList {
         };
         menu = menu
             .item(
-                action("bookmark-quick-add", "bookmark_add")
+                action("bookmark-quick-add", "bookmarks.add")
                     .icon(assets::IconName::Plus)
                     .disabled(!available)
                     .on_click(move |_, win, cx| {
@@ -83,7 +83,7 @@ impl BookmarkList {
                             let _ = cx.update(|win, cx| {
                                 win.push_notification(
                                     match result {
-                                        Ok(_) => Notification::success(label("bookmark_added")),
+                                        Ok(_) => Notification::success(label("bookmarks.added")),
                                         Err(e) => Notification::error(e),
                                     },
                                     cx,
@@ -94,7 +94,7 @@ impl BookmarkList {
                     }),
             )
             .item(
-                action("bookmark-manage", "bookmark_manage")
+                action("bookmark-manage", "bookmarks.manage")
                     .icon(assets::IconName::Settings)
                     .on_click(move |_, win, cx| {
                         let list = manage.clone();
@@ -104,7 +104,7 @@ impl BookmarkList {
         if state.error.is_some() {
             menu = menu
                 .separator()
-                .item(PopupMenuItem::new(label("bookmarks_read_error")).disabled(true));
+                .item(PopupMenuItem::new(label("bookmarks.read_error")).disabled(true));
         }
         for (i, section) in Entries::new(state, cx).sections.into_iter().enumerate() {
             menu = menu.separator().label(section.name);

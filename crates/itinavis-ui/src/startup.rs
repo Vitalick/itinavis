@@ -14,7 +14,7 @@ pub(crate) fn folder_prompt() -> gpui_kit::PathPromptOptions {
         files: false,
         directories: true,
         multiple: false,
-        prompt: Some(itinavis::label("startup_choose_folder").into()),
+        prompt: Some(itinavis::label("startup.choose_folder").into()),
     }
 }
 

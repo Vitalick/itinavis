@@ -254,7 +254,7 @@ async fn sudo_password_is_single_use_and_cancellation_keeps_the_ordinary_tab(
             assert_eq!(w.files[&w.active].is_elevated(cx), input == "valid");
             if input == "wrong" {
                 let notice = w.notice.as_deref().unwrap();
-                assert!(notice.contains(&itinavis::label("sudo_files_denied")));
+                assert!(notice.contains(&itinavis::label("sudo.files_denied")));
                 assert!(!notice.contains(input));
             }
         });

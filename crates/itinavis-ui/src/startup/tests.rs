@@ -83,9 +83,9 @@ async fn home_opens_a_favorite_and_configures_both_start_folders(cx: &mut TestAp
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        win.click("startup_open", cx);
+        win.click("startup.open", cx);
         win.render_frame(cx);
-        win.click("startup_pair", cx);
+        win.click("startup.pair", cx);
     })
     .unwrap();
     cx.run_until_parked();

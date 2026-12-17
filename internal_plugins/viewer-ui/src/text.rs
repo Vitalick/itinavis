@@ -533,7 +533,7 @@ impl PreviewPane {
             .text_sm()
             .bg(cx.theme().background);
         if *fallback {
-            header = header.child(label("preview_fallback"));
+            header = header.child(label("viewer.fallback"));
         }
         if let Some(language) = syntax
             && (self.text.mode == Mode::Both
@@ -542,9 +542,9 @@ impl PreviewPane {
         {
             let enabled = editor.read(cx).language_name().as_ref() == language.token;
             let hint = label(if enabled {
-                "doc_highlight_off"
+                "editor.syntax.highlight_off"
             } else {
-                "doc_highlight_on"
+                "editor.syntax.highlight_on"
             });
             let title = language.title(format);
             header = header.child(
@@ -570,17 +570,17 @@ impl PreviewPane {
             );
         }
         if *truncated {
-            header = header.child(label("limit"));
+            header = header.child(label("viewer.limit"));
             if let Some(file) = self.file.clone()
                 && body.len() < source_limit(&file.path) - 4
             {
                 header = header.child(
                     Button::new("text-load")
                         .small()
-                        .label(label("doc_load_text"))
+                        .label(label("viewer.document.load_text"))
                         .tooltip(format!(
                             "{} · {}",
-                            label("doc_load_text"),
+                            label("viewer.document.load_text"),
                             self.rules
                                 .size_units
                                 .format(source_limit(&file.path) as u64)
@@ -601,8 +601,9 @@ impl PreviewPane {
             view = view.child(header);
             if let Some(Err(message)) = document {
                 let reason = match message.as_str() {
-                    "limit" => label("limit"),
-                    "invalid" => label("preview_media_invalid"),
+                    "limit" => label("viewer.limit"),
+                    "plugin_unavailable" => label("plugins.unavailable"),
+                    "invalid" => label("viewer.media.invalid"),
                     _ => message.clone(),
                 };
                 view = view.child(
@@ -632,9 +633,9 @@ impl PreviewPane {
             .flex_shrink_0()
             .bg(cx.theme().sidebar);
         for (mode, key) in [
-            (Mode::Source, "doc_raw"),
-            (Mode::Formatted, "doc_rich"),
-            (Mode::Both, "doc_both"),
+            (Mode::Source, "viewer.document.raw"),
+            (Mode::Formatted, "viewer.document.rich"),
+            (Mode::Both, "viewer.document.both"),
         ] {
             modes = modes.child(
                 Button::new(key)
@@ -674,8 +675,9 @@ impl PreviewPane {
             .text
             .search
             .get_or_insert_with(|| {
-                let field =
-                    cx.new(|cx| InputState::new(win, cx).placeholder(label("doc_tree_filter")));
+                let field = cx.new(|cx| {
+                    InputState::new(win, cx).placeholder(label("viewer.document.tree_filter"))
+                });
                 cx.subscribe(&field, |p, _, e: &InputEvent, cx| {
                     if matches!(e, InputEvent::Change) {
                         p.text.more = 0;
@@ -720,14 +722,14 @@ impl PreviewPane {
                         .id("tree-query")
                         .small()
                         .cleanable(true)
-                        .aria_label(label("doc_tree_filter")),
+                        .aria_label(label("viewer.document.tree_filter")),
                 ),
             );
         if has_headings {
             tools = tools.child(
                 Button::new("doc-outline")
                     .small()
-                    .label(label("doc_outline"))
+                    .label(label("viewer.document.outline"))
                     .selected(self.text.outline)
                     .on_click(cx.listener(|p, _, _, cx| {
                         p.text.outline = !p.text.outline;
@@ -744,7 +746,7 @@ impl PreviewPane {
                     Button::new("previous-blocks")
                         .xsmall()
                         .icon(IconName::ChevronLeft)
-                        .accessibility_label(label("preview_page_back"))
+                        .accessibility_label(label("viewer.page_back"))
                         .disabled(start == 0)
                         .on_click(cx.listener(move |p, _, _, cx| {
                             p.text.more = start.saturating_sub(page_size);
@@ -761,7 +763,7 @@ impl PreviewPane {
                     Button::new("next-blocks")
                         .xsmall()
                         .icon(IconName::ChevronRight)
-                        .accessibility_label(label("preview_page_next"))
+                        .accessibility_label(label("viewer.page_next"))
                         .disabled(count == indices.len())
                         .on_click(cx.listener(move |p, _, _, cx| {
                             p.text.more = count;
@@ -776,14 +778,14 @@ impl PreviewPane {
             tools = tools.child(
                 Button::new("doc-depth")
                     .small()
-                    .label(label("doc_depth"))
+                    .label(label("viewer.document.depth"))
                     .dropdown_menu(move |mut menu, _, _| {
                         for n in (1..=depth.min(12)).chain(std::iter::once(usize::MAX)) {
                             let owner = owner.clone();
                             let name = if n == usize::MAX {
-                                label("doc_expand")
+                                label("viewer.document.expand")
                             } else {
-                                format!("{} {n}", label("doc_depth"))
+                                format!("{} {n}", label("viewer.document.depth"))
                             };
                             menu = menu.item(PopupMenuItem::new(name).on_click(move |_, _, cx| {
                                 let _ = owner.update(cx, |p, cx| {
@@ -950,7 +952,11 @@ impl PreviewPane {
                 Button::new(("fold", i))
                     .xsmall()
                     .ghost()
-                    .accessibility_label(label(if folded { "doc_expand" } else { "doc_collapse" }))
+                    .accessibility_label(label(if folded {
+                        "viewer.document.expand"
+                    } else {
+                        "viewer.document.collapse"
+                    }))
                     .icon(if folded {
                         IconName::ChevronRight
                     } else {
@@ -981,7 +987,7 @@ impl PreviewPane {
                     .xsmall()
                     .ghost()
                     .icon(IconName::Copy)
-                    .accessibility_label(label("doc_copy_path"))
+                    .accessibility_label(label("viewer.document.copy_path"))
                     .tooltip(path.clone())
                     .on_click(move |_, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(path.clone()));

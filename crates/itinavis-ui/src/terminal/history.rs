@@ -26,11 +26,11 @@ impl Render for Form {
                 Input::new(&self.input)
                     .id("history-query")
                     .cleanable(true)
-                    .aria_label(label("terminal_find")),
+                    .aria_label(label("terminal.history.find")),
             )
             .child(
                 Checkbox::new("term-regex")
-                    .label(label("terminal_pattern"))
+                    .label(label("terminal.history.pattern"))
                     .checked(self.pattern)
                     .on_change(cx.listener(|f, on, _, cx| {
                         f.pattern = *on;
@@ -39,14 +39,14 @@ impl Render for Form {
             )
             .child(
                 Checkbox::new("term-case")
-                    .label(label("terminal_case"))
+                    .label(label("terminal.history.case"))
                     .checked(self.case_sensitive)
                     .on_change(cx.listener(|f, on, _, cx| {
                         f.case_sensitive = *on;
                         cx.notify();
                     })),
             )
-            .child(label("terminal_find_hint"))
+            .child(label("terminal.history.find_hint"))
     }
 }
 
@@ -68,8 +68,8 @@ impl Shell {
             let form = form.clone();
             let owner = owner.clone();
             d.confirm()
-                .title(label("terminal_find"))
-                .footer(commands::buttons("find"))
+                .title(label("terminal.history.find"))
+                .footer(commands::buttons("common.find"))
                 .child(form.clone())
                 .on_ok(move |_, _, cx| {
                     let f = form.read(cx);
@@ -120,9 +120,9 @@ impl Shell {
                         s.pointer
                             .selected
                             .is_none()
-                            .then(|| label("terminal_stale"))
+                            .then(|| label("terminal.history.stale"))
                     }
-                    Ok(None) => Some(label("terminal_no_match")),
+                    Ok(None) => Some(label("terminal.history.no_match")),
                     Err(error) => Some(error.to_string()),
                 };
                 cx.notify();
@@ -165,17 +165,19 @@ impl Shell {
         let clear = owner.clone();
         menu.separator()
             .item(
-                shortcut_item("terminal_find", "Ctrl+Shift+H").on_click(move |_, win, cx| {
-                    let _ = find.update(cx, |s, cx| s.find_dialog(win, cx));
-                }),
+                shortcut_item("terminal.history.find", "Ctrl+Shift+H").on_click(
+                    move |_, win, cx| {
+                        let _ = find.update(cx, |s, cx| s.find_dialog(win, cx));
+                    },
+                ),
             )
             .item(
-                PopupMenuItem::new(label("terminal_history_copy")).on_click(move |_, _, cx| {
+                PopupMenuItem::new(label("terminal.history.copy")).on_click(move |_, _, cx| {
                     let _ = copy.update(cx, |s, cx| s.copy_history(cx));
                 }),
             )
             .item(
-                PopupMenuItem::new(label("terminal_history_clear"))
+                PopupMenuItem::new(label("terminal.history.clear"))
                     .disabled(alternate)
                     .on_click(move |_, _, cx| {
                         let _ = clear.update(cx, |s, cx| s.clear_history(cx));

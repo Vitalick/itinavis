@@ -17,9 +17,9 @@ pub(super) enum Priority {
 impl Priority {
     fn title(self) -> &'static str {
         match self {
-            Self::High => "tx_priority_high",
-            Self::Normal => "tx_priority_normal",
-            Self::Low => "tx_priority_low",
+            Self::High => "transfer.queue.high",
+            Self::Normal => "transfer.queue.normal",
+            Self::Low => "transfer.queue.low",
         }
     }
 }
@@ -92,19 +92,19 @@ impl Workspace {
     pub(super) fn rate_button(&self, cx: &Context<Self>) -> Button {
         let kib = self.settings.transfer.rate_kib;
         let caption = if kib == 0 {
-            label("tx_speed_off")
+            label("transfer.speed.unlimited")
         } else {
             format!(
                 "{}{}",
                 format_size(u64::from(kib) * 1024, false),
-                label("tx_rate")
+                label("transfer.queue.rate")
             )
         };
         Button::new("tx-rate-limit")
             .small()
             .ghost()
             .label(caption)
-            .tooltip(label("tx_speed"))
+            .tooltip(label("transfer.speed.title"))
             .on_click(cx.listener(|w, _, win, cx| w.speed_dialog(win, cx)))
     }
 
@@ -118,13 +118,13 @@ impl Workspace {
             let state = state.clone();
             dialog
                 .confirm()
-                .title(label("tx_speed"))
-                .footer(commands::buttons("apply"))
-                .child(label("tx_speed_prompt"))
+                .title(label("transfer.speed.title"))
+                .footer(commands::buttons("common.apply"))
+                .child(label("transfer.speed.prompt"))
                 .child(
                     Input::new(&state)
                         .id("tx-kib-per-second")
-                        .aria_label(label("tx_speed")),
+                        .aria_label(label("transfer.speed.title")),
                 )
                 .on_ok(move |_, _, cx| {
                     let Ok(kib) = state.read(cx).value().trim().parse::<u32>() else {
@@ -159,7 +159,7 @@ impl Workspace {
             .ghost()
             .dropdown_caret(true)
             .label(label(job.priority.title()))
-            .tooltip(label("tx_priority"))
+            .tooltip(label("transfer.queue.priority"))
             .dropdown_menu(move |mut menu, _, _| {
                 for priority in [Priority::High, Priority::Normal, Priority::Low] {
                     let owner = owner.clone();
@@ -184,7 +184,11 @@ impl Workspace {
                 .and_then(|n| ordered.get(n))
                 .filter(|j| matches!(j.state, Status::Queued(_)) && j.priority == job.priority)
                 .map(|j| j.id);
-            let name = if up { "tx_earlier" } else { "tx_later" };
+            let name = if up {
+                "transfer.queue.earlier"
+            } else {
+                "transfer.queue.later"
+            };
             Button::new((name, id))
                 .xsmall()
                 .ghost()

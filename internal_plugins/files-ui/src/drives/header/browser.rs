@@ -33,8 +33,8 @@ impl FilePane {
                 .ghost()
                 .small()
                 .icon(Asset::PanelLeft)
-                .accessibility_label(label("file_places_toggle"))
-                .tooltip(label("file_places_toggle"))
+                .accessibility_label(label("drives.toggle_places"))
+                .tooltip(label("drives.toggle_places"))
                 .toggled(!self.places_hidden)
                 .on_click(cx.listener(|pane, _, _, cx| {
                     pane.places_hidden = !pane.places_hidden;
@@ -179,12 +179,12 @@ impl FilePane {
 
     fn folder_title(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let name = if self.is_computer() {
-            label("all_drives").into()
+            label("drives.all").into()
         } else {
             Self::crumb_name(self.displayed_folder())
         };
         let path = if self.is_computer() {
-            label("all_drives")
+            label("drives.all")
         } else {
             self.displayed_folder().navigation_label()
         };
@@ -195,7 +195,7 @@ impl FilePane {
             .flex_1()
             .min_w_0()
             .overflow_hidden()
-            .accessibility_label(format!("{} · {path}", label("open_path")))
+            .accessibility_label(format!("{} · {path}", label("files.open.path")))
             .tooltip(format!("{path}  {}", itinavis::shortcut("Ctrl+L")))
             .child(
                 div()
@@ -211,8 +211,8 @@ impl FilePane {
     fn drive_picker(&self, cx: &Context<Self>) -> AnyElement {
         let remote = self.folder.host_entry().source.is_remote();
         let title = self.drives.server.as_ref().map_or_else(
-            || label("drive_choose"),
-            |name| format!("{name} · {}", label("drive_choose")),
+            || label("drives.choose"),
+            |name| format!("{name} · {}", label("drives.choose")),
         );
         let button = Button::new("browser-drive")
             .small()
@@ -312,8 +312,8 @@ impl FilePane {
             .small()
             .ghost()
             .icon(Asset::Ellipsis)
-            .accessibility_label(label("file_more_actions"))
-            .tooltip(label("file_more_actions"))
+            .accessibility_label(label("files.more_actions"))
+            .tooltip(label("files.more_actions"))
             .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, win, cx| {
                 let Some(entity) = owner.upgrade() else {
                     return menu;
@@ -336,19 +336,19 @@ impl FilePane {
                     let views = PopupMenu::build(win, cx, |m, _, cx| {
                         entity.read(cx).view_menu(m, owner.clone())
                     });
-                    menu = menu.item(PopupMenuItem::submenu(label("view"), views));
+                    menu = menu.item(PopupMenuItem::submenu(label("menu.view"), views));
                 }
                 if listing && !show_sort {
                     let sorts = PopupMenu::build(win, cx, |m, _, cx| {
                         entity.read(cx).sort_menu(m, owner.clone())
                     });
-                    menu = menu.item(PopupMenuItem::submenu(label("file_sort_by"), sorts));
+                    menu = menu.item(PopupMenuItem::submenu(label("files.sort_by"), sorts));
                 }
                 let pane = entity.read(cx);
                 if !explorer || width < 19. {
                     let parent = owner.clone();
                     menu = menu.item(
-                        PopupMenuItem::new(label("up"))
+                        PopupMenuItem::new(label("navigation.up"))
                             .icon(Asset::ArrowUp)
                             .disabled(!pane.is_computer() && !pane.can_parent())
                             .on_click(move |_, _, cx| {
@@ -387,14 +387,14 @@ impl FilePane {
                 menu = menu
                     .separator()
                     .item(
-                        PopupMenuItem::new(label("drive_choose"))
+                        PopupMenuItem::new(label("drives.choose"))
                             .icon(Asset::HardDrive)
                             .on_click(move |_, win, cx| {
                                 let _ = drives.update(cx, |p, cx| p.drive_menu(win, cx));
                             }),
                     )
                     .item(
-                        PopupMenuItem::new(label("root"))
+                        PopupMenuItem::new(label("navigation.root"))
                             .icon(Asset::FolderRoot)
                             .on_click(move |_, _, cx| {
                                 let _ = root.update(cx, |p, cx| {
@@ -403,7 +403,7 @@ impl FilePane {
                                 });
                             }),
                     );
-                pane.full_history(menu.separator().label(label("drive_history")), &owner)
+                pane.full_history(menu.separator().label(label("drives.history")), &owner)
             });
         let host = matches!(self.drives.actions.as_ref(),
             Some((HeaderMenu::Favorites, _, _)) if !show_bookmarks)

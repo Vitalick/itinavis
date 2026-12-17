@@ -238,16 +238,18 @@ impl State {
                 }
                 .to_string_lossy();
                 let title = match status {
-                    Map::Confirm(_) => format!("{} · {name}", label("preview_media_load")),
-                    _ if self.task.is_some() => label("loading"),
+                    Map::Confirm(_) => format!("{} · {name}", label("viewer.media.load")),
+                    _ if self.task.is_some() => label("status.loading"),
                     _ => ".map".into(),
                 };
                 if let Map::Error(reason) = status {
                     let reason = match reason.as_str() {
-                        "missing" => format!("sourcesContent · {}", label("doc_no_matches")),
-                        "limit" => format!("{} · 8 MiB", label("search_limited")),
-                        "invalid" => label("preview_media_invalid"),
-                        _ => format!("{} · {reason}", label("failed")),
+                        "missing" => {
+                            format!("sourcesContent · {}", label("editor.search.no_matches"))
+                        }
+                        "limit" => format!("{} · 8 MiB", label("search.progress.limited")),
+                        "invalid" => label("viewer.media.invalid"),
+                        _ => format!("{} · {reason}", label("status.failed")),
                     };
                     modes =
                         modes.child(div().text_xs().text_color(cx.theme().danger).child(reason));
@@ -257,7 +259,7 @@ impl State {
                         .small()
                         .disabled(self.task.is_some())
                         .label(title)
-                        .tooltip(format!("{} · {name}", label("open")))
+                        .tooltip(format!("{} · {name}", label("common.open")))
                         .on_click(cx.listener(move |pane, _, _, cx| pane.request_map(true, cx))),
                 )
             }
@@ -298,9 +300,9 @@ impl State {
                     Err(reason) if reason == "incomplete" => return (modes, None),
                     Err(reason) => {
                         let hint = if reason == "limit" {
-                            "search_limited"
+                            "search.progress.limited"
                         } else {
-                            "preview_media_invalid"
+                            "viewer.media.invalid"
                         };
                         return (
                             modes.child(div().text_color(cx.theme().danger).child(label(hint))),

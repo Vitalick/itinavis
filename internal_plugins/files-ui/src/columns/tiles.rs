@@ -246,9 +246,9 @@ impl FilePane {
                             )
                         } else {
                             let name = if self.on_parent() {
-                                label("up")
+                                label("navigation.up")
                             } else {
-                                label("pick")
+                                label("viewer.pick")
                             };
                             (
                                 div().child(Icon::new(IconName::ArrowUp).size(rems(3.))),

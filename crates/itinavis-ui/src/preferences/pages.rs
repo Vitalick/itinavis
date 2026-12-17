@@ -73,46 +73,63 @@ impl Preferences {
         let mut blocks: Vec<(&str, Vec<AnyElement>)> = Vec::new();
         for row in rows {
             let group = match (self.section, row.keys[0]) {
-                (Section::Bars, "bar_menus") => "bar_menus",
+                (Section::Bars, "toolbar.menus") => "toolbar.menus",
                 (
                     Section::Bars,
-                    "top_bar" | "side_bar" | "pref_rail" | "pref_command" | "buttons",
-                ) => "pref_visibility",
-                (Section::Bars, _) => "bar_order",
-                (Section::Icons, "icons_mode" | "icons_hint") => "pref_display_group",
-                (Section::Icons, "icons_list" | "icons_tiles") => "icons_sizes",
-                (Section::Icons, "icons_shortcuts" | "icons_system_badge" | "hidden_badge") => {
-                    "icons_overlay"
+                    "toolbar.top"
+                    | "toolbar.side"
+                    | "settings.toolbars.rail"
+                    | "settings.toolbars.command"
+                    | "toolbar.buttons",
+                ) => "settings.toolbars.visibility",
+                (Section::Bars, _) => "toolbar.order",
+                (Section::Icons, "icons.mode" | "icons.hint") => "settings.groups.display",
+                (Section::Icons, "icons.size.list" | "icons.size.tiles") => "icons.size.title",
+                (
+                    Section::Icons,
+                    "icons.shortcuts" | "icons.system_badge" | "files.hidden_badge",
+                ) => "icons.overlay",
+                (Section::Icons, "icons.rules.title") => "icons.rules.title",
+                (Section::Icons, _) => "icons.sources.detail",
+                (Section::Listing, "files.design" | "startup.listing") => "settings.groups.layout",
+                (
+                    Section::Listing,
+                    "settings.list.show_hidden"
+                    | "settings.list.dim_hidden"
+                    | "files.dot_files"
+                    | "settings.list.show_system",
+                ) => "settings.groups.hidden",
+                (Section::Listing, _) => "settings.groups.display",
+                (Section::Startup, "startup.ask" | "startup.server" | "startup.use_question") => {
+                    "settings.groups.session"
                 }
-                (Section::Icons, "icons_rules") => "icons_rules",
-                (Section::Icons, _) => "icons_detail",
-                (Section::Listing, "file_design" | "startup_listing") => "pref_layout_group",
-                (Section::Listing, "show_hidden" | "dim_hidden" | "dot_files" | "show_system") => {
-                    "pref_hidden_group"
+                (Section::Startup, _) => "settings.groups.layout",
+                (Section::Tabs, "tabs.options.double_click" | "settings.tabs.legacy") => {
+                    "settings.groups.input"
                 }
-                (Section::Listing, _) => "pref_display_group",
-                (Section::Startup, "ask_at_start" | "start_server" | "use_question") => {
-                    "pref_session_group"
+                (Section::Tabs, _) => "settings.groups.display",
+                (Section::Marking, "selection.right_button" | "settings.context_menu.title") => {
+                    "settings.groups.mouse"
                 }
-                (Section::Startup, _) => "pref_layout_group",
-                (Section::Tabs, "tab_double_click" | "pref_legacy") => "pref_input_group",
-                (Section::Tabs, _) => "pref_display_group",
-                (Section::Marking, "right_button" | "pref_context") => "pref_mouse_group",
-                (Section::Marking, _) => "pref_keys_group",
-                (Section::Navigation, "show_path_bar" | "crumb_bar") => "pref_path_group",
+                (Section::Marking, _) => "settings.groups.keys",
+                (
+                    Section::Navigation,
+                    "settings.list.show_path_bar" | "settings.list.crumb_bar",
+                ) => "settings.groups.path",
                 (Section::Navigation, key)
-                    if key == "show_status" || key.starts_with("status_") =>
+                    if key == "settings.list.show_status"
+                        || key.starts_with("settings.status.") =>
                 {
-                    "pref_status_group"
+                    "settings.groups.status"
                 }
-                (Section::Transfers, key) if key.starts_with("tx_sound") => "pref_sound_group",
-                (Section::Transfers, key)
-                    if key.starts_with("tx_notice") || key == "tx_duration" =>
-                {
-                    "pref_notice_group"
+                (Section::Transfers, key) if key.starts_with("transfer.sound.") => {
+                    "settings.groups.sound"
                 }
-                (Section::Files, "doc_formats") => "doc_formats",
-                (Section::Files, _) => "pref_display_group",
+                (Section::Transfers, key) if key.starts_with("transfer.notice.") => {
+                    "settings.groups.notice"
+                }
+                (Section::Files, "viewer.document.formats") => "viewer.document.formats",
+                (Section::Files, _) => "settings.groups.display",
                 _ => "",
             };
             if let Some((name, fields)) = blocks.last_mut()
@@ -163,30 +180,30 @@ impl Preferences {
     fn profile_field(&self, cx: &Context<Self>) -> Field {
         let selected = self.draft.startup_profile;
         let name = selected.map_or_else(
-            || label("no_start_server"),
+            || label("startup.no_server"),
             |id| {
                 self.profiles
                     .get(&id)
                     .cloned()
-                    .unwrap_or_else(|| label("snapshot_missing"))
+                    .unwrap_or_else(|| label("snapshot.missing"))
             },
         );
         let owner = cx.weak_entity();
         let profiles = self.profiles.clone();
         Field::new(
-            "start_server",
+            "startup.server",
             div()
                 .flex()
                 .flex_col()
                 .items_start()
                 .gap_1()
-                .child(label("start_server"))
+                .child(label("startup.server"))
                 .child(
-                    Button::new("start_server")
+                    Button::new("startup.server")
                         .label(name)
                         .dropdown_caret(true)
                         .dropdown_menu(move |mut menu, _, _| {
-                            for (id, name) in std::iter::once((None, label("no_start_server")))
+                            for (id, name) in std::iter::once((None, label("startup.no_server")))
                                 .chain(profiles.iter().map(|(i, n)| (Some(*i), n.clone())))
                             {
                                 let owner = owner.clone();
@@ -257,7 +274,14 @@ impl Preferences {
         change: impl Fn(&mut Self, T) + 'static,
         cx: &Context<Self>,
     ) -> Field {
-        let inline = matches!(key, "row_role" | "family" | "weight" | "ink" | "fill");
+        let inline = matches!(
+            key,
+            "settings.style.row_role"
+                | "font.family"
+                | "font.weight"
+                | "colors.ink"
+                | "colors.fill"
+        );
         let caption = div()
             .text_color(cx.theme().muted_foreground)
             .child(label(key));
@@ -282,7 +306,7 @@ impl Preferences {
             let name = choices
                 .iter()
                 .find(|(_, value)| *value == selected)
-                .map_or_else(|| label("import_default"), |(key, _)| label(key));
+                .map_or_else(|| label("import.default"), |(key, _)| label(key));
             div()
                 .flex()
                 .flex_col()
@@ -361,14 +385,14 @@ impl Preferences {
         match section {
             Section::General => vec![
                 self.choice(
-                    "pref_language",
-                    [("pref_english", "en"), ("pref_russian", "ru")],
+                    "settings.language",
+                    [("settings.english", "en"), ("settings.russian", "ru")],
                     draft.language,
                     |p, v| p.draft.language = v,
                     cx,
                 ),
                 self.choice(
-                    "pref_theme",
+                    "settings.theme",
                     [Appearance::System, Appearance::Light, Appearance::Dark].map(|a| (a.key(), a)),
                     draft.appearance,
                     |p, value| p.draft.appearance = value,
@@ -385,7 +409,7 @@ impl Preferences {
                 {
                     fields.extend([
                         self.check(
-                            "ask_at_start",
+                            "startup.ask",
                             draft.ask_at_start,
                             |p, v| {
                                 p.draft.ask_at_start = v;
@@ -399,13 +423,13 @@ impl Preferences {
                         ),
                         self.profile_field(cx),
                         self.choice(
-                            "use_question",
+                            "startup.use_question",
                             [
-                                ("mode_files", WorkMode::Files),
-                                ("mode_ssh", WorkMode::Ssh),
-                                ("mode_both", WorkMode::Both),
-                                ("mode_local", WorkMode::Local),
-                                ("mode_local_both", WorkMode::LocalBoth),
+                                ("startup.mode.files", WorkMode::Files),
+                                ("startup.mode.ssh", WorkMode::Ssh),
+                                ("startup.mode.both", WorkMode::Both),
+                                ("startup.mode.local", WorkMode::Local),
+                                ("startup.mode.local_both", WorkMode::LocalBoth),
                             ],
                             draft.startup.mode,
                             |p, v| {
@@ -424,19 +448,19 @@ impl Preferences {
                 }
                 fields.extend([
                     self.choice(
-                        "navigation_question",
+                        "startup.navigation_question",
                         [
-                            ("nav_panels", Navigation::Panels),
-                            ("nav_tree", Navigation::Tree),
-                            ("nav_columns", Navigation::Columns),
+                            ("navigation.mode.panels", Navigation::Panels),
+                            ("navigation.mode.tree", Navigation::Tree),
+                            ("navigation.mode.columns", Navigation::Columns),
                         ],
                         draft.startup.navigation,
                         |p, v| p.draft.startup.navigation = v,
                         cx,
                     )
-                    .hint("next_launch_hint", cx),
+                    .hint("layout.launch_hint", cx),
                     self.check(
-                        "pref_reset_layout",
+                        "settings.reset_layout",
                         self.reset_layout,
                         |p, v| p.reset_layout = v,
                         cx,
@@ -446,48 +470,48 @@ impl Preferences {
             }
             Section::Tabs => vec![
                 self.check(
-                    "pref_show_tabs",
+                    "settings.tabs.show",
                     draft.show_tabs,
                     |p, v| p.draft.show_tabs = v,
                     cx,
                 ),
                 self.check(
-                    "tab_bottom",
+                    "tabs.options.bottom",
                     draft.tab_bar.bottom,
                     |p, v| p.draft.tab_bar.bottom = v,
                     cx,
                 ),
                 self.check(
-                    "tab_hide_single",
+                    "tabs.options.hide_single",
                     draft.tab_bar.hide_single,
                     |p, v| p.draft.tab_bar.hide_single = v,
                     cx,
                 ),
                 self.choice(
-                    "tab_width",
+                    "tabs.options.width",
                     [
-                        ("tab_equal", crate::settings::TabWidth::Equal),
-                        ("tab_fixed", crate::settings::TabWidth::Fixed),
-                        ("tab_fit", crate::settings::TabWidth::Title),
+                        ("tabs.options.equal", crate::settings::TabWidth::Equal),
+                        ("tabs.options.fixed", crate::settings::TabWidth::Fixed),
+                        ("tabs.options.fit", crate::settings::TabWidth::Title),
                     ],
                     draft.tab_bar.width,
                     |p, v| p.draft.tab_bar.width = v,
                     cx,
                 ),
                 self.choice(
-                    "tab_double_click",
+                    "tabs.options.double_click",
                     [
-                        ("tab_ignore", crate::settings::DoubleClick::None),
-                        ("tab_close", crate::settings::DoubleClick::Close),
-                        ("tab_duplicate", crate::settings::DoubleClick::Duplicate),
-                        ("tab_detach", crate::settings::DoubleClick::Move),
+                        ("tabs.options.ignore", crate::settings::DoubleClick::None),
+                        ("tabs.close", crate::settings::DoubleClick::Close),
+                        ("tabs.duplicate", crate::settings::DoubleClick::Duplicate),
+                        ("tabs.detach", crate::settings::DoubleClick::Move),
                     ],
                     draft.tab_bar.double_click,
                     |p, v| p.draft.tab_bar.double_click = v,
                     cx,
                 ),
                 self.check(
-                    "pref_legacy",
+                    "settings.tabs.legacy",
                     draft.legacy_pane_keys,
                     |p, v| p.draft.legacy_pane_keys = v,
                     cx,
@@ -497,84 +521,92 @@ impl Preferences {
             Section::Listing => {
                 let columns = self.columns().local;
                 let mut fields = vec![
-                    self.pane_check("compact", |o| &mut o.compact, cx),
-                    self.pane_check("exact", |o| &mut o.exact_bytes, cx),
-                    self.pane_check("brackets", |o| &mut o.brackets, cx),
-                    self.pane_check("suffix_dir", |o| &mut o.trailing_separator, cx),
+                    self.pane_check("files.view.compact", |o| &mut o.compact, cx),
+                    self.pane_check("files.view.exact", |o| &mut o.exact_bytes, cx),
+                    self.pane_check("files.brackets", |o| &mut o.brackets, cx),
+                    self.pane_check("files.suffix_dir", |o| &mut o.trailing_separator, cx),
                     self.choice(
-                        "file_design",
+                        "files.design",
                         FileDesign::ALL.map(|design| (design.label_key(), design)),
                         self.options().design,
                         |p, v| p.edit(|o| o.design = v),
                         cx,
                     ),
                     self.choice(
-                        "startup_listing",
+                        "startup.listing",
                         [
-                            ("menu_detailed", (FileLayout::List, false)),
-                            ("menu_brief", (FileLayout::List, true)),
-                            ("view_small_icons", (FileLayout::SmallIcons, false)),
-                            ("view_large_icons", (FileLayout::LargeIcons, false)),
-                            ("view_gallery", (FileLayout::Gallery, false)),
+                            ("menu.items.detailed", (FileLayout::List, false)),
+                            ("menu.items.brief", (FileLayout::List, true)),
+                            ("files.view.small_icons", (FileLayout::SmallIcons, false)),
+                            ("files.view.large_icons", (FileLayout::LargeIcons, false)),
+                            ("files.view.gallery", (FileLayout::Gallery, false)),
                         ],
                         (columns.layout, columns.brief),
                         |p, (layout, brief)| p.set_listing(layout, brief),
                         cx,
                     ),
-                    self.pane_check("show_hidden", |o| &mut o.show_hidden, cx),
-                    self.pane_check("dim_hidden", |o| &mut o.selection.dim_hidden, cx),
+                    self.pane_check("settings.list.show_hidden", |o| &mut o.show_hidden, cx),
+                    self.pane_check(
+                        "settings.list.dim_hidden",
+                        |o| &mut o.selection.dim_hidden,
+                        cx,
+                    ),
                 ];
                 if cfg!(windows) {
-                    fields.push(self.pane_check("dot_files", |o| &mut o.show_dots, cx));
-                    fields.push(self.pane_check("show_system", |o| &mut o.show_system, cx));
+                    fields.push(self.pane_check("files.dot_files", |o| &mut o.show_dots, cx));
+                    fields.push(self.pane_check(
+                        "settings.list.show_system",
+                        |o| &mut o.show_system,
+                        cx,
+                    ));
                 }
                 fields.push(self.units_field(cx));
                 fields
             }
             Section::Selection => vec![
                 self.choice(
-                    "row_role",
+                    "settings.style.row_role",
                     [
-                        ("cursor_row", Role::Cursor),
-                        ("marked_row", Role::Marked),
-                        ("both_row", Role::Both),
+                        ("settings.style.cursor_row", Role::Cursor),
+                        ("settings.style.marked_row", Role::Marked),
+                        ("settings.style.both_row", Role::Both),
                     ],
                     self.role,
                     |p, v| p.role = v,
                     cx,
                 ),
                 self.style_choice(
-                    "family",
-                    [("ui_font", false), ("mono_font", true)],
+                    "font.family",
+                    [("font.ui", false), ("font.monospace", true)],
                     |s| &mut s.mono,
                     cx,
                 ),
                 self.style_choice(
-                    "weight",
+                    "font.weight",
                     [
-                        ("normal", Weight::Normal),
-                        ("semibold", Weight::Semibold),
-                        ("bold", Weight::Bold),
+                        ("font.normal", Weight::Normal),
+                        ("font.semibold", Weight::Semibold),
+                        ("font.bold", Weight::Bold),
                     ],
                     |s| &mut s.weight,
                     cx,
                 ),
                 self.style_choice(
-                    "ink",
+                    "colors.ink",
                     [
-                        ("main_ink", Ink::Text),
-                        ("accent_ink", Ink::Link),
-                        ("muted_ink", Ink::Muted),
+                        ("colors.main", Ink::Text),
+                        ("colors.accent", Ink::Link),
+                        ("colors.muted", Ink::Muted),
                     ],
                     |s| &mut s.ink,
                     cx,
                 ),
                 self.style_choice(
-                    "fill",
+                    "colors.fill",
                     [
-                        ("plain", Fill::Plain),
-                        ("subtle", Fill::Subtle),
-                        ("highlight", Fill::Highlight),
+                        ("colors.plain", Fill::Plain),
+                        ("colors.subtle", Fill::Subtle),
+                        ("colors.highlight", Fill::Highlight),
                     ],
                     |s| &mut s.fill,
                     cx,
@@ -582,62 +614,83 @@ impl Preferences {
             ],
             Section::Marking => vec![
                 self.choice(
-                    "right_button",
-                    [("right_menu", false), ("right_marks", true)],
+                    "selection.right_button",
+                    [
+                        ("selection.right_menu", false),
+                        ("selection.right_marks", true),
+                    ],
                     self.options().right_button_marks,
                     |p, v| p.edit(|o| o.right_button_marks = v),
                     cx,
                 )
-                .hint("right_marks_hint", cx),
+                .hint("selection.right_marks_hint", cx),
                 #[cfg(windows)]
                 self.choice(
-                    "pref_context",
-                    [("pref_context_shell", true), ("pref_context_app", false)],
+                    "settings.context_menu.title",
+                    [
+                        ("settings.context_menu.shell", true),
+                        ("settings.context_menu.app", false),
+                    ],
                     self.options().system_context_menu,
                     |p, v| p.edit(|o| o.system_context_menu = v),
                     cx,
                 )
-                .hint("pref_context_hint", cx),
+                .hint("settings.context_menu.hint", cx),
                 self.choice(
-                    "folder_space",
+                    "usage.folder.space",
                     [
-                        ("folder_space_mark_measure", FolderSpace::MarkAndMeasure),
-                        ("folder_space_mark", FolderSpace::Mark),
-                        ("folder_space_measure", FolderSpace::Measure),
+                        (
+                            "usage.folder.space_mark_measure",
+                            FolderSpace::MarkAndMeasure,
+                        ),
+                        ("usage.folder.space_mark", FolderSpace::Mark),
+                        ("usage.folder.space_measure", FolderSpace::Measure),
                     ],
                     self.options().folder_space,
                     |p, v| p.edit(|o| o.folder_space = v),
                     cx,
                 )
-                .hint("mark_range_hint", cx),
-                self.pane_check("auto_measure_remote", |o| &mut o.auto_measure_remote, cx),
+                .hint("selection.range_hint", cx),
+                self.pane_check(
+                    "usage.auto_measure_remote",
+                    |o| &mut o.auto_measure_remote,
+                    cx,
+                ),
             ],
             Section::Navigation => vec![
-                self.pane_check("show_path_bar", |o| &mut o.show_path, cx),
-                self.pane_check("crumb_bar", |o| &mut o.breadcrumbs, cx),
-                self.pane_check("show_status", |o| &mut o.status_bar, cx),
-                self.pane_check("status_name", |o| &mut o.status_fields.name, cx),
-                self.pane_check("status_counts", |o| &mut o.status_fields.counts, cx),
-                self.pane_check("status_total", |o| &mut o.status_fields.total, cx),
-                self.pane_check("status_size", |o| &mut o.status_fields.size, cx),
-                self.pane_check("status_metadata", |o| &mut o.status_fields.metadata, cx),
-                self.pane_check("status_hints", |o| &mut o.status_fields.hints, cx),
-                self.pane_check("parent_at_root", |o| &mut o.parent_at_root, cx),
+                self.pane_check("settings.list.show_path_bar", |o| &mut o.show_path, cx),
+                self.pane_check("settings.list.crumb_bar", |o| &mut o.breadcrumbs, cx),
+                self.pane_check("settings.list.show_status", |o| &mut o.status_bar, cx),
+                self.pane_check("settings.status.name", |o| &mut o.status_fields.name, cx),
+                self.pane_check(
+                    "settings.status.counts",
+                    |o| &mut o.status_fields.counts,
+                    cx,
+                ),
+                self.pane_check("settings.status.total", |o| &mut o.status_fields.total, cx),
+                self.pane_check("settings.status.size", |o| &mut o.status_fields.size, cx),
+                self.pane_check(
+                    "settings.status.metadata",
+                    |o| &mut o.status_fields.metadata,
+                    cx,
+                ),
+                self.pane_check("settings.status.hints", |o| &mut o.status_fields.hints, cx),
+                self.pane_check("navigation.parent_at_root", |o| &mut o.parent_at_root, cx),
                 self.choice(
-                    "left_key",
-                    [("first_row", false), ("root", true)],
+                    "navigation.left_key",
+                    [("navigation.first_row", false), ("navigation.root", true)],
                     self.options().left_to_root,
                     |p, value| p.edit(|o| o.left_to_root = value),
                     cx,
                 )
-                .hint("left_hint", cx),
+                .hint("navigation.left_hint", cx),
                 self.choice(
-                    "pane_navigation",
+                    "pane.navigation",
                     [
-                        ("import_default", None),
-                        ("nav_panels", Some(Navigation::Panels)),
-                        ("nav_tree", Some(Navigation::Tree)),
-                        ("nav_columns", Some(Navigation::Columns)),
+                        ("import.default", None),
+                        ("navigation.mode.panels", Some(Navigation::Panels)),
+                        ("navigation.mode.tree", Some(Navigation::Tree)),
+                        ("navigation.mode.columns", Some(Navigation::Columns)),
                     ],
                     self.options().navigation,
                     |p, v| p.edit(|o| o.navigation = v),
@@ -646,34 +699,34 @@ impl Preferences {
             ],
             Section::Drives => vec![
                 self.choice(
-                    "drive_labels",
+                    "drives.labels",
                     [
                         (
                             if cfg!(target_os = "macos") {
-                                "drive_id"
+                                "drives.format.id"
                             } else {
-                                "drive_let"
+                                "drives.format.let"
                             },
                             DriveLabels::Letter,
                         ),
                         (
                             if cfg!(target_os = "macos") {
-                                "drive_id_name"
+                                "drives.format.id_name"
                             } else {
-                                "drive_let_name"
+                                "drives.format.let_name"
                             },
                             DriveLabels::LetterName,
                         ),
-                        ("drive_icon_name", DriveLabels::IconName),
+                        ("drives.format.icon_name", DriveLabels::IconName),
                     ],
                     self.options().drive_labels,
                     |p, v| p.edit(|o| o.drive_labels = v),
                     cx,
                 ),
-                self.pane_check("pref_drive_bar", |o| &mut o.drive_bar, cx),
-                self.pane_check("pref_drive_selector", |o| &mut o.drive_selector, cx),
-                self.pane_check("pref_always_root", |o| &mut o.always_root, cx)
-                    .hint("pref_root_hint", cx),
+                self.pane_check("settings.drives.bar", |o| &mut o.drive_bar, cx),
+                self.pane_check("settings.drives.selector", |o| &mut o.drive_selector, cx),
+                self.pane_check("settings.drives.always_root", |o| &mut o.always_root, cx)
+                    .hint("settings.drives.root_hint", cx),
             ],
             Section::Transfers => self.transfer_page(cx),
             Section::Bars => self.bar_page(cx),
@@ -683,24 +736,24 @@ impl Preferences {
             Section::Files => self.viewer_fields(cx),
             Section::Associations => vec![
                 self.check(
-                    "doc_plugins",
+                    "viewer.document.plugins",
                     draft.viewers.external,
                     |p, value| p.draft.viewers.external = value,
                     cx,
                 ),
                 Field {
                     keys: vec![
-                        "association_editor",
-                        "association_extensions",
-                        "association_add",
-                        "association_program",
-                        "association_text",
-                        "association_blocks",
-                        "association_syntax",
-                        "doc_plugins",
-                        "association_hint",
-                        "association_pick",
-                        "local_program_path",
+                        "associations.editor",
+                        "associations.extensions",
+                        "associations.add",
+                        "associations.program",
+                        "associations.text",
+                        "associations.blocks",
+                        "associations.syntax",
+                        "viewer.document.plugins",
+                        "associations.hint",
+                        "associations.pick",
+                        "terminal.local.program_path",
                     ],
                     element: self.associations.clone().into_any_element(),
                 },
@@ -709,20 +762,25 @@ impl Preferences {
                 use terminal::Bell;
                 let owner = cx.weak_entity();
                 let selected = draft.terminal_font.clone();
-                let name = selected.clone().unwrap_or_else(|| label("term_default"));
+                let name = selected
+                    .clone()
+                    .unwrap_or_else(|| label("terminal.options.default"));
                 let mut fields = vec![
                     Field::new(
-                        "term_font",
+                        "terminal.options.font",
                         div()
                             .flex()
                             .flex_col()
                             .gap_1()
-                            .child(label("term_font"))
+                            .child(label("terminal.options.font"))
                             .child(
-                                Button::new("term_font")
+                                Button::new("terminal.options.font")
                                     .small()
                                     .w_full()
-                                    .accessibility_label(format!("{} · {name}", label("term_font")))
+                                    .accessibility_label(format!(
+                                        "{} · {name}",
+                                        label("terminal.options.font")
+                                    ))
                                     .label(name)
                                     .dropdown_caret(true)
                                     .dropdown_menu(move |mut menu, _, cx| {
@@ -732,11 +790,9 @@ impl Preferences {
                                         {
                                             let owner = owner.clone();
                                             menu = menu.item(
-                                                PopupMenuItem::new(
-                                                    value
-                                                        .clone()
-                                                        .unwrap_or_else(|| label("term_default")),
-                                                )
+                                                PopupMenuItem::new(value.clone().unwrap_or_else(
+                                                    || label("terminal.options.default"),
+                                                ))
                                                 .checked(selected == value)
                                                 .on_click(move |_, _, cx| {
                                                     let _ = owner.update(cx, |p, cx| {
@@ -751,22 +807,22 @@ impl Preferences {
                             ),
                     ),
                     self.choice(
-                        "term_alerts",
+                        "terminal.options.alerts",
                         [
-                            ("term_visual", Bell::Visual),
-                            ("term_audio", Bell::Audio),
-                            ("term_both", Bell::Both),
-                            ("term_none", Bell::Off),
+                            ("terminal.options.visual", Bell::Visual),
+                            ("terminal.options.audio", Bell::Audio),
+                            ("terminal.options.both", Bell::Both),
+                            ("terminal.options.none", Bell::Off),
                         ],
                         draft.terminal_bell,
                         |p, mode| p.draft.terminal_bell = mode,
                         cx,
                     ),
                     Field::new(
-                        "term_test",
-                        Button::new("term_test")
+                        "terminal.options.test",
+                        Button::new("terminal.options.test")
                             .small()
-                            .label(label("term_test"))
+                            .label(label("terminal.options.test"))
                             .disabled(draft.terminal_bell == Bell::Off)
                             .on_click(cx.listener(|p, _, _, cx| {
                                 p.draft.terminal_bell.preview(cx);
@@ -785,15 +841,15 @@ impl Preferences {
                             })),
                     ),
                     self.choice(
-                        "terminal_colors",
-                        Scheme::ALL.map(|s| (s.key(), s)),
+                        "terminal.colors.title",
+                        Scheme::ALL.map(|s| (terminal::scheme_label(s), s)),
                         draft.scheme,
                         |p, v| p.draft.scheme = v,
                         cx,
                     )
-                    .hint("new_session_colors", cx),
+                    .hint("terminal.colors.hint", cx),
                     Field::new(
-                        "terminal_custom",
+                        "terminal.colors.custom",
                         terminal::custom_button(
                             draft.scheme,
                             |p, scheme| p.draft.scheme = scheme,
@@ -803,7 +859,7 @@ impl Preferences {
                 ];
                 if self.session.is_some() {
                     fields.push(self.check(
-                        "pref_session",
+                        "settings.session",
                         self.update_session,
                         |p, v| p.update_session = v,
                         cx,

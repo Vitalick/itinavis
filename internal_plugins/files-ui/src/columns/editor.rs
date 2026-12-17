@@ -32,10 +32,10 @@ pub fn edit_column_settings(
             .confirm()
             .width((win.viewport_size().width - win.rem_size() * 2.).min(win.rem_size() * 42.))
             .footer(itinavis_ui_components::DialogButtons::new(
-                label("apply"),
-                label("cancel"),
+                label("common.apply"),
+                label("common.cancel"),
             ))
-            .title(label("field_editor"))
+            .title(label("columns.editor.title"))
             .child(form.clone())
             .on_ok(move |_, _, cx| {
                 let settings = form.read(cx).settings.clone();
@@ -96,9 +96,9 @@ impl Editor {
     fn width(&self, ix: Option<usize>, value: u16, cx: &Context<Self>) -> Div {
         let button = |increase: bool| {
             let key = if increase {
-                "field_wider"
+                "columns.editor.wider"
             } else {
-                "field_narrower"
+                "columns.editor.narrower"
             };
             Button::new((key, ix.unwrap_or(usize::MAX)))
                 .small()
@@ -142,7 +142,11 @@ impl Editor {
         let set = self.set();
         let min = usize::from(set.pin_name);
         let order = |up: bool| {
-            let key = if up { "field_earlier" } else { "field_later" };
+            let key = if up {
+                "columns.editor.earlier"
+            } else {
+                "columns.editor.later"
+            };
             let target = if up { ix.saturating_sub(1) } else { ix + 1 };
             Button::new((key, ix))
                 .small()
@@ -195,7 +199,7 @@ impl Editor {
                     .disabled(content::split(&f.id).is_some())
                     .w_12()
                     .label(direction)
-                    .tooltip(label("field_sort_hint"))
+                    .tooltip(label("columns.editor.sort_hint"))
                     .on_click(cx.listener(move |editor, e: &ClickEvent, _, cx| {
                         editor.set_mut().change_sort(&id, e.modifiers().shift);
                         cx.notify();
@@ -248,7 +252,7 @@ impl Editor {
                     .child(
                         div().truncate().child(
                             values::value(&sample, &field.id, false)
-                                .unwrap_or_else(|| label("field_none")),
+                                .unwrap_or_else(|| label("columns.none")),
                         ),
                     )
             }))
@@ -263,19 +267,19 @@ impl Editor {
             .flex()
             .items_center()
             .gap_2()
-            .child(div().text_xs().child(label("field_set_name")))
+            .child(div().text_xs().child(label("columns.editor.set_name")))
             .child(
                 div().flex_1().min_w_0().child(
                     Input::new(&self.name)
                         .id("preset-name")
-                        .aria_label(label("field_set_name")),
+                        .aria_label(label("columns.editor.set_name")),
                 ),
             )
             .child(
                 Button::new("preset-load")
                     .small()
                     .dropdown_caret(true)
-                    .label(label("field_sets"))
+                    .label(label("columns.editor.sets"))
                     .disabled(names.is_empty())
                     .dropdown_menu(move |mut menu, _, _| {
                         for name in &names {
@@ -304,7 +308,7 @@ impl Editor {
             .child(
                 Button::new("preset-save")
                     .small()
-                    .label(label("field_save"))
+                    .label(label("columns.editor.save"))
                     .on_click(cx.listener(|editor, _, _, cx| {
                         let name = editor.name.read(cx).value().trim().to_owned();
                         if !name.is_empty() {
@@ -318,8 +322,8 @@ impl Editor {
                     .small()
                     .ghost()
                     .icon(assets::IconName::Trash)
-                    .tooltip(label("field_remove"))
-                    .accessibility_label(label("field_remove"))
+                    .tooltip(label("columns.editor.remove"))
+                    .accessibility_label(label("columns.editor.remove"))
                     .on_click(cx.listener(|editor, _, win, cx| {
                         let name = editor.name.read(cx).value();
                         if editor.settings.named.remove(name.trim()).is_some() {
@@ -343,8 +347,8 @@ impl Editor {
                     Ok(fields) if !fields.is_empty() => {
                         Catalog::Fields(addon.title.clone(), Arc::new(fields))
                     }
-                    Ok(_) => Catalog::Error(label("field_none")),
-                    Err(_) => Catalog::Error(label("addon_error")),
+                    Ok(_) => Catalog::Error(label("columns.none")),
+                    Err(_) => Catalog::Error(label("plugins.addon_error")),
                 };
                 cx.notify();
             });
@@ -432,8 +436,12 @@ impl Render for Editor {
                     .flex()
                     .items_center()
                     .gap_1()
-                    .children([("field_local", false), ("field_remote", true)].map(
-                        |(key, remote)| {
+                    .children(
+                        [
+                            ("columns.editor.local", false),
+                            ("columns.editor.remote", true),
+                        ]
+                        .map(|(key, remote)| {
                             Button::new(key)
                                 .small()
                                 .ghost()
@@ -443,8 +451,8 @@ impl Render for Editor {
                                     editor.remote = remote;
                                     cx.notify();
                                 }))
-                        },
-                    ))
+                        }),
+                    )
                     .child(div().flex_1())
                     .when(!self.remote && content::providers().next().is_some(), |d| {
                         d.child(self.provider_buttons(cx))
@@ -453,7 +461,7 @@ impl Render for Editor {
                         Button::new("reset-columns")
                             .small()
                             .ghost()
-                            .label(label("field_reset"))
+                            .label(label("columns.editor.reset"))
                             .on_click(cx.listener(|editor, _, _, cx| {
                                 *editor.set_mut() = ColumnSet::new(editor.remote);
                                 cx.notify();
@@ -468,7 +476,7 @@ impl Render for Editor {
                     .gap_2()
                     .child(
                         Checkbox::new("pin-name")
-                            .label(label("field_pin"))
+                            .label(label("columns.editor.pin"))
                             .checked(set.pin_name)
                             .on_click(cx.listener(|editor, value: &bool, _, cx| {
                                 let set = editor.set_mut();
@@ -480,7 +488,7 @@ impl Render for Editor {
                     .child(div().flex_1())
                     .child(
                         Checkbox::new("brief")
-                            .label(label("field_brief"))
+                            .label(label("columns.editor.brief"))
                             .checked(set.brief)
                             .on_click(cx.listener(|editor, value: &bool, _, cx| {
                                 editor.set_mut().layout = FileLayout::List;
@@ -494,7 +502,7 @@ impl Render for Editor {
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(label("field_sort_hint")),
+                    .child(label("columns.editor.sort_hint")),
             )
             .child(
                 div()

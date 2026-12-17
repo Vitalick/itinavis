@@ -138,13 +138,13 @@ async fn restored_gallery_and_finder_controls_follow_viewer_availability(cx: &mu
                 FileLayout::List
             }
         );
-        for id in ["view_gallery", "gallery-strip", "browser-preview"] {
+        for id in ["files.view.gallery", "gallery-strip", "browser-preview"] {
             assert_eq!(win.try_find(id).is_some(), viewer, "{id}");
         }
         assert_eq!(pane.read(cx).table.tiles.preview.is_some(), viewer);
         // Tree follows Gallery. Filtering the segmented control must not
         // leave its indices pointing at the original, longer list.
-        win.click("nav_tree", cx);
+        win.click("navigation.mode.tree", cx);
     })
     .unwrap();
     cx.run_until_parked();

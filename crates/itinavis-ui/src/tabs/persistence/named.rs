@@ -123,14 +123,14 @@ impl Resume {
                 .as_ref()
                 .map(|p| p.name.clone())
                 .unwrap_or_else(|| match profile {
-                    Some(id) => format!("{} · {id}", label("snapshot_missing")),
-                    None => label("snapshot_unsaved"),
+                    Some(id) => format!("{} · {id}", label("snapshot.missing")),
+                    None => label("snapshot.unsaved"),
                 }),
             Self::Local {
                 program, missing, ..
             } => {
                 if *missing {
-                    format!("{} · {program}", label("snapshot_missing"))
+                    format!("{} · {program}", label("snapshot.missing"))
                 } else {
                     program.clone()
                 }
@@ -145,7 +145,7 @@ impl Resume {
                     |d| format!("{protocol} · {}", d.display()),
                 );
                 if *missing {
-                    format!("{} · {name}", label("snapshot_missing"))
+                    format!("{} · {name}", label("snapshot.missing"))
                 } else {
                     name
                 }
@@ -156,7 +156,7 @@ impl Resume {
                     |a| a.name(&gpui_kit::component::locale()).to_owned(),
                 )
             }
-            Self::Hidden => label("snapshot_hidden"),
+            Self::Hidden => label("snapshot.hidden"),
         }
     }
     pub(crate) fn view(
@@ -182,9 +182,9 @@ impl Resume {
             .small()
             .disabled(progress.is_some() || blocked)
             .label(label(if addon {
-                "plugins_run"
+                "plugins.run"
             } else {
-                "snapshot_review"
+                "snapshot.review"
             }))
             .on_click(cx.listener(move |w, _, win, cx| {
                 if blocked || !w.files.contains_key(&id) {
@@ -220,7 +220,7 @@ impl Resume {
                         .primary()
                         .small()
                         .disabled(!saved || progress.is_some())
-                        .label(label("snapshot_connect"))
+                        .label(label("snapshot.connect"))
                         .on_click(cx.listener(move |w, _, win, cx| {
                             w.connect_restored_tab(id, win, cx);
                         })),
@@ -243,9 +243,9 @@ impl Resume {
                     "{} · {}",
                     label(mode),
                     label(match progress {
-                        Some(TabState::Waiting) => "ssh_needs_reply",
-                        Some(_) => "connecting",
-                        None => "snapshot_offline",
+                        Some(TabState::Waiting) => "ssh.prompt.needs_reply",
+                        Some(_) => "ssh.connecting",
+                        None => "snapshot.offline",
                     })
                 )))
             })
@@ -277,13 +277,13 @@ impl Resume {
                     .iter()
                     .find(|e| e.id == plugin && e.status != "ready")
                     .map(crate::plugin_settings::status)
-                    .unwrap_or_else(|| label("plugin_unavailable"));
+                    .unwrap_or_else(|| label("plugins.unavailable"));
                 d.child(
                     div()
                         .id(("snapshot-plugin", id))
                         .test_support()
                         .text_color(cx.theme().danger)
-                        .child(format!("{} {plugin}", label("snapshot_plugin_required"))),
+                        .child(format!("{} {plugin}", label("snapshot.plugin_required"))),
                 )
                 .child(
                     div()
@@ -295,9 +295,9 @@ impl Resume {
             .when(blocker.is_none() && !matches!(self, Self::Hidden), |d| {
                 d.when(server.is_none() && !addon, |d| {
                     d.child(label(if progress.is_some() {
-                        "connecting"
+                        "ssh.connecting"
                     } else {
-                        "snapshot_manual"
+                        "snapshot.manual"
                     }))
                 })
                 .child(actions)
@@ -396,13 +396,13 @@ impl Workspace {
             let owner = owner.clone();
             let input = input.clone();
             d.confirm()
-                .title(label("snapshot_save"))
-                .footer(commands::buttons("save_view"))
-                .child(label("snapshot_hint"))
+                .title(label("snapshot.save"))
+                .footer(commands::buttons("layout.save"))
+                .child(label("snapshot.hint"))
                 .child(
                     Input::new(&input)
                         .id("snapshot-name")
-                        .aria_label(label("snapshot_name")),
+                        .aria_label(label("snapshot.name")),
                 )
                 .on_ok(move |_, _, cx| {
                     let name = input.read(cx).value().trim().to_owned();
@@ -420,9 +420,9 @@ impl Workspace {
                             let result = job.await;
                             let _ = owner.update(cx, |w, cx| {
                                 w.notice = Some(match result {
-                                    Ok(()) => label("snapshot_saved"),
+                                    Ok(()) => label("snapshot.saved"),
                                     Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                                        label("snapshot_duplicate")
+                                        label("snapshot.duplicate")
                                     }
                                     Err(e) => e.to_string(),
                                 });
@@ -450,7 +450,7 @@ impl Workspace {
                         w.notice = Some(
                             other
                                 .err()
-                                .map_or_else(|| label("snapshot_empty"), |e| e.to_string()),
+                                .map_or_else(|| label("snapshot.empty"), |e| e.to_string()),
                         );
                         cx.notify();
                         return;
@@ -486,8 +486,8 @@ impl Workspace {
                                 }),
                         );
                     }
-                    d.title(label("snapshot_open"))
-                        .child(label("snapshot_open_hint"))
+                    d.title(label("snapshot.open"))
+                        .child(label("snapshot.open_hint"))
                         .child(list)
                 });
             });

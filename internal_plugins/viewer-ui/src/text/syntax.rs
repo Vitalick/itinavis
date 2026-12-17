@@ -28,8 +28,8 @@ impl Language {
 
     pub(super) fn title(self, format: &Format) -> String {
         match self.token {
-            "ssh_config" => label("doc_ssh_config"),
-            "ssh_keys" => label("doc_ssh_key"),
+            "ssh_config" => label("editor.syntax.ssh_config"),
+            "ssh_keys" => label("editor.syntax.ssh_key"),
             CUSTOM if let Format::Syntax(Syntax::Tokens { title, .. }) = format => title.clone(),
             id => language(id).map_or(id, |(_, title)| title).to_owned(),
         }

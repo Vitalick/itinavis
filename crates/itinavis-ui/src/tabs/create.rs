@@ -63,8 +63,12 @@ impl Workspace {
             .open(showing)
             .aria_expanded(showing)
             .icon(assets::IconName::Plus)
-            .accessibility_label(label("tab_new"))
-            .tooltip(format!("{}  {}", label("tab_new"), itinavis::shortcut(key)))
+            .accessibility_label(label("tabs.new"))
+            .tooltip(format!(
+                "{}  {}",
+                label("tabs.new"),
+                itinavis::shortcut(key)
+            ))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |w, _, win, cx| {
@@ -194,9 +198,9 @@ impl Workspace {
                 })
             };
             let title = match split {
-                None => "tab_new",
-                Some(SplitAxis::Columns) => "columns",
-                Some(SplitAxis::Rows) => "rows",
+                None => "tabs.new",
+                Some(SplitAxis::Columns) => "pane.columns",
+                Some(SplitAxis::Rows) => "pane.rows",
             };
             let menu = menu
                 .accessibility_label(label(title))
@@ -231,13 +235,13 @@ impl Workspace {
                 .is_some_and(|s| s.has_ssh_transport() && !s.disconnected());
         let mut choices = Vec::new();
         if files {
-            choices.push(Some((Content::Files, "new_files", Icon::Folder)));
-            choices.push(Some((Content::Drives, "all_drives", Icon::Monitor)));
+            choices.push(Some((Content::Files, "tabs.new_tab.files", Icon::Folder)));
+            choices.push(Some((Content::Drives, "drives.all", Icon::Monitor)));
         }
         if local {
             choices.push(Some((
                 Content::LocalShell,
-                "new_shell",
+                "tabs.new_tab.shell",
                 Icon::SquareTerminal,
             )));
         }
@@ -245,16 +249,20 @@ impl Workspace {
             choices.push(None);
         }
         if stream {
-            choices.push(Some((Content::Stream, "stream_session", Icon::Terminal)));
+            choices.push(Some((Content::Stream, "stream.session", Icon::Terminal)));
         }
         if channels && enabled(Plugin::Sftp) {
-            choices.push(Some((Content::Sftp, "new_sftp", Icon::FolderOpen)));
+            choices.push(Some((Content::Sftp, "tabs.new_tab.sftp", Icon::FolderOpen)));
         }
         if channels && remote::ssh_terminal_available(enabled) {
-            choices.push(Some((Content::Ssh, "new_ssh", Icon::Terminal)));
+            choices.push(Some((Content::Ssh, "tabs.new_tab.ssh", Icon::Terminal)));
         }
         if servers {
-            choices.push(Some((Content::Servers, "ssh_servers", Icon::Network)));
+            choices.push(Some((
+                Content::Servers,
+                "ssh.sidebar.servers",
+                Icon::Network,
+            )));
         }
         choices
     }

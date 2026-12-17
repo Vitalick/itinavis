@@ -27,7 +27,7 @@ impl Plugins {
         self.draft
             .as_ref()
             .map(Draft::snapshot)
-            .ok_or_else(|| label("plugins_read_error"))
+            .ok_or_else(|| label("plugins.state.read_error"))
     }
 
     pub(super) fn import(
@@ -40,14 +40,14 @@ impl Plugins {
         let mut draft = self
             .draft
             .clone()
-            .ok_or_else(|| label("plugins_read_error"))?;
+            .ok_or_else(|| label("plugins.state.read_error"))?;
         let missing = draft.import(state, installed, registry().entries())?;
         self.load(draft, win, cx);
         Ok(missing)
     }
 
     pub(super) fn new(win: &mut Window, cx: &mut Context<Preferences>) -> Self {
-        let filter = cx.new(|cx| InputState::new(win, cx).placeholder(label("plugins_filter")));
+        let filter = cx.new(|cx| InputState::new(win, cx).placeholder(label("plugins.filter")));
         cx.subscribe(&filter, |form, _, event, cx| {
             if matches!(event, InputEvent::Change) {
                 form.plugins.scroll.set_offset(Default::default());
@@ -64,7 +64,7 @@ impl Plugins {
                     Ok(draft) => form.plugins.load(draft, win, cx),
                     Err(error) => {
                         form.plugins.error =
-                            Some(format!("{} · {error}", label("plugins_read_error")));
+                            Some(format!("{} · {error}", label("plugins.state.read_error")));
                     }
                 }
                 cx.notify();
@@ -111,13 +111,13 @@ impl Plugins {
         if let Some(draft) = &mut self.draft {
             draft.save_with(save_app)
         } else {
-            save_app().map_err(|error| format!("{} · {error}", label("settings_error")))
+            save_app().map_err(|error| format!("{} · {error}", label("settings.error")))
         }
     }
 
     pub(super) fn localize(&self, win: &mut Window, cx: &mut App) {
         self.filter.update(cx, |input, cx| {
-            input.set_placeholder(label("plugins_filter"), win, cx);
+            input.set_placeholder(label("plugins.filter"), win, cx);
             input.set_value("", win, cx);
         });
     }
@@ -171,9 +171,12 @@ impl Preferences {
         let path = &registry().directory;
         self.error = None;
         if !path.is_absolute() {
-            self.error = Some(label("plugins_directory_error"));
+            self.error = Some(label("plugins.state.directory_error"));
         } else if let Err(error) = std::fs::create_dir_all(path) {
-            self.error = Some(format!("{} · {error}", label("plugins_directory_error")));
+            self.error = Some(format!(
+                "{} · {error}",
+                label("plugins.state.directory_error")
+            ));
         } else {
             cx.open_with_system(path);
         }
@@ -259,7 +262,7 @@ impl Preferences {
                     .child(
                         Button::new("plugins-back")
                             .small()
-                            .label(label("plugins_back"))
+                            .label(label("plugins.back"))
                             .on_click(cx.listener(|form, _, _, cx| {
                                 form.section = Section::Plugins;
                                 form.plugins.clear_detail();
@@ -270,7 +273,7 @@ impl Preferences {
                         div()
                             .text_sm()
                             .text_color(cx.theme().muted_foreground)
-                            .child(label("plugins_apply_hint")),
+                            .child(label("plugins.apply_hint")),
                     ),
             );
         } else {
@@ -286,7 +289,7 @@ impl Preferences {
                                 Input::new(&self.plugins.filter)
                                     .id("plugins-filter")
                                     .prefix(IconName::Search)
-                                    .aria_label(label("plugins_filter"))
+                                    .aria_label(label("plugins.filter"))
                                     .cleanable(true)
                                     .small(),
                             ),
@@ -295,8 +298,8 @@ impl Preferences {
                             Button::new("plugins-directory")
                                 .small()
                                 .icon(assets::IconName::FolderOpen)
-                                .label(label("plugins_folder"))
-                                .tooltip(format!("{folder}\n{}", label("plugins_trust")))
+                                .label(label("plugins.folder"))
+                                .tooltip(format!("{folder}\n{}", label("plugins.trust")))
                                 .on_click(
                                     cx.listener(|form, _, _, cx| form.open_plugin_folder(cx)),
                                 ),
@@ -306,7 +309,7 @@ impl Preferences {
                     div()
                         .text_sm()
                         .text_color(cx.theme().muted_foreground)
-                        .child(label("plugins_restart")),
+                        .child(label("plugins.restart")),
                 );
         }
         if let Some(error) = self.plugins.error.clone() {
@@ -318,7 +321,7 @@ impl Preferences {
                 div()
                     .p_3()
                     .text_color(cx.theme().muted_foreground)
-                    .child(label("doc_no_matches")),
+                    .child(label("editor.search.no_matches")),
             );
         }
         let mut builtins = None;
@@ -348,16 +351,16 @@ impl Preferences {
                         div()
                             .px_2()
                             .text_color(cx.theme().muted_foreground)
-                            .child(label("plugins_no_options")),
+                            .child(label("plugins.no_options")),
                     );
                 }
                 rows = rows.child(detail);
             } else {
                 if builtins != Some(entry.builtin) {
                     let group = if entry.builtin {
-                        "plugins_builtins"
+                        "plugins.builtins"
                     } else {
-                        "plugins_external"
+                        "plugins.external"
                     };
                     rows = rows.child(
                         div()
@@ -460,8 +463,8 @@ impl Preferences {
         // Wrap dependency groups independently in narrow windows. On a
         // wide screen they share the heading and keep the list scannable.
         for (key, ids) in [
-            ("plugins_required", &entry.requires),
-            ("plugins_optional", &entry.optional),
+            ("plugins.state.required", &entry.requires),
+            ("plugins.state.optional", &entry.optional),
         ] {
             if !ids.is_empty() {
                 heading = heading.child(
@@ -496,9 +499,9 @@ impl Preferences {
                 Button::new(SharedString::from(format!("plugin-configure-{id}")))
                     .icon(assets::IconName::Settings)
                     .small()
-                    .when(!compact, |b| b.label(label("plugin_options")))
-                    .accessibility_label(format!("{} · {name}", label("plugin_options")))
-                    .tooltip(label("plugin_options"))
+                    .when(!compact, |b| b.label(label("plugins.options")))
+                    .accessibility_label(format!("{} · {name}", label("plugins.options")))
+                    .tooltip(label("plugins.options"))
                     .on_click(cx.listener(move |form, _, _, cx| {
                         form.section = Section::PluginOptions;
                         form.plugins.detail = Some(id);
@@ -523,7 +526,7 @@ impl Preferences {
                 Checkbox::new(SharedString::from(format!("plugin-check-{id}")))
                     .checked(checked)
                     .disabled(!entry.configurable() || !self.plugins.ready())
-                    .accessibility_label(format!("{} · {name}", label("plugins_load")))
+                    .accessibility_label(format!("{} · {name}", label("plugins.load")))
                     .on_change(cx.listener(move |form, checked, _, cx| {
                         if let Some(draft) = &mut form.plugins.draft {
                             draft.toggle(entry, *checked);

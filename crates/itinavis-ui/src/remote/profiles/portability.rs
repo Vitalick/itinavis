@@ -31,8 +31,9 @@ fn portable_profile(p: &mut Profile) {
 
 impl ServerBackup {
     pub(crate) fn export() -> Result<Self, &'static str> {
-        let path = settings::config_file("ssh-profiles.json").map_err(|_| "ssh_read_error")?;
-        let mut data = catalog::load(&path).map_err(|_| "ssh_read_error")?;
+        let path =
+            settings::config_file("ssh-profiles.json").map_err(|_| "ssh.profile.read_error")?;
+        let mut data = catalog::load(&path).map_err(|_| "ssh.profile.read_error")?;
         // Unknown storage plugins may have embedded secrets in their opaque payload.
         data.profiles
             .retain(|p| !matches!(p.storage, Some(Storage::Unavailable(_))));
@@ -51,8 +52,9 @@ impl ServerBackup {
     }
 
     pub(crate) fn prepare(self) -> Result<ServerImport, &'static str> {
-        let path = settings::config_file("ssh-profiles.json").map_err(|_| "ssh_read_error")?;
-        let before = catalog::load(&path).map_err(|_| "ssh_read_error")?;
+        let path =
+            settings::config_file("ssh-profiles.json").map_err(|_| "ssh.profile.read_error")?;
+        let before = catalog::load(&path).map_err(|_| "ssh.profile.read_error")?;
         let mut after = before.clone();
         let mut names: BTreeSet<_> = after
             .profiles

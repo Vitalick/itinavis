@@ -12,8 +12,8 @@ pub(crate) fn without_target(page: impl IntoElement, cx: &App) -> AnyElement {
         .child(div().flex_1().min_h_0().child(page))
         .child(footer(
             command_strip(
-                div().truncate().child(label("command")),
-                inactive_field("command_select_terminal", cx),
+                div().truncate().child(label("command.title")),
+                inactive_field("command.select_terminal", cx),
                 div(),
             )
             .text_color(cx.theme().muted_foreground),
@@ -59,7 +59,7 @@ pub(crate) fn draft_state(win: &mut Window, cx: &mut Context<TextareaState>) -> 
 
 pub(crate) fn newline_button(input: &Entity<TextareaState>) -> Button {
     let input = input.clone();
-    let hint = format!("{} · Shift+Enter", label("command_newline"));
+    let hint = format!("{} · Shift+Enter", label("command.newline"));
     Button::new("command-newline")
         .small()
         .compact()
@@ -151,7 +151,7 @@ impl PathForm {
             .source
             .child(&self.folder.path, std::ffi::OsStr::new(name.as_str()))
         else {
-            self.error = Some(label("name_invalid"));
+            self.error = Some(label("files.name_invalid"));
             cx.notify();
             return false;
         };
@@ -178,9 +178,9 @@ impl PathForm {
                     }
                     Err(e) => {
                         form.error = Some(if e.kind() == io::ErrorKind::AlreadyExists {
-                            label("name_exists")
+                            label("files.name_exists")
                         } else {
-                            format!("{} · {e}", label("path_error"))
+                            format!("{} · {e}", label("files.path_error"))
                         });
                         form.field.update(cx, |field, cx| field.focus(win, cx));
                         cx.notify();
@@ -203,10 +203,10 @@ impl Render for PathForm {
             .child(
                 Input::new(&self.field)
                     .id("path-entry")
-                    .aria_label(label("folder_name"))
+                    .aria_label(label("files.folders.name"))
                     .disabled(self.busy),
             )
-            .when(self.busy, |d| d.child(label("working")))
+            .when(self.busy, |d| d.child(label("status.working")))
             .when_some(self.error.clone(), |d, error| {
                 d.child(div().text_color(cx.theme().danger).child(error))
             })
@@ -253,7 +253,7 @@ impl CommandLine {
         let input = cx.new(|cx| {
             let input = draft_state(window, cx).submit_on_enter(true);
             if remote {
-                input.placeholder(label("command_ssh_draft"))
+                input.placeholder(label("command.ssh_draft"))
             } else {
                 input
             }
@@ -372,7 +372,7 @@ impl CommandLine {
 }
 
 pub(super) fn buttons(action: &str) -> itinavis_ui_components::DialogButtons {
-    itinavis_ui_components::DialogButtons::new(label(action), label("cancel"))
+    itinavis_ui_components::DialogButtons::new(label(action), label("common.cancel"))
 }
 
 pub(super) fn edit(path: &Path) -> io::Result<()> {
@@ -530,7 +530,7 @@ impl Workspace {
         if self.terminal_target(self.active, cx) != Some(id)
             || !self.stage_terminal_draft(&text, win, cx)
         {
-            self.notice = Some(label("command_ssh_occupied"));
+            self.notice = Some(label("command.ssh_occupied"));
             cx.notify();
             return;
         }
@@ -614,15 +614,15 @@ impl Workspace {
                         .id(("command-copy-path", id))
                         .test_support()
                         .flex_1()
-                        .child(label("prop_copy_path"))
+                        .child(label("properties.copy_path"))
                 })
-                .accessibility_label(label("prop_copy_path"))
+                .accessibility_label(label("properties.copy_path"))
                 .on_click(move |_, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(path.clone()));
                 }),
             )
             .item(
-                PopupMenuItem::new(label("command_history_clear"))
+                PopupMenuItem::new(label("command.history_clear"))
                     .disabled(line.history.is_empty())
                     .on_click(move |_, win, cx| {
                         let _ = owner.update(cx, |w, cx| {
@@ -720,16 +720,16 @@ impl Workspace {
                     .is_some_and(|s| s.has_terminal() && !s.disconnected())
         });
         let action = if connect {
-            "terminal_here"
+            "terminal.directory.here"
         } else {
-            "command_select_terminal"
+            "command.select_terminal"
         };
         let title = Button::new("command-targets")
             .small()
             .ghost()
             .w_full()
             .icon(assets::IconName::Users)
-            .label(label("terminal_recipients"))
+            .label(label("command.dispatch.recipients"))
             .disabled(!available)
             .on_click(cx.listener(|w, _, win, cx| {
                 w.show_recipients(Some(win.mouse_position().x), win, cx)
@@ -740,7 +740,7 @@ impl Workspace {
                 Button::new("link-terminal")
                     .small()
                     .icon(assets::IconName::SquareTerminal)
-                    .label(label("tab_terminal"))
+                    .label(label("tabs.terminal"))
                     .on_click(cx.listener(move |w, _, win, cx| w.linked_terminal(id, win, cx))),
             )
         });
@@ -776,11 +776,14 @@ impl Workspace {
             })
         };
         if slot.session.is_some() {
-            menu.item(action("server_new_terminal", Self::open_terminal))
-                .item(action("terminal_cd_here", Self::cd_here).disabled(!self.can_cd_here(id, cx)))
+            menu.item(action("server.open.new_terminal", Self::open_terminal))
+                .item(
+                    action("terminal.directory.cd_here", Self::cd_here)
+                        .disabled(!self.can_cd_here(id, cx)),
+                )
         } else {
-            menu.item(action("terminal_here", Self::linked_terminal))
-                .item(action("local_options", |w, id, win, cx| {
+            menu.item(action("terminal.directory.here", Self::linked_terminal))
+                .item(action("terminal.local.options", |w, id, win, cx| {
                     w.local_terminal_dialog(id, win, cx)
                 }))
         }
@@ -792,8 +795,8 @@ impl Workspace {
             .small()
             .ghost()
             .icon(IconName::ChevronDown)
-            .accessibility_label(label("command_ssh_options"))
-            .tooltip(label("command_ssh_options"))
+            .accessibility_label(label("command.ssh_options"))
+            .tooltip(label("command.ssh_options"))
             .dropdown_menu(move |menu, _, cx| {
                 let Some(owner) = owner.upgrade() else {
                     return menu;
@@ -825,11 +828,11 @@ impl Workspace {
         let pane = self.files[&id].pane.read(cx);
         let remote = pane.folder().source.is_remote();
         let terminal = label(if linked {
-            "tab_terminal"
+            "tabs.terminal"
         } else if remote {
-            "terminal_open_ssh"
+            "terminal.layout.open_ssh"
         } else {
-            "terminal_here"
+            "terminal.directory.here"
         });
         let mut path = self.command_path(id, cx);
         if let Some(session) = self.files[&id].session.as_ref() {
@@ -853,9 +856,9 @@ impl Workspace {
             .tooltip(format!(
                 "{path}\n{}",
                 label(if available {
-                    "terminal_recipients"
+                    "command.dispatch.recipients"
                 } else {
-                    "command_history"
+                    "command.history"
                 })
             ))
             .child(
@@ -924,7 +927,7 @@ impl Workspace {
             .child(
                 Textarea::new(&command.input)
                     .small()
-                    .aria_label(label("command")),
+                    .aria_label(label("command.title")),
             );
         let actions = div()
             .flex()
@@ -950,10 +953,10 @@ impl Workspace {
                         .small()
                         .ghost()
                         .icon(IconName::ChevronDown)
-                        .accessibility_label(label("local_options"))
+                        .accessibility_label(label("terminal.local.options"))
                         .tooltip(format!(
                             "{}  {}",
-                            label("local_options"),
+                            label("terminal.local.options"),
                             itinavis::shortcut("Ctrl+Alt+P")
                         ))
                         .on_click(
@@ -967,8 +970,8 @@ impl Workspace {
                     .small()
                     .ghost()
                     .icon(assets::IconName::Clock)
-                    .accessibility_label(label("command_history"))
-                    .tooltip(label("command_history"))
+                    .accessibility_label(label("command.history"))
+                    .tooltip(label("command.history"))
                     .dropdown_menu(move |menu, _, cx| {
                         let Some(owner) = history.upgrade() else {
                             return menu;
@@ -1014,13 +1017,14 @@ impl Workspace {
             self.update_pane(cx, |p, cx| p.go_to(path, cx));
         } else {
             let text = text.to_string();
-            self.notice = Some(label("running"));
+            self.notice = Some(label("command.running"));
             let job = cx.background_spawn(async move { (execute(&text, &folder.path), folder) });
             cx.spawn(async move |owner, cx| {
                 let (result, folder) = job.await;
                 let _ = owner.update(cx, |w, cx| {
-                    w.notice =
-                        Some(result.unwrap_or_else(|e| format!("{} · {e}", label("failed"))));
+                    w.notice = Some(
+                        result.unwrap_or_else(|e| format!("{} · {e}", label("status.failed"))),
+                    );
                     w.refresh_location(&folder, cx);
                     cx.notify();
                 });
@@ -1036,7 +1040,7 @@ impl Workspace {
             && !file.source.is_remote()
             && let Err(e) = edit(&file.path)
         {
-            self.notice = Some(format!("{} · {e}", label("failed")));
+            self.notice = Some(format!("{} · {e}", label("status.failed")));
             cx.notify();
         }
     }
@@ -1064,7 +1068,7 @@ impl Workspace {
                 return;
             }
             Err(e) => {
-                self.notice = Some(format!("{} · {e}", label("plugin_error")));
+                self.notice = Some(format!("{} · {e}", label("plugins.error")));
                 cx.notify();
                 return;
             }
@@ -1104,9 +1108,9 @@ impl Workspace {
     ) {
         let owner = cx.weak_entity();
         let text = size.map_or_else(
-            || label("preview_external_unknown"),
+            || label("viewer.external_unknown"),
             |n| {
-                label("preview_external_full")
+                label("viewer.external_full")
                     .replace("{size}", &self.settings.viewers.size_units.format(n))
             },
         );
@@ -1114,14 +1118,14 @@ impl Workspace {
             let (owner, file, plugin) = (owner.clone(), file.clone(), plugin.clone());
             dialog
                 .confirm()
-                .title(label("preview_media_load"))
+                .title(label("viewer.media.load"))
                 .child(
                     div()
                         .truncate()
                         .child(file.path.to_string_lossy().into_owned()),
                 )
                 .child(text.clone())
-                .footer(buttons("preview_media_load"))
+                .footer(buttons("viewer.media.load"))
                 .on_ok(move |_, win, cx| {
                     let _ = owner.update(cx, |workspace, cx| {
                         workspace.launch_external(file.clone(), plugin.clone(), None, win, cx)
@@ -1161,7 +1165,7 @@ impl Workspace {
                         w.confirm_external(file, plugin, None, win, cx);
                         return;
                     }
-                    w.notice = Some(format!("{} · {e}", label("plugin_error")));
+                    w.notice = Some(format!("{} · {e}", label("plugins.error")));
                     cx.notify();
                 });
             }
@@ -1178,27 +1182,27 @@ impl Workspace {
             let (name, min, pane) = (name.clone(), min.clone(), pane.clone());
             dialog
                 .confirm()
-                .title(label("search"))
-                .footer(buttons("find"))
+                .title(label("filter.search"))
+                .footer(buttons("common.find"))
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .gap_2()
                         .text_sm()
-                        .child(label("name_part"))
+                        .child(label("filter.name_part"))
                         .child(
                             Input::new(&name)
                                 .cleanable(true)
-                                .aria_label(label("name_part")),
+                                .aria_label(label("filter.name_part")),
                         )
-                        .child(label("min_bytes"))
+                        .child(label("filter.min_bytes"))
                         .child(
                             Input::new(&min)
                                 .cleanable(true)
-                                .aria_label(label("min_bytes")),
+                                .aria_label(label("filter.min_bytes")),
                         )
-                        .child(label("find_next")),
+                        .child(label("editor.find_next")),
                 )
                 .on_ok(move |_, _, cx| {
                     let name = name.read(cx).value().to_string();
@@ -1224,7 +1228,7 @@ impl Workspace {
             return;
         }
         let folder = view.folder().clone();
-        let title = label("folder_name");
+        let title = label("files.folders.name");
         let field = cx.new(|cx| InputState::new(window, cx));
         let focus = field.clone();
         let owner = cx.weak_entity();
@@ -1248,7 +1252,7 @@ impl Workspace {
             dialog
                 .confirm()
                 .title(title.clone())
-                .footer(buttons("create"))
+                .footer(buttons("common.create"))
                 .child(content.clone())
                 .on_cancel(move |_, _, cx| !cancel.read(cx).busy)
                 .on_ok(move |_, win, cx| submit.update(cx, |form, cx| form.submit(win, cx)))

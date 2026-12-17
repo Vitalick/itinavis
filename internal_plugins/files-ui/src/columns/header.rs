@@ -101,7 +101,7 @@ impl FilePane {
                     .when_some(arrow, |d, s| d.child(s))
                     .tooltip(move |win, cx| {
                         let text = if sortable {
-                            format!("{title} · {}", label("field_sort_hint"))
+                            format!("{title} · {}", label("columns.editor.sort_hint"))
                         } else {
                             title.clone()
                         };
@@ -204,9 +204,11 @@ impl FilePane {
                 let fit = owner.clone();
                 let menu = menu
                     .item(
-                        PopupMenuItem::new(label("field_fit_one")).on_click(move |_, win, cx| {
-                            let _ = fit.update(cx, |p, cx| p.fit_column(Some(ix), win, cx));
-                        }),
+                        PopupMenuItem::new(label("columns.editor.fit_one")).on_click(
+                            move |_, win, cx| {
+                                let _ = fit.update(cx, |p, cx| p.fit_column(Some(ix), win, cx));
+                            },
+                        ),
                     )
                     .separator();
                 entity.read(cx).column_menu(menu, owner.clone())
@@ -232,24 +234,24 @@ impl FilePane {
         menu = menu
             .scrollable(true)
             .item(
-                PopupMenuItem::new(label("field_editor")).on_click(move |_, win, cx| {
+                PopupMenuItem::new(label("columns.editor.title")).on_click(move |_, win, cx| {
                     let _ = editor.update(cx, |p, cx| p.edit_columns(win, cx));
                 }),
             )
             .item(
-                PopupMenuItem::new(label("field_brief"))
+                PopupMenuItem::new(label("columns.editor.brief"))
                     .checked(self.brief())
                     .on_click(move |_, _, cx| {
                         let _ = brief.update(cx, FilePane::toggle_brief);
                     }),
             )
             .item(
-                PopupMenuItem::new(label("field_fit")).on_click(move |_, win, cx| {
+                PopupMenuItem::new(label("columns.editor.fit")).on_click(move |_, win, cx| {
                     let _ = fit.update(cx, |p, cx| p.fit_column(None, win, cx));
                 }),
             )
             .item(
-                PopupMenuItem::new(label("field_pin"))
+                PopupMenuItem::new(label("columns.editor.pin"))
                     .checked(self.set().pin_name)
                     .on_click(move |_, _, cx| {
                         let _ = pin.update(cx, |p, cx| {
@@ -280,7 +282,7 @@ impl FilePane {
             );
         }
         if !self.columns.named.is_empty() {
-            menu = menu.separator().label(label("field_sets"));
+            menu = menu.separator().label(label("columns.editor.sets"));
         }
         for key in self.columns.named.keys() {
             let owner = owner.clone();
@@ -347,7 +349,7 @@ impl FilePane {
                         .to_string()
                 } else {
                     self.column_value(item, &column.id)
-                        .unwrap_or_else(|| label("field_none"))
+                        .unwrap_or_else(|| label("columns.none"))
                 };
                 let gutter = if column.id == "name" { 48. } else { 14. };
                 max = max.max(measure(&value) + gutter);

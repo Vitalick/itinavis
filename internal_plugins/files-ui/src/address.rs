@@ -151,7 +151,7 @@ impl FilePane {
                                 }
                                 return;
                             }
-                            pane.error = Some(label("invalid_path"));
+                            pane.error = Some(label("files.invalid_path"));
                             cx.notify();
                         }
                         InputEvent::Change => pane.cancel_submission(cx),
@@ -232,7 +232,7 @@ impl FilePane {
                 .child(
                     Input::new(&editor.field)
                         .id("address-input")
-                        .aria_label(label("open_path"))
+                        .aria_label(label("files.open.path"))
                         .small(),
                 ),
         )

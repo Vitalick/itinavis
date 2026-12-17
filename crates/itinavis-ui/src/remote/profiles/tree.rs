@@ -68,9 +68,9 @@ impl Manager {
             cx.new(|cx| InputState::new(win, cx).default_value(group.clone().unwrap_or_default()));
         let owner = cx.weak_entity();
         let title = if group.is_some() {
-            "server_group_rename"
+            "server.groups.rename"
         } else {
-            "server_group_new"
+            "server.groups.new"
         };
         let focus = field.clone();
         win.on_next_frame(move |win, cx| focus.update(cx, |f, cx| f.focus(win, cx)));
@@ -81,8 +81,8 @@ impl Manager {
             dialog
                 .confirm()
                 .title(label(title))
-                .footer(buttons("apply"))
-                .child(label("server_group_hint"))
+                .footer(buttons("common.apply"))
+                .child(label("server.groups.hint"))
                 .child(Input::new(&field).id("server-group-name"))
                 .on_ok(move |_, win, cx| {
                     let name = text(&field, cx);
@@ -91,7 +91,7 @@ impl Manager {
                         let result = if let Some(old) = &group {
                             next.rename_group(old, &name)
                         } else if name.is_empty() || next.groups.contains(&name) {
-                            Err("server_group_error")
+                            Err("server.groups.error")
                         } else {
                             next.ensure_group(&name)
                         };
@@ -167,7 +167,7 @@ impl Manager {
             None => format!(
                 "{} · {} / Enter - {}",
                 profile.name,
-                label("server_double_click"),
+                label("server.connection.double_click"),
                 primary.list_label()
             ),
         };
@@ -289,7 +289,7 @@ impl Manager {
             .context_menu(move |menu, win, cx| {
                 let edit = manager.clone();
                 let mut menu = menu.item(
-                    PopupMenuItem::new(label("ssh_edit"))
+                    PopupMenuItem::new(label("ssh.prompt.edit"))
                         .disabled(unavailable)
                         .on_click(move |_, win, cx| {
                             let _ = edit.update(cx, |m, cx| m.open_profile(Some(id), win, cx));
@@ -304,7 +304,7 @@ impl Manager {
                     menu = Self::launch_menu(menu, &manager, Some(id), win, cx);
                 }
                 if reorder {
-                    for (up, key) in [(true, "bookmark_up"), (false, "bookmark_down")] {
+                    for (up, key) in [(true, "bookmarks.up"), (false, "bookmarks.down")] {
                         let owner = manager.clone();
                         menu = menu.item(PopupMenuItem::new(label(key)).on_click(
                             move |_, win, cx| {
@@ -319,7 +319,7 @@ impl Manager {
                 }
                 let owner = manager.clone();
                 menu = menu.separator().item(
-                    PopupMenuItem::new(label("ssh_remove"))
+                    PopupMenuItem::new(label("ssh.profile.remove"))
                         .icon(assets::IconName::Trash)
                         .disabled(busy)
                         .on_click(move |_, win, cx| {
@@ -328,8 +328,11 @@ impl Manager {
                 );
                 if store.checked.contains(&id) && store.mark_count() > 1 {
                     let owner = manager.clone();
-                    let caption =
-                        format!("{} ({})", label("server_remove_many"), store.mark_count());
+                    let caption = format!(
+                        "{} ({})",
+                        label("server.edit.remove_many"),
+                        store.mark_count()
+                    );
                     menu = menu.item(PopupMenuItem::new(caption).disabled(busy).on_click(
                         move |_, win, cx| {
                             let _ = owner.update(cx, |m, cx| m.remove_profiles(None, win, cx));
@@ -489,7 +492,7 @@ impl Manager {
                 let rename = owner.clone();
                 let group = path.clone();
                 let menu = menu.item(
-                    PopupMenuItem::new(label("server_group_rename"))
+                    PopupMenuItem::new(label("server.groups.rename"))
                         .disabled(busy)
                         .on_click(move |_, win, cx| {
                             let _ = rename.update(cx, |m, cx| {
@@ -501,9 +504,9 @@ impl Manager {
                 let group = path.clone();
                 let mut menu = menu.separator().item(
                     PopupMenuItem::new(label(if has_contents {
-                        "server_remove_subtree"
+                        "server.selection.remove_subtree"
                     } else {
-                        "server_remove_group"
+                        "server.selection.remove_group"
                     }))
                     .icon(assets::IconName::Trash)
                     .disabled(busy)
@@ -517,7 +520,7 @@ impl Manager {
                     menu = menu.item(
                         PopupMenuItem::new(format!(
                             "{} ({})",
-                            label("server_remove_many"),
+                            label("server.edit.remove_many"),
                             store.mark_count()
                         ))
                         .disabled(busy)
@@ -848,7 +851,7 @@ impl Manager {
                                         .xsmall()
                                         .ghost()
                                         .label(status)
-                                        .tooltip(format!("{} · {report}", label("copy")))
+                                        .tooltip(format!("{} · {report}", label("common.copy")))
                                         .on_click(move |_, _, cx| {
                                             cx.write_to_clipboard(ClipboardItem::new_string(
                                                 report.clone(),
@@ -860,7 +863,7 @@ impl Manager {
                                     d.child(
                                         Button::new(("session-retry", id))
                                             .xsmall()
-                                            .label(label("drive_retry"))
+                                            .label(label("drives.retry"))
                                             .on_click(cx.listener(move |m, _, win, cx| {
                                                 if !m.sidebar {
                                                     win.close_dialog(cx);
@@ -876,8 +879,8 @@ impl Manager {
                                     d.child(
                                         Button::new(("forget-session", id))
                                             .xsmall()
-                                            .label(label("vault_remove"))
-                                            .tooltip(label("ssh_forget"))
+                                            .label(label("vault.remove"))
+                                            .tooltip(label("ssh.credentials.forget"))
                                             .on_click(cx.listener(move |m, _, win, cx| {
                                                 m.forget_login(key.clone(), win, cx);
                                             })),
@@ -889,7 +892,7 @@ impl Manager {
                             w.files.iter().filter(|(_, slot)| slot.belongs_to(session))
                         {
                             let name = if other.terminal_tab {
-                                label("server_terminal")
+                                label("server.layout.terminal")
                             } else {
                                 other
                                     .pane
@@ -929,15 +932,15 @@ impl Manager {
         let store = self.store.read(cx);
         let live = self.filter == Filter::Live;
         let empty = if store.path.is_none() && store.busy {
-            "loading"
+            "status.loading"
         } else if !text(&self.search, cx).is_empty() {
-            "server_empty"
+            "server.catalog.empty"
         } else {
             match self.filter {
-                Filter::All => "server_first",
-                Filter::Favorites => "server_no_favorites",
-                Filter::Recent => "server_no_recent",
-                Filter::Live => "server_no_live",
+                Filter::All => "server.catalog.first",
+                Filter::Favorites => "server.catalog.no_favorites",
+                Filter::Recent => "server.catalog.no_recent",
+                Filter::Live => "server.catalog.no_live",
             }
         };
         div()
@@ -954,7 +957,7 @@ impl Manager {
                     .id("server-search")
                     .cleanable(true)
                     .small()
-                    .aria_label(label("server_search")),
+                    .aria_label(label("server.catalog.search")),
             )
             .child(self.view_options(cx))
             .when(!live, |d| d.child(self.selection_bar(cx)))

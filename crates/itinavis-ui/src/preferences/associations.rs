@@ -74,7 +74,7 @@ impl Rule {
                         .all(|c| c.is_alphanumeric() || "+_-".contains(c))
             })
         {
-            return Err("association_bad_extensions");
+            return Err("associations.bad_extensions");
         }
         let program = Path::new(&self.program);
         if program.file_name().is_none()
@@ -82,7 +82,7 @@ impl Rule {
             || self.program.trim() != self.program
             || (cfg!(windows) && self.program.contains(['"', '|', '?', '*', '<', '>']))
         {
-            return Err("association_bad_path");
+            return Err("associations.bad_path");
         }
         // Reuse the dispatcher's platform and SDK checks, even for a rule
         // shadowed by a previous one. resolve never opens the executable.
@@ -91,7 +91,7 @@ impl Rule {
             ViewerPlugin::resolve(Path::new(&sample), &self.line()),
             Ok(Some(viewer)) if viewer.is_preview() == (self.kind != Kind::Program)
         ) {
-            return Err("association_bad_path");
+            return Err("associations.bad_path");
         }
         Ok(())
     }
@@ -218,7 +218,7 @@ impl Row {
             enabled: rule.enabled,
             kind: rule.kind,
             extensions: field(rule.extensions, "txt,log".into()),
-            program: field(rule.program, label("local_program_path")),
+            program: field(rule.program, label("terminal.local.program_path")),
         }
     }
 
@@ -258,7 +258,7 @@ impl Editor {
                         editor.config = Some(config);
                     }
                     Err(error) => {
-                        editor.error = Some(format!("{} · {error}", label("association_failed")))
+                        editor.error = Some(format!("{} · {error}", label("associations.failed")))
                     }
                 }
                 cx.notify();
@@ -281,7 +281,7 @@ impl Editor {
         for (i, rule) in rules.iter().enumerate() {
             if let Err(key) = rule.validate() {
                 let row = &self.rows[i];
-                let input = if key == "association_bad_extensions" {
+                let input = if key == "associations.bad_extensions" {
                     row.extensions.clone()
                 } else {
                     row.program.clone()
@@ -289,7 +289,7 @@ impl Editor {
                 win.on_next_frame(move |win, cx| input.update(cx, |f, cx| f.focus(win, cx)));
                 return Err(format!(
                     "{} · {} · {}",
-                    label("association_editor"),
+                    label("associations.editor"),
                     i + 1,
                     label(key)
                 ));
@@ -297,9 +297,9 @@ impl Editor {
         }
         config.save(&rules).map_err(|error| {
             if error.kind() == io::ErrorKind::ResourceBusy {
-                label("association_changed")
+                label("associations.changed")
             } else {
-                format!("{} · {error}", label("association_failed"))
+                format!("{} · {error}", label("associations.failed"))
             }
         })
     }
@@ -317,7 +317,7 @@ impl Editor {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(label("association_pick").into()),
+            prompt: Some(label("associations.pick").into()),
         });
         cx.spawn_in(win, async move |owner, cx| {
             let Ok(Ok(Some(paths))) = picker.await else {
@@ -328,7 +328,7 @@ impl Editor {
                 if let Some(value) = path.to_str() {
                     input.update(cx, |field, cx| field.set_value(value.to_owned(), win, cx));
                 } else {
-                    editor.error = Some(label("association_bad_path"));
+                    editor.error = Some(label("associations.bad_path"));
                     cx.notify();
                 }
             });
@@ -339,10 +339,10 @@ impl Editor {
     fn row(&self, i: usize, cx: &Context<Self>) -> Div {
         let row = &self.rows[i];
         let kinds = [
-            ("association_program", Kind::Program),
-            ("association_text", Kind::Text),
-            ("association_blocks", Kind::Blocks),
-            ("association_syntax", Kind::Syntax),
+            ("associations.program", Kind::Program),
+            ("associations.text", Kind::Text),
+            ("associations.blocks", Kind::Blocks),
+            ("associations.syntax", Kind::Syntax),
         ];
         let icon = |key: &'static str, image| {
             Button::new((key, i))
@@ -374,9 +374,9 @@ impl Editor {
             .items_center()
             .child(format!("{}.", i + 1))
             .child(
-                Checkbox::new(("association_active", i))
+                Checkbox::new(("associations.active", i))
                     .checked(row.enabled)
-                    .label(label("association_active"))
+                    .label(label("associations.active"))
                     .on_change(cx.listener(move |editor, enabled, _, cx| {
                         editor.rows[i].enabled = *enabled;
                         cx.notify();
@@ -395,8 +395,8 @@ impl Editor {
             .child(div().flex_1())
             .children(
                 [
-                    ("bar_earlier", IconName::ArrowUp, -1),
-                    ("bar_later", IconName::ArrowDown, 1),
+                    ("toolbar.earlier", IconName::ArrowUp, -1),
+                    ("toolbar.later", IconName::ArrowDown, 1),
                 ]
                 .map(|(key, image, by)| {
                     let target = i.checked_add_signed(by).filter(|n| *n < self.rows.len());
@@ -412,7 +412,7 @@ impl Editor {
                 }),
             )
             .child(
-                icon("association_remove", IconName::Close).on_click(cx.listener(
+                icon("associations.remove", IconName::Close).on_click(cx.listener(
                     move |editor, _, _, cx| {
                         editor.rows.remove(i);
                         editor.error = None;
@@ -434,9 +434,9 @@ impl Editor {
                     .flex()
                     .gap_2()
                     .items_end()
-                    .child(field("association_extensions", &row.extensions).w(rems(10.)))
-                    .child(field("local_program_path", &row.program).flex_1())
-                    .child(icon("association_pick", IconName::Folder).on_click(
+                    .child(field("associations.extensions", &row.extensions).w(rems(10.)))
+                    .child(field("terminal.local.program_path", &row.program).flex_1())
+                    .child(icon("associations.pick", IconName::Folder).on_click(
                         cx.listener(move |editor, _, win, cx| editor.browse(i, win, cx)),
                     )),
             )
@@ -453,7 +453,7 @@ impl Render for Editor {
             .child(
                 div()
                     .text_color(cx.theme().muted_foreground)
-                    .child(label("association_hint")),
+                    .child(label("associations.hint")),
             )
             .child(
                 div()
@@ -468,9 +468,9 @@ impl Render for Editor {
                     .items_center()
                     .gap_3()
                     .child(
-                        Button::new("association_add")
+                        Button::new("associations.add")
                             .small()
-                            .label(label("association_add"))
+                            .label(label("associations.add"))
                             .disabled(self.config.is_none())
                             .on_click(cx.listener(|editor, _, win, cx| {
                                 let row = Row::new(Rule::default(), win, cx);
@@ -488,11 +488,11 @@ impl Render for Editor {
                             .min_w_0()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child(label("association_save_hint")),
+                            .child(label("associations.save_hint")),
                     ),
             )
             .when(self.config.is_none() && self.error.is_none(), |d| {
-                d.child(label("working"))
+                d.child(label("status.working"))
             })
             .when_some(self.error.clone(), |d, error| {
                 d.child(div().text_color(cx.theme().danger).child(error))
@@ -524,10 +524,10 @@ mod tests {
         rule.validate().unwrap();
         assert_eq!(rule.line(), text);
         rule.kind = Kind::Program;
-        assert_eq!(rule.validate(), Err("association_bad_path"));
+        assert_eq!(rule.validate(), Err("associations.bad_path"));
         rule.kind = Kind::Text;
         rule.program = "plugins/../viewer.exe".into();
-        assert_eq!(rule.validate(), Err("association_bad_path"));
+        assert_eq!(rule.validate(), Err("associations.bad_path"));
     }
 
     #[test]
@@ -596,20 +596,20 @@ mod tests {
                 extensions: value.into(),
                 ..example()
             };
-            assert_eq!(rule.validate(), Err("association_bad_extensions"));
+            assert_eq!(rule.validate(), Err("associations.bad_extensions"));
         }
         let mut rule = example();
         rule.validate().unwrap();
         rule.program.push_str("\r\nx=program.exe");
-        assert_eq!(rule.validate(), Err("association_bad_path"));
+        assert_eq!(rule.validate(), Err("associations.bad_path"));
         rule.program = "relative.exe".into();
-        assert_eq!(rule.validate(), Err("association_bad_path"));
+        assert_eq!(rule.validate(), Err("associations.bad_path"));
         rule.program = std::env::temp_dir()
             .join("view.wlx64")
             .display()
             .to_string();
         rule.kind = Kind::Text;
-        assert_eq!(rule.validate(), Err("association_bad_path"));
+        assert_eq!(rule.validate(), Err("associations.bad_path"));
     }
 
     #[test]
@@ -701,7 +701,7 @@ mod tests {
                 win.render_frame(cx);
                 match key {
                     "open" => win.press("ctrl-,", cx),
-                    "association_editor" | "cancel" | "ok" | "apply" | "association_add" => {
+                    "associations.editor" | "cancel" | "ok" | "apply" | "associations.add" => {
                         win.click(key, cx)
                     }
                     other => win.click((other, 0usize), cx),
@@ -714,9 +714,9 @@ mod tests {
         };
         for key in [
             "open",
-            "association_editor",
-            "association_remove",
-            "association_add",
+            "associations.editor",
+            "associations.remove",
+            "associations.add",
             "cancel",
         ] {
             step(cx, key);
@@ -724,15 +724,15 @@ mod tests {
         assert_eq!(fs::read_to_string(&file).unwrap(), initial);
         for key in [
             "open",
-            "association_editor",
-            "association_blocks",
-            "association_active",
+            "associations.editor",
+            "associations.blocks",
+            "associations.active",
             "apply",
         ] {
             step(cx, key);
         }
         let saved = fs::read_to_string(&file).unwrap();
-        step(cx, "association_remove");
+        step(cx, "associations.remove");
         step(cx, "cancel");
         assert_eq!(fs::read_to_string(&file).unwrap(), saved);
         assert!(

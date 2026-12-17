@@ -15,7 +15,7 @@ impl KeyBackup {
     }
 
     pub(crate) fn export() -> Result<Self, &'static str> {
-        let entries = read(&file().map_err(|_| "vault_error")?)?;
+        let entries = read(&file().map_err(|_| "vault.error")?)?;
         let backup = Self(entries);
         backup.check()?;
         Ok(backup)
@@ -38,13 +38,13 @@ impl KeyBackup {
                     })
             })
         {
-            return Err("vault_error");
+            return Err("vault.error");
         }
         Ok(())
     }
 
     pub(crate) fn prepare(self) -> Result<KeyImport, &'static str> {
-        self.prepare_at(file().map_err(|_| "vault_error")?)
+        self.prepare_at(file().map_err(|_| "vault.error")?)
     }
 
     fn prepare_at(self, path: PathBuf) -> Result<KeyImport, &'static str> {
@@ -61,7 +61,7 @@ impl KeyBackup {
                 continue;
             }
             if after.len() >= 64 {
-                return Err("keyring_duplicate");
+                return Err("keyring.duplicate");
             }
             after.push(entry);
         }
@@ -87,9 +87,9 @@ impl KeyImport {
             return save();
         }
         let error = |key| io::Error::other(label(key));
-        let _guard = EDIT.lock().map_err(|_| error("vault_error"))?;
+        let _guard = EDIT.lock().map_err(|_| error("vault.error"))?;
         if read(&self.path).map_err(error)? != self.before {
-            return Err(error("settings_stale"));
+            return Err(error("settings.stale"));
         }
         let existed = self.path.try_exists()?;
         persist(&self.path, &self.after).map_err(error)?;
@@ -189,8 +189,8 @@ async fn choosing_keys_is_explicit_on_both_sides(cx: &mut gpui_kit::TestAppConte
     for include in [false, true] {
         click(cx, "settings-export");
         if include {
-            click(cx, "pref_port_keys");
-            click(cx, "pref_port_plugins");
+            click(cx, "settings.backup.sections.keys");
+            click(cx, "settings.backup.sections.plugins");
         }
         click(cx, "enter");
         cx.simulate_new_path_selection(|_| Some(archive.clone()));
@@ -205,7 +205,7 @@ async fn choosing_keys_is_explicit_on_both_sides(cx: &mut gpui_kit::TestAppConte
         click(cx, "settings-import");
         cx.simulate_path_prompt_response(|_| Some(vec![archive.clone()]));
         if include {
-            click(cx, "pref_port_keys");
+            click(cx, "settings.backup.sections.keys");
         }
         click(cx, "enter");
         assert!(!store.exists());

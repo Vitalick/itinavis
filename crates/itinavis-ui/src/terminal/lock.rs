@@ -155,31 +155,31 @@ impl Render for Form {
             .text_sm()
             .child(format!(
                 "{} · {}",
-                label("terminal_recipients"),
+                label("command.dispatch.recipients"),
                 self.targets.len()
             ))
-            .when(locking, |d| d.child(label("terminal_lock_hint")))
-            .child(label("terminal_passphrase"))
+            .when(locking, |d| d.child(label("terminal.lock.hint")))
+            .child(label("terminal.lock.passphrase"))
             .child(
                 Input::new(&self.password)
                     .id("guard-password")
                     .disabled(self.busy)
-                    .aria_label(label("terminal_passphrase")),
+                    .aria_label(label("terminal.lock.passphrase")),
             )
             .when(locking, |d| {
-                d.child(label("terminal_repeat")).child(
+                d.child(label("terminal.lock.repeat")).child(
                     Input::new(&self.repeat)
                         .id("guard-repeat")
                         .disabled(self.busy)
-                        .aria_label(label("terminal_repeat")),
+                        .aria_label(label("terminal.lock.repeat")),
                 )
             })
-            .when(self.busy, |d| d.child(label("working")))
+            .when(self.busy, |d| d.child(label("status.working")))
             .when(self.failed, |d| {
                 d.child(
                     div()
                         .text_color(cx.theme().danger)
-                        .child(label("terminal_lock_failed")),
+                        .child(label("terminal.lock.failed")),
                 )
             })
     }
@@ -232,7 +232,7 @@ impl Workspace {
             }
         }
         if targets.is_empty() {
-            self.notice = Some(label("terminal_missing"));
+            self.notice = Some(label("terminal.missing"));
             cx.notify();
             return;
         }
@@ -249,9 +249,9 @@ impl Workspace {
         let field = form.read(cx).password.clone();
         let view = form.clone();
         let action = if unlock {
-            "terminal_unlock"
+            "terminal.lock.unlock"
         } else {
-            "terminal_lock"
+            "terminal.lock.action"
         };
         let id = win.open_alert_dialog(cx, move |d, _, _| {
             let form = view.clone();

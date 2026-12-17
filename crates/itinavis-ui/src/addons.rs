@@ -30,7 +30,7 @@ impl Workspace {
         if matches!(addon.kind.as_str(), "archive" | "content" | "viewer")
             && path.as_ref().is_none_or(|file| !addon.matches_path(file))
         {
-            self.notice = Some(format!("{} · {}", title, label("plugin_file_required")));
+            self.notice = Some(format!("{} · {}", title, label("plugins.file_required")));
             cx.notify();
             return;
         }
@@ -60,7 +60,8 @@ impl Workspace {
                         }
                     }
                     Err(e) => {
-                        self.notice = Some(format!("{} · {title} · {e}", label("addon_error")));
+                        self.notice =
+                            Some(format!("{} · {title} · {e}", label("plugins.addon_error")));
                         cx.notify();
                     }
                 }
@@ -91,7 +92,7 @@ impl Workspace {
                     let result = job.await;
                     let _ = owner.update_in(cx, |_, win, cx| {
                         let text = result.unwrap_or_else(|e| {
-                            format!("{} · {title} · {e}", label("addon_error"))
+                            format!("{} · {title} · {e}", label("plugins.addon_error"))
                         });
                         win.open_alert_dialog(cx, move |dialog, win, _| {
                             dialog.title(title.clone()).child(

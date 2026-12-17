@@ -26,7 +26,7 @@ pub(in super::super) struct Executable {
 // Bind the choice to the file the user selected. This guards against changes
 // after selection, not against an untrusted program chosen in the picker.
 fn fingerprint(path: &Path) -> io::Result<([u8; 32], Vec<File>)> {
-    let bad = || io::Error::other(label("search_index_bad_program"));
+    let bad = || io::Error::other(label("search.index.bad_program"));
     if !path
         .file_name()
         .is_some_and(|s| s.eq_ignore_ascii_case("es.exe"))
@@ -64,7 +64,7 @@ impl Executable {
     fn verify(&self) -> io::Result<Vec<File>> {
         let (current, pins) = fingerprint(&self.path)?;
         if current != self.fingerprint {
-            return Err(io::Error::other(label("search_index_changed")));
+            return Err(io::Error::other(label("search.index.changed")));
         }
         Ok(pins)
     }
@@ -102,7 +102,7 @@ impl Executable {
 }
 
 fn overflow() -> io::Error {
-    io::Error::other(label("search_index_overflow"))
+    io::Error::other(label("search.index.overflow"))
 }
 
 fn read_output(input: impl Read) -> io::Result<String> {
@@ -112,7 +112,7 @@ fn read_output(input: impl Read) -> io::Result<String> {
         return Err(overflow());
     }
     let text =
-        String::from_utf8(bytes).map_err(|_| io::Error::other(label("search_index_output")))?;
+        String::from_utf8(bytes).map_err(|_| io::Error::other(label("search.index.output")))?;
     if text.lines().count() > PATHS_MAX {
         return Err(overflow());
     }
@@ -121,7 +121,7 @@ fn read_output(input: impl Read) -> io::Result<String> {
 
 fn collect(child: &mut Child, scan: &Scan) -> io::Result<String> {
     let start = Instant::now();
-    let fail = || io::Error::other(label("search_index_failed"));
+    let fail = || io::Error::other(label("search.index.failed"));
     let pipe = child.stdout.take().ok_or_else(fail)?;
     let (tx, rx) = mpsc::channel();
     std::thread::Builder::new()
@@ -135,7 +135,7 @@ fn collect(child: &mut Child, scan: &Scan) -> io::Result<String> {
             return Err(io::ErrorKind::Interrupted.into());
         }
         if start.elapsed() >= TIME_LIMIT {
-            return Err(io::Error::other(label("search_index_timeout")));
+            return Err(io::Error::other(label("search.index.timeout")));
         }
         if output.is_none() {
             match rx.try_recv() {

@@ -1198,7 +1198,7 @@ async fn partial_scan_details_show_the_remote_path_and_survive_filtering(cx: &mu
     let check_details = |cx: &mut TestAppContext| {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            let report = win.find_by_label(&itinavis::label("scan_details"));
+            let report = win.find_by_label(&itinavis::label("usage.scan.details"));
             let text = report.value().unwrap();
             assert!(text.contains("/root/alpha"), "{text}");
             assert!(text.contains(&io::Error::from(io::ErrorKind::PermissionDenied).to_string()));
@@ -1206,7 +1206,7 @@ async fn partial_scan_details_show_the_remote_path_and_survive_filtering(cx: &mu
         .unwrap();
     };
     action(cx, "size-map");
-    action(cx, "job_current");
+    action(cx, "activity.current");
     action(cx, "space-errors");
     check_details(cx);
     action(cx, "escape");

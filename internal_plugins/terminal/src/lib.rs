@@ -119,7 +119,7 @@ impl Scheme {
         Self::SolarizedDark,
     ];
 
-    /// Stable identifier for settings and translations.
+    /// Stable identifier for saved settings and connection profiles.
     pub fn key(self) -> &'static str {
         match self {
             Self::Theme => "terminal_theme",

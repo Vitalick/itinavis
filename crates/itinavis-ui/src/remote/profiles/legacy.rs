@@ -20,9 +20,9 @@ enum Source {
 impl Source {
     fn title(self) -> &'static str {
         match self {
-            Self::Toml => "legacy_pick",
-            Self::Xml => "legacy_xml",
-            Self::Undo => "legacy_undo",
+            Self::Toml => "legacy.pick",
+            Self::Xml => "legacy.xml.title",
+            Self::Undo => "legacy.undo.action",
         }
     }
 }
@@ -85,7 +85,7 @@ fn check_format() -> Result<(), &'static str> {
     if translate(rules::FORMAT, rules::VERSION) == 1 {
         Ok(())
     } else {
-        Err("plugin_unavailable")
+        Err("plugins.unavailable")
     }
 }
 
@@ -122,7 +122,7 @@ struct Report {
 impl Report {
     fn issue(&self, p: &Profile) -> Option<&'static str> {
         p.validate().err().or_else(|| {
-            (self.needs_method && p.agent.is_none()).then_some("legacy_method_required")
+            (self.needs_method && p.agent.is_none()).then_some("legacy.review.method_required")
         })
     }
 }
@@ -149,7 +149,8 @@ impl Choice {
     // Unknown authentication can be fixed in the preview. Keep the selection
     // independent of readiness, so a bulk edit never selects an excluded row.
     fn selectable(&self) -> bool {
-        self.profile.is_some() && matches!(self.reason, None | Some("legacy_method_required"))
+        self.profile.is_some()
+            && matches!(self.reason, None | Some("legacy.review.method_required"))
     }
 
     fn in_scope(&self, issues_only: bool) -> bool {
@@ -192,7 +193,7 @@ impl Session {
                 p.prefs.remote_dir = self.initial_directory.filter(|s| !s.is_empty());
             }
             rules::S3 => {
-                let bucket = self.s3.ok_or("s3_invalid")?;
+                let bucket = self.s3.ok_or("s3.invalid")?;
                 let prefix = self.initial_directory.unwrap_or_default();
                 let settings = itinavis_storage::S3Profile {
                     endpoint: std::mem::take(&mut p.host),
@@ -228,11 +229,11 @@ impl Session {
                 p.host.clear();
                 p.port = 0;
             }
-            _ => return Err("legacy_unsupported"),
+            _ => return Err("legacy.unsupported"),
         }
         p.validate()?;
         if p.name.is_empty() || p.name.contains(char::is_control) {
-            return Err("ssh_invalid_name");
+            return Err("ssh.profile.invalid_name");
         }
         Ok(p)
     }
@@ -263,7 +264,7 @@ impl Plan {
             if let Some(plugin) = unavailable {
                 row.checked = false;
                 row.profile = None;
-                row.reason = Some("plugin_unavailable");
+                row.reason = Some("plugins.unavailable");
                 row.report.missing = Some(plugin);
             }
         }
@@ -288,25 +289,28 @@ impl Plan {
             .map(|(id, count)| format!("{id} ({count})"))
             .collect::<Vec<_>>()
             .join(", ");
-        Some(format!("{} · {modules}", label("legacy_skipped_plugins")))
+        Some(format!(
+            "{} · {modules}",
+            label("legacy.fields.skipped_plugins")
+        ))
     }
 
     fn read(path: &Path, base: &Catalog) -> Result<Self, &'static str> {
         check_format()?;
         let mut text = zeroize::Zeroizing::new(String::new());
         std::fs::File::open(path)
-            .map_err(|_| "legacy_invalid")?
+            .map_err(|_| "legacy.invalid")?
             .take(4 * 1024 * 1024 + 1)
             .read_to_string(&mut text)
-            .map_err(|_| "legacy_invalid")?;
+            .map_err(|_| "legacy.invalid")?;
         if text.len() > 4 * 1024 * 1024 {
-            return Err("legacy_invalid");
+            return Err("legacy.invalid");
         }
-        let folder: Folder = toml::from_str(&text).map_err(|_| "legacy_invalid")?;
+        let folder: Folder = toml::from_str(&text).map_err(|_| "legacy.invalid")?;
         let mut plan = Plan::default();
         plan.walk(folder, "", &mut base.clone())?;
         if plan.rows.is_empty() {
-            return Err("legacy_invalid");
+            return Err("legacy.invalid");
         }
         Ok(plan.filter_plugins(blocker))
     }
@@ -320,21 +324,21 @@ impl Plan {
         self.skipped_commands += folder.commands.len();
         for session in folder.sessions {
             if self.rows.len() >= 4096 {
-                return Err("legacy_invalid");
+                return Err("legacy.invalid");
             }
             let name = session.name.clone();
             let protocol = session.protocol.clone();
             let title = format!("{group}/{} · {}", session.name, session.protocol);
             let result = (|| {
-                let id = uuid::Uuid::parse_str(&session.id).map_err(|_| "legacy_invalid")?;
+                let id = uuid::Uuid::parse_str(&session.id).map_err(|_| "legacy.invalid")?;
                 if !self.ids.insert(id) {
-                    return Err("legacy_duplicate");
+                    return Err("legacy.duplicate");
                 }
                 let p = session.profile(group, draft, classify(&protocol))?;
                 if draft.profiles.iter().any(|other| {
                     p.group == other.group && p.name.to_lowercase() == other.name.to_lowercase()
                 }) {
-                    return Err("legacy_duplicate");
+                    return Err("legacy.duplicate");
                 }
                 draft.ensure_group(group)?;
                 draft.profiles.push(p.clone());
@@ -359,7 +363,7 @@ impl Plan {
         }
         for child in folder.folders {
             if child.name.contains('/') || child.name.is_empty() {
-                return Err("server_group_error");
+                return Err("server.groups.error");
             }
             let next = if group.is_empty() {
                 child.name.clone()
@@ -367,7 +371,7 @@ impl Plan {
                 format!("{group}/{}", child.name)
             };
             if !catalog::valid_group(&next) {
-                return Err("server_group_error");
+                return Err("server.groups.error");
             }
             self.walk(child, &next, draft)?;
         }
@@ -385,7 +389,7 @@ impl Plan {
                     return Err(reason);
                 }
                 if next.profile(p.id).is_some() {
-                    return Err("legacy_duplicate");
+                    return Err("legacy.duplicate");
                 }
                 next.ensure_group(&p.group)?;
                 next.profiles.push(p);
@@ -448,7 +452,7 @@ s3={bucket="archive",region="us-east-1",use_env_credentials=true}
     let original = Catalog::default();
     let mut plan = Plan::read(&input, &original).unwrap();
     assert_eq!(plan.skipped_commands, 1);
-    assert_eq!(plan.rows[1].reason, Some("legacy_duplicate"));
+    assert_eq!(plan.rows[1].reason, Some("legacy.duplicate"));
     let all = plan.apply(&original).unwrap();
     assert!(matches!(
         all.profiles[1].storage,
@@ -475,7 +479,7 @@ s3={bucket="archive",region="us-east-1",use_env_credentials=true}
 impl crate::Workspace {
     pub(crate) fn import_server_xml(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         if !enabled(Plugin::Import) {
-            self.notice = Some(label("plugin_unavailable"));
+            self.notice = Some(label("plugins.unavailable"));
             cx.notify();
             return;
         }
@@ -520,9 +524,9 @@ impl Manager {
         Button::new("legacy-menu")
             .ghost()
             .xsmall()
-            .label(label("legacy_menu"))
+            .label(label("legacy.menu"))
             .dropdown_caret(true)
-            .accessibility_label(label("legacy_menu"))
+            .accessibility_label(label("legacy.menu"))
             .disabled(self.store.read(cx).busy || self.store.read(cx).path.is_none())
             .dropdown_menu(move |menu, _, _| Self::import_items(menu, &weak, can_undo))
     }
@@ -551,11 +555,11 @@ impl Manager {
 
     fn open_legacy(&mut self, source: Source, win: &mut Window, cx: &mut Context<Self>) {
         if !enabled(Plugin::Import) {
-            self.import_error("plugin_unavailable", cx);
+            self.import_error("plugins.unavailable", cx);
             return;
         }
         let Some(path) = self.store.read(cx).path.clone() else {
-            self.import_error("ssh_read_error", cx);
+            self.import_error("ssh.profile.read_error", cx);
             return;
         };
         let before = self.store.read(cx).data.clone();
@@ -612,19 +616,19 @@ impl Manager {
                     Ok(Err(restore)) => {
                         let explanation = format!(
                             "{}\n\n{} · {}     {} · {}",
-                            label("legacy_undo_description"),
-                            label("server_profiles"),
+                            label("legacy.undo.description"),
+                            label("server.catalog.profiles"),
                             before.profiles.len().saturating_sub(restore.profiles.len()),
-                            label("server_groups"),
+                            label("server.catalog.groups"),
                             before.groups.len().saturating_sub(restore.groups.len())
                         );
                         win.open_alert_dialog(cx, move |d, _, _| {
                             let (weak, before, restore) =
                                 (weak.clone(), before.clone(), restore.clone());
                             d.confirm()
-                                .title(label("legacy_undo_title"))
+                                .title(label("legacy.undo.title"))
                                 .description(explanation.clone())
-                                .footer(buttons("legacy_undo_button"))
+                                .footer(buttons("legacy.undo.button"))
                                 .on_ok(move |_, win, cx| {
                                     let _ = weak.update(cx, |m, cx| {
                                         m.commit_legacy(&before, restore.clone(), false, win, cx)
@@ -649,7 +653,7 @@ impl Manager {
     ) {
         let store = self.store.read(cx);
         if &store.data != base || store.busy {
-            self.import_error("ssh_conflict", cx);
+            self.import_error("ssh.profile.conflict", cx);
             return;
         }
         self.save_catalog(next, None, import, win, cx);
@@ -716,19 +720,19 @@ impl Render for Preview {
         };
         let selected = format!(
             "{} {count}/{}",
-            label("legacy_selected"),
+            label("legacy.selected"),
             self.plan.rows.len()
         );
         let meta = if self.plan.xml {
             format!(
                 "{} {} · {} {}",
-                label("legacy_inherited"),
+                label("legacy.review.inherited"),
                 self.plan
                     .rows
                     .iter()
                     .filter(|r| r.checked && r.report.inherited)
                     .count(),
-                label("legacy_keys"),
+                label("legacy.keys"),
                 self.plan
                     .rows
                     .iter()
@@ -738,7 +742,7 @@ impl Render for Preview {
         } else {
             format!(
                 "{} {}",
-                label("legacy_commands"),
+                label("legacy.commands"),
                 self.plan.skipped_commands
             )
         };
@@ -756,9 +760,9 @@ impl Render for Preview {
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
                     .child(label(if self.plan.xml {
-                        "legacy_xml_hint"
+                        "legacy.xml.hint"
                     } else {
-                        "legacy_explain"
+                        "legacy.explain"
                     })),
             )
             .child(
@@ -772,14 +776,14 @@ impl Render for Preview {
                         d.child(
                             Button::new("legacy-fields")
                                 .small()
-                                .label(label("legacy_fields"))
+                                .label(label("legacy.fields.title"))
                                 .disabled(self.plan.rows.iter().all(|r| r.profile.is_none()))
                                 .on_click(cx.listener(|p, _, win, cx| p.options(None, win, cx))),
                         )
                         .child(
                             Button::new("legacy-report")
                                 .small()
-                                .label(label("legacy_overview"))
+                                .label(label("legacy.review.overview"))
                                 .on_click(cx.listener(|p, _, win, cx| p.overview(win, cx))),
                         )
                     })
@@ -787,9 +791,9 @@ impl Render for Preview {
                         Button::new("legacy-issues")
                             .small()
                             .label(if self.issues_only {
-                                label("legacy_all_rows")
+                                label("legacy.review.all_rows")
                             } else {
-                                format!("{} ({problems})", label("legacy_issues"))
+                                format!("{} ({problems})", label("legacy.review.issues"))
                             })
                             .disabled(problems == 0 && !self.issues_only)
                             .on_click(cx.listener(|p, _, _, cx| {
@@ -817,7 +821,7 @@ impl Render for Preview {
                         d.child(
                             div()
                                 .text_color(cx.theme().danger)
-                                .child(label("legacy_method_required")),
+                                .child(label("legacy.review.method_required")),
                         )
                     })
                     .when(self.plan.xml, |d| {
@@ -828,7 +832,10 @@ impl Render for Preview {
                             .filter(|r| r.checked && !r.report.omitted.is_empty())
                             .count();
                         d.when(customized > 0, |d| {
-                            d.child(format!("{} {customized}", label("legacy_customized")))
+                            d.child(format!(
+                                "{} {customized}",
+                                label("legacy.fields.customized")
+                            ))
                         })
                     })
                     .child(div().text_color(cx.theme().muted_foreground).child(meta)),
@@ -842,14 +849,14 @@ impl Render for Preview {
                     .child(
                         Button::new("legacy-select")
                             .small()
-                            .label(label("legacy_select_all"))
+                            .label(label("legacy.select_all"))
                             .disabled(!can_select(true))
                             .on_click(cx.listener(|v, _, _, cx| v.set_all(true, cx))),
                     )
                     .child(
                         Button::new("legacy-clear")
                             .small()
-                            .label(label("legacy_clear"))
+                            .label(label("legacy.clear"))
                             .disabled(!can_select(false))
                             .on_click(cx.listener(|v, _, _, cx| v.set_all(false, cx))),
                     )
@@ -857,7 +864,7 @@ impl Render for Preview {
                     .child(
                         Button::new("legacy-apply")
                             .primary()
-                            .label(label("legacy_import"))
+                            .label(label("legacy.import"))
                             .disabled(count == 0 || pending)
                             .on_click(cx.listener(|p, _, win, cx| {
                                 let _ = p.owner.update(cx, |m, cx| match p.plan.apply(&p.before) {

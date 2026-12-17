@@ -51,10 +51,10 @@ pub(super) fn check(
     listing: &[Entry],
 ) -> Vec<Option<&'static str>> {
     if folder.source.publication() != Publication::Staged {
-        return vec![Some("batch_unsupported"); entries.len()];
+        return vec![Some("batch.error.unsupported"); entries.len()];
     }
     if names.len() != entries.len() {
-        return vec![Some("batch_bad_name"); entries.len()];
+        return vec![Some("batch.error.bad_name"); entries.len()];
     }
     let fold = fold_case(folder);
     let mut errors = vec![None; entries.len()];
@@ -62,42 +62,42 @@ pub(super) fn check(
     let mut targets = HashMap::with_capacity(names.len());
     for (i, (entry, target)) in entries.iter().zip(names).enumerate() {
         if entry.path.parent() != Some(&folder.path) {
-            errors[i] = Some("batch_nested");
+            errors[i] = Some("batch.error.nested");
         } else if entry.kind == Kind::Other || !name(&entry.path).is_some_and(|s| valid(folder, s))
         {
-            errors[i] = Some("batch_unsupported");
+            errors[i] = Some("batch.error.unsupported");
         } else if !valid(folder, target) {
-            errors[i] = Some("batch_bad_name");
+            errors[i] = Some("batch.error.bad_name");
         } else if let Some(other) = selected.insert(&entry.path, i) {
-            errors[i] = Some("batch_duplicate");
-            errors[other] = Some("batch_duplicate");
+            errors[i] = Some("batch.error.duplicate");
+            errors[other] = Some("batch.error.duplicate");
         } else if let Some(other) = targets.insert(key(target, fold), i) {
-            errors[i] = Some("batch_duplicate");
-            errors[other] = Some("batch_duplicate");
+            errors[i] = Some("batch.error.duplicate");
+            errors[other] = Some("batch.error.duplicate");
         }
     }
     for current in listing {
         if let Some(i) = selected.remove(&current.path) {
             if !unchanged(&entries[i], current) {
-                errors[i] = Some("batch_changed");
+                errors[i] = Some("batch.error.changed");
             }
         } else if let Some(file) = name(&current.path)
             && let Some(&i) = targets.get(&key(file, fold))
         {
-            errors[i].get_or_insert("batch_occupied");
+            errors[i].get_or_insert("batch.error.occupied");
         }
     }
     for i in selected.into_values() {
-        errors[i] = Some("batch_changed");
+        errors[i] = Some("batch.error.changed");
     }
     errors
 }
 
 fn problem(key: &str, path: &Path) -> io::Error {
     let kind = match key {
-        "batch_occupied" | "batch_duplicate" => ErrorKind::AlreadyExists,
-        "batch_unsupported" => ErrorKind::Unsupported,
-        "batch_changed" => ErrorKind::InvalidData,
+        "batch.error.occupied" | "batch.error.duplicate" => ErrorKind::AlreadyExists,
+        "batch.error.unsupported" => ErrorKind::Unsupported,
+        "batch.error.changed" => ErrorKind::InvalidData,
         _ => ErrorKind::InvalidInput,
     };
     io::Error::new(kind, format!("{key} · {}", path.display()))
@@ -121,7 +121,7 @@ impl Change<'_> {
                 .is_some_and(|now| unchanged(self.entry, &now)),
         };
         if !matches {
-            return Err(problem("batch_changed", from));
+            return Err(problem("batch.error.changed", from));
         }
         source.rename_new(from, to).map_err(|error| {
             io::Error::new(
@@ -147,10 +147,10 @@ pub(super) fn run(
 ) -> io::Result<Outcome> {
     let source = folder.source.as_ref();
     if source.publication() != Publication::Staged {
-        return Err(problem("batch_unsupported", &folder.path));
+        return Err(problem("batch.error.unsupported", &folder.path));
     }
     if entries.len() != names.len() || expected.is_some_and(|ids| ids.len() != entries.len()) {
-        return Err(problem("batch_bad_name", &folder.path));
+        return Err(problem("batch.error.bad_name", &folder.path));
     }
     let listing = source.list(&folder.path)?;
     for (entry, error) in entries.iter().zip(check(folder, entries, names, &listing)) {
@@ -183,7 +183,7 @@ pub(super) fn run(
             identities[i] = source.transfer_id(&entry.path)?;
         }
         if expected.is_some_and(|ids| ids[i] != identities[i]) {
-            return Err(problem("batch_changed", &entry.path));
+            return Err(problem("batch.error.changed", &entry.path));
         }
         changes.push(Change {
             entry,
@@ -214,7 +214,7 @@ pub(super) fn run(
             if let Some(id) = change.identity
                 && source.transfer_id(change.target)? != Some(id)
             {
-                return Err(problem("batch_changed", change.target));
+                return Err(problem("batch.error.changed", change.target));
             }
         }
         let entries = targets
@@ -226,7 +226,7 @@ pub(super) fn run(
                     .filter(|item| !source.is_remote() || unchanged(original, item))
                     .copied()
                     .cloned()
-                    .ok_or_else(|| problem("batch_changed", path))
+                    .ok_or_else(|| problem("batch.error.changed", path))
             })
             .collect::<io::Result<Vec<_>>>()?;
         Ok(Outcome {
@@ -255,7 +255,7 @@ pub(super) fn run(
         if failed.is_empty() {
             error
         } else {
-            io::Error::other(format!("batch_rollback_failed · {error}{details}"))
+            io::Error::other(format!("batch.error.rollback_failed · {error}{details}"))
         }
     })
 }
@@ -293,22 +293,22 @@ mod tests {
         let (_dir, folder, entries) = setup();
         let check_one = |target: &str| check(&folder, &entries[..1], &[target.into()], &entries)[0];
         for invalid in ["", ".", "..", "x/y", r"..\other", "/outside", "bad\0name"] {
-            assert_eq!(check_one(invalid), Some("batch_bad_name"));
+            assert_eq!(check_one(invalid), Some("batch.error.bad_name"));
         }
         #[cfg(windows)]
         for invalid in ["aux.txt", "a:stream", "foo.", "foo "] {
-            assert_eq!(check_one(invalid), Some("batch_bad_name"));
+            assert_eq!(check_one(invalid), Some("batch.error.bad_name"));
         }
-        assert_eq!(check_one("b"), Some("batch_occupied"));
+        assert_eq!(check_one("b"), Some("batch.error.occupied"));
         assert_eq!(
             check(&folder, &entries, &["b".into(), "b".into()], &entries),
-            [Some("batch_duplicate"); 2]
+            [Some("batch.error.duplicate"); 2]
         );
         let mut nested = entries[0].clone();
         nested.path.push("file");
         assert_eq!(
             check(&folder, &[nested], &["new".into()], &entries),
-            [Some("batch_nested")]
+            [Some("batch.error.nested")]
         );
     }
 
@@ -341,7 +341,7 @@ mod tests {
         assert_eq!(name(&renamed[0].path), Some("A"));
         fs::write(dir.path().join("A"), "edited after rename").unwrap();
         let err = run(&folder, &renamed, &["a".into(), "c".into()]).unwrap_err();
-        assert!(err.to_string().starts_with("batch_changed"));
+        assert!(err.to_string().starts_with("batch.error.changed"));
         assert!(dir.path().join("b").exists());
     }
 
@@ -365,7 +365,7 @@ mod tests {
             Some(&result.identities),
         )
         .unwrap_err();
-        assert!(err.to_string().starts_with("batch_changed"));
+        assert!(err.to_string().starts_with("batch.error.changed"));
         assert!(dir.path().join("x").exists());
         assert_eq!(fs::read_to_string(dir.path().join("y")).unwrap(), "other");
     }
@@ -442,7 +442,7 @@ mod tests {
             assert_eq!(read("y"), "outside");
             assert_eq!(read("b"), "second");
             if block_restore {
-                assert!(err.to_string().starts_with("batch_rollback_failed"));
+                assert!(err.to_string().starts_with("batch.error.rollback_failed"));
                 assert_eq!(read("x"), "first");
                 assert_eq!(read("a"), "new owner");
             } else {

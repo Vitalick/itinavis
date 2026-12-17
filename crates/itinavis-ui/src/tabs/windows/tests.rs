@@ -37,7 +37,7 @@ async fn mac_fullscreen_shortcut_toggles_the_window_and_preserves_the_menu(
                 cx.get_menus()
                     .unwrap()
                     .iter()
-                    .any(|menu| menu.name.as_ref() == itinavis::label("view"))
+                    .any(|menu| menu.name.as_ref() == itinavis::label("menu.view"))
             );
         })
         .unwrap();
@@ -335,7 +335,7 @@ async fn last_tab_transfer_keeps_unsaved_editor_reachable(cx: &mut TestAppContex
         win.render_frame(cx);
         let w = source.read(cx);
         assert!(w.preview.as_ref().unwrap().editing);
-        assert!(win.find("doc_save").visible());
+        assert!(win.find("editor.save").visible());
         assert!(!w.files.contains_key(&0));
         assert_eq!(w.editor.as_ref().unwrap().read(cx).dirty_names(cx).len(), 1);
     })

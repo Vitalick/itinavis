@@ -56,7 +56,7 @@ pub(crate) fn value(entry: &Entry, id: &str, exact: bool) -> Option<String> {
     let meta = entry.metadata;
     match id {
         "name" => Some(entry.path.file_name()?.to_string_lossy().into_owned()),
-        "extension" if entry.kind == Kind::Folder => Some(label("field_folder")),
+        "extension" if entry.kind == Kind::Folder => Some(label("columns.folder")),
         "extension" => Some(extension(entry)?.to_string_lossy().into_owned()),
         "size" => entry.size.map(|bytes| format_size(bytes, exact)),
         "modified" => modified(meta.modified?),

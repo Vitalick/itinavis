@@ -78,7 +78,7 @@ impl SpaceAnalysis {
                 if let Some(map) = &mut view.map {
                     map.opening = None;
                 }
-                view.error = Some(label("space_source_closed"));
+                view.error = Some(label("usage.analysis.source_closed"));
                 cx.notify();
             })
         });
@@ -144,7 +144,7 @@ impl SpaceAnalysis {
             .file_name()
             .unwrap_or(self.path.as_os_str())
             .to_string_lossy();
-        format!("{} · {name}", label("space_tab"))
+        format!("{} · {name}", label("usage.analysis.tab"))
     }
 
     fn same_source(&self, pane: &FilePane) -> bool {
@@ -198,17 +198,17 @@ impl SpaceAnalysis {
                     .pane
                     .update(cx, |pane, cx| {
                         if !view.same_source(pane) {
-                            return Err("space_source_closed");
+                            return Err("usage.analysis.source_closed");
                         }
                         if !pane.sizes.runs.contains(&run) {
-                            return Err("map_changed");
+                            return Err("usage.map.changed");
                         }
                         if let Ok((report, counts)) = &result {
                             pane.accept_analysis(&path, report, counts, cx);
                         }
                         Ok((path != view.path).then(|| view.plan(pane, false)))
                     })
-                    .unwrap_or(Err("space_source_closed"));
+                    .unwrap_or(Err("usage.analysis.source_closed"));
                 match next {
                     Ok(Some(plan)) => view.begin(plan, cx),
                     Ok(None) => {}
@@ -271,7 +271,7 @@ impl SpaceAnalysis {
             });
             self.begin(self.plan(owner.read(cx), true), cx);
         } else {
-            self.error = Some(label("space_source_closed"));
+            self.error = Some(label("usage.analysis.source_closed"));
         }
         cx.notify();
     }

@@ -25,39 +25,39 @@ fn stretch(control: impl IntoElement) -> Div {
 }
 
 const TOKENS: &[(&str, &str)] = &[
-    ("[P]", "batch_parent"),
-    ("[G]", "batch_grand"),
-    ("[A]", "batch_full"),
-    ("[E]", "batch_ext"),
-    ("[d]", "batch_date"),
-    ("[t]", "batch_time"),
-    ("[S]", "size"),
-    ("[U]", "batch_upper"),
-    ("[L]", "batch_lower"),
-    ("[F]", "batch_title_case"),
-    ("[f]", "batch_title_short"),
-    ("[n]", "batch_original"),
-    ("[%USERNAME%]", "batch_user"),
-    ("[[]", "batch_open_bracket"),
-    ("[]]", "batch_close_bracket"),
-    ("[!]", "batch_folders"),
+    ("[P]", "batch.mask.parent"),
+    ("[G]", "batch.mask.grand"),
+    ("[A]", "batch.mask.full"),
+    ("[E]", "batch.mask.ext"),
+    ("[d]", "batch.mask.date"),
+    ("[t]", "batch.mask.time"),
+    ("[S]", "columns.size"),
+    ("[U]", "batch.case.upper"),
+    ("[L]", "batch.case.lower"),
+    ("[F]", "batch.case.title_case"),
+    ("[f]", "batch.case.title_short"),
+    ("[n]", "batch.case.original"),
+    ("[%USERNAME%]", "batch.mask.user"),
+    ("[[]", "batch.mask.open_bracket"),
+    ("[]]", "batch.mask.close_bracket"),
+    ("[!]", "batch.mask.folders"),
 ];
 const RANGES: &[(&str, &str)] = &[
-    ("[N1-3]", "batch_name"),
-    ("[E1-3]", "batch_ext"),
-    ("[P1-3]", "batch_parent"),
-    ("[G1-3]", "batch_grand"),
-    ("[A1-3]", "batch_full"),
-    ("[1-3]", "prop_path"),
-    ("[N-3-]", "batch_last"),
+    ("[N1-3]", "batch.mask.name"),
+    ("[E1-3]", "batch.mask.ext"),
+    ("[P1-3]", "batch.mask.parent"),
+    ("[G1-3]", "batch.mask.grand"),
+    ("[A1-3]", "batch.mask.full"),
+    ("[1-3]", "properties.path"),
+    ("[N-3-]", "batch.mask.last"),
 ];
 const CASES: [&str; 6] = [
-    "batch_original",
-    "batch_lower",
-    "batch_upper",
-    "batch_sentence",
-    "batch_title_case",
-    "batch_title_short",
+    "batch.case.original",
+    "batch.case.lower",
+    "batch.case.upper",
+    "batch.case.sentence",
+    "batch.case.title_case",
+    "batch.case.title_short",
 ];
 
 impl Batch {
@@ -84,7 +84,7 @@ impl Batch {
                     .compact()
                     .ghost()
                     .icon(assets::IconName::ChevronDown)
-                    .tooltip(label("batch_recent"))
+                    .tooltip(label("batch.recent"))
                     .disabled(self.busy)
                     .dropdown_menu(move |mut menu, _, _| {
                         for value in &history {
@@ -140,7 +140,7 @@ impl Batch {
         Button::new(key)
             .small()
             .compact()
-            .when(key == "batch_range", |b| b.w_full())
+            .when(key == "batch.mask.range", |b| b.w_full())
             .label(label(key))
             .dropdown_caret(true)
             .disabled(self.busy)
@@ -162,7 +162,7 @@ impl Batch {
             .small()
             .compact()
             .w_full()
-            .label(label("batch_plugin"))
+            .label(label("batch.mask.plugin"))
             .disabled(self.busy || self.properties.is_empty())
             .dropdown_caret(true)
             .dropdown_menu(move |mut menu, _, cx| {
@@ -191,7 +191,7 @@ impl Batch {
             .disabled(self.busy)
             .label(label(CASES.get(case).unwrap_or(&CASES[0])))
             .dropdown_caret(true)
-            .tooltip(label("batch_casing"))
+            .tooltip(label("batch.case.title"))
             .dropdown_menu(move |mut menu, _, _| {
                 for (i, key) in CASES.iter().enumerate() {
                     let owner = owner.clone();
@@ -220,7 +220,7 @@ impl Batch {
             .small()
             .label(label(id))
             .checked(checked)
-            .disabled(self.busy || id == "batch_substitute" && !self.pattern.search.regex)
+            .disabled(self.busy || id == "batch.replace.substitute" && !self.pattern.search.regex)
             .on_click(cx.listener(move |s, _: &bool, _, cx| {
                 update(&mut s.pattern);
                 s.manual = None;
@@ -235,36 +235,36 @@ impl Batch {
     }
 
     fn masks(&self, cx: &Context<Self>) -> Div {
-        let name = section("batch-name-group", label("batch_name"), cx)
+        let name = section("batch-name-group", label("batch.mask.name"), cx)
             .flex_basis(rems(16.5))
             .flex_grow(3.)
             .child(row().child(stretch(self.field(0))).child(self.token_menu(
-                "batch_tokens",
+                "batch.mask.tokens",
                 TOKENS,
                 0,
             )))
             .child(
                 row()
-                    .child(stretch(self.token(0, "[N]", "name")))
-                    .child(stretch(self.token(0, "[YMD]", "batch_date"))),
+                    .child(stretch(self.token(0, "[N]", "columns.name")))
+                    .child(stretch(self.token(0, "[YMD]", "batch.mask.date"))),
             )
             .child(
                 row()
-                    .child(stretch(self.token_menu("batch_range", RANGES, 0)))
-                    .child(stretch(self.token(0, "[hms]", "batch_time"))),
+                    .child(stretch(self.token_menu("batch.mask.range", RANGES, 0)))
+                    .child(stretch(self.token(0, "[hms]", "batch.mask.time"))),
             )
             .child(
                 row()
-                    .child(stretch(self.token(0, "[C]", "batch_counter")))
+                    .child(stretch(self.token(0, "[C]", "batch.counter.title")))
                     .child(stretch(self.properties(cx))),
             );
-        let extension = section("batch-extension-group", label("batch_ext"), cx)
+        let extension = section("batch-extension-group", label("batch.mask.ext"), cx)
             .flex_basis(rems(9.5))
             .flex_grow(1.)
             .child(self.field(1))
-            .child(self.token(1, "[E]", "field_extension"))
-            .child(self.token(1, "[E1-3]", "batch_range"))
-            .child(self.token(1, "[C]", "batch_counter"));
+            .child(self.token(1, "[E]", "columns.extension"))
+            .child(self.token(1, "[E1-3]", "batch.mask.range"))
+            .child(self.token(1, "[C]", "batch.counter.title"));
         row()
             .items_stretch()
             .gap_2()
@@ -277,7 +277,7 @@ impl Batch {
 
     fn controls(&self, cx: &Context<Self>) -> Div {
         let query = &self.pattern.search;
-        let search = section("batch-search-group", label("batch_search_replace"), cx)
+        let search = section("batch-search-group", label("batch.replace.title"), cx)
             .flex_basis(rems(19.))
             .flex_grow(5.)
             .child(self.labeled_field(2, 5.5, cx))
@@ -287,20 +287,25 @@ impl Batch {
                     .flex_wrap()
                     .gap_x_2()
                     .child(self.toggle(
-                        "search_case",
+                        "search.names.case",
                         query.case_sensitive,
                         |p| p.search.case_sensitive ^= true,
                         cx,
                     ))
-                    .child(self.toggle("batch_first", query.first, |p| p.search.first ^= true, cx))
                     .child(self.toggle(
-                        "batch_with_ext",
+                        "batch.replace.first",
+                        query.first,
+                        |p| p.search.first ^= true,
+                        cx,
+                    ))
+                    .child(self.toggle(
+                        "batch.replace.with_ext",
                         self.pattern.masks.include_extension,
                         |p| p.masks.include_extension ^= true,
                         cx,
                     ))
                     .child(self.toggle(
-                        "search_name_regex",
+                        "search.names.name_regex",
                         query.regex,
                         |p| {
                             p.search.regex ^= true;
@@ -309,7 +314,7 @@ impl Batch {
                         cx,
                     ))
                     .child(self.toggle(
-                        "batch_substitute",
+                        "batch.replace.substitute",
                         query.substitute,
                         |p| p.search.substitute ^= true,
                         cx,
@@ -317,12 +322,12 @@ impl Batch {
             )
             .child(
                 row()
-                    .child(caption("batch_casing", cx).w(rems(5.5)).flex_none())
+                    .child(caption("batch.case.title", cx).w(rems(5.5)).flex_none())
                     .child(stretch(self.case_picker(cx))),
             );
         let counter = section(
             "batch-counter-group",
-            format!("{} [C]", label("batch_counter")),
+            format!("{} [C]", label("batch.counter.title")),
             cx,
         )
         .flex_basis(rems(9.))
@@ -358,9 +363,9 @@ impl Batch {
     fn header(&self, cx: &Context<Self>) -> Div {
         let origin = self.pane.clone();
         let (icon, tip) = if self.expanded {
-            (IconName::WindowRestore, "job_restore")
+            (IconName::WindowRestore, "activity.restore")
         } else {
-            (IconName::WindowMaximize, "job_expand")
+            (IconName::WindowMaximize, "activity.expand")
         };
         row()
             .flex_shrink_0()
@@ -370,7 +375,7 @@ impl Batch {
                     .small()
                     .ghost()
                     .icon(assets::IconName::ArrowLeft)
-                    .tooltip(label("space_origin"))
+                    .tooltip(label("usage.analysis.origin"))
                     .disabled(origin.upgrade().is_none())
                     .on_click(move |_, _, cx| {
                         let _ = origin.update(cx, |_, cx| cx.emit(PaneEvent::Reveal));
@@ -397,7 +402,7 @@ impl Batch {
                             .small()
                             .compact()
                             .selected(self.show_presets)
-                            .label(format!("F2  {}", label("batch_templates")))
+                            .label(format!("F2  {}", label("batch.templates")))
                             .on_click(cx.listener(|s, _, _, cx| s.presets_toggle(cx))),
                     )
                     .child(div().w(px(1.)).h_4().mx_1().bg(cx.theme().border))
@@ -405,7 +410,7 @@ impl Batch {
                         Button::new("batch-reset")
                             .small()
                             .ghost()
-                            .label(label("batch_reset"))
+                            .label(label("batch.reset"))
                             .disabled(self.busy)
                             .on_click(cx.listener(|s, _, win, cx| {
                                 s.set_pattern(Pattern::default(), win, cx)
@@ -416,7 +421,7 @@ impl Batch {
                             .small()
                             .ghost()
                             .label("?")
-                            .tooltip(label("batch_help_title"))
+                            .tooltip(label("batch.help_title"))
                             .selected(self.show_help)
                             .on_click(cx.listener(|s, _, _, cx| {
                                 s.show_help ^= true;
@@ -439,7 +444,7 @@ impl Batch {
         let message = if let Some(key) = self.blocked {
             label(key)
         } else if self.busy || self.pending {
-            label("working")
+            label("status.working")
         } else if let Some(message) = &self.error {
             message.clone()
         } else if let Some(status) = &self.status {
@@ -448,13 +453,13 @@ impl Batch {
             format!(
                 "{}{} · {}  {} · {}",
                 if self.manual.is_some() {
-                    format!("{}   ", label("batch_list"))
+                    format!("{}   ", label("batch.names.list"))
                 } else {
                     String::new()
                 },
-                label("batch_changes"),
+                label("batch.changes"),
                 v.changed,
-                label("batch_conflicts"),
+                label("batch.conflicts"),
                 v.conflicts
             )
         };
@@ -484,14 +489,14 @@ impl Batch {
                         Button::new("batch-run")
                             .small()
                             .primary()
-                            .label(label("batch_run"))
+                            .label(label("batch.run"))
                             .disabled(!self.ready() || self.show_log)
                             .on_click(cx.listener(|s, _, win, cx| s.execute(false, win, cx))),
                     )
                     .child(
                         Button::new("batch-undo")
                             .small()
-                            .label(label("batch_undo"))
+                            .label(label("batch.undo"))
                             .disabled(
                                 self.undo.is_empty()
                                     || self.busy
@@ -503,7 +508,7 @@ impl Batch {
                     .child(
                         Button::new("batch-log")
                             .small()
-                            .label(label("batch_log"))
+                            .label(label("batch.log"))
                             .selected(self.show_log)
                             .disabled(self.log.is_empty())
                             .on_click(cx.listener(|s, _, _, cx| {
@@ -514,7 +519,7 @@ impl Batch {
                     .child(
                         Button::new("batch-close")
                             .small()
-                            .label(label("batch_close"))
+                            .label(label("batch.close"))
                             .disabled(self.busy)
                             .on_click(cx.listener(|s, _, _, cx| s.close(cx))),
                     ),
@@ -549,7 +554,7 @@ impl Render for Batch {
                     row().child(
                         Button::new("batch-log-copy")
                             .small()
-                            .label(label("batch_copy_log"))
+                            .label(label("batch.copy_log"))
                             .on_click(cx.listener(|s, _, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(s.log.join("\n")));
                             })),
@@ -619,14 +624,14 @@ impl Render for Batch {
                                 d.child(self.controls(cx))
                             })
                             .when(self.manual.is_some() || self.loading_names, |d| {
-                                d.child(label("batch_manual"))
+                                d.child(label("batch.names.manual"))
                             })
                             .when(self.show_help, |d| {
                                 d.child(
                                     div()
                                         .p_2()
                                         .text_color(cx.theme().muted_foreground)
-                                        .child(label("batch_help")),
+                                        .child(label("batch.help")),
                                 )
                             }),
                     ),

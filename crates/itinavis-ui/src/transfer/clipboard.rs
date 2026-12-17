@@ -92,7 +92,10 @@ impl Workspace {
                 let mut groups = match result {
                     Ok(groups) => groups,
                     Err(error) => {
-                        w.notice = Some(format!("{} · {error}", label("copy_error")));
+                        w.notice = Some(format!(
+                            "{} · {error}",
+                            label("transfer.actions.copy_error")
+                        ));
                         cx.notify();
                         return;
                     }
@@ -155,7 +158,10 @@ impl Workspace {
             let paths = ExternalPaths(items.into_iter().map(|item| item.path).collect());
             #[cfg(all(windows, not(test)))]
             if let Err(error) = windows::write_paths(paths.paths()) {
-                self.notice = Some(format!("{} · {error}", label("copy_error")));
+                self.notice = Some(format!(
+                    "{} · {error}",
+                    label("transfer.actions.copy_error")
+                ));
                 cx.notify();
             }
             #[cfg(any(not(windows), test))]

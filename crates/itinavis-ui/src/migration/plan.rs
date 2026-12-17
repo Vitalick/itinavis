@@ -1,5 +1,5 @@
 use super::*;
-use itinavis_files_ui::{ColumnSet, ColumnSettings, FileColors, SortKey};
+use itinavis_files_ui::{ColumnSet, ColumnSettings, FileColors, SortKey, column_title};
 use itinavis_import::{Change, Profile};
 use std::collections::{BTreeSet, HashSet};
 
@@ -52,7 +52,13 @@ fn change_flag(
     dark: bool,
     groups: [PaneId; 2],
 ) -> (String, String) {
-    let describe = |b| label(if b { "import_on" } else { "import_off" });
+    let describe = |b| {
+        label(if b {
+            "import.enabled"
+        } else {
+            "import.disabled"
+        })
+    };
     let flag_slot = match name {
         "top_bar" => Some(&mut s.bars.top),
         "side_bar" => Some(&mut s.bars.vertical),
@@ -101,28 +107,25 @@ fn change_flag(
 fn show_color(color: Option<u32>) -> String {
     color
         .map(|n| format!("#{n:06X}"))
-        .unwrap_or_else(|| label("import_default"))
-}
-fn title(key: &str) -> String {
-    match key {
-        "name" | "size" => label(key),
-        "extension" | "modified" | "attributes" | "permissions" | "owner" | "group" => {
-            label(&format!("field_{key}"))
-        }
-        _ => key.to_owned(),
-    }
+        .unwrap_or_else(|| label("import.default"))
 }
 fn widths(set: &ColumnSet) -> String {
     set.fields
         .iter()
         .filter(|c| c.visible)
-        .map(|c| format!("{} {}", title(&c.id), c.width))
+        .map(|c| format!("{} {}", column_title(&c.id), c.width))
         .collect::<Vec<_>>()
         .join(", ")
 }
 fn order(keys: &[SortKey]) -> String {
     keys.iter()
-        .map(|k| format!("{}{}", title(&k.id), if k.descending { "↓" } else { "↑" }))
+        .map(|k| {
+            format!(
+                "{}{}",
+                column_title(&k.id),
+                if k.descending { "↓" } else { "↑" }
+            )
+        })
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -170,7 +173,7 @@ impl Preview {
                     } else {
                         skipped.push(format!(
                             "{key} · {family} · {}",
-                            label("import_font_missing")
+                            label("import.font_missing")
                         ));
                         continue;
                     };
@@ -178,7 +181,7 @@ impl Preview {
                         .columns
                         .font_family
                         .clone()
-                        .unwrap_or_else(|| label("import_default"));
+                        .unwrap_or_else(|| label("import.default"));
                     draft.edit_columns(None, |c| c.font_family = Some(family.clone()));
                     (before, family)
                 }
@@ -198,7 +201,7 @@ impl Preview {
                     });
                     (
                         old.map(|v| v.to_string())
-                            .unwrap_or_else(|| label("import_default")),
+                            .unwrap_or_else(|| label("import.default")),
                         n.to_string(),
                     )
                 }
@@ -232,7 +235,7 @@ impl Preview {
                         .named
                         .get(name)
                         .map(widths)
-                        .unwrap_or_else(|| label("import_new"));
+                        .unwrap_or_else(|| label("import.new"));
                     draft.edit_columns(None, |c| {
                         c.named.insert(name.clone(), set.clone());
                     });
@@ -242,7 +245,7 @@ impl Preview {
                     let group = groups[*side];
                     let columns = draft.columns_for(group);
                     let Some(set) = columns.named.get(name) else {
-                        skipped.push(format!("{key} · {}", label("import_missing_set")));
+                        skipped.push(format!("{key} · {}", label("import.missing_set")));
                         continue;
                     };
                     draft.edit_columns(Some(group), |c| c.local = set.clone());
@@ -264,10 +267,10 @@ impl Preview {
                             .navigation
                             .unwrap_or(draft.startup.navigation)
                         {
-                            Navigation::Tree => "nav_tree",
-                            Navigation::Columns => "nav_columns",
-                            _ if draft.columns_for(group).local.brief => "menu_brief",
-                            _ => "detail_mode",
+                            Navigation::Tree => "navigation.mode.tree",
+                            Navigation::Columns => "navigation.mode.columns",
+                            _ if draft.columns_for(group).local.brief => "menu.items.brief",
+                            _ => "files.view.detail",
                         },
                     );
                     let mode = if let Change::View(_, brief) = &row.change {
@@ -276,10 +279,14 @@ impl Preview {
                             c.local.brief = *brief;
                             c.local.layout = itinavis_files_ui::FileLayout::List;
                         });
-                        if *brief { "menu_brief" } else { "detail_mode" }
+                        if *brief {
+                            "menu.items.brief"
+                        } else {
+                            "files.view.detail"
+                        }
                     } else {
                         draft.edit_panes(Some(group), |o| o.navigation = Some(Navigation::Tree));
-                        "nav_tree"
+                        "navigation.mode.tree"
                     };
                     (old, label(mode))
                 }
@@ -289,17 +296,9 @@ impl Preview {
                     (old.to_string(), tabs.len().to_string())
                 }
             };
-            let extra = match &row.change {
-                Change::Flag(id, _) | Change::Color(id, _) => format!(
-                    " · {}",
-                    label(if id == "always_root" {
-                        "pref_always_root"
-                    } else {
-                        id
-                    })
-                ),
-                _ => String::new(),
-            };
+            let extra = reader::setting_label(&row.change)
+                .map(|field| format!(" · {}", label(field)))
+                .unwrap_or_default();
             changes.push(format!("{key}{extra}    {before}  →  {after}"));
         }
         Self {

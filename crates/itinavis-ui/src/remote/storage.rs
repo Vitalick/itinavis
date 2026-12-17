@@ -189,7 +189,7 @@ impl Storage {
 
     pub(super) fn title(&self) -> String {
         match self {
-            Self::Unavailable(_) => label("storage_unknown"),
+            Self::Unavailable(_) => label("storage.unknown"),
             Self::S3 { settings: s, .. } => format!("s3://{}/{}", s.bucket, s.prefix),
             Self::Rclone { remote, root } => format!("{remote}:{root}"),
             Self::Web { url, .. } | Self::Ftp { url, .. } => url.clone(),
@@ -199,12 +199,12 @@ impl Storage {
     pub(super) fn validate(&self) -> Result<(), &'static str> {
         match self {
             Self::Unavailable(raw) => match raw.get("type").and_then(serde_json::Value::as_str) {
-                Some("" | "s3" | "web" | "ftp" | "rclone") | None => Err("ssh_read_error"),
+                Some("" | "s3" | "web" | "ftp" | "rclone") | None => Err("ssh.profile.read_error"),
                 _ => Ok(()),
             },
-            Self::S3 { settings: s, .. } => s.validate().map_err(|_| "s3_invalid"),
+            Self::S3 { settings: s, .. } => s.validate().map_err(|_| "s3.invalid"),
             Self::Web { url, user, .. } | Self::Ftp { url, user } => {
-                let address = url::Url::parse(url).map_err(|_| "web_invalid")?;
+                let address = url::Url::parse(url).map_err(|_| "web.invalid")?;
                 let local = matches!(
                     address.host_str(),
                     Some("localhost" | "127.0.0.1" | "[::1]")
@@ -225,9 +225,9 @@ impl Storage {
                     || user.contains(char::is_control)
                 {
                     return Err(if matches!(self, Self::Ftp { .. }) {
-                        "ftp_hint"
+                        "ftp.hint"
                     } else {
-                        "web_invalid"
+                        "web.invalid"
                     });
                 }
                 Ok(())
@@ -242,7 +242,7 @@ impl Storage {
                     || root.starts_with('/')
                     || root.split('/').any(|p| matches!(p, "." | ".."))
                 {
-                    return Err("storage_invalid_path");
+                    return Err("storage.invalid_path");
                 }
                 Ok(())
             }
@@ -294,7 +294,7 @@ impl Storage {
                 Some(Login::Web(_)) => Err(io::ErrorKind::InvalidInput.into()),
                 None if *ask => Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
-                    label("s3_keys_needed"),
+                    label("s3.credentials.keys_needed"),
                 )),
                 None => settings.connect(),
             },

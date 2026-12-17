@@ -236,7 +236,7 @@ impl Form {
             .iter()
             .map(|(name, _)| OptionName(name.clone()))
             .collect();
-        names.push(OptionName(label("local_program_custom")));
+        names.push(OptionName(label("terminal.local.program_custom")));
         let selected = names
             .iter()
             .position(|item| item.0 == defaults.program)
@@ -339,39 +339,50 @@ impl Render for Form {
             .flex_col()
             .gap_2()
             .text_sm()
-            .child(row("local_program", select("local_program", &self.shell)))
+            .child(row(
+                "terminal.local.program",
+                select("terminal.local.program", &self.shell),
+            ))
             .when(custom, |d| {
                 d.child(row(
-                    "local_program_path",
-                    input("local_program_path", &self.program),
+                    "terminal.local.program_path",
+                    input("terminal.local.program_path", &self.program),
                 ))
             })
             .child(row(
-                "local_program_folder",
-                input("local_program_folder", &self.folder),
+                "terminal.local.program_folder",
+                input("terminal.local.program_folder", &self.folder),
             ))
             .child(row(
-                "local_program_args",
+                "terminal.local.program_args",
                 Textarea::new(&self.args)
                     .small()
-                    .aria_label(label("local_program_args"))
+                    .aria_label(label("terminal.local.program_args"))
                     .into_any_element(),
             ))
             .child(row(
-                "terminal_emulation",
-                select("terminal_emulation", &self.emulation),
+                "terminal.emulation",
+                select("terminal.emulation", &self.emulation),
             ))
             .child(row(
-                "terminal_position",
+                "terminal.layout.position",
                 div()
                     .flex()
                     .flex_wrap()
                     .gap_1()
                     .children(
                         [
-                            (Position::Below, "terminal_below", IconName::PanelBottom),
-                            (Position::Right, "terminal_right", IconName::PanelRight),
-                            (Position::Tab, "terminal_tab", IconName::PanelLeft),
+                            (
+                                Position::Below,
+                                "terminal.layout.below",
+                                IconName::PanelBottom,
+                            ),
+                            (
+                                Position::Right,
+                                "terminal.layout.right",
+                                IconName::PanelRight,
+                            ),
+                            (Position::Tab, "terminal.layout.tab", IconName::PanelLeft),
                         ]
                         .map(|(position, key, icon)| {
                             Button::new(key)
@@ -391,7 +402,7 @@ impl Render for Form {
                 d.child(
                     Checkbox::new("shell-integration")
                         .checked(!self.defaults.disable_integration)
-                        .label(label("terminal_integration"))
+                        .label(label("terminal.layout.integration"))
                         .on_change(cx.listener(|form, enabled, _, cx| {
                             form.defaults.disable_integration = !enabled;
                             cx.notify();
@@ -402,7 +413,7 @@ impl Render for Form {
                 d.child(
                     Checkbox::new("shell-default")
                         .checked(self.remember)
-                        .label(label("local_program_remember"))
+                        .label(label("terminal.local.program_remember"))
                         .on_change(cx.listener(|form, checked, _, cx| {
                             form.remember = *checked;
                             cx.notify();
@@ -413,7 +424,7 @@ impl Render for Form {
                 d.child(
                     div()
                         .text_color(cx.theme().danger)
-                        .child(label("local_program_error")),
+                        .child(label("terminal.local.program_error")),
                 )
             })
     }
@@ -756,7 +767,7 @@ impl Workspace {
                 }) = &w.files[&id].resume
                 {
                     defaults.program = if *missing {
-                        label("local_program_custom")
+                        label("terminal.local.program_custom")
                     } else {
                         program.clone()
                     };
@@ -770,8 +781,8 @@ impl Workspace {
                     dialog
                         .confirm()
                         .width(win.rem_size() * 33.)
-                        .title(label("local_terminal"))
-                        .footer(commands::buttons("start"))
+                        .title(label("terminal.local.terminal"))
+                        .footer(commands::buttons("common.start"))
                         .child(form.clone())
                         .on_ok(move |_, win, cx| {
                             let Some((launch, defaults)) = form.update(cx, |f, cx| f.submit(cx))
@@ -857,7 +868,10 @@ impl Workspace {
                 let ((terminal, token), launch, save_error) = match opened {
                     Ok(t) => t,
                     Err(error) => {
-                        w.notice = Some(format!("{} · {error}", label("local_program_failed")));
+                        w.notice = Some(format!(
+                            "{} · {error}",
+                            label("terminal.local.program_failed")
+                        ));
                         cx.notify();
                         return;
                     }

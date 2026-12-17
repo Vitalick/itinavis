@@ -1,0 +1,66 @@
+ftp:
+  hint: "Read only. Use ftps:// for explicit TLS or ftpsi:// for implicit TLS. Plain ftp:// sends passwords and data without encryption. Enter credentials separately."
+  url: "FTP or FTPS address"
+
+rclone:
+  all: "All storage types"
+  empty: "No available remotes. Configure a named remote in rclone."
+  find: "Search by name or type"
+  hint: "Read files through a configured rclone remote. Enter its name without the colon."
+  remote: "Remote name"
+  remotes: "Choose rclone remote"
+
+s3:
+  bucket: "Bucket or S3 URI"
+  endpoint: "Endpoint"
+  endpoint_hint: "Leave empty for AWS"
+  endpoint_warning: "Check the service address before sending signed requests."
+  invalid: "Check the bucket, region and endpoint."
+  path: "Include the bucket in the URL path (path-style)"
+  preset: "Provider"
+  r2_account: "Cloudflare account ID"
+  r2_invalid: "Enter 32 hexadecimal digits"
+  region: "Region"
+
+  buckets_list:
+    buckets: "Buckets"
+    confirm_list: "Check the endpoint and credentials source before sending the signed request."
+    empty: "This list is empty. You can enter a value manually."
+    list_denied: "Bucket listing is not permitted. Enter a known bucket manually."
+    load: "Request bucket list"
+    load_next: "Load more"
+    match: "Search by name or region"
+    no_matches: "No matches in the loaded results"
+    profiles: "AWS profiles"
+    regions: "Regions"
+
+  credentials:
+    access: "Access key ID"
+    auth: "Credentials"
+    env: "AWS environment variables"
+    keys_needed: "Enter the selected profile name or credentials."
+    manual: "Enter keys for this session"
+    profile: "AWS profile"
+    public: "Anonymous read access"
+    secret: "Secret access key"
+    token: "Session token"
+
+storage:
+  check: "Test connection"
+  dav: "WebDAV"
+  ftp: "FTP / FTPS"
+  http: "HTTP file"
+  invalid_path: "Check the remote name and root path."
+  ok: "The folder is accessible."
+  rclone: "Other storage via rclone"
+  ro: "Read only"
+  root: "Root prefix"
+  s3: "Amazon S3 / compatible"
+  ssh: "SSH / SFTP"
+  type: "Connection type"
+  unknown: "This connector is unavailable. The saved profile is preserved."
+
+web:
+  hint: "Use a collection URL for WebDAV or a direct link for HTTP. Leave both login fields empty for public access."
+  invalid: "Use an HTTPS address without credentials, query or fragment. HTTP is allowed only on localhost."
+  url: "HTTPS address"

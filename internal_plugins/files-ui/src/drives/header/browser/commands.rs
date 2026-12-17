@@ -40,23 +40,28 @@ impl Command {
 
     fn info(self) -> (&'static str, &'static str, Asset, &'static str) {
         match self {
-            Self::NewFolder => ("browser-mkdir", "mkdir", Asset::FolderPlus, "F7"),
-            Self::Copy => ("browser-copy", "copy", Asset::Copy, "Ctrl+C"),
+            Self::NewFolder => ("browser-mkdir", "files.mkdir", Asset::FolderPlus, "F7"),
+            Self::Copy => ("browser-copy", "common.copy", Asset::Copy, "Ctrl+C"),
             Self::Paste => (
                 "browser-paste",
-                "file_paste",
+                "files.paste",
                 Asset::ClipboardPaste,
                 "Ctrl+V",
             ),
             Self::Rename => (
                 "browser-rename",
-                "rename_entry",
+                "files.rename",
                 Asset::TextCursorInput,
                 "F2",
             ),
-            Self::Delete => ("browser-delete", "delete", Asset::Trash, "F8"),
-            Self::Preview => ("browser-preview", "quick_view", Asset::PanelRight, "Ctrl+Q"),
-            Self::Search => ("browser-search", "search_files", Asset::Search, "Ctrl+F"),
+            Self::Delete => ("browser-delete", "common.delete", Asset::Trash, "F8"),
+            Self::Preview => (
+                "browser-preview",
+                "viewer.quick",
+                Asset::PanelRight,
+                "Ctrl+Q",
+            ),
+            Self::Search => ("browser-search", "search.files", Asset::Search, "Ctrl+F"),
         }
     }
 
@@ -145,13 +150,13 @@ impl View {
 
     fn info(self) -> (&'static str, Asset) {
         match self {
-            Self::List | Self::Tiles(FileLayout::List) => ("menu_detailed", Asset::List),
-            Self::Names => ("menu_brief", Asset::LayoutList),
-            Self::Tiles(FileLayout::SmallIcons) => ("view_small_icons", Asset::Grid3x3),
-            Self::Tiles(FileLayout::LargeIcons) => ("view_large_icons", Asset::LayoutGrid),
-            Self::Tiles(FileLayout::Gallery) => ("view_gallery", Asset::GalleryHorizontal),
-            Self::Levels => ("nav_columns", Asset::Columns3),
-            Self::Tree => ("nav_tree", Asset::FolderTree),
+            Self::List | Self::Tiles(FileLayout::List) => ("menu.items.detailed", Asset::List),
+            Self::Names => ("menu.items.brief", Asset::LayoutList),
+            Self::Tiles(FileLayout::SmallIcons) => ("files.view.small_icons", Asset::Grid3x3),
+            Self::Tiles(FileLayout::LargeIcons) => ("files.view.large_icons", Asset::LayoutGrid),
+            Self::Tiles(FileLayout::Gallery) => ("files.view.gallery", Asset::GalleryHorizontal),
+            Self::Levels => ("navigation.mode.columns", Asset::Columns3),
+            Self::Tree => ("navigation.mode.tree", Asset::FolderTree),
         }
     }
 
@@ -212,10 +217,10 @@ impl FilePane {
             .small()
             .ghost()
             .icon(View::selected(self).info().1)
-            .accessibility_label(label("view"))
-            .tooltip(label("view"))
+            .accessibility_label(label("menu.view"))
+            .tooltip(label("menu.view"))
             .when(named, |b| {
-                b.label(label("view"))
+                b.label(label("menu.view"))
                     .child(Icon::new(Asset::ChevronDown).size_3())
             })
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
@@ -249,10 +254,10 @@ impl FilePane {
             .small()
             .ghost()
             .icon(Asset::ArrowUpDown)
-            .accessibility_label(label("file_sort_by"))
-            .tooltip(label("file_sort_by"))
+            .accessibility_label(label("files.sort_by"))
+            .tooltip(label("files.sort_by"))
             .when(named, |b| {
-                b.label(label("file_sort_by"))
+                b.label(label("files.sort_by"))
                     .child(Icon::new(Asset::ChevronDown).size_3())
             })
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {

@@ -46,10 +46,10 @@ impl Units {
     }
     pub fn title(self) -> String {
         match self {
-            Self::Binary => crate::label("size_iec"),
-            Self::Decimal => crate::label("size_si"),
-            Self::Bits => crate::label("size_bits"),
-            Self::Bytes => crate::label("unit"),
+            Self::Binary => crate::label("units.iec"),
+            Self::Decimal => crate::label("units.si"),
+            Self::Bits => crate::label("units.bits"),
+            Self::Bytes => crate::label("units.byte"),
             _ => self.scale().1.to_string(),
         }
     }
@@ -70,7 +70,7 @@ impl Units {
     }
 
     pub fn format(self, bytes: u64) -> String {
-        let exact = || format!("{bytes} {}", crate::label("unit"));
+        let exact = || format!("{bytes} {}", crate::label("units.byte"));
         let (value, suffix, precision) = match self {
             Self::Bytes => return exact(),
             Self::Binary | Self::Decimal | Self::Bits => {

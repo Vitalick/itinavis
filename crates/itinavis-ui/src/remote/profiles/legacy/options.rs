@@ -57,27 +57,27 @@ impl Part {
 
     pub(super) fn key(self) -> &'static str {
         match self {
-            Self::Login => "user",
-            Self::Mode => "server_connect_mode",
-            Self::Local => "server_local",
-            Self::Remote => "server_remote",
-            Self::Emulation => "terminal_emulation",
-            Self::Grid => "legacy_dimensions",
-            Self::Scrollback => "server_scrollback",
-            Self::Font => "server_font",
-            Self::Size => "server_font_size",
-            Self::Face => "server_face",
-            Self::Keymap => "server_keymap",
-            Self::Logging => "server_logging",
-            Self::Scheme => "ssh_scheme",
-            Self::Ansi => "legacy_ansi",
-            Self::Timeout => "server_timeout",
-            Self::Keepalive => "server_keepalive",
-            Self::KeepaliveMax => "server_keepalive_max",
-            Self::Delay => "server_nodelay",
-            Self::Compression => "server_compression",
-            Self::AddressFamily => "server_ip_family",
-            Self::Forwards => "server_forwards",
+            Self::Login => "ssh.user",
+            Self::Mode => "server.connection.connect_mode",
+            Self::Local => "server.layout.local",
+            Self::Remote => "server.layout.remote",
+            Self::Emulation => "terminal.emulation",
+            Self::Grid => "legacy.fields.dimensions",
+            Self::Scrollback => "server.terminal.scrollback",
+            Self::Font => "server.font.title",
+            Self::Size => "server.font.size",
+            Self::Face => "server.font.style",
+            Self::Keymap => "server.terminal.keymap",
+            Self::Logging => "server.terminal.logging",
+            Self::Scheme => "ssh.profile.scheme",
+            Self::Ansi => "legacy.fields.ansi",
+            Self::Timeout => "server.transport.timeout",
+            Self::Keepalive => "server.transport.keepalive",
+            Self::KeepaliveMax => "server.transport.keepalive_max",
+            Self::Delay => "server.transport.nodelay",
+            Self::Compression => "server.transport.compression",
+            Self::AddressFamily => "server.transport.ip_family",
+            Self::Forwards => "server.connection.forwards",
         }
     }
 
@@ -262,7 +262,7 @@ impl Preview {
             single,
         });
         win.open_dialog(cx, move |d, win, _| {
-            d.title(label("legacy_fields"))
+            d.title(label("legacy.fields.title"))
                 .width(
                     (win.viewport_size().width * 0.94)
                         .min(win.rem_size() * if single.is_some() { 34. } else { 62. }),
@@ -286,19 +286,19 @@ impl Render for Options {
                     .min_w_0()
                     .min_h_0()
                     .gap_1()
-                    .child(format!("{} · {count}", label("legacy_targets")))
+                    .child(format!("{} · {count}", label("legacy.fields.targets")))
                     .child(
                         div()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child(label("legacy_scope_hint")),
+                            .child(label("legacy.fields.scope_hint")),
                     )
                     .child(
                         div().flex().flex_wrap().gap_1().children(
                             [
-                                ("server_select_all", Some(true)),
-                                ("server_clear_all", Some(false)),
-                                ("legacy_checked", None),
+                                ("server.selection.select_all", Some(true)),
+                                ("server.selection.clear_all", Some(false)),
+                                ("legacy.fields.checked", None),
                             ]
                             .map(|(key, value)| {
                                 Button::new(key)
@@ -347,24 +347,30 @@ impl Render for Options {
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(label("legacy_optional")),
+                    .child(label("legacy.fields.optional")),
             )
-            .child(div().flex().gap_1().children(
-                [("legacy_fill_all", true), ("legacy_fill_none", false)].map(|(key, on)| {
-                    Button::new(key)
-                        .xsmall()
-                        .label(label(key))
-                        .disabled(count == 0)
-                        .on_click(cx.listener(move |v, _, _, cx| {
-                            v.choose(None, on);
-                            cx.notify();
-                        }))
-                }),
-            ))
+            .child(
+                div().flex().gap_1().children(
+                    [
+                        ("legacy.fields.fill_all", true),
+                        ("legacy.fields.fill_none", false),
+                    ]
+                    .map(|(key, on)| {
+                        Button::new(key)
+                            .xsmall()
+                            .label(label(key))
+                            .disabled(count == 0)
+                            .on_click(cx.listener(move |v, _, _, cx| {
+                                v.choose(None, on);
+                                cx.notify();
+                            }))
+                    }),
+                ),
+            )
             .when_some(self.appearance(), |d, (all, mixed)| {
                 d.child(
                     Checkbox::new("legacy-appearance")
-                        .label(label("legacy_appearance"))
+                        .label(label("legacy.fields.appearance"))
                         .checked(all)
                         .mixed(mixed)
                         .on_change(cx.listener(|v, on, _, cx| {
@@ -388,7 +394,7 @@ impl Render for Options {
                                 .iter()
                                 .filter(|r| r.target)
                                 .all(|r| r.parts.is_empty()),
-                        |d| d.child(label("legacy_no_fields")),
+                        |d| d.child(label("legacy.fields.no_fields")),
                     )
                     .children(Part::ALL.into_iter().filter_map(|part| {
                         let (yes, n) = self.state(part);
@@ -422,7 +428,7 @@ impl Render for Options {
                     })),
             )
             .when(self.state(Part::Forwards).1 > 0, |d| {
-                d.child(div().text_xs().child(label("legacy_forwards_hint")))
+                d.child(div().text_xs().child(label("legacy.fields.forwards_hint")))
             });
         div()
             .flex()
@@ -436,19 +442,19 @@ impl Render for Options {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(format!("{} · {count}", label("legacy_only")))
+                    .child(format!("{} · {count}", label("legacy.fields.only")))
                     .child(div().flex_1())
                     .child(
                         Button::new("legacy-options-cancel")
                             .small()
-                            .label(label("cancel"))
+                            .label(label("common.cancel"))
                             .on_click(|_, win, cx| win.close_dialog(cx)),
                     )
                     .child(
                         Button::new("legacy-options-apply")
                             .small()
                             .primary()
-                            .label(label("apply"))
+                            .label(label("common.apply"))
                             .on_click(cx.listener(|v, _, win, cx| {
                                 win.close_dialog(cx);
                                 let _ = v.owner.update(cx, |p, cx| {

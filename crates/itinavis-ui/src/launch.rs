@@ -148,7 +148,7 @@ impl Workspace {
         let (path, dir) = match result {
             Ok(pair) => pair,
             Err(e) => {
-                self.notice = Some(format!("{} · {e}", label("failed")));
+                self.notice = Some(format!("{} · {e}", label("status.failed")));
                 cx.notify();
                 return;
             }
@@ -156,9 +156,9 @@ impl Workspace {
         let dir = std::rc::Rc::new(std::cell::RefCell::new(Some(dir)));
         let member = file.source.archive_file().is_some();
         let title = label(if member {
-            "open_member_title"
+            "files.open.member"
         } else {
-            "open_remote_title"
+            "files.open.remote"
         });
         let source = if member {
             file.navigation_label()
@@ -174,9 +174,9 @@ impl Workspace {
                 .confirm()
                 .title(title.clone())
                 .child(source.clone())
-                .child(label("open_temp_copy"))
+                .child(label("files.open.temp_copy"))
                 .child(path.display().to_string())
-                .footer(commands::buttons("open"))
+                .footer(commands::buttons("common.open"))
                 .on_ok(move |_, win, cx| {
                     if let Some(temp) = dir.borrow_mut().take() {
                         let _ = owner.update(cx, |w, cx| {
@@ -205,7 +205,7 @@ impl Workspace {
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
-        let status = format!("{} · {name}", label("opening_file"));
+        let status = format!("{} · {name}", label("files.open.progress"));
         self.notice = Some(status.clone());
         cx.notify();
         let job = cx.background_spawn(async move { prepare(&file, external, temp) });
@@ -239,12 +239,12 @@ impl Workspace {
                             #[cfg(test)]
                             cx.default_global::<Copies>().opened.push(path);
                         } else if let Err(e) = system_open(&path) {
-                            w.notice = Some(format!("{} · {name} · {e}", label("failed")));
+                            w.notice = Some(format!("{} · {name} · {e}", label("status.failed")));
                         } else {
                             keep(temp);
                         }
                     }
-                    Err(e) => w.notice = Some(format!("{} · {name} · {e}", label("failed"))),
+                    Err(e) => w.notice = Some(format!("{} · {name} · {e}", label("status.failed"))),
                 }
             });
         })

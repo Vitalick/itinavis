@@ -58,7 +58,7 @@ impl Plugins {
             for (&(id, key), input) in &self.inputs {
                 let value = input.read(cx).value();
                 if value.len() > 1024 || value.chars().any(char::is_control) {
-                    return Err(format!("{} · {id} / {key}", label("plugins_invalid_text")));
+                    return Err(format!("{} · {id} / {key}", label("plugins.invalid_text")));
                 }
                 draft.set(id, key, Value::String(value.to_string()));
             }

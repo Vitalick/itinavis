@@ -13,7 +13,7 @@ pub(super) fn pick<T: 'static>(
         files: true,
         directories: false,
         multiple: false,
-        prompt: Some(label("ssh_pick_key").into()),
+        prompt: Some(label("ssh.credentials.pick_key").into()),
     });
     cx.spawn_in(win, async move |owner, cx| {
         let result = match prompt.await {
@@ -22,7 +22,7 @@ pub(super) fn pick<T: 'static>(
                 let Some(path) = files.pop() else { return };
                 validate(path)
             }
-            _ => Err("ssh_pick_error"),
+            _ => Err("ssh.credentials.pick_error"),
         };
         let _ = owner.update_in(cx, |owner, win, cx| selected(owner, result, win, cx));
     })
@@ -36,7 +36,7 @@ pub(super) fn pick_for_input(input: &Entity<InputState>, win: &mut Window, cx: &
             Err(error) => {
                 win.open_alert_dialog(cx, move |dialog, _, _| {
                     dialog
-                        .title(label("ssh_pick_key"))
+                        .title(label("ssh.credentials.pick_key"))
                         .description(label(error))
                 });
             }
@@ -47,15 +47,15 @@ pub(super) fn pick_for_input(input: &Entity<InputState>, win: &mut Window, cx: &
 fn validate(path: PathBuf) -> Result<PathBuf, &'static str> {
     // Both the editor and saved profiles use UTF-8. Never replace a character
     // with U+FFFD or silently trim a path to a different file.
-    let value = path.to_str().ok_or("server_key_error")?;
+    let value = path.to_str().ok_or("server.key_error")?;
     if value.trim() != value || value.is_empty() || value.contains(char::is_control) {
-        return Err("server_key_error");
+        return Err("server.key_error");
     }
     if path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("pub"))
     {
-        return Err("ssh_public_key_file");
+        return Err("ssh.credentials.public_key_file");
     }
     Ok(path)
 }

@@ -173,12 +173,12 @@ impl SizeComparison {
         if self == Self::Range {
             return Ok((n, size(end, unit)?));
         }
-        let n = n.ok_or("search_numbers")?;
+        let n = n.ok_or("search.error.numbers")?;
         Ok(match self {
             Self::Equal => (Some(n), Some(n)),
-            Self::Greater => (Some(n.checked_add(1).ok_or("search_numbers")?), None),
+            Self::Greater => (Some(n.checked_add(1).ok_or("search.error.numbers")?), None),
             Self::AtLeast => (Some(n), None),
-            Self::Less => (None, Some(n.checked_sub(1).ok_or("search_numbers")?)),
+            Self::Less => (None, Some(n.checked_sub(1).ok_or("search.error.numbers")?)),
             Self::AtMost => (None, Some(n)),
             Self::Range => unreachable!(),
         })
@@ -218,7 +218,7 @@ fn size(text: &str, unit: Units) -> Result<Option<u64>, &'static str> {
         .ok()
         .and_then(|v| v.checked_mul(factor))
         .map(Some)
-        .ok_or("search_numbers")
+        .ok_or("search.error.numbers")
 }
 
 fn date(text: &str, end: bool) -> Result<Option<SystemTime>, &'static str> {
@@ -257,17 +257,17 @@ fn date(text: &str, end: bool) -> Result<Option<SystemTime>, &'static str> {
             }
         })
     }
-    .ok_or("search_bad_date")?;
+    .ok_or("search.error.bad_date")?;
     let local = Local.from_local_datetime(&bound);
     let result = if end {
         local.latest()
     } else {
         local.earliest()
     }
-    .ok_or("search_bad_date")?;
+    .ok_or("search.error.bad_date")?;
     // SystemTime on Windows cannot represent pre-1601 dates.
     if result.timestamp() < -11_644_473_600 {
-        return Err("search_bad_date");
+        return Err("search.error.bad_date");
     }
     Ok(Some(result.into()))
 }
@@ -311,7 +311,7 @@ impl Query {
         selection: HashSet<PathBuf>,
     ) -> Result<Self, &'static str> {
         if values.iter().any(|s| s.len() > 4096) {
-            return Err("search_too_long");
+            return Err("search.error.too_long");
         }
         let [
             pattern,
@@ -329,7 +329,7 @@ impl Query {
         let content = if rules.without_text { "" } else { content };
         let (min, max) = rules.comparison.limits(min, max, rules.unit)?;
         if min.zip(max).is_some_and(|(lo, hi)| lo > hi) {
-            return Err("search_numbers");
+            return Err("search.error.numbers");
         }
         let mut from = date(from, false)?;
         let mut until = date(until, true)?;
@@ -340,8 +340,8 @@ impl Query {
                 .parse::<u32>()
                 .ok()
                 .filter(|n| *n > 0)
-                .ok_or("search_bad_date")?;
-            let start = recent(now, age, rules.age_unit).ok_or("search_bad_date")?;
+                .ok_or("search.error.bad_date")?;
+            let start = recent(now, age, rules.age_unit).ok_or("search.error.bad_date")?;
             from = Some(from.map_or(start, |date| date.max(start)));
             until = Some(until.map_or(now.into(), |date| date.min(now.into())));
         }
@@ -353,30 +353,30 @@ impl Query {
                 .filter(|&n| n > 0)
                 .and_then(|n| recent(now, n, rules.older_unit))
                 .and_then(|end| end.checked_sub(Duration::from_nanos(100)))
-                .ok_or("search_bad_date")?;
+                .ok_or("search.error.bad_date")?;
             until = Some(until.map_or(end, |date| date.min(end)));
         }
         if from.zip(until).is_some_and(|(lo, hi)| lo > hi) {
-            return Err("search_bad_date");
+            return Err("search.error.bad_date");
         }
         if rules.selected && selection.is_empty() {
-            return Err("search_empty_selection");
+            return Err("search.error.empty_selection");
         }
         let archives = rules.archives || (rules.documents && !content.is_empty());
         if archives && rules.duplicates() {
-            return Err("search_duplicate_archive");
+            return Err("search.error.duplicate_archive");
         }
         if rules.kind == ObjectKind::Folders
             && (!content.is_empty() || rules.duplicates() || min.is_some() || max.is_some())
         {
-            return Err("search_folders_only");
+            return Err("search.error.folders_only");
         }
         let depth = if rules.current_only {
             0
         } else if depth.trim().is_empty() {
             usize::MAX
         } else {
-            depth.trim().parse().map_err(|_| "search_bad_depth")?
+            depth.trim().parse().map_err(|_| "search.error.bad_depth")?
         };
         let roots = if rules.selected {
             vec![]
@@ -488,10 +488,10 @@ impl Search {
     pub(super) fn query(&self, _root: &Location, cx: &App) -> Result<Query, &'static str> {
         let mut selection = HashSet::new();
         if self.rules.selected {
-            let pane = self.pane.upgrade().ok_or("map_changed")?;
+            let pane = self.pane.upgrade().ok_or("usage.map.changed")?;
             let p = pane.read(cx);
             if p.folder.path != self.root.path || !self.root.matches(&p.folder) {
-                return Err("map_changed");
+                return Err("usage.map.changed");
             }
             selection.extend(p.selected_items().into_iter().map(|item| item.path));
         }
@@ -515,7 +515,7 @@ impl Search {
             fields: FIELDS
                 .iter()
                 .zip(self.values(cx))
-                .map(|(key, value)| (key.to_string(), value.to_string()))
+                .map(|((id, _), value)| (id.to_string(), value.to_string()))
                 .collect(),
             rules: self.rules,
             plugins: self.plugins.snapshot(cx),
@@ -542,7 +542,7 @@ impl Search {
         }
         self.plugins = plugins::Editor::new(data.plugins, win, cx);
         self.section = form::Section::default();
-        for (key, field) in FIELDS.iter().zip(&self.fields) {
+        for ((key, _), field) in FIELDS.iter().zip(&self.fields) {
             let text = data.fields.get(*key).cloned().unwrap_or_default();
             field.update(cx, |f, cx| f.set_value(text, win, cx));
         }

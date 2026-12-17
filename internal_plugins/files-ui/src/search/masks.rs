@@ -34,7 +34,7 @@ impl Patterns {
                 }
             }
             if quoted {
-                return Err("search_bad_mask");
+                return Err("search.error.bad_mask");
             }
             self.add(&word, partial);
         }
@@ -129,7 +129,7 @@ impl Masks {
         partial: bool,
     ) -> Result<Self, &'static str> {
         if pattern.len() > 4096 || exclude.len() > 4096 {
-            return Err("search_too_long");
+            return Err("search.error.too_long");
         }
         let mut yes = Patterns::default();
         let mut no = Patterns::default();
@@ -148,7 +148,7 @@ impl Masks {
 
     pub(super) fn for_results(pattern: &str, mode: FilterMode) -> Result<Self, &'static str> {
         if pattern.len() > 4096 {
-            return Err("search_too_long");
+            return Err("search.error.too_long");
         }
         if mode.regex {
             // Only literal backslashes denote Windows separators. Escapes
@@ -186,7 +186,7 @@ impl Masks {
                 .size_limit(4 << 20)
                 .build()
                 .map(Some)
-                .map_err(|_| "search_bad_mask")
+                .map_err(|_| "search.error.bad_mask")
         };
         Ok(Self {
             names: build(yes.entries)?,

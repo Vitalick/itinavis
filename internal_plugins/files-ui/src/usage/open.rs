@@ -34,10 +34,10 @@ pub(super) fn resolve(
             .iter()
             .find(|e| e.path == next && e.kind == expected)
         else {
-            return Err(io::Error::other(label("map_changed")));
+            return Err(io::Error::other(label("usage.map.changed")));
         };
         if !filter::visible(entry, options) || (last && !mask.accepts(entry)) {
-            return Err(io::Error::other(label("map_filtered")));
+            return Err(io::Error::other(label("usage.map.filtered")));
         }
         if last && !(open && kind == Kind::Folder) {
             return Ok((Visit::new(root.at(path), Some(next)), entries));

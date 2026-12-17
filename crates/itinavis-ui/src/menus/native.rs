@@ -150,9 +150,13 @@ impl Workspace {
                     })
                     .collect::<Vec<_>>();
                 entries.push(MenuItem::separator());
-                entries.push(NativeCommand::Design(None).entry(label("design_default"), self, cx));
+                entries.push(NativeCommand::Design(None).entry(
+                    label("files.style.default"),
+                    self,
+                    cx,
+                ));
                 entries.push(NativeCommand::Builtin(Item::Design).entry(
-                    label("design_preferences"),
+                    label("files.style.preferences"),
                     self,
                     cx,
                 ));
@@ -165,16 +169,16 @@ impl Workspace {
 
     fn native_menus(&self, cx: &App) -> Vec<Menu> {
         let mut menus = vec![Menu::new("Itinavis").items([
-            NativeCommand::Builtin(Item::About).entry(label("menu_about"), self, cx),
+            NativeCommand::Builtin(Item::About).entry(label("menu.about"), self, cx),
             MenuItem::separator(),
             NativeCommand::Builtin(Item::Settings).entry(Item::Settings.menu_title(), self, cx),
             MenuItem::separator(),
-            MenuItem::action(label("quit_app"), QuitItinavis),
+            MenuItem::action(label("menu.quit"), QuitItinavis),
         ])];
         for (index, menu) in MENUS.iter().enumerate() {
             let mut entries = Vec::new();
             if menu.id == "window-menu" {
-                entries.push(MenuItem::action(label("minimize_window"), MinimizeWindow));
+                entries.push(MenuItem::action(label("window.minimize"), MinimizeWindow));
             }
             let mut last = None;
             for row in self.settings.bars.visible_menu(index) {

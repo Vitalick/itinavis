@@ -105,21 +105,21 @@ impl FilePane {
         let local = !dir.source.is_remote() && dir.source.local_staging();
         for (caption, key, enabled) in [
             (
-                "mkdir",
+                "files.mkdir",
                 "F7",
                 self.writable() && PaneCommand::Create.available(),
             ),
             (
-                "file_paste",
+                "files.paste",
                 "Ctrl+V",
                 self.writable() && itinavis_plugins::enabled(itinavis_plugins::Plugin::Transfers),
             ),
             (
-                "terminal_here",
+                "terminal.directory.here",
                 "",
                 local && itinavis_plugins::enabled(itinavis_plugins::Plugin::LocalTerminal),
             ),
-            ("refresh", "Ctrl+R", true),
+            ("common.refresh", "Ctrl+R", true),
         ] {
             if !enabled {
                 continue;
@@ -136,16 +136,18 @@ impl FilePane {
                             return;
                         }
                         match caption {
-                            "mkdir" if p.writable() => {
+                            "files.mkdir" if p.writable() => {
                                 // Creating in the background is independent of the '..' row.
                                 if p.on_parent() {
                                     p.selected = None;
                                 }
                                 cx.emit(PaneEvent::Command(PaneCommand::Create));
                             }
-                            "file_paste" if p.writable() => cx.emit(PaneEvent::PasteFiles),
-                            "terminal_here" => cx.emit(PaneEvent::LocalTerminal(dir.path.clone())),
-                            "refresh" => p.reload(cx),
+                            "files.paste" if p.writable() => cx.emit(PaneEvent::PasteFiles),
+                            "terminal.directory.here" => {
+                                cx.emit(PaneEvent::LocalTerminal(dir.path.clone()))
+                            }
+                            "common.refresh" => p.reload(cx),
                             _ => (),
                         }
                     });

@@ -636,7 +636,7 @@ impl Workspace {
 
     fn show_preview(&mut self, plugin: Option<ViewerPlugin>, cx: &mut Context<Self>) {
         if !itinavis_plugins::enabled(itinavis_plugins::Plugin::Viewer) {
-            self.notice = Some(label("plugin_unavailable"));
+            self.notice = Some(label("plugins.unavailable"));
             cx.notify();
             return;
         }
@@ -1222,7 +1222,7 @@ impl Render for Workspace {
                     .child(self.with_servers(work_area.into_any_element(), window, cx)),
             )
             .when_some(self.settings_error.as_ref(), |d, e| {
-                d.child(format!("{} · {e}", label("settings_error")))
+                d.child(format!("{} · {e}", label("settings.error")))
             })
             .when_some(self.notice.clone(), |d, msg| {
                 d.child(
@@ -1247,7 +1247,7 @@ impl Render for Workspace {
                                 .small()
                                 .ghost()
                                 .icon(IconName::Close)
-                                .accessibility_label(label("dismiss"))
+                                .accessibility_label(label("common.dismiss"))
                                 .on_click(cx.listener(|w, _, _, cx| {
                                     w.notice = None;
                                     cx.notify();

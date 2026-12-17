@@ -178,6 +178,8 @@ python packaging/distribute.py publish v0.4.0
 | `itinavis-viewer` / `itinavis-viewer-ui` | Просмотр потоков, внешние программы, хост плагинов Windows и панель просмотра. |
 | `itinavis-analysis` | Интерфейс анализатора, ход и отмена работы, подсчёт размеров папок. |
 
+У каждого модуля в [каталоге переводов](../crates/itinavis/locales/) есть пара файлов `en.yml` и `ru.yml`. В обоих используйте одинаковую вложенность ключей YAML. Например, `label("search.content.regex")` читает `search` → `content` → `regex` в модуле `search/`. Путь к переводу задают только ключи YAML. Храните идентификаторы настроек отдельно от ключей перевода. Для проверки каталога запустите `cargo test -p itinavis --test locales`.
+
 Для подключения хранилища реализуйте `FileSource`, для добавления потокового формата - `PreviewHandler` с регистрацией через `Viewer::register`, для добавления сканера - `Analyzer`. Перед запуском тестов соберите нативные библиотеки. Если в кеше Cargo уже есть все зависимости, для скрипта сборки можно указать `--offline` в macOS и Linux или `-Offline` в Windows.
 
 **macOS и Linux**

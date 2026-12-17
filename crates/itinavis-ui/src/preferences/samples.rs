@@ -46,9 +46,9 @@ impl Preferences {
                 return Some(
                     div().flex().flex_col().gap_3().children(
                         [
-                            ("pref_tab_keys", tabs),
-                            ("pref_pane_keys", panes),
-                            ("pref_switch_tabs", "Ctrl+Tab  /  Ctrl+Shift+Tab"),
+                            ("settings.tabs.tab_keys", tabs),
+                            ("settings.tabs.pane_keys", panes),
+                            ("settings.tabs.switch", "Ctrl+Tab  /  Ctrl+Shift+Tab"),
                         ]
                         .map(|(key, shortcut)| {
                             div()
@@ -88,7 +88,7 @@ impl Preferences {
                 .child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(label("pref_preview")),
+                        .child(label("settings.preview")),
                 )
                 .child(sample),
         )
@@ -126,39 +126,40 @@ impl Preferences {
         let selection = options.selection;
         let selected = self.role != Role::Marked;
         let marked = self.role != Role::Cursor;
-        div()
-            .flex()
-            .gap_3()
-            .children(
-                [("active_sample", true), ("inactive_sample", false)].map(|(key, active)| {
-                    let name = selection.name("Itinavis.txt".into(), selected, marked, false, cx);
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(label(key)),
-                        )
-                        .child(
-                            selection
-                                .row(div(), selected, marked, active, cx)
-                                .id(key)
-                                .test_support()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .px_3()
-                                .h_8()
-                                .when(options.compact, |d| d.h_6())
-                                .when(marked, |d| d.child(Icon::new(IconName::Check).small()))
-                                .child(name),
-                        )
-                }),
-            )
+        div().flex().gap_3().children(
+            [
+                ("settings.style.active_sample", true),
+                ("settings.style.inactive_sample", false),
+            ]
+            .map(|(key, active)| {
+                let name = selection.name("Itinavis.txt".into(), selected, marked, false, cx);
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(label(key)),
+                    )
+                    .child(
+                        selection
+                            .row(div(), selected, marked, active, cx)
+                            .id(key)
+                            .test_support()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px_3()
+                            .h_8()
+                            .when(options.compact, |d| d.h_6())
+                            .when(marked, |d| d.child(Icon::new(IconName::Check).small()))
+                            .child(name),
+                    )
+            }),
+        )
     }
 }

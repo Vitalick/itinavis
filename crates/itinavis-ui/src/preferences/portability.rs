@@ -38,16 +38,16 @@ impl Preferences {
                 Button::new("settings-export")
                     .small()
                     .ghost()
-                    .label(label("pref_export"))
-                    .tooltip(label("pref_export_hint"))
+                    .label(label("settings.backup.export"))
+                    .tooltip(label("settings.backup.export_hint"))
                     .on_click(cx.listener(|form, _, win, cx| form.choose_parts(None, win, cx))),
             )
             .child(
                 Button::new("settings-import")
                     .small()
                     .ghost()
-                    .label(label("pref_import"))
-                    .tooltip(label("pref_import_hint"))
+                    .label(label("settings.backup.import"))
+                    .tooltip(label("settings.backup.import_hint"))
                     .on_click(cx.listener(|form, _, win, cx| form.import_file(win, cx))),
             )
     }
@@ -101,7 +101,7 @@ impl Preferences {
                     let write = cx.background_spawn(async move { backup.write(&path) });
                     write
                         .await
-                        .map(|_| label("pref_exported"))
+                        .map(|_| label("settings.backup.exported"))
                         .map_err(|e| e.to_string())
                 }
                 Ok(Ok(None)) => return,
@@ -118,7 +118,7 @@ impl Preferences {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(label("pref_import").into()),
+            prompt: Some(label("settings.backup.import").into()),
         });
         cx.spawn_in(win, async move |owner, cx| {
             let result = match picker.await {
@@ -128,7 +128,7 @@ impl Preferences {
                     };
                     cx.background_spawn(async move { Backup::load(&path) })
                         .await
-                        .map_err(|e| format!("{} · {e}", label("pref_import_error")))
+                        .map_err(|e| format!("{} · {e}", label("settings.backup.import_error")))
                 }
                 Ok(Err(e)) => Err(e.to_string()),
                 _ => return,
@@ -150,7 +150,7 @@ impl Preferences {
     ) -> Result<String, String> {
         let draft = data
             .adapt(&self.draft, parts)
-            .map_err(|e| format!("{} · {e}", label("pref_import_error")))?;
+            .map_err(|e| format!("{} · {e}", label("settings.backup.import_error")))?;
         // Validate every selected section before changing any part of the draft.
         let servers = data
             .servers
@@ -211,19 +211,19 @@ impl Preferences {
         if parts.contains(&Part::Panes) {
             self.current = false;
         }
-        let mut message = label("pref_imported");
+        let mut message = label("settings.backup.imported");
         if parts.contains(&Part::Plugins) {
             message.push(' ');
-            message.push_str(&label("pref_port_restart"));
+            message.push_str(&label("settings.backup.sections.restart"));
         }
         if skipped > 0 {
-            message.push_str(&format!(" {} {skipped}", label("pref_skipped")));
+            message.push_str(&format!(" {} {skipped}", label("settings.skipped")));
         }
         if let Some(servers) = servers {
             if servers.skipped > 0 {
                 message.push_str(&format!(
                     " {} {}",
-                    label("pref_port_skipped_servers"),
+                    label("settings.backup.sections.skipped_servers"),
                     servers.skipped
                 ));
             }
@@ -233,7 +233,7 @@ impl Preferences {
             if keys.skipped > 0 {
                 message.push_str(&format!(
                     " {} {}",
-                    label("pref_port_skipped_keys"),
+                    label("settings.backup.sections.skipped_keys"),
                     keys.skipped
                 ));
             }

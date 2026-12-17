@@ -162,7 +162,7 @@ impl Workspace {
                 title.push_str(&format!(" ({count})"));
             }
             if !shell.running() {
-                title.push_str(&format!(" · {}", label("disconnected")));
+                title.push_str(&format!(" · {}", label("terminal.disconnected")));
             }
             return title;
         }
@@ -343,12 +343,12 @@ impl Workspace {
             let mut elevated = Vec::new();
             for (&tab, other) in self.files.iter().filter(|(_, slot)| slot.belongs_to(live)) {
                 let state = label(if ids.contains(&tab) {
-                    "tab_close"
+                    "tabs.close"
                 } else {
-                    "server_stays_open"
+                    "server.layout.stays_open"
                 });
                 let kind = if other.terminal_tab {
-                    label("server_terminal")
+                    label("server.layout.terminal")
                 } else if other.is_elevated(cx) {
                     let folder = other.pane.read(cx).folder();
                     if !elevated
@@ -381,7 +381,7 @@ impl Workspace {
             {
                 let transfers = self.transfers.active_for(source);
                 if !transfers.is_empty() {
-                    lines.push(label("transfer_continues"));
+                    lines.push(label("transfer.continues"));
                     lines.extend(transfers);
                 }
             }
@@ -392,7 +392,7 @@ impl Workspace {
     pub(super) fn close_tab(&mut self, id: TabId, win: &mut Window, cx: &mut Context<Self>) {
         Self::cancel_tab_capture(win, cx);
         if self.locked(id, cx) {
-            self.notice = Some(label("terminal_locked"));
+            self.notice = Some(label("terminal.lock.locked"));
             cx.notify();
             return;
         }
@@ -428,9 +428,9 @@ impl Workspace {
                 let owner = owner.clone();
                 dialog
                     .confirm()
-                    .title(label("tab_close"))
+                    .title(label("tabs.close"))
                     .description(text.clone())
-                    .footer(commands::buttons("tab_close"))
+                    .footer(commands::buttons("tabs.close"))
                     .on_ok(move |_, win, cx| {
                         let _ = owner.update(cx, |w, cx| {
                             if w.groups
@@ -481,12 +481,12 @@ impl Workspace {
             let anchors = anchors.clone();
             d.confirm()
                 .title(label(if right {
-                    "tab_close_right"
+                    "tabs.close_right"
                 } else {
-                    "tab_close_others"
+                    "tabs.close_others"
                 }))
                 .description(body.clone())
-                .footer(commands::buttons("close"))
+                .footer(commands::buttons("pane.close"))
                 .on_ok(move |_, win, cx| {
                     let _ = owner.update(cx, |w, cx| {
                         let Some(tabs) = w.groups.get(&group) else {
@@ -534,17 +534,17 @@ impl Workspace {
             .iter()
             .any(|id| self.files[id].pane.read(cx).renaming(cx))
         {
-            self.notice = Some(label("working"));
+            self.notice = Some(label("status.working"));
             cx.notify();
             return;
         }
         if tabs.iter().any(|id| self.locked(*id, cx)) {
-            self.notice = Some(label("terminal_locked"));
+            self.notice = Some(label("terminal.lock.locked"));
             cx.notify();
             return;
         }
         if tabs.iter().any(|id| self.files[id].pinned) {
-            self.notice = Some(label("unpin_first"));
+            self.notice = Some(label("pane.unpin_first"));
             cx.notify();
             return;
         }
@@ -561,9 +561,9 @@ impl Workspace {
                 let ids = ids.clone();
                 dialog
                     .confirm()
-                    .title(label("close"))
+                    .title(label("pane.close"))
                     .description(names.clone())
-                    .footer(commands::buttons("close"))
+                    .footer(commands::buttons("pane.close"))
                     .on_ok(move |_, win, cx| {
                         let _ = owner.update(cx, |w, cx| {
                             if w.groups.get(&group).is_some_and(|g| g.tabs == ids) {

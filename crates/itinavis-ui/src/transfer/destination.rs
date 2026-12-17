@@ -154,7 +154,7 @@ impl Workspace {
         win.open_dialog(cx, move |dialog, win, _| {
             let owner = owner.clone();
             dialog
-                .title(label("tx_choose_folder"))
+                .title(label("transfer.copy.choose_folder"))
                 .centered()
                 .width(win.rem_size() * 31.)
                 .overlay(false)
@@ -320,7 +320,7 @@ impl Render for Picker {
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(label("tx_choose_keys")),
+                    .child(label("transfer.copy.choose_keys")),
             )
     }
 }

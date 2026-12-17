@@ -48,8 +48,10 @@ impl Workspace {
         let titles = roots.each_ref().map(|root| self.describe(root, cx));
         let owner = cx.weak_entity();
         let form = cx.new(|cx: &mut Context<Form>| {
-            let include = cx.new(|cx| InputState::new(win, cx).placeholder(label("tx_include")));
-            let exclude = cx.new(|cx| InputState::new(win, cx).placeholder(label("tx_exclude")));
+            let include =
+                cx.new(|cx| InputState::new(win, cx).placeholder(label("transfer.include")));
+            let exclude =
+                cx.new(|cx| InputState::new(win, cx).placeholder(label("transfer.exclude")));
             for field in [&include, &exclude] {
                 cx.subscribe(field, |form, _, event, cx| {
                     if matches!(event, InputEvent::Change) {
@@ -75,7 +77,7 @@ impl Workspace {
         win.open_dialog(cx, move |dialog, win, _| {
             dialog
                 .width(win.rem_size() * 58.)
-                .title(label("sync_title"))
+                .title(label("sync.title"))
                 .child(form.clone())
         });
     }
@@ -95,7 +97,7 @@ impl Workspace {
             id,
             priority: Priority::Normal,
             rank: id,
-            name: format!("{} · {}", label("items"), plan.rows().len()),
+            name: format!("{} · {}", label("status.items"), plan.rows().len()),
             source: self.describe(a, cx),
             action: Action::Sync(self.describe(b, cx)),
             endpoints: vec![Arc::downgrade(&a.source), Arc::downgrade(&b.source)],
@@ -113,29 +115,29 @@ impl Workspace {
 fn action_label(action: Change) -> String {
     use Change::*;
     label(match action {
-        CreateLeft => "sync_mkdir_a",
-        CreateRight => "sync_mkdir_b",
-        CopyLeft => "sync_copy_a",
-        CopyRight => "sync_copy_b",
-        ReplaceLeft => "sync_replace_a",
-        ReplaceRight => "sync_replace_b",
-        DeleteLeft => "sync_delete_a",
-        DeleteRight => "sync_delete_b",
-        Conflict => "sync_conflict",
+        CreateLeft => "sync.changes.mkdir_a",
+        CreateRight => "sync.changes.mkdir_b",
+        CopyLeft => "sync.changes.copy_a",
+        CopyRight => "sync.changes.copy_b",
+        ReplaceLeft => "sync.changes.replace_a",
+        ReplaceRight => "sync.changes.replace_b",
+        DeleteLeft => "sync.changes.delete_a",
+        DeleteRight => "sync.changes.delete_b",
+        Conflict => "sync.conflicts.conflict",
     })
 }
 
 fn reason_label(reason: Reason) -> String {
     use Reason::*;
     label(match reason {
-        OnlyLeft => "sync_only_a",
-        OnlyRight => "sync_only_b",
-        NewerLeft => "sync_newer_a",
-        NewerRight => "sync_newer_b",
-        TypeMismatch => "sync_types",
-        Ambiguous => "sync_ambiguous",
-        PreferredLeft => "sync_prefer_a",
-        PreferredRight => "sync_prefer_b",
+        OnlyLeft => "sync.changes.only_a",
+        OnlyRight => "sync.changes.only_b",
+        NewerLeft => "sync.changes.newer_a",
+        NewerRight => "sync.changes.newer_b",
+        TypeMismatch => "sync.changes.types",
+        Ambiguous => "sync.changes.ambiguous",
+        PreferredLeft => "sync.conflicts.prefer_a",
+        PreferredRight => "sync.conflicts.prefer_b",
     })
 }
 
@@ -176,7 +178,10 @@ impl Form {
                 form.busy = false;
                 match result {
                     Ok(plan) => form.plan = Some(Arc::new(plan)),
-                    Err(err) => form.error = Some(format!("{} · {err}", label("sync_read_failed"))),
+                    Err(err) => {
+                        form.error =
+                            Some(format!("{} · {err}", label("sync.conflicts.read_failed")))
+                    }
                 }
                 cx.notify();
             });
@@ -217,7 +222,7 @@ impl Form {
             self.plan = None;
             win.close_dialog(cx);
         } else {
-            self.error = Some(label("sync_needs_pair"));
+            self.error = Some(label("sync.needs_pair"));
             cx.notify();
         }
     }
@@ -277,10 +282,18 @@ impl Form {
             && (row.action == Change::Conflict || row.action.replaces())
         {
             line = line
-                .child(change("sync-take-a", "sync_use_a", Some(Side::Left)))
-                .child(change("sync-take-b", "sync_use_b", Some(Side::Right)));
+                .child(change(
+                    "sync-take-a",
+                    "sync.conflicts.use_a",
+                    Some(Side::Left),
+                ))
+                .child(change(
+                    "sync-take-b",
+                    "sync.conflicts.use_b",
+                    Some(Side::Right),
+                ));
         }
-        line.child(change("sync-skip", "sync_skip", None))
+        line.child(change("sync-skip", "sync.conflicts.skip", None))
     }
 }
 
@@ -317,11 +330,11 @@ impl Render for Form {
                     .selected_index(modes.iter().position(|m| *m == self.options.mode))
                     .children(
                         [
-                            "sync_push",
-                            "sync_pull",
-                            "sync_both",
-                            "sync_mirror",
-                            "sync_mirror_pull",
+                            "sync.push",
+                            "sync.pull",
+                            "sync.both",
+                            "sync.mirror",
+                            "sync.mirror_pull",
                         ]
                         .map(|key| Radio::new(key).label(label(key))),
                     )
@@ -338,13 +351,13 @@ impl Render for Form {
                         Input::new(&self.include)
                             .cleanable(true)
                             .id("sync-include")
-                            .aria_label(label("tx_include")),
+                            .aria_label(label("transfer.include")),
                     )
                     .child(
                         Input::new(&self.exclude)
                             .cleanable(true)
                             .id("sync-exclude")
-                            .aria_label(label("tx_exclude")),
+                            .aria_label(label("transfer.exclude")),
                     ),
             )
             .child(
@@ -354,7 +367,7 @@ impl Render for Form {
                     .gap_3()
                     .child(
                         Checkbox::new("sync-checksum")
-                            .label(label("sync_checksum"))
+                            .label(label("sync.checksum"))
                             .checked(self.options.checksum)
                             .on_change(cx.listener(|form, on: &bool, _, cx| {
                                 form.options.checksum = *on;
@@ -363,7 +376,7 @@ impl Render for Form {
                     )
                     .child(
                         Checkbox::new("sync-hidden")
-                            .label(label("sync_hidden"))
+                            .label(label("sync.hidden"))
                             .checked(self.options.include_hidden)
                             .on_change(cx.listener(|form, on: &bool, _, cx| {
                                 form.options.include_hidden = *on;
@@ -372,7 +385,7 @@ impl Render for Form {
                     )
                     .child(
                         Checkbox::new("sync-depth")
-                            .label(label("sync_deep"))
+                            .label(label("sync.deep"))
                             .checked(self.options.depth.is_none())
                             .on_change(cx.listener(|form, on: &bool, _, cx| {
                                 form.options.depth = (!*on).then_some(1);
@@ -384,20 +397,20 @@ impl Render for Form {
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(label("sync_hint")),
+                    .child(label("sync.hint")),
             );
         if self.busy {
-            body = body.child(label("tx_scanning"));
+            body = body.child(label("transfer.queue.scanning"));
         }
         if let Some(plan) = &self.plan {
             let count = plan.rows().len();
             if count == 0 {
-                body = body.child(label("sync_empty"));
+                body = body.child(label("sync.empty"));
             } else {
                 body = body
                     .child(format!(
                         "{} {count} · {}",
-                        label("tx_total"),
+                        label("transfer.queue.total"),
                         format_size(plan.bytes(), false)
                     ))
                     .child(
@@ -420,20 +433,20 @@ impl Render for Form {
                     body = body.child(
                         div()
                             .text_color(cx.theme().danger)
-                            .child(label("sync_read_only")),
+                            .child(label("sync.conflicts.read_only")),
                     );
                 }
                 if plan.has_conflicts() {
                     body = body.child(
                         div()
                             .text_color(cx.theme().danger)
-                            .child(label("sync_unresolved")),
+                            .child(label("sync.conflicts.unresolved")),
                     )
                 }
                 if danger {
                     body = body.child(
                         Checkbox::new("sync-approve")
-                            .label(label("sync_approve"))
+                            .label(label("sync.approve"))
                             .checked(self.confirmed)
                             .on_change(cx.listener(|form, on: &bool, _, cx| {
                                 form.confirmed = *on;
@@ -453,7 +466,7 @@ impl Render for Form {
                 .gap_2()
                 .child(
                     Button::new("sync-compare")
-                        .label(label("sync_compare"))
+                        .label(label("sync.compare"))
                         .disabled(self.busy)
                         .on_click(cx.listener(|form, _, _, cx| {
                             form.reset(cx);
@@ -463,12 +476,12 @@ impl Render for Form {
                 .child(div().flex_1())
                 .child(
                     Button::new("sync-close")
-                        .label(label("cancel"))
+                        .label(label("common.cancel"))
                         .on_click(|_, win, cx| win.close_dialog(cx)),
                 )
                 .child(
                     Button::new("sync-apply")
-                        .label(label("sync_apply"))
+                        .label(label("sync.apply"))
                         .disabled(!ready)
                         .when(danger, |b| b.danger())
                         .on_click(cx.listener(|form, _, win, cx| form.submit(win, cx))),

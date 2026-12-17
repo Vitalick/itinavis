@@ -227,7 +227,7 @@ async fn computer_is_read_only_supports_history_and_shows_all_drives(cx: &mut Te
                 progress
                     .label()
                     .unwrap()
-                    .contains(&itinavis::label("drive_used"))
+                    .contains(&itinavis::label("drives.used"))
             );
             let row = win.find(("place", 19usize)).bounds();
             let bar = progress.bounds();
@@ -360,7 +360,7 @@ async fn drive_tiles_keep_catalog_order_and_offer_hidden_drives_in_overflow(
             );
             let space = win.find("drive-space");
             let info = space.label().unwrap();
-            assert!(info.starts_with(&super::label("drive_free")));
+            assert!(info.starts_with(&super::label("drives.free")));
             assert!(!info.contains(labels[selected]));
             assert!(
                 p.drive_title(&p.drives.items[selected], cx)
@@ -573,9 +573,9 @@ async fn local_drive_picker_and_search_keep_custom_system_and_fallback_icons(
         })
         .unwrap();
     }
-    for selector in ["drive-selector", "search_drives"] {
+    for selector in ["drive-selector", "search.scope.drives"] {
         cx.update_window(window, |_, win, cx| {
-            if selector == "search_drives" {
+            if selector == "search.scope.drives" {
                 pane.update(cx, |p, cx| p.search_files(win, cx));
             }
             win.render_frame(cx);
@@ -785,7 +785,7 @@ async fn edit_button_stays_left_of_the_path_in_compact_and_full_headers(cx: &mut
         assert_eq!(win.find("root").disabled(), Some(true));
         assert_eq!(
             win.find(("path-folder", 0usize)).label(),
-            Some(itinavis::label("drive_root_name").as_str())
+            Some(itinavis::label("drives.root_name").as_str())
         );
     })
     .unwrap();
@@ -1164,19 +1164,26 @@ fn status_fields_distinguish_cursor_and_marks_and_can_be_hidden(cx: &mut TestApp
     });
     cx.run_until_parked();
     pane.update(cx, |p, cx| {
-        assert_eq!(p.status_text(), format!("{} · [..]", label("cursor_name")));
+        assert_eq!(
+            p.status_text(),
+            format!("{} · [..]", label("settings.style.cursor_name"))
+        );
         p.set_mask("a".into(), cx);
         p.step(1, cx);
         p.entries[0].metadata.permissions = Some(0o640);
         let bytes = crate::format_size(112, false);
         assert_eq!(
             p.status_text(),
-            format!("{} · a · {bytes}", label("cursor_name"))
+            format!("{} · a · {bytes}", label("settings.style.cursor_name"))
         );
         p.mark(cx);
         assert_eq!(
             p.status_text(),
-            format!("{} 1 {} 1 · {bytes}", label("marked"), label("marked_of"))
+            format!(
+                "{} 1 {} 1 · {bytes}",
+                label("selection.marked"),
+                label("selection.of")
+            )
         );
         let mut options = PaneOptions::default();
         options.status_fields.counts = false;
@@ -1186,8 +1193,8 @@ fn status_fields_distinguish_cursor_and_marks_and_can_be_hidden(cx: &mut TestApp
             p.status_text(),
             format!(
                 "{} · {bytes} · {} · 0640",
-                label("marked"),
-                label("cursor_name")
+                label("selection.marked"),
+                label("settings.style.cursor_name")
             )
         );
         options.status_fields.size = false;
@@ -1198,7 +1205,7 @@ fn status_fields_distinguish_cursor_and_marks_and_can_be_hidden(cx: &mut TestApp
         p.mark(cx);
         options.status_fields.total = true;
         p.set_options(options, cx);
-        assert_eq!(p.status_text(), format!("{} · 1", label("items")));
+        assert_eq!(p.status_text(), format!("{} · 1", label("status.items")));
     });
 }
 

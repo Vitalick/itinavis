@@ -2,12 +2,12 @@ use super::*;
 use gpui_kit::component::{scroll::ScrollableElement, tooltip::Tooltip};
 
 const HEADINGS: [&str; 6] = [
-    "batch_old",
-    "field_extension",
-    "batch_new",
-    "size",
-    "batch_date",
-    "prop_path",
+    "batch.old",
+    "columns.extension",
+    "batch.new",
+    "columns.size",
+    "batch.mask.date",
+    "properties.path",
 ];
 
 // Virtual rows are measured independently of the heading. Share actual column

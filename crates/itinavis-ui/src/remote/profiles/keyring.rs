@@ -46,9 +46,9 @@ fn file() -> io::Result<PathBuf> {
 
 fn read(path: &Path) -> Result<Vec<Entry>, &'static str> {
     if std::fs::metadata(path).is_ok_and(|m| m.len() > 20 * 1024 * 1024) {
-        return Err("vault_error");
+        return Err("vault.error");
     }
-    let list: Vec<Entry> = settings::read_json(path).map_err(|_| "vault_error")?;
+    let list: Vec<Entry> = settings::read_json(path).map_err(|_| "vault.error")?;
     validate(&list)?;
     Ok(list)
 }
@@ -63,13 +63,13 @@ fn validate(list: &[Entry]) -> Result<(), &'static str> {
                 || e.name.contains(char::is_control)
         })
     {
-        return Err("vault_error");
+        return Err("vault.error");
     }
     Ok(())
 }
 
 pub(in crate::remote) fn choices() -> Result<Vec<(PathBuf, String)>, &'static str> {
-    let path = file().map_err(|_| "vault_error")?;
+    let path = file().map_err(|_| "vault.error")?;
     Ok(read(&path)?
         .into_iter()
         .map(|entry| (entry.id().into(), entry.name))
@@ -93,8 +93,8 @@ pub(in crate::remote) fn identities() -> Vec<ManagedKey> {
 
 fn persist(path: &Path, list: &[Entry]) -> Result<(), &'static str> {
     // Compact JSON stays below the reader limit even for 64 maximum-size keys.
-    let bytes = serde_json::to_vec(list).map_err(|_| "vault_error")?;
-    itinavis_config::write_config(path, &bytes).map_err(|_| "vault_error")
+    let bytes = serde_json::to_vec(list).map_err(|_| "vault.error")?;
+    itinavis_config::write_config(path, &bytes).map_err(|_| "vault.error")
 }
 
 fn save(
@@ -108,24 +108,24 @@ fn save(
         || name.contains(char::is_control)
         || master.chars().count() < 8
     {
-        return Err("keyring_require");
+        return Err("keyring.require");
     }
-    let input = std::fs::File::open(source).map_err(|_| "ssh_key_error")?;
+    let input = std::fs::File::open(source).map_err(|_| "ssh.error.key")?;
     if !input
         .metadata()
         .is_ok_and(|m| m.is_file() && m.len() <= LIMIT as u64)
     {
-        return Err("ssh_key_error");
+        return Err("ssh.error.key");
     }
     let mut key = Zeroizing::new(String::new());
     input
         .take((LIMIT + 1) as u64)
         .read_to_string(&mut key)
-        .map_err(|_| "ssh_key_error")?;
+        .map_err(|_| "ssh.error.key")?;
     if key.len() > LIMIT {
-        return Err("ssh_key_error");
+        return Err("ssh.error.key");
     }
-    let fingerprint = key_fingerprint(&key).ok_or("ssh_key_error")?;
+    let fingerprint = key_fingerprint(&key).ok_or("ssh.error.key")?;
     let mut item = Entry {
         name,
         fingerprint,
@@ -136,15 +136,15 @@ fn save(
         master,
         Zeroizing::new(std::mem::take(&mut *key).into_bytes()),
     )
-    .map_err(|_| "vault_error")?;
-    let _guard = EDIT.lock().map_err(|_| "vault_error")?;
+    .map_err(|_| "vault.error")?;
+    let _guard = EDIT.lock().map_err(|_| "vault.error")?;
     let mut list = read(path)?;
     if list.len() >= 64
         || list
             .iter()
             .any(|e| e.fingerprint == item.fingerprint || e.name == item.name)
     {
-        return Err("keyring_duplicate");
+        return Err("keyring.duplicate");
     }
     list.push(item);
     persist(path, &list)?;
@@ -152,7 +152,7 @@ fn save(
 }
 
 fn remove(path: &Path, id: &str) -> Result<Vec<Entry>, &'static str> {
-    let _guard = EDIT.lock().map_err(|_| "vault_error")?;
+    let _guard = EDIT.lock().map_err(|_| "vault.error")?;
     let mut list = read(path)?;
     list.retain(|e| e.id() != id);
     persist(path, &list)?;
@@ -199,7 +199,7 @@ impl Manager {
         let owner = cx.weak_entity();
         let ring = cx.new(|cx| {
             let path = file();
-            let work = cx.background_spawn(async move { read(&path.map_err(|_| "vault_error")?) });
+            let work = cx.background_spawn(async move { read(&path.map_err(|_| "vault.error")?) });
             cx.spawn(async move |entity: WeakEntity<Ring>, cx| {
                 let result = work.await;
                 let _ = entity.update(cx, |v, cx| v.finish(result, cx));
@@ -214,7 +214,7 @@ impl Manager {
             }
         });
         win.open_dialog(cx, move |d, _, _| {
-            d.title(label("keyring_title"))
+            d.title(label("keyring.title"))
                 .width(px(640.))
                 .child(ring.clone())
         });
@@ -264,15 +264,15 @@ impl Ring {
                     repeat.clone(),
                 );
                 d.confirm()
-                    .title(label("keyring_add"))
-                    .footer(buttons("vault_store"))
-                    .child(label("keyring_require"))
-                    .child(label("keyring_name"))
-                    .child(Input::new(&name).aria_label(label("keyring_name")))
-                    .child(label("vault_master"))
-                    .child(Input::new(&master).aria_label(label("vault_master")))
-                    .child(label("vault_repeat"))
-                    .child(Input::new(&repeat).aria_label(label("vault_repeat")))
+                    .title(label("keyring.add"))
+                    .footer(buttons("vault.store"))
+                    .child(label("keyring.require"))
+                    .child(label("keyring.name"))
+                    .child(Input::new(&name).aria_label(label("keyring.name")))
+                    .child(label("vault.master"))
+                    .child(Input::new(&master).aria_label(label("vault.master")))
+                    .child(label("vault.repeat"))
+                    .child(Input::new(&repeat).aria_label(label("vault.repeat")))
                     .on_ok(move |_, _, cx| {
                         let pass = Zeroizing::new(master.read(cx).value().to_string());
                         let same = pass.as_str() == repeat.read(cx).value().as_ref();
@@ -280,7 +280,7 @@ impl Ring {
                         let source = source.clone();
                         let _ = owner.update(cx, |ring, cx| {
                             if !same {
-                                ring.error = Some("keyring_mismatch");
+                                ring.error = Some("keyring.mismatch");
                                 cx.notify();
                                 return;
                             }
@@ -304,7 +304,7 @@ impl Ring {
         self.error = None;
         cx.notify();
         let path = file();
-        let job = cx.background_spawn(async move { operation(&path.map_err(|_| "vault_error")?) });
+        let job = cx.background_spawn(async move { operation(&path.map_err(|_| "vault.error")?) });
         cx.spawn(async move |owner, cx| {
             let result = job.await;
             let _ = owner.update(cx, |v, cx| v.finish(result, cx));
@@ -320,7 +320,7 @@ impl Render for Ring {
             .flex_col()
             .gap_2()
             .text_sm()
-            .child(label("keyring_help"))
+            .child(label("keyring.help"))
             .child(
                 div()
                     .id("identity-list")
@@ -356,7 +356,7 @@ impl Render for Ring {
                                 d.child(
                                     Button::new(("key-use", i))
                                         .small()
-                                        .label(label("keyring_use"))
+                                        .label(label("keyring.use"))
                                         .disabled(self.busy)
                                         .on_click(cx.listener(move |v, _, win, cx| {
                                             let _ = v.owner.update(cx, |m, cx| {
@@ -373,9 +373,9 @@ impl Render for Ring {
                                     .small()
                                     .ghost()
                                     .label(label(if used {
-                                        "keyring_used"
+                                        "keyring.used"
                                     } else {
-                                        "vault_remove"
+                                        "vault.remove"
                                     }))
                                     .disabled(self.busy || used)
                                     .on_click(cx.listener(move |_, _, win, cx| {
@@ -386,10 +386,10 @@ impl Render for Ring {
                                             let owner = owner.clone();
                                             let id = id.clone();
                                             d.confirm()
-                                                .title(label("vault_remove"))
+                                                .title(label("vault.remove"))
                                                 .child(name.clone())
-                                                .child(label("keyring_delete"))
-                                                .footer(buttons("vault_remove"))
+                                                .child(label("keyring.delete"))
+                                                .footer(buttons("vault.remove"))
                                                 .on_ok(move |_, _, cx| {
                                                     let id = id.clone();
                                                     let _ = owner.update(cx, |r, cx| {
@@ -410,7 +410,7 @@ impl Render for Ring {
                     .small()
                     .primary()
                     .disabled(self.busy)
-                    .label(label("keyring_add"))
+                    .label(label("keyring.add"))
                     .on_click(cx.listener(|v, _, win, cx| v.import(win, cx))),
             )
     }

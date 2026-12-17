@@ -66,8 +66,10 @@ impl Workspace {
                             tx.open = true;
                         }
                         if invalid > 0 {
-                            tx.recovery.error =
-                                Some(format!("{} · {invalid}", label("tx_recover_invalid")));
+                            tx.recovery.error = Some(format!(
+                                "{} · {invalid}",
+                                label("transfer.recovery.invalid")
+                            ));
                         }
                     }
                     Err(e) => tx.recovery.error = Some(e.to_string()),
@@ -122,7 +124,8 @@ impl Workspace {
                 match result {
                     Ok(ticket) => recovery.attach(id, &progress, Arc::new(ticket)),
                     Err(e) => {
-                        recovery.error = Some(format!("{} · {e}", label("tx_recover_unavailable")))
+                        recovery.error =
+                            Some(format!("{} · {e}", label("transfer.recovery.unavailable")))
                     }
                 }
                 let _ = ready.try_send(());
@@ -160,7 +163,9 @@ impl Workspace {
                             w.enqueue_copy(work, ticket, win, cx);
                         }
                     }
-                    Err(e) => recovery.error = Some(format!("{} · {e}", label("tx_recover_error"))),
+                    Err(e) => {
+                        recovery.error = Some(format!("{} · {e}", label("transfer.recovery.error")))
+                    }
                 }
                 cx.notify();
             });
@@ -200,25 +205,25 @@ impl Workspace {
                         div()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child(label("tx_recover_hint")),
+                            .child(label("transfer.recovery.hint")),
                     )
                     .child(
                         div()
                             .flex()
                             .flex_wrap()
                             .gap_1()
-                            .child(button("tx_recover_now").primary().on_click(
+                            .child(button("transfer.recovery.now").primary().on_click(
                                 cx.listener(move |w, _, win, cx| w.recover(id, false, win, cx)),
                             ))
                             .child(
-                                button("tx_recover_later")
+                                button("transfer.recovery.later")
                                     .on_click(cx.listener(|w, _, _, cx| w.toggle_transfers(cx))),
                             )
-                            .child(button("tx_forget").ghost().on_click(
+                            .child(button("transfer.recovery.forget").ghost().on_click(
                                 cx.listener(move |w, _, win, cx| w.recover(id, true, win, cx)),
                             )),
                     )
-                    .when(busy, |view| view.child(label("loading")))
+                    .when(busy, |view| view.child(label("status.loading")))
                     .into_any_element(),
             );
         }

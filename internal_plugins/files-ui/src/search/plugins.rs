@@ -85,7 +85,7 @@ impl Test {
                 .chars()
                 .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '+'))
         {
-            return Err("search_plugin_bad_extension");
+            return Err("search.plugin.error.bad_extension");
         }
         Ok(Self::Pair(extension.to_owned(), op == Op::NotEqual))
     }
@@ -93,7 +93,7 @@ impl Test {
     fn compile(op: Op, value: &str) -> Result<Self, &'static str> {
         use Op::*;
         if value.len() > 4096 {
-            return Err("search_too_long");
+            return Err("search.error.too_long");
         }
         if matches!(op, Less | LessEqual | Greater | GreaterEqual) {
             return Ok(Self::Number(
@@ -101,12 +101,12 @@ impl Test {
                 value
                     .trim()
                     .parse()
-                    .map_err(|_| "search_plugin_bad_number")?,
+                    .map_err(|_| "search.plugin.error.bad_number")?,
             ));
         }
         let equal = matches!(op, Equal | EqualCase | NotEqual | NotEqualCase);
         if !equal && value.is_empty() {
-            return Err("search_plugin_empty");
+            return Err("search.plugin.error.empty");
         }
         let pattern = match op {
             Regex | NotRegex => value.to_owned(),
@@ -125,7 +125,7 @@ impl Test {
             .case_insensitive(!case)
             .size_limit(1024 * 1024)
             .build()
-            .map_err(|_| "search_plugin_bad_regex")?;
+            .map_err(|_| "search.plugin.error.bad_regex")?;
         Ok(Self::Text(re, negate))
     }
 
@@ -174,7 +174,7 @@ impl Spec {
         let mut filter = Filter::default();
         if self.enabled {
             if self.rules.is_empty() || self.rules.len() > MAX_RULES {
-                return Err("search_plugin_invalid");
+                return Err("search.plugin.error.invalid");
             }
             filter.any = self.any;
             for Rule { field, op, value } in self.rules {
@@ -236,10 +236,10 @@ impl Filter {
     fn add(&mut self, field: Field, test: Option<Test>, local: bool) -> Result<(), &'static str> {
         if field.provider == BUILTIN {
             if field.name == "paired_extension" && test.is_none() {
-                return Err("search_plugin_invalid");
+                return Err("search.plugin.error.invalid");
             }
             if !fields::available(local).any(|(key, _)| key == field.name) {
-                return Err("search_plugin_missing");
+                return Err("search.plugin.error.missing");
             }
             if let Some(test) = test {
                 self.builtins.push((field.name, test));
@@ -249,14 +249,14 @@ impl Filter {
             return Ok(());
         }
         if !local {
-            return Err("search_plugin_local");
+            return Err("search.plugin.error.local");
         }
         if field.name.is_empty() {
-            return Err("search_plugin_invalid");
+            return Err("search.plugin.error.invalid");
         }
         let addon = wdx::providers()
             .find(|a| a.id == field.provider)
-            .ok_or("search_plugin_missing")?;
+            .ok_or("search.plugin.error.missing")?;
         let p = match self.providers.iter_mut().find(|p| p.addon.id == addon.id) {
             Some(p) => p,
             None => self.providers.push_mut(Provider {
@@ -295,7 +295,7 @@ impl Filter {
             if p.fields.iter().any(|field| !available.contains(field)) {
                 return Err(io::Error::other(format!(
                     "{} · {}",
-                    label("search_plugin_missing"),
+                    label("search.plugin.error.missing"),
                     p.addon.title
                 )));
             }

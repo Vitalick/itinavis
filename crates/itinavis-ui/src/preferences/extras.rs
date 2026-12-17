@@ -50,8 +50,8 @@ impl Render for MenuEditor {
                 })
                 .children(
                     [
-                        ("bar_earlier", IconName::ArrowUp, -1),
-                        ("bar_later", IconName::ArrowDown, 1),
+                        ("toolbar.earlier", IconName::ArrowUp, -1),
+                        ("toolbar.later", IconName::ArrowDown, 1),
                     ]
                     .map(|(key, icon, by)| {
                         let other = i.checked_add_signed(by).filter(|n| *n < self.rows.len());
@@ -96,9 +96,9 @@ impl Render for MenuEditor {
             .flex_col()
             .gap_2()
             .text_sm()
-            .child(label("bar_menu_hint"))
+            .child(label("toolbar.menu_hint"))
             .when(self.rows.iter().any(MenuRow::required), |d| {
-                d.child(label("bar_menu_required"))
+                d.child(label("toolbar.menu_required"))
             })
             .child(
                 div()
@@ -111,9 +111,9 @@ impl Render for MenuEditor {
             )
             .child(
                 div().child(
-                    Button::new("bar_menu_reset")
+                    Button::new("toolbar.menu_reset")
                         .small()
-                        .label(label("bar_menu_reset"))
+                        .label(label("toolbar.menu_reset"))
                         .disabled(self.rows == self.defaults)
                         .on_click(cx.listener(|editor, _, _, cx| {
                             editor.rows.clone_from(&editor.defaults);
@@ -140,12 +140,12 @@ impl Preferences {
                 .confirm()
                 .title(format!(
                     "{} · {}",
-                    label("bar_menus"),
+                    label("toolbar.menus"),
                     label(MENUS[index].title)
                 ))
                 .width((win.viewport_size().width - px(64.)).min(px(620.)))
                 .child(form.clone())
-                .footer(commands::buttons("apply"))
+                .footer(commands::buttons("common.apply"))
                 .on_ok(move |_, _, cx| {
                     let rows = form.read(cx).rows.clone();
                     let _ = owner.update(cx, |p, cx| {
@@ -161,46 +161,46 @@ impl Preferences {
         let mut rows = vec![
             if self.draft.bars.entries(Bar::Top).is_empty() {
                 Field::new(
-                    "top_bar",
-                    Checkbox::new("top_bar")
-                        .label(label("top_bar"))
+                    "toolbar.top",
+                    Checkbox::new("toolbar.top")
+                        .label(label("toolbar.top"))
                         .disabled(true),
                 )
-                .hint("pref_top_hint", cx)
+                .hint("settings.toolbars.top_hint", cx)
             } else {
                 self.check(
-                    "top_bar",
+                    "toolbar.top",
                     self.draft.bars.top,
                     |p, v| p.draft.bars.top = v,
                     cx,
                 )
             },
             self.check(
-                "pref_rail",
+                "settings.toolbars.rail",
                 self.draft.bars.rail,
                 |p, v| p.draft.bars.rail = v,
                 cx,
             ),
             self.check(
-                "pref_command",
+                "settings.toolbars.command",
                 self.draft.command,
                 |p, v| p.draft.command = v,
                 cx,
             ),
             self.check(
-                "side_bar",
+                "toolbar.side",
                 self.draft.bars.vertical,
                 |p, v| p.draft.bars.vertical = v,
                 cx,
             ),
             self.check(
-                "buttons",
+                "toolbar.buttons",
                 self.draft.buttons,
                 |p, v| p.draft.buttons = v,
                 cx,
             ),
             Field::new(
-                "bar_menus",
+                "toolbar.menus",
                 div()
                     .flex()
                     .flex_col()
@@ -217,8 +217,11 @@ impl Preferences {
                     )),
             ),
             self.choice(
-                "pref_choose_bar",
-                [("side_short", Bar::Side), ("bottom_short", Bar::Bottom)],
+                "settings.toolbars.choose_bar",
+                [
+                    ("toolbar.side_short", Bar::Side),
+                    ("toolbar.bottom_short", Bar::Bottom),
+                ],
                 self.selected_bar,
                 |p, b| p.selected_bar = b,
                 cx,
@@ -234,7 +237,7 @@ impl Preferences {
             .collect::<Vec<_>>();
         let add = Button::new("tool-add")
             .small()
-            .label(label("menu_add_command"))
+            .label(label("menu.commands.add_command"))
             .dropdown_caret(true)
             .disabled(candidates.is_empty())
             .dropdown_menu(move |mut menu, _, _| {
@@ -253,7 +256,7 @@ impl Preferences {
                 }
                 menu.scrollable(true)
             });
-        rows.push(Field::new("menu_add_command", div().child(add)));
+        rows.push(Field::new("menu.commands.add_command", div().child(add)));
         for (i, &item) in entries.iter().enumerate() {
             let change = move |step| {
                 cx.listener(move |p, _, _, cx| {
@@ -278,7 +281,7 @@ impl Preferences {
                         Button::new(("tool-up", i))
                             .xsmall()
                             .label("↑")
-                            .tooltip(label("bar_earlier"))
+                            .tooltip(label("toolbar.earlier"))
                             .disabled(i == 0)
                             .on_click(change(-1)),
                     )
@@ -286,7 +289,7 @@ impl Preferences {
                         Button::new(("tool-down", i))
                             .xsmall()
                             .label("↓")
-                            .tooltip(label("bar_later"))
+                            .tooltip(label("toolbar.later"))
                             .disabled(i + 1 == entries.len())
                             .on_click(change(1)),
                     )
@@ -295,7 +298,7 @@ impl Preferences {
                             .ghost()
                             .xsmall()
                             .label("×")
-                            .tooltip(label("delete"))
+                            .tooltip(label("common.delete"))
                             .on_click(cx.listener(move |p, _, _, cx| {
                                 p.draft.bars.edit(bar, item, None);
                                 cx.notify();
@@ -316,8 +319,12 @@ impl Preferences {
     }
 
     pub(super) fn column_page(&self, cx: &Context<Self>) -> Vec<Field> {
-        let mut rows = vec![self.pane_check("show_columns", |o| &mut o.column_header, cx)];
-        for (remote, key) in [(false, "cols_local"), (true, "cols_remote")] {
+        let mut rows =
+            vec![self.pane_check("settings.list.show_columns", |o| &mut o.column_header, cx)];
+        for (remote, key) in [
+            (false, "settings.list.cols_local"),
+            (true, "settings.list.cols_remote"),
+        ] {
             let settings = self.columns();
             let names = if remote {
                 &settings.remote
@@ -327,10 +334,7 @@ impl Preferences {
             .fields
             .iter()
             .filter(|c| c.visible)
-            .map(|c| match c.id.as_str() {
-                "name" | "size" => label(&c.id),
-                _ => label(&format!("field_{}", c.id)),
-            })
+            .map(|c| itinavis_files_ui::column_title(&c.id))
             .collect::<Vec<_>>()
             .join(" · ");
             rows.push(Field::new(
@@ -376,9 +380,9 @@ impl Preferences {
             ));
         }
         rows.push(Field::new(
-            "base_style",
-            Button::new("base_style")
-                .label(label("base_style"))
+            "settings.style.title",
+            Button::new("settings.style.title")
+                .label(label("settings.style.title"))
                 .on_click(cx.listener(|p, _, win, cx| p.style_dialog(win, cx))),
         ));
         rows
@@ -406,7 +410,7 @@ impl Preferences {
                         .label(label(key))
                         .on_click(cx.listener(move |p, _, win, cx| p.apply_then(win, cx, item))),
                 )
-                .hint("apply_before_dialog", cx)
+                .hint("settings.apply_before_dialog", cx)
             })
             .collect()
     }
@@ -423,21 +427,21 @@ impl Preferences {
         };
         vec![
             Field::new(
-                "pref_import_panels",
+                "settings.import.panels",
                 div()
                     .flex()
                     .flex_wrap()
                     .gap_2()
-                    .child(button(Item::Import, "pref_read_ini"))
-                    .child(button(Item::Undo, "undo_import")),
+                    .child(button(Item::Import, "settings.import.read_ini"))
+                    .child(button(Item::Undo, "import.undo")),
             )
             .labelled(),
             Field::new(
-                "pref_import_connections",
-                div().child(button(Item::ImportXml, "plugins_import_xml")),
+                "settings.import.connections",
+                div().child(button(Item::ImportXml, "plugins.import_xml")),
             )
             .labelled()
-            .hint("apply_before_dialog", cx),
+            .hint("settings.apply_before_dialog", cx),
         ]
     }
 }

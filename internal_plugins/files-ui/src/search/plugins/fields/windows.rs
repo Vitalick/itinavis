@@ -29,22 +29,22 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 
 pub(super) const NAMES: &[(&str, &str)] = &[
-    ("short_name", "search_plugin_short"),
-    ("name_sensitive", "search_plugin_case_name"),
-    ("folder_sensitive", "search_plugin_case_folder"),
-    ("zone", "search_plugin_zone"),
-    ("download_url", "search_plugin_download"),
-    ("referrer_url", "search_plugin_referrer"),
-    ("comment", "search_plugin_comment"),
-    ("version", "search_plugin_version"),
-    ("file_type", "search_plugin_type"),
-    ("title", "search_plugin_title"),
-    ("artist", "search_plugin_artist"),
-    ("album", "search_plugin_album"),
-    ("year", "search_plugin_year"),
-    ("description", "search_plugin_description"),
-    ("track", "search_plugin_track"),
-    ("genre", "search_plugin_genre"),
+    ("short_name", "search.plugin.fields.short"),
+    ("name_sensitive", "search.plugin.fields.case_name"),
+    ("folder_sensitive", "search.plugin.fields.case_folder"),
+    ("zone", "search.plugin.fields.zone"),
+    ("download_url", "search.plugin.fields.download"),
+    ("referrer_url", "search.plugin.fields.referrer"),
+    ("comment", "search.plugin.fields.comment"),
+    ("version", "search.plugin.fields.version"),
+    ("file_type", "search.plugin.fields.type"),
+    ("title", "search.plugin.fields.title"),
+    ("artist", "search.plugin.fields.artist"),
+    ("album", "search.plugin.fields.album"),
+    ("year", "search.plugin.fields.year"),
+    ("description", "search.plugin.fields.description"),
+    ("track", "search.plugin.fields.track"),
+    ("genre", "search.plugin.fields.genre"),
 ];
 
 fn sensitive(directory: &File) -> Option<String> {

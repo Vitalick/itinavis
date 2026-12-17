@@ -34,7 +34,7 @@ impl Encoding {
 fn hex_pattern(text: &str) -> Result<String, &'static str> {
     let digits: Vec<_> = text.chars().filter(|c| !c.is_whitespace()).collect();
     if digits.is_empty() || !digits.len().is_multiple_of(2) {
-        return Err("search_bad_hex");
+        return Err("search.error.bad_hex");
     }
     let mut pattern = String::new();
     for &pair in digits.as_chunks::<2>().0 {
@@ -44,7 +44,7 @@ fn hex_pattern(text: &str) -> Result<String, &'static str> {
             pattern.push_str(r"\x");
             pattern.extend(pair);
         } else {
-            return Err("search_bad_hex");
+            return Err("search.error.bad_hex");
         }
     }
     Ok(pattern)
@@ -77,7 +77,7 @@ impl Content {
     pub(super) fn compile(text: &str, rules: Rules) -> Result<Option<Self>, &'static str> {
         if text.is_empty() {
             return if rules.negative {
-                Err("search_empty_content")
+                Err("search.error.empty_content")
             } else {
                 Ok(None)
             };
@@ -102,7 +102,7 @@ impl Content {
             .case_insensitive(!rules.case && !rules.hex)
             .size_limit(4 << 20)
             .build()
-            .map_err(|_| "search_bad_content")?;
+            .map_err(|_| "search.error.bad_content")?;
         Ok(Some(Self {
             // A POSIX regular expression, byte pattern or line match would
             // change the meaning of the viewer's Unicode search.
@@ -162,7 +162,7 @@ pub(super) fn contains(mut input: impl Read, text: &Content, scan: &Scan) -> io:
             }
         } else if window.len() > 64 * 1024 * 1024 {
             // Never report an unread suffix as a successful negative match.
-            return Err(io::Error::other(label("search_regex_large")));
+            return Err(io::Error::other(label("search.error.regex_large")));
         }
     }
     Ok(false)

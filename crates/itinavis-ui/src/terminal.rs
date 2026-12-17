@@ -12,7 +12,7 @@ pub(crate) use dispatch::{Dispatch, Library};
 mod frame;
 mod output;
 mod paste;
-pub(super) use colors::custom_button;
+pub(super) use colors::{custom_button, scheme_label};
 mod hex;
 mod history;
 #[cfg(test)]
@@ -685,11 +685,11 @@ impl Shell {
 
     pub(crate) fn reported_folder(&self) -> Result<Option<PathBuf>, &'static str> {
         if self.locked() {
-            return Err("terminal_locked");
+            return Err("terminal.lock.locked");
         }
         let dir = self.parser.callbacks();
         if dir.stale || self.stream.is_some() {
-            return Err("terminal_unknown_dir");
+            return Err("terminal.directory.unknown_dir");
         }
         Ok(dir.path.clone())
     }
@@ -871,10 +871,10 @@ impl Render for Shell {
                 .items_center()
                 .justify_center()
                 .track_focus(&self.focus)
-                .child(label("terminal_locked"))
+                .child(label("terminal.lock.locked"))
                 .child(
                     Button::new("unlock-terminal")
-                        .label(label("terminal_unlock"))
+                        .label(label("terminal.lock.unlock"))
                         .on_click(move |_, win, cx| {
                             let _ = owner.update(cx, |w, cx| {
                                 if let Some((&tab, _)) = w.files.iter().find(|(_, s)| {
@@ -1026,7 +1026,7 @@ impl Render for Shell {
                 d.child(
                     Button::new("term-stop-log")
                         .small()
-                        .label(label("terminal_stop_log"))
+                        .label(label("terminal.log.stop"))
                         .on_click(cx.listener(|s, _, _, cx| {
                             s.recording = None;
                             cx.notify();
@@ -1035,8 +1035,8 @@ impl Render for Shell {
             })
             .when(self.closed, |d| {
                 d.child(self.terminal.exit_code().map_or_else(
-                    || label("disconnected"),
-                    |code| format!("{} · {code}", label("terminal_exit_code")),
+                    || label("terminal.disconnected"),
+                    |code| format!("{} · {code}", label("terminal.exit_code")),
                 ))
             })
             .when_some(self.error.clone(), |d, e| d.child(e))
@@ -1045,7 +1045,7 @@ impl Render for Shell {
                     div().absolute().bottom_2().right_3().child(
                         Button::new("term-new-output")
                             .small()
-                            .label(label("term_output"))
+                            .label(label("terminal.options.output"))
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(cx.listener(|s, _, win, cx| {
                                 s.parser.screen_mut().set_scrollback(0);
@@ -1072,7 +1072,7 @@ impl Render for Shell {
                                 .px_2()
                                 .bg(cx.theme().warning)
                                 .text_color(cx.theme().warning_foreground)
-                                .child(label("term_signal")),
+                                .child(label("terminal.options.signal")),
                         ),
                 )
             })
@@ -1086,7 +1086,7 @@ impl Render for Shell {
                 let mute = menu_owner.clone();
                 let menu = menu
                     .item(
-                        PopupMenuItem::new(label("term_mute"))
+                        PopupMenuItem::new(label("terminal.options.mute"))
                             .checked(muted)
                             .on_click(move |_, _, cx| {
                                 let _ = mute.update(cx, |s, cx| {
@@ -1097,7 +1097,7 @@ impl Render for Shell {
                     )
                     .when(can_follow, |m| {
                         m.item(
-                            PopupMenuItem::new(label("terminal_auto_files"))
+                            PopupMenuItem::new(label("terminal.layout.auto_files"))
                                 .checked(auto_files)
                                 .on_click(move |_, _, cx| {
                                     let _ = follow.update(cx, |s, cx| {
@@ -1111,7 +1111,7 @@ impl Render for Shell {
                     })
                     .item(
                         shortcut_item(
-                            "copy",
+                            "common.copy",
                             if cfg!(target_os = "macos") {
                                 "Ctrl+C"
                             } else {
@@ -1123,17 +1123,19 @@ impl Render for Shell {
                         }),
                     )
                     .item(
-                        shortcut_item("terminal_block_copy", "Ctrl+Shift+B")
+                        shortcut_item("terminal.history.block_copy", "Ctrl+Shift+B")
                             .disabled(!selected)
                             .on_click(move |_, _, cx| {
                                 let _ = block.update(cx, |s, cx| s.copy(CopyMode::Block, cx));
                             }),
                     )
-                    .item(PopupMenuItem::new(label("terminal_copy_rows")).on_click(
-                        move |_, _, cx| {
-                            let _ = rows.update(cx, |s, cx| s.copy(CopyMode::ScreenRows, cx));
-                        },
-                    ))
+                    .item(
+                        PopupMenuItem::new(label("terminal.history.copy_rows")).on_click(
+                            move |_, _, cx| {
+                                let _ = rows.update(cx, |s, cx| s.copy(CopyMode::ScreenRows, cx));
+                            },
+                        ),
+                    )
                     .when(serial, |m| {
                         m.item(PopupMenuItem::new("Break").on_click(move |_, _, cx| {
                             let _ = send_break.update(cx, |s, cx| {
@@ -1147,7 +1149,7 @@ impl Render for Shell {
                     })
                     .item(
                         shortcut_item(
-                            "terminal_paste",
+                            "terminal.paste.title",
                             if cfg!(target_os = "macos") {
                                 "Ctrl+V"
                             } else {

@@ -1127,7 +1127,7 @@ async fn column_editor_commits_named_sets_only_after_confirmation(cx: &mut TestA
             match id {
                 "open" => pane.update(cx, |p, cx| p.edit_columns(win, cx)),
                 "type" => win.input("Работа", cx),
-                "wider" => win.click(("field_wider", 1usize), cx),
+                "wider" => win.click(("columns.editor.wider", 1usize), cx),
                 "first" => {
                     win.press("down", cx);
                     win.press("enter", cx);
@@ -1158,7 +1158,7 @@ async fn column_editor_commits_named_sets_only_after_confirmation(cx: &mut TestA
         action(cx, key);
     }
     pane.update(cx, |p, _| assert_eq!(p.columns.remote.fields[1].width, 73));
-    for key in ["open", "field_local", "preset-load", "first", "ok"] {
+    for key in ["open", "columns.editor.local", "preset-load", "first", "ok"] {
         action(cx, key);
     }
     pane.update(cx, |p, _| assert_eq!(p.columns.local, p.columns.remote));

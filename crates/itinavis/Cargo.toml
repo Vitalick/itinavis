@@ -8,3 +8,6 @@ license.workspace = true
 [dependencies]
 rust-i18n = "4.2"
 serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+rust-i18n = { version = "4.2", features = ["load-path"] }

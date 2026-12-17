@@ -82,30 +82,30 @@ impl TabBadge {
     pub(super) fn description(self) -> String {
         let kind = match (self.tag, self.terminal) {
             (tag @ ("ZIP" | "TAR" | "TGZ"), false) => {
-                format!("{} · {tag}", label("plugins_archive"))
+                format!("{} · {tag}", label("plugins.type.archive"))
             }
-            ("LOCAL", false) => label("tab_local_files"),
-            ("LOCAL", true) => label("tab_local_terminal"),
-            ("SSH+SFTP", _) => format!("{} · SSH + SFTP", label("server_both")),
-            ("TELNET/S", _) => format!("{} · Telnet/TLS", label("server_terminal")),
-            ("REMOTE", _) => label("server_files"),
-            (tag, true) => format!("{} · {tag}", label("server_terminal")),
-            (tag, false) => format!("{} · {tag}", label("server_files")),
+            ("LOCAL", false) => label("tabs.local_files"),
+            ("LOCAL", true) => label("tabs.local_terminal"),
+            ("SSH+SFTP", _) => format!("{} · SSH + SFTP", label("server.layout.both")),
+            ("TELNET/S", _) => format!("{} · Telnet/TLS", label("server.layout.terminal")),
+            ("REMOTE", _) => label("server.layout.files"),
+            (tag, true) => format!("{} · {tag}", label("server.layout.terminal")),
+            (tag, false) => format!("{} · {tag}", label("server.layout.files")),
         };
         let status = match self.state {
             TabState::Local => return kind,
-            TabState::Unread => "tab_unread",
-            TabState::Running => "tab_process_running",
-            TabState::Offline => "snapshot_offline",
-            TabState::Connecting => "connecting",
-            TabState::Waiting => "ssh_needs_reply",
-            TabState::Connected => "ssh_ready",
-            TabState::Loading => "tab_loading_folder",
-            TabState::Listed => "tab_folder_loaded",
-            TabState::ListingFailed => "tab_folder_failed",
-            TabState::Failed => "tab_connection_failed",
-            TabState::Disconnected => "tab_connection_lost",
-            TabState::Ended => "disconnected",
+            TabState::Unread => "tabs.status.unread",
+            TabState::Running => "tabs.status.process_running",
+            TabState::Offline => "snapshot.offline",
+            TabState::Connecting => "ssh.connecting",
+            TabState::Waiting => "ssh.prompt.needs_reply",
+            TabState::Connected => "ssh.status.ready",
+            TabState::Loading => "tabs.status.loading_folder",
+            TabState::Listed => "tabs.status.folder_loaded",
+            TabState::ListingFailed => "tabs.status.folder_failed",
+            TabState::Failed => "tabs.status.connection_failed",
+            TabState::Disconnected => "tabs.status.connection_lost",
+            TabState::Ended => "terminal.disconnected",
         };
         format!("{kind} · {}", label(status))
     }
@@ -257,7 +257,7 @@ impl Workspace {
             .and_then(|slot| slot.resume.as_ref())
             .and_then(Resume::blocker)
         {
-            details.push_str(&format!("\n{} {plugin}", label("snapshot_plugin_required")));
+            details.push_str(&format!("\n{} {plugin}", label("snapshot.plugin_required")));
         }
         match self.files.get(&id).and_then(|slot| slot.tab_badge(cx)) {
             Some(badge) => format!("{}\n{details}", badge.description()),

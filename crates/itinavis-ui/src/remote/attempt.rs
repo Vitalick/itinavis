@@ -41,13 +41,13 @@ impl Remember {
                 .map(|id| LoginKey::new(id, &request.options, None, None)),
             _ => None,
         }
-        .ok_or("ssh_store_error")?;
+        .ok_or("ssh.error.store")?;
         binding
             .clone()
             .store(self.scope, self.secret)
-            .map_err(|_| "ssh_store_error")?;
+            .map_err(|_| "ssh.error.store")?;
         if let Some(old) = migrating {
-            old.forget().map_err(|_| "vault_error")?;
+            old.forget().map_err(|_| "vault.error")?;
         }
         Ok(binding)
     }
@@ -203,7 +203,7 @@ impl Attempt {
                 })
                 .is_err()
         {
-            self.problem = Some("connection_error");
+            self.problem = Some("ssh.connection_error");
             self.secret = None;
             self.signal_failure(cx);
             cx.notify();
@@ -286,25 +286,25 @@ impl Attempt {
             } => Some(BlockedKey {
                 fingerprint: fingerprint.clone(),
                 reason: match reason {
-                    RotationBlock::Hashed => "ssh_rotation_hashed",
-                    RotationBlock::Aliases => "ssh_rotation_aliases",
-                    RotationBlock::Ambiguous => "ssh_rotation_ambiguous",
-                    RotationBlock::NonRegular => "ssh_rotation_file",
-                    RotationBlock::FileChanged => "ssh_rotation_changed",
-                    RotationBlock::StaleConfirmation => "ssh_rotation_stale",
-                    RotationBlock::Storage => "ssh_rotation_storage",
+                    RotationBlock::Hashed => "ssh.host_key.hashed",
+                    RotationBlock::Aliases => "ssh.host_key.aliases",
+                    RotationBlock::Ambiguous => "ssh.host_key.ambiguous",
+                    RotationBlock::NonRegular => "ssh.host_key.file",
+                    RotationBlock::FileChanged => "ssh.host_key.changed_file",
+                    RotationBlock::StaleConfirmation => "ssh.host_key.stale",
+                    RotationBlock::Storage => "ssh.host_key.storage",
                 },
-                guidance: "ssh_rotation_help",
+                guidance: "ssh.host_key.help",
             }),
             ConnectError::ChangedKey(fingerprint) => Some(BlockedKey {
                 fingerprint: fingerprint.clone(),
-                reason: "ssh_rotation_stale",
-                guidance: "ssh_rotation_help",
+                reason: "ssh.host_key.stale",
+                guidance: "ssh.host_key.help",
             }),
             ConnectError::RevokedKey(fingerprint) => Some(BlockedKey {
                 fingerprint: fingerprint.clone(),
-                reason: "ssh_revoked_reason",
-                guidance: "ssh_revoked_help",
+                reason: "ssh.host_key.revoked_reason",
+                guidance: "ssh.host_key.revoked_help",
             }),
             _ => None,
         };
@@ -549,13 +549,13 @@ impl Attempt {
         match self.problem {
             Some(key) => matches!(
                 key,
-                "ssh_no_keys"
-                    | "ssh_unlock_error"
-                    | "ssh_key_error"
-                    | "ssh_rejected_key"
-                    | "ssh_rejected_password"
-                    | "ssh_factor_error"
-                    | "auth_failed"
+                "ssh.error.no_keys"
+                    | "ssh.error.unlock"
+                    | "ssh.error.key"
+                    | "ssh.error.rejected_key"
+                    | "ssh.error.rejected_password"
+                    | "ssh.error.factor"
+                    | "ssh.auth_failed"
             ),
             None => self.question().is_some_and(|q| {
                 !matches!(q.prompt, Prompt::Host { .. } | Prompt::ReplaceHost { .. })
@@ -610,7 +610,7 @@ impl Attempt {
     fn retry(&mut self, method: AuthMethod, win: &mut Window, cx: &mut Context<Self>) {
         let user = self.user.read(cx).value().trim().to_string();
         if user.is_empty() || user.contains(char::is_control) {
-            self.retry_error = Some("ssh_invalid_user");
+            self.retry_error = Some("ssh.profile.invalid_user");
             self.user.update(cx, |field, cx| field.focus(win, cx));
             cx.notify();
             return;
@@ -734,12 +734,13 @@ impl Request {
         method: &AuthMethod,
         fingerprint: Option<String>,
     ) -> Result<u64, &'static str> {
-        let path = settings::config_file("ssh-profiles.json").map_err(|_| "ssh_write_error")?;
-        let data = catalog::load(&path).map_err(|_| "ssh_read_error")?;
+        let path =
+            settings::config_file("ssh-profiles.json").map_err(|_| "ssh.profile.write_error")?;
+        let data = catalog::load(&path).map_err(|_| "ssh.profile.read_error")?;
         let mut profile = self.original.clone();
         if let Some(id) = self.profile {
             if data.profile(id) != Some(&profile) {
-                return Err("ssh_conflict");
+                return Err("ssh.profile.conflict");
             }
         } else {
             profile.id = data.new_id();
@@ -752,7 +753,7 @@ impl Request {
         profile.agent = Some(
             match method {
                 AuthMethod::Auto | AuthMethod::PublicKey | AuthMethod::PreferInteractive => {
-                    return Err("ssh_invalid_user");
+                    return Err("ssh.profile.invalid_user");
                 }
                 AuthMethod::Agent(Agent::OpenSsh) => "ssh_agent",
                 AuthMethod::Agent(Agent::Pageant) => "ssh_pageant",
@@ -850,39 +851,43 @@ impl Opened {
 
 fn problem(error: &ConnectError, stage: Stage) -> &'static str {
     match error {
-        ConnectError::ChangedKey(_) | ConnectError::BlockedRotation { .. } => "changed_key",
-        ConnectError::RevokedKey(_) => "revoked_key",
-        ConnectError::Cancelled => "ssh_cancelled",
-        ConnectError::NoIdentity => "ssh_no_keys",
-        ConnectError::UnlockKey => "ssh_unlock_error",
-        ConnectError::Keys(_) if stage == Stage::HostKey => "ssh_host_error",
-        ConnectError::KeyUnavailable => "ssh_key_error",
-        ConnectError::Keys(_) if matches!(stage, Stage::Key | Stage::Agent) => "ssh_key_error",
+        ConnectError::ChangedKey(_) | ConnectError::BlockedRotation { .. } => {
+            "ssh.host_key.changed"
+        }
+        ConnectError::RevokedKey(_) => "ssh.host_key.revoked",
+        ConnectError::Cancelled => "ssh.status.cancelled",
+        ConnectError::NoIdentity => "ssh.error.no_keys",
+        ConnectError::UnlockKey => "ssh.error.unlock",
+        ConnectError::Keys(_) if stage == Stage::HostKey => "ssh.error.host",
+        ConnectError::KeyUnavailable => "ssh.error.key",
+        ConnectError::Keys(_) if matches!(stage, Stage::Key | Stage::Agent) => "ssh.error.key",
         ConnectError::Authentication => match stage {
-            Stage::Key | Stage::Agent => "ssh_rejected_key",
-            Stage::Password => "ssh_rejected_password",
-            Stage::Interactive | Stage::SecondFactor => "ssh_factor_error",
-            _ => "auth_failed",
+            Stage::Key | Stage::Agent => "ssh.error.rejected_key",
+            Stage::Password => "ssh.error.rejected_password",
+            Stage::Interactive | Stage::SecondFactor => "ssh.error.factor",
+            _ => "ssh.auth_failed",
         },
-        ConnectError::Rejected(reason) if reason == "plugin_unavailable" => "plugin_unavailable",
-        ConnectError::Rejected(reason) if reason == "PTY" => "ssh_pty_error",
-        ConnectError::Rejected(reason) if reason == "shell" => "ssh_shell_error",
-        ConnectError::Rejected(reason) if reason == "SFTP" => "ssh_files_error",
-        ConnectError::Sftp(_) => "ssh_files_error",
-        ConnectError::LocalForward(_) => "ssh_forward_local_error",
-        ConnectError::RemoteForward(_) => "ssh_forward_remote_error",
-        ConnectError::InvalidForward(_) => "ssh_forward_invalid_error",
-        ConnectError::Io(e) if e.kind() == std::io::ErrorKind::TimedOut => "ssh_timeout",
-        ConnectError::Io(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => "ssh_refused",
+        ConnectError::Rejected(reason) if reason == "plugins.unavailable" => "plugins.unavailable",
+        ConnectError::Rejected(reason) if reason == "PTY" => "ssh.error.pty",
+        ConnectError::Rejected(reason) if reason == "shell" => "ssh.error.shell",
+        ConnectError::Rejected(reason) if reason == "SFTP" => "ssh.error.files",
+        ConnectError::Sftp(_) => "ssh.error.files",
+        ConnectError::LocalForward(_) => "ssh.forward.local_error",
+        ConnectError::RemoteForward(_) => "ssh.forward.remote_error",
+        ConnectError::InvalidForward(_) => "ssh.forward.invalid",
+        ConnectError::Io(e) if e.kind() == std::io::ErrorKind::TimedOut => "ssh.error.timeout",
+        ConnectError::Io(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
+            "ssh.error.refused"
+        }
         _ => match stage {
-            Stage::Gateway => "ssh_gateway_error",
-            Stage::Resolve => "ssh_dns_error",
-            Stage::Network => "ssh_network_error",
-            Stage::Handshake => "ssh_handshake_error",
-            Stage::HostKey => "ssh_host_error",
-            Stage::Terminal => "ssh_shell_error",
-            Stage::Files => "ssh_files_error",
-            _ => "connection_error",
+            Stage::Gateway => "ssh.error.gateway",
+            Stage::Resolve => "ssh.error.dns",
+            Stage::Network => "ssh.error.network",
+            Stage::Handshake => "ssh.error.handshake",
+            Stage::HostKey => "ssh.error.host",
+            Stage::Terminal => "ssh.error.shell",
+            Stage::Files => "ssh.error.files",
+            _ => "ssh.connection_error",
         },
     }
 }

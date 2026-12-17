@@ -43,14 +43,14 @@ impl FilePane {
         let dirs = self.system_places(cx);
         let pins = self.pinned_places(cx);
         let favorites = if finder {
-            "place_favorites"
+            "places.favorites"
         } else {
-            "place_quick_access"
+            "places.quick_access"
         };
         let volumes = if finder || !local {
-            "place_locations"
+            "places.locations"
         } else {
-            "pref_drives"
+            "settings.sections.drives"
         };
         (local && !finder)
             .then_some(Place::Computer)
@@ -78,7 +78,7 @@ impl FilePane {
             .id("file-places")
             .test_support()
             .role(Role::Navigation)
-            .aria_label(label("place_locations"))
+            .aria_label(label("places.locations"))
             .relative()
             .h_full()
             .w(rems(if cfg!(target_os = "macos") { 15. } else { 12.5 }))
@@ -135,7 +135,7 @@ impl FilePane {
                     .small()
                     .text_color(accent)
                     .into_any_element(),
-                label("all_drives").into(),
+                label("drives.all").into(),
                 None,
                 None,
             ),
@@ -148,7 +148,7 @@ impl FilePane {
             Place::Pinned(path) => (
                 FileIcon::local_folder(path).into_any_element(),
                 self.short_root(path),
-                Some(format!("{} · {}", label("place_explorer"), self.path_label(path)).into()),
+                Some(format!("{} · {}", label("places.explorer"), self.path_label(path)).into()),
                 Some(path.to_path_buf()),
             ),
             Place::Volume(drive) => {
@@ -316,7 +316,7 @@ mod tests {
             let catalog = &p.drives.monitor.as_ref().unwrap().0;
             catalog.update(cx, |catalog, _| {
                 catalog.drives = vec![drive.clone()];
-                catalog.places = vec![("place_downloads", downloads.clone())];
+                catalog.places = vec![("places.downloads", downloads.clone())];
                 catalog.pinned = vec![project.clone()];
             });
             p.drives.items = vec![drive];
@@ -327,12 +327,12 @@ mod tests {
             win.render_frame(cx);
             assert!(win.find("file-places").visible());
             assert_eq!(win.find(pin()).checked(), Some(true));
-            assert_ne!(win.find("place_downloads").checked(), Some(true));
+            assert_ne!(win.find("places.downloads").checked(), Some(true));
             assert!(
                 win.find("places-computer").bounds().top()
-                    < win.find("place_downloads").bounds().top()
+                    < win.find("places.downloads").bounds().top()
             );
-            win.click("place_downloads", cx);
+            win.click("places.downloads", cx);
         })
         .unwrap();
         cx.run_until_parked();
@@ -344,9 +344,9 @@ mod tests {
             win.render_frame(cx);
             assert!(
                 win.find("places-computer").bounds().top()
-                    > win.find("place_downloads").bounds().top()
+                    > win.find("places.downloads").bounds().top()
             );
-            assert_eq!(win.find("place_downloads").checked(), Some(true));
+            assert_eq!(win.find("places.downloads").checked(), Some(true));
             win.click("places-computer", cx);
             assert!(pane.read(cx).is_computer());
             assert_eq!(win.find("places-computer").checked(), Some(true));
@@ -391,7 +391,7 @@ mod tests {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             assert!(win.try_find("places-computer").is_none());
-            assert!(win.try_find("place_home").is_none());
+            assert!(win.try_find("places.home").is_none());
             assert_eq!(
                 win.find(path_id(Path::new("/work"), "volume")).checked(),
                 Some(true)
@@ -400,7 +400,7 @@ mod tests {
             assert_eq!(pane.read(cx).folder.path, Path::new("/work"));
             assert_eq!(
                 pane.read(cx).error,
-                Some(itinavis::label("tab_path_locked"))
+                Some(itinavis::label("tabs.status.path_locked"))
             );
             pane.update(cx, |p, cx| p.set_path_locked(false, cx));
             win.click(root(), cx);

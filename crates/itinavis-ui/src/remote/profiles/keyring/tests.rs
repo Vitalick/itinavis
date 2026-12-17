@@ -161,7 +161,7 @@ async fn file_picker_replaces_the_login_only_after_a_private_key_is_chosen(
     });
     choose(cx, "pick-key-file", Some(vec![file.with_extension("pub")]));
     form.update(cx, |m, cx| {
-        assert_eq!(m.error, Some("ssh_public_key_file"));
+        assert_eq!(m.error, Some("ssh.credentials.public_key_file"));
         assert_eq!(m.password.read(cx).value().as_str(), "previous");
     });
     choose(cx, "pick-key-file", Some(vec![file.clone()]));
@@ -177,16 +177,17 @@ async fn file_picker_replaces_the_login_only_after_a_private_key_is_chosen(
         server.agent = Some("ssh_agent".to_owned());
         server.private_key.clear();
         server.prefs.last_identity = Some("old".to_owned());
-        let changes = editor::apply_changes(&mut server, &patch, &["keyfile"].into());
+        let changes = editor::apply_changes(&mut server, &patch, &["ssh.keyfile"].into());
         assert_eq!(changes.len(), 2);
         assert_eq!(server, patch);
         let mut next = patch.clone();
         server.private_key = format!("{}SHA256:old", itinavis_ssh::MANAGED_PREFIX);
         next.private_key = format!("{}SHA256:new", itinavis_ssh::MANAGED_PREFIX);
-        let changes = editor::apply_named_changes(&mut server, &next, &["keyfile"].into(), |id| {
-            (id == next.private_key).then(|| "Work key".to_owned())
-        })
-        .join("\n");
+        let changes =
+            editor::apply_named_changes(&mut server, &next, &["ssh.keyfile"].into(), |id| {
+                (id == next.private_key).then(|| "Work key".to_owned())
+            })
+            .join("\n");
         assert!(changes.contains("Work key (SHA256:new)") && changes.contains("SHA256:old"));
         assert!(!changes.contains(itinavis_ssh::MANAGED_PREFIX));
         assert_eq!(server.private_key, next.private_key);
@@ -216,7 +217,7 @@ async fn file_picker_replaces_the_login_only_after_a_private_key_is_chosen(
     choose(cx, "pick-quick-key", Some(vec![file.clone()]));
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        win.click("host", cx);
+        win.click("ssh.host", cx);
         win.input("host.test", cx);
         win.click("ok", cx);
     })
@@ -242,7 +243,7 @@ fn encrypted_identity_copy_survives_removal_of_the_source_and_rejects_tampering(
     save(&store, &source, "test".into(), pass).unwrap();
     assert!(matches!(
         save(&store, &source, "duplicate".into(), pass),
-        Err("keyring_duplicate")
+        Err("keyring.duplicate")
     ));
     let sealed = std::fs::read_to_string(&store).unwrap();
     assert!(!sealed.contains("PRIVATE KEY") && !sealed.contains(pass));

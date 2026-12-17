@@ -10,7 +10,7 @@ impl Preferences {
         let current = self.draft.viewers.size_units;
         let owner = cx.weak_entity();
         Field::new(
-            "size_units",
+            "units.system",
             Button::new("viewer-size-units")
                 .small()
                 .dropdown_caret(true)
@@ -43,7 +43,7 @@ impl Preferences {
         let owner = cx.weak_entity();
         let mut rows = vec![
             Field::new(
-                "preview_auto_limit",
+                "viewer.auto_limit",
                 Button::new("viewer-limit")
                     .small()
                     .dropdown_caret(true)
@@ -66,15 +66,15 @@ impl Preferences {
                     }),
             )
             .labelled()
-            .hint("preview_limit_hint", cx),
+            .hint("viewer.limit_hint", cx),
             self.units_field(cx),
             self.check(
-                "doc_keep_mode",
+                "viewer.document.keep_mode",
                 rules.remember,
                 |p, value| p.draft.viewers.remember = value,
                 cx,
             )
-            .hint("doc_patterns", cx),
+            .hint("viewer.document.patterns", cx),
         ];
         for (i, rule) in rules.formats.iter().enumerate() {
             let name = rule.kind.name();
@@ -102,7 +102,7 @@ impl Preferences {
                         .iter()
                         .find(|entry| entry.id == plugin.id())
                         .map(crate::plugin_settings::status)
-                        .unwrap_or_else(|| label("plugins_missing"));
+                        .unwrap_or_else(|| label("plugins.state.missing"));
                     let hint = format!("{} · {status}", plugin.library_name());
                     bar.child(
                         div()
@@ -115,28 +115,30 @@ impl Preferences {
                             .tooltip(move |win, cx| Tooltip::new(hint.clone()).build(win, cx)),
                     )
                 })
-                .children([("↑", -1isize, "bar_earlier"), ("↓", 1, "bar_later")].map(
-                    |(arrow, by, key)| {
-                        let other = i
-                            .checked_add_signed(by)
-                            .filter(|v| *v < rules.formats.len());
-                        Button::new((key, i))
-                            .small()
-                            .label(arrow)
-                            .tooltip(label(key))
-                            .disabled(other.is_none())
-                            .on_click(cx.listener(move |p, _, _, cx| {
-                                if let Some(other) = other {
-                                    p.draft.viewers.formats.swap(i, other);
-                                    cx.notify();
-                                }
-                            }))
-                    },
-                ))
+                .children(
+                    [("↑", -1isize, "toolbar.earlier"), ("↓", 1, "toolbar.later")].map(
+                        |(arrow, by, key)| {
+                            let other = i
+                                .checked_add_signed(by)
+                                .filter(|v| *v < rules.formats.len());
+                            Button::new((key, i))
+                                .small()
+                                .label(arrow)
+                                .tooltip(label(key))
+                                .disabled(other.is_none())
+                                .on_click(cx.listener(move |p, _, _, cx| {
+                                    if let Some(other) = other {
+                                        p.draft.viewers.formats.swap(i, other);
+                                        cx.notify();
+                                    }
+                                }))
+                        },
+                    ),
+                )
                 .child(
                     Button::new(("test-viewer", i))
                         .small()
-                        .label(label("doc_sample"))
+                        .label(label("viewer.document.sample"))
                         .disabled(!available)
                         .on_click(cx.listener(move |p, _, win, cx| {
                             let sample =
@@ -156,9 +158,9 @@ impl Preferences {
             let owner = cx.weak_entity();
             let current = rule.scope;
             let scopes = [
-                ("doc_everywhere", Scope::All),
-                ("doc_local_only", Scope::Local),
-                ("doc_remote_only", Scope::Remote),
+                ("viewer.document.everywhere", Scope::All),
+                ("viewer.document.local_only", Scope::Local),
+                ("viewer.document.remote_only", Scope::Remote),
             ];
             let scope = Button::new(("scope", i))
                 .small()
@@ -195,9 +197,9 @@ impl Preferences {
                 .child(scope);
             let mode = div().flex().flex_wrap().gap_1().children(
                 [
-                    ("doc_raw", Mode::Source),
-                    ("doc_rich", Mode::Formatted),
-                    ("doc_both", Mode::Both),
+                    ("viewer.document.raw", Mode::Source),
+                    ("viewer.document.rich", Mode::Formatted),
+                    ("viewer.document.both", Mode::Both),
                 ]
                 .map(|(key, m)| {
                     Button::new((key, i))
@@ -211,7 +213,7 @@ impl Preferences {
                 }),
             );
             rows.push(Field::new(
-                "doc_formats",
+                "viewer.document.formats",
                 div()
                     .flex()
                     .flex_col()

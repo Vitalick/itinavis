@@ -4,12 +4,12 @@ use itinavis_ui_components::DropdownMenu;
 
 fn reason(n: Reason) -> String {
     label(match n {
-        Reason::Unknown => "import_unknown",
-        Reason::Ignored => "import_ignored",
-        Reason::Invalid => "import_invalid",
-        Reason::Partial => "import_partial",
-        Reason::Redirect => "import_external",
-        Reason::Resolution => "import_resolution",
+        Reason::Unknown => "import.unknown",
+        Reason::Ignored => "import.ignored",
+        Reason::Invalid => "import.invalid",
+        Reason::Partial => "import.partial",
+        Reason::Redirect => "import.external",
+        Reason::Resolution => "import.resolution",
     })
 }
 
@@ -23,7 +23,7 @@ fn sample(settings: &Settings, group: PaneId, side: usize, cx: &App) -> Div {
     };
     let (cursor_text, cursor_bg) = colors.row_colors(true, false, cx);
     let (mark_text, mark_bg) = colors.row_colors(false, true, cx);
-    let mut name = label("import_folder");
+    let mut name = label("import.folder");
     if options.brackets {
         name = format!("[{name}]");
     }
@@ -60,7 +60,7 @@ fn sample(settings: &Settings, group: PaneId, side: usize, cx: &App) -> Div {
             d.child(
                 div()
                     .px_2()
-                    .child(format!(r"{drive}\{}", label("import_folder"))),
+                    .child(format!(r"{drive}\{}", label("import.folder"))),
             )
         })
         .child(
@@ -143,7 +143,7 @@ impl Wizard {
                     .flex_wrap()
                     .items_center()
                     .gap_1()
-                    .child(format!("{} · {font}", label("import_substitute")));
+                    .child(format!("{} · {font}", label("import.substitute")));
                 for (i, key) in [
                     "",
                     "Segoe UI",
@@ -164,7 +164,7 @@ impl Wizard {
                         Button::new(("import-font", i))
                             .small()
                             .label(if key.is_empty() {
-                                label("import_keep")
+                                label("import.keep")
                             } else {
                                 key.to_string()
                             })
@@ -187,10 +187,10 @@ impl Wizard {
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(label("import_diff")),
+                    .child(label("import.diff")),
             );
         if preview.changes.is_empty() {
-            body = body.child(label("import_empty"));
+            body = body.child(label("import.empty"));
         }
         for line in &preview.changes {
             body = body.child(div().child(line.clone()));
@@ -208,7 +208,7 @@ impl Wizard {
             }
         }
         if !profile.redirects.is_empty() {
-            body = body.child(label("import_external"));
+            body = body.child(label("import.external"));
             for (i, (section, path)) in profile.redirects.iter().enumerate() {
                 let source = PathBuf::from(self.input.read(cx).value().trim().trim_matches('"'));
                 let target = source.with_file_name(path).display().to_string();
@@ -227,7 +227,7 @@ impl Wizard {
             body = body.child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(label("import_report")),
+                    .child(label("import.report")),
             );
             for s in &preview.skipped {
                 body = body.child(s.clone());
@@ -253,9 +253,9 @@ impl Render for Wizard {
         if let (Some(profile), Some(preview)) = (&self.profile, &self.preview) {
             body = body.child(self.report(profile, preview, cx));
         } else {
-            body = body.child(label("import_help"));
+            body = body.child(label("import.help"));
             if self.base.imported.tabs.iter().any(|t| !t.is_empty()) {
-                body = body.child(label("import_saved_tabs"));
+                body = body.child(label("import.saved_tabs"));
                 for tab in self.base.imported.tabs.iter().flatten() {
                     body = body.child(format!("{}   {}", tab.title, tab.path));
                 }
@@ -276,19 +276,19 @@ impl Render for Wizard {
                         div().flex_1().min_w_0().child(
                             Input::new(&self.input)
                                 .id("import-path")
-                                .aria_label(label("import_pick")),
+                                .aria_label(label("import.pick")),
                         ),
                     )
                     .child(
                         Button::new("import-pick")
                             .label("…")
-                            .tooltip(label("import_pick"))
+                            .tooltip(label("import.pick"))
                             .on_click(cx.listener(|s, _, win, cx| s.choose(win, cx))),
                     )
                     .child(
                         Button::new("import-encoding")
                             .label(ENCODINGS[self.encoding].0)
-                            .tooltip(label("import_encoding"))
+                            .tooltip(label("import.encoding"))
                             .dropdown_caret(true)
                             .dropdown_menu({
                                 let owner = cx.weak_entity();
@@ -316,7 +316,11 @@ impl Render for Wizard {
                     .child(
                         Button::new("import-read")
                             .primary()
-                            .label(label(if self.busy { "loading" } else { "import_read" }))
+                            .label(label(if self.busy {
+                                "status.loading"
+                            } else {
+                                "import.read"
+                            }))
                             .disabled(self.busy)
                             .on_click(cx.listener(|s, _, _, cx| s.read(cx))),
                     ),

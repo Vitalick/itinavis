@@ -75,7 +75,7 @@ impl Workspace {
             let (lists, skipped) = job.await;
             let _ = owner.update_in(cx, |w, win, cx| {
                 w.append_imported(lists, win, cx);
-                w.notice = Some(format!("{} · {skipped}", label("tabs_pending")));
+                w.notice = Some(format!("{} · {skipped}", label("tabs.pending")));
                 cx.notify();
             });
         })

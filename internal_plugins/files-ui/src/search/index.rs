@@ -24,9 +24,9 @@ impl Selection {
     pub fn attach(&self, mut query: Query, root: &Location) -> Result<Query, &'static str> {
         if self.enabled {
             if !available(root) || !query.roots.is_empty() {
-                return Err("search_index_scope");
+                return Err("search.index.scope");
             }
-            query.index = Some(self.program.clone().ok_or("search_index_bad_program")?);
+            query.index = Some(self.program.clone().ok_or("search.index.bad_program")?);
         }
         Ok(query)
     }
@@ -41,7 +41,7 @@ impl Search {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(label("search_index_choose").into()),
+            prompt: Some(label("search.index.choose").into()),
         });
         cx.spawn(async move |owner, cx| {
             let Ok(Ok(Some(paths))) = picker.await else {
@@ -82,9 +82,9 @@ impl Search {
                     .items_center()
                     .gap_2()
                     .child(
-                        Button::new("search_index_choose")
+                        Button::new("search.index.choose")
                             .small()
-                            .label(label("search_index_choose"))
+                            .label(label("search.index.choose"))
                             .on_click(cx.listener(|s, _, _, cx| s.choose_index(cx))),
                     )
                     .child(
@@ -93,12 +93,12 @@ impl Search {
                             .flex_1()
                             .truncate()
                             .text_ellipsis_middle()
-                            .child(path.clone().unwrap_or_else(|| label("search_index_empty"))),
+                            .child(path.clone().unwrap_or_else(|| label("search.index.empty"))),
                     )
                     .child(
-                        Button::new("search_index_enable")
+                        Button::new("search.index.enable")
                             .small()
-                            .label(label("search_index_enable"))
+                            .label(label("search.index.enable"))
                             .disabled(path.is_none())
                             .selected(self.index.enabled)
                             .toggled(self.index.enabled)
@@ -110,12 +110,12 @@ impl Search {
                             })),
                     ),
             )
-            .child(div().text_xs().child(label("search_index_hint")))
+            .child(div().text_xs().child(label("search.index.hint")))
             .child(
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(label("search_index_limits")),
+                    .child(label("search.index.limits")),
             )
     }
 }
@@ -136,7 +136,7 @@ fn drive(path: &Path) -> Option<u8> {
 }
 
 fn scope_error() -> io::Error {
-    io::Error::other(label("search_index_scope"))
+    io::Error::other(label("search.index.scope"))
 }
 
 // Pin every component without following reparse points, including junctions.

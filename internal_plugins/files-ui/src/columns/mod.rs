@@ -118,19 +118,29 @@ impl Default for ColumnSet {
     }
 }
 
+/// Translate built-in column IDs without changing saved layouts or provider fields.
+pub fn column_title(id: &str) -> String {
+    if let Some((provider, field)) = content::split(id) {
+        return format!("{} · {provider}", field.replace('.', " · "));
+    }
+    label(match id {
+        "name" => "columns.name",
+        "size" => "columns.size",
+        "extension" => "columns.extension",
+        "modified" => "columns.modified",
+        "attributes" => "columns.attributes",
+        "permissions" => "columns.permissions",
+        "owner" => "columns.owner",
+        "group" => "columns.group",
+        _ => return id.to_owned(),
+    })
+}
+
 impl Column {
     pub(crate) fn title(&self) -> String {
-        if let Some((provider, field)) = content::split(&self.id) {
-            return format!("{} · {provider}", field.replace('.', " · "));
-        }
-        match self.id.as_str() {
-            "name" | "size" => label(&self.id),
-            "extension" | "modified" | "attributes" | "permissions" | "owner" | "group" => {
-                label(&format!("field_{}", self.id))
-            }
-            _ => self.id.clone(),
-        }
+        column_title(&self.id)
     }
+
     fn minimum(&self) -> u16 {
         if self.id == "name" { 84 } else { 42 }
     }

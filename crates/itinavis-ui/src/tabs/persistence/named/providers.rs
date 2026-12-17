@@ -140,7 +140,7 @@ impl Workspace {
                         Err(error) => {
                             self.notice = Some(format!(
                                 "{} · {} · {error}",
-                                label("addon_error"),
+                                label("plugins.addon_error"),
                                 addon.name(self.settings.language)
                             ));
                             cx.notify();

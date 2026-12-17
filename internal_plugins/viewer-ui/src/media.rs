@@ -100,10 +100,10 @@ fn display(result: io::Result<Picture>) -> Content {
         Ok(picture) => Content::Picture(picture),
         Err(error) => {
             let key = match error.kind() {
-                ErrorKind::FileTooLarge => "preview_media_limit",
-                ErrorKind::PermissionDenied => "preview_media_protected",
-                ErrorKind::Unsupported => "preview_media_unsupported",
-                _ => "preview_media_invalid",
+                ErrorKind::FileTooLarge => "viewer.media.limit",
+                ErrorKind::PermissionDenied => "viewer.media.protected",
+                ErrorKind::Unsupported => "viewer.media.unsupported",
+                _ => "viewer.media.invalid",
             };
             Content::Error(label(key).into())
         }
@@ -297,7 +297,7 @@ pub(super) fn load(
         }
         // Keep the exact line endings available for source selection and copying.
         let Some(src) = itinavis_viewer::text_fragment(&bytes, preview.truncated) else {
-            return Ok(Content::Error(label("doc_encoding").into()));
+            return Ok(Content::Error(label("viewer.document.encoding").into()));
         };
         preview.body = src.to_owned();
     }

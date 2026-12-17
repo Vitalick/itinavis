@@ -43,9 +43,9 @@ impl PreviewPane {
             .gap_1()
             .children(
                 [
-                    (Fill::Grid, "preview_grid"),
-                    (Fill::White, "preview_white"),
-                    (Fill::Black, "preview_black"),
+                    (Fill::Grid, "viewer.background.grid"),
+                    (Fill::White, "viewer.background.white"),
+                    (Fill::Black, "viewer.background.black"),
                 ]
                 .map(|(fill, key)| {
                     Button::new(key)
@@ -61,7 +61,7 @@ impl PreviewPane {
             .child(
                 ColorPicker::new(picker)
                     .small()
-                    .label(label("preview_custom")),
+                    .label(label("viewer.background.custom")),
             )
             .into_any_element()
     }
@@ -146,9 +146,9 @@ mod tests {
         };
         assert!(cx.update(|cx| pane.read(cx).background.mode == Fill::Grid));
         for (action, expected) in [
-            ("preview_white", Fill::White),
-            ("preview_black", Fill::Black),
-            ("preview_grid", Fill::Grid),
+            ("viewer.background.white", Fill::White),
+            ("viewer.background.black", Fill::Black),
+            ("viewer.background.grid", Fill::Grid),
         ] {
             click(cx, action);
             assert!(cx.update(|cx| pane.read(cx).background.mode == expected));

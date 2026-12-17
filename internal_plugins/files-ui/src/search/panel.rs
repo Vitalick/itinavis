@@ -94,15 +94,15 @@ impl Search {
             .pane
             .update(cx, |p, cx| {
                 if p.search_offline {
-                    return Err("search_source_closed");
+                    return Err("search.results.source_closed");
                 }
                 if !p.ready() || !self.root.matches(&p.folder) || self.reveal_from != p.folder.path
                 {
-                    return Err("map_changed");
+                    return Err("usage.map.changed");
                 }
                 apply(p, cx).map(|()| p.activities.clone())
             })
-            .unwrap_or(Err("search_source_closed"));
+            .unwrap_or(Err("search.results.source_closed"));
         match result {
             Ok(jobs) => jobs.reveal_origin(win, cx),
             Err(key) => {
@@ -118,10 +118,10 @@ impl FilePane {
         let parent = reveal
             .path
             .parent()
-            .ok_or("search_result_missing")?
+            .ok_or("search.results.missing")?
             .to_owned();
         if self.path_locked() && self.folder.path != parent {
-            return Err("tab_path_locked");
+            return Err("tabs.status.path_locked");
         }
         cx.emit(PaneEvent::Reveal);
         self.clear_filter(cx);
@@ -153,7 +153,7 @@ impl FilePane {
             self.order();
         }
         let Some(i) = self.entries.iter().position(|e| e.path == reveal.path) else {
-            self.error = Some(label("search_result_missing"));
+            self.error = Some(label("search.results.missing"));
             cx.notify();
             return;
         };
@@ -195,8 +195,12 @@ impl FilePane {
                     } else {
                         assets::IconName::ChevronDown
                     })
-                    .label(format!("{} {}", label("search_results"), panel.hits.len()))
-                    .tooltip(label("search_panel_toggle"))
+                    .label(format!(
+                        "{} {}",
+                        label("search.results.title"),
+                        panel.hits.len()
+                    ))
+                    .tooltip(label("search.results.panel_toggle"))
                     .on_click(cx.listener(|p, _, _, cx| {
                         if let Some(panel) = &mut p.search_panel {
                             panel.collapsed = !panel.collapsed;
@@ -217,8 +221,8 @@ impl FilePane {
                     .small()
                     .ghost()
                     .icon(IconName::Close)
-                    .accessibility_label(label("dismiss"))
-                    .tooltip(label("dismiss"))
+                    .accessibility_label(label("common.dismiss"))
+                    .tooltip(label("common.dismiss"))
                     .on_click(cx.listener(|p, _, _, cx| {
                         p.search_panel = None;
                         cx.notify();

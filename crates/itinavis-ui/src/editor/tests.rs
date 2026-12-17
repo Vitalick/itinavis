@@ -115,7 +115,7 @@ async fn reopening_through_sudo_uses_a_separate_editor_and_writes_through_that_c
                     .update(cx, |input, cx| input.set_value("value: edited\n", win, cx));
             });
             win.render_frame(cx);
-            win.click("doc_save", cx);
+            win.click("editor.save", cx);
             assert!(win.has_active_dialog(cx));
             win.render_frame(cx);
             win.press("enter", cx);
@@ -208,7 +208,7 @@ async fn document_window_reuses_tabs_and_guards_drafts(cx: &mut TestAppContext) 
     cx.update_window(window, |_, win, cx| {
         win.activate_window();
         win.render_frame(cx);
-        assert!(win.find("doc_save").visible());
+        assert!(win.find("editor.save").visible());
         owner.update(cx, |w, cx| {
             let mut next = w.settings.clone();
             next.viewers.download_mib = 1;

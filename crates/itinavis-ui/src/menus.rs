@@ -40,97 +40,97 @@ macro_rules! items {
 }
 
 items! {
-    Rename => ("rename_entry", "F2"),
-    Batch => ("batch_title", "Ctrl+M"),
-    View => ("preview", "F3"),
-    Properties => ("entry_properties", "Alt+Enter"),
-    Versions => ("object_versions", ""),
-    Edit => ("edit", "F4"),
-    NewFile => ("doc_new", ""),
-    ExternalEditor => ("doc_external", ""),
-    Copy => ("copy", "F5"),
-    Move => ("move", "F6"),
-    CopyTo => ("copy_to", ""),
-    MoveTo => ("move_to", ""),
-    Create => ("mkdir", "F7"),
-    Delete => ("delete", "F8"),
-    Open => ("open", "Enter"),
-    Path => ("open_path", "Ctrl+L"),
-    Refresh => ("refresh", "Ctrl+R"),
-    Transfers => ("operations", "Ctrl+J"),
-    Synchronize => ("sync_folders", ""),
-    LinkFolders => ("linked_paths", ""),
-    Sqlite => ("sql_menu", ""),
-    Mark => ("menu_mark", "Insert"),
-    MarkRange => ("mark_block", "Shift+Space"),
-    All => ("menu_all", "Ctrl+A"),
-    Invert => ("menu_invert", ""),
-    MarkMask => ("mark_mask", ""),
-    UnmarkMask => ("unmark_mask", ""),
-    Filter => ("filter", "Ctrl+F12"),
-    ClearFilter => ("clear_filter", "Ctrl+F10"),
-    Search => ("search_files", "Ctrl+F"),
-    QuickFind => ("find_list", ""),
-    Next => ("find_list_next", "Ctrl+G"),
-    Measure => ("measure_or_mark", "Space"),
-    Map => ("size_map", "Ctrl+Shift+S"),
-    Details => ("scan_details", "Ctrl+Shift+E"),
-    Bookmarks => ("bookmarks", "Ctrl+D"),
-    Drive => ("drive_choose", "Alt+D"),
-    Focus => ("menu_terminal", "Ctrl+↓"),
-    LocalShell => ("new_shell", "Ctrl+Alt+P"),
-    Stream => ("stream_session", ""),
-    SendCommand => ("terminal_dispatch", "Ctrl+Shift+M"),
-    TerminalLock => ("terminal_toggle_lock", "Ctrl+Alt+K"),
-    LockAll => ("terminal_toggle_all", ""),
-    Quick => ("quick_view", "Ctrl+Q"),
-    Servers => ("ssh_servers", "Ctrl+N"),
-    QuickConnect => ("ssh_quick_connect", ""),
-    Computer => ("all_drives", ""),
-    Sidebar => ("ssh_sidebar", ""),
-    Session => ("tab_connect", ""),
-    Workspace => ("view_current", "Ctrl+Shift+L"),
-    Remember => ("remember_view",""),
-    Startup => ("view_startup", "Ctrl+Alt+L"),
-    Colors => ("view_colors", "Ctrl+Shift+P"),
-    Design => ("file_design", ""),
-    List => ("list_columns", ""),
-    Branch => ("menu_branch", "Ctrl+B"),
-    Brief => ("menu_brief", "Ctrl+F1"),
-    Detailed => ("menu_detailed", "Ctrl+F2"),
-    SmallIcons => ("view_small_icons", ""),
-    LargeIcons => ("view_large_icons", ""),
-    Gallery => ("view_gallery", ""),
-    Hidden => ("show_hidden", ""),
-    Brackets => ("brackets", ""),
-    ResetTab => ("menu_inherit", ""),
-    New => ("tab_new", "Ctrl+T"),
-    NewWindow => ("window_new", "Ctrl+Alt+N"),
-    SaveWorkspace => ("snapshot_save", ""),
-    OpenWorkspace => ("snapshot_open", ""),
-    Detach => ("tab_detach", "Ctrl+Alt+W"),
-    Reopen => ("tab_reopen", "Ctrl+Alt+T"),
-    CloseTab => ("tab_close", "Ctrl+W"),
-    CloseWindow => ("menu_close_window", ""),
-    Columns => ("columns", "Ctrl+Shift+T"),
-    Rows => ("rows", ""),
-    Swap => ("menu_swap", "Ctrl+U"),
-    Close => ("close", "Ctrl+Shift+W"),
-    Settings => ("settings", "Ctrl+,"),
-    Bars => ("custom_bars", ""),
-    Import => ("import_settings", ""),
-    ImportXml => ("plugins_import_xml", ""),
-    Undo => ("undo_import", ""),
-    Theme => ("switch_theme", ""),
-    Appearance => ("pref_theme", ""),
-    Language => ("language", ""),
-    Launch => ("menu_add_command", ""),
-    Manage => ("menu_manage", ""),
-    Shortcuts => ("menu_keys", "F1"),
-    Handbook => ("manual", ""),
-    Diagnostics => ("diagnostics", ""),
-    Plugins => ("plugins_status", ""),
-    About => ("menu_about", ""),
+    Rename => ("files.rename", "F2"),
+    Batch => ("batch.title", "Ctrl+M"),
+    View => ("common.preview", "F3"),
+    Properties => ("properties.title", "Alt+Enter"),
+    Versions => ("versions.title", ""),
+    Edit => ("common.edit", "F4"),
+    NewFile => ("editor.new", ""),
+    ExternalEditor => ("editor.external", ""),
+    Copy => ("common.copy", "F5"),
+    Move => ("common.move", "F6"),
+    CopyTo => ("transfer.actions.copy_to", ""),
+    MoveTo => ("transfer.actions.move_to", ""),
+    Create => ("files.mkdir", "F7"),
+    Delete => ("common.delete", "F8"),
+    Open => ("common.open", "Enter"),
+    Path => ("files.open.path", "Ctrl+L"),
+    Refresh => ("common.refresh", "Ctrl+R"),
+    Transfers => ("transfer.title", "Ctrl+J"),
+    Synchronize => ("sync.folders", ""),
+    LinkFolders => ("navigation.linked", ""),
+    Sqlite => ("sql.menu", ""),
+    Mark => ("menu.items.mark", "Insert"),
+    MarkRange => ("selection.block", "Shift+Space"),
+    All => ("menu.items.all", "Ctrl+A"),
+    Invert => ("menu.items.invert", ""),
+    MarkMask => ("selection.mask", ""),
+    UnmarkMask => ("selection.unmark_mask", ""),
+    Filter => ("filter.title", "Ctrl+F12"),
+    ClearFilter => ("filter.clear", "Ctrl+F10"),
+    Search => ("search.files", "Ctrl+F"),
+    QuickFind => ("filter.find_list", ""),
+    Next => ("filter.find_list_next", "Ctrl+G"),
+    Measure => ("selection.measure_or_mark", "Space"),
+    Map => ("usage.map.title", "Ctrl+Shift+S"),
+    Details => ("usage.scan.details", "Ctrl+Shift+E"),
+    Bookmarks => ("bookmarks.title", "Ctrl+D"),
+    Drive => ("drives.choose", "Alt+D"),
+    Focus => ("menu.items.terminal", "Ctrl+↓"),
+    LocalShell => ("tabs.new_tab.shell", "Ctrl+Alt+P"),
+    Stream => ("stream.session", ""),
+    SendCommand => ("command.dispatch.dispatch", "Ctrl+Shift+M"),
+    TerminalLock => ("terminal.lock.toggle", "Ctrl+Alt+K"),
+    LockAll => ("terminal.lock.toggle_all", ""),
+    Quick => ("viewer.quick", "Ctrl+Q"),
+    Servers => ("ssh.sidebar.servers", "Ctrl+N"),
+    QuickConnect => ("ssh.sidebar.quick_connect", ""),
+    Computer => ("drives.all", ""),
+    Sidebar => ("ssh.sidebar.title", ""),
+    Session => ("tabs.connect", ""),
+    Workspace => ("layout.current", "Ctrl+Shift+L"),
+    Remember => ("layout.remember",""),
+    Startup => ("layout.startup", "Ctrl+Alt+L"),
+    Colors => ("layout.colors", "Ctrl+Shift+P"),
+    Design => ("files.design", ""),
+    List => ("columns.list", ""),
+    Branch => ("menu.items.branch", "Ctrl+B"),
+    Brief => ("menu.items.brief", "Ctrl+F1"),
+    Detailed => ("menu.items.detailed", "Ctrl+F2"),
+    SmallIcons => ("files.view.small_icons", ""),
+    LargeIcons => ("files.view.large_icons", ""),
+    Gallery => ("files.view.gallery", ""),
+    Hidden => ("settings.list.show_hidden", ""),
+    Brackets => ("files.brackets", ""),
+    ResetTab => ("menu.items.inherit", ""),
+    New => ("tabs.new", "Ctrl+T"),
+    NewWindow => ("window.new", "Ctrl+Alt+N"),
+    SaveWorkspace => ("snapshot.save", ""),
+    OpenWorkspace => ("snapshot.open", ""),
+    Detach => ("tabs.detach", "Ctrl+Alt+W"),
+    Reopen => ("tabs.reopen", "Ctrl+Alt+T"),
+    CloseTab => ("tabs.close", "Ctrl+W"),
+    CloseWindow => ("menu.items.close_window", ""),
+    Columns => ("pane.columns", "Ctrl+Shift+T"),
+    Rows => ("pane.rows", ""),
+    Swap => ("menu.items.swap", "Ctrl+U"),
+    Close => ("pane.close", "Ctrl+Shift+W"),
+    Settings => ("menu.settings", "Ctrl+,"),
+    Bars => ("toolbar.title", ""),
+    Import => ("import.settings", ""),
+    ImportXml => ("plugins.import_xml", ""),
+    Undo => ("import.undo", ""),
+    Theme => ("theme.switch", ""),
+    Appearance => ("settings.theme", ""),
+    Language => ("menu.language", ""),
+    Launch => ("menu.commands.add_command", ""),
+    Manage => ("menu.commands.manage", ""),
+    Shortcuts => ("menu.commands.keys", "F1"),
+    Handbook => ("menu.manual", ""),
+    Diagnostics => ("menu.diagnostics", ""),
+    Plugins => ("plugins.status", ""),
+    About => ("menu.about", ""),
 }
 impl From<PaneCommand> for Item {
     fn from(cmd: PaneCommand) -> Self {
@@ -221,13 +221,13 @@ impl Item {
 
     fn menu_title(self) -> String {
         label(match self {
-            Self::Rename => "menu_rename",
-            Self::View => "menu_view",
-            Self::Edit => "menu_edit",
-            Self::Move => "menu_move",
-            Self::Create => "menu_create",
-            Self::Delete => "menu_delete",
-            Self::Settings => "menu_preferences",
+            Self::Rename => "menu.items.rename",
+            Self::View => "menu.items.view",
+            Self::Edit => "menu.items.edit",
+            Self::Move => "menu.items.move",
+            Self::Create => "menu.items.create",
+            Self::Delete => "menu.items.delete",
+            Self::Settings => "menu.preferences",
             _ => self.label(),
         })
     }
@@ -442,11 +442,14 @@ impl Workspace {
                     | Servers
                     | Sidebar
             ))
-            .then_some("window_empty");
+            .then_some("window.empty");
         };
         let p = slot.pane.read(cx);
         if cmd == Search {
-            return self.search_source(cx).is_none().then_some("needs_dir");
+            return self
+                .search_source(cx)
+                .is_none()
+                .then_some("menu.requires.dir");
         }
         let file_actions = Self::file_action(cmd);
         if file_actions
@@ -456,7 +459,7 @@ impl Workspace {
                 || slot.resume.is_some()
                 || self.expanded)
         {
-            return Some("needs_pane");
+            return Some("menu.requires.pane");
         }
         match cmd {
             _ if p.is_computer()
@@ -466,60 +469,64 @@ impl Workspace {
                     Open | Path | Refresh | Drive | Computer | Bookmarks | Design
                 ) =>
             {
-                Some("needs_dir")
+                Some("menu.requires.dir")
             }
             View if p.on_folder() => None,
             Rename | Batch | Move | MoveTo | Delete | Create | NewFile if !p.writable() => {
-                Some("storage_ro")
+                Some("storage.ro")
             }
-            Rename if !p.has_single_selection() => Some("needs_single"),
-            Batch if !p.has_selection() => Some("needs_selection"),
-            Batch if !p.can_batch_rename() => Some("batch_unsupported"),
-            Properties if !properties::available(p) => Some("needs_single"),
-            Synchronize if self.sync_pair(cx).is_none() => Some("sync_needs_pair"),
+            Rename if !p.has_single_selection() => Some("menu.requires.single"),
+            Batch if !p.has_selection() => Some("menu.requires.selection"),
+            Batch if !p.can_batch_rename() => Some("batch.error.unsupported"),
+            Properties if !properties::available(p) => Some("menu.requires.single"),
+            Synchronize if self.sync_pair(cx).is_none() => Some("sync.needs_pair"),
             LinkFolders if self.linked.is_none() && self.sync_pair(cx).is_none() => {
-                Some("sync_needs_pair")
+                Some("sync.needs_pair")
             }
-            Versions if p.folder().source.versions().is_none() => Some("versions_unsupported"),
+            Versions if p.folder().source.versions().is_none() => Some("versions.unsupported"),
             View | Edit | ExternalEditor | Versions if p.selected_file_path().is_none() => {
-                Some("needs_file")
+                Some("menu.requires.file")
             }
-            ExternalEditor if p.folder().source.is_remote() => Some("needs_local"),
+            ExternalEditor if p.folder().source.is_remote() => Some("menu.requires.local"),
             Copy | Move | CopyTo | MoveTo | Delete if !p.has_selection() || !p.ready() => {
-                Some("needs_selection")
+                Some("menu.requires.selection")
             }
-            Copy | Move if self.destination(cx).is_none() => Some("needs_destination"),
-            Create if !p.can_create() => Some("needs_dir"),
-            Mark | Measure if p.current().is_none() || !p.ready() => Some("needs_selection"),
-            Computer if p.folder().source.is_remote() => Some("needs_local"),
-            Quick if self.preview.is_none() && p.on_parent() => Some("needs_selection"),
-            Reopen if self.closed.is_empty() => Some("menu_no_closed"),
-            Manage if self.settings.bars.commands.is_empty() => Some("no_commands"),
+            Copy | Move if self.destination(cx).is_none() => Some("menu.requires.destination"),
+            Create if !p.can_create() => Some("menu.requires.dir"),
+            Mark | Measure if p.current().is_none() || !p.ready() => {
+                Some("menu.requires.selection")
+            }
+            Computer if p.folder().source.is_remote() => Some("menu.requires.local"),
+            Quick if self.preview.is_none() && p.on_parent() => Some("menu.requires.selection"),
+            Reopen if self.closed.is_empty() => Some("menu.no_closed"),
+            Manage if self.settings.bars.commands.is_empty() => Some("menu.no_commands"),
             SendCommand | LockAll if !self.files.values().any(|slot| slot.shell.is_some()) => {
-                Some("terminal_missing")
+                Some("terminal.missing")
             }
-            TerminalLock if slot.shell.is_none() => Some("terminal_missing"),
-            Close | CloseTab | Session if self.locked(self.active, cx) => Some("terminal_locked"),
+            TerminalLock if slot.shell.is_none() => Some("terminal.missing"),
+            Close | CloseTab | Session if self.locked(self.active, cx) => {
+                Some("terminal.lock.locked")
+            }
             Close
                 if self.groups[&self.group(self.active)]
                     .tabs
                     .iter()
                     .any(|id| self.files[id].pinned) =>
             {
-                Some("unpin_first")
+                Some("pane.unpin_first")
             }
-            CloseTab if slot.pinned => Some("unpin_first"),
-            Swap if self.groups.len() < 2 => Some("needs_another"),
+            CloseTab if slot.pinned => Some("pane.unpin_first"),
+            Swap if self.groups.len() < 2 => Some("menu.requires.another"),
             ResetTab
                 if slot.temporary_options == Default::default()
                     && p.design_override().is_none()
                     && p.columns() == &self.settings.columns_for(self.group(self.active)) =>
             {
-                Some("already_default")
+                Some("settings.already_default")
             }
-            Undo if self.settings.imported.restore.is_none() => Some("no_import"),
-            Session if self.connecting => Some("connecting"),
-            Focus if !self.can_focus_command(cx) => Some("needs_command"),
+            Undo if self.settings.imported.restore.is_none() => Some("import.no_backup"),
+            Session if self.connecting => Some("ssh.connecting"),
+            Focus if !self.can_focus_command(cx) => Some("menu.requires.command"),
             _ => None,
         }
     }
@@ -704,7 +711,7 @@ impl Workspace {
                     Some(design) => label(design.label_key()),
                     None => format!(
                         "{} · {}",
-                        label("design_default"),
+                        label("files.style.default"),
                         label(default.label_key())
                     ),
                 };
@@ -721,7 +728,7 @@ impl Workspace {
                     })
             };
             let mut menu = menu
-                .accessibility_label(label("file_design"))
+                .accessibility_label(label("files.design"))
                 .when_some(previous.clone(), |m, f| m.action_context(f))
                 .min_w((win.rem_size() * 20.).min(win.viewport_size().width - px(16.)))
                 .scrollable(true);
@@ -730,7 +737,7 @@ impl Workspace {
             }
             let owner = owner.clone();
             menu.separator().item(choice(None)).item(
-                PopupMenuItem::new(label("design_preferences")).on_click(move |_, win, cx| {
+                PopupMenuItem::new(label("files.style.preferences")).on_click(move |_, win, cx| {
                     let _ = owner.update(cx, |w, cx| {
                         w.close_menu(win, cx);
                         w.perform(Item::Design, win, cx);
@@ -826,7 +833,7 @@ impl Workspace {
                     let key = row.shortcut(self.settings.legacy_pane_keys);
                     let why = self.reason(cmd, cx);
                     let title = if cmd == Item::Focus && self.command_available(self.active, cx) {
-                        label("menu_cmdline")
+                        label("menu.items.cmdline")
                     } else {
                         row.title()
                     };
@@ -859,9 +866,9 @@ impl Workspace {
                     menu = menu.separator();
                 }
                 menu = menu.label(label(if self.addon_file_available(cx) {
-                    "plugins_commands_file"
+                    "plugins.commands_file"
                 } else {
-                    "plugins_commands"
+                    "plugins.commands"
                 }));
                 for addon in addons {
                     let id = addon.id.as_str();
@@ -1036,7 +1043,7 @@ impl Workspace {
         } else {
             "preferences"
         };
-        let title = label("window_new");
+        let title = label("window.new");
         div()
             .flex()
             .items_center()
@@ -1046,7 +1053,7 @@ impl Workspace {
                 let reason = self.reason(Item::Search, cx);
                 let mut tip = format!(
                     "{}  {} · {}",
-                    label("search_files"),
+                    label("search.files"),
                     itinavis::shortcut("Ctrl+F"),
                     itinavis::shortcut("Alt+F7")
                 );
@@ -1054,12 +1061,12 @@ impl Workspace {
                     tip.push_str(&format!(" · {}", label(reason)));
                 }
                 d.child(
-                    Button::new("search_files")
+                    Button::new("search.files")
                         .occlude()
                         .custom(variant)
                         .small()
                         .icon(IconName::Search)
-                        .accessibility_label(label("search_files"))
+                        .accessibility_label(label("search.files"))
                         .tooltip(tip)
                         .disabled(reason.is_some())
                         .on_click(cx.listener(|w, _, win, cx| w.perform(Item::Search, win, cx))),
@@ -1074,10 +1081,10 @@ impl Workspace {
                     .custom(variant)
                     .small()
                     .icon(assets::IconName::Settings)
-                    .accessibility_label(label("settings"))
+                    .accessibility_label(label("menu.settings"))
                     .tooltip(format!(
                         "{}  {}",
-                        label("settings"),
+                        label("menu.settings"),
                         itinavis::shortcut("Ctrl+,")
                     ))
                     .on_click(cx.listener(|w, _, win, cx| w.preferences(win, cx))),

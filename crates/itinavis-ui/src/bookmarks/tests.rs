@@ -45,7 +45,7 @@ async fn favorites_drag_rename_group_and_open_by_name(cx: &mut TestAppContext) {
                 "files-menu" => win.click(key, cx),
                 "favorites" => {
                     let mut menu = win.within("popup-menu");
-                    let title = itinavis::label("bookmarks");
+                    let title = itinavis::label("bookmarks.title");
                     let index = (0usize..)
                         .map_while(|i| menu.try_find(i))
                         .position(|item| item.label() == Some(title.as_str()))
@@ -53,9 +53,8 @@ async fn favorites_drag_rename_group_and_open_by_name(cx: &mut TestAppContext) {
                     menu.hover(index, cx);
                 }
                 "drag" => win.drag_to(("bookmark-drag", 1usize), ("bookmark-drag", 0usize), cx),
-                "bookmark-manage" | "bookmark-edit" | "ok" | "bookmark_name" | "bookmark_group" => {
-                    win.click(key, cx)
-                }
+                "bookmark-manage" | "bookmark-edit" | "ok" | "bookmarks.name"
+                | "bookmarks.group" => win.click(key, cx),
                 "Project" | "Work" => win.input(key, cx),
                 "clear-command-filter" => {
                     assert!(win.find(("bookmark-drag", 0usize)).visible());
@@ -87,9 +86,9 @@ async fn favorites_drag_rename_group_and_open_by_name(cx: &mut TestAppContext) {
     );
     for key in [
         "bookmark-edit",
-        "bookmark_name",
+        "bookmarks.name",
         "Project",
-        "bookmark_group",
+        "bookmarks.group",
         "Work",
         "ok",
         "escape",

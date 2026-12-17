@@ -9,25 +9,28 @@ use itinavis_ui_components::DropdownMenu;
 use std::collections::HashMap;
 
 const OPS: &[(Op, &str)] = &[
-    (Op::Contains, "search_plugin_contains"),
-    (Op::NotContains, "search_plugin_not_contains"),
-    (Op::ContainsCase, "search_plugin_contains_case"),
-    (Op::NotContainsCase, "search_plugin_not_contains_case"),
-    (Op::Equal, "search_plugin_equal"),
-    (Op::NotEqual, "search_plugin_not_equal"),
-    (Op::EqualCase, "search_plugin_equal_case"),
-    (Op::NotEqualCase, "search_plugin_not_equal_case"),
-    (Op::Regex, "search_plugin_regex"),
-    (Op::NotRegex, "search_plugin_not_regex"),
-    (Op::Less, "search_plugin_lt"),
-    (Op::LessEqual, "search_plugin_le"),
-    (Op::Greater, "search_plugin_gt"),
-    (Op::GreaterEqual, "search_plugin_ge"),
+    (Op::Contains, "search.plugin.operator.contains"),
+    (Op::NotContains, "search.plugin.operator.not_contains"),
+    (Op::ContainsCase, "search.plugin.operator.contains_case"),
+    (
+        Op::NotContainsCase,
+        "search.plugin.operator.not_contains_case",
+    ),
+    (Op::Equal, "search.plugin.operator.equal"),
+    (Op::NotEqual, "search.plugin.operator.not_equal"),
+    (Op::EqualCase, "search.plugin.operator.equal_case"),
+    (Op::NotEqualCase, "search.plugin.operator.not_equal_case"),
+    (Op::Regex, "search.plugin.operator.regex"),
+    (Op::NotRegex, "search.plugin.operator.not_regex"),
+    (Op::Less, "search.plugin.operator.lt"),
+    (Op::LessEqual, "search.plugin.operator.le"),
+    (Op::Greater, "search.plugin.operator.gt"),
+    (Op::GreaterEqual, "search.plugin.operator.ge"),
 ];
 
 const PAIR_OPS: &[(Op, &str)] = &[
-    (Op::Equal, "search_plugin_pair_yes"),
-    (Op::NotEqual, "search_plugin_pair_no"),
+    (Op::Equal, "search.plugin.fields.pair_yes"),
+    (Op::NotEqual, "search.plugin.fields.pair_no"),
 ];
 
 struct Row {
@@ -40,7 +43,7 @@ impl Row {
     fn new(rule: Rule, win: &mut Window, cx: &mut Context<Search>) -> Self {
         let input = cx.new(|cx| {
             InputState::new(win, cx)
-                .placeholder(label("search_plugin_value"))
+                .placeholder(label("search.plugin.value"))
                 .default_value(rule.value)
         });
         cx.subscribe(&input, |s, _, event, cx| {
@@ -275,15 +278,15 @@ impl Search {
             fields::available(local)
                 .find(|(k, _)| *k == field.name)
                 .map_or_else(
-                    || label("search_plugin_missing_field"),
+                    || label("search.plugin.error.missing_field"),
                     |(_, key)| label(key),
                 )
         } else if !local || addon.is_none() {
-            label("search_plugin_missing_field")
+            label("search.plugin.error.missing_field")
         } else {
             match self.plugins.catalogs.get(&provider) {
-                Some(Catalog::Loading) => label("loading"),
-                Some(Catalog::Failed) => label("search_plugin_retry"),
+                Some(Catalog::Loading) => label("status.loading"),
+                Some(Catalog::Failed) => label("search.plugin.retry"),
                 _ => field.name.replace('.', " · "),
             }
         };
@@ -292,7 +295,7 @@ impl Search {
             .flex_1()
             .min_w(rems(14.))
             .child(div().min_w_0().w(relative(0.4)).child(self.plugin_picker(
-                "search_plugin_provider",
+                "search.plugin.provider",
                 target,
                 title,
                 move |_| {
@@ -311,7 +314,7 @@ impl Search {
                 cx,
             )))
             .child(div().min_w_0().flex_1().child(self.plugin_picker(
-                "search_plugin_field",
+                "search.plugin.field",
                 target,
                 field_title,
                 move |editor| {
@@ -339,7 +342,7 @@ impl Search {
                             .collect()
                     } else {
                         addon
-                            .map(|a| (label("search_plugin_load"), false, Choice::Provider(a)))
+                            .map(|a| (label("search.plugin.load"), false, Choice::Provider(a)))
                             .into_iter()
                             .collect()
                     }
@@ -365,13 +368,13 @@ impl Search {
         let move_rule = |up: bool| {
             let (id, icon, new) = if up {
                 (
-                    "search_plugin_up",
+                    "search.plugin.up",
                     assets::IconName::ArrowUp,
                     i.checked_sub(1),
                 )
             } else {
                 (
-                    "search_plugin_down",
+                    "search.plugin.down",
                     assets::IconName::ArrowDown,
                     (i + 1 < self.plugins.rows.len()).then_some(i + 1),
                 )
@@ -400,7 +403,7 @@ impl Search {
                     .flex_1()
                     .min_w(rems(17.))
                     .child(div().w(relative(0.44)).min_w_0().child(self.plugin_picker(
-                        "search_plugin_op",
+                        "search.plugin.op",
                         target,
                         label(operations),
                         move |_| {
@@ -414,10 +417,10 @@ impl Search {
                     .child(
                         div().min_w_0().flex_1().child(
                             Input::new(&rule.input)
-                                .id(("search_plugin_value", key))
+                                .id(("search.plugin.value", key))
                                 .small()
                                 .disabled(!enabled)
-                                .aria_label(format!("{} {}", label("search_plugin_value"), i + 1))
+                                .aria_label(format!("{} {}", label("search.plugin.value"), i + 1))
                                 .cleanable(true),
                         ),
                     ),
@@ -428,13 +431,13 @@ impl Search {
                     .child(move_rule(true))
                     .child(move_rule(false))
                     .child(
-                        Button::new(("search_plugin_delete", key))
+                        Button::new(("search.plugin.delete", key))
                             .small()
                             .compact()
                             .ghost()
                             .icon(assets::IconName::Trash)
-                            .tooltip(label("search_plugin_delete"))
-                            .accessibility_label(label("search_plugin_delete"))
+                            .tooltip(label("search.plugin.delete"))
+                            .accessibility_label(label("search.plugin.delete"))
                             .disabled(!enabled)
                             .on_click(cx.listener(move |s, _, win, cx| {
                                 s.plugins.rows.remove(i);
@@ -451,16 +454,16 @@ impl Search {
 
     pub(in crate::search) fn plugin_form(&self, cx: &Context<Self>) -> Div {
         let editor = &self.plugins;
-        let rules = crate::form_section(label("search_rules"), cx)
+        let rules = crate::form_section(label("search.rules"), cx)
             .gap_2()
             .child(
                 row()
                     .flex_wrap()
                     .gap_3()
                     .child(
-                        Checkbox::new("search_plugin_enable")
+                        Checkbox::new("search.plugin.enable")
                             .checked(editor.enabled)
-                            .label(label("search_plugin_enable"))
+                            .label(label("search.plugin.enable"))
                             .on_click(cx.listener(|s, enabled: &bool, win, cx| {
                                 s.plugins.enabled = *enabled;
                                 s.focus_plugins(win, cx);
@@ -472,10 +475,10 @@ impl Search {
                             .selected_index(Some(usize::from(editor.any)))
                             .disabled(!editor.enabled)
                             .child(
-                                Radio::new("search_plugin_all").label(label("search_plugin_all")),
+                                Radio::new("search.plugin.all").label(label("search.plugin.all")),
                             )
                             .child(
-                                Radio::new("search_plugin_any").label(label("search_plugin_any")),
+                                Radio::new("search.plugin.any").label(label("search.plugin.any")),
                             )
                             .on_click(cx.listener(|s, index: &usize, _, cx| {
                                 s.plugins.any = *index == 1;
@@ -496,12 +499,12 @@ impl Search {
                 row()
                     .flex_wrap()
                     .child(
-                        Button::new("search_plugin_add")
+                        Button::new("search.plugin.add")
                             .small()
                             .compact()
                             .icon(assets::IconName::Plus)
                             .disabled(editor.rows.len() >= MAX_RULES)
-                            .label(label("search_plugin_add"))
+                            .label(label("search.plugin.add"))
                             .on_click(cx.listener(|s, _, win, cx| {
                                 if !s.plugins.enabled {
                                     s.plugins.enabled = true;
@@ -518,7 +521,7 @@ impl Search {
                         div()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child(label("search_plugin_hint")),
+                            .child(label("search.plugin.hint")),
                     ),
             );
         div()
@@ -528,13 +531,13 @@ impl Search {
             .min_w_0()
             .child(rules)
             .child(
-                crate::form_section(label("search_duplicates"), cx).child(
+                crate::form_section(label("search.duplicates.title"), cx).child(
                     row()
                         .flex_wrap()
                         .child(
-                            Checkbox::new("search_plugin_duplicate")
+                            Checkbox::new("search.plugin.duplicate")
                                 .checked(self.rules.dup_plugin)
-                                .label(label("search_plugin_duplicate"))
+                                .label(label("search.plugin.duplicate"))
                                 .on_click(cx.listener(|s, enabled: &bool, _, cx| {
                                     s.rules.dup_plugin = *enabled;
                                     s.reset(cx);

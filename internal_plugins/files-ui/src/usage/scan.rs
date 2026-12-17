@@ -142,7 +142,7 @@ impl FilePane {
                         match result {
                             Ok((report, counts)) => pane.finish_scan(&job, report, counts, cx),
                             Err(e) => {
-                                let error = format!("{} · {e}", label("failed"));
+                                let error = format!("{} · {e}", label("status.failed"));
                                 pane.sizes.errors.insert(job.path, error.clone());
                                 pane.report = Some(error);
                             }

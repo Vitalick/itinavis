@@ -12,12 +12,12 @@ impl Workspace {
             dialog
                 .confirm()
                 .title(label(cmd.label()))
-                .footer(commands::buttons("apply"))
+                .footer(commands::buttons("common.apply"))
                 .child(
                     Input::new(&mask)
                         .cleanable(true)
                         .id("selection-mask")
-                        .aria_label(label("filter")),
+                        .aria_label(label("filter.title")),
                 )
                 .on_ok(move |_, _, cx| {
                     let value = mask.read(cx).value();
@@ -95,11 +95,13 @@ impl Workspace {
                             .aria_label(label(cmd.label()))
                             .readonly(true),
                     )
-                    .child(Button::new("copy-help").label(label("copy")).on_click(
-                        move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(report.clone()))
-                        },
-                    ))
+                    .child(
+                        Button::new("copy-help")
+                            .label(label("common.copy"))
+                            .on_click(move |_, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(report.clone()))
+                            }),
+                    )
             });
             return;
         }
@@ -111,7 +113,7 @@ impl Workspace {
             if cmd == Item::About {
                 return dialog
                     .child(format!("Itinavis {}", env!("CARGO_PKG_VERSION")))
-                    .child(label("about_text"));
+                    .child(label("menu.about_text"));
             }
             let mut rows = div()
                 .max_h(win.viewport_size().height * 0.60)
@@ -139,18 +141,18 @@ impl Workspace {
                     rows = rows.child(shortcut_row(item.menu_title(), shortcut, cx));
                 }
             }
-            rows = rows.child(heading("menu_extra_keys"));
+            rows = rows.child(heading("menu.commands.extra_keys"));
             for (key, binding, command) in [
-                ("menu_rename", "Shift+F6", Some(Item::Rename)),
-                ("search_files", "Alt+F7", Some(Item::Search)),
-                ("right_menu", "Shift+F10", Some(Item::Open)),
-                ("menu_delete", "Delete", Some(Item::Delete)),
-                ("drive_choose", "Alt+F1 / Alt+F2", Some(Item::Drive)),
-                ("pref_switch_tabs", "Ctrl+Tab / Ctrl+Shift+Tab", None),
-                ("next", "Tab", None),
-                ("menu_activate", "Alt / F10", None),
+                ("menu.items.rename", "Shift+F6", Some(Item::Rename)),
+                ("search.files", "Alt+F7", Some(Item::Search)),
+                ("selection.right_menu", "Shift+F10", Some(Item::Open)),
+                ("menu.items.delete", "Delete", Some(Item::Delete)),
+                ("drives.choose", "Alt+F1 / Alt+F2", Some(Item::Drive)),
+                ("settings.tabs.switch", "Ctrl+Tab / Ctrl+Shift+Tab", None),
+                ("pane.next", "Tab", None),
+                ("menu.items.activate", "Alt / F10", None),
             ] {
-                if key == "menu_activate" && cx.platform_info().is_mac() {
+                if key == "menu.items.activate" && cx.platform_info().is_mac() {
                     continue;
                 }
                 if command.is_none_or(Item::available) {
@@ -190,7 +192,7 @@ impl Workspace {
                             .child(
                                 Button::new(("edit-run", i))
                                     .small()
-                                    .label(label("edit"))
+                                    .label(label("common.edit"))
                                     .on_click(move |_, win, cx| {
                                         win.close_dialog(cx);
                                         let _ = edit
@@ -200,7 +202,7 @@ impl Workspace {
                             .child(
                                 Button::new(("remove-run", i))
                                     .small()
-                                    .label(label("remove_action"))
+                                    .label(label("menu.remove_action"))
                                     .on_click(move |_, win, cx| {
                                         let _ = remove.update(cx, |w, cx| {
                                             let mut next = w.settings.clone();
@@ -215,7 +217,7 @@ impl Workspace {
                             ),
                     );
                 }
-                dialog.title(label("menu_manage")).child(rows)
+                dialog.title(label("menu.commands.manage")).child(rows)
             });
         } else {
             self.edit_launcher(None, win, cx);
@@ -250,20 +252,20 @@ impl Workspace {
             let body = body.clone();
             dialog
                 .confirm()
-                .title(label("menu_add_command"))
-                .description(label("launch_help"))
-                .footer(commands::buttons("apply"))
-                .child(label("name"))
+                .title(label("menu.commands.add_command"))
+                .description(label("menu.launch_help"))
+                .footer(commands::buttons("common.apply"))
+                .child(label("columns.name"))
                 .child(
                     Input::new(&name)
                         .id("launcher-name")
-                        .aria_label(label("name")),
+                        .aria_label(label("columns.name")),
                 )
-                .child(label("command"))
+                .child(label("command.title"))
                 .child(
                     Input::new(&body)
                         .id("launcher-command")
-                        .aria_label(label("command")),
+                        .aria_label(label("command.title")),
                 )
                 .on_ok(move |_, _, cx| {
                     let name = name.read(cx).value().trim().to_owned();
@@ -305,7 +307,7 @@ impl Workspace {
             dialog
                 .confirm()
                 .title(action.name.clone())
-                .footer(commands::buttons("run_action"))
+                .footer(commands::buttons("menu.run_action"))
                 .description(format!("{}\n{}", path.display(), text))
                 .on_ok(move |_, _, cx| {
                     owner

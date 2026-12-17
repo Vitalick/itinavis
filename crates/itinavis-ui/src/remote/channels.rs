@@ -324,8 +324,8 @@ impl Workspace {
         Button::new(("tab-cd", id))
             .small()
             .ghost()
-            .label(label("terminal_cd_here"))
-            .tooltip(label("terminal_cd_here_hint"))
+            .label(label("terminal.directory.cd_here"))
+            .tooltip(label("terminal.directory.cd_here_hint"))
             .on_click(cx.listener(move |w, _, win, cx| w.cd_here(id, win, cx)))
     }
 
@@ -357,7 +357,7 @@ impl Workspace {
     /// Switching focus doesn't ask the shell to report its current directory.
     pub(crate) fn focus_files(&mut self, id: PaneId, win: &mut Window, cx: &mut Context<Self>) {
         if !self.terminal_files_enabled(id) {
-            self.notice = Some(label("plugin_unavailable"));
+            self.notice = Some(label("plugins.unavailable"));
             cx.notify();
             return;
         }
@@ -376,7 +376,7 @@ impl Workspace {
             self.open_linked_files(id, win, cx);
         } else if let Some(path) = view.local_start() {
             self.show_terminal_folder(id, Some(path), false, win, cx);
-            self.notice = Some(label("terminal_initial_dir"));
+            self.notice = Some(label("terminal.directory.initial_dir"));
         }
     }
 
@@ -457,7 +457,7 @@ impl Workspace {
 
     fn shell_files(&mut self, id: PaneId, both: bool, win: &mut Window, cx: &mut Context<Self>) {
         if !self.terminal_files_enabled(id) {
-            self.notice = Some(label("plugin_unavailable"));
+            self.notice = Some(label("plugins.unavailable"));
             cx.notify();
             return;
         }
@@ -481,7 +481,7 @@ impl Workspace {
                 if self.terminal_target(id, cx).is_some() {
                     None
                 } else {
-                    self.notice = Some(label("terminal_initial_dir"));
+                    self.notice = Some(label("terminal.directory.initial_dir"));
                     view.local_start()
                 }
             }
@@ -502,9 +502,9 @@ impl Workspace {
                 let path = path.clone();
                 dialog
                     .confirm()
-                    .title(label("terminal_network_dir"))
+                    .title(label("terminal.directory.network_dir"))
                     .description(path.display().to_string())
-                    .footer(commands::buttons("open"))
+                    .footer(commands::buttons("common.open"))
                     .on_ok(move |_, win, cx| {
                         let _ = owner.update(cx, |w, cx| {
                             if w.files.get(&id).and_then(|s| s.shell.as_ref()) == Some(&shell)
@@ -534,14 +534,14 @@ impl Workspace {
         let axis = shell.read(cx).file_axis;
         let opened = path
             .as_ref()
-            .map(|p| format!("{} · {}", label("shell_files"), p.display()));
+            .map(|p| format!("{} · {}", label("terminal.shell.files"), p.display()));
         self.expanded = false;
         let target = if let Some(target) = self.terminal_target(id, cx).filter(|target| {
             let pane = self.files[target].pane.read(cx);
             !pane.path_locked() || path.as_ref().is_none_or(|p| *p == pane.folder().path)
         }) {
             if self.locked(target, cx) {
-                self.notice = Some(label("terminal_locked"));
+                self.notice = Some(label("terminal.lock.locked"));
                 cx.notify();
                 return;
             }
@@ -616,7 +616,7 @@ impl Workspace {
             if enabled(Plugin::LocalTerminal) {
                 self.clone_local_terminal(id, split, win, cx);
             } else {
-                self.notice = Some(label("plugin_unavailable"));
+                self.notice = Some(label("plugins.unavailable"));
                 cx.notify();
             }
             return;
@@ -624,7 +624,7 @@ impl Workspace {
         if live.has_ssh_transport()
             && ((terminal && !live.has_terminal()) || (!terminal && !enabled(Plugin::Sftp)))
         {
-            self.notice = Some(label("plugin_unavailable"));
+            self.notice = Some(label("plugins.unavailable"));
             cx.notify();
             return;
         }
@@ -688,7 +688,7 @@ impl Workspace {
                     && w.active == id
                     && let Err(error) = &result
                 {
-                    w.notice = Some(format!("{} · {error}", label("connection_error")));
+                    w.notice = Some(format!("{} · {error}", label("ssh.connection_error")));
                     cx.notify();
                     return;
                 }
@@ -752,7 +752,7 @@ impl Workspace {
                         }
                     }
                     Err(error) => {
-                        w.notice = Some(format!("{} · {error}", label("connection_error")))
+                        w.notice = Some(format!("{} · {error}", label("ssh.connection_error")))
                     }
                 }
                 cx.notify();
@@ -850,13 +850,13 @@ impl Workspace {
                                 .ghost()
                                 .tooltip(format!(
                                     "{}  {}",
-                                    label("shell_files_hint"),
+                                    label("terminal.shell.files_hint"),
                                     itinavis::shortcut("Ctrl+Shift+F")
                                 ))
                                 .label(label(if shell.read(cx).loading_files {
-                                    "terminal_folder_loading"
+                                    "terminal.directory.folder_loading"
                                 } else {
-                                    "shell_files"
+                                    "terminal.shell.files"
                                 }))
                                 .on_click(cx.listener(move |w, _, win, cx| {
                                     w.open_linked_files(id, win, cx)
@@ -870,8 +870,8 @@ impl Workspace {
                                 .small()
                                 .ghost()
                                 .icon(IconName::Folder)
-                                .accessibility_label(label("shell_cd"))
-                                .tooltip(label("shell_cd_hint"))
+                                .accessibility_label(label("terminal.shell.cd"))
+                                .tooltip(label("terminal.shell.cd_hint"))
                                 .on_click(cx.listener(move |w, _, win, cx| {
                                     w.terminal_to_pane(id, win, cx)
                                 })),
@@ -888,8 +888,8 @@ impl Workspace {
                                 } else {
                                     IconName::PanelRight
                                 })
-                                .accessibility_label(label("terminal_files_beside"))
-                                .tooltip(label("terminal_files_beside"))
+                                .accessibility_label(label("terminal.layout.files_beside"))
+                                .tooltip(label("terminal.layout.files_beside"))
                                 .on_click(cx.listener(move |w, _, win, cx| {
                                     w.show_files_and_terminal(id, win, cx)
                                 })),
@@ -906,13 +906,17 @@ impl Workspace {
                                 IconName::WindowMaximize
                             })
                             .accessibility_label(label(if self.expanded {
-                                "restore"
+                                "terminal.restore"
                             } else {
-                                "maximize"
+                                "terminal.maximize"
                             }))
                             .tooltip(format!(
                                 "{}  {}",
-                                label(if self.expanded { "restore" } else { "maximize" }),
+                                label(if self.expanded {
+                                    "terminal.restore"
+                                } else {
+                                    "terminal.maximize"
+                                }),
                                 itinavis::shortcut("Ctrl+Shift+Enter")
                             ))
                             .on_click(cx.listener(move |w, _, win, cx| {

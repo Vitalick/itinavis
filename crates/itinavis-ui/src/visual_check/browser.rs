@@ -90,13 +90,13 @@ fn places(cx: &mut gpui_kit::App) -> gpui_kit::AnyEntity {
     })
     .collect();
     let places = [
-        ("place_home", r"C:\Студия"),
-        ("place_desktop", r"C:\Студия\Рабочий стол"),
-        ("place_downloads", r"C:\Студия\Загрузки"),
-        ("place_documents", r"C:\Студия\Документы"),
-        ("place_pictures", r"C:\Студия\Изображения"),
-        ("place_music", r"C:\Студия\Музыка"),
-        ("place_video", r"C:\Студия\Видео"),
+        ("places.home", r"C:\Студия"),
+        ("places.desktop", r"C:\Студия\Рабочий стол"),
+        ("places.downloads", r"C:\Студия\Загрузки"),
+        ("places.documents", r"C:\Студия\Документы"),
+        ("places.pictures", r"C:\Студия\Изображения"),
+        ("places.music", r"C:\Студия\Музыка"),
+        ("places.video", r"C:\Студия\Видео"),
     ]
     .into_iter()
     .map(|(key, path)| (key, path.into()))
@@ -203,7 +203,7 @@ fn browser_design_snapshots() {
                                             win.try_find(id).is_some_and(|el| el.visible())
                                         })
                                         && (design == FileDesign::Classic
-                                            || ["file-places", "place_home"].into_iter().all(
+                                            || ["file-places", "places.home"].into_iter().all(
                                                 |id| {
                                                     win.try_find(id).is_some_and(|el| el.visible())
                                                 },
@@ -270,7 +270,7 @@ fn browser_design_snapshots() {
                     cx.update_window(window, |_, win, cx| {
                         win.render_frame(cx);
                         if name == "space" {
-                            win.click("job_current", cx);
+                            win.click("activity.current", cx);
                         } else if name == "search" {
                             win.input("*.pdf", cx);
                             win.click("search-go", cx);

@@ -125,9 +125,9 @@ impl Shell {
             let owner = owner.clone();
             dialog
                 .confirm()
-                .title(label("terminal_hex"))
-                .child(label("terminal_hex_warning"))
-                .footer(commands::buttons("start"))
+                .title(label("terminal.hex.title"))
+                .child(label("terminal.hex.warning"))
+                .footer(commands::buttons("common.start"))
                 .on_ok(move |_, win, cx| {
                     let owner = owner.clone();
                     win.defer(cx, move |win, cx| {
@@ -149,7 +149,7 @@ impl Shell {
         win.open_dialog(cx, move |dialog, win, _| {
             let owner = owner.clone();
             dialog
-                .title(label("terminal_hex"))
+                .title(label("terminal.hex.title"))
                 .width((win.viewport_size().width - px(32.)).min(win.rem_size() * 52.))
                 .child(view.clone())
                 .on_close(move |_, _, cx| {
@@ -166,22 +166,22 @@ impl Shell {
 impl Render for Inspector {
     fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.cleared {
-            return div().child(label("terminal_locked"));
+            return div().child(label("terminal.lock.locked"));
         }
         let buffer = self.displayed();
         let text = if buffer.bytes.is_empty() {
             label(if self.disconnected {
-                "disconnected"
+                "terminal.disconnected"
             } else {
-                "terminal_hex_wait"
+                "terminal.hex.wait"
             })
         } else {
             buffer.page(self.page)
         };
         let pause = if self.frozen.is_some() {
-            "resume"
+            "common.resume"
         } else {
-            "pause"
+            "common.pause"
         };
         let mut controls = div().flex().flex_wrap().gap_2().items_center().child(
             Button::new("hex-pause")
@@ -194,11 +194,11 @@ impl Render for Inspector {
         );
         for (key, older, disabled) in [
             (
-                "terminal_hex_previous",
+                "terminal.hex.previous",
                 true,
                 (self.page + 1) * PAGE >= buffer.bytes.len(),
             ),
-            ("terminal_hex_next", false, self.page == 0),
+            ("terminal.hex.next", false, self.page == 0),
         ] {
             controls = controls.child(
                 Button::new(key)
@@ -221,14 +221,16 @@ impl Render for Inspector {
                     .child(
                         Button::new("hex-clear")
                             .small()
-                            .label(label("terminal_hex_clear"))
+                            .label(label("terminal.hex.clear"))
                             .on_click(cx.listener(|view, _, _, cx| {
                                 view.clear();
                                 cx.notify();
                             })),
                     )
                     .child(itinavis_files_ui::format_size(buffer.total, true))
-                    .when(self.disconnected, |d| d.child(label("disconnected"))),
+                    .when(self.disconnected, |d| {
+                        d.child(label("terminal.disconnected"))
+                    }),
             )
             .child(
                 div()

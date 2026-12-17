@@ -128,12 +128,12 @@ async fn restored_local_badge_tracks_launch_and_returns_to_offline_on_failure(
             });
             assert!(
                 w.tab_hint_text(id, cx)
-                    .contains(&itinavis::label("snapshot_offline"))
+                    .contains(&itinavis::label("snapshot.offline"))
             );
             w.restore_local_terminal(id, None, win, cx);
             assert!(
                 w.tab_hint_text(id, cx)
-                    .contains(&itinavis::label("connecting"))
+                    .contains(&itinavis::label("ssh.connecting"))
             );
         });
     })
@@ -147,7 +147,7 @@ async fn restored_local_badge_tracks_launch_and_returns_to_offline_on_failure(
         ));
         assert!(
             w.tab_hint_text(w.active, cx)
-                .contains(&itinavis::label("snapshot_offline"))
+                .contains(&itinavis::label("snapshot.offline"))
         );
     });
 }

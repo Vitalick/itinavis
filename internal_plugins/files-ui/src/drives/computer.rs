@@ -64,26 +64,26 @@ pub struct DriveStyle {
     icon: Option<String>,
 }
 
-const ICONS: [(&str, assets::IconName); 5] = [
-    ("drive_local", assets::IconName::HardDrive),
-    ("drive_removable", assets::IconName::Usb),
-    ("drive_network", assets::IconName::Network),
-    ("drive_cloud", assets::IconName::Cloud),
-    ("drive_optical", assets::IconName::Disc),
+const ICONS: [(&str, &str, assets::IconName); 5] = [
+    ("drive_local", "drives.local", assets::IconName::HardDrive),
+    ("drive_removable", "drives.removable", assets::IconName::Usb),
+    ("drive_network", "drives.network", assets::IconName::Network),
+    ("drive_cloud", "drives.cloud", assets::IconName::Cloud),
+    ("drive_optical", "drives.optical", assets::IconName::Disc),
 ];
 
 /// Native folder shortcuts. Run this lookup on a background executor.
 pub fn system_places() -> Vec<(&'static str, PathBuf)> {
     let mut seen = HashSet::new();
     [
-        ("place_home", dirs::home_dir()),
-        ("place_desktop", dirs::desktop_dir()),
-        ("place_downloads", dirs::download_dir()),
-        ("place_documents", dirs::document_dir()),
-        ("place_pictures", dirs::picture_dir()),
-        ("place_music", dirs::audio_dir()),
-        ("place_video", dirs::video_dir()),
-        ("place_temp", Some(std::env::temp_dir())),
+        ("places.home", dirs::home_dir()),
+        ("places.desktop", dirs::desktop_dir()),
+        ("places.downloads", dirs::download_dir()),
+        ("places.documents", dirs::document_dir()),
+        ("places.pictures", dirs::picture_dir()),
+        ("places.music", dirs::audio_dir()),
+        ("places.video", dirs::video_dir()),
+        ("places.temp", Some(std::env::temp_dir())),
     ]
     .into_iter()
     .filter_map(|(key, path)| {
@@ -112,7 +112,7 @@ impl FilePane {
             return;
         }
         if self.path_locked {
-            self.error = Some(label("tab_path_locked"));
+            self.error = Some(label("tabs.status.path_locked"));
             cx.notify();
             return;
         }
@@ -275,8 +275,8 @@ impl FilePane {
             .and_then(|id| {
                 ICONS
                     .iter()
-                    .find(|(key, _)| id == key)
-                    .map(|(_, icon)| icon)
+                    .find(|(key, _, _)| id == key)
+                    .map(|(_, _, icon)| icon)
             });
         if custom.is_none()
             && let Some(image) = self
@@ -308,17 +308,17 @@ impl FilePane {
             let target = target.clone();
             dialog
                 .confirm()
-                .title(label("drive_personal"))
+                .title(label("drives.format.personal"))
                 .footer(itinavis_ui_components::DialogButtons::new(
-                    label("apply"),
-                    label("cancel"),
+                    label("common.apply"),
+                    label("common.cancel"),
                 ))
                 .child(
                     Input::new(&name)
                         .id("volume-name")
-                        .aria_label(label("drive_custom_name")),
+                        .aria_label(label("drives.format.custom_name")),
                 )
-                .child(div().text_xs().child(label("drive_custom_hint")))
+                .child(div().text_xs().child(label("drives.format.custom_hint")))
                 .on_ok(move |_, _, cx| {
                     let name = field.read(cx).value().trim().to_owned();
                     let _ = target.update(cx, |p, cx| {
@@ -339,22 +339,24 @@ impl FilePane {
             .small()
             .ghost()
             .icon(assets::IconName::Settings)
-            .accessibility_label(label("drive_personal"))
-            .tooltip(label("drive_personal"))
+            .accessibility_label(label("drives.format.personal"))
+            .tooltip(label("drives.format.personal"))
             .dropdown_menu(move |mut menu, _, _| {
                 let target = owner.clone();
                 let volume = drive.clone();
                 menu = menu
-                    .item(PopupMenuItem::new(label("drive_custom_name")).on_click(
-                        move |_, win, cx| {
-                            let _ = target.update(cx, |p, cx| p.drive_style(&volume, win, cx));
-                        },
-                    ))
+                    .item(
+                        PopupMenuItem::new(label("drives.format.custom_name")).on_click(
+                            move |_, win, cx| {
+                                let _ = target.update(cx, |p, cx| p.drive_style(&volume, win, cx));
+                            },
+                        ),
+                    )
                     .separator();
-                for (id, icon) in ICONS {
+                for (id, caption, icon) in ICONS {
                     let target = owner.clone();
                     let key = key.clone();
-                    menu = menu.item(PopupMenuItem::new(label(id)).icon(icon).on_click(
+                    menu = menu.item(PopupMenuItem::new(label(caption)).icon(icon).on_click(
                         move |_, _, cx| {
                             let _ = target.update(cx, |p, cx| {
                                 p.columns.drives.entry(key.clone()).or_default().icon =
@@ -367,14 +369,14 @@ impl FilePane {
                 let target = owner.clone();
                 let key = key.clone();
                 menu.separator()
-                    .item(
-                        PopupMenuItem::new(label("drive_reset")).on_click(move |_, _, cx| {
+                    .item(PopupMenuItem::new(label("drives.format.reset")).on_click(
+                        move |_, _, cx| {
                             let _ = target.update(cx, |p, cx| {
                                 p.columns.drives.remove(&key);
                                 p.commit_columns(cx);
                             });
-                        }),
-                    )
+                        },
+                    ))
             })
     }
 
@@ -383,11 +385,11 @@ impl FilePane {
         let usage = drive.and_then(|d| d.space).and_then(drive_usage);
         let (icon, name, subtitle, path) = if let Some(d) = drive {
             let description = usage.map_or_else(
-                || label("drive_unavailable"),
+                || label("drives.unavailable"),
                 |(s, _)| {
                     format!(
                         "{} {} / {}",
-                        label("drive_free"),
+                        label("drives.free"),
                         format_size(s.available, false),
                         format_size(s.total, false)
                     )
@@ -419,7 +421,7 @@ impl FilePane {
         {
             (
                 FileIcon::local_folder(path).into_any_element(),
-                format!("{} · {}", label("place_explorer"), self.short_root(path)),
+                format!("{} · {}", label("places.explorer"), self.short_root(path)),
                 self.path_label(path).to_string(),
                 path.clone(),
             )
@@ -429,7 +431,7 @@ impl FilePane {
         let progress = usage.map(|(_, percent)| {
             Progress::new(("drive-usage", ix))
                 .xsmall()
-                .accessibility_label(format!("{name} · {}", label("drive_used")))
+                .accessibility_label(format!("{name} · {}", label("drives.used")))
                 .value(percent)
         });
         let hover = cx.theme().list_hover;
@@ -498,9 +500,9 @@ impl FilePane {
                     .bg(cx.theme().list_head)
                     .child(format!(
                         "{} · {}     {} · {}",
-                        label("pref_drives"),
+                        label("settings.sections.drives"),
                         self.drives.items.len(),
-                        label("folder_tree"),
+                        label("files.folders.tree"),
                         self.system_places(cx).len()
                     ))
                     .child(
@@ -508,7 +510,7 @@ impl FilePane {
                             .ghost()
                             .small()
                             .icon(assets::IconName::Bookmark)
-                            .label(label("place_favorites"))
+                            .label(label("places.favorites"))
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(PaneEvent::Bookmarks))),
                     ),
             )

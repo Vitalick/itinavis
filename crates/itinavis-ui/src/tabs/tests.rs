@@ -755,9 +755,9 @@ async fn tab_buttons_and_keys_keep_the_cursor_and_drag_live_panes(cx: &mut TestA
         );
         assert!(menu.size.width < win.rem_size() * 19.);
         assert!(menu.size.height < win.rem_size() * 10.);
-        assert!(win.find(("new_files", 0usize)).visible());
-        assert!(win.find(("new_shell", 0usize)).visible());
-        assert!(win.try_find(("new_sftp", 0usize)).is_none());
+        assert!(win.find(("tabs.new_tab.files", 0usize)).visible());
+        assert!(win.find(("tabs.new_tab.shell", 0usize)).visible());
+        assert!(win.try_find(("tabs.new_tab.sftp", 0usize)).is_none());
         win.press("escape", cx);
     });
     cx.update_window(window, |_, win, cx| {
@@ -777,7 +777,7 @@ async fn tab_buttons_and_keys_keep_the_cursor_and_drag_live_panes(cx: &mut TestA
         assert!(win.try_find("popup-menu").is_none());
         win.click(("tab-add", 0usize), cx);
     });
-    act(cx, |win, cx| win.click(("new_files", 0usize), cx));
+    act(cx, |win, cx| win.click(("tabs.new_tab.files", 0usize), cx));
     let second = cx.update(|cx| {
         let state = w.read(cx);
         assert!(state.tab_popup.is_none());

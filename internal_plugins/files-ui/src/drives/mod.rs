@@ -261,7 +261,7 @@ impl FilePane {
         let previous = window.focused(cx);
         let menu = PopupMenu::build(window, cx, |mut menu, _, cx| {
             menu = menu
-                .accessibility_label(label("drive_choose"))
+                .accessibility_label(label("drives.choose"))
                 .scrollable(true);
             if let Some(focus) = previous {
                 menu = menu.action_context(focus);
@@ -301,7 +301,7 @@ impl FilePane {
             let owner = owner.clone();
             menu = menu
                 .item(
-                    PopupMenuItem::new(label("all_drives"))
+                    PopupMenuItem::new(label("drives.all"))
                         .icon(assets::IconName::Monitor)
                         .checked(self.is_computer())
                         .on_click(move |_, _, cx| {
@@ -324,7 +324,7 @@ impl FilePane {
         if let Some((catalog, _)) = &self.drives.monitor {
             let catalog = catalog.clone();
             menu = menu.separator().item(
-                PopupMenuItem::new(label("drive_refresh"))
+                PopupMenuItem::new(label("drives.refresh"))
                     .icon(IconName::RefreshCw)
                     .on_click(move |_, _, cx| {
                         catalog.update(cx, |catalog, cx| catalog.refresh(true, cx));

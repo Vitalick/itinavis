@@ -146,7 +146,10 @@ fn migration_preserves_scheme_and_paths_across_moves_but_not_across_accounts() {
         }
         assert!(bookmarks::load(&bookmarks, &owner(&p)).unwrap().is_empty());
     }
-    assert_eq!(catalog::save(&path, &old, next), Err("ssh_conflict"));
+    assert_eq!(
+        catalog::save(&path, &old, next),
+        Err("ssh.profile.conflict")
+    );
     catalog::connected(&path, id).unwrap();
     catalog::connected(&path, id).unwrap();
     assert_eq!(catalog::load(&path).unwrap().recent, [id]);
@@ -206,16 +209,16 @@ fn pty_size_and_scrollback_inherit_validate_and_persist_independently() {
     let changed = editor::apply_changes(
         &mut next.profiles[0],
         &patch,
-        &["server_rows", "server_scrollback"].into(),
+        &["server.terminal.rows", "server.terminal.scrollback"].into(),
     );
     assert_eq!(changed.len(), 2);
     assert_eq!(next.profiles[0].prefs.cols, Some(132));
     catalog::save(&path, &old, next.clone()).unwrap();
     assert_eq!(catalog::load(&path).unwrap(), next);
     for (cols, rows, scrollback, key) in [
-        (0, 24, 1, "server_cols_error"),
-        (80, 301, 1, "server_rows_error"),
-        (80, 24, 10_001, "server_scrollback_error"),
+        (0, 24, 1, "server.terminal.cols_error"),
+        (80, 301, 1, "server.terminal.rows_error"),
+        (80, 24, 10_001, "server.terminal.scrollback_error"),
     ] {
         let invalid = Preferences {
             cols: Some(cols),
@@ -255,12 +258,16 @@ fn defaults_are_inherited_and_batch_changes_are_explicit() {
     patch.prefs.mode = Some(Mode::Terminal);
     patch.prefs.double_click = Some(Mode::Files);
     let before = current.clone();
-    let changes = editor::apply_changes(&mut current, &patch, &["port", "server_mode"].into());
+    let changes = editor::apply_changes(
+        &mut current,
+        &patch,
+        &["ssh.port", "server.layout.mode"].into(),
+    );
     assert_eq!(changes.len(), 2);
     assert_eq!(current.port, 22);
     assert_eq!(current.prefs.mode, Some(Mode::Terminal));
     assert_eq!(current.list_action(&prefs), Mode::Both);
-    let fields = ["server_double_click"].into();
+    let fields = ["server.connection.double_click"].into();
     assert_eq!(
         editor::apply_changes(&mut current, &patch, &fields).len(),
         1
@@ -325,12 +332,12 @@ async fn save_update_select_and_confirm_removal_without_reusing_passwords(cx: &m
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert_eq!(form.read(cx).error, Some("ssh_invalid_host"));
+        assert_eq!(form.read(cx).error, Some("ssh.profile.invalid_host"));
         for (field, value) in [
-            ("ssh_name", "Работа"),
-            ("server_group", "Team/A"),
-            ("host", "host.test"),
-            ("user", "me"),
+            ("ssh.profile.name", "Работа"),
+            ("server.groups.title", "Team/A"),
+            ("ssh.host", "host.test"),
+            ("ssh.user", "me"),
         ] {
             win.click(field, cx);
             win.input(value, cx);
@@ -359,14 +366,14 @@ async fn save_update_select_and_confirm_removal_without_reusing_passwords(cx: &m
             cx,
         );
         win.render_frame(cx);
-        win.click("server_options", cx);
+        win.click("server.options", cx);
     })
     .unwrap();
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
 
-        win.click("ssh-scheme", cx);
+        win.click("ssh.profile.scheme", cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -383,7 +390,7 @@ async fn save_update_select_and_confirm_removal_without_reusing_passwords(cx: &m
             m.scrollback
                 .update(cx, |f, cx| f.set_value("oops", win, cx));
             assert!(m.connection(cx).is_none());
-            assert_eq!(m.error, Some("server_scrollback_error"));
+            assert_eq!(m.error, Some("server.terminal.scrollback_error"));
             for (f, value) in [(&m.cols, "121"), (&m.rows, "39"), (&m.scrollback, "0")] {
                 f.update(cx, |f, cx| f.set_value(value, win, cx));
             }
@@ -406,7 +413,7 @@ async fn save_update_select_and_confirm_removal_without_reusing_passwords(cx: &m
     let panel = cx
         .update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            assert!(win.try_find("host").is_none());
+            assert!(win.try_find("ssh.host").is_none());
             assert!(form.read(cx).password.read(cx).value().is_empty());
             let store = form.read(cx).store.clone();
             workspace.update(cx, |w, cx| {
@@ -429,7 +436,7 @@ async fn save_update_select_and_confirm_removal_without_reusing_passwords(cx: &m
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert_eq!(win.find_all("ssh-profiles").len(), 1);
-        assert!(win.find("host").visible());
+        assert!(win.find("ssh.host").visible());
         assert!(win.try_find("ssh-remove").is_none());
         assert!(win.find("pick-server-group").visible());
         win.scroll(
@@ -456,7 +463,7 @@ async fn save_update_select_and_confirm_removal_without_reusing_passwords(cx: &m
         }
         win.click(("server", profile.id as usize), cx);
         win.render_frame(cx);
-        assert!(win.try_find("host").is_none());
+        assert!(win.try_find("ssh.host").is_none());
         let req = panel.update(cx, |m, cx| m.connection(cx)).unwrap();
         assert_eq!(req.profile, Some(profile.id));
         assert!(req.options.trusted_fingerprint.is_none() && req.options.password.is_empty());
@@ -486,7 +493,7 @@ async fn save_update_select_and_confirm_removal_without_reusing_passwords(cx: &m
         assert_eq!(current.cols.read(cx).value().as_str(), "121");
         assert_eq!(current.rows.read(cx).value().as_str(), "39");
         assert_eq!(current.scrollback.read(cx).value().as_str(), "0");
-        win.click("user", cx);
+        win.click("ssh.user", cx);
         win.press("end", cx);
         win.input("2", cx);
         assert_eq!(
@@ -610,7 +617,9 @@ async fn sort_preserves_selection_and_import_undo_and_does_not_rewrite_the_catal
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             match key {
-                "server_by_name" | "legacy_undo" | "server_default_settings" => {
+                "server.catalog.by_name"
+                | "legacy.undo.action"
+                | "server.catalog.default_settings" => {
                     let mut menu = win.within("popup-menu");
                     let action = menu.find_by_label(&itinavis::label(key));
                     menu.click(action.path().last().unwrap().clone(), cx);
@@ -621,8 +630,8 @@ async fn sort_preserves_selection_and_import_undo_and_does_not_rewrite_the_catal
         .unwrap();
         cx.run_until_parked();
     };
-    click("server_sort", cx);
-    click("server_by_name", cx);
+    click("server.catalog.sort", cx);
+    click("server.catalog.by_name", cx);
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         let m = panel.read(cx);
@@ -646,19 +655,19 @@ async fn sort_preserves_selection_and_import_undo_and_does_not_rewrite_the_catal
     );
     click("server-clear-selection", cx);
     click("legacy-menu", cx);
-    click("legacy_undo", cx);
+    click("legacy.undo.action", cx);
     click("cancel", cx);
     assert_eq!(raw, fs::read(&path).unwrap());
     click("legacy-menu", cx);
-    click("legacy_undo", cx);
+    click("legacy.undo.action", cx);
     click("ok", cx);
     assert_eq!(catalog::load(&path).unwrap(), before);
     cx.update(|cx| assert!(!panel.read(cx).store.read(cx).can_undo_import));
     click("server-manage", cx);
-    click("server_default_settings", cx);
+    click("server.catalog.default_settings", cx);
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert!(win.try_find("host").is_none());
+        assert!(win.try_find("ssh.host").is_none());
         assert!(win.find("ssh-save").visible());
         assert_eq!(win.find_all("ssh-profiles").len(), 1);
         win.click("cancel", cx);
@@ -738,7 +747,7 @@ async fn server_list_selects_edits_and_opens_only_the_requested_channels(cx: &mu
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert_eq!(panel.read(cx).selected, Some(first as u64));
-        assert!(win.try_find("host").is_none());
+        assert!(win.try_find("ssh.host").is_none());
         assert!(workspace.read(cx).server_queue.is_empty());
         win.click(("server-both", first), cx);
         win.click(("server-ssh", second), cx);
@@ -815,7 +824,7 @@ async fn server_list_selects_edits_and_opens_only_the_requested_channels(cx: &mu
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert!(win.try_find("host").is_none());
+        assert!(win.try_find("ssh.host").is_none());
         win.press("down", cx);
         win.press("enter", cx);
     })
@@ -823,7 +832,7 @@ async fn server_list_selects_edits_and_opens_only_the_requested_channels(cx: &mu
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert!(win.find("host").visible());
+        assert!(win.find("ssh.host").visible());
         assert!(win.find("ssh-remove").visible());
         assert_eq!(panel.read(cx).selected, Some(second as u64));
     })
@@ -887,7 +896,7 @@ async fn group_review_cancel_apply_and_independent_login_tabs(cx: &mut TestAppCo
         "server-check-mode",
         "group-check-Team",
         "server-batch",
-        "change-port",
+        "change-ssh.port",
         "ssh-save",
         "cancel",
     ] {
@@ -969,7 +978,7 @@ async fn group_review_cancel_apply_and_independent_login_tabs(cx: &mut TestAppCo
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        win.click(("ssh_servers", anchor), cx);
+        win.click(("ssh.sidebar.servers", anchor), cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -1028,7 +1037,7 @@ async fn s3_profile_round_trip_without_credentials(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        win.click("storage_type", cx);
+        win.click("storage.type", cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -1040,14 +1049,14 @@ async fn s3_profile_round_trip_without_credentials(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert!(win.find("s3_bucket").visible());
-        win.click("s3_bucket", cx);
+        assert!(win.find("s3.bucket").visible());
+        win.click("s3.bucket", cx);
         win.input("s3://demo/data/reports", cx);
         form.update(cx, |m, cx| {
             m.name.update(cx, |f, cx| f.set_value("Archive", win, cx));
-            m.storage
-                .auth
-                .update(cx, |f, cx| f.set_selected_value(&"s3_manual", win, cx));
+            m.storage.auth.update(cx, |f, cx| {
+                f.set_selected_value(&"s3.credentials.manual", win, cx)
+            });
             for field in [&m.storage.secret, &m.storage.access, &m.storage.token] {
                 field.update(cx, |f, cx| f.set_value("never-persist-this-value", win, cx));
             }
@@ -1070,7 +1079,7 @@ async fn s3_profile_round_trip_without_credentials(cx: &mut TestAppContext) {
             m.choose(Some(saved.profiles[0].id), win, cx);
             assert!(m.storage.secret.read(cx).value().is_empty());
             assert!(m.connection(cx).is_none());
-            assert_eq!(m.error, Some("s3_keys_needed"));
+            assert_eq!(m.error, Some("s3.credentials.keys_needed"));
         });
         let store = form.read(cx).store.clone();
         workspace.update(cx, |w, cx| {
@@ -1092,7 +1101,7 @@ async fn s3_profile_round_trip_without_credentials(cx: &mut TestAppContext) {
         win.render_frame(cx);
         assert!(win.try_find("ssh-save").is_none());
         assert!(workspace.read(cx).server_queue.is_empty());
-        for id in ["s3_access", "s3_secret"] {
+        for id in ["s3.credentials.access", "s3.credentials.secret"] {
             win.click(id, cx);
             win.input("never-persist-this-value", cx);
         }
@@ -1137,7 +1146,7 @@ fn forwarding_is_profile_only_and_batch_review_respects_the_field_mask() {
     );
     let current = &mut next.profiles[0];
     assert_eq!(
-        editor::apply_changes(current, &patch, &["server_keepalive"].into()).len(),
+        editor::apply_changes(current, &patch, &["server.transport.keepalive"].into()).len(),
         1
     );
     assert_eq!(current.prefs.keepalive_secs, Some(0));
@@ -1145,7 +1154,7 @@ fn forwarding_is_profile_only_and_batch_review_respects_the_field_mask() {
     let changes = editor::apply_changes(
         current,
         &patch,
-        &["server_timeout", "server_forwards"].into(),
+        &["server.transport.timeout", "server.connection.forwards"].into(),
     );
     assert_eq!(changes.len(), 2);
     assert!(changes.iter().any(|s| s.contains("example.test:6600")));
@@ -1154,14 +1163,14 @@ fn forwarding_is_profile_only_and_batch_review_respects_the_field_mask() {
     assert_eq!(catalog::load(&path).unwrap(), next);
     let prefs = &mut patch.prefs;
     prefs.forwards.push(rule);
-    assert_eq!(prefs.validate(), Err("server_forward_error"));
+    assert_eq!(prefs.validate(), Err("server.connection.forward_error"));
     prefs.forwards[1].remote = true;
     prefs.validate().unwrap();
     prefs.connect_timeout_secs = Some(0);
-    assert_eq!(prefs.validate(), Err("server_timeout_error"));
+    assert_eq!(prefs.validate(), Err("server.transport.timeout_error"));
     prefs.connect_timeout_secs = None;
     prefs.keepalive_secs = Some(3601);
-    assert_eq!(prefs.validate(), Err("server_keepalive_error"));
+    assert_eq!(prefs.validate(), Err("server.transport.keepalive_error"));
 }
 
 #[gpui_kit::test]
@@ -1228,12 +1237,12 @@ async fn dynamic_forward_editor_saves_only_a_local_listening_port(cx: &mut TestA
         );
         win.render_frame(cx);
         win.click(("forward-dynamic", 0usize), cx);
-        win.click(("forward_listen", 0usize), cx);
+        win.click(("forward.listen", 0usize), cx);
         win.input("1080", cx);
         win.click(("forward-enabled", 0usize), cx);
         win.render_frame(cx);
-        assert!(win.try_find(("forward_target", 0usize)).is_none());
-        assert!(win.try_find(("forward_port", 0usize)).is_none());
+        assert!(win.try_find(("forward.target", 0usize)).is_none());
+        assert!(win.try_find(("forward.port", 0usize)).is_none());
         assert!(form.read(cx).profile(cx).prefs.forwards[0].dynamic);
         win.click("ssh-save", cx);
     })

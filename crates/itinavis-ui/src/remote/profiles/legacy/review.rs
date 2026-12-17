@@ -1,3 +1,4 @@
+use super::super::option_label;
 use super::*;
 use gpui_kit::{Div, InteractiveElement, StatefulInteractiveElement};
 
@@ -42,12 +43,12 @@ impl Preview {
         } = self.plan.summary();
         let status = format!(
             "{} {}/{} · {} {} · {} {}",
-            label("legacy_selected"),
+            label("legacy.selected"),
             ready + attention,
             self.plan.rows.len(),
-            label("legacy_ready"),
+            label("legacy.review.ready"),
             ready,
-            label("legacy_attention"),
+            label("legacy.review.attention"),
             attention
         );
         let skipped = self.plan.plugin_notice();
@@ -60,7 +61,7 @@ impl Preview {
             .map(|(name, n)| (name.to_owned(), n))
             .collect::<Vec<_>>();
         if unknown > 0 {
-            fields.push((label("legacy_unknown_names"), unknown));
+            fields.push((label("legacy.review.unknown_names"), unknown));
         }
         fields.sort_by_key(|(_, n)| *n);
         let omitted = omitted
@@ -71,7 +72,7 @@ impl Preview {
         let owner = cx.weak_entity();
         win.open_dialog(cx, move |d, win, _| {
             let edit = owner.clone();
-            d.title(label("legacy_overview"))
+            d.title(label("legacy.review.overview"))
                 .width(px(820.).min(win.viewport_size().width * 0.94))
                 .margin_top(win.viewport_size().height * 0.06)
                 .child(status.clone())
@@ -88,12 +89,12 @@ impl Preview {
                                 .min_w_0()
                                 .flex_1()
                                 .text_sm()
-                                .child(label("legacy_manual")),
+                                .child(label("legacy.manual")),
                         )
                         .child(
                             Button::new("legacy-summary-fields")
                                 .small()
-                                .label(label("legacy_fields"))
+                                .label(label("legacy.fields.title"))
                                 .on_click(move |_, win, cx| {
                                     win.close_dialog(cx);
                                     let _ = edit.update(cx, |v, cx| v.options(None, win, cx));
@@ -104,17 +105,17 @@ impl Preview {
                     d.child(
                         div()
                             .text_sm()
-                            .child(format!("{} · {omitted}", label("legacy_omitted"))),
+                            .child(format!("{} · {omitted}", label("legacy.fields.omitted"))),
                     )
                 })
                 .when(!excluded.is_empty(), |d| {
                     d.child(
                         div()
                             .text_xs()
-                            .child(format!("{} · {excluded}", label("legacy_global"))),
+                            .child(format!("{} · {excluded}", label("legacy.review.global"))),
                     )
                 })
-                .child(div().text_sm().child(label("legacy_unmapped")))
+                .child(div().text_sm().child(label("legacy.review.unmapped")))
                 .child(
                     div()
                         .id("legacy-unmapped")
@@ -167,8 +168,8 @@ impl Preview {
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
         let mut sources = vec![
-            (label("legacy_auth_original"), String::new()),
-            (label("ssh_agent"), "ssh_agent".to_string()),
+            (label("legacy.auth_original"), String::new()),
+            (label("ssh.authentication.agent"), "ssh_agent".to_string()),
         ];
         for method in [
             "ssh_public_auto",
@@ -177,15 +178,18 @@ impl Preview {
             "ssh_only_password",
             "ssh_only_name",
         ] {
-            sources.push((label(method), method.to_owned()));
+            sources.push((option_label(method), method.to_owned()));
         }
         if cfg!(windows) {
-            sources.push((label("ssh_pageant"), "ssh_pageant".to_string()));
+            sources.push((
+                label("ssh.authentication.pageant"),
+                "ssh_pageant".to_string(),
+            ));
         }
         sources.extend(
             self.identities
                 .iter()
-                .map(|(name, id)| (format!("{} · {name}", label("keyring_title")), id.clone())),
+                .map(|(name, id)| (format!("{} · {name}", label("keyring.title")), id.clone())),
         );
         let owner = cx.weak_entity();
         Button::new(("import-source", one.unwrap_or(4096)))
@@ -230,7 +234,7 @@ impl Preview {
                 let profile = row.profile.as_ref().filter(|p| p.storage.is_none())?;
                 Some(
                     if profile.agent == row.report.original_auth && profile.private_key.is_empty() {
-                        label("legacy_auth_original")
+                        label("legacy.auth_original")
                     } else {
                         self.source_name(profile)
                     },
@@ -238,9 +242,9 @@ impl Preview {
             });
         let mut source = selected
             .next()
-            .unwrap_or_else(|| label("legacy_auth_original"));
+            .unwrap_or_else(|| label("legacy.auth_original"));
         if selected.any(|s| s != source) {
-            source = label("legacy_mixed");
+            source = label("legacy.review.mixed");
         }
         div()
             .flex()
@@ -248,9 +252,9 @@ impl Preview {
             .items_center()
             .text_xs()
             .child(label(if self.issues_only {
-                "legacy_sources_filtered"
+                "legacy.sources_filtered"
             } else {
-                "legacy_sources"
+                "legacy.sources"
             }))
             .child(self.source_button(None, source, cx))
     }
@@ -259,8 +263,8 @@ impl Preview {
         self.identities
             .iter()
             .find(|(_, id)| id == &p.private_key)
-            .map(|(name, _)| format!("{} · {name}", label("keyring_title")))
-            .unwrap_or_else(|| label(p.agent.as_deref().unwrap_or("ssh_password_key")))
+            .map(|(name, _)| format!("{} · {name}", label("keyring.title")))
+            .unwrap_or_else(|| option_label(p.agent.as_deref().unwrap_or("ssh_password_key")))
     }
 
     pub(super) fn review(&self, i: usize, win: &mut Window, cx: &mut Context<Self>) {
@@ -277,18 +281,18 @@ impl Preview {
                 source = Some(self.source_name(profile));
                 applied.push(format!(
                     "{} · {}{}",
-                    label("user"),
+                    label("ssh.user"),
                     if profile.user.is_empty() {
                         format!(
                             "{} · {}",
-                            label("legacy_os_login"),
+                            label("legacy.os_login"),
                             profile.effective_user()
                         )
                     } else {
                         profile.user.clone()
                     },
                     if report.inherited && !profile.user.is_empty() {
-                        format!(" ({})", label("legacy_inherited"))
+                        format!(" ({})", label("legacy.review.inherited"))
                     } else {
                         String::new()
                     }
@@ -298,7 +302,7 @@ impl Preview {
                     terminal.push(term.term().to_string());
                 }
                 if let Some(colors) = prefs.scheme() {
-                    terminal.push(label(colors.key()));
+                    terminal.push(label(crate::terminal::scheme_label(colors)));
                 }
                 if prefs.cols.is_some() || prefs.rows.is_some() {
                     let axis =
@@ -306,7 +310,7 @@ impl Preview {
                     terminal.push(format!("{}×{}", axis(prefs.cols), axis(prefs.rows)));
                 }
                 if let Some(lines) = prefs.scrollback {
-                    terminal.push(format!("{} {lines}", label("server_scrollback")));
+                    terminal.push(format!("{} {lines}", label("server.terminal.scrollback")));
                 }
                 if let Some(font) = &prefs.font_family {
                     terminal.push(font.clone());
@@ -321,63 +325,66 @@ impl Preview {
                 if let Some(keys) = &prefs.keymap {
                     terminal.push(format!(
                         "{} · {}",
-                        label("server_keymap"),
+                        label("server.terminal.keymap"),
                         keymap_text(Some(keys))
                     ));
                 }
                 if let Some(mode) = prefs.logging {
                     terminal.push(format!(
                         "{} · {}",
-                        label("server_logging"),
+                        label("server.terminal.logging"),
                         label(mode.label())
                     ));
                 }
                 if let Some(retries) = prefs.keepalive_max {
-                    terminal.push(format!("{} {retries}", label("server_keepalive_max")));
+                    terminal.push(format!(
+                        "{} {retries}",
+                        label("server.transport.keepalive_max")
+                    ));
                 }
                 if let Some(family) = prefs.address_family {
                     terminal.push(if family == 0 {
-                        label("server_ip_auto")
+                        label("server.transport.ip_auto")
                     } else {
                         format!("IPv{family}")
                     });
                 }
                 for (key, enabled) in [
-                    ("server_nodelay", prefs.nodelay),
-                    ("server_compression", prefs.compression),
+                    ("server.transport.nodelay", prefs.nodelay),
+                    ("server.transport.compression", prefs.compression),
                 ] {
                     if let Some(value) = enabled {
                         terminal.push(format!(
                             "{} · {}",
                             label(key),
                             label(if value {
-                                "server_option_on"
+                                "server.transport.option_on"
                             } else {
-                                "server_option_off"
+                                "server.transport.option_off"
                             })
                         ));
                     }
                 }
                 for (key, value) in [
-                    ("base_text", prefs.foreground),
-                    ("base_bg", prefs.background),
+                    ("settings.style.text", prefs.foreground),
+                    ("settings.style.background", prefs.background),
                 ] {
                     if let Some(rgb) = value {
                         terminal.push(format!("{} #{rgb:06X}", label(key)));
                     }
                 }
                 if prefs.ansi_colors.is_some() {
-                    terminal.push(label("legacy_ansi"));
+                    terminal.push(label("legacy.fields.ansi"));
                 }
                 if let Some(n) = prefs.keepalive_secs {
-                    terminal.push(format!("{} {n}", label("server_keepalive")));
+                    terminal.push(format!("{} {n}", label("server.transport.keepalive")));
                 }
                 if let Some(n) = prefs.connect_timeout_secs {
-                    terminal.push(format!("{} {n}", label("server_timeout")));
+                    terminal.push(format!("{} {n}", label("server.transport.timeout")));
                 }
                 if !prefs.forwards.is_empty() {
                     applied.push(super::super::network::summary(&prefs.forwards));
-                    applied.push(label("legacy_forwards_hint"));
+                    applied.push(label("legacy.fields.forwards_hint"));
                 }
                 if !terminal.is_empty() {
                     applied.push(terminal.join(" · "));
@@ -390,7 +397,7 @@ impl Preview {
         if !report.omitted.is_empty() {
             applied.push(format!(
                 "{} · {}",
-                label("legacy_omitted"),
+                label("legacy.fields.omitted"),
                 report
                     .omitted
                     .iter()
@@ -407,7 +414,7 @@ impl Preview {
         win.open_dialog(cx, move |d, win, cx| {
             let edit = owner.clone();
             let mut d = d
-                .title(label("legacy_review"))
+                .title(label("legacy.review.title"))
                 .width(px(730.).min(win.viewport_size().width * 0.94))
                 .child(
                     div()
@@ -419,7 +426,7 @@ impl Preview {
                             d.child(
                                 Button::new("legacy-one-fields")
                                     .small()
-                                    .label(label("legacy_fields"))
+                                    .label(label("legacy.fields.title"))
                                     .on_click(move |_, win, cx| {
                                         win.close_dialog(cx);
                                         let _ =
@@ -445,14 +452,14 @@ impl Preview {
                         .flex()
                         .gap_2()
                         .items_center()
-                        .child(label("ssh_auth"))
+                        .child(label("ssh.auth"))
                         .child(button),
                 );
             }
             d.child(
                 div()
                     .text_sm()
-                    .child(format!("{} ({count})", label("legacy_unmapped"))),
+                    .child(format!("{} ({count})", label("legacy.review.unmapped"))),
             )
             .child(
                 div()

@@ -234,33 +234,33 @@ impl Render for Form {
             .flex_col()
             .gap_2()
             .text_sm()
-            .child(choice("stream_protocol", &self.protocol));
+            .child(choice("stream.protocol", &self.protocol));
         content = match kind {
             SERIAL => content
-                .child(choice("stream_device", &self.device))
+                .child(choice("stream.device", &self.device))
                 .when(self.device.read(cx).selected_value().is_none(), |d| {
-                    d.child(label("stream_no_devices"))
+                    d.child(label("stream.no_devices"))
                 })
-                .child(input("stream_speed", &self.speed))
-                .child(choice("stream_bits", &self.bits))
-                .child(choice("stream_parity", &self.parity))
-                .child(choice("stream_stop", &self.stop))
-                .child(choice("stream_flow", &self.flow)),
-            PIPE => content.child(input("stream_pipe", &self.pipe)),
+                .child(input("stream.speed", &self.speed))
+                .child(choice("stream.bits", &self.bits))
+                .child(choice("stream.parity", &self.parity))
+                .child(choice("stream.stop", &self.stop))
+                .child(choice("stream.flow", &self.flow)),
+            PIPE => content.child(input("stream.pipe", &self.pipe)),
             _ => content
-                .child(input("stream_host", &self.host))
-                .child(input("stream_port", &self.port))
+                .child(input("stream.host", &self.host))
+                .child(input("stream.port", &self.port))
                 .when(kind != TLS, |d| {
                     d.child(
                         div()
                             .text_color(cx.theme().danger)
-                            .child(label("stream_plaintext")),
+                            .child(label("stream.plaintext")),
                     )
                 }),
         };
         content
-            .child(choice("terminal_emulation", &self.emulation))
-            .child(choice("stream_ending", &self.ending))
+            .child(choice("terminal.emulation", &self.emulation))
+            .child(choice("stream.ending", &self.ending))
             .when_some(self.error.clone(), |d, msg| {
                 d.child(div().text_color(cx.theme().danger).child(msg))
             })
@@ -375,13 +375,13 @@ impl Workspace {
                     let form = form.clone();
                     d.confirm()
                         .width(win.rem_size() * 34.)
-                        .title(label("stream_session"))
-                        .footer(commands::buttons("start"))
+                        .title(label("stream.session"))
+                        .footer(commands::buttons("common.start"))
                         .child(form.clone())
                         .on_ok(move |_, win, cx| {
                             let Some(profile) = form.read(cx).profile(cx) else {
                                 form.update(cx, |s, cx| {
-                                    s.error = Some(label("stream_invalid"));
+                                    s.error = Some(label("stream.invalid"));
                                     cx.notify();
                                 });
                                 return false;

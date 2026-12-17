@@ -83,7 +83,7 @@ impl Workspace {
                 let id = self.active;
                 let slot = self.files.get_mut(&id).unwrap();
                 slot.resume = Some(Resume::Local {
-                    program: label("new_shell"),
+                    program: label("tabs.new_tab.shell"),
                     folder: Some(self.local.path.clone()),
                     emulation: Default::default(),
                     missing: false,
@@ -124,43 +124,43 @@ impl Workspace {
                 Start::Files => (
                     "empty-files",
                     assets::IconName::Folder,
-                    "new_files",
+                    "tabs.new_tab.files",
                     "Ctrl+T",
                 ),
                 Start::Computer => (
                     "empty-computer",
                     assets::IconName::Monitor,
-                    "all_drives",
+                    "drives.all",
                     "",
                 ),
                 Start::Terminal => (
                     "empty-terminal",
                     assets::IconName::SquareTerminal,
-                    "new_shell",
+                    "tabs.new_tab.shell",
                     "Ctrl+Alt+P",
                 ),
                 Start::Ssh => (
                     "empty-ssh",
                     assets::IconName::Terminal,
-                    "ssh_quick_connect",
+                    "ssh.sidebar.quick_connect",
                     "",
                 ),
                 Start::Servers => (
                     "empty-servers",
                     assets::IconName::Network,
-                    "ssh_servers",
+                    "ssh.sidebar.servers",
                     "Ctrl+N",
                 ),
                 Start::Stream => (
                     "empty-stream",
                     assets::IconName::MonitorDot,
-                    "stream_session",
+                    "stream.session",
                     "",
                 ),
                 Start::Reopen => (
                     "empty-reopen",
                     assets::IconName::Undo2,
-                    "tab_reopen",
+                    "tabs.reopen",
                     "Ctrl+Alt+T",
                 ),
             };
@@ -270,7 +270,7 @@ impl Workspace {
                                 .small()
                                 .compact()
                                 .custom(variant)
-                                .label(label("plugins_status"))
+                                .label(label("plugins.status"))
                                 .on_click(cx.listener(|w, _, win, cx| w.show_plugins(win, cx))),
                         )
                         .child(self.window_actions(narrow, cx)),
@@ -282,7 +282,7 @@ impl Workspace {
                 div()
                     .id("empty-window")
                     .test_support()
-                    .aria_label(label("window_empty"))
+                    .aria_label(label("window.empty"))
                     .flex_1()
                     .min_h_0()
                     .flex()
@@ -296,7 +296,7 @@ impl Workspace {
                         |d| {
                             d.child(div().text_color(cx.theme().danger).child(format!(
                                 "{} {}",
-                                label("snapshot_plugin_required"),
+                                label("snapshot.plugin_required"),
                                 itinavis_plugins::Plugin::Files.id()
                             )))
                         },
@@ -341,7 +341,7 @@ impl Workspace {
                         .child(
                             div()
                                 .font_weight(FontWeight::MEDIUM)
-                                .child(label("window_drop_tab")),
+                                .child(label("window.drop_tab")),
                         )
                         .child(actions)
                     })
@@ -415,9 +415,9 @@ mod tests {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             assert!(win.has_active_dialog(cx));
-            assert!(win.find("plugins_status").visible());
+            assert!(win.find("plugins.status").visible());
             assert!(workspace.read(cx).files.is_empty());
-            win.click("plugins_status", cx);
+            win.click("plugins.status", cx);
         })
         .unwrap();
         cx.run_until_parked();
@@ -425,7 +425,7 @@ mod tests {
             win.render_frame(cx);
             assert!(win.find("plugins-page").visible());
             assert!(win.find("settings-search").visible());
-            assert!(win.find("plugins_builtins").visible());
+            assert!(win.find("plugins.builtins").visible());
             win.click("plugins-filter", cx);
             win.input("filesystem-sftp", cx);
         })
@@ -456,7 +456,7 @@ mod tests {
             assert!(win.find("apply").visible());
             assert!(win.find("ok").visible());
             // The details page also reports disabled or missing providers.
-            assert!(win.find("plugin_options").visible());
+            assert!(win.find("plugins.options").visible());
             win.click("plugins-filter", cx);
             win.input("viewer-image", cx);
         })
@@ -484,7 +484,7 @@ mod tests {
             cx.update_window(window, |_, win, cx| {
                 win.render_frame(cx);
                 win.click("settings-search", cx);
-                win.input(&itinavis::label("plugins_status"), cx);
+                win.input(&itinavis::label("plugins.status"), cx);
                 win.render_frame(cx);
                 win.click("plugin-configure-image", cx);
                 win.render_frame(cx);
@@ -494,7 +494,7 @@ mod tests {
                 win.within("settings-search").click("clean", cx);
                 win.render_frame(cx);
                 win.click("settings-search", cx);
-                win.input(&itinavis::label("plugin_options"), cx);
+                win.input(&itinavis::label("plugins.options"), cx);
                 win.render_frame(cx);
                 win.click("plugins-back", cx);
                 win.render_frame(cx);

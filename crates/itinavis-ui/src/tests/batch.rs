@@ -44,25 +44,32 @@ fn check_control_groups(win: &mut gpui_kit::Window, wide: bool) {
         (
             name,
             &[
-                "batch_name",
-                "batch_tokens",
-                "batch_range",
+                "batch.mask.name",
+                "batch.mask.tokens",
+                "batch.mask.range",
                 "batch-properties",
             ][..],
         ),
-        (ext, &["batch_ext"][..]),
+        (ext, &["batch.mask.ext"][..]),
         (
             search,
             &[
-                "batch_find",
-                "batch_replace",
+                "batch.replace.find",
+                "batch.replace.with",
                 "batch-case",
-                "batch_first",
-                "batch_with_ext",
-                "batch_substitute",
+                "batch.replace.first",
+                "batch.replace.with_ext",
+                "batch.replace.substitute",
             ][..],
         ),
-        (counter, &["batch_start", "batch_step", "batch_digits"][..]),
+        (
+            counter,
+            &[
+                "batch.counter.start",
+                "batch.counter.step",
+                "batch.counter.digits",
+            ][..],
+        ),
     ] {
         for &id in fields {
             inside(group, win.find(id).bounds());
@@ -74,16 +81,16 @@ fn check_control_groups(win: &mut gpui_kit::Window, wide: bool) {
     for token in ["[E]", "[E1-3]", "[C]"] {
         inside(ext, win.find((token, 1usize)).bounds());
     }
-    for (button, menu) in [("[N]", "batch_range"), ("[hms]", "batch-properties")] {
+    for (button, menu) in [("[N]", "batch.mask.range"), ("[hms]", "batch-properties")] {
         let token = win.find((button, 0usize)).bounds();
         let dropdown = win.find(menu).bounds();
         assert_eq!(token.left(), dropdown.left());
         assert_eq!(token.right(), dropdown.right());
     }
     for (above, below) in [
-        ("batch_find", "batch_replace"),
-        ("batch_start", "batch_step"),
-        ("batch_step", "batch_digits"),
+        ("batch.replace.find", "batch.replace.with"),
+        ("batch.counter.start", "batch.counter.step"),
+        ("batch.counter.step", "batch.counter.digits"),
     ] {
         let upper = win.find(above).bounds();
         let lower = win.find(below).bounds();
@@ -140,8 +147,8 @@ async fn ctrl_m_keeps_the_split_and_aligns_preview_cells_in_both_themes(cx: &mut
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert_eq!(win.find("batch_name").value(), Some("[N]"));
-        assert!(win.find("batch_ext").value().unwrap().contains("[C]"));
+        assert_eq!(win.find("batch.mask.name").value(), Some("[N]"));
+        assert!(win.find("batch.mask.ext").value().unwrap().contains("[C]"));
         win.click("batch-reset", cx);
     })
     .unwrap();
@@ -246,7 +253,10 @@ async fn ctrl_m_replaces_text_in_names_only_and_rejects_collisions(cx: &mut Test
         .unwrap();
         cx.run_until_parked();
     }
-    for (id, text) in [("batch_find", "dscf????"), ("batch_replace", "photo")] {
+    for (id, text) in [
+        ("batch.replace.find", "dscf????"),
+        ("batch.replace.with", "photo"),
+    ] {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             assert!(win.find(id).visible());
@@ -261,8 +271,8 @@ async fn ctrl_m_replaces_text_in_names_only_and_rejects_collisions(cx: &mut Test
     }
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert_eq!(win.find("batch_find").value(), Some("dscf????"));
-        assert_eq!(win.find("batch_replace").value(), Some("photo"));
+        assert_eq!(win.find("batch.replace.find").value(), Some("dscf????"));
+        assert_eq!(win.find("batch.replace.with").value(), Some("photo"));
         assert_eq!(win.find("batch-run").disabled(), Some(true));
         win.click("batch-run", cx);
     })
@@ -271,7 +281,7 @@ async fn ctrl_m_replaces_text_in_names_only_and_rejects_collisions(cx: &mut Test
     assert!(!dir.path().join("photo.jpg").exists());
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        win.click("batch_find", cx);
+        win.click("batch.replace.find", cx);
         win.render_frame(cx);
         win.press(super::SELECT_ALL_TEXT, cx);
         win.input("dscf", cx);
@@ -280,7 +290,7 @@ async fn ctrl_m_replaces_text_in_names_only_and_rejects_collisions(cx: &mut Test
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert_eq!(win.find("batch_find").value(), Some("dscf"));
+        assert_eq!(win.find("batch.replace.find").value(), Some("dscf"));
         win.click("batch-run", cx);
     })
     .unwrap();
@@ -340,15 +350,15 @@ async fn ctrl_m_previews_renames_and_undoes_in_its_own_tab(cx: &mut TestAppConte
         assert_ne!(w.active, source);
         let pane = w.active_pane(cx);
         assert!(pane.is_activity());
-        assert_eq!(pane.activity_caption(cx), Some(label("batch_title")));
+        assert_eq!(pane.activity_caption(cx), Some(label("batch.title")));
         assert_eq!(
             pane.activity_origin(cx),
             Some(w.files[&source].pane.entity_id())
         );
         assert!(!win.has_active_dialog(cx));
-        assert_eq!(win.find("batch_name").focused(), Some(true));
-        assert_eq!(win.find("batch_name").value(), Some("[N]"));
-        assert_eq!(win.find("batch_ext").value(), Some("[E]"));
+        assert_eq!(win.find("batch.mask.name").focused(), Some(true));
+        assert_eq!(win.find("batch.mask.name").value(), Some("[N]"));
+        assert_eq!(win.find("batch.mask.ext").value(), Some("[E]"));
         // The initial focus and selection must let typing replace [N] directly.
         win.input("photo_[C]", cx);
     })

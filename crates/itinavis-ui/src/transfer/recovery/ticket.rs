@@ -280,7 +280,7 @@ impl Ticket {
             .join(", ");
         let mut line = format!(
             "{} · {names} ({})\n{} → {}",
-            label("tx_recovery"),
+            label("transfer.recovery.title"),
             p.tree.len(),
             p.source.display(),
             p.target.display()

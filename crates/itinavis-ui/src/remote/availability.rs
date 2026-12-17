@@ -52,8 +52,8 @@ impl Storage {
 
     pub(super) fn disabled_reason(&self) -> Option<&'static str> {
         match self.plugin() {
-            None => Some("storage_unknown"),
-            Some(plugin) if !enabled(plugin) => Some("plugin_unavailable"),
+            None => Some("storage.unknown"),
+            Some(plugin) if !enabled(plugin) => Some("plugins.unavailable"),
             Some(_) => None,
         }
     }
@@ -63,7 +63,7 @@ impl Profile {
     pub(super) fn disabled_reason(&self) -> Option<&'static str> {
         match &self.storage {
             Some(storage) => storage.disabled_reason(),
-            None => (!SshChannels::current().any()).then_some("plugin_unavailable"),
+            None => (!SshChannels::current().any()).then_some("plugins.unavailable"),
         }
     }
 }
@@ -77,7 +77,7 @@ impl Request {
         } else {
             let mode = SshChannels::current()
                 .resolve(self.prefs.mode)
-                .ok_or("plugin_unavailable")?;
+                .ok_or("plugins.unavailable")?;
             self.prefs.mode = Some(mode);
         }
         Ok(())

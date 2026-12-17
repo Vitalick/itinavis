@@ -156,7 +156,7 @@ async fn shared_sftp_transport_signals_loss_only_once(cx: &mut TestAppContext) {
             }
             assert!(
                 w.tab_hint_text(0, cx)
-                    .contains(&itinavis::label("ssh_ready"))
+                    .contains(&itinavis::label("ssh.status.ready"))
             );
             w.watch_disconnect(&session, cx);
         });
@@ -177,7 +177,8 @@ async fn shared_sftp_transport_signals_loss_only_once(cx: &mut TestAppContext) {
         for id in w.files.keys() {
             let hint = w.tab_hint_text(*id, cx);
             assert!(
-                hint.contains("SFTP") && hint.contains(&itinavis::label("tab_connection_lost"))
+                hint.contains("SFTP")
+                    && hint.contains(&itinavis::label("tabs.status.connection_lost"))
             );
         }
     });
@@ -249,7 +250,7 @@ async fn empty_window_opens_only_available_channels_and_cancels_cleanly(cx: &mut
             w.queue_connections(vec![request], win, cx);
             if !SshChannels::current().any() {
                 assert!(w.files.is_empty() && w.groups.is_empty());
-                assert_eq!(w.notice, Some(itinavis::label("plugin_unavailable")));
+                assert_eq!(w.notice, Some(itinavis::label("plugins.unavailable")));
                 return None;
             }
             assert_eq!(w.files.len(), 1);
@@ -360,7 +361,7 @@ async fn restored_connect_button_targets_only_the_requested_saved_tab(cx: &mut T
                 w.select_tab(id, win, cx);
                 let hint = w.tab_hint_text(id, cx);
                 assert!(hint.contains(if files { "SFTP" } else { "SSH" }));
-                assert!(hint.contains(&itinavis::label("snapshot_offline")));
+                assert!(hint.contains(&itinavis::label("snapshot.offline")));
             });
             win.render_frame(cx);
             let badge = win.find(("tab-status", id));
@@ -388,7 +389,7 @@ async fn restored_connect_button_targets_only_the_requested_saved_tab(cx: &mut T
                 owner
                     .read(cx)
                     .tab_hint_text(id, cx)
-                    .contains(&itinavis::label("connecting"))
+                    .contains(&itinavis::label("ssh.connecting"))
             );
         })
         .unwrap();
@@ -410,7 +411,7 @@ async fn restored_connect_button_targets_only_the_requested_saved_tab(cx: &mut T
             assert!(attempt.replacing);
             assert!(
                 w.tab_hint_text(id, cx)
-                    .contains(&itinavis::label("connecting"))
+                    .contains(&itinavis::label("ssh.connecting"))
             );
             let req = &attempt.request;
             assert_eq!(req.profile, Some(7));
@@ -558,30 +559,30 @@ async fn startup_reuses_pinned_sftp_tab_and_keeps_remote_folder(cx: &mut TestApp
 fn login_errors_remain_distinguishable() {
     assert_eq!(
         problem(&ConnectError::Authentication, Stage::Key),
-        "ssh_rejected_key"
+        "ssh.error.rejected_key"
     );
     assert_eq!(
         problem(&ConnectError::Authentication, Stage::Password),
-        "ssh_rejected_password"
+        "ssh.error.rejected_password"
     );
     assert_eq!(
         problem(&ConnectError::UnlockKey, Stage::Key),
-        "ssh_unlock_error"
+        "ssh.error.unlock"
     );
     assert_eq!(
         problem(&ConnectError::ChangedKey("test".into()), Stage::HostKey),
-        "changed_key"
+        "ssh.host_key.changed"
     );
     assert_eq!(
         problem(&ConnectError::Rejected("PTY".into()), Stage::Terminal),
-        "ssh_pty_error"
+        "ssh.error.pty"
     );
     assert_eq!(
         problem(
             &ConnectError::Io(std::io::ErrorKind::ConnectionRefused.into()),
             Stage::Network
         ),
-        "ssh_refused"
+        "ssh.error.refused"
     );
 }
 
@@ -671,12 +672,12 @@ async fn shared_key_scope_survives_a_different_host_user_and_path(cx: &mut TestA
         assert!(attempt.read(cx).scope == Lifetime::Once);
         #[cfg(windows)]
         {
-            win.click("ssh_protected", cx);
+            win.click("ssh.prompt.protected", cx);
             assert!(attempt.read(cx).scope == Lifetime::Protected);
         }
-        win.click("ssh_once", cx);
+        win.click("ssh.prompt.once", cx);
         assert!(attempt.read(cx).scope == Lifetime::Once);
-        win.click("ssh_process", cx);
+        win.click("ssh.prompt.process", cx);
         assert!(attempt.read(cx).scope == Lifetime::Process);
         win.input("test passphrase", cx);
         win.press("enter", cx);
@@ -742,7 +743,7 @@ async fn login_prompt_is_local_to_tab_and_does_not_expose_secret(cx: &mut TestAp
         assert!(
             owner
                 .tab_hint_text(owner.active, cx)
-                .contains(&itinavis::label("ssh_needs_reply"))
+                .contains(&itinavis::label("ssh.prompt.needs_reply"))
         );
         assert!(!attempt.read(cx).title().contains("credential"));
         win.click(("ssh-answer", 0usize), cx);
@@ -760,7 +761,7 @@ async fn login_prompt_is_local_to_tab_and_does_not_expose_secret(cx: &mut TestAp
             assert!(a.pending.is_none());
             assert!(a.request.options.password.is_empty());
             assert!(!a.title().contains("credential"));
-            a.problem = Some("ssh_rejected_password");
+            a.problem = Some("ssh.error.rejected_password");
             a.notify(cx);
         });
         win.render_frame(cx);
@@ -768,7 +769,7 @@ async fn login_prompt_is_local_to_tab_and_does_not_expose_secret(cx: &mut TestAp
         let owner = w.read(cx);
         let hint = owner.tab_hint_text(owner.active, cx);
         assert_eq!(
-            hint.matches(&itinavis::label("tab_connection_failed"))
+            hint.matches(&itinavis::label("tabs.status.connection_failed"))
                 .count(),
             1
         );
@@ -797,7 +798,7 @@ async fn retry_chooses_a_file_without_discarding_the_failed_login_on_cancel(
     cx.update_window(window, |_, win, cx| {
         attempt.update(cx, |a, cx| {
             a.request.method = AuthMethod::Password;
-            a.problem = Some("ssh_rejected_password");
+            a.problem = Some("ssh.error.rejected_password");
             a.notify(cx);
         });
         win.render_frame(cx);
@@ -815,7 +816,7 @@ async fn retry_chooses_a_file_without_discarding_the_failed_login_on_cancel(
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         let a = attempt.read(cx);
-        assert_eq!(a.problem, Some("ssh_rejected_password"));
+        assert_eq!(a.problem, Some("ssh.error.rejected_password"));
         assert_eq!(a.request.method, AuthMethod::Password);
         assert!(a.worker.is_none());
         win.click("ssh-use-key", cx);
@@ -827,8 +828,8 @@ async fn retry_chooses_a_file_without_discarding_the_failed_login_on_cancel(
         win.render_frame(cx);
         assert!(win.find("ssh-retry-error").visible());
         let a = attempt.read(cx);
-        assert_eq!(a.problem, Some("ssh_rejected_password"));
-        assert_eq!(a.retry_error, Some("ssh_public_key_file"));
+        assert_eq!(a.problem, Some("ssh.error.rejected_password"));
+        assert_eq!(a.retry_error, Some("ssh.credentials.public_key_file"));
         assert!(a.worker.is_none());
         win.click("ssh-use-key", cx);
     })
@@ -852,7 +853,7 @@ async fn retry_groups_follow_server_methods_and_ignore_stale_file_choices(cx: &m
     let (temp, window, _w, attempt) = login_tab(cx).await;
     cx.update_window(window, |_, win, cx| {
         attempt.update(cx, |a, cx| {
-            a.problem = Some("ssh_rejected_password");
+            a.problem = Some("ssh.error.rejected_password");
             a.event(
                 LoginEvent::Methods {
                     password: true,
@@ -888,7 +889,7 @@ async fn retry_groups_follow_server_methods_and_ignore_stale_file_choices(cx: &m
         assert_eq!(win.try_find("ssh_pageant").is_some(), cfg!(windows));
         win.click("ssh-use-key", cx);
         attempt.update(cx, |a, cx| {
-            a.problem = Some("changed_key");
+            a.problem = Some("ssh.host_key.changed");
             a.notify(cx);
         });
     })
@@ -899,10 +900,10 @@ async fn retry_groups_follow_server_methods_and_ignore_stale_file_choices(cx: &m
         win.render_frame(cx);
         assert!(win.try_find("ssh-use-key").is_none());
         assert!(win.try_find("ssh-remember-method").is_none());
-        assert!(win.try_find("ssh_auto").is_none());
+        assert!(win.try_find("ssh.authentication.auto").is_none());
         let a = attempt.read(cx);
         assert!(a.worker.is_none());
-        assert_eq!(a.problem, Some("changed_key"));
+        assert_eq!(a.problem, Some("ssh.host_key.changed"));
     })
     .unwrap();
 }
@@ -918,7 +919,7 @@ async fn saved_key_uses_its_opaque_identity_without_a_file_dialog(cx: &mut TestA
         attempt.update(cx, |a, cx| {
             a.request.options.host = "127.0.0.1".into();
             a.request.options.port = listener.local_addr().unwrap().port();
-            a.problem = Some("ssh_key_error");
+            a.problem = Some("ssh.error.key");
             a.saved_keys = SavedKeys::Open(Ok(vec![(id.clone().into(), "Test key".into())]));
             a.notify(cx);
         });
@@ -984,7 +985,7 @@ async fn transport_failures_only_offer_endpoint_actions(cx: &mut TestAppContext)
                 "ssh_only_password",
                 "ssh-use-key",
                 "ssh-remember-method",
-                "ssh_auto",
+                "ssh.authentication.auto",
                 "ssh-forget",
             ] {
                 assert!(win.try_find(id).is_none(), "{stage:?} {id}");
@@ -1088,8 +1089,8 @@ async fn storage_badge_tracks_the_listing_and_preserves_the_protocol_after_renam
     use crate::remote::{Opened, Storage};
     let (temp, window, workspace, attempt) = login_tab(cx).await;
     for (name, status) in [
-        ("missing", "tab_folder_failed"),
-        ("available", "tab_folder_loaded"),
+        ("missing", "tabs.status.folder_failed"),
+        ("available", "tabs.status.folder_loaded"),
     ] {
         let path = temp.path().join(name);
         if name == "available" {
@@ -1115,7 +1116,7 @@ async fn storage_badge_tracks_the_listing_and_preserves_the_protocol_after_renam
                 w.files.get_mut(&w.active).unwrap().title = Some("SSH".into());
                 assert!(
                     w.tab_hint_text(w.active, cx)
-                        .contains(&itinavis::label("tab_loading_folder"))
+                        .contains(&itinavis::label("tabs.status.loading_folder"))
                 );
             });
         })
@@ -1212,7 +1213,7 @@ async fn restored_ftp_prompts_before_connecting_and_rechecks_the_tab(cx: &mut Te
             win.render_frame(cx);
             assert!(!win.has_active_dialog(cx));
             let hint = owner.read(cx).tab_hint_text(id, cx);
-            assert!(hint.contains("FTP") && hint.contains(&itinavis::label("snapshot_offline")));
+            assert!(hint.contains("FTP") && hint.contains(&itinavis::label("snapshot.offline")));
             win.click(("snapshot-connect", id), cx);
         })
         .unwrap();
@@ -1220,11 +1221,11 @@ async fn restored_ftp_prompts_before_connecting_and_rechecks_the_tab(cx: &mut Te
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             assert!(win.has_active_dialog(cx));
-            assert!(win.find("password").visible());
+            assert!(win.find("ssh.password").visible());
             let w = owner.read(cx);
             assert!(
                 w.tab_hint_text(id, cx)
-                    .contains(&itinavis::label("ssh_needs_reply"))
+                    .contains(&itinavis::label("ssh.prompt.needs_reply"))
             );
             assert_eq!(w.files.len(), 1);
             assert!(w.files[&id].attempt.is_none() && w.files[&id].session.is_none());
@@ -1233,7 +1234,7 @@ async fn restored_ftp_prompts_before_connecting_and_rechecks_the_tab(cx: &mut Te
             } else {
                 // Hold the queue so that this test never opens a connection.
                 owner.update(cx, |w, _| w.connecting = true);
-                win.click("password", cx);
+                win.click("ssh.password", cx);
                 win.input("fixture-only", cx);
                 win.click("ok", cx);
             }

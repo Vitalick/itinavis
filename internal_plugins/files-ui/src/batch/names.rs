@@ -18,7 +18,7 @@ fn check_name(name: &str) -> io::Result<()> {
         || name.contains(['/', '\\', '\0', '\r', '\n'])
         || matches!(name.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z', b':', ..])
     {
-        return Err(invalid("batch_names_invalid"));
+        return Err(invalid("batch.names.invalid"));
     }
     Ok(())
 }
@@ -26,25 +26,25 @@ fn check_name(name: &str) -> io::Result<()> {
 pub(super) fn read(path: &Path, count: usize) -> io::Result<Vec<String>> {
     let meta = path.metadata()?;
     if !meta.is_file() {
-        return Err(invalid("batch_names_invalid"));
+        return Err(invalid("batch.names.invalid"));
     }
     if meta.len() > MAX_BYTES {
-        return Err(invalid("batch_names_size"));
+        return Err(invalid("batch.names.size"));
     }
     let mut bytes = Vec::new();
     File::open(path)?
         .take(MAX_BYTES + 1)
         .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_BYTES {
-        return Err(invalid("batch_names_size"));
+        return Err(invalid("batch.names.size"));
     }
     // UTF-8 by default, with BOM detection for UTF-8 and both UTF-16 byte orders.
     let (text, _, malformed) = encoding_rs::UTF_8.decode(&bytes);
     if malformed {
-        return Err(invalid("batch_names_encoding"));
+        return Err(invalid("batch.names.encoding"));
     }
     if text.lines().count() != count {
-        return Err(invalid("batch_names_count"));
+        return Err(invalid("batch.names.count"));
     }
     text.lines()
         .map(|name| {
@@ -64,7 +64,7 @@ pub(super) fn edit(program: &Path, names: &[String]) -> io::Result<Vec<String>> 
     {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            label("batch_editor_program"),
+            label("batch.names.editor_program"),
         ));
     }
     edit_file(names, |path| {
@@ -75,7 +75,7 @@ pub(super) fn edit(program: &Path, names: &[String]) -> io::Result<Vec<String>> 
             .stderr(Stdio::null())
             .status()?;
         if !status.success() {
-            return Err(io::Error::other(label("batch_editor_failed")));
+            return Err(io::Error::other(label("batch.names.editor_failed")));
         }
         Ok(())
     })
@@ -104,7 +104,7 @@ fn edit_file(
         check_name(name)?;
         size += name.len() as u64 + 2;
         if size > MAX_BYTES {
-            return Err(invalid("batch_names_size"));
+            return Err(invalid("batch.names.size"));
         }
         file.write_all(name.as_bytes())?;
         file.write_all(b"\r\n")?;
@@ -113,12 +113,12 @@ fn edit_file(
     drop(file);
     run(&path)?;
     if !path.symlink_metadata()?.is_file() {
-        return Err(invalid("batch_names_invalid"));
+        return Err(invalid("batch.names.invalid"));
     }
     let result = read(&path, names.len())?;
     directory.close()?;
     if result == names {
-        return Err(io::Error::other(label("batch_editor_unchanged")));
+        return Err(io::Error::other(label("batch.names.editor_unchanged")));
     }
     Ok(result)
 }
@@ -154,14 +154,14 @@ mod tests {
             fs::write(file.path(), bytes).unwrap();
             assert_eq!(
                 read(file.path(), 1).unwrap_err().to_string(),
-                label("batch_names_encoding")
+                label("batch.names.encoding")
             );
         }
         fs::write(file.path(), "a\nb\n").unwrap();
         for count in [1, 3] {
             assert_eq!(
                 read(file.path(), count).unwrap_err().to_string(),
-                label("batch_names_count")
+                label("batch.names.count")
             );
         }
         for name in [
@@ -170,13 +170,13 @@ mod tests {
             fs::write(file.path(), name).unwrap();
             assert_eq!(
                 read(file.path(), 1).unwrap_err().to_string(),
-                label("batch_names_invalid")
+                label("batch.names.invalid")
             );
         }
         file.as_file().set_len(MAX_BYTES + 1).unwrap();
         assert_eq!(
             read(file.path(), 1).unwrap_err().to_string(),
-            label("batch_names_size")
+            label("batch.names.size")
         );
     }
 
@@ -201,7 +201,7 @@ mod tests {
         assert!(edit(Path::new("editor.exe"), &names).is_err());
         assert_eq!(
             edit_file(&names, |_| Ok(())).unwrap_err().to_string(),
-            label("batch_editor_unchanged")
+            label("batch.names.editor_unchanged")
         );
         let mut temporary = None;
         let failed = edit_file(&names, |path| {

@@ -1,9 +1,9 @@
 use itinavis_files::{Entry, EntryMetadata, Kind, Location, Publication};
 use std::path::Component;
 
-const CHANGED: &str = "prop_changed";
-const FAILED: &str = "prop_failed";
-const UNVERIFIED: &str = "prop_unverified";
+const CHANGED: &str = "properties.changed";
+const FAILED: &str = "properties.failed";
+const UNVERIFIED: &str = "properties.unverified";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Access {

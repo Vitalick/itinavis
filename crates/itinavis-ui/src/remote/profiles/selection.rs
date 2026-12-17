@@ -86,24 +86,24 @@ impl Removal {
         checked_groups: &BTreeSet<String>,
     ) -> Result<Catalog, &'static str> {
         if Self::new(data, checked, checked_groups, self.target.clone()).as_ref() != Some(self) {
-            return Err("server_delete_changed");
+            return Err("server.edit.delete_changed");
         }
         let mut next = data.clone();
         next.remove(&self.ids);
         next.groups.retain(|name| !self.groups.contains(name));
         // A newly added child of a checked group must abort the deletion.
-        next.validate().map_err(|_| "server_delete_changed")?;
+        next.validate().map_err(|_| "server.edit.delete_changed")?;
         Ok(next)
     }
 
     fn title(&self) -> String {
         label(match &self.target {
-            Target::All => "server_clear_confirm",
-            _ if self.ids.is_empty() && self.groups.len() == 1 => "server_group_delete",
-            Target::Group(_) => "server_delete_subtree",
-            _ if !self.groups.is_empty() => "server_delete_items",
-            _ if self.ids.len() == 1 => "server_delete",
-            _ => "server_delete_many",
+            Target::All => "server.selection.clear_confirm",
+            _ if self.ids.is_empty() && self.groups.len() == 1 => "server.groups.delete",
+            Target::Group(_) => "server.selection.delete_subtree",
+            _ if !self.groups.is_empty() => "server.selection.delete_items",
+            _ if self.ids.len() == 1 => "server.edit.delete",
+            _ => "server.edit.delete_many",
         })
     }
 }
@@ -111,10 +111,10 @@ impl Removal {
 fn counts(profiles: usize, groups: usize) -> String {
     let mut parts = Vec::new();
     if profiles > 0 {
-        parts.push(format!("{} · {profiles}", label("server_profiles")));
+        parts.push(format!("{} · {profiles}", label("server.catalog.profiles")));
     }
     if groups > 0 {
-        parts.push(format!("{} · {groups}", label("server_groups")));
+        parts.push(format!("{} · {groups}", label("server.catalog.groups")));
     }
     parts.join("   ")
 }
@@ -166,7 +166,7 @@ impl Manager {
         let Some(removal) =
             Removal::new(&store.data, &store.checked, &store.checked_groups, target)
         else {
-            self.error = Some("server_delete_changed");
+            self.error = Some("server.edit.delete_changed");
             cx.notify();
             return;
         };
@@ -195,9 +195,9 @@ impl Manager {
                 .title(removal.title())
                 .footer(
                     buttons(if all {
-                        "server_clear_confirm_button"
+                        "server.selection.clear_confirm_button"
                     } else {
-                        "menu_delete"
+                        "menu.items.delete"
                     })
                     .ok_variant(ButtonVariant::Danger),
                 )
@@ -207,7 +207,7 @@ impl Manager {
                             .id("server-clear-scope")
                             .test_support()
                             .text_sm()
-                            .child(label("server_clear_scope")),
+                            .child(label("server.selection.clear_scope")),
                     )
                 })
                 .child(
@@ -254,7 +254,7 @@ impl Manager {
                             .id("server-remove-live")
                             .test_support()
                             .text_sm()
-                            .child(format!("{} · {active}", label("server_delete_live"))),
+                            .child(format!("{} · {active}", label("server.edit.delete_live"))),
                     )
                 })
                 .on_ok(move |_, win, cx| {
@@ -267,7 +267,7 @@ impl Manager {
                         {
                             m.persist(next, None, win, cx);
                         } else {
-                            m.error = Some("server_delete_changed");
+                            m.error = Some("server.edit.delete_changed");
                             cx.notify();
                         }
                     });
@@ -364,7 +364,7 @@ impl Manager {
                 return;
             }
             if mode != Mode::Files && profile.storage.is_some() {
-                self.error = Some("server_files_only");
+                self.error = Some("server.selection.files_only");
                 cx.notify();
                 return;
             }
@@ -401,10 +401,10 @@ impl Manager {
         cx: &Context<Self>,
     ) -> Button {
         let (caption, hint) = match mode {
-            Mode::Files if storage => (label("server_files"), "server_open_files"),
-            Mode::Files => (mode.short_label(), "server_open_sftp"),
-            Mode::Terminal => (mode.short_label(), "server_open_ssh"),
-            Mode::Both => (mode.short_label(), "server_open_pair"),
+            Mode::Files if storage => (label("server.layout.files"), "server.open.files"),
+            Mode::Files => (mode.short_label(), "server.open.sftp"),
+            Mode::Terminal => (mode.short_label(), "server.open.ssh"),
+            Mode::Both => (mode.short_label(), "server.open.pair"),
         };
         let hint = label(hint);
         Button::new(key)
@@ -447,7 +447,7 @@ impl Manager {
                         d.child(
                             Button::new("server-batch")
                                 .xsmall()
-                                .label(label("server_edit_many"))
+                                .label(label("server.edit.edit_many"))
                                 .disabled(store.busy)
                                 .on_click(cx.listener(|m, _, win, cx| m.open_batch(win, cx))),
                         )
@@ -492,9 +492,9 @@ impl Manager {
                         )
                         .when(storage, |d| {
                             d.child(div().text_xs().child(label(if can_open_files {
-                                "server_files_only"
+                                "server.selection.files_only"
                             } else {
-                                "plugin_unavailable"
+                                "plugins.unavailable"
                             })))
                         }),
                 )

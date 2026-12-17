@@ -51,7 +51,7 @@ impl Dispatch {
                     .live(w, cx)
                     .filter(|s| s.read(cx).terminal.can_send())
             })
-            .ok_or_else(|| format!("{} · {}", label("terminal_unavailable"), target.name))
+            .ok_or_else(|| format!("{} · {}", label("terminal.unavailable"), target.name))
     }
 
     fn send_packet(&self, packet: Packet, cx: &mut Context<Self>) -> Result<(), String> {
@@ -78,7 +78,7 @@ impl Dispatch {
             let session = self.session(r, cx)?;
             let bytes = message
                 .encode(session.read(cx))
-                .ok_or_else(|| label("terminal_unsupported_key"))?;
+                .ok_or_else(|| label("terminal.unsupported_key"))?;
             if !bytes.is_empty() {
                 batch.push_back(Packet {
                     recipient: r.clone(),
@@ -87,7 +87,7 @@ impl Dispatch {
             }
         }
         if self.selected().next().is_none() {
-            return Err(label("terminal_missing"));
+            return Err(label("terminal.missing"));
         }
         let mut delivered = Vec::new();
         while let Some(packet) = batch.pop_front() {
@@ -95,7 +95,7 @@ impl Dispatch {
             if let Err(error) = self.send_packet(packet, cx) {
                 return Err(format!(
                     "{error} · {} ({}) {}",
-                    label("terminal_queued"),
+                    label("terminal.queued"),
                     delivered.len(),
                     delivered.join(", ")
                 ));
@@ -144,7 +144,10 @@ impl Dispatch {
             }
             let (_, packet) = self.pending.pop_front()?;
             if let Err(error) = self.send_packet(packet, cx) {
-                self.error = Some(format!("{} · {error}", label("terminal_series_cancel")));
+                self.error = Some(format!(
+                    "{} · {error}",
+                    label("command.dispatch.series_cancel")
+                ));
                 self.direct = false;
                 self.armed = false;
                 self.pending.clear();

@@ -35,9 +35,9 @@ pub(crate) enum Logging {
 impl Logging {
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Off => "server_log_off",
-            Self::Text => "terminal_log_text",
-            Self::Raw => "terminal_log_raw",
+            Self::Off => "server.terminal.log_off",
+            Self::Text => "terminal.log.text",
+            Self::Raw => "terminal.log.raw",
         }
     }
 }

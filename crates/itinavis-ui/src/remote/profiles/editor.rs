@@ -33,24 +33,24 @@ impl Manager {
             field.update(cx, |f, cx| f.set_value(value, win, cx));
         }
         let mode = match p.mode {
-            Some(Mode::Files) => "server_files",
-            Some(Mode::Terminal) => "server_terminal",
-            Some(Mode::Both) => "server_both",
-            None => "server_inherit",
+            Some(Mode::Files) => "server.layout.files",
+            Some(Mode::Terminal) => "server.layout.terminal",
+            Some(Mode::Both) => "server.layout.both",
+            None => "server.inherit",
         };
         let view = match p.view {
-            Some(FileView::Detail) => "server_detail",
-            Some(FileView::Brief) => "server_brief",
-            Some(FileView::Tree) => "nav_tree",
-            Some(FileView::Columns) => "nav_columns",
-            None => "server_inherit",
+            Some(FileView::Detail) => "server.layout.detail",
+            Some(FileView::Brief) => "server.layout.brief",
+            Some(FileView::Tree) => "navigation.mode.tree",
+            Some(FileView::Columns) => "navigation.mode.columns",
+            None => "server.inherit",
         };
-        let scheme = p.scheme().map_or("server_inherit", Scheme::key);
+        let scheme = p.scheme().map_or("server.inherit", Scheme::key);
         for (field, key) in [
             (&self.scheme, scheme),
             (
                 &self.emulation,
-                p.emulation.map_or("server_inherit", Emulation::term),
+                p.emulation.map_or("server.inherit", Emulation::term),
             ),
             (&self.mode, mode),
             (&self.view, view),
@@ -77,16 +77,16 @@ impl Manager {
                 .find(|e| e.term() == value(&self.emulation, cx)),
             double_click: self.double_click,
             mode: match value(&self.mode, cx) {
-                "server_files" => Some(Mode::Files),
-                "server_terminal" => Some(Mode::Terminal),
-                "server_both" => Some(Mode::Both),
+                "server.layout.files" => Some(Mode::Files),
+                "server.layout.terminal" => Some(Mode::Terminal),
+                "server.layout.both" => Some(Mode::Both),
                 _ => None,
             },
             view: match value(&self.view, cx) {
-                "server_detail" => Some(FileView::Detail),
-                "server_brief" => Some(FileView::Brief),
-                "nav_tree" => Some(FileView::Tree),
-                "nav_columns" => Some(FileView::Columns),
+                "server.layout.detail" => Some(FileView::Detail),
+                "server.layout.brief" => Some(FileView::Brief),
+                "navigation.mode.tree" => Some(FileView::Tree),
+                "navigation.mode.columns" => Some(FileView::Columns),
                 _ => None,
             },
             ..self.appearance.draft(value(&self.scheme, cx), cx)
@@ -159,7 +159,7 @@ impl Manager {
         self.authentication
             .update(cx, |f, cx| f.set_selected_value(&method, win, cx));
         if self.page == Page::Batch {
-            self.changes.insert("keyfile");
+            self.changes.insert("ssh.keyfile");
         }
         self.unlocked = None;
         self.error = None;
@@ -192,7 +192,7 @@ impl Manager {
                 .managed_key_name
                 .as_ref()
                 .filter(|(key, _)| *key == id)
-                .map_or_else(|| label("keyring_title"), |(_, name)| name.clone());
+                .map_or_else(|| label("keyring.title"), |(_, name)| name.clone());
             return div()
                 .id("ssh-assigned-key")
                 .test_support()
@@ -217,8 +217,8 @@ impl Manager {
                     Button::new("ssh-unassign-key")
                         .xsmall()
                         .ghost()
-                        .label(label("keyring_detach"))
-                        .tooltip(label("keyring_detach_hint"))
+                        .label(label("keyring.detach"))
+                        .tooltip(label("keyring.detach_hint"))
                         .disabled(busy)
                         .on_click(cx.listener(|m, _, win, cx| m.use_key(String::new(), win, cx))),
                 )
@@ -226,7 +226,7 @@ impl Manager {
         }
         Input::new(&self.key)
             .id("keyfile")
-            .aria_label(label("keyfile"))
+            .aria_label(label("ssh.keyfile"))
             .small()
             .cleanable(true)
             .disabled(busy)
@@ -240,12 +240,12 @@ impl Manager {
             .disabled(busy)
             .child(
                 Button::new("pick-key-file")
-                    .label(label("ssh_pick_key"))
+                    .label(label("ssh.credentials.pick_key"))
                     .on_click(cx.listener(|m, _, win, cx| m.pick_key(win, cx))),
             )
             .child(
                 Button::new("pick-managed-key")
-                    .label(label("keyring_title"))
+                    .label(label("keyring.title"))
                     .on_click(cx.listener(|m, _, win, cx| m.keyring(true, win, cx))),
             )
     }
@@ -269,9 +269,9 @@ impl Manager {
             }
             Page::Account | Page::Options => {
                 let profile = self.profile(cx);
-                if matches!(&profile.storage,Some(Storage::S3{settings,..}) if value(&self.storage.auth,cx)=="s3_profile" && settings.profile.is_empty())
+                if matches!(&profile.storage,Some(Storage::S3{settings,..}) if value(&self.storage.auth,cx)=="s3.credentials.profile" && settings.profile.is_empty())
                 {
-                    self.error = Some("s3_keys_needed");
+                    self.error = Some("s3.credentials.keys_needed");
                     cx.notify();
                     return;
                 }
@@ -311,11 +311,11 @@ impl Manager {
             }
         }
         if lines.is_empty() {
-            self.error = Some("server_no_changes");
+            self.error = Some("server.edit.no_changes");
             cx.notify();
             return;
         }
-        if self.changes.contains("server_group")
+        if self.changes.contains("server.groups.title")
             && let Err(key) = next.ensure_group(&patch.group)
         {
             self.error = Some(key);
@@ -337,8 +337,8 @@ impl Manager {
             let checked = checked.clone();
             dialog
                 .confirm()
-                .title(label("server_preview"))
-                .footer(buttons("apply"))
+                .title(label("server.preview"))
+                .footer(buttons("common.apply"))
                 .child(
                     div()
                         .id("batch-preview")
@@ -359,7 +359,7 @@ impl Manager {
                     let _ = owner.update(cx, |m, cx| {
                         let store = m.store.read(cx);
                         if store.busy || previous != store.data || checked != store.checked {
-                            m.error = Some("ssh_conflict");
+                            m.error = Some("ssh.profile.conflict");
                             cx.notify();
                             return;
                         }
@@ -381,7 +381,7 @@ impl Manager {
         let store = self.store.clone();
         Button::new("pick-server-group")
             .small()
-            .label(label("server_choose_group"))
+            .label(label("server.groups.choose"))
             .dropdown_caret(true)
             .disabled(self.store.read(cx).busy)
             .dropdown_menu(move |mut menu, _, cx| {
@@ -391,7 +391,7 @@ impl Manager {
                 for name in std::iter::once(String::new()).chain(groups) {
                     let field = field.clone();
                     let caption = if name.is_empty() {
-                        label("server_ungrouped")
+                        label("server.groups.ungrouped")
                     } else {
                         name.clone()
                     };
@@ -417,7 +417,7 @@ impl Manager {
                 .child(
                     Button::new("cancel")
                         .small()
-                        .label(label("cancel"))
+                        .label(label("common.cancel"))
                         .on_click(cx.listener(|m, _, win, cx| m.close_form(win, cx))),
                 )
                 .into_any_element();
@@ -488,13 +488,16 @@ impl Manager {
             .pr_1();
         let form = &self.storage;
         let kind = value(&form.kind, cx);
-        let storage = kind != "storage_ssh" && !batch && !defaults;
+        let storage = kind != "storage.ssh" && !batch && !defaults;
         let channels = SshChannels::current();
         if self.page == Page::Account {
             rows = rows
-                .child(row("ssh_name", input("ssh_name", &self.name)))
                 .child(row(
-                    "server_group",
+                    "ssh.profile.name",
+                    input("ssh.profile.name", &self.name),
+                ))
+                .child(row(
+                    "server.groups.title",
                     div()
                         .flex()
                         .gap_1()
@@ -503,40 +506,55 @@ impl Manager {
                             div()
                                 .min_w_0()
                                 .flex_1()
-                                .child(input("server_group", &self.group)),
+                                .child(input("server.groups.title", &self.group)),
                         )
                         .when(!store.data.groups.is_empty(), |d| {
                             d.child(self.group_picker(cx))
                         })
                         .into_any_element(),
                 ))
-                .child(row("storage_type", picker("storage_type", &form.kind)));
+                .child(row("storage.type", picker("storage.type", &form.kind)));
         }
         if self.page == Page::Account && storage {
-            if kind == "storage_s3" {
+            if kind == "storage.s3" {
                 rows = rows
                     .child(self.s3_choices(busy, cx))
-                    .child(row("s3_bucket", input("s3_bucket", &form.bucket)))
-                    .child(row("storage_root", input("storage_root", &form.prefix)))
-                    .child(row("s3_endpoint", input("s3_endpoint", &form.endpoint)))
-                    .child(row("s3_region", input("s3_region", &form.region)))
-                    .child(row("s3_auth", picker("s3_auth", &form.auth)));
+                    .child(row("s3.bucket", input("s3.bucket", &form.bucket)))
+                    .child(row("storage.root", input("storage.root", &form.prefix)))
+                    .child(row("s3.endpoint", input("s3.endpoint", &form.endpoint)))
+                    .child(row("s3.region", input("s3.region", &form.region)))
+                    .child(row(
+                        "s3.credentials.auth",
+                        picker("s3.credentials.auth", &form.auth),
+                    ));
                 match value(&form.auth, cx) {
-                    "s3_profile" => {
-                        rows = rows.child(row("s3_profile", input("s3_profile", &form.profile)))
+                    "s3.credentials.profile" => {
+                        rows = rows.child(row(
+                            "s3.credentials.profile",
+                            input("s3.credentials.profile", &form.profile),
+                        ))
                     }
-                    "s3_manual" => {
+                    "s3.credentials.manual" => {
                         rows = rows
-                            .child(row("s3_access", input("s3_access", &form.access)))
-                            .child(row("s3_secret", input("s3_secret", &form.secret)))
-                            .child(row("s3_token", input("s3_token", &form.token)))
+                            .child(row(
+                                "s3.credentials.access",
+                                input("s3.credentials.access", &form.access),
+                            ))
+                            .child(row(
+                                "s3.credentials.secret",
+                                input("s3.credentials.secret", &form.secret),
+                            ))
+                            .child(row(
+                                "s3.credentials.token",
+                                input("s3.credentials.token", &form.token),
+                            ))
                     }
                     _ => {}
                 }
                 rows = rows
                     .child(
                         Checkbox::new("s3-path")
-                            .label(label("s3_path"))
+                            .label(label("s3.path"))
                             .checked(form.path_style)
                             .on_change(cx.listener(|m, v, _, cx| {
                                 m.storage.path_style = *v;
@@ -546,9 +564,11 @@ impl Manager {
                     )
                     .child(
                         Checkbox::new("s3-ro")
-                            .label(label("storage_ro"))
-                            .checked(form.read_only || value(&form.auth, cx) == "s3_public")
-                            .disabled(value(&form.auth, cx) == "s3_public")
+                            .label(label("storage.ro"))
+                            .checked(
+                                form.read_only || value(&form.auth, cx) == "s3.credentials.public",
+                            )
+                            .disabled(value(&form.auth, cx) == "s3.credentials.public")
                             .on_change(cx.listener(|m, v, _, cx| {
                                 m.storage.read_only = *v;
                                 m.storage.reset_test();
@@ -556,27 +576,30 @@ impl Manager {
                             })),
                     );
                 if !text(&form.endpoint, cx).is_empty() {
-                    rows = rows.child(div().text_xs().child(label("s3_endpoint_warning")));
+                    rows = rows.child(div().text_xs().child(label("s3.endpoint_warning")));
                 }
-            } else if matches!(kind, "storage_dav" | "storage_http" | "storage_ftp") {
-                let url_key = if kind == "storage_ftp" {
-                    "ftp_url"
+            } else if matches!(kind, "storage.dav" | "storage.http" | "storage.ftp") {
+                let url_key = if kind == "storage.ftp" {
+                    "ftp.url"
                 } else {
-                    "web_url"
+                    "web.url"
                 };
                 rows = rows
                     .child(row(url_key, input(url_key, &form.bucket)))
-                    .child(row("user", input("user", &form.web_user)))
-                    .child(row("password", input("password", &form.web_password)))
-                    .child(div().text_xs().child(label(if kind == "storage_ftp" {
-                        "ftp_hint"
+                    .child(row("ssh.user", input("ssh.user", &form.web_user)))
+                    .child(row(
+                        "ssh.password",
+                        input("ssh.password", &form.web_password),
+                    ))
+                    .child(div().text_xs().child(label(if kind == "storage.ftp" {
+                        "ftp.hint"
                     } else {
-                        "web_hint"
+                        "web.hint"
                     })))
-                    .when(kind == "storage_dav", |rows| {
+                    .when(kind == "storage.dav", |rows| {
                         rows.child(
                             Checkbox::new("web-ro")
-                                .label(label("storage_ro"))
+                                .label(label("storage.ro"))
                                 .checked(form.read_only)
                                 .on_change(cx.listener(|m, v, _, cx| {
                                     m.storage.read_only = *v;
@@ -588,16 +611,16 @@ impl Manager {
             } else {
                 rows = rows
                     .child(
-                        button("rclone_remotes")
+                        button("rclone.remotes")
                             .disabled(busy || form.testing)
                             .on_click(cx.listener(|m, _, win, cx| m.pick_remote(win, cx))),
                     )
-                    .child(row("rclone_remote", input("rclone_remote", &form.bucket)))
-                    .child(row("storage_root", input("storage_root", &form.prefix)))
-                    .child(div().text_xs().child(label("rclone_hint")));
+                    .child(row("rclone.remote", input("rclone.remote", &form.bucket)))
+                    .child(row("storage.root", input("storage.root", &form.prefix)))
+                    .child(div().text_xs().child(label("rclone.hint")));
             }
             rows = rows.child(
-                button("storage_check")
+                button("storage.check")
                     .disabled(form.testing || busy)
                     .on_click(cx.listener(|m, _, _, cx| m.check_storage(cx))),
             );
@@ -606,27 +629,27 @@ impl Manager {
             }
         } else if self.page == Page::Account || batch {
             rows = rows
-                .child(row("host", input("host", &self.host)))
-                .child(row("port", input("port", &self.port)))
-                .child(row("user", input("user", &self.user)));
+                .child(row("ssh.host", input("ssh.host", &self.host)))
+                .child(row("ssh.port", input("ssh.port", &self.port)))
+                .child(row("ssh.user", input("ssh.user", &self.user)));
             let auth = value(&self.authentication, cx);
             let key_input = batch || matches!(auth, "ssh_password_key" | "ssh_only_key");
             let uses_key = auth == "ssh_only_key"
                 || (auth == "ssh_password_key" && !self.key.read(cx).value().trim().is_empty());
             let hint = if batch {
-                "ssh_batch_key_hint"
+                "ssh.hints.batch_key"
             } else {
-                rows = rows.child(row("ssh_auth", picker("ssh_auth", &self.authentication)));
+                rows = rows.child(row("ssh.auth", picker("ssh.auth", &self.authentication)));
                 match auth {
-                    "ssh_agent" => "ssh_agent_hint",
-                    "ssh_pageant" => "ssh_pageant_hint",
-                    "ssh_interactive" => "ssh_interactive_hint",
-                    "ssh_public_auto" => "ssh_public_auto_hint",
-                    "ssh_prompts_auto" => "ssh_prompts_auto_hint",
-                    "ssh_only_name" => "ssh_name_hint",
-                    "ssh_only_password" => "ssh_password_hint",
-                    _ if uses_key => "ssh_key_hint",
-                    _ => "ssh_autologin_hint",
+                    "ssh_agent" => "ssh.hints.agent",
+                    "ssh_pageant" => "ssh.hints.pageant",
+                    "ssh_interactive" => "ssh.hints.interactive",
+                    "ssh_public_auto" => "ssh.hints.public_auto",
+                    "ssh_prompts_auto" => "ssh.hints.prompts_auto",
+                    "ssh_only_name" => "ssh.hints.name",
+                    "ssh_only_password" => "ssh.hints.password",
+                    _ if uses_key => "ssh.hints.key",
+                    _ => "ssh.hints.autologin",
                 }
             };
             rows = rows
@@ -638,7 +661,7 @@ impl Manager {
                         .child(label(hint)),
                 )
                 .child(row(
-                    "keyfile",
+                    "ssh.keyfile",
                     div()
                         .flex()
                         .flex_col()
@@ -655,9 +678,9 @@ impl Manager {
                 )
             {
                 let key = if uses_key {
-                    "ssh_passphrase"
+                    "ssh.credentials.passphrase"
                 } else {
-                    "password"
+                    "ssh.password"
                 };
                 rows = rows.child(row(
                     key,
@@ -678,7 +701,7 @@ impl Manager {
                         .is_some_and(|s| std::sync::Weak::ptr_eq(s, &weak));
                     rows = rows.child(
                         Checkbox::new("ssh-gateway")
-                            .label(format!("{} · {}", label("jump_via"), session.title))
+                            .label(format!("{} · {}", label("ssh.jump.via"), session.title))
                             .checked(checked)
                             .on_change(cx.listener(move |m, v: &bool, _, cx| {
                                 m.jump = v.then(|| weak.clone());
@@ -688,7 +711,7 @@ impl Manager {
                 } else if self.jump.is_some() {
                     rows = rows.child(
                         Button::new("jump-clear")
-                            .label(label("jump_gone"))
+                            .label(label("ssh.jump.gone"))
                             .on_click(cx.listener(|m, _, _, cx| {
                                 m.jump = None;
                                 cx.notify()
@@ -703,49 +726,70 @@ impl Manager {
         if self.page != Page::Account {
             if !storage && channels.both() {
                 rows = rows
-                    .child(row("server_double_click", self.launch_picker(cx)))
+                    .child(row(
+                        "server.connection.double_click",
+                        self.launch_picker(cx),
+                    ))
                     .child(
                         div()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child(label("server_double_click_hint")),
+                            .child(label("server.connection.double_click_hint")),
                     );
             }
             if batch {
                 rows = rows
-                    .child(row("server_group", input("server_group", &self.group)))
+                    .child(row(
+                        "server.groups.title",
+                        input("server.groups.title", &self.group),
+                    ))
                     .child(
                         div()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child(label("server_group_hint")),
+                            .child(label("server.groups.hint")),
                     );
             }
             if storage || channels.files {
-                rows = rows.child(row("server_local", input("server_local", &self.local)));
+                rows = rows.child(row(
+                    "server.layout.local",
+                    input("server.layout.local", &self.local),
+                ));
             }
             if !storage && channels.any() {
-                rows = rows.child(row("server_remote", input("server_remote", &self.remote)));
+                rows = rows.child(row(
+                    "server.layout.remote",
+                    input("server.layout.remote", &self.remote),
+                ));
             }
             if !storage && channels.terminal {
                 rows = rows
-                    .child(row("ssh_scheme", picker("ssh-scheme", &self.scheme)))
                     .child(row(
-                        "terminal_emulation",
-                        picker("ssh-emulation", &self.emulation),
+                        "ssh.profile.scheme",
+                        picker("ssh.profile.scheme", &self.scheme),
                     ))
-                    .child(row("server_cols", input("server_cols", &self.cols)))
-                    .child(row("server_rows", input("server_rows", &self.rows)))
                     .child(row(
-                        "server_scrollback",
-                        input("server_scrollback", &self.scrollback),
+                        "terminal.emulation",
+                        picker("ssh.emulation", &self.emulation),
+                    ))
+                    .child(row(
+                        "server.terminal.cols",
+                        input("server.terminal.cols", &self.cols),
+                    ))
+                    .child(row(
+                        "server.terminal.rows",
+                        input("server.terminal.rows", &self.rows),
+                    ))
+                    .child(row(
+                        "server.terminal.scrollback",
+                        input("server.terminal.scrollback", &self.scrollback),
                     ))
                     .child(
                         div()
                             .flex_shrink_0()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child(label("server_dimensions_hint")),
+                            .child(label("server.terminal.dimensions_hint")),
                     )
                     .child(self.appearance_rows(row, busy, cx))
                     .child(self.terminal_rows(row, busy, cx));
@@ -756,50 +800,59 @@ impl Manager {
                         div()
                             .pt_2()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(label("server_network")),
+                            .child(label("server.connection.network")),
                     )
                     .child(row(
-                        "server_timeout",
-                        input("server_timeout", &self.timeout),
+                        "server.transport.timeout",
+                        input("server.transport.timeout", &self.timeout),
                     ))
                     .child(row(
-                        "server_keepalive",
-                        input("server_keepalive", &self.keepalive),
+                        "server.transport.keepalive",
+                        input("server.transport.keepalive", &self.keepalive),
                     ))
                     .child(self.transport_rows(row, busy, cx))
                     .child(
                         div()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child(label("server_network_hint")),
+                            .child(label("server.connection.network_hint")),
                     )
                     .when(!defaults, |d| d.child(self.forward_editor(batch, busy, cx)));
             }
             rows = rows
                 .when(storage || channels.files, |d| {
-                    d.child(row("server_view", picker("server_view", &self.view)))
+                    d.child(row(
+                        "server.layout.view",
+                        picker("server.layout.view", &self.view),
+                    ))
                 })
                 .child(
                     div()
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
-                        .child(label("server_defaults_hint")),
+                        .child(label("server.edit.defaults_hint")),
                 );
         }
         if !storage && channels.both() {
-            rows = rows.child(row("server_mode", picker("server_mode", &self.mode)));
+            rows = rows.child(row(
+                "server.layout.mode",
+                picker("server.layout.mode", &self.mode),
+            ));
         } else if !storage
             && !batch
             && !defaults
             && let Some(mode) = channels.resolve(None)
         {
             rows = rows.child(row(
-                "server_mode",
+                "server.layout.mode",
                 div().child(mode.list_label()).into_any_element(),
             ));
         }
         if !batch && !defaults {
-            rows = rows.child(row("server_target", picker("server_target", &self.target)));
+            rows = rows.child(row(
+                "server.layout.target",
+                picker("server.layout.target", &self.target),
+            ));
         }
         let actions = div()
             .flex()
@@ -810,7 +863,7 @@ impl Manager {
             .when(!defaults && !batch, |d| {
                 d.child(
                     Checkbox::new("server-favorite")
-                        .label(label("server_favorite"))
+                        .label(label("server.catalog.favorite"))
                         .checked(self.favorite)
                         .on_change(cx.listener(|m, v, _, cx| {
                             m.favorite = *v;
@@ -819,32 +872,35 @@ impl Manager {
                 )
             })
             .when(selected && !defaults && !batch, |d| {
-                d.child(button("server_copy").on_click(cx.listener(|m, _, win, cx| {
-                    m.selected = None;
-                    m.unlocked = None;
-                    let name = format!("{} {}", text(&m.name, cx), label("server_copy_suffix"));
-                    m.name.update(cx, |f, cx| {
-                        f.set_value(name, win, cx);
-                        f.select_all(win, cx);
-                        f.focus(win, cx);
-                    });
-                    m.password.update(cx, |f, cx| f.set_value("", win, cx));
-                    for field in [
-                        &m.storage.secret,
-                        &m.storage.access,
-                        &m.storage.token,
-                        &m.storage.web_password,
-                    ] {
-                        field.update(cx, |f, cx| f.set_value("", win, cx));
-                    }
-                    m.page = Page::Account;
-                    cx.notify();
-                })))
+                d.child(
+                    button("server.edit.copy").on_click(cx.listener(|m, _, win, cx| {
+                        m.selected = None;
+                        m.unlocked = None;
+                        let name =
+                            format!("{} {}", text(&m.name, cx), label("server.edit.copy_suffix"));
+                        m.name.update(cx, |f, cx| {
+                            f.set_value(name, win, cx);
+                            f.select_all(win, cx);
+                            f.focus(win, cx);
+                        });
+                        m.password.update(cx, |f, cx| f.set_value("", win, cx));
+                        for field in [
+                            &m.storage.secret,
+                            &m.storage.access,
+                            &m.storage.token,
+                            &m.storage.web_password,
+                        ] {
+                            field.update(cx, |f, cx| f.set_value("", win, cx));
+                        }
+                        m.page = Page::Account;
+                        cx.notify();
+                    })),
+                )
                 .child(
                     Button::new("ssh-remove")
                         .ghost()
                         .xsmall()
-                        .label(label("ssh_remove"))
+                        .label(label("ssh.profile.remove"))
                         .disabled(busy)
                         .on_click(cx.listener(|m, _, win, cx| {
                             if let Some(id) = m.selected {
@@ -858,16 +914,16 @@ impl Manager {
                 Button::new("cancel")
                     .small()
                     .ghost()
-                    .label(label("cancel"))
+                    .label(label("common.cancel"))
                     .on_click(cx.listener(|m, _, win, cx| m.close_form(win, cx))),
             )
             .when(!batch && !defaults, |d| {
                 d.child(
                     Button::new("ok")
                         .small()
-                        .label(label("login"))
+                        .label(label("ssh.login"))
                         .disabled(busy)
-                        .tooltip(label("server_connect_unsaved"))
+                        .tooltip(label("server.open.connect_unsaved"))
                         .on_click(cx.listener(|m, _, win, cx| m.connect_form(win, cx))),
                 )
             })
@@ -876,11 +932,11 @@ impl Manager {
                     .small()
                     .primary()
                     .label(label(if batch {
-                        "server_preview"
+                        "server.preview"
                     } else if selected && !defaults {
-                        "ssh_update"
+                        "ssh.profile.update"
                     } else {
-                        "ssh_save"
+                        "ssh.profile.save"
                     }))
                     .disabled(busy || store.path.is_none() || batch && self.changes.is_empty())
                     .on_click(cx.listener(|m, _, win, cx| m.save(win, cx))),
@@ -900,8 +956,8 @@ impl Manager {
                         .flex_shrink_0()
                         .children(
                             [
-                                (Page::Account, "server_account"),
-                                (Page::Options, "server_options"),
+                                (Page::Account, "server.account"),
+                                (Page::Options, "server.options"),
                             ]
                             .map(|(page, key)| {
                                 Button::new(key)
@@ -917,14 +973,14 @@ impl Manager {
                         ),
                 )
             })
-            .when(batch, |d| d.child(label("server_batch_hint")))
+            .when(batch, |d| d.child(label("server.edit.batch_hint")))
             .child(rows)
             .when(!batch && !defaults, |d| {
                 d.child(
                     div()
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
-                        .child(label("ssh_no_secrets")),
+                        .child(label("ssh.profile.no_secrets")),
                 )
             })
             .child(actions)
@@ -954,15 +1010,18 @@ pub(super) fn apply_named_changes(
     let mut changes = Vec::new();
     let mut update = |key: &'static str, before: String, after: String| {
         // Show dependent changes in the same preview that is committed.
-        let reset = fields.contains("ssh_scheme")
-            && matches!(key, "base_text" | "base_bg" | "server_ansi")
-            || fields.contains("keyfile") && key == "ssh_auth";
+        let reset = fields.contains("ssh.profile.scheme")
+            && matches!(
+                key,
+                "settings.style.text" | "settings.style.background" | "server.colors.ansi"
+            )
+            || fields.contains("ssh.keyfile") && key == "ssh.auth";
         if (fields.contains(key) || reset) && before != after {
             let display = |value: String| {
-                if key == "keyfile"
+                if key == "ssh.keyfile"
                     && let Some(fingerprint) = value.strip_prefix(itinavis_ssh::MANAGED_PREFIX)
                 {
-                    let name = key_name(&value).unwrap_or_else(|| label("keyring_title"));
+                    let name = key_name(&value).unwrap_or_else(|| label("keyring.title"));
                     return format!("{name} ({fingerprint})");
                 }
                 value
@@ -978,7 +1037,7 @@ pub(super) fn apply_named_changes(
             false
         }
     };
-    if fields.contains("keyfile") {
+    if fields.contains("ssh.keyfile") {
         // A path is ineffective when an existing server forces another
         // authentication method. Include the method change in the preview.
         let next = if !patch.private_key.is_empty() {
@@ -990,54 +1049,54 @@ pub(super) fn apply_named_changes(
             p.prefs.last_identity = None;
         }
         if update(
-            "ssh_auth",
-            label(p.agent.as_deref().unwrap_or("ssh_password_key")),
-            label(next.unwrap_or("ssh_password_key")),
+            "ssh.auth",
+            option_label(p.agent.as_deref().unwrap_or("ssh_password_key")),
+            option_label(next.unwrap_or("ssh_password_key")),
         ) {
             p.agent = next.map(str::to_owned);
         }
     }
     for (key, current, new) in [
-        ("host", &mut p.host, &patch.host),
-        ("user", &mut p.user, &patch.user),
-        ("keyfile", &mut p.private_key, &patch.private_key),
-        ("server_group", &mut p.group, &patch.group),
+        ("ssh.host", &mut p.host, &patch.host),
+        ("ssh.user", &mut p.user, &patch.user),
+        ("ssh.keyfile", &mut p.private_key, &patch.private_key),
+        ("server.groups.title", &mut p.group, &patch.group),
     ] {
         if update(key, current.clone(), new.clone()) {
             current.clone_from(new);
-            if matches!(key, "host" | "user") {
+            if matches!(key, "ssh.host" | "ssh.user") {
                 p.prefs.last_identity = None;
             }
         }
     }
-    if update("port", p.port.to_string(), patch.port.to_string()) {
+    if update("ssh.port", p.port.to_string(), patch.port.to_string()) {
         p.port = patch.port;
         p.prefs.last_identity = None;
     }
     appearance::apply_changes(&mut p.prefs, &patch.prefs, fields, &mut update);
     for (key, current, new) in [
         (
-            "server_local",
+            "server.layout.local",
             &mut p.prefs.local_dir,
             &patch.prefs.local_dir,
         ),
         (
-            "server_remote",
+            "server.layout.remote",
             &mut p.prefs.remote_dir,
             &patch.prefs.remote_dir,
         ),
         (
-            "ssh_scheme",
+            "ssh.profile.scheme",
             &mut p.prefs.terminal_scheme,
             &patch.prefs.terminal_scheme,
         ),
     ] {
         let display = |v: &Option<String>| {
             v.as_ref().map_or_else(
-                || label("server_inherit"),
+                || label("server.inherit"),
                 |value| {
-                    if key == "ssh_scheme" {
-                        label(value)
+                    if key == "ssh.profile.scheme" {
+                        option_label(value)
                     } else {
                         value.clone()
                     }
@@ -1050,57 +1109,61 @@ pub(super) fn apply_named_changes(
     }
     let mode = |m| {
         label(match m {
-            Some(Mode::Files) => "server_files",
-            Some(Mode::Terminal) => "server_terminal",
-            Some(Mode::Both) => "server_both",
-            None => "server_inherit",
+            Some(Mode::Files) => "server.layout.files",
+            Some(Mode::Terminal) => "server.layout.terminal",
+            Some(Mode::Both) => "server.layout.both",
+            None => "server.inherit",
         })
     };
-    if update("server_mode", mode(p.prefs.mode), mode(patch.prefs.mode)) {
+    if update(
+        "server.layout.mode",
+        mode(p.prefs.mode),
+        mode(patch.prefs.mode),
+    ) {
         p.prefs.mode = patch.prefs.mode;
     }
     if update(
-        "server_double_click",
+        "server.connection.double_click",
         mode(p.prefs.double_click),
         mode(patch.prefs.double_click),
     ) {
         p.prefs.double_click = patch.prefs.double_click;
     }
     let term =
-        |e: Option<Emulation>| e.map_or_else(|| label("server_inherit"), |e| e.term().to_owned());
+        |e: Option<Emulation>| e.map_or_else(|| label("server.inherit"), |e| e.term().to_owned());
     if update(
-        "terminal_emulation",
+        "terminal.emulation",
         term(p.prefs.emulation),
         term(patch.prefs.emulation),
     ) {
         p.prefs.emulation = patch.prefs.emulation;
     }
     for (key, current, new) in [
-        ("server_cols", &mut p.prefs.cols, patch.prefs.cols),
+        ("server.terminal.cols", &mut p.prefs.cols, patch.prefs.cols),
         (
-            "server_keepalive",
+            "server.transport.keepalive",
             &mut p.prefs.keepalive_secs,
             patch.prefs.keepalive_secs,
         ),
         (
-            "server_timeout",
+            "server.transport.timeout",
             &mut p.prefs.connect_timeout_secs,
             patch.prefs.connect_timeout_secs,
         ),
-        ("server_rows", &mut p.prefs.rows, patch.prefs.rows),
+        ("server.terminal.rows", &mut p.prefs.rows, patch.prefs.rows),
         (
-            "server_scrollback",
+            "server.terminal.scrollback",
             &mut p.prefs.scrollback,
             patch.prefs.scrollback,
         ),
     ] {
-        let display = |n: Option<u32>| n.map_or_else(|| label("server_inherit"), |n| n.to_string());
+        let display = |n: Option<u32>| n.map_or_else(|| label("server.inherit"), |n| n.to_string());
         if update(key, display(*current), display(new)) {
             *current = new;
         }
     }
     if update(
-        "server_forwards",
+        "server.connection.forwards",
         network::summary(&p.prefs.forwards),
         network::summary(&patch.prefs.forwards),
     ) {
@@ -1108,14 +1171,18 @@ pub(super) fn apply_named_changes(
     }
     let view = |v| {
         label(match v {
-            Some(FileView::Detail) => "server_detail",
-            Some(FileView::Brief) => "server_brief",
-            Some(FileView::Tree) => "nav_tree",
-            Some(FileView::Columns) => "nav_columns",
-            None => "server_inherit",
+            Some(FileView::Detail) => "server.layout.detail",
+            Some(FileView::Brief) => "server.layout.brief",
+            Some(FileView::Tree) => "navigation.mode.tree",
+            Some(FileView::Columns) => "navigation.mode.columns",
+            None => "server.inherit",
         })
     };
-    if update("server_view", view(p.prefs.view), view(patch.prefs.view)) {
+    if update(
+        "server.layout.view",
+        view(p.prefs.view),
+        view(patch.prefs.view),
+    ) {
         p.prefs.view = patch.prefs.view;
     }
     changes

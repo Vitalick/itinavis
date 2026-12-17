@@ -43,12 +43,15 @@ enum Section {
 impl Section {
     const GROUPS: [(&'static str, &'static [Self]); 4] = [
         (
-            "pref_workspace",
+            "settings.sections.workspace",
             &[Self::General, Self::Startup, Self::Tabs, Self::Bars],
         ),
-        ("pref_extensions", &[Self::Plugins, Self::PluginOptions]),
         (
-            "pref_panes",
+            "settings.sections.extensions",
+            &[Self::Plugins, Self::PluginOptions],
+        ),
+        (
+            "settings.sections.panes",
             &[
                 Self::Listing,
                 Self::Icons,
@@ -60,7 +63,7 @@ impl Section {
             ],
         ),
         (
-            "pref_tools",
+            "settings.sections.tools",
             &[
                 Self::Files,
                 Self::Associations,
@@ -74,25 +77,25 @@ impl Section {
 
     fn key(self) -> &'static str {
         match self {
-            Self::General => "general",
-            Self::Plugins => "plugins_status",
-            Self::PluginOptions => "plugin_options",
-            Self::Bars => "custom_bars",
-            Self::Columns => "list_columns",
-            Self::Transfers => "pref_transfer",
-            Self::Servers => "ssh_manager",
-            Self::Import => "import_settings",
-            Self::Startup => "startup_view",
-            Self::Tabs => "pref_tabs",
-            Self::Listing => "file_list",
-            Self::Icons => "pref_icons",
-            Self::Selection => "selection",
-            Self::Marking => "pref_marking",
-            Self::Navigation => "pref_navigation",
-            Self::Drives => "pref_drives",
-            Self::Files => "pref_files",
-            Self::Associations => "association_editor",
-            Self::Terminal => "pref_terminal",
+            Self::General => "settings.general",
+            Self::Plugins => "plugins.status",
+            Self::PluginOptions => "plugins.options",
+            Self::Bars => "toolbar.title",
+            Self::Columns => "columns.list",
+            Self::Transfers => "settings.sections.transfer",
+            Self::Servers => "ssh.sidebar.manager",
+            Self::Import => "import.settings",
+            Self::Startup => "startup.view",
+            Self::Tabs => "settings.sections.tabs",
+            Self::Listing => "files.list",
+            Self::Icons => "settings.sections.icons",
+            Self::Selection => "settings.selection",
+            Self::Marking => "settings.sections.marking",
+            Self::Navigation => "settings.sections.navigation",
+            Self::Drives => "settings.sections.drives",
+            Self::Files => "settings.sections.files",
+            Self::Associations => "associations.editor",
+            Self::Terminal => "settings.sections.terminal",
         }
     }
 
@@ -171,7 +174,7 @@ impl Preferences {
         self.draft.appearance.apply(win, cx);
         self.plugins.localize(win, cx);
         self.search.update(cx, |input, cx| {
-            input.set_placeholder(label("pref_search"), win, cx);
+            input.set_placeholder(label("settings.search"), win, cx);
             input.set_value("", win, cx);
         });
         cx.refresh_windows();
@@ -299,7 +302,7 @@ impl Preferences {
             return false;
         };
         if self.original != serde_json::to_vec(&owner.read(cx).settings).ok() {
-            self.error = Some(label("settings_stale"));
+            self.error = Some(label("settings.stale"));
             cx.notify();
             return false;
         }
@@ -328,7 +331,7 @@ impl Preferences {
             if let Some(pending) = pending
                 && let Err(rollback) = pending.restore()
             {
-                error.push_str(&format!(" · {} · {rollback}", label("association_failed")));
+                error.push_str(&format!(" · {} · {rollback}", label("associations.failed")));
             }
             self.error = Some(error);
             cx.notify();
@@ -388,12 +391,12 @@ impl Preferences {
             .child(div().flex_1())
             .child(
                 Button::new("cancel")
-                    .label(label("cancel"))
+                    .label(label("common.cancel"))
                     .on_click(|_, win, cx| win.close_dialog(cx)),
             )
             .child(
                 Button::new("apply")
-                    .label(label("apply"))
+                    .label(label("common.apply"))
                     .on_click(cx.listener(|form, _, win, cx| {
                         form.apply(win, cx);
                     })),
@@ -401,7 +404,7 @@ impl Preferences {
             .child(
                 Button::new("ok")
                     .primary()
-                    .label(label("pref_ok"))
+                    .label(label("common.ok"))
                     .on_click(cx.listener(|form, _, win, cx| {
                         if form.apply(win, cx) {
                             win.close_dialog(cx);
@@ -417,9 +420,13 @@ impl Render for Preferences {
         let narrow = win.viewport_size().width < win.rem_size() * 60.;
         let query = self.search.read(cx).value().trim().to_lowercase();
         let lang = self.language(cx);
-        let plugin_query = if ["pref_extensions", "plugins_status", "plugin_options"]
-            .iter()
-            .any(|key| label(key).to_lowercase().contains(&query))
+        let plugin_query = if [
+            "settings.sections.extensions",
+            "plugins.status",
+            "plugins.options",
+        ]
+        .iter()
+        .any(|key| label(key).to_lowercase().contains(&query))
         {
             ""
         } else {
@@ -536,7 +543,7 @@ impl Render for Preferences {
                     Input::new(&self.search)
                         .id("settings-search")
                         .prefix(IconName::Search)
-                        .aria_label(label("pref_search"))
+                        .aria_label(label("settings.search"))
                         .cleanable(true)
                         .when(compact, |i| i.small()),
                 ),
@@ -559,7 +566,7 @@ impl Render for Preferences {
                                 || (self.section == Section::PluginOptions
                                     && !self.plugins.can_reset()),
                         )
-                        .label(label("pref_reset"))
+                        .label(label("settings.reset"))
                         .on_click(cx.listener(|form, _, win, cx| {
                             form.reset(win, cx);
                             cx.notify();
@@ -581,7 +588,7 @@ impl Render for Preferences {
             body = body.child(
                 div()
                     .text_color(cx.theme().muted_foreground)
-                    .child(label("pref_empty")),
+                    .child(label("settings.empty")),
             );
         } else {
             let heading = div()
@@ -604,7 +611,7 @@ impl Render for Preferences {
                         RadioGroup::horizontal("pref-scope")
                             .selected_index(Some(usize::from(self.current)))
                             .children(
-                                ["pref_all", "pref_current"]
+                                ["settings.all", "settings.current"]
                                     .map(|key| Radio::new(key).label(label(key))),
                             )
                             .on_change(cx.listener(|form, index, _, cx| {
@@ -781,7 +788,7 @@ impl Workspace {
 
     fn settings_page(&self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         let owner = cx.weak_entity();
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(label("pref_search")));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(label("settings.search")));
         let form = cx.new(|cx: &mut Context<Preferences>| {
             // The dialog can be closed by its footer, Escape, the close
             // affordance or another dialog. Restore only uncommitted previews.
@@ -862,7 +869,7 @@ impl Workspace {
                 .overlay_closable(false)
                 .width((viewport.width - rem * 2.).min(rem * 84.))
                 .h((viewport.height - rem * 2.).min(rem * 57.))
-                .title(label("settings"))
+                .title(label("menu.settings"))
                 // Each column scrolls independently. The default dialog body
                 // adds another scrollbar that would move the sidebar too.
                 .content(move |body, _, _| body.min_h_0().overflow_hidden().child(content.clone()))

@@ -56,7 +56,7 @@ impl Workspace {
         let form = content.clone();
         let id = win.open_dialog(cx, move |dialog, win, _| {
             dialog
-                .title(label("entry_properties"))
+                .title(label("properties.title"))
                 .width((win.viewport_size().width - px(32.)).min(win.rem_size() * 40.))
                 .overlay_closable(false)
                 .child(form.clone())
@@ -117,7 +117,7 @@ impl Card {
             Access::Readonly(_) => Some(Access::Readonly(self.readonly)),
         };
         let Some(requested) = requested else {
-            self.error = Some("prop_invalid");
+            self.error = Some("properties.invalid");
             cx.notify();
             return;
         };
@@ -138,7 +138,7 @@ impl Card {
                     .any(|slot| slot.pane == self.pane)
             })
         {
-            self.error = Some("prop_changed");
+            self.error = Some("properties.changed");
             cx.notify();
             return;
         }
@@ -204,7 +204,7 @@ impl Render for Card {
             .max_h(win.viewport_size().height * 0.6)
             .overflow_y_scrollbar()
             .child(row(
-                "prop_path",
+                "properties.path",
                 div().truncate().child(self.address.path.clone()),
             ))
             .child(
@@ -212,63 +212,63 @@ impl Render for Card {
                     .flex()
                     .flex_wrap()
                     .gap_2()
-                    .child(copy_button("prop_copy_path", &self.address.path))
+                    .child(copy_button("properties.copy_path", &self.address.path))
                     .when_some(self.address.uri.as_ref(), |d, uri| {
-                        d.child(copy_button("prop_copy_uri", uri))
+                        d.child(copy_button("properties.copy_uri", uri))
                     }),
             );
         if let Some(snapshot) = &self.snapshot {
             let entry = &snapshot.entry;
             let kind = match entry.kind {
-                Kind::Other if snapshot.link => "prop_link",
-                Kind::Other => "prop_other",
-                Kind::Folder if self.folder.source.virtual_directories() => "prop_prefix",
-                Kind::File if self.folder.source.virtual_directories() => "prop_object",
-                Kind::Folder => "field_folder",
-                Kind::File => "file_one",
+                Kind::Other if snapshot.link => "properties.link",
+                Kind::Other => "properties.other",
+                Kind::Folder if self.folder.source.virtual_directories() => "properties.prefix",
+                Kind::File if self.folder.source.virtual_directories() => "properties.object",
+                Kind::Folder => "columns.folder",
+                Kind::File => "files.count.one",
             };
             let info = &entry.metadata;
             body = body
-                .child(row("prop_type", label(kind)))
+                .child(row("properties.type", label(kind)))
                 .when_some(entry.size, |d, n| {
-                    d.child(row("size", format_size(n, true)))
+                    d.child(row("columns.size", format_size(n, true)))
                 })
                 .when_some(info.modified, |d, t| {
                     let stamp = chrono::DateTime::<chrono::Utc>::from(t);
                     d.child(row(
-                        "field_modified",
+                        "columns.modified",
                         stamp.format("%Y-%m-%d %H:%M:%S UTC").to_string(),
                     ))
                 })
                 .when_some(info.attributes, |d, a| {
-                    d.child(row("field_attributes", format!("0x{a:08X}")))
+                    d.child(row("columns.attributes", format!("0x{a:08X}")))
                 });
-            for (key, id) in [("field_owner", info.uid), ("field_group", info.gid)] {
+            for (key, id) in [("columns.owner", info.uid), ("columns.group", info.gid)] {
                 body = body.child(row(
                     key,
-                    id.map_or_else(|| label("field_none"), |id| id.to_string()),
+                    id.map_or_else(|| label("columns.none"), |id| id.to_string()),
                 ));
             }
             body = match snapshot.access {
                 Some(Access::Mode(_)) => body.child(row(
-                    "prop_mode",
+                    "properties.mode",
                     Input::new(&self.mode)
                         .id("prop-mode")
-                        .aria_label(label("prop_mode"))
+                        .aria_label(label("properties.mode"))
                         .disabled(self.busy),
                 )),
                 Some(Access::Readonly(_)) => body.child(
                     Checkbox::new("prop-readonly")
                         .checked(self.readonly)
                         .disabled(self.busy)
-                        .label(label("prop_readonly"))
+                        .label(label("properties.readonly"))
                         .on_change(cx.listener(|this, value, _, cx| {
                             this.readonly = *value;
                             cx.notify();
                         })),
                 ),
                 None => body.when_some(info.permissions, |d, bits| {
-                    d.child(row("field_permissions", format!("{bits:04o}")))
+                    d.child(row("columns.permissions", format!("{bits:04o}")))
                 }),
             };
         }
@@ -278,7 +278,7 @@ impl Render for Card {
             .flex_col()
             .gap_3()
             .child(body)
-            .when(self.busy, |d| d.child(label("working")))
+            .when(self.busy, |d| d.child(label("status.working")))
             .when_some(self.error, |d, reason| {
                 d.child(div().text_color(cx.theme().danger).child(label(reason)))
             })
@@ -289,14 +289,14 @@ impl Render for Card {
                     .justify_end()
                     .child(
                         Button::new("prop-close")
-                            .label(label("dismiss"))
+                            .label(label("common.dismiss"))
                             .on_click(cx.listener(|this, _, win, cx| this.close(win, cx))),
                     )
                     .when(editable, |d| {
                         d.child(
                             Button::new("prop-apply")
                                 .primary()
-                                .label(label("apply"))
+                                .label(label("common.apply"))
                                 .disabled(self.busy)
                                 .on_click(cx.listener(|this, _, win, cx| this.apply(win, cx))),
                         )

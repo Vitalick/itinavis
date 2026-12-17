@@ -43,7 +43,7 @@ impl Menu {
 
 pub(crate) const MENUS: &[Menu] = &[
     Menu {
-        title: "menu_file",
+        title: "menu.file",
         id: "files-menu",
         sections: &[
             Section(None, &[New, NewWindow, NewFile]),
@@ -54,7 +54,7 @@ pub(crate) const MENUS: &[Menu] = &[
         ],
     },
     Menu {
-        title: "menu_actions",
+        title: "menu.actions",
         id: "actions-menu",
         sections: &[
             Section(None, &[Rename, View, Edit]),
@@ -64,7 +64,7 @@ pub(crate) const MENUS: &[Menu] = &[
         ],
     },
     Menu {
-        title: "menu_select",
+        title: "menu.select",
         id: "select-menu",
         sections: &[
             Section(None, &[Mark, MarkRange, All, Invert]),
@@ -72,7 +72,7 @@ pub(crate) const MENUS: &[Menu] = &[
         ],
     },
     Menu {
-        title: "menu_search",
+        title: "menu.search",
         id: "search-menu",
         sections: &[
             Section(None, &[Search, QuickFind, Next]),
@@ -80,7 +80,7 @@ pub(crate) const MENUS: &[Menu] = &[
         ],
     },
     Menu {
-        title: "menu_network",
+        title: "menu.network",
         id: "network-menu",
         sections: &[
             Section(None, &[Servers, QuickConnect, Session]),
@@ -90,20 +90,20 @@ pub(crate) const MENUS: &[Menu] = &[
         ],
     },
     Menu {
-        title: "pref_tools",
+        title: "settings.sections.tools",
         id: "tools-menu",
         sections: &[
-            Section(Some("menu_analysis"), &[Measure, Map, Details, Sqlite]),
+            Section(Some("menu.analysis"), &[Measure, Map, Details, Sqlite]),
             Section(
-                Some("pref_terminal"),
+                Some("settings.sections.terminal"),
                 &[LocalShell, Focus, SendCommand, Colors],
             ),
             Section(None, &[TerminalLock, LockAll]),
-            Section(Some("menu_launch"), &[Launch, Manage]),
+            Section(Some("menu.commands.launch"), &[Launch, Manage]),
         ],
     },
     Menu {
-        title: "view",
+        title: "menu.view",
         id: "view-menu",
         sections: &[
             Section(None, &[Design]),
@@ -117,22 +117,22 @@ pub(crate) const MENUS: &[Menu] = &[
         ],
     },
     Menu {
-        title: "menu_window",
+        title: "menu.window",
         id: "window-menu",
         sections: &[
-            Section(Some("menu_tabs"), &[Reopen, Detach]),
+            Section(Some("menu.tabs"), &[Reopen, Detach]),
             Section(
-                Some("menu_panes"),
+                Some("menu.panes"),
                 &[Columns, Rows, Swap, LinkFolders, Close],
             ),
             Section(
-                Some("menu_workspace"),
+                Some("menu.workspace"),
                 &[OpenWorkspace, SaveWorkspace, Workspace, Remember, Startup],
             ),
         ],
     },
     Menu {
-        title: "menu_config",
+        title: "menu.config",
         id: "config-menu",
         sections: &[
             Section(None, &[Settings, Appearance, Language, Bars]),
@@ -140,7 +140,7 @@ pub(crate) const MENUS: &[Menu] = &[
         ],
     },
     Menu {
-        title: "menu_help",
+        title: "menu.help",
         id: "help-menu",
         sections: &[
             Section(None, &[Handbook, Shortcuts]),

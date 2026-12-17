@@ -31,12 +31,12 @@ fn group(key: &'static str, cx: &App) -> Div {
 }
 
 const AGE: &[(Age, &str)] = &[
-    (Age::Minutes, "search_minutes"),
-    (Age::Hours, "search_hours"),
-    (Age::Days, "search_days"),
-    (Age::Weeks, "search_weeks"),
-    (Age::Months, "search_months"),
-    (Age::Years, "search_years"),
+    (Age::Minutes, "search.date.minutes"),
+    (Age::Hours, "search.date.hours"),
+    (Age::Days, "search.date.days"),
+    (Age::Weeks, "search.date.weeks"),
+    (Age::Months, "search.date.months"),
+    (Age::Years, "search.date.years"),
 ];
 
 fn note(key: &'static str, cx: &App) -> Div {
@@ -67,8 +67,8 @@ impl Search {
         let input = div().min_w_0().flex_1().child(
             Input::new(&self.fields[index])
                 .cleanable(true)
-                .id(FIELDS[index])
-                .aria_label(label(FIELDS[index]))
+                .id(FIELDS[index].0)
+                .aria_label(label(FIELDS[index].1))
                 .disabled(disabled)
                 .small(),
         );
@@ -81,9 +81,9 @@ impl Search {
             choices = ["", "0", "1", "2", "3", "4", "5", "10"]
                 .map(SharedString::from)
                 .to_vec();
-            "search_depth"
+            "search.scope.depth"
         } else {
-            "search_history"
+            "search.history"
         };
         row().flex_1().child(input).child(
             Button::new(("search-choices", index))
@@ -93,12 +93,12 @@ impl Search {
                 .disabled(disabled || choices.is_empty())
                 .icon(assets::IconName::ChevronDown)
                 .tooltip(label(caption))
-                .accessibility_label(format!("{} · {}", label(caption), label(FIELDS[index])))
+                .accessibility_label(format!("{} · {}", label(caption), label(FIELDS[index].1)))
                 .dropdown_menu(move |mut menu, _, cx| {
                     let current = field.read(cx).value();
                     for choice in &choices {
                         let title = if choice.is_empty() {
-                            label("search_all_depths")
+                            label("search.scope.all_depths")
                         } else {
                             choice.chars().take(80).collect()
                         };
@@ -128,8 +128,8 @@ impl Search {
         cx: &Context<Self>,
     ) -> Checkbox {
         Checkbox::new(match key {
-            "search_case" => "search-case",
-            "search_subfolders" => "search-subfolders",
+            "search.names.case" => "search-case",
+            "search.scope.subfolders" => "search-subfolders",
             _ => key,
         })
         .small()
@@ -181,12 +181,12 @@ impl Search {
     fn roots_menu(&self) -> impl IntoElement + use<> {
         let pane = self.pane.clone();
         let field = self.fields[4].clone();
-        Button::new("search_drives")
+        Button::new("search.scope.drives")
             .small()
             .compact()
             .icon(assets::IconName::HardDrive)
-            .accessibility_label(label("search_drives"))
-            .tooltip(label("search_drives"))
+            .accessibility_label(label("search.scope.drives"))
+            .tooltip(label("search.scope.drives"))
             .disabled(self.rules.selected)
             .dropdown_menu(move |mut menu, _, cx| {
                 let Some(pane) = pane.upgrade() else {
@@ -237,9 +237,9 @@ impl Search {
             .dropdown_caret(true)
             .dropdown_menu(move |mut menu, _, _| {
                 for (choice, key) in [
-                    (Attr::Any, "search_any_attr"),
-                    (Attr::Required, "search_required"),
-                    (Attr::Excluded, "search_forbidden"),
+                    (Attr::Any, "search.attributes.any_attr"),
+                    (Attr::Required, "search.attributes.required"),
+                    (Attr::Excluded, "search.attributes.forbidden"),
                 ] {
                     let owner = owner.clone();
                     menu = menu.item(
@@ -259,14 +259,14 @@ impl Search {
 
     fn general(&self, cx: &Context<Self>) -> Div {
         let r = self.rules;
-        let name = group("search_name_label", cx)
+        let name = group("search.names.name_label", cx)
             .child(row().child(self.input(0)))
             .child(
                 row()
                     .flex_wrap()
                     .child(
                         self.toggle(
-                            "search_partial",
+                            "search.names.partial",
                             r.partial && !r.name_regex,
                             |r| r.partial = !r.partial,
                             cx,
@@ -274,55 +274,55 @@ impl Search {
                         .disabled(r.name_regex),
                     )
                     .child(self.toggle(
-                        "search_name_regex",
+                        "search.names.name_regex",
                         r.name_regex,
                         |r| r.name_regex = !r.name_regex,
                         cx,
                     ))
-                    .child(self.toggle("search_case", r.case, |r| r.case = !r.case, cx)),
+                    .child(self.toggle("search.names.case", r.case, |r| r.case = !r.case, cx)),
             )
             .child(note(
                 if r.name_regex {
-                    "search_mask_regex"
+                    "search.names.mask_regex"
                 } else if r.partial {
-                    "search_mask_partial"
+                    "search.names.mask_partial"
                 } else {
-                    "search_mask_exact"
+                    "search.names.mask_exact"
                 },
                 cx,
             ));
-        let page = group("search_where", cx)
+        let page = group("search.scope.where", cx)
             .flex_basis(rems(26.))
             .child(row().child(self.input(4)).child(self.roots_menu()))
             .child(
                 row()
-                    .child(div().w_24().child(label("search_except")))
+                    .child(div().w_24().child(label("search.scope.except")))
                     .child(self.input(6)),
             )
             .child(
                 row()
                     .flex_wrap()
                     .child(self.toggle(
-                        "search_selected",
+                        "search.scope.selected",
                         r.selected,
                         |r| r.selected = !r.selected,
                         cx,
                     ))
                     .child(self.toggle(
-                        "search_archives",
+                        "search.scope.archives",
                         r.archives,
                         |r| r.archives = !r.archives,
                         cx,
                     ))
                     .child(self.toggle(
-                        "search_subfolders",
+                        "search.scope.subfolders",
                         !r.current_only,
                         |r| r.current_only = !r.current_only,
                         cx,
                     ))
                     .child(
                         row()
-                            .child(note("search_depth", cx))
+                            .child(note("search.scope.depth", cx))
                             .child(div().w(rems(8.)).child(self.input(5))),
                     ),
             );
@@ -332,16 +332,16 @@ impl Search {
             |d| {
                 d.child(
                     row().child(
-                        Button::new("search_index")
+                        Button::new("search.index.title")
                             .small()
                             .compact()
                             .ghost()
                             .icon(assets::IconName::ChevronDown)
                             .selected(self.index_open || self.index.enabled)
                             .label(label(if self.index.enabled {
-                                "search_index_on"
+                                "search.index.enabled"
                             } else {
-                                "search_index"
+                                "search.index.title"
                             }))
                             .on_click(cx.listener(|s, _, _, cx| {
                                 s.index_open = !s.index_open;
@@ -360,40 +360,44 @@ impl Search {
 
     fn content(&self, cx: &Context<Self>) -> Div {
         let r = self.rules;
-        group("search_content", cx)
+        group("search.content.pattern", cx)
             .flex_basis(rems(26.))
             .child(
                 row()
                     .child(self.toggle(
-                        "search_with_text",
+                        "search.content.with_text",
                         !r.without_text,
                         |r| r.without_text = !r.without_text,
                         cx,
                     ))
                     .child(self.input(1)),
             )
-            .child(row().child(note("search_encoding", cx)).child(self.picker(
-                "search_encoding",
-                &[
-                    (Encoding::Auto, "search_auto"),
-                    (Encoding::Utf8, "search_utf8"),
-                    (Encoding::Utf16Le, "search_utf16le"),
-                    (Encoding::Utf16Be, "search_utf16be"),
-                    (Encoding::Windows1251, "search_cp1251"),
-                    (Encoding::Windows1252, "search_cp1252"),
-                    (Encoding::Dos866, "search_cp866"),
-                    (Encoding::Koi8R, "search_koi8r"),
-                ],
-                r.encoding,
-                |r, v| r.encoding = v,
-                cx,
-            )))
+            .child(
+                row()
+                    .child(note("search.encoding.title", cx))
+                    .child(self.picker(
+                        "search.encoding.title",
+                        &[
+                            (Encoding::Auto, "search.encoding.auto"),
+                            (Encoding::Utf8, "search.encoding.utf8"),
+                            (Encoding::Utf16Le, "search.encoding.utf16le"),
+                            (Encoding::Utf16Be, "search.encoding.utf16be"),
+                            (Encoding::Windows1251, "search.encoding.cp1251"),
+                            (Encoding::Windows1252, "search.encoding.cp1252"),
+                            (Encoding::Dos866, "search.encoding.cp866"),
+                            (Encoding::Koi8R, "search.encoding.koi8r"),
+                        ],
+                        r.encoding,
+                        |r, v| r.encoding = v,
+                        cx,
+                    )),
+            )
             .when(!r.without_text, |d| {
                 d.child(
                     row()
                         .flex_wrap()
                         .child(self.toggle(
-                            "search_content_regex",
+                            "search.content.regex",
                             r.text_regex,
                             |r| {
                                 r.text_regex = !r.text_regex;
@@ -404,7 +408,7 @@ impl Search {
                         ))
                         .child(
                             self.toggle(
-                                "search_whole",
+                                "search.content.whole",
                                 r.whole_word,
                                 |r| r.whole_word = !r.whole_word,
                                 cx,
@@ -412,19 +416,19 @@ impl Search {
                             .disabled(r.hex),
                         )
                         .child(self.toggle(
-                            "search_documents",
+                            "search.scope.documents",
                             r.documents,
                             |r| r.documents = !r.documents,
                             cx,
                         ))
                         .child(self.toggle(
-                            "search_negative",
+                            "search.content.negative",
                             r.negative,
                             |r| r.negative = !r.negative,
                             cx,
                         ))
                         .child(self.toggle(
-                            "search_hex",
+                            "search.content.hex",
                             r.hex,
                             |r| {
                                 r.hex = !r.hex;
@@ -435,7 +439,7 @@ impl Search {
                             cx,
                         ))
                         .child(self.toggle(
-                            "search_escapes",
+                            "search.content.escapes",
                             r.escapes,
                             |r| {
                                 r.escapes = !r.escapes;
@@ -447,11 +451,11 @@ impl Search {
                 )
                 .child(note(
                     if r.hex {
-                        "search_hex_hint"
+                        "search.content.hex_hint"
                     } else if r.text_regex {
-                        "search_regex_hint"
+                        "search.names.regex_hint"
                     } else {
-                        "search_text_hint"
+                        "search.content.text_hint"
                     },
                     cx,
                 ))
@@ -461,25 +465,25 @@ impl Search {
     fn limits(&self, cx: &Context<Self>) -> Div {
         use SizeComparison::*;
         let r = self.rules;
-        let kind = group("search_type_size", cx).child(row().flex_wrap().child(self.picker(
-            "search_object",
+        let kind = group("search.size.title", cx).child(row().flex_wrap().child(self.picker(
+            "search.size.object",
             &[
-                (ObjectKind::Any, "search_any_kind"),
-                (ObjectKind::Files, "search_only_files"),
-                (ObjectKind::Folders, "search_only_folders"),
+                (ObjectKind::Any, "search.size.any_kind"),
+                (ObjectKind::Files, "search.size.only_files"),
+                (ObjectKind::Folders, "search.size.only_folders"),
             ],
             r.kind,
             |r, v| r.kind = v,
             cx,
         )));
-        let dates = group("search_modified", cx)
+        let dates = group("search.date.modified", cx)
             .child(row().child(self.input(7)).child(self.input(8)))
             .child(
                 row()
-                    .child(div().w_32().child(label("search_recent")))
+                    .child(div().w_32().child(label("search.date.recent")))
                     .child(self.input(9))
                     .child(self.picker(
-                        "search_age_unit",
+                        "search.date.age_unit",
                         AGE,
                         r.age_unit,
                         |r, v| r.age_unit = v,
@@ -488,29 +492,29 @@ impl Search {
             )
             .child(
                 row()
-                    .child(div().w_32().child(label("search_older")))
+                    .child(div().w_32().child(label("search.date.older")))
                     .child(self.input(10))
                     .child(self.picker(
-                        "search_older_unit",
+                        "search.date.older_unit",
                         AGE,
                         r.older_unit,
                         |r, v| r.older_unit = v,
                         cx,
                     )),
             )
-            .child(note("search_dates_hint", cx));
+            .child(note("search.date.dates_hint", cx));
         let kind = kind.child(
             row()
                 .flex_wrap()
                 .child(self.picker(
-                    "search_compare",
+                    "search.comparison.compare",
                     &[
-                        (Range, "search_range"),
-                        (Equal, "search_eq"),
-                        (Greater, "search_gt"),
-                        (AtLeast, "search_ge"),
-                        (Less, "search_lt"),
-                        (AtMost, "search_le"),
+                        (Range, "search.comparison.range"),
+                        (Equal, "search.comparison.eq"),
+                        (Greater, "search.comparison.gt"),
+                        (AtLeast, "search.comparison.ge"),
+                        (Less, "search.comparison.lt"),
+                        (AtMost, "search.comparison.le"),
                     ],
                     r.comparison,
                     |r, v| r.comparison = v,
@@ -524,13 +528,13 @@ impl Search {
                         .when(r.comparison == Range, |d| d.child(self.input(3))),
                 )
                 .child(self.picker(
-                    "search_unit",
+                    "search.size.unit",
                     &[
-                        (Units::Bytes, "search_bytes"),
-                        (Units::KiB, "search_kib"),
-                        (Units::MiB, "search_mib"),
-                        (Units::GiB, "search_gib"),
-                        (Units::TiB, "search_tib"),
+                        (Units::Bytes, "search.size.bytes"),
+                        (Units::KiB, "search.size.kib"),
+                        (Units::MiB, "search.size.mib"),
+                        (Units::GiB, "search.size.gib"),
+                        (Units::TiB, "search.size.tib"),
                     ],
                     r.unit,
                     |r, v| r.unit = v,
@@ -554,14 +558,24 @@ impl Search {
 
     fn attributes(&self, cx: &Context<Self>) -> Div {
         let r = self.rules;
-        group("search_attributes", cx)
+        group("search.attributes.title", cx)
             .child(
                 row()
                     .flex_wrap()
-                    .child(self.attribute("search_hidden", r.hidden, |r, v| r.hidden = v, cx))
-                    .child(self.attribute("search_system", r.system, |r, v| r.system = v, cx))
                     .child(self.attribute(
-                        "search_readonly",
+                        "search.attributes.hidden",
+                        r.hidden,
+                        |r, v| r.hidden = v,
+                        cx,
+                    ))
+                    .child(self.attribute(
+                        "search.attributes.system",
+                        r.system,
+                        |r, v| r.system = v,
+                        cx,
+                    ))
+                    .child(self.attribute(
+                        "search.attributes.readonly",
                         r.readonly,
                         |r, v| r.readonly = v,
                         cx,
@@ -571,19 +585,19 @@ impl Search {
                 row()
                     .flex_wrap()
                     .child(self.attribute(
-                        "search_archive_bit",
+                        "search.attributes.archive_bit",
                         r.archive_bit,
                         |r, v| r.archive_bit = v,
                         cx,
                     ))
                     .child(self.attribute(
-                        "search_compressed",
+                        "search.attributes.compressed",
                         r.compressed,
                         |r, v| r.compressed = v,
                         cx,
                     ))
                     .child(self.attribute(
-                        "search_encrypted",
+                        "search.attributes.encrypted",
                         r.encrypted,
                         |r, v| r.encrypted = v,
                         cx,
@@ -593,42 +607,42 @@ impl Search {
                 row()
                     .flex_wrap()
                     .child(self.toggle(
-                        "search_all_entries",
+                        "search.attributes.all_entries",
                         r.all_entries,
                         |r| r.all_entries = !r.all_entries,
                         cx,
                     ))
-                    .child(note("search_attributes_hint", cx)),
+                    .child(note("search.attributes.hint", cx)),
             )
     }
 
     fn duplicates(&self, cx: &Context<Self>) -> Div {
         let r = self.rules;
-        group("search_duplicates", cx)
+        group("search.duplicates.title", cx)
             .child(
                 row()
                     .flex_wrap()
-                    .child(label("search_match_by"))
+                    .child(label("search.duplicates.match_by"))
                     .child(self.toggle(
-                        "search_dup_name",
+                        "search.duplicates.name",
                         r.dup_name,
                         |r| r.dup_name = !r.dup_name,
                         cx,
                     ))
                     .child(self.toggle(
-                        "search_dup_size",
+                        "search.duplicates.size",
                         r.dup_size,
                         |r| r.dup_size = !r.dup_size,
                         cx,
                     ))
                     .child(self.toggle(
-                        "search_dup_time",
+                        "search.duplicates.time",
                         r.dup_time,
                         |r| r.dup_time = !r.dup_time,
                         cx,
                     ))
                     .child(self.toggle(
-                        "search_dup_content",
+                        "search.duplicates.content",
                         r.dup_content,
                         |r| r.dup_content = !r.dup_content,
                         cx,
@@ -639,17 +653,17 @@ impl Search {
                     .flex_wrap()
                     .child(
                         self.toggle(
-                            "search_ignore_extension",
+                            "search.duplicates.ignore_extension",
                             r.ignore_extension,
                             |r| r.ignore_extension = !r.ignore_extension,
                             cx,
                         )
                         .disabled(!r.dup_name),
                     )
-                    .child(self.toggle("search_case", r.case, |r| r.case = !r.case, cx)),
+                    .child(self.toggle("search.names.case", r.case, |r| r.case = !r.case, cx)),
             )
-            .child(note("search_duplicate_hint", cx))
-            .child(note("search_dup_plugin_hint", cx))
+            .child(note("search.duplicates.hint", cx))
+            .child(note("search.duplicates.plugin_hint", cx))
     }
 
     pub(crate) fn blank(&self, cx: &App) -> bool {
@@ -673,10 +687,10 @@ impl Search {
             .flex_shrink_0()
             .children(
                 [
-                    (General, "search_general"),
-                    (Advanced, "search_advanced"),
-                    (Plugins, "search_plugins"),
-                    (Presets, "search_presets"),
+                    (General, "search.general"),
+                    (Advanced, "search.advanced"),
+                    (Plugins, "search.plugins"),
+                    (Presets, "search.presets"),
                 ]
                 .into_iter()
                 .map(|(tab, key)| {
@@ -699,11 +713,11 @@ impl Search {
                     .ml_auto()
                     .flex_wrap()
                     .child(
-                        Button::new("search_reset")
+                        Button::new("search.reset")
                             .small()
                             .compact()
                             .ghost()
-                            .label(label("search_reset"))
+                            .label(label("search.reset"))
                             .on_click(cx.listener(|s, _, win, cx| {
                                 s.apply_criteria(Criteria::default(), win, cx)
                             })),
@@ -713,7 +727,7 @@ impl Search {
                             .small()
                             .compact()
                             .ghost()
-                            .label(label("search_help"))
+                            .label(label("search.help"))
                             .selected(self.help_open)
                             .on_click(cx.listener(|s, _, _, cx| {
                                 s.help_open = !s.help_open;
@@ -728,9 +742,9 @@ impl Search {
                                 .compact()
                                 .ghost()
                                 .label(label(if self.collapsed {
-                                    "search_expand_form"
+                                    "search.expand_form"
                                 } else {
-                                    "search_collapse_form"
+                                    "search.collapse_form"
                                 }))
                                 .on_click(cx.listener(|s, _, win, cx| {
                                     s.collapsed = !s.collapsed;
@@ -761,7 +775,7 @@ impl Search {
                         .pb_1()
                         .child(
                             column()
-                                .when(self.help_open, |d| d.child(note("search_help_text", cx)))
+                                .when(self.help_open, |d| d.child(note("search.help_text", cx)))
                                 .child(page),
                         ),
                 )

@@ -172,8 +172,8 @@ impl SpaceAnalysis {
             .small()
             .ghost()
             .icon(assets::IconName::ChevronDown)
-            .accessibility_label(label("folder_tree"))
-            .tooltip(label("folder_tree"))
+            .accessibility_label(label("files.folders.tree"))
+            .tooltip(label("files.folders.tree"))
             .disabled(parents.is_empty())
             .dropdown_menu(move |mut menu, _, _| {
                 for (id, name) in parents.iter().rev() {
@@ -229,13 +229,13 @@ impl SpaceAnalysis {
             return;
         };
         let Some(owner) = self.pane.upgrade().filter(|p| self.same_source(p.read(cx))) else {
-            self.error = Some(label("space_source_closed"));
+            self.error = Some(label("usage.analysis.source_closed"));
             cx.notify();
             return;
         };
         let pane = owner.read(cx);
         if !pane.ready() {
-            self.error = Some(label("map_changed"));
+            self.error = Some(label("usage.map.changed"));
             cx.notify();
             return;
         }
@@ -272,21 +272,21 @@ impl SpaceAnalysis {
                 let job = cx.entity_id();
                 let result = view.pane.update(cx, |pane, cx| {
                     if view.host.is_none() && !pane.activities.showing(job) {
-                        return Err("map_changed");
+                        return Err("usage.map.changed");
                     }
                     if !view.same_source(pane) || !pane.ready() || pane.folder.path != before {
-                        return Err("map_changed");
+                        return Err("usage.map.changed");
                     }
                     let ix = (visit.folder.same_location(&pane.folder)).then_some(pane.history_ix);
                     if pane.path_locked && ix.is_none() {
-                        return Err("tab_path_locked");
+                        return Err("tabs.status.path_locked");
                     }
                     pane.accept_listing(visit, ix, entries, cx);
                     cx.emit(PaneEvent::Reveal);
                     cx.notify();
                     Ok(pane.activities.clone())
                 });
-                match result.unwrap_or(Err("space_source_closed")) {
+                match result.unwrap_or(Err("usage.analysis.source_closed")) {
                     Ok(jobs) => jobs.reveal_origin(win, cx),
                     Err(key) => view.error = Some(label(key)),
                 }
@@ -315,22 +315,22 @@ impl SpaceAnalysis {
                 let mut detail = format!(
                     "{path} · {} · {} {share}%",
                     map_size(node.bytes),
-                    label("space_all")
+                    label("usage.analysis.all")
                 );
                 if node.kind == Kind::Folder {
                     let (files, folders) = self.counts.get(&id).copied().unwrap_or_default();
                     let _ = write!(
                         detail,
                         " · {} {files} · {} {folders}",
-                        label("space_files"),
-                        label("space_folders")
+                        label("usage.analysis.files"),
+                        label("usage.analysis.folders")
                     );
                 }
                 detail
             }
-            Some(Target::Others(_)) => label("map_other"),
-            Some(Target::Unknown(_)) => label("map_unknown"),
-            None => label("space_empty"),
+            Some(Target::Others(_)) => label("usage.map.other"),
+            Some(Target::Unknown(_)) => label("usage.map.unknown"),
+            None => label("usage.analysis.empty"),
         };
         let toolbar = div()
             .flex()
@@ -342,8 +342,8 @@ impl SpaceAnalysis {
                         .small()
                         .ghost()
                         .icon(assets::IconName::Folder)
-                        .accessibility_label(label("space_root"))
-                        .tooltip(label("space_root"))
+                        .accessibility_label(label("usage.analysis.root"))
+                        .tooltip(label("usage.analysis.root"))
                         .on_click(cx.listener(|view, _, _, cx| {
                             if let Some(map) = &view.map {
                                 view.jump_to(map.root);
@@ -357,8 +357,8 @@ impl SpaceAnalysis {
                     .small()
                     .ghost()
                     .icon(assets::IconName::ArrowLeft)
-                    .accessibility_label(label("map_back"))
-                    .tooltip(label("map_back"))
+                    .accessibility_label(label("usage.map.back"))
+                    .tooltip(label("usage.map.back"))
                     .disabled(map.zoom.is_empty())
                     .on_click(cx.listener(|view, _, _, cx| {
                         view.back();
@@ -383,8 +383,8 @@ impl SpaceAnalysis {
                     .small()
                     .ghost()
                     .icon(assets::IconName::ZoomIn)
-                    .accessibility_label(label("map_zoom"))
-                    .tooltip(label("map_zoom"))
+                    .accessibility_label(label("usage.map.zoom"))
+                    .tooltip(label("usage.map.zoom"))
                     .disabled(self.selected.and_then(|t| map.zoom_target(t)).is_none())
                     .on_click(cx.listener(|view, _, _, cx| {
                         view.zoom();
@@ -396,8 +396,8 @@ impl SpaceAnalysis {
                     .small()
                     .ghost()
                     .icon(assets::IconName::FolderSearch)
-                    .accessibility_label(label("map_reveal"))
-                    .tooltip(label("map_reveal"))
+                    .accessibility_label(label("usage.map.reveal"))
+                    .tooltip(label("usage.map.reveal"))
                     .loading(map.opening.is_some())
                     .disabled(selected.is_none() || self.pane.upgrade().is_none())
                     .on_click(cx.listener(|view, _, win, cx| view.reveal(win, cx))),
@@ -407,7 +407,7 @@ impl SpaceAnalysis {
             .id("space-map")
             .test_support()
             .role(Role::ListBox)
-            .aria_label(label("size_map"))
+            .aria_label(label("usage.map.title"))
             .min_h_0()
             .min_w_0()
             .flex_1()
@@ -486,24 +486,24 @@ impl Render for SpaceAnalysis {
         let mut stats = format!(
             "{} · {} {} · {} {}",
             format_size(p.bytes, self.exact),
-            label("space_files"),
+            label("usage.analysis.files"),
             p.files,
-            label("space_folders"),
+            label("usage.analysis.folders"),
             p.folders.saturating_sub(1)
         );
         if running || !elapsed.is_zero() {
             let _ = write!(
                 stats,
                 " · {} {} {}",
-                label("folder_elapsed"),
+                label("usage.folder.elapsed"),
                 elapsed.as_secs(),
-                label("folder_seconds")
+                label("usage.folder.seconds")
             );
         }
         let button = if running {
-            "folder_stop"
+            "usage.folder.stop"
         } else {
-            "folder_recalculate"
+            "usage.folder.recalculate"
         };
         div()
             .id("space-analysis")
@@ -528,8 +528,8 @@ impl Render for SpaceAnalysis {
                                 .small()
                                 .ghost()
                                 .icon(assets::IconName::ArrowLeft)
-                                .accessibility_label(label("space_origin"))
-                                .tooltip(label("space_origin"))
+                                .accessibility_label(label("usage.analysis.origin"))
+                                .tooltip(label("usage.analysis.origin"))
                                 .disabled(self.pane.upgrade().is_none())
                                 .on_click(cx.listener(|view, _, _, cx| {
                                     let _ =
@@ -543,7 +543,7 @@ impl Render for SpaceAnalysis {
                                 .small()
                                 .text_color(cx.theme().warning),
                         )
-                        .child(label("space_sort_paused"))
+                        .child(label("usage.analysis.sort_paused"))
                     })
                     .child(
                         div()
@@ -561,7 +561,7 @@ impl Render for SpaceAnalysis {
                                 .small()
                                 .ghost()
                                 .icon(assets::IconName::TriangleAlert)
-                                .label(format!("{} {}", label("scan_skipped"), p.skipped))
+                                .label(format!("{} {}", label("usage.scan.skipped"), p.skipped))
                                 .disabled(self.map.is_none())
                                 .on_click(cx.listener(|view, _, win, cx| view.details(win, cx))),
                         )
@@ -582,9 +582,9 @@ impl Render for SpaceAnalysis {
                     .when_some(self.host.clone(), |row, host| {
                         let close = host.clone();
                         let title = label(if self.expanded {
-                            "job_restore"
+                            "activity.restore"
                         } else {
-                            "job_expand"
+                            "activity.expand"
                         });
                         row.child(
                             Button::new("job-expand")
@@ -609,8 +609,8 @@ impl Render for SpaceAnalysis {
                                 .small()
                                 .ghost()
                                 .icon(IconName::Close)
-                                .accessibility_label(label("job_close"))
-                                .tooltip(label("job_close"))
+                                .accessibility_label(label("activity.close"))
+                                .tooltip(label("activity.close"))
                                 .on_click(move |_, _, cx| {
                                     let _ =
                                         close.update(cx, |_, cx| cx.emit(PaneEvent::CloseActivity));
@@ -626,14 +626,14 @@ impl Render for SpaceAnalysis {
                     Progress::new("space-running")
                         .small()
                         .loading(true)
-                        .accessibility_label(label("folder_running")),
+                        .accessibility_label(label("usage.folder.running")),
                 )
             })
             .when(self.map.is_none(), |d| {
                 d.child(div().text_xs().truncate().child(self.title.clone()))
             })
             .when(self.status() == Status::Stopped, |d| {
-                d.child(label("cancelled"))
+                d.child(label("status.cancelled"))
             })
             .when(running || self.map.is_some(), |d| {
                 d.child(

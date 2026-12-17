@@ -178,6 +178,8 @@ The host lives in `crates/`, the SDK in `sdk/`, built-in plugins in `internal_pl
 | `itinavis-viewer` / `itinavis-viewer-ui` | Stream previews, external viewers, Windows plugin host and preview pane. |
 | `itinavis-analysis` | Analyzer interface, progress, cancellation and directory size calculation. |
 
+Each module in [the translation catalog](../crates/itinavis/locales/) has a pair of files, `en.yml` and `ru.yml`. Use the same nested YAML keys in both. For example, `label("search.content.regex")` reads `search` → `content` → `regex` in the `search/` module. Only the YAML keys form the lookup path. Keep saved identifiers separate from translation keys. Run `cargo test -p itinavis --test locales` to check the catalog.
+
 Implement `FileSource` to add storage, `PreviewHandler` to register a stream format with `Viewer::register`, or `Analyzer` to add a scanner. Prepare the native libraries before running the test suite. Use `--offline` on macOS and Linux or `-Offline` on Windows with the build script if Cargo has already cached every dependency.
 
 **macOS and Linux**

@@ -344,18 +344,18 @@ impl Workspace {
             let field = field.clone();
             dialog
                 .confirm()
-                .title(label("tab_title"))
-                .footer(commands::buttons("apply"))
+                .title(label("tabs.title"))
+                .footer(commands::buttons("common.apply"))
                 .child(
                     Input::new(&field)
                         .id("tab-name")
-                        .aria_label(label("tab_title")),
+                        .aria_label(label("tabs.title")),
                 )
                 .child(
                     div()
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
-                        .child(label("tab_name_hint")),
+                        .child(label("tabs.name_hint")),
                 )
                 .on_ok(move |_, _, cx| {
                     let name = field.read(cx).value().trim().to_owned();
@@ -393,49 +393,49 @@ impl Workspace {
         };
         let mut menu = menu
             .item(
-                action("tab_title", |w, id, win, cx| w.title_dialog(id, win, cx))
+                action("tabs.title", |w, id, win, cx| w.title_dialog(id, win, cx))
                     .disabled(slot.attempt.is_some()),
             )
             .when(
                 !slot.pane.read(cx).is_activity() && (slot.terminal_tab || enabled(Plugin::Files)),
                 |menu| {
-                    menu.item(action("tab_duplicate", |w, id, win, cx| {
+                    menu.item(action("tabs.duplicate", |w, id, win, cx| {
                         w.create_tab(id, None, win, cx)
                     }))
                 },
             )
-            .item(action("tab_detach", |w, id, win, cx| {
+            .item(action("tabs.detach", |w, id, win, cx| {
                 w.new_window(Some(id), win, cx)
             }))
             .when(enabled(Plugin::Files), |menu| {
-                menu.item(action("tab_local", |w, id, win, cx| {
+                menu.item(action("tabs.local", |w, id, win, cx| {
                     w.create_tab(id, Some(w.local.clone()), win, cx);
                     w.update_pane(cx, |p, cx| p.edit_path(win, cx));
                 }))
             })
             .when(enabled(Plugin::LocalTerminal), |menu| {
-                menu.item(action("local_terminal", |w, id, win, cx| {
+                menu.item(action("terminal.local.terminal", |w, id, win, cx| {
                     w.local_terminal_dialog(id, win, cx)
                 }))
             })
             .when(self.can_cd_here(id, cx), |menu| {
-                menu.item(action("terminal_cd_here_hint", Self::cd_here))
+                menu.item(action("terminal.directory.cd_here_hint", Self::cd_here))
             })
             .when(menus::Item::Stream.available(), |menu| {
-                menu.item(action("stream_session", |w, id, win, cx| {
+                menu.item(action("stream.session", |w, id, win, cx| {
                     w.stream_dialog(id, win, cx)
                 }))
             })
             .when(menus::Item::Session.available(), |menu| {
                 menu.item(
-                    action("tab_connect", |w, id, win, cx| {
+                    action("tabs.connect", |w, id, win, cx| {
                         w.connect_at(Some(id), win, cx)
                     })
                     .disabled(self.connecting),
                 )
             })
             .item(
-                action("tab_pin", |w, id, _, cx| {
+                action("tabs.pin", |w, id, _, cx| {
                     let tab = w.files.get_mut(&id).unwrap();
                     tab.pinned = !tab.pinned;
                     cx.notify();
@@ -446,7 +446,7 @@ impl Workspace {
                 enabled(Plugin::Files) && !slot.pane.read(cx).is_activity(),
                 |menu| {
                     menu.item(
-                        action("tab_lock", |w, id, _, cx| {
+                        action("tabs.lock", |w, id, _, cx| {
                             w.files[&id]
                                 .pane
                                 .update(cx, |p, cx| p.set_path_locked(!p.path_locked(), cx));
@@ -456,15 +456,15 @@ impl Workspace {
                 },
             )
             .item(
-                action("tab_close", |w, id, win, cx| w.close_tab(id, win, cx))
+                action("tabs.close", |w, id, win, cx| w.close_tab(id, win, cx))
                     .disabled(slot.pinned || self.locked(id, cx)),
             )
             .when(self.groups[&group].tabs.len() > 1, |m| {
-                m.item(action("tab_close_others", |w, id, win, cx| {
+                m.item(action("tabs.close_others", |w, id, win, cx| {
                     w.close_siblings(id, false, win, cx)
                 }))
                 .item(
-                    action("tab_close_right", |w, id, win, cx| {
+                    action("tabs.close_right", |w, id, win, cx| {
                         w.close_siblings(id, true, win, cx)
                     })
                     .disabled(self.groups[&group].tabs.last() == Some(&id)),
@@ -472,7 +472,7 @@ impl Workspace {
             })
             .when(enabled(Plugin::Files), |menu| {
                 menu.item(
-                    action("tab_reopen", |w, _, win, cx| w.reopen_tab(win, cx))
+                    action("tabs.reopen", |w, _, win, cx| w.reopen_tab(win, cx))
                         .disabled(self.closed.is_empty()),
                 )
             });
@@ -484,9 +484,9 @@ impl Workspace {
         }
         if slot.shell.is_some() {
             let action_name = if self.locked(id, cx) {
-                "terminal_unlock"
+                "terminal.lock.unlock"
             } else {
-                "terminal_lock"
+                "terminal.lock.action"
             };
             menu = menu.item(action(action_name, |w, id, win, cx| {
                 w.lock_dialog(id, false, win, cx)
@@ -494,19 +494,19 @@ impl Workspace {
         }
         if let Some(session) = slot.session.as_ref().filter(|s| s.has_ssh_transport()) {
             if session.has_terminal() {
-                menu = menu.item(action("server_new_terminal", |w, id, win, cx| {
+                menu = menu.item(action("server.open.new_terminal", |w, id, win, cx| {
                     w.open_terminal(id, win, cx)
                 }));
             }
             if slot.terminal_tab && enabled(Plugin::Sftp) {
-                menu = menu.item(action("server_files", |w, id, win, cx| {
+                menu = menu.item(action("server.layout.files", |w, id, win, cx| {
                     w.focus_files(id, win, cx)
                 }));
             } else if !slot.terminal_tab && enabled(Plugin::Sftp) && !slot.direct_root() {
                 let key = if slot.is_elevated(cx) {
-                    "sudo_files_off"
+                    "sudo.files_off"
                 } else {
-                    "sudo_files_open"
+                    "sudo.files_open"
                 };
                 menu = menu.item(action(key, Self::toggle_sudo));
             }
@@ -516,18 +516,18 @@ impl Workspace {
             menu = menu
                 .separator()
                 .item(
-                    PopupMenuItem::new(label("tab_transfer")).on_click(move |_, win, cx| {
+                    PopupMenuItem::new(label("tabs.transfer")).on_click(move |_, win, cx| {
                         let _ = owner.update(cx, |w, cx| {
                             w.move_tab(id, target, None, Placement::Center, win, cx)
                         });
                     }),
                 );
             for (key, place) in [
-                ("pane_swap", Placement::Center),
-                ("pane_left", Placement::Left),
-                ("pane_right", Placement::Right),
-                ("pane_above", Placement::Above),
-                ("pane_below", Placement::Below),
+                ("pane.swap", Placement::Center),
+                ("pane.left", Placement::Left),
+                ("pane.right", Placement::Right),
+                ("pane.above", Placement::Above),
+                ("pane.below", Placement::Below),
             ] {
                 let owner = cx.weak_entity();
                 menu = menu.item(PopupMenuItem::new(label(key)).on_click(move |_, _, cx| {
@@ -792,8 +792,8 @@ impl Workspace {
                         .xsmall()
                         .ghost()
                         .icon(assets::IconName::RefreshCw)
-                        .tooltip(label("tab_reconnect"))
-                        .accessibility_label(label("tab_reconnect"))
+                        .tooltip(label("tabs.status.reconnect"))
+                        .accessibility_label(label("tabs.status.reconnect"))
                         .on_click(cx.listener(move |w, _, win, cx| {
                             cx.stop_propagation();
                             w.reconnect_tab(id, win, cx);
@@ -845,8 +845,8 @@ impl Workspace {
                         .xsmall()
                         .ghost()
                         .icon(IconName::Close)
-                        .tooltip(label("tab_close"))
-                        .accessibility_label(label("tab_close"))
+                        .tooltip(label("tabs.close"))
+                        .accessibility_label(label("tabs.close"))
                         .on_click(cx.listener(move |w, _, win, cx| {
                             cx.stop_propagation();
                             w.close_tab(id, win, cx)
@@ -1114,9 +1114,9 @@ impl Workspace {
                     .items_center()
                     .justify_center()
                     .cursor_move()
-                    .aria_label(label("pane_drag"))
+                    .aria_label(label("pane.drag"))
                     .tooltip(|win, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(label("pane_drag"))
+                        gpui_kit::component::tooltip::Tooltip::new(label("pane.drag"))
                             .build(win, cx)
                     })
                     .child(
@@ -1199,8 +1199,8 @@ impl Workspace {
                     .when(visible.len() < shown_tabs.len() || !show, |b| {
                         b.label(shown_tabs.len().to_string())
                     })
-                    .tooltip(label("tab_menu"))
-                    .accessibility_label(label("tab_menu"))
+                    .tooltip(label("tabs.menu"))
+                    .accessibility_label(label("tabs.menu"))
                     .dropdown_menu(move |menu, _, cx| {
                         let Some(owner) = owner.upgrade() else {
                             return menu;
@@ -1494,13 +1494,13 @@ impl Workspace {
                                 .justify_between()
                                 .bg(cx.theme().sidebar)
                                 .text_xs()
-                                .child(div().flex_1().child(label("preview")))
+                                .child(div().flex_1().child(label("common.preview")))
                                 .when(self.editor.is_some(), |d| {
                                     d.child(
                                         Button::new("preview-documents")
                                             .small()
                                             .ghost()
-                                            .label(label("doc_resume"))
+                                            .label(label("editor.resume"))
                                             .on_click(
                                                 cx.listener(|w, _, _, cx| w.show_documents(cx)),
                                             ),
@@ -1516,7 +1516,7 @@ impl Workspace {
                                         d.child(
                                             Button::new("preview-edit")
                                                 .small()
-                                                .label(label("edit"))
+                                                .label(label("common.edit"))
                                                 .on_click(cx.listener(|w, _, win, cx| {
                                                     w.edit_document(false, win, cx)
                                                 })),
@@ -1528,7 +1528,7 @@ impl Workspace {
                                         .ghost()
                                         .small()
                                         .icon(IconName::Close)
-                                        .tooltip(label("dismiss"))
+                                        .tooltip(label("common.dismiss"))
                                         .on_click(cx.listener(|w, _, _, cx| {
                                             w.dismiss_preview();
                                             cx.notify();

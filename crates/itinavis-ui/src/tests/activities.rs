@@ -354,7 +354,7 @@ async fn mac_file_commands_and_background_tabs_share_the_original_folder(cx: &mu
                     assert!(win.find(("tab", w.active)).visible());
                     assert!(win.find(("tab", source)).visible());
                     assert!(win.try_find("activity-strip").is_none());
-                    assert!(win.find("search_general").visible());
+                    assert!(win.find("search.general").visible());
                     assert!(win.find("search_mask").visible());
                 }
                 "query" => {
@@ -395,7 +395,9 @@ async fn mac_file_commands_and_background_tabs_share_the_original_folder(cx: &mu
                     assert_eq!(w.active, source);
                     assert!(!w.activities.has(itinavis_files_ui::ActivityKind::Search));
                 }
-                "job-close" | "job-hide" | "job-expand" | "job_current" => win.click(action, cx),
+                "job-close" | "job-hide" | "job-expand" | "activity.current" => {
+                    win.click(action, cx)
+                }
                 _ => win.press(action, cx),
             }
         })
@@ -417,7 +419,7 @@ async fn mac_file_commands_and_background_tabs_share_the_original_folder(cx: &mu
         "escape",
         "files",
         "cmd-shift-s",
-        "job_current",
+        "activity.current",
         "analysis",
         "job-expand",
         "analysis",

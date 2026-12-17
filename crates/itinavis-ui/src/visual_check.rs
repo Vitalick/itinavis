@@ -242,9 +242,9 @@ fn workspace_snapshots(plugins: bool) {
                         }
                         cx.update_window(window, |_, win, cx| {
                             for (id, name) in [
-                                ("general", "general-"),
-                                ("custom_bars", "bars-"),
-                                ("pref_marking", "mouse-"),
+                                ("settings.general", "general-"),
+                                ("toolbar.title", "bars-"),
+                                ("settings.sections.marking", "mouse-"),
                             ] {
                                 win.click(id, cx);
                                 win.render_frame(cx);
@@ -253,16 +253,16 @@ fn workspace_snapshots(plugins: bool) {
                                     .save(output.join(file.replace("plugins-", name)))
                                     .map_err(|e| e.to_string())?;
                             }
-                            win.click("plugins_status", cx);
+                            win.click("plugins.status", cx);
                             win.render_frame(cx);
                             assert!(win.find("plugins-page").visible());
-                            assert!(win.find("plugins_builtins").visible());
+                            assert!(win.find("plugins.builtins").visible());
                             win.render_to_image()
                                 .map_err(|e| e.to_string())?
                                 .save(output.join(file))
                                 .map_err(|e| e.to_string())?;
-                            if win.try_find("plugin_options").is_some() {
-                                win.click("plugin_options", cx);
+                            if win.try_find("plugins.options").is_some() {
+                                win.click("plugins.options", cx);
                                 win.render_frame(cx);
                                 assert!(win.find("plugin-options-page").visible());
                                 win.render_to_image()

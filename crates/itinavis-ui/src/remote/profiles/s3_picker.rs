@@ -61,9 +61,9 @@ enum FieldKind {
 impl FieldKind {
     fn title(self) -> &'static str {
         match self {
-            Self::Bucket => "s3_buckets",
-            Self::Region => "s3_regions",
-            Self::Profile => "s3_profiles",
+            Self::Bucket => "s3.buckets_list.buckets",
+            Self::Region => "s3.buckets_list.regions",
+            Self::Profile => "s3.buckets_list.profiles",
         }
     }
 }
@@ -91,7 +91,7 @@ struct Browser {
 
 impl Manager {
     pub(super) fn s3_choices(&self, busy: bool, cx: &Context<Self>) -> impl IntoElement {
-        let public = value(&self.storage.auth, cx) == "s3_public";
+        let public = value(&self.storage.auth, cx) == "s3.credentials.public";
         div()
             .flex()
             .flex_wrap()
@@ -116,7 +116,7 @@ impl Manager {
 
     fn open_s3_picker(&mut self, kind: FieldKind, win: &mut Window, cx: &mut Context<Self>) {
         if !enabled(Plugin::S3) {
-            self.error = Some("plugin_unavailable");
+            self.error = Some("plugins.unavailable");
             cx.notify();
             return;
         }
@@ -125,12 +125,12 @@ impl Manager {
                 return;
             };
             if settings.validate_account().is_err() {
-                self.error = Some("s3_invalid");
+                self.error = Some("s3.invalid");
                 cx.notify();
                 return;
             }
             if !self.valid_access(cx) {
-                self.error = Some("vault_changed");
+                self.error = Some("vault.changed");
                 cx.notify();
                 return;
             }
@@ -138,7 +138,7 @@ impl Manager {
                 Ok(Some(Login::S3(c))) => Some(c),
                 Ok(None) if !settings.anonymous => None,
                 _ => {
-                    self.error = Some("s3_keys_needed");
+                    self.error = Some("s3.credentials.keys_needed");
                     cx.notify();
                     return;
                 }
@@ -214,8 +214,9 @@ impl Manager {
             }
             FieldKind::Region => form.region.update(cx, |f, cx| f.set_value(name, win, cx)),
             FieldKind::Profile => {
-                form.auth
-                    .update(cx, |f, cx| f.set_selected_value(&"s3_profile", win, cx));
+                form.auth.update(cx, |f, cx| {
+                    f.set_selected_value(&"s3.credentials.profile", win, cx)
+                });
                 form.profile.update(cx, |f, cx| f.set_value(name, win, cx));
             }
         }
@@ -269,7 +270,7 @@ impl Browser {
                         this.entries.extend(rows);
                         this.client = client;
                         if next.as_ref().is_some_and(|s| !this.seen.insert(s.clone())) {
-                            this.error = Some(label("versions_loop"));
+                            this.error = Some(label("versions.loop"));
                         } else {
                             this.next = next;
                         }
@@ -278,7 +279,7 @@ impl Browser {
                         if kind == FieldKind::Bucket
                             && e.kind() == io::ErrorKind::PermissionDenied =>
                     {
-                        this.error = Some(label("s3_list_denied"));
+                        this.error = Some(label("s3.buckets_list.list_denied"));
                     }
                     Err(e) => this.error = Some(e.to_string()),
                 }
@@ -297,11 +298,11 @@ impl Render for Browser {
         let generation = self.generation;
         let kind = self.kind;
         let empty = if self.loading {
-            "loading"
+            "status.loading"
         } else if self.entries.is_empty() {
-            "s3_list_empty"
+            "s3.buckets_list.empty"
         } else {
-            "s3_no_matches"
+            "s3.buckets_list.no_matches"
         };
         let mut view = div().flex().flex_col().gap_2().text_sm();
         if let Some(a) = &self.account {
@@ -311,20 +312,20 @@ impl Render for Browser {
                 format!("{} · {}", label(a.auth), a.settings.profile)
             };
             return view
-                .child(label("s3_confirm_list"))
+                .child(label("s3.buckets_list.confirm_list"))
                 .child(a.settings.endpoint.clone())
                 .child(source)
                 .child(
-                    Button::new("s3_load_buckets")
+                    Button::new("s3.buckets_list.load")
                         .primary()
-                        .label(label("s3_load_buckets"))
+                        .label(label("s3.buckets_list.load"))
                         .on_click(cx.listener(|this, _, _, cx| this.load(cx))),
                 );
         }
         if self.error.is_none() || !self.entries.is_empty() {
             view = view.child(
                 crate::controls::filter_command(&self.command)
-                    .placeholder(label("s3_match"))
+                    .placeholder(label("s3.buckets_list.match"))
                     .max_h(win.viewport_size().height * 0.4)
                     .items(self.entries.iter().map(|(name, region)| {
                         let text = match region {
@@ -343,7 +344,7 @@ impl Render for Browser {
                         };
                         let _ = manager.update(cx, |m, cx| {
                             if m.storage.generation == generation
-                                && value(&m.storage.kind, cx) == "storage_s3"
+                                && value(&m.storage.kind, cx) == "storage.s3"
                             {
                                 m.apply_s3_choice(kind, item, win, cx);
                             }
@@ -356,13 +357,13 @@ impl Render for Browser {
             view.child(div().text_color(cx.theme().danger).child(msg))
         })
         .when(self.loading && !self.entries.is_empty(), |v| {
-            v.child(label("loading"))
+            v.child(label("status.loading"))
         })
         .when(self.next.is_some(), |v| {
             v.child(
-                Button::new("s3_load_next")
+                Button::new("s3.buckets_list.load_next")
                     .small()
-                    .label(label("s3_load_next"))
+                    .label(label("s3.buckets_list.load_next"))
                     .on_click(cx.listener(|this, _, _, cx| this.load(cx))),
             )
         })

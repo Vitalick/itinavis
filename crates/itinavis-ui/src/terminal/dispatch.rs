@@ -98,7 +98,7 @@ impl Dispatch {
         let direct = matches!(intent, Intent::Direct);
         let count = self.selected().count();
         if count == 0 {
-            self.error = Some(label("terminal_missing"));
+            self.error = Some(label("terminal.missing"));
             self.picker = true;
             cx.notify();
             return;
@@ -118,9 +118,9 @@ impl Dispatch {
         let serial = self.serial;
         let order = self.order_label();
         let mode = label(if direct {
-            "terminal_direct"
+            "command.dispatch.direct"
         } else {
-            "terminal_line"
+            "command.dispatch.line"
         });
         win.open_alert_dialog(cx, move |d, _, _| {
             let owner = owner.clone();
@@ -129,17 +129,17 @@ impl Dispatch {
             let approved = audience.clone();
             d.confirm()
                 .title(label(if count > 1 {
-                    "terminal_confirm_many"
+                    "command.dispatch.confirm_many"
                 } else {
-                    "terminal_direct"
+                    "command.dispatch.direct"
                 }))
                 .footer(commands::buttons(if direct {
-                    "terminal_direct"
+                    "command.dispatch.direct"
                 } else {
-                    "terminal_submit"
+                    "command.dispatch.submit"
                 }))
                 .child(format!("{mode} · {order}"))
-                .child(label("terminal_no_secrets"))
+                .child(label("command.dispatch.no_secrets"))
                 .child(
                     div()
                         .id("confirm-recipients")
@@ -147,7 +147,9 @@ impl Dispatch {
                         .overflow_y_scroll()
                         .child(names),
                 )
-                .when(confirm_draft, |d| d.child(label("terminal_send_draft")))
+                .when(confirm_draft, |d| {
+                    d.child(label("command.dispatch.send_draft"))
+                })
                 .on_ok(move |_, win, cx| {
                     let owner = owner.clone();
                     let text = text.clone();

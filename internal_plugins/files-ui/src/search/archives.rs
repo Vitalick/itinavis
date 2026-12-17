@@ -105,7 +105,7 @@ impl<R: Read> Read for Bounded<'_, R> {
 }
 
 fn limit() -> io::Error {
-    io::Error::other(label("search_archive_limit"))
+    io::Error::other(label("search.scope.archive_limit"))
 }
 
 struct Layer {

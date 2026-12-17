@@ -63,9 +63,9 @@ impl Preset {
 impl Manager {
     pub(super) fn preset_picker(&self, busy: bool, cx: &Context<Self>) -> impl IntoElement {
         let owner = cx.weak_entity();
-        Button::new("s3_preset")
+        Button::new("s3.preset")
             .xsmall()
-            .label(label("s3_preset"))
+            .label(label("s3.preset"))
             .dropdown_caret(true)
             .disabled(busy || self.storage.testing)
             .dropdown_menu(move |mut menu, _, _| {
@@ -86,21 +86,21 @@ impl Manager {
             return;
         }
         let owner = cx.weak_entity();
-        let account = cx.new(|cx| InputState::new(win, cx).placeholder(label("s3_r2_invalid")));
+        let account = cx.new(|cx| InputState::new(win, cx).placeholder(label("s3.r2_invalid")));
         let focus = account.clone();
         win.open_alert_dialog(cx, move |dialog, _, _| {
             let input = account.clone();
             let owner = owner.clone();
             dialog
                 .confirm()
-                .title(label("s3_r2_account"))
-                .footer(commands::buttons("apply"))
+                .title(label("s3.r2_account"))
+                .footer(commands::buttons("common.apply"))
                 .child(
                     Input::new(&account)
                         .id("r2_account")
-                        .aria_label(label("s3_r2_account")),
+                        .aria_label(label("s3.r2_account")),
                 )
-                .child(label("s3_r2_invalid"))
+                .child(label("s3.r2_invalid"))
                 .on_ok(move |_, win, cx| {
                     let Some(endpoint) = preset.endpoint_for(&input.read(cx).value()) else {
                         return false;
@@ -119,7 +119,7 @@ impl Manager {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if value(&self.storage.kind, cx) != "storage_s3" {
+        if value(&self.storage.kind, cx) != "storage.s3" {
             return;
         }
         let form = &mut self.storage;
@@ -130,9 +130,9 @@ impl Manager {
                 field.update(cx, |f, cx| f.set_value("", win, cx));
             }
             let auth = if endpoint.is_empty() {
-                "s3_env"
+                "s3.credentials.env"
             } else {
-                "s3_manual"
+                "s3.credentials.manual"
             };
             form.auth
                 .update(cx, |f, cx| f.set_selected_value(&auth, win, cx));

@@ -158,7 +158,10 @@ async fn partial_copy_replaces_its_start_and_details_reveals_the_job(cx: &mut Te
             workspace.update(cx, |w, cx| {
                 w.notice = Some("command output".into());
                 w.enqueue(work(source, items, Some(target), TaskAction::Copy), win, cx);
-                assert_eq!(w.transfers.jobs[0].summary(), label("copy_started"));
+                assert_eq!(
+                    w.transfers.jobs[0].summary(),
+                    label("transfer.actions.copy_started")
+                );
             });
             win.render_frame(cx);
             win.notifications(cx)[0].entity_id()
@@ -179,7 +182,10 @@ async fn partial_copy_replaces_its_start_and_details_reveals_the_job(cx: &mut Te
         let job = &view.transfers.jobs[0];
         assert!(matches!(job.state, Status::Skipped(_)));
         assert_eq!(job.progress.completed(), (1, 0));
-        assert!(job.summary().contains(&format!("{} 1 ", label("copied"))));
+        assert!(
+            job.summary()
+                .contains(&format!("{} 1 ", label("transfer.actions.copied")))
+        );
         assert!(!view.transfers.open);
         win.click(("transfer-details", 0usize), cx);
         let transfers = &workspace.read(cx).transfers;
@@ -337,16 +343,16 @@ async fn queued_parallel_and_cancelled_operations_each_have_one_notification(
             }
             let jobs = &w.transfers.jobs;
             assert!(jobs[0].running() && jobs[1].running());
-            assert_eq!(jobs[2].summary(), label("queued"));
-            assert_eq!(jobs[3].summary(), label("queued"));
+            assert_eq!(jobs[2].summary(), label("status.queued"));
+            assert_eq!(jobs[3].summary(), label("status.queued"));
         });
         win.render_frame(cx);
         let notes = win.notifications(cx);
         assert_eq!(notes.len(), 4);
         win.press("ctrl-j", cx);
-        win.click(("tx_earlier", 3usize), cx);
+        win.click(("transfer.queue.earlier", 3usize), cx);
         assert_eq!(workspace.read(cx).transfers.ordered()[0].id, 3);
-        win.click(("tx_later", 3usize), cx);
+        win.click(("transfer.queue.later", 3usize), cx);
         assert_eq!(workspace.read(cx).transfers.ordered()[0].id, 2);
         assert_eq!(*notes, *win.notifications(cx));
         win.click(("pause", 1usize), cx);
@@ -379,7 +385,7 @@ async fn queued_parallel_and_cancelled_operations_each_have_one_notification(
             assert!(
                 jobs[id]
                     .summary()
-                    .contains(&format!("{} 1", label("tx_pending")))
+                    .contains(&format!("{} 1", label("transfer.queue.pending")))
             );
         }
     })
@@ -478,9 +484,13 @@ async fn moves_and_deletions_share_the_log_without_erasing_command_output(cx: &m
         let view = workspace.read(cx);
         let jobs = &view.transfers.jobs;
         assert_eq!(view.notice.as_deref(), Some("output"));
-        assert!(jobs[0].summary().starts_with(&label("moved")));
-        assert_eq!(jobs[1].summary(), label("deleted"));
-        assert_eq!(jobs[2].summary(), label("delete_error"));
+        assert!(
+            jobs[0]
+                .summary()
+                .starts_with(&label("transfer.actions.moved"))
+        );
+        assert_eq!(jobs[1].summary(), label("transfer.actions.deleted"));
+        assert_eq!(jobs[2].summary(), label("transfer.actions.delete_error"));
         assert_eq!(win.notifications(cx).len(), 3);
     })
     .unwrap();
@@ -593,8 +603,8 @@ async fn conflict_survives_tab_change_frees_the_serial_queue_and_can_be_answered
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert!(win.find("tx_replace").visible());
-        win.click("tx_replace", cx);
+        assert!(win.find("transfer.conflict.replace").visible());
+        win.click("transfer.conflict.replace", cx);
     })
     .unwrap();
     finish(cx, &w);
@@ -742,7 +752,7 @@ async fn f5_focuses_copy_and_one_enter_waits_for_scan_but_never_overwrites(
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        win.click("copy", cx);
+        win.click("common.copy", cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -758,7 +768,7 @@ async fn f5_focuses_copy_and_one_enter_waits_for_scan_but_never_overwrites(
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert!(win.find("tx_include").visible());
+        assert!(win.find("transfer.include").visible());
         for id in ["ok", "cancel"] {
             let button = win.find(id);
             assert!(button.visible() && button.bounds().bottom() <= win.viewport_size().height);
@@ -893,7 +903,10 @@ async fn one_pane_move_renames_and_permanent_group_delete_needs_explicit_confirm
     let press = |cx: &mut TestAppContext, key: &'static str| {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            if matches!(key, "ok" | "tx_confirm_permanent" | "tx_recycle") {
+            if matches!(
+                key,
+                "ok" | "transfer.delete.confirm_permanent" | "transfer.delete.recycle"
+            ) {
                 win.click(key, cx);
             } else {
                 win.press(key, cx);
@@ -939,12 +952,12 @@ async fn one_pane_move_renames_and_permanent_group_delete_needs_explicit_confirm
     press(cx, "ctrl-a");
     press(cx, "delete");
     if source.source.can_recycle() {
-        press(cx, "tx_recycle");
+        press(cx, "transfer.delete.recycle");
     }
     press(cx, "ok");
     assert!(from.path().join("other").exists());
     assert!(from.path().join("tree/item").exists());
-    press(cx, "tx_confirm_permanent");
+    press(cx, "transfer.delete.confirm_permanent");
     press(cx, "ok");
     finish(cx, &w);
     cx.update(|cx| {
@@ -1083,7 +1096,7 @@ async fn exit_keeps_question_on_cancel_and_waits_for_workers(cx: &mut TestAppCon
                     assert!(transfers.open && transfers.selected == Some(0));
                     assert!(!win.has_active_dialog(cx));
                 } else {
-                    assert!(win.find("tx_replace").visible());
+                    assert!(win.find("transfer.conflict.replace").visible());
                 }
             }
         })

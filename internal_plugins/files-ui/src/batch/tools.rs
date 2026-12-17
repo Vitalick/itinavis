@@ -15,7 +15,7 @@ fn persist(change: Option<Change>) -> io::Result<Presets> {
     let mut saved: Presets = itinavis_config::read_json(&path)?;
     if let Some(change) = change {
         if saved.get(&change.name) != change.expected.as_ref() {
-            return Err(io::Error::other(label("search_preset_conflict")));
+            return Err(io::Error::other(label("search.preset.conflict")));
         }
         if let Some(pattern) = change.next {
             saved.insert(change.name, pattern);
@@ -53,7 +53,7 @@ impl Batch {
     fn store(&mut self, delete: bool, cx: &mut Context<Self>) {
         let name = self.text(7, cx).trim().to_owned();
         if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
-            self.error = Some(label("search_preset_invalid"));
+            self.error = Some(label("search.preset.invalid"));
             cx.notify();
             return;
         }
@@ -82,7 +82,7 @@ impl Batch {
             .child(
                 Button::new("batch-load")
                     .small()
-                    .label(label("batch_templates"))
+                    .label(label("batch.templates"))
                     .dropdown_caret(true)
                     .disabled(self.presets.is_empty() || self.busy)
                     .dropdown_menu(move |mut menu, _, cx| {
@@ -112,9 +112,9 @@ impl Batch {
                 Button::new("batch-save")
                     .small()
                     .label(label(if exists {
-                        "search_preset_replace"
+                        "search.preset.replace"
                     } else {
-                        "search_preset_save"
+                        "search.preset.save"
                     }))
                     .disabled(
                         self.busy
@@ -128,7 +128,7 @@ impl Batch {
                 Button::new("batch-delete")
                     .small()
                     .ghost()
-                    .label(label("search_preset_remove"))
+                    .label(label("search.preset.remove"))
                     .disabled(!exists || self.busy)
                     .on_click(cx.listener(|s, _, _, cx| s.store(true, cx))),
             )
@@ -139,14 +139,14 @@ impl Batch {
         Button::new("batch-list")
             .small()
             .compact()
-            .label(label("batch_list"))
+            .label(label("batch.names.list"))
             .dropdown_caret(true)
             .disabled(self.busy || self.pending || self.loading_names)
             .dropdown_menu(move |mut menu, _, _| {
                 for (id, action) in [
-                    ("batch_import", ListAction::Load),
-                    ("batch_edit", ListAction::Edit),
-                    ("batch_choose", ListAction::Choose),
+                    ("batch.names.import", ListAction::Load),
+                    ("batch.names.edit", ListAction::Edit),
+                    ("batch.names.choose", ListAction::Choose),
                 ] {
                     let owner = owner.clone();
                     menu = menu.item(PopupMenuItem::new(label(id)).on_click(move |_, win, cx| {
@@ -170,7 +170,14 @@ impl Batch {
                 files: true,
                 directories: false,
                 multiple: false,
-                prompt: Some(label(if load { "batch_import" } else { "batch_choose" }).into()),
+                prompt: Some(
+                    label(if load {
+                        "batch.names.import"
+                    } else {
+                        "batch.names.choose"
+                    })
+                    .into(),
+                ),
             })
         });
         let names = if let Some(list) = &self.manual {
@@ -211,7 +218,11 @@ impl Batch {
                         cx.notify();
                         return false;
                     }
-                    s.status = Some(label(if load { "working" } else { "batch_wait" }));
+                    s.status = Some(label(if load {
+                        "status.working"
+                    } else {
+                        "batch.names.wait"
+                    }));
                     s.loading_names = true;
                     if s.focus_handle.contains_focused(win, cx) {
                         win.focus(&s.focus_handle, cx);

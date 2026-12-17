@@ -246,7 +246,7 @@ async fn space_dialog_preserves_zoom_and_selection_across_background_and_recheck
     };
     action(cx, "size-map");
     assert_eq!(source.scans.load(Relaxed), 0);
-    action(cx, "job_current");
+    action(cx, "activity.current");
     action(cx, "row");
     let small = cx
         .update_window(window, |_, win, cx| {
@@ -825,7 +825,7 @@ fn changing_the_filter_keeps_visible_targets_and_blocks_stale_selections(cx: &mu
     });
     cx.run_until_parked();
     pane.update(cx, |p, _| {
-        assert_eq!(p.error, Some(itinavis::label("map_filtered")));
+        assert_eq!(p.error, Some(itinavis::label("usage.map.filtered")));
         assert_eq!(p.folder.path, Path::new("/root"));
         assert!(!p.has_selection() && p.map_open());
     });
@@ -853,7 +853,7 @@ fn entering_a_filtered_tile_cannot_open_another_file_and_a_list_choice_leaves_zo
     });
     cx.run_until_parked();
     pane.update(cx, |p, cx| {
-        assert_eq!(p.error, Some(itinavis::label("map_filtered")));
+        assert_eq!(p.error, Some(itinavis::label("usage.map.filtered")));
         assert_eq!(p.folder.path, Path::new("/root"));
         assert!(!p.has_selection() && p.selected_file().is_none());
         p.step(1, cx);

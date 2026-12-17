@@ -51,11 +51,11 @@ async fn hidden_terminal_marks_new_output_and_shows_reconnect_after_loss(cx: &mu
                 let first = w.active;
                 assert!(
                     w.tab_hint_text(first, cx)
-                        .starts_with(&itinavis::label("tab_local_files"))
+                        .starts_with(&itinavis::label("tabs.local_files"))
                 );
                 assert!(
                     !w.tab_hint_text(first, cx)
-                        .contains(&itinavis::label("tab_folder_failed"))
+                        .contains(&itinavis::label("tabs.status.folder_failed"))
                 );
                 let folder = terminal_location().at("/initial".into());
                 let live = Live::for_test_connection("fixture", folder.clone(), lost.clone());
@@ -77,7 +77,7 @@ async fn hidden_terminal_marks_new_output_and_shows_reconnect_after_loss(cx: &mu
         assert!(
             w.read(cx)
                 .tab_hint_text(shell, cx)
-                .contains(&itinavis::label("tab_unread"))
+                .contains(&itinavis::label("tabs.status.unread"))
         );
         assert!(win.try_find(("tab-reconnect", shell)).is_none());
         w.update(cx, |w, cx| w.select_tab(shell, win, cx));
@@ -89,7 +89,7 @@ async fn hidden_terminal_marks_new_output_and_shows_reconnect_after_loss(cx: &mu
         assert!(
             w.read(cx)
                 .tab_hint_text(shell, cx)
-                .contains(&itinavis::label("ssh_ready"))
+                .contains(&itinavis::label("ssh.status.ready"))
         );
         lost.store(true, Ordering::Relaxed);
         w.update(cx, |_, cx| cx.notify());
@@ -97,7 +97,7 @@ async fn hidden_terminal_marks_new_output_and_shows_reconnect_after_loss(cx: &mu
         assert!(
             w.read(cx)
                 .tab_hint_text(shell, cx)
-                .contains(&itinavis::label("tab_connection_lost"))
+                .contains(&itinavis::label("tabs.status.connection_lost"))
         );
         assert!(win.find(("tab-reconnect", shell)).visible());
     })
@@ -222,7 +222,9 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
                 assert_eq!(w.tab_tooltip(files, cx), "One\nuser@server:22\n/initial");
                 for (id, tag) in [(shell, "SSH"), (files, "SFTP")] {
                     let hint = w.tab_hint_text(id, cx);
-                    assert!(hint.contains(tag) && hint.contains(&itinavis::label("ssh_ready")));
+                    assert!(
+                        hint.contains(tag) && hint.contains(&itinavis::label("ssh.status.ready"))
+                    );
                 }
                 (files, shell, w.files.len())
             })
@@ -339,9 +341,9 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
     act(cx, &|win, cx| win.press("ctrl-shift-t", cx));
     act(cx, &|win, cx| {
         assert!(!win.has_active_dialog(cx));
-        assert!(win.find(("new_files", shell)).visible());
-        assert!(win.find(("new_ssh", shell)).visible());
-        assert!(win.find(("new_sftp", shell)).visible());
+        assert!(win.find(("tabs.new_tab.files", shell)).visible());
+        assert!(win.find(("tabs.new_tab.ssh", shell)).visible());
+        assert!(win.find(("tabs.new_tab.sftp", shell)).visible());
         win.press("escape", cx);
     });
     act(cx, &|win, cx| win.press("ctrl-shift-enter", cx));
@@ -365,7 +367,7 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
                 (menu.right() - trigger.right()).abs() <= gpui_kit::px(1.),
                 "{menu:?} {trigger:?}"
             );
-            assert!(win.find(("new_ssh", shell)).visible());
+            assert!(win.find(("tabs.new_tab.ssh", shell)).visible());
             win.press("escape", cx);
         });
     }
@@ -625,7 +627,7 @@ async fn folder_reports_reuse_the_original_files_tab_and_never_type_commands(
     })
     .unwrap();
     cx.run_until_parked();
-    for button in ["mode_files", "nav_tree", "ok"] {
+    for button in ["startup.mode.files", "navigation.mode.tree", "ok"] {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             win.click(button, cx);
@@ -729,7 +731,7 @@ async fn block_shortcut_and_hex_view_never_send_input(cx: &mut TestAppContext) {
         win.render_frame(cx);
         assert!(shell.read(cx).hex.is_some());
         assert!(win.find("hex-pause").visible());
-        win.click("terminal_hex_previous", cx);
+        win.click("terminal.hex.previous", cx);
         win.render_frame(cx);
         win.click("hex-clear", cx);
         win.render_frame(cx);
@@ -809,8 +811,8 @@ async fn local_picker_and_session_dispatch_are_reachable(cx: &mut TestAppContext
     keys(cx, &["ctrl-alt-p"]);
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert!(win.find("local_program").visible());
-        assert!(win.find("terminal_emulation").visible());
+        assert!(win.find("terminal.local.program").visible());
+        assert!(win.find("terminal.emulation").visible());
     })
     .unwrap();
     keys(cx, &["escape"]);
@@ -862,7 +864,7 @@ async fn local_picker_and_session_dispatch_are_reachable(cx: &mut TestAppContext
     std::fs::write(path, r#"{"Tools/Echo":"echo 1"}"#).unwrap();
     keys(
         cx,
-        &["#commands-library", "#saved-command-0", "#snippet_insert"],
+        &["#commands-library", "#saved-command-0", "#snippet.insert"],
     );
     cx.background_executor
         .advance_clock(std::time::Duration::from_millis(300));
@@ -1133,7 +1135,7 @@ async fn shared_command_bar_preserves_local_drafts_and_confirms_each_new_audienc
         win.render_frame(cx);
         assert_eq!(
             workspace.read(cx).notice,
-            Some(itinavis::label("terminal_series_cancel"))
+            Some(itinavis::label("command.dispatch.series_cancel"))
         );
     });
     cx.background_executor
@@ -1218,7 +1220,7 @@ async fn named_server_tabs_keep_distinct_numbers_and_per_tab_aliases(cx: &mut Te
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             let mut menu = win.within("popup-menu");
-            let action = menu.find_by_label(&itinavis::label("tab_title"));
+            let action = menu.find_by_label(&itinavis::label("tabs.title"));
             menu.click(action.path().last().unwrap().clone(), cx);
         })
         .unwrap();

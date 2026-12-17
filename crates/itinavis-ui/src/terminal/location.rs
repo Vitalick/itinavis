@@ -124,12 +124,12 @@ impl Workspace {
                     .is_some_and(|name| matches!(name, "bash" | "sh" | "zsh" | "fish"))
         });
         if !view.allow_directory_command() || !supported {
-            self.notice = Some(label("terminal_use_panel"));
+            self.notice = Some(label("terminal.layout.use_panel"));
             cx.notify();
             return;
         }
         let Some((query, result)) = Query::new(powershell) else {
-            self.notice = Some(label("terminal_use_panel"));
+            self.notice = Some(label("terminal.layout.use_panel"));
             cx.notify();
             return;
         };
@@ -139,7 +139,10 @@ impl Workspace {
         } else {
             "POSIX (sh, bash, zsh)"
         };
-        let description = format!("{} · {kind}\n\n{command}", label("terminal_confirm_query"));
+        let description = format!(
+            "{} · {kind}\n\n{command}",
+            label("terminal.directory.confirm_query")
+        );
         self.confirm_directory_command(
             id,
             shell,
@@ -184,7 +187,7 @@ impl Workspace {
                         if success && matches!(shell.read(cx).reported_folder(), Ok(Some(_))) {
                             w.open_linked_files(id, win, cx);
                         } else {
-                            w.notice = Some(label("terminal_use_panel"));
+                            w.notice = Some(label("terminal.layout.use_panel"));
                         }
                     });
                 })
@@ -213,13 +216,13 @@ impl Workspace {
         };
         let Some(bytes) = command.filter(|_| !pane.is_computer() && view.allow_directory_command())
         else {
-            self.notice = Some(label("terminal_cannot_cd"));
+            self.notice = Some(label("terminal.directory.cannot_cd"));
             cx.notify();
             return;
         };
         let description = format!(
             "{}\n\n{}",
-            label("terminal_confirm_cd"),
+            label("terminal.directory.confirm_cd"),
             String::from_utf8_lossy(&bytes).trim_end()
         );
         self.confirm_directory_command(
@@ -257,9 +260,9 @@ impl Workspace {
             let send = send.clone();
             dialog
                 .confirm()
-                .title(label("terminal_directory_command"))
+                .title(label("terminal.directory.directory_command"))
                 .description(description.clone())
-                .footer(commands::buttons("terminal_run_command"))
+                .footer(commands::buttons("command.dispatch.run_command"))
                 .on_ok(move |_, win, cx| {
                     let _ = owner.update(cx, |w, cx| {
                         if w.active == id

@@ -56,8 +56,8 @@ impl Render for ColorForm {
                 div()
                     .flex()
                     .gap_2()
-                    .child(field("base_text", &self.foreground))
-                    .child(field("base_bg", &self.background)),
+                    .child(field("settings.style.text", &self.foreground))
+                    .child(field("settings.style.background", &self.background)),
             )
             .child(
                 div()
@@ -66,7 +66,7 @@ impl Render for ColorForm {
                     } else {
                         cx.theme().danger
                     })
-                    .child(label("terminal_contrast")),
+                    .child(label("terminal.colors.contrast")),
             )
             .when_some(scheme, |d, scheme| d.child(preview(scheme, cx)))
     }
@@ -85,8 +85,8 @@ fn edit<T: 'static>(
         let form = form.clone();
         dialog
             .confirm()
-            .title(label("terminal_custom"))
-            .footer(commands::buttons("apply"))
+            .title(label("terminal.colors.custom"))
+            .footer(commands::buttons("common.apply"))
             .child(form.clone())
             .on_ok(move |_, _, cx| {
                 let Some(scheme) = form.read(cx).value(cx) else {
@@ -101,12 +101,26 @@ fn edit<T: 'static>(
     });
 }
 
+// Scheme::key is part of saved profiles and settings.
+pub(crate) fn scheme_label(scheme: Scheme) -> &'static str {
+    match scheme {
+        Scheme::Theme => "terminal.colors.theme",
+        Scheme::Light => "terminal.colors.light",
+        Scheme::Dark => "terminal.colors.dark",
+        Scheme::Green => "terminal.colors.green",
+        Scheme::Amber => "terminal.colors.amber",
+        Scheme::SolarizedLight => "terminal.colors.solarized_light",
+        Scheme::SolarizedDark => "terminal.colors.solarized_dark",
+        Scheme::Custom(_) => "terminal.colors.custom",
+    }
+}
+
 pub(crate) fn custom_button<T: 'static>(
     scheme: Scheme,
     change: fn(&mut T, Scheme),
     cx: &Context<T>,
 ) -> Button {
-    let mut name = label("terminal_custom");
+    let mut name = label("terminal.colors.custom");
     if let Some((fg, bg)) = scheme.custom_rgb() {
         name.push_str(&format!("  #{fg:06X} / #{bg:06X}"));
     }

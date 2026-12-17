@@ -26,7 +26,7 @@ impl FilePane {
             return;
         };
         let Some(name) = name.to_str() else {
-            self.error = Some(label("name_invalid"));
+            self.error = Some(label("files.name_invalid"));
             cx.notify();
             return;
         };
@@ -79,7 +79,7 @@ impl FilePane {
             edit.path.parent().unwrap_or(&folder.path),
             OsStr::new(name.as_str()),
         ) else {
-            edit.error = Some(label("name_invalid"));
+            edit.error = Some(label("files.name_invalid"));
             cx.notify();
             return;
         };
@@ -105,9 +105,9 @@ impl FilePane {
                     }
                     Err(e) => {
                         let message = if e.kind() == std::io::ErrorKind::AlreadyExists {
-                            label("name_exists")
+                            label("files.name_exists")
                         } else {
-                            format!("{} · {e}", label("path_error"))
+                            format!("{} · {e}", label("files.path_error"))
                         };
                         if let Some(edit) = current {
                             edit.busy = false;
@@ -153,7 +153,7 @@ impl FilePane {
             .child(
                 Input::new(&edit.field)
                     .id("path-entry")
-                    .aria_label(label("new_name"))
+                    .aria_label(label("files.new_name"))
                     .small()
                     .disabled(edit.busy),
             )

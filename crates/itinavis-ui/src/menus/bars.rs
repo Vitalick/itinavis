@@ -421,7 +421,7 @@ impl Workspace {
         let detail = reason.map(label).or_else(|| {
             let arrow = direction?;
             if arrow == "⇆" {
-                return Some(label("tx_choose_folder"));
+                return Some(label("transfer.copy.choose_folder"));
             }
             let target = self.destination(cx)?;
             Some(format!("{arrow}  {}", self.describe(target, cx)))
@@ -442,7 +442,7 @@ impl Workspace {
                 .ghost()
                 .small()
                 .compact()
-                .accessibility_label(label("pref_theme"))
+                .accessibility_label(label("settings.theme"))
                 .tooltip(label(current.key()));
             let button = match current {
                 Mode::System => button.icon(assets::IconName::Monitor),
@@ -575,12 +575,14 @@ impl Workspace {
             button = match item {
                 Columns => button
                     .icon(IconName::PanelLeft)
-                    .when(!narrow && bar == Bar::Top, |b| b.label(label("split"))),
+                    .when(!narrow && bar == Bar::Top, |b| b.label(label("pane.split"))),
                 Rows => button.icon(IconName::PanelBottom),
                 Close | CloseTab => button.icon(IconName::Close),
                 View | Quick => button
                     .icon(IconName::Eye)
-                    .when(!narrow && bar == Bar::Top, |b| b.label(label("preview"))),
+                    .when(!narrow && bar == Bar::Top, |b| {
+                        b.label(label("common.preview"))
+                    }),
                 Theme => button.icon(if cx.theme().is_dark() {
                     IconName::Moon
                 } else {
@@ -590,7 +592,7 @@ impl Workspace {
                 Servers => button
                     .icon(assets::IconName::Network)
                     .when(!narrow && bar == Bar::Top, |b| {
-                        b.label(label("ssh_servers"))
+                        b.label(label("ssh.sidebar.servers"))
                     }),
                 Search => button
                     .icon(IconName::Search)
@@ -636,7 +638,7 @@ impl Workspace {
             .filter(|item| item.available())
             .map(|item| {
                 let title = if item == Item::Focus && self.command_available(self.active, cx) {
-                    label("menu_cmdline")
+                    label("menu.items.cmdline")
                 } else {
                     label(item.label())
                 };

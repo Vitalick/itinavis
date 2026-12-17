@@ -4,15 +4,15 @@ use itinavis_storage::{Credentials, S3Profile};
 pub(super) fn available_kinds() -> impl Iterator<Item = &'static str> {
     SshChannels::current()
         .any()
-        .then_some("storage_ssh")
+        .then_some("storage.ssh")
         .into_iter()
         .chain(
             [
-                (Plugin::S3, "storage_s3"),
-                (Plugin::Rclone, "storage_rclone"),
-                (Plugin::WebDav, "storage_dav"),
-                (Plugin::Http, "storage_http"),
-                (Plugin::Ftp, "storage_ftp"),
+                (Plugin::S3, "storage.s3"),
+                (Plugin::Rclone, "storage.rclone"),
+                (Plugin::WebDav, "storage.dav"),
+                (Plugin::Http, "storage.http"),
+                (Plugin::Ftp, "storage.ftp"),
             ]
             .into_iter()
             .filter_map(|(plugin, key)| enabled(plugin).then_some(key)),
@@ -55,14 +55,19 @@ impl StorageForm {
         Self {
             kind: picker(available_kinds().collect(), win, cx),
             auth: picker(
-                vec!["s3_env", "s3_profile", "s3_manual", "s3_public"],
+                vec![
+                    "s3.credentials.env",
+                    "s3.credentials.profile",
+                    "s3.credentials.manual",
+                    "s3.credentials.public",
+                ],
                 win,
                 cx,
             ),
             bucket: cx.new(|cx| InputState::new(win, cx)),
             region: cx.new(|cx| InputState::new(win, cx).default_value("us-east-1")),
             prefix: cx.new(|cx| InputState::new(win, cx)),
-            endpoint: cx.new(|cx| InputState::new(win, cx).placeholder(label("s3_endpoint_hint"))),
+            endpoint: cx.new(|cx| InputState::new(win, cx).placeholder(label("s3.endpoint_hint"))),
             profile: cx.new(|cx| InputState::new(win, cx)),
             access: cx.new(|cx| InputState::new(win, cx).masked(true)),
             secret: cx.new(|cx| InputState::new(win, cx).masked(true)),
@@ -93,25 +98,25 @@ impl StorageForm {
             region: "us-east-1".into(),
             ..Default::default()
         };
-        let mut auth = "s3_env";
+        let mut auth = "s3.credentials.env";
         let kind = match storage {
             Some(Storage::S3 { settings: s, ask }) => {
                 settings = s.clone();
                 auth = if *ask {
-                    "s3_manual"
+                    "s3.credentials.manual"
                 } else if s.anonymous {
-                    "s3_public"
+                    "s3.credentials.public"
                 } else if !s.profile.is_empty() {
-                    "s3_profile"
+                    "s3.credentials.profile"
                 } else {
-                    "s3_env"
+                    "s3.credentials.env"
                 };
-                "storage_s3"
+                "storage.s3"
             }
             Some(Storage::Rclone { remote, root }) => {
                 settings.bucket = remote.clone();
                 settings.prefix = root.clone();
-                "storage_rclone"
+                "storage.rclone"
             }
             Some(Storage::Web {
                 url,
@@ -122,17 +127,17 @@ impl StorageForm {
                 settings.bucket = url.clone();
                 settings.read_only = *read_only;
                 if *collection {
-                    "storage_dav"
+                    "storage.dav"
                 } else {
-                    "storage_http"
+                    "storage.http"
                 }
             }
             Some(Storage::Ftp { url, .. }) => {
                 settings.bucket = url.clone();
-                "storage_ftp"
+                "storage.ftp"
             }
             None | Some(Storage::Unavailable(_)) => {
-                available_kinds().next().unwrap_or("storage_ssh")
+                available_kinds().next().unwrap_or("storage.ssh")
             }
         };
         self.path_style = settings.path_style;
@@ -166,27 +171,27 @@ impl StorageForm {
         let kind = value(&self.kind, cx);
         let mut prefix = self.prefix.read(cx).value().to_string();
         let mut bucket = text(&self.bucket, cx);
-        if kind == "storage_ftp" {
+        if kind == "storage.ftp" {
             return Some(Storage::Ftp {
                 url: bucket,
                 user: text(&self.web_user, cx),
             });
         }
-        if matches!(kind, "storage_dav" | "storage_http") {
+        if matches!(kind, "storage.dav" | "storage.http") {
             return Some(Storage::Web {
                 url: bucket,
                 user: text(&self.web_user, cx),
-                collection: kind == "storage_dav",
-                read_only: self.read_only || kind == "storage_http",
+                collection: kind == "storage.dav",
+                read_only: self.read_only || kind == "storage.http",
             });
         }
-        if kind == "storage_rclone" {
+        if kind == "storage.rclone" {
             return Some(Storage::Rclone {
                 remote: bucket,
                 root: prefix,
             });
         }
-        if kind != "storage_s3" {
+        if kind != "storage.s3" {
             return None;
         }
         if let Some(uri) = bucket.strip_prefix("s3://") {
@@ -207,40 +212,42 @@ impl StorageForm {
                 prefix,
                 path_style: self.path_style,
                 read_only: self.read_only,
-                anonymous: auth == "s3_public",
-                profile: if auth == "s3_profile" {
+                anonymous: auth == "s3.credentials.public",
+                profile: if auth == "s3.credentials.profile" {
                     text(&self.profile, cx)
                 } else {
                     String::new()
                 },
             },
-            ask: auth == "s3_manual",
+            ask: auth == "s3.credentials.manual",
         })
     }
 
     pub fn credentials(&self, cx: &App) -> Result<Option<Login>, &'static str> {
         if matches!(
             value(&self.kind, cx),
-            "storage_dav" | "storage_http" | "storage_ftp"
+            "storage.dav" | "storage.http" | "storage.ftp"
         ) {
             let password = self.web_password.read(cx).value();
             if text(&self.web_user, cx).is_empty() {
                 return if password.is_empty() {
                     Ok(None)
                 } else {
-                    Err("web_invalid")
+                    Err("web.invalid")
                 };
             }
             return Ok(Some(Login::Web(zeroize::Zeroizing::new(
                 password.to_string(),
             ))));
         }
-        if value(&self.kind, cx) != "storage_s3" {
+        if value(&self.kind, cx) != "storage.s3" {
             return Ok(None);
         }
         match value(&self.auth, cx) {
-            "s3_profile" if text(&self.profile, cx).is_empty() => Err("s3_keys_needed"),
-            "s3_manual" => {
+            "s3.credentials.profile" if text(&self.profile, cx).is_empty() => {
+                Err("s3.credentials.keys_needed")
+            }
+            "s3.credentials.manual" => {
                 let token = self.token.read(cx).value();
                 Credentials::new(
                     &self.access.read(cx).value(),
@@ -248,7 +255,7 @@ impl StorageForm {
                     (!token.is_empty()).then_some(token.as_ref()),
                 )
                 .map(|c| Some(Login::S3(c)))
-                .map_err(|_| "s3_keys_needed")
+                .map_err(|_| "s3.credentials.keys_needed")
             }
             _ => Ok(None),
         }
@@ -346,7 +353,7 @@ impl Manager {
             dialog
                 .confirm()
                 .title(title.clone())
-                .footer(buttons("login"))
+                .footer(buttons("ssh.login"))
                 .child(form.clone())
                 .on_close(move |_, _, cx| show_waiting(&closing, false, cx))
                 .on_ok(move |_, win, cx| {
@@ -356,7 +363,7 @@ impl Manager {
                             || m.storage.settings(cx) != original.storage
                             || store.read(cx).data.profile(original.id) != Some(original)
                         {
-                            m.error = Some("vault_changed");
+                            m.error = Some("vault.changed");
                             cx.notify();
                             return None;
                         }
@@ -391,14 +398,14 @@ impl Manager {
             .gap_1()
             .text_xs()
             .child(self.profile(cx).caption());
-        let fields = if value(&form.kind, cx) == "storage_s3" {
+        let fields = if value(&form.kind, cx) == "storage.s3" {
             vec![
-                ("s3_access", &form.access),
-                ("s3_secret", &form.secret),
-                ("s3_token", &form.token),
+                ("s3.credentials.access", &form.access),
+                ("s3.credentials.secret", &form.secret),
+                ("s3.credentials.token", &form.token),
             ]
         } else {
-            vec![("password", &form.web_password)]
+            vec![("ssh.password", &form.web_password)]
         };
         for (key, field) in fields {
             rows = rows
@@ -410,7 +417,7 @@ impl Manager {
 
     pub(super) fn check_storage(&mut self, cx: &mut Context<Self>) {
         if !self.valid_access(cx) {
-            self.error = Some("vault_changed");
+            self.error = Some("vault.changed");
             cx.notify();
             return;
         }
@@ -447,8 +454,8 @@ impl Manager {
                 m.storage.testing = false;
                 if generation == m.storage.generation {
                     m.storage.result = Some(match result {
-                        Ok(()) => label("storage_ok"),
-                        Err(e) => format!("{} · {e}", label("connection_error")),
+                        Ok(()) => label("storage.ok"),
+                        Err(e) => format!("{} · {e}", label("ssh.connection_error")),
                     });
                 }
                 cx.notify();

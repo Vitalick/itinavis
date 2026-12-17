@@ -74,7 +74,7 @@ impl FilePane {
             return None;
         }
         if self.queued(&entry.path) {
-            return Some(label("folder_queued"));
+            return Some(label("usage.folder.queued"));
         }
         if let Some(error) = self.sizes.errors.get(&entry.path) {
             return Some(error.clone());
@@ -183,7 +183,7 @@ impl FilePane {
         self.sizes.queue.retain(|p| p != path);
         self.sizes
             .errors
-            .insert(path.to_owned(), label("cancelled"));
+            .insert(path.to_owned(), label("status.cancelled"));
         self.next_measurement(cx);
         cx.emit(PaneEvent::Selection);
         cx.notify();
@@ -217,10 +217,10 @@ impl FilePane {
                 .folder
                 .path
                 .parent()
-                .map_or_else(|| label("all_drives").into(), |path| pane.path_label(path));
+                .map_or_else(|| label("drives.all").into(), |path| pane.path_label(path));
             return Some(
                 header
-                    .child(format!("[..] · {}", label("up")))
+                    .child(format!("[..] · {}", label("navigation.up")))
                     .child(path)
                     .into_any_element(),
             );
@@ -259,7 +259,7 @@ impl FilePane {
         if let Some(job) = pane.scan.as_ref().filter(|job| job.path == path) {
             let progress = job.scan.progress();
             info = info
-                .child(label("folder_running"))
+                .child(label("usage.folder.running"))
                 .child(
                     div()
                         .text_lg()
@@ -267,19 +267,19 @@ impl FilePane {
                 )
                 .child(format!(
                     "{} {} · {} {}",
-                    label("files"),
+                    label("files.title"),
                     progress.files,
-                    label("folder_tree"),
+                    label("files.folders.tree"),
                     progress.folders
                 ))
                 .child(format!(
                     "{} {} {}",
-                    label("folder_elapsed"),
+                    label("usage.folder.elapsed"),
                     job.started.elapsed().as_secs(),
-                    label("folder_seconds")
+                    label("usage.folder.seconds")
                 ));
         } else if pending {
-            info = info.child(label("folder_queued"));
+            info = info.child(label("usage.folder.queued"));
         } else if let Some(error) = pane.sizes.errors.get(&path) {
             info = info.child(div().text_color(theme.danger).child(error.clone()));
         } else if let Some((report, root)) = &cached {
@@ -299,8 +299,8 @@ impl FilePane {
                 info = info
                     .child(format!(
                         "{} {files} · {} {folders}",
-                        label("files"),
-                        label("folder_tree")
+                        label("files.title"),
+                        label("files.folders.tree")
                     ))
                     .child(
                         div()
@@ -308,9 +308,9 @@ impl FilePane {
                             .text_color(theme.muted_foreground)
                             .child(format!(
                                 "{} · {} {}",
-                                label("folder_age"),
+                                label("usage.folder.age"),
                                 stats.completed.elapsed().as_secs(),
-                                label("folder_seconds_ago")
+                                label("usage.folder.seconds_ago")
                             )),
                     );
             }
@@ -318,7 +318,7 @@ impl FilePane {
                 info = info.child(
                     div()
                         .text_color(theme.danger)
-                        .child(label("folder_partial")),
+                        .child(label("usage.folder.partial")),
                 );
             }
             details = true;
@@ -333,25 +333,25 @@ impl FilePane {
                 )
                 .child(format!(
                     "{} {} · {} {}",
-                    label("files"),
+                    label("files.title"),
                     progress.files,
-                    label("folder_tree"),
+                    label("files.folders.tree"),
                     progress.folders.saturating_sub(1)
                 ));
             if progress.skipped != 0 {
                 info = info.child(
                     div()
                         .text_color(theme.danger)
-                        .child(label("folder_partial")),
+                        .child(label("usage.folder.partial")),
                 );
             }
             details = true;
             refresh = true;
         } else {
             info = info.child(if entry.size.is_some() {
-                label("folder_expired")
+                label("usage.folder.expired")
             } else {
-                label("folder_idle")
+                label("usage.folder.idle")
             });
         }
         if pane.folder.source.is_remote() && !pending && !details {
@@ -359,7 +359,7 @@ impl FilePane {
                 div()
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child(label("folder_remote_hint")),
+                    .child(label("usage.folder.remote_hint")),
             );
         }
         let in_tab = pane.activities.in_tabs();
@@ -369,11 +369,11 @@ impl FilePane {
         let action = Button::new("folder-measure")
             .small()
             .label(label(if pending {
-                "folder_stop"
+                "usage.folder.stop"
             } else if refresh {
-                "folder_recalculate"
+                "usage.folder.recalculate"
             } else {
-                "folder_calculate"
+                "usage.folder.calculate"
             }))
             .on_click(move |_, _, cx| {
                 let _ = owner.update(cx, |pane, cx| {
@@ -396,9 +396,9 @@ impl FilePane {
                         Button::new("folder-details")
                             .small()
                             .label(label(if in_tab {
-                                "space_open_tab"
+                                "usage.analysis.open_tab"
                             } else {
-                                "folder_details"
+                                "usage.folder.details"
                             }))
                             .on_click(move |_, win, cx| {
                                 let _ = owner.update(cx, |pane, cx| {

@@ -74,7 +74,7 @@ const MAX_MEMBER: u64 = 1024 * 1024 * 1024;
 const MAX_TAR: u64 = 4 * MAX_MEMBER;
 
 fn limit() -> io::Error {
-    io::Error::other(label("search_archive_limit"))
+    io::Error::other(label("search.scope.archive_limit"))
 }
 
 #[derive(Default)]

@@ -39,7 +39,7 @@ impl Workspace {
         win.focus(&self.focus, cx);
         win.open_dialog(cx, move |dialog, win, _| {
             dialog
-                .title(label("object_versions"))
+                .title(label("versions.title"))
                 .width((win.viewport_size().width - px(32.)).min(win.rem_size() * 50.))
                 .child(history.clone())
         });
@@ -100,7 +100,7 @@ impl Inspector {
                         this.page = page;
                         if this.page.next.as_ref().is_some_and(|c| cursors.contains(c)) {
                             this.page.next = None;
-                            this.detail = label("versions_loop");
+                            this.detail = label("versions.loop");
                         }
                         this.cursors = cursors;
                     }
@@ -178,10 +178,10 @@ impl Inspector {
         };
         let text = format!(
             "{}\n{}\n\n{}\n{} · {}",
-            label("versions_confirm"),
+            label("versions.confirm"),
             self.file.source.display_path(&self.file.path),
             selected.id,
-            label("versions_current"),
+            label("versions.current"),
             current.id
         );
         let target = cx.weak_entity();
@@ -189,8 +189,8 @@ impl Inspector {
             let target = target.clone();
             dialog
                 .confirm()
-                .title(label("versions_restore"))
-                .footer(commands::buttons("versions_restore"))
+                .title(label("versions.restore"))
+                .footer(commands::buttons("versions.restore"))
                 .child(text.clone())
                 .on_ok(move |_, _, cx| {
                     let _ = target.update(cx, |this, cx| this.restore(cx));
@@ -223,7 +223,7 @@ impl Inspector {
                     w.refresh_location(&folder, cx);
                 }
                 w.notice = Some(match &result {
-                    Ok(()) => label("versions_done"),
+                    Ok(()) => label("versions.done"),
                     Err(e) => e.to_string(),
                 });
                 cx.notify();
@@ -236,7 +236,7 @@ impl Inspector {
                 match result {
                     Ok(()) => {
                         this.load(vec![], cx);
-                        this.detail = label("versions_done");
+                        this.detail = label("versions.done");
                     }
                     Err(e) => this.detail = e.to_string(),
                 }
@@ -268,7 +268,7 @@ fn inspect(
             const MAX_TEXT: usize = 32768;
             if preview.truncated || body.len() > MAX_TEXT {
                 body.truncate(body.floor_char_boundary(MAX_TEXT.min(body.len())));
-                body = format!("{}\n\n{body}", label("versions_truncated"));
+                body = format!("{}\n\n{body}", label("versions.truncated"));
             }
             Ok(body)
         }
@@ -279,7 +279,7 @@ fn inspect(
                 store.properties(&file.path, selected)?
             };
             if rows.is_empty() {
-                return Ok(label("versions_no_props"));
+                return Ok(label("versions.no_props"));
             }
             Ok(rows
                 .into_iter()
@@ -297,8 +297,8 @@ fn inspect(
                 .ok_or(io::ErrorKind::InvalidInput)?;
             let diff = first_difference(a, b, len, cancel)?;
             Ok(match diff {
-                Some(offset) => format!("{} {offset}", label("versions_offset")),
-                None => label("versions_same"),
+                Some(offset) => format!("{} {offset}", label("versions.offset")),
+                None => label("versions.same"),
             })
         }
     }

@@ -2,7 +2,7 @@ use super::*;
 use itinavis_ui_components::ButtonGroup;
 
 fn inherited() -> String {
-    label("server_inherit")
+    label("server.inherit")
 }
 
 fn choice<T: Copy + PartialEq + 'static>(
@@ -49,9 +49,9 @@ fn choice<T: Copy + PartialEq + 'static>(
 fn yes_no(value: Option<bool>) -> String {
     value.map_or_else(inherited, |on| {
         label(if on {
-            "server_option_on"
+            "server.transport.option_on"
         } else {
-            "server_option_off"
+            "server.transport.option_off"
         })
     })
 }
@@ -60,7 +60,7 @@ fn family(value: Option<u8>) -> String {
     match value {
         Some(4) => "IPv4".to_owned(),
         Some(6) => "IPv6".to_owned(),
-        Some(0) => label("server_ip_auto"),
+        Some(0) => label("server.transport.ip_auto"),
         _ => inherited(),
     }
 }
@@ -71,8 +71,8 @@ fn logging(value: Option<Logging>) -> String {
 
 fn weight(n: u16) -> String {
     match n {
-        400 => label("server_face_normal"),
-        700 => label("server_face_bold"),
+        400 => label("server.font.normal"),
+        700 => label("server.font.bold"),
         _ => n.to_string(),
     }
 }
@@ -83,9 +83,9 @@ pub(in crate::remote::profiles) fn face_text(value: Option<Face>) -> String {
     };
     let mut parts = vec![weight(face.weight)];
     for (enabled, key) in [
-        (face.italic, "server_face_italic"),
-        (face.underline, "server_face_underline"),
-        (face.strike, "server_face_strike"),
+        (face.italic, "server.font.italic"),
+        (face.underline, "server.font.underline"),
+        (face.strike, "server.font.strike"),
     ] {
         if enabled {
             parts.push(label(key));
@@ -95,7 +95,10 @@ pub(in crate::remote::profiles) fn face_text(value: Option<Face>) -> String {
 }
 
 fn layout(value: Option<Emulation>) -> String {
-    value.map_or_else(|| label("server_layout_auto"), |e| e.term().to_owned())
+    value.map_or_else(
+        || label("server.layout.layout_auto"),
+        |e| e.term().to_owned(),
+    )
 }
 
 pub(in crate::remote::profiles) fn keymap_text(value: Option<&Keymap>) -> String {
@@ -127,9 +130,9 @@ impl Manager {
             .disabled(busy);
         let style = face.unwrap_or_default();
         for (index, (key, enabled)) in [
-            ("server_face_italic", style.italic),
-            ("server_face_underline", style.underline),
-            ("server_face_strike", style.strike),
+            ("server.font.italic", style.italic),
+            ("server.font.underline", style.underline),
+            ("server.font.strike", style.strike),
         ]
         .into_iter()
         .enumerate()
@@ -190,18 +193,18 @@ impl Manager {
             .flex_shrink_0()
             .gap_1()
             .child(row(
-                "server_keepalive_max",
+                "server.transport.keepalive_max",
                 Input::new(&f.keepalive_max)
-                    .id("server_keepalive_max")
+                    .id("server.transport.keepalive_max")
                     .small()
-                    .aria_label(label("server_keepalive_max"))
+                    .aria_label(label("server.transport.keepalive_max"))
                     .disabled(busy)
                     .into_any_element(),
             ))
             .child(row(
-                "server_ip_family",
+                "server.transport.ip_family",
                 choice(
-                    "server_ip_family",
+                    "server.transport.ip_family",
                     f.address_family,
                     [None, Some(0), Some(4), Some(6)]
                         .map(|v| (v, family(v)))
@@ -212,15 +215,20 @@ impl Manager {
                 ),
             ))
             .child(row(
-                "server_nodelay",
-                choice("server_nodelay", f.nodelay, toggle(), busy, cx, |f, v| {
-                    f.nodelay = v
-                }),
+                "server.transport.nodelay",
+                choice(
+                    "server.transport.nodelay",
+                    f.nodelay,
+                    toggle(),
+                    busy,
+                    cx,
+                    |f, v| f.nodelay = v,
+                ),
             ))
             .child(row(
-                "server_compression",
+                "server.transport.compression",
                 choice(
-                    "server_compression",
+                    "server.transport.compression",
                     f.compression,
                     toggle(),
                     busy,
@@ -232,7 +240,7 @@ impl Manager {
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(label("server_transport_hint")),
+                    .child(label("server.transport.transport_hint")),
             )
     }
 
@@ -265,7 +273,7 @@ impl Manager {
                 .child(
                     Button::new("server-add-key")
                         .small()
-                        .label(label("server_add_binding"))
+                        .label(label("server.terminal.add_binding"))
                         .disabled(
                             busy || map.is_some_and(|m| m.bindings.len() >= Keymap::KEYS.len()),
                         )
@@ -335,7 +343,7 @@ impl Manager {
                                 .small()
                                 .ghost()
                                 .icon(IconName::Close)
-                                .accessibility_label(format!("{} {source}", label("delete")))
+                                .accessibility_label(format!("{} {source}", label("common.delete")))
                                 .disabled(busy)
                                 .on_click(cx.listener(move |m, _, _, cx| {
                                     if let Some(map) = m.appearance.keymap.as_mut() {
@@ -369,11 +377,11 @@ impl Manager {
             .flex_col()
             .flex_shrink_0()
             .gap_1()
-            .child(row("server_keymap", self.keymap_editor(busy, cx)))
+            .child(row("server.terminal.keymap", self.keymap_editor(busy, cx)))
             .child(row(
-                "server_logging",
+                "server.terminal.logging",
                 choice(
-                    "server_logging",
+                    "server.terminal.logging",
                     self.appearance.logging,
                     modes,
                     busy,
@@ -385,7 +393,7 @@ impl Manager {
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(label("server_logging_hint")),
+                    .child(label("server.terminal.logging_hint")),
             )
     }
 }
@@ -395,21 +403,29 @@ pub(super) fn apply_changes(
     patch: &Preferences,
     update: &mut impl FnMut(&'static str, String, String) -> bool,
 ) {
-    if update("server_face", face_text(p.face), face_text(patch.face)) {
+    if update(
+        "server.font.style",
+        face_text(p.face),
+        face_text(patch.face),
+    ) {
         p.face = patch.face;
     }
-    if update("server_logging", logging(p.logging), logging(patch.logging)) {
+    if update(
+        "server.terminal.logging",
+        logging(p.logging),
+        logging(patch.logging),
+    ) {
         p.logging = patch.logging;
     }
     if update(
-        "server_keymap",
+        "server.terminal.keymap",
         keymap_text(p.keymap.as_ref()),
         keymap_text(patch.keymap.as_ref()),
     ) {
         p.keymap.clone_from(&patch.keymap);
     }
     if update(
-        "server_ip_family",
+        "server.transport.ip_family",
         family(p.address_family),
         family(patch.address_family),
     ) {
@@ -417,17 +433,21 @@ pub(super) fn apply_changes(
     }
     let number = |n: Option<u32>| n.map_or_else(inherited, |n| n.to_string());
     if update(
-        "server_keepalive_max",
+        "server.transport.keepalive_max",
         number(p.keepalive_max),
         number(patch.keepalive_max),
     ) {
         p.keepalive_max = patch.keepalive_max;
     }
-    if update("server_nodelay", yes_no(p.nodelay), yes_no(patch.nodelay)) {
+    if update(
+        "server.transport.nodelay",
+        yes_no(p.nodelay),
+        yes_no(patch.nodelay),
+    ) {
         p.nodelay = patch.nodelay;
     }
     if update(
-        "server_compression",
+        "server.transport.compression",
         yes_no(p.compression),
         yes_no(patch.compression),
     ) {

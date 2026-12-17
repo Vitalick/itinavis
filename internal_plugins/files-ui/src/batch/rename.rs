@@ -4,9 +4,9 @@ use crate::search::plugins::fields::local_date;
 use itinavis_files::{Entry, Kind};
 use std::{collections::BTreeSet, fmt::Write, path::Path};
 
-const BAD_MASK: &str = "batch_bad_mask";
-const BAD_NAME: &str = "batch_bad_name";
-const NO_VALUE: &str = "batch_no_value";
+const BAD_MASK: &str = "batch.error.bad_mask";
+const BAD_NAME: &str = "batch.error.bad_name";
+const NO_VALUE: &str = "batch.error.no_value";
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -85,7 +85,7 @@ impl Masks {
         };
         apply_case(&mut result, 0, self.case)?;
         if result.len() > LIMIT {
-            return Err("batch_too_long");
+            return Err("batch.error.too_long");
         }
         if result.contains(['/', '\\', '\0'])
             || Path::new(&result).file_name() != Some(result.as_ref())
@@ -156,13 +156,13 @@ impl Masks {
                 _ => out.push_str(path_field(item, key)?),
             }
             if out.len() > LIMIT {
-                return Err("batch_too_long");
+                return Err("batch.error.too_long");
             }
         }
         out.push_str(mask);
         apply_case(&mut out, offset, case)?;
         if out.len() > LIMIT {
-            return Err("batch_too_long");
+            return Err("batch.error.too_long");
         }
         Ok(out)
     }
@@ -319,7 +319,7 @@ mod tests {
     fn limits_expansion_even_without_a_search_pattern() {
         let item = file("photo-0123456789.jpg");
         for mask in ["x".repeat(LIMIT + 1), "[N]".repeat(300)] {
-            assert_eq!(expand(&item, &mask), Err("batch_too_long"));
+            assert_eq!(expand(&item, &mask), Err("batch.error.too_long"));
         }
     }
 

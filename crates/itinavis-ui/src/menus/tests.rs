@@ -82,10 +82,10 @@ fn registered_commands_and_customized_menu_visibility_agree() {
 
 #[test]
 fn file_actions_are_grouped_in_function_key_order() {
-    assert_eq!(MENUS[0].title, "menu_file");
+    assert_eq!(MENUS[0].title, "menu.file");
     assert_eq!(MENUS[0].items().next(), Some(Item::New));
     assert_eq!(MENUS[0].items().last(), Some(Item::CloseWindow));
-    assert_eq!(MENUS[1].title, "menu_actions");
+    assert_eq!(MENUS[1].title, "menu.actions");
     let right = MENUS
         .iter()
         .rev()
@@ -326,7 +326,7 @@ async fn mac_menu_follows_the_active_window_and_its_customizations(cx: &mut Test
         .update_window(first, |_, win, cx| {
             win.render_frame(cx);
             assert!(win.try_find("files-menu").is_none());
-            for id in ["search_files", "preferences", "window-new"] {
+            for id in ["search.files", "preferences", "window-new"] {
                 assert!(win.find(id).visible(), "{id}");
             }
             let menus = cx.get_menus().unwrap();
@@ -407,7 +407,7 @@ async fn secondary_press_keeps_search_triggers_stable(cx: &mut TestAppContext) {
         cx.run_until_parked();
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            for id in ["search-menu", "search_files"] {
+            for id in ["search-menu", "search.files"] {
                 let before = win.find(id).bounds();
                 win.hover(id, cx);
                 let position = before.center();
@@ -474,10 +474,10 @@ async fn footer_hints_only_add_missing_information(cx: &mut TestAppContext) {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             for (item, reason) in [
-                (Item::Rename, "needs_single"),
-                (Item::View, "needs_file"),
-                (Item::Edit, "needs_file"),
-                (Item::Delete, "needs_selection"),
+                (Item::Rename, "menu.requires.single"),
+                (Item::View, "menu.requires.file"),
+                (Item::Edit, "menu.requires.file"),
+                (Item::Delete, "menu.requires.selection"),
             ] {
                 let button = win.find(item.label());
                 let description = button.description().unwrap();
@@ -926,7 +926,7 @@ async fn toolbar_selectors_animate_each_open_and_restore_focus(cx: &mut TestAppC
     .unwrap();
     cx.run_until_parked();
 
-    for id in ["theme", "theme", "language"] {
+    for id in ["theme", "theme", Item::Language.label()] {
         let start = cx
             .update_window(window, |_, win, cx| {
                 win.render_frame(cx);
@@ -1011,7 +1011,13 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
     };
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        for id in ["toolbar", "theme", "language", "quick-preview", "ssh"] {
+        for id in [
+            "toolbar",
+            "theme",
+            Item::Language.label(),
+            "quick-preview",
+            "ssh",
+        ] {
             assert!(win.try_find(id).is_none());
         }
         let settings = win.find("preferences").bounds();
@@ -1025,7 +1031,7 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
         } else {
             settings
         };
-        let search = win.find("search_files").bounds();
+        let search = win.find("search.files").bounds();
         assert!(help.right() <= search.left(), "{help:?} {search:?}");
         assert!(search.right() <= actions.left(), "{search:?} {actions:?}");
         assert!(settings.right() <= new_window.left());
@@ -1055,7 +1061,7 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
         assert!(w.read(cx).tab_popup.is_none());
         assert!(!win.has_active_dialog(cx));
         assert!(win.find("submenu").visible());
-        assert!(win.find(("new_files", 0usize)).visible());
+        assert!(win.find(("tabs.new_tab.files", 0usize)).visible());
         assert!(win.find("submenu").bounds().size.width < px(360.));
     })
     .unwrap();
@@ -1405,7 +1411,7 @@ async fn file_design_menu_follows_the_tab_and_can_return_to_the_pane_default(
             w.perform(Item::ResetTab, win, cx);
             assert_eq!(w.active_pane(cx).design(), FileDesign::Finder);
             w.files.get_mut(&0).unwrap().terminal_tab = true;
-            assert_eq!(w.reason(Item::Design, cx), Some("needs_pane"));
+            assert_eq!(w.reason(Item::Design, cx), Some("menu.requires.pane"));
             w.files.get_mut(&0).unwrap().terminal_tab = false;
         });
     })
@@ -1465,7 +1471,7 @@ async fn file_new_tab_submenu_opens_beside_file_in_the_last_active_pane(cx: &mut
         assert!((child.top() - parent.top()).abs() < win.rem_size());
         assert!(w.read(cx).tab_popup.is_none());
         assert!(!win.has_active_dialog(cx));
-        win.click(("new_files", right), cx);
+        win.click(("tabs.new_tab.files", right), cx);
     })
     .unwrap();
     cx.run_until_parked();

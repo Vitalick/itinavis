@@ -55,7 +55,7 @@ fn free_space(drive: &Drive) -> Option<String> {
     drive.space.map(|space| {
         format!(
             "{} {} / {}",
-            label("drive_free"),
+            label("drives.free"),
             format_size(space.available, false),
             format_size(space.total, false)
         )
@@ -109,9 +109,9 @@ impl FilePane {
         };
         parts.push(self.path_label(&drive.root).to_string());
         match drive.kind {
-            DriveKind::Removable => parts.push(label("drive_removable")),
-            DriveKind::Network => parts.push(label("drive_network")),
-            DriveKind::Optical => parts.push(label("drive_optical")),
+            DriveKind::Removable => parts.push(label("drives.removable")),
+            DriveKind::Network => parts.push(label("drives.network")),
+            DriveKind::Optical => parts.push(label("drives.optical")),
             DriveKind::Local => {}
         }
         if !name.is_empty() {
@@ -166,7 +166,7 @@ impl FilePane {
                             } else {
                                 selector_id(root, device)
                             };
-                            let choose = label("drive_choose");
+                            let choose = label("drives.choose");
                             let hint = match device {
                                 Some(path) if mac_disk_id(device).is_none() => {
                                     format!("{choose} · {} · {title}", path.display())
@@ -216,7 +216,7 @@ impl FilePane {
                                     .id("drive-bar")
                                     .test_support()
                                     .role(Role::Toolbar)
-                                    .aria_label(label("drive_choose"))
+                                    .aria_label(label("drives.choose"))
                                     .flex()
                                     .min_w_0()
                                     .gap_1()
@@ -256,8 +256,8 @@ impl FilePane {
                                 self.drive_dropdown(
                                     drive_button("drive-overflow", self.drives.popup.is_some(), cx)
                                         .icon(assets::IconName::ChevronDown)
-                                        .accessibility_label(label("drive_choose"))
-                                        .tooltip(label("drive_choose")),
+                                        .accessibility_label(label("drives.choose"))
+                                        .tooltip(label("drives.choose")),
                                     Anchor::TopLeft,
                                     cx,
                                 ),
@@ -359,8 +359,8 @@ impl FilePane {
                         .small()
                         .ghost()
                         .icon(assets::IconName::Monitor)
-                        .accessibility_label(label("all_drives"))
-                        .tooltip(label("all_drives"))
+                        .accessibility_label(label("drives.all"))
+                        .tooltip(label("drives.all"))
                         .toggled(self.is_computer())
                         .on_click(cx.listener(|pane, _, _, cx| {
                             cx.emit(PaneEvent::Activate);
@@ -373,8 +373,8 @@ impl FilePane {
                     .ghost()
                     .small()
                     .icon(assets::IconName::FolderRoot)
-                    .tooltip(label("root"))
-                    .accessibility_label(label("root"))
+                    .tooltip(label("navigation.root"))
+                    .accessibility_label(label("navigation.root"))
                     .disabled(
                         !self.is_computer()
                             && self.drives.root(self.displayed_path()) == self.displayed_path(),
@@ -409,8 +409,8 @@ impl FilePane {
                         .small()
                         .ghost()
                         .icon(assets::IconName::Ellipsis)
-                        .tooltip(label("drive_actions"))
-                        .accessibility_label(label("drive_actions"))
+                        .tooltip(label("drives.actions"))
+                        .accessibility_label(label("drives.actions"))
                         .dropdown_menu(move |mut menu, _, cx| {
                             let Some(entity) = owner.upgrade() else {
                                 return menu;
@@ -440,7 +440,7 @@ impl FilePane {
                                 );
                             }
                             menu = menu.separator();
-                            pane.full_history(menu.label(label("drive_history")), &owner)
+                            pane.full_history(menu.label(label("drives.history")), &owner)
                         })
                         .map(|trigger| {
                             if self.drives.actions.as_ref().is_some_and(|(kind, _, _)| {
@@ -465,10 +465,10 @@ impl FilePane {
             .icon(assets::IconName::ArrowUp)
             .tooltip(format!(
                 "{}  {}",
-                label("up"),
+                label("navigation.up"),
                 itinavis::shortcut("Backspace")
             ))
-            .accessibility_label(label("up"))
+            .accessibility_label(label("navigation.up"))
             .disabled(!self.is_computer() && !self.can_parent())
             .on_click(cx.listener(|p, _, _, cx| {
                 cx.emit(PaneEvent::Activate);
@@ -478,7 +478,7 @@ impl FilePane {
 
     fn path_crumbs(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let path: SharedString = if self.is_computer() {
-            label("all_drives").into()
+            label("drives.all").into()
         } else {
             self.displayed_folder().navigation_label().into()
         };
@@ -532,7 +532,7 @@ impl FilePane {
             let folder = visit.folder.clone();
             let computer = visit.computer;
             let title: SharedString = if computer {
-                label("all_drives").into()
+                label("drives.all").into()
             } else {
                 folder.navigation_label().into()
             };
@@ -579,7 +579,7 @@ impl FilePane {
                 .size_full()
                 .items_center()
                 .truncate()
-                .child(label("all_drives"));
+                .child(label("drives.all"));
         }
         if !self.options.breadcrumbs {
             return div().flex().size_full().items_center().child(
@@ -617,8 +617,8 @@ impl FilePane {
                         .small()
                         .compact()
                         .icon(assets::IconName::Ellipsis)
-                        .tooltip(label("drive_ancestors"))
-                        .accessibility_label(label("drive_ancestors"))
+                        .tooltip(label("drives.ancestors"))
+                        .accessibility_label(label("drives.ancestors"))
                         .dropdown_menu(move |mut menu, _, _| {
                             for visit in std::iter::successors(Some(more.clone()), |v| {
                                 Visit::parent(&v.folder)
@@ -640,7 +640,7 @@ impl FilePane {
                 let current = visit.folder.same_location(self.displayed_folder());
                 let mut title = Self::crumb_name(&visit.folder);
                 if matches!(title.as_ref(), "/" | "\\") {
-                    title = label("drive_root_name").into();
+                    title = label("drives.root_name").into();
                 }
                 div()
                     .flex()
@@ -743,13 +743,13 @@ impl Action {
     fn info(self) -> (&'static str, &'static str, assets::IconName) {
         use assets::IconName as Asset;
         match self {
-            Self::Back => ("back", "back", Asset::ArrowLeft),
-            Self::Forward => ("forward", "forward", Asset::ArrowRight),
-            Self::Edit => ("edit-address", "open_path", Asset::PenLine),
-            Self::Bookmarks => ("pane-bookmarks", "bookmarks", Asset::Bookmark),
-            Self::Filter => ("filter", "filter", Asset::Funnel),
-            Self::Map => ("size-map", "size_map", Asset::ChartPie),
-            Self::Refresh => ("refresh", "refresh", Asset::RefreshCw),
+            Self::Back => ("back", "navigation.back", Asset::ArrowLeft),
+            Self::Forward => ("forward", "navigation.forward", Asset::ArrowRight),
+            Self::Edit => ("edit-address", "files.open.path", Asset::PenLine),
+            Self::Bookmarks => ("pane-bookmarks", "bookmarks.title", Asset::Bookmark),
+            Self::Filter => ("filter", "filter.title", Asset::Funnel),
+            Self::Map => ("size-map", "usage.map.title", Asset::ChartPie),
+            Self::Refresh => ("refresh", "common.refresh", Asset::RefreshCw),
         }
     }
 
@@ -832,7 +832,7 @@ impl Action {
                 let owner = owner.clone();
                 menu.separator().submenu_with_icon(
                     Some(assets::IconName::FolderClock.into()),
-                    label("drive_history"),
+                    label("drives.history"),
                     win,
                     cx,
                     move |menu, _, cx| entity.read(cx).full_history(menu, &owner),

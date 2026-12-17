@@ -29,15 +29,15 @@ impl Part {
 
     fn title(self) -> &'static str {
         match self {
-            Self::Interface => "pref_port_interface",
-            Self::Startup => "startup_open",
-            Self::Panes => "pref_panes",
-            Self::Viewers => "pref_viewers",
-            Self::Transfers => "pref_transfer",
-            Self::Terminal => "pref_terminal",
-            Self::Plugins => "pref_port_plugins",
-            Self::Servers => "pref_port_servers",
-            Self::Keys => "pref_port_keys",
+            Self::Interface => "settings.backup.sections.interface",
+            Self::Startup => "startup.open",
+            Self::Panes => "settings.sections.panes",
+            Self::Viewers => "settings.sections.viewers",
+            Self::Transfers => "settings.sections.transfer",
+            Self::Terminal => "settings.sections.terminal",
+            Self::Plugins => "settings.backup.sections.plugins",
+            Self::Servers => "settings.backup.sections.servers",
+            Self::Keys => "settings.backup.sections.keys",
         }
     }
 }
@@ -65,7 +65,7 @@ impl Render for Chooser {
                     .border_color(cx.theme().border)
                     .child(
                         Checkbox::new("portable-all")
-                            .label(label("pref_port_all"))
+                            .label(label("settings.backup.sections.all"))
                             .checked(all)
                             .mixed(!all && !self.selected.is_empty())
                             .on_change(cx.listener(|s, checked, _, cx| {
@@ -103,11 +103,11 @@ impl Render for Chooser {
             );
         }
         let hint = if self.selected.is_empty() {
-            "pref_port_empty"
+            "settings.backup.sections.empty"
         } else if self.backup.is_some() {
-            "pref_port_merge"
+            "settings.backup.sections.merge"
         } else {
-            "pref_port_privacy"
+            "settings.backup.sections.privacy"
         };
         list.child(
             div()
@@ -125,7 +125,7 @@ impl Render for Chooser {
             list.child(
                 div()
                     .text_color(cx.theme().muted_foreground)
-                    .child(label("pref_port_password")),
+                    .child(label("settings.backup.sections.password")),
             )
         })
     }
@@ -167,15 +167,15 @@ impl Preferences {
             let owner = owner.clone();
             d.confirm()
                 .title(label(if importing {
-                    "pref_port_import"
+                    "settings.backup.sections.import"
                 } else {
-                    "pref_port_export"
+                    "settings.backup.sections.export"
                 }))
                 .width((win.viewport_size().width - px(32.)).min(px(520.)))
                 .footer(commands::buttons(if importing {
-                    "pref_port_load"
+                    "settings.backup.sections.load"
                 } else {
-                    "pref_port_save"
+                    "settings.backup.sections.save"
                 }))
                 .child(form.clone())
                 .on_ok(move |_, win, cx| {

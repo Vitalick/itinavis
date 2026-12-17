@@ -101,13 +101,13 @@ impl FilePane {
                     .ghost()
                     .label(format!(
                         "{} · {}",
-                        label("menu_branch"),
+                        label("menu.items.branch"),
                         itinavis::shortcut("Ctrl+B")
                     ))
                     .on_click(cx.listener(|p, _, _, cx| p.toggle_branch_view(cx))),
             )
             .when(skipped > 0, |d| {
-                d.child(format!("{} · {skipped}", label("scan_skipped")))
+                d.child(format!("{} · {skipped}", label("usage.scan.skipped")))
             })
     }
 }

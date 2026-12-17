@@ -5,9 +5,9 @@ use gpui_kit::component::input::Textarea;
 impl Dispatch {
     pub(super) fn order_label(&self) -> String {
         label(if self.serial {
-            "terminal_series"
+            "command.dispatch.series"
         } else {
-            "terminal_simultaneous"
+            "command.dispatch.simultaneous"
         })
     }
 
@@ -30,7 +30,7 @@ impl Dispatch {
                 let some = members.any(|r| r.checked);
                 list = list.child(
                     Checkbox::new(("group", group))
-                        .label(format!("{} {}", label("terminal_group"), group + 1))
+                        .label(format!("{} {}", label("command.dispatch.group"), group + 1))
                         .checked(all)
                         .mixed(some && !all)
                         .on_change(cx.listener(move |s, checked: &bool, _, cx| {
@@ -72,12 +72,12 @@ impl Dispatch {
                     .flex_wrap()
                     .gap_1()
                     .items_center()
-                    .child(label("terminal_recipients"))
+                    .child(label("command.dispatch.recipients"))
                     .child(
                         Button::new("active")
                             .small()
                             .disabled(active.is_none())
-                            .label(label("terminal_active"))
+                            .label(label("command.dispatch.active"))
                             .on_click(cx.listener(move |s, _, _, cx| {
                                 s.choose(|r| Some(r.id) == active, cx)
                             })),
@@ -85,24 +85,24 @@ impl Dispatch {
                     .child(
                         Button::new("visible")
                             .small()
-                            .label(label("terminal_visible"))
+                            .label(label("command.dispatch.visible"))
                             .on_click(cx.listener(|s, _, _, cx| s.choose(|r| r.visible, cx))),
                     )
                     .child(
                         Button::new("all")
                             .small()
-                            .label(label("terminal_all"))
+                            .label(label("command.dispatch.all"))
                             .on_click(cx.listener(|s, _, _, cx| s.choose(|_| true, cx))),
                     )
                     .child(
                         Button::new("command-clear")
                             .small()
-                            .label(label("terminal_none"))
+                            .label(label("command.dispatch.none"))
                             .on_click(cx.listener(|s, _, _, cx| s.choose(|_| false, cx))),
                     )
                     .child(
                         Checkbox::new("switch-enter")
-                            .label(label("terminal_switch_enter"))
+                            .label(label("command.dispatch.switch_enter"))
                             .checked(self.switch_enter)
                             .on_change(cx.listener(|s, value, _, cx| {
                                 s.switch_enter = *value;
@@ -115,7 +115,7 @@ impl Dispatch {
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(label("terminal_no_secrets")),
+                    .child(label("command.dispatch.no_secrets")),
             )
             .into_any_element()
     }
@@ -138,7 +138,7 @@ impl Dispatch {
                 .text_color(cx.theme().danger)
                 .overflow_hidden()
                 .whitespace_nowrap()
-                .child(label("terminal_direct_active"))
+                .child(label("command.dispatch.direct_active"))
                 .into_any_element();
         }
         div()
@@ -182,7 +182,7 @@ impl Dispatch {
             .child(
                 Textarea::new(&self.input)
                     .small()
-                    .aria_label(label("terminal_submit")),
+                    .aria_label(label("command.dispatch.submit")),
             )
             .into_any_element()
     }
@@ -193,9 +193,9 @@ impl Render for Dispatch {
         let count = self.selected().count();
         let names = self.recipients();
         let summary = match count {
-            0 => label("terminal_recipients"),
+            0 => label("command.dispatch.recipients"),
             1 => names.clone(),
-            _ => format!("{} · {count}", label("terminal_recipients")),
+            _ => format!("{} · {count}", label("command.dispatch.recipients")),
         };
         let mut short = summary.chars().take(24).collect::<String>();
         if short.len() < summary.len() {
@@ -204,13 +204,13 @@ impl Render for Dispatch {
         let busy = self.sending();
         let targets = format!(
             "{}  {}\n{names}",
-            label("terminal_recipients"),
+            label("command.dispatch.recipients"),
             itinavis::shortcut("Ctrl+Shift+M")
         );
         let direct = label(if self.direct {
-            "terminal_line"
+            "command.dispatch.line"
         } else {
-            "terminal_direct"
+            "command.dispatch.direct"
         });
         let title = Button::new("command-targets")
             .small()
@@ -246,7 +246,7 @@ impl Render for Dispatch {
                         .tooltip(format!(
                             "{} · {}",
                             self.order_label(),
-                            label("terminal_series_hint")
+                            label("command.dispatch.series_hint")
                         ))
                         .on_click(cx.listener(|s, _, _, cx| {
                             if s.sending() {
@@ -270,8 +270,8 @@ impl Render for Dispatch {
                             .compact()
                             .ghost()
                             .icon(assets::IconName::BookOpen)
-                            .accessibility_label(label("snippet_library"))
-                            .tooltip(label("snippet_library"))
+                            .accessibility_label(label("snippet.library"))
+                            .tooltip(label("snippet.library"))
                             .on_click(cx.listener(|s, _, win, cx| {
                                 let _ = s.owner.update(cx, |w, cx| w.toggle_library(win, cx));
                             })),
@@ -296,8 +296,8 @@ impl Render for Dispatch {
                         .ghost()
                         .disabled(count == 0 || busy)
                         .icon(assets::IconName::Send)
-                        .accessibility_label(label("terminal_submit"))
-                        .tooltip(label("terminal_submit"))
+                        .accessibility_label(label("command.dispatch.submit"))
+                        .tooltip(label("command.dispatch.submit"))
                         .on_click(cx.listener(|s, _, win, cx| s.request(Intent::Line, win, cx))),
                 )
             })
@@ -308,8 +308,8 @@ impl Render for Dispatch {
                         .ghost()
                         .icon(IconName::Close)
                         .disabled(busy)
-                        .accessibility_label(label("dismiss"))
-                        .tooltip(label("dismiss"))
+                        .accessibility_label(label("common.dismiss"))
+                        .tooltip(label("common.dismiss"))
                         .on_click(cx.listener(|s, _, win, cx| s.dismiss(win, cx))),
                 )
             });
@@ -376,11 +376,11 @@ impl Render for Dispatch {
             })
             .when(!self.picker && (self.error.is_some() || count > 1), |bar| {
                 let status = label(if busy {
-                    "terminal_sending"
+                    "command.dispatch.sending"
                 } else if self.armed {
-                    "terminal_armed"
+                    "command.dispatch.armed"
                 } else {
-                    "terminal_selected"
+                    "command.dispatch.selected"
                 });
                 let text = self
                     .error

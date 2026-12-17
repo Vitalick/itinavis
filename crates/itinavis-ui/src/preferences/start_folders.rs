@@ -30,13 +30,13 @@ impl Preferences {
         let mode = self.draft.opening();
         let mut fields = vec![
             self.choice(
-                "startup_open",
+                "startup.open",
                 [
-                    ("pref_layout", None),
-                    ("startup_here", Some(Current)),
-                    ("startup_single", Some(Single)),
-                    ("startup_pair", Some(Pair)),
-                    ("startup_home", Some(Home)),
+                    ("settings.layout", None),
+                    ("startup.here", Some(Current)),
+                    ("startup.single", Some(Single)),
+                    ("startup.pair", Some(Pair)),
+                    ("startup.home", Some(Home)),
                 ],
                 mode,
                 |p, v| {
@@ -47,18 +47,18 @@ impl Preferences {
             )
             .hint(
                 match mode {
-                    None => "pref_layout_hint",
-                    Some(Home) => "startup_home_hint",
-                    _ => "startup_path_hint",
+                    None => "settings.layout_hint",
+                    Some(Home) => "startup.home_hint",
+                    _ => "startup.path_hint",
                 },
                 cx,
             ),
         ];
         match mode {
-            Some(Single) => fields.push(self.folder_field(0, "startup_folder", cx)),
+            Some(Single) => fields.push(self.folder_field(0, "startup.folder", cx)),
             Some(Pair) => {
-                fields.push(self.folder_field(0, "startup_left", cx));
-                fields.push(self.folder_field(1, "startup_right", cx));
+                fields.push(self.folder_field(0, "startup.left", cx));
+                fields.push(self.folder_field(1, "startup.right", cx));
             }
             _ => {}
         }
@@ -84,7 +84,7 @@ impl Preferences {
                     .child(
                         Button::new(("startup-browse", i))
                             .icon(assets::IconName::FolderOpen)
-                            .label(label("startup_choose_folder"))
+                            .label(label("startup.choose_folder"))
                             .on_click(
                                 cx.listener(move |p, _, win, cx| p.browse_start_path(i, win, cx)),
                             ),
@@ -105,7 +105,7 @@ impl Preferences {
                                 .update(cx, |field, cx| field.set_value(value.to_owned(), win, cx));
                             p.error = None;
                         } else {
-                            p.error = Some(label("startup_invalid_folder"));
+                            p.error = Some(label("startup.invalid_folder"));
                         }
                     }
                     Err(e) => p.error = Some(e.to_string()),
@@ -128,7 +128,7 @@ impl Preferences {
             let text = text.trim().trim_matches('"');
             let path = PathBuf::from(text);
             if !path.is_absolute() || text.contains(['\n', '\r', '\0']) {
-                self.error = Some(label("startup_invalid_folder"));
+                self.error = Some(label("startup.invalid_folder"));
                 cx.notify();
                 return false;
             }

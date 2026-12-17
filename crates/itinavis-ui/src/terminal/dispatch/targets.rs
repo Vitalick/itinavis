@@ -54,7 +54,7 @@ impl Workspace {
     /// commands cannot keep running invisibly on the previous tab.
     pub(crate) fn cancel_dispatch(&mut self, cx: &App) {
         if self.sending_commands(cx) {
-            self.notice = Some(label("terminal_series_cancel"));
+            self.notice = Some(label("command.dispatch.series_cancel"));
         }
         self.command_dispatch = None;
     }
@@ -214,7 +214,7 @@ impl Workspace {
                 s.focus(win, cx);
             });
         } else {
-            self.notice = Some(label("terminal_missing"));
+            self.notice = Some(label("terminal.missing"));
         }
         cx.notify();
     }

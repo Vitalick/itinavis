@@ -161,7 +161,7 @@ async fn opens_only_the_exact_asset_map_and_selects_it_automatically(cx: &mut Te
             );
         })
         .unwrap();
-        click(window, "doc_rich", cx);
+        click(window, "viewer.document.rich", cx);
         cx.update(|cx| assert!(!pane.read(cx).text.web.selected));
         click(window, "web-source", cx);
         cx.update(|cx| assert!(pane.read(cx).text.web.selected));
@@ -196,7 +196,7 @@ async fn remembered_raw_display_keeps_an_adjacent_map_available_without_switchin
         cx.run_until_parked();
     };
     open(cx, "/dist/one.js");
-    click(window, "doc_raw", cx);
+    click(window, "viewer.document.raw", cx);
     open(cx, "/dist/style.css");
     cx.update(|cx| assert!(pane.read(cx).text.web.selected));
     open(cx, "/dist/two.js");

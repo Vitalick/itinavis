@@ -72,9 +72,9 @@ async fn right_drag_returns_keyboard_focus_to_the_file_list(cx: &mut TestAppCont
     cx.run_until_parked();
     for action in [
         "ctrl-,",
-        "pref_marking",
-        "right_button",
-        "right_marks",
+        "settings.sections.marking",
+        "selection.right_button",
+        "selection.right_marks",
         "ok",
         "ctrl-down",
     ] {
@@ -141,7 +141,7 @@ async fn right_drag_returns_keyboard_focus_to_the_file_list(cx: &mut TestAppCont
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert_eq!(win.find("batch_name").focused(), Some(true));
+        assert_eq!(win.find("batch.mask.name").focused(), Some(true));
     })
     .unwrap();
 }
@@ -317,7 +317,7 @@ async fn file_actions_respect_the_parent_row_command_focus_and_raw_folder_name(
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert!(win.find("delete").bounds().right() <= win.viewport_size().width);
+        assert!(win.find("common.delete").bounds().right() <= win.viewport_size().width);
         assert!(workspace.read(cx).active_pane(cx).on_parent());
     })
     .unwrap();
@@ -374,13 +374,13 @@ async fn file_actions_respect_the_parent_row_command_focus_and_raw_folder_name(
     for apply in [false, true] {
         press(cx, "ctrl-,");
         for id in [
-            "file_list",
-            "brackets",
-            "selection",
-            "both_row",
-            "mono_font",
-            "normal",
-            "subtle",
+            "files.list",
+            "files.brackets",
+            "settings.selection",
+            "settings.style.both_row",
+            "font.monospace",
+            "font.normal",
+            "colors.subtle",
         ] {
             cx.update_window(window, |_, win, cx| {
                 win.render_frame(cx);
@@ -392,8 +392,8 @@ async fn file_actions_respect_the_parent_row_command_focus_and_raw_folder_name(
         }
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            let left = win.find("active_sample").bounds();
-            let right = win.find("inactive_sample").bounds();
+            let left = win.find("settings.style.active_sample").bounds();
+            let right = win.find("settings.style.inactive_sample").bounds();
             assert_eq!(left.size.height, right.size.height);
             assert_eq!(left.top(), right.top());
             if apply {
@@ -414,7 +414,7 @@ async fn file_actions_respect_the_parent_row_command_focus_and_raw_folder_name(
             let path = Arc::<std::path::Path>::from(entry.as_path());
             assert_eq!(win.find(path.clone()).label(), Some("[[docs]]"));
             match key {
-                "footer" => win.click("rename_entry", cx),
+                "footer" => win.click("files.rename", cx),
                 "context" => win.right_click(path, cx),
                 "menu" => win.click("actions-menu", cx),
                 _ => win.press(key, cx),
@@ -521,7 +521,7 @@ async fn startup_current_view_and_terminal_defaults_are_independent(cx: &mut Tes
             .unwrap();
         settle_dialog(cx);
     };
-    actions(cx, &["nav_tree", "two-panes", "ok"]);
+    actions(cx, &["navigation.mode.tree", "two-panes", "ok"]);
     let second = cx.update(|cx| {
         let w = workspace.read(cx);
         assert!(w.settings.configured);
@@ -530,7 +530,7 @@ async fn startup_current_view_and_terminal_defaults_are_independent(cx: &mut Tes
         assert_eq!(w.files.len(), 2);
         w.files[&1].pane.clone()
     });
-    actions(cx, &["ctrl-shift-l", "nav_columns", "ok"]);
+    actions(cx, &["ctrl-shift-l", "navigation.mode.columns", "ok"]);
     cx.update(|cx| {
         let w = workspace.read(cx);
         assert_eq!(w.active_pane(cx).navigation(), Navigation::Columns);
@@ -538,7 +538,15 @@ async fn startup_current_view_and_terminal_defaults_are_independent(cx: &mut Tes
         assert_eq!(w.settings.startup.navigation, Navigation::Tree);
         assert_eq!(w.files[&1].pane, second);
     });
-    actions(cx, &["ctrl-alt-l", "mode_ssh", "nav_panels", "ok"]);
+    actions(
+        cx,
+        &[
+            "ctrl-alt-l",
+            "startup.mode.ssh",
+            "navigation.mode.panels",
+            "ok",
+        ],
+    );
     cx.update(|cx| {
         let w = workspace.read(cx);
         assert_eq!(w.settings.startup.mode, WorkMode::Ssh);
@@ -550,7 +558,15 @@ async fn startup_current_view_and_terminal_defaults_are_independent(cx: &mut Tes
     cx.update(|cx| assert_eq!(workspace.read(cx).settings.scheme, Scheme::default()));
     actions(cx, &["ctrl-shift-p", "terminal_amber", "ok"]);
     cx.update(|cx| assert_eq!(workspace.read(cx).settings.scheme, Scheme::Amber));
-    actions(cx, &["ctrl-shift-l", "nav_panels", "remember-view", "ok"]);
+    actions(
+        cx,
+        &[
+            "ctrl-shift-l",
+            "navigation.mode.panels",
+            "remember-view",
+            "ok",
+        ],
+    );
     cx.update(|cx| {
         let w = workspace.read(cx);
         assert!(!w.solo && w.settings.startup.dual);
@@ -575,15 +591,15 @@ async fn startup_current_view_and_terminal_defaults_are_independent(cx: &mut Tes
         let w = root.read(cx);
         assert_eq!(w.files.len(), 2);
         assert_eq!(w.settings.scheme, Scheme::Amber);
-        assert!(win.try_find("mode_files").is_none());
-        assert!(win.try_find("host").is_none());
+        assert!(win.try_find("startup.mode.files").is_none());
+        assert!(win.try_find("ssh.host").is_none());
     })
     .unwrap();
-    actions(cx, &["ctrl-shift-l", "mode_both", "ok"]);
+    actions(cx, &["ctrl-shift-l", "startup.mode.both", "ok"]);
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert!(win.find("server-search").visible());
-        assert!(win.try_find("host").is_none());
+        assert!(win.try_find("ssh.host").is_none());
         assert_eq!(workspace.read(cx).mode, WorkMode::Both);
         win.press("escape", cx);
     })
@@ -604,14 +620,14 @@ async fn explicit_first_run_choice_is_preserved_without_prompting_for_ssh_on_reo
         bind_keys(cx);
     });
     for (mode, choice) in [
-        (WorkMode::Files, "mode_files"),
-        (WorkMode::Ssh, "mode_ssh"),
-        (WorkMode::Both, "mode_both"),
+        (WorkMode::Files, "startup.mode.files"),
+        (WorkMode::Ssh, "startup.mode.ssh"),
+        (WorkMode::Both, "startup.mode.both"),
     ] {
         for (nav, item) in [
-            (Navigation::Panels, "nav_panels"),
-            (Navigation::Tree, "nav_tree"),
-            (Navigation::Columns, "nav_columns"),
+            (Navigation::Panels, "navigation.mode.panels"),
+            (Navigation::Tree, "navigation.mode.tree"),
+            (Navigation::Columns, "navigation.mode.columns"),
         ] {
             if path.exists() {
                 std::fs::remove_file(&path).unwrap();
@@ -642,7 +658,7 @@ async fn explicit_first_run_choice_is_preserved_without_prompting_for_ssh_on_reo
                 cx.run_until_parked();
                 cx.update_window(window, |_, win, cx| {
                     win.render_frame(cx);
-                    assert_eq!(win.try_find("mode_files").is_some(), first);
+                    assert_eq!(win.try_find("startup.mode.files").is_some(), first);
                     if first {
                         win.click(choice, cx);
                         win.render_frame(cx);
@@ -807,7 +823,7 @@ async fn local_bookmark_edits_persist_and_keep_the_selected_folder(cx: &mut Test
     action(cx, "ctrl-d");
     action(cx, "bookmark-manage");
     action(cx, "down");
-    action(cx, "bookmark_up");
+    action(cx, "bookmarks.up");
     assert_eq!(
         load(&file, &Owner::Local).unwrap(),
         [original, child.clone()]
@@ -863,8 +879,8 @@ async fn clean_launch_restores_cursor_and_columns_even_after_a_torn_save(cx: &mu
     cx.update_window(window, |_, win, cx| {
         w.update(cx, |w, cx| w.startup(win, cx));
         win.render_frame(cx);
-        assert!(win.try_find("mode_files").is_none());
-        assert!(win.try_find("host").is_none());
+        assert!(win.try_find("startup.mode.files").is_none());
+        assert!(win.try_find("ssh.host").is_none());
         win.press("down", cx);
         win.press("enter", cx);
     })
@@ -927,10 +943,17 @@ async fn rich_preview_switches_views_and_preserves_input(cx: &mut TestAppContext
         .await
         .unwrap();
     cx.run_until_parked();
-    for action in ["down", "f3", "doc_both", "doc_raw", "doc_rich", "escape"] {
+    for action in [
+        "down",
+        "f3",
+        "viewer.document.both",
+        "viewer.document.raw",
+        "viewer.document.rich",
+        "escape",
+    ] {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            if action.starts_with("doc_") {
+            if action.starts_with("viewer.document.") {
                 assert!(win.find(action).visible());
                 win.click(action, cx);
             } else {
@@ -959,7 +982,7 @@ async fn rich_preview_switches_views_and_preserves_input(cx: &mut TestAppContext
     cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        win.click("doc_rich", cx);
+        win.click("viewer.document.rich", cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -1065,7 +1088,7 @@ async fn images_open_beside_the_list_with_f3_and_ctrl_q(cx: &mut TestAppContext)
             win.render_frame(cx);
             assert_eq!(
                 win.find("preview-scale").label().unwrap(),
-                itinavis::label("preview_fit")
+                itinavis::label("viewer.fit")
             );
         })
         .unwrap();
@@ -1220,7 +1243,7 @@ async fn copy_to_neighbor_and_inspect_operations(cx: &mut TestAppContext) {
     let press = |key: &'static str, cx: &mut TestAppContext| {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            if matches!(key, "ok" | "tx-advanced" | "tx_skip") {
+            if matches!(key, "ok" | "tx-advanced" | "transfer.conflict.skip") {
                 win.click(key, cx);
             } else {
                 win.press(key, cx);
@@ -1300,7 +1323,7 @@ async fn copy_to_neighbor_and_inspect_operations(cx: &mut TestAppContext) {
     std::fs::write(dest.join("sample.txt"), b"keep").unwrap();
     press("f5", cx);
     press("tx-advanced", cx);
-    press("tx_skip", cx);
+    press("transfer.conflict.skip", cx);
     press("ok", cx);
     assert_eq!(std::fs::read(dest.join("sample.txt")).unwrap(), b"keep");
     press("home", cx);
@@ -1309,9 +1332,9 @@ async fn copy_to_neighbor_and_inspect_operations(cx: &mut TestAppContext) {
     press("ctrl-shift-s", cx);
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
-        assert!(win.find("job_current").visible());
+        assert!(win.find("activity.current").visible());
         assert!(!workspace.read(cx).active_pane(cx).map_open());
-        win.click("job_current", cx);
+        win.click("activity.current", cx);
     })
     .unwrap();
     cx.run_until_parked();

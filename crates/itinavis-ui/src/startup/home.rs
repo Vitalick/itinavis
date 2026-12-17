@@ -106,7 +106,7 @@ impl Workspace {
             .gap_1()
             .pr_2()
             .when(!page.favorites.is_empty(), |d| {
-                d.child(heading("bookmarks"))
+                d.child(heading("bookmarks.title"))
             })
             .children(page.favorites.iter().enumerate().map(|(index, b)| {
                 let path = PathBuf::from(&b.path);
@@ -117,10 +117,10 @@ impl Workspace {
                 };
                 link(("start-favorite", index), name, path)
             }))
-            .child(heading("startup_locations").when(!page.favorites.is_empty(), |d| d.pt_3()))
+            .child(heading("startup.locations").when(!page.favorites.is_empty(), |d| d.pt_3()))
             .child(link(
                 ("start-location", 0usize),
-                label("startup_here"),
+                label("startup.here"),
                 self.local.path.clone(),
             ))
             .children(page.places.iter().enumerate().map(|(index, (key, path))| {
@@ -172,7 +172,7 @@ impl Workspace {
                             .h_9()
                             .primary()
                             .icon(Glyph::FolderOpen)
-                            .label(label("open_path"))
+                            .label(label("files.open.path"))
                             .tooltip(itinavis::shortcut("Ctrl+O"))
                             .on_click(cx.listener(|w, _, win, cx| w.pick_start_folder(win, cx))),
                     )
@@ -182,14 +182,14 @@ impl Workspace {
                             .ghost()
                             .w_full()
                             .icon(Glyph::Settings)
-                            .label(label("startup_preferences"))
+                            .label(label("startup.preferences"))
                             .on_click(cx.listener(|w, _, win, cx| w.startup_settings(win, cx))),
                     )
                     .child(
                         div()
                             .text_sm()
                             .text_color(muted)
-                            .child(label("window_drop_tab")),
+                            .child(label("window.drop_tab")),
                     ),
             )
             .child(

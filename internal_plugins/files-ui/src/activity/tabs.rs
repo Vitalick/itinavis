@@ -125,7 +125,7 @@ impl Activities {
                 .ghost()
                 .small()
                 .icon(assets::IconName::Search)
-                .label(label("search_files"))
+                .label(label("search.files"))
                 .dropdown_menu(move |menu, _, cx| {
                     jobs.entries(menu, ActivityKind::Search, None, cx)
                 }),
@@ -152,7 +152,11 @@ impl FilePane {
         };
         let id = job.id();
         let full = job.expanded(cx);
-        let toggle = label(if full { "job_restore" } else { "job_expand" });
+        let toggle = label(if full {
+            "activity.restore"
+        } else {
+            "activity.expand"
+        });
         let origin = search.read(cx).pane.upgrade().is_some();
         let list = self.activities.clone();
         let hide = list.clone();
@@ -171,8 +175,8 @@ impl FilePane {
                     .small()
                     .ghost()
                     .icon(assets::IconName::ArrowLeft)
-                    .accessibility_label(label("space_origin"))
-                    .tooltip(label("space_origin"))
+                    .accessibility_label(label("usage.analysis.origin"))
+                    .tooltip(label("usage.analysis.origin"))
                     .disabled(!origin)
                     .on_click(move |_, win, cx| hide.dismiss_search(&back, false, win, cx)),
             )
@@ -180,9 +184,9 @@ impl FilePane {
                 Button::new("job-list")
                     .small()
                     .ghost()
-                    .label(label("search_files"))
+                    .label(label("search.files"))
                     .icon(assets::IconName::ChevronDown)
-                    .tooltip(label("job_list"))
+                    .tooltip(label("activity.list"))
                     .dropdown_menu(move |menu, _, cx| {
                         list.entries(menu, ActivityKind::Search, Some(id), cx)
                     }),
@@ -213,8 +217,8 @@ impl FilePane {
                     .small()
                     .ghost()
                     .icon(IconName::Close)
-                    .accessibility_label(label("job_close"))
-                    .tooltip(label("job_close"))
+                    .accessibility_label(label("activity.close"))
+                    .tooltip(label("activity.close"))
                     .on_click(move |_, win, cx| close.dismiss_search(&target, true, win, cx)),
             );
         Some(

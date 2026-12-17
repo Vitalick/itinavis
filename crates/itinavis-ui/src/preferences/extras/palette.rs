@@ -2,11 +2,11 @@ use super::*;
 use itinavis_files_ui::FileColors;
 
 const COLORS: [&str; 5] = [
-    "base_text",
-    "base_bg",
-    "marked_row",
-    "cursor_row",
-    "base_cursor_text",
+    "settings.style.text",
+    "settings.style.background",
+    "settings.style.marked_row",
+    "settings.style.cursor_row",
+    "settings.style.cursor_text",
 ];
 
 struct Palette {
@@ -110,12 +110,12 @@ impl Render for StyleEditor {
                     } else {
                         cx.theme().muted_foreground
                     })
-                    .child(label("style_format")),
+                    .child(label("settings.style.format")),
             );
         for (key, f) in [
-            ("family", &self.font),
-            ("font_px", &self.size),
-            ("weight", &self.weight),
+            ("font.family", &self.font),
+            ("font.pixels", &self.size),
+            ("font.weight", &self.weight),
         ] {
             form = form.child(
                 div()
@@ -130,13 +130,12 @@ impl Render for StyleEditor {
                     ),
             );
         }
-        form = form.child(
-            div()
-                .flex()
-                .gap_2()
-                .child(div().w(rems(9.)))
-                .children(["light", "dark"].map(|k| div().flex_1().child(label(k)))),
-        );
+        form =
+            form.child(
+                div().flex().gap_2().child(div().w(rems(9.))).children(
+                    ["theme.light", "theme.dark"].map(|k| div().flex_1().child(label(k))),
+                ),
+            );
         for (ix, key) in COLORS.iter().enumerate() {
             form = form.child(
                 div()
@@ -163,7 +162,7 @@ impl Render for StyleEditor {
                     .gap_1()
                     .child(
                         Checkbox::new(("inverse-cursor", i))
-                            .label(label("solid_cursor"))
+                            .label(label("settings.style.solid_cursor"))
                             .checked(p.inverse_cursor)
                             .on_change(cx.listener(move |s, v, _, cx| {
                                 s.palettes[i].inverse_cursor = *v;
@@ -172,7 +171,7 @@ impl Render for StyleEditor {
                     )
                     .child(
                         Checkbox::new(("inverse-mark", i))
-                            .label(label("solid_mark"))
+                            .label(label("settings.style.solid_mark"))
                             .checked(p.inverse_selection)
                             .on_change(cx.listener(move |s, v, _, cx| {
                                 s.palettes[i].inverse_selection = *v;
@@ -206,9 +205,9 @@ impl Preferences {
             let form = form.clone();
             let owner = owner.clone();
             d.confirm()
-                .title(label("base_style"))
+                .title(label("settings.style.title"))
                 .width((win.viewport_size().width - px(32.)).min(px(620.)))
-                .footer(commands::buttons("apply"))
+                .footer(commands::buttons("common.apply"))
                 .child(form.clone())
                 .on_ok(move |_, _, cx| {
                     let Ok(next) = form.read(cx).read_style(cx) else {

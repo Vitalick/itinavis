@@ -177,18 +177,18 @@ impl Live {
 
     fn status(&self, pane: &FilePane) -> String {
         if self.disconnected() {
-            format!("○ {}", label("tab_connection_lost"))
+            format!("○ {}", label("tabs.status.connection_lost"))
         } else if self.storage_protocol().is_some() {
             let (symbol, key) = match pane.listing_status() {
-                itinavis_files_ui::ListingStatus::Pending => ("…", "tab_loading_folder"),
-                itinavis_files_ui::ListingStatus::Ready => ("●", "tab_folder_loaded"),
-                itinavis_files_ui::ListingStatus::Failed => ("!", "tab_folder_failed"),
+                itinavis_files_ui::ListingStatus::Pending => ("…", "tabs.status.loading_folder"),
+                itinavis_files_ui::ListingStatus::Ready => ("●", "tabs.status.folder_loaded"),
+                itinavis_files_ui::ListingStatus::Failed => ("!", "tabs.status.folder_failed"),
             };
             format!("{symbol} {}", label(key))
         } else if let Some(key) = self.diagnostics.unavailable {
             format!("! {}", label(key))
         } else {
-            format!("● {}", label("ssh_ready"))
+            format!("● {}", label("ssh.status.ready"))
         }
     }
 
@@ -213,9 +213,9 @@ struct Opened {
 
 pub(crate) fn saved_mode_key(files: bool, terminal: bool) -> &'static str {
     match (files, terminal) {
-        (true, true) => "server_both",
-        (_, true) => "server_terminal",
-        _ => "server_files",
+        (true, true) => "server.layout.both",
+        (_, true) => "server.layout.terminal",
+        _ => "server.layout.files",
     }
 }
 
@@ -320,9 +320,9 @@ impl Workspace {
                 let req = req.clone();
                 dialog
                     .confirm()
-                    .title(label("server_confirm_replace"))
+                    .title(label("server.edit.confirm_replace"))
                     .description(detail.clone())
-                    .footer(buttons("login"))
+                    .footer(buttons("ssh.login"))
                     .on_cancel(move |_, win, cx| {
                         Self::continue_queue(no.clone(), win, cx);
                         true

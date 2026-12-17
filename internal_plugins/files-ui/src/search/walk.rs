@@ -102,7 +102,7 @@ impl Runner {
                 break;
             }
             if bytes.len() + n > 4 * 1024 * 1024 {
-                return Err(io::Error::other(label("search_list_large")));
+                return Err(io::Error::other(label("search.error.list_large")));
             }
             bytes.extend_from_slice(&block[..n]);
         }
@@ -115,7 +115,7 @@ impl Runner {
         let mut paths = Vec::new();
         for line in text.lines().map(str::trim).filter(|s| !s.is_empty()) {
             if paths.len() >= MAX_RESULTS {
-                return Err(io::Error::other(label("search_list_large")));
+                return Err(io::Error::other(label("search.error.list_large")));
             }
             paths.push(directory(&base, line).ok_or(io::ErrorKind::InvalidInput)?);
         }
@@ -150,10 +150,10 @@ impl Runner {
             } else if let Some(dir) = directory(&self.root, &name) {
                 scopes.push(dir);
             } else {
-                self.skipped(io::Error::other(label("search_bad_root")));
+                self.skipped(io::Error::other(label("search.error.bad_root")));
             }
             if scopes.len() > MAX_RESULTS {
-                self.skipped(io::Error::other(label("search_list_large")));
+                self.skipped(io::Error::other(label("search.error.list_large")));
                 return;
             }
         }

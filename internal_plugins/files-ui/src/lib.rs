@@ -43,7 +43,7 @@ pub use itinavis_ui_components::menu_panel;
 pub use shortcut::menu_item;
 mod columns;
 pub use columns::{
-    Column, ColumnSet, ColumnSettings, FileColors, FileLayout, PanePosition, SortKey,
+    Column, ColumnSet, ColumnSettings, FileColors, FileLayout, PanePosition, SortKey, column_title,
     edit_column_settings,
 };
 mod drives;
@@ -263,7 +263,7 @@ fn listing_probe(lifetime: &Arc<()>) -> impl Fn() -> std::io::Result<()> + Send 
 
 pub fn format_size(bytes: u64, exact: bool) -> String {
     if exact {
-        return format!("{bytes} {}", label("unit"));
+        return format!("{bytes} {}", label("units.byte"));
     }
     itinavis::sizes::Units::active().format(bytes)
 }
@@ -396,7 +396,7 @@ impl FilePane {
 
     fn blocked_by_lock(&mut self, target: &Location, cx: &mut Context<Self>) -> bool {
         if self.path_locked && !target.same_location(&self.folder) {
-            self.error = Some(label("tab_path_locked"));
+            self.error = Some(label("tabs.status.path_locked"));
             cx.notify();
             return true;
         }
@@ -627,7 +627,7 @@ impl FilePane {
             self.report = None;
             self.select(i, cx);
         } else {
-            self.report = Some(label("no_match"));
+            self.report = Some(label("filter.no_match"));
             cx.notify();
         }
     }
@@ -848,7 +848,7 @@ impl FilePane {
         if self.history.is_empty() {
             self.retry = Some((visit.clone(), None, false));
             self.last_listing = ListingStatus::Failed;
-            self.error = Some(label("cancelled"));
+            self.error = Some(label("status.cancelled"));
         }
         self.load = None;
         self.sizes.map_after_open = None;
@@ -862,7 +862,7 @@ impl FilePane {
         Some(
             format!(
                 "{} · {}",
-                label("loading"),
+                label("status.loading"),
                 target.folder.navigation_label()
             )
             .into(),
@@ -1171,11 +1171,11 @@ impl FilePane {
         let selected = listing && self.on_parent();
         let help = label(
             if enabled && folder.parent().is_none() && self.folder.source.archive_file().is_none() {
-                "all_drives"
+                "drives.all"
             } else if enabled {
-                "up"
+                "navigation.up"
             } else {
-                "already_root"
+                "navigation.already_root"
             },
         );
         let hover = cx.theme().list_hover;
@@ -1226,7 +1226,12 @@ impl FilePane {
                         }),
                 )
                 .when(!enabled, |d| {
-                    d.child(div().text_xs().truncate().child(label("already_root")))
+                    d.child(
+                        div()
+                            .text_xs()
+                            .truncate()
+                            .child(label("navigation.already_root")),
+                    )
                 })
             })
             .when(enabled, |d| {
@@ -1285,7 +1290,9 @@ impl FilePane {
             .when(selected, |d| {
                 d.aria_active_descendant().track_focus(&self.cursor_menu)
             })
-            .when(marked, |d| d.aria_description(label("marked_row")))
+            .when(marked, |d| {
+                d.aria_description(label("settings.style.marked_row"))
+            })
             .aria_label(name.clone())
             .when(self.options.compact, |d| d.h_6())
             .when(!self.options.compact, |d| d.h_8())
@@ -1414,24 +1421,24 @@ impl FilePane {
         if self.entries[i].kind == Kind::File || self.app_bundle(&self.entries[i]) {
             let target = path.clone();
             let owner = cx.weak_entity();
-            menu = menu.item(menu_item(label("open"), "Ctrl+Enter", None).on_click(
-                move |_, _, cx| {
+            menu = menu.item(
+                menu_item(label("common.open"), "Ctrl+Enter", None).on_click(move |_, _, cx| {
                     let _ = owner.update(cx, |p, cx| {
                         if p.current().is_some_and(|e| e.path == *target) {
                             p.open_external(cx);
                         }
                     });
-                },
-            ));
+                }),
+            );
         }
         for (key, shortcut, action) in [
-            ("rename_entry", "F2", None),
-            ("preview", "F3", Some(PaneCommand::View)),
-            ("edit", "F4", Some(PaneCommand::Edit)),
-            ("copy_to", "", Some(PaneCommand::Copy)),
-            ("move_to", "", Some(PaneCommand::Move)),
-            ("mkdir", "F7", Some(PaneCommand::Create)),
-            ("delete", "F8", Some(PaneCommand::Delete)),
+            ("files.rename", "F2", None),
+            ("common.preview", "F3", Some(PaneCommand::View)),
+            ("common.edit", "F4", Some(PaneCommand::Edit)),
+            ("transfer.actions.copy_to", "", Some(PaneCommand::Copy)),
+            ("transfer.actions.move_to", "", Some(PaneCommand::Move)),
+            ("files.mkdir", "F7", Some(PaneCommand::Create)),
+            ("common.delete", "F8", Some(PaneCommand::Delete)),
         ] {
             if action.is_some_and(|command| !command.available()) {
                 continue;
@@ -1458,7 +1465,7 @@ impl FilePane {
             let owner = cx.weak_entity();
             let target = path.clone();
             menu = menu.item(
-                menu_item(label("batch_title"), "Ctrl+M", None)
+                menu_item(label("batch.title"), "Ctrl+M", None)
                     .disabled(!self.can_batch_rename())
                     .on_click(move |_, win, cx| {
                         let _ = owner.update(cx, |p, cx| {
@@ -1474,9 +1481,9 @@ impl FilePane {
             let owner = cx.weak_entity();
             let target = path.clone();
             let caption = if self.activities.in_tabs() {
-                "space_open_tab"
+                "usage.analysis.open_tab"
             } else {
-                "size_map"
+                "usage.map.title"
             };
             menu = menu.item(
                 PopupMenuItem::new(label(caption)).on_click(move |_, win, cx| {
@@ -1493,8 +1500,8 @@ impl FilePane {
             && itinavis_plugins::enabled(itinavis_plugins::Plugin::LocalTerminal)
         {
             let owner = cx.weak_entity();
-            menu = menu.item(PopupMenuItem::new(label("terminal_here")).on_click(
-                move |_, _, cx| {
+            menu = menu.item(
+                PopupMenuItem::new(label("terminal.directory.here")).on_click(move |_, _, cx| {
                     let _ = owner.update(cx, |p, cx| {
                         if !p.folder.source.is_remote()
                             && p.current()
@@ -1503,13 +1510,13 @@ impl FilePane {
                             cx.emit(PaneEvent::LocalTerminal(path.to_path_buf()));
                         }
                     });
-                },
-            ));
+                }),
+            );
         }
         let owner = cx.weak_entity();
         menu.separator()
             .item(
-                menu_item(label("refresh"), "Ctrl+R", None).on_click(move |_, _, cx| {
+                menu_item(label("common.refresh"), "Ctrl+R", None).on_click(move |_, _, cx| {
                     let _ = owner.update(cx, FilePane::reload);
                 }),
             )
@@ -1568,7 +1575,7 @@ impl FilePane {
                 .child(
                     Button::new("cancel-remote-listing")
                         .small()
-                        .label(label("cancel"))
+                        .label(label("common.cancel"))
                         .on_click(cx.listener(|pane, _, _, cx| pane.interrupt_navigation(cx))),
                 ),
         )
@@ -1682,7 +1689,7 @@ impl FilePane {
                 },
             )
             .when_some(self.error.as_ref(), |d, error| {
-                let message = format!("{} · {error}", label("failed"));
+                let message = format!("{} · {error}", label("status.failed"));
                 d.child(
                     div()
                         .id("listing-error")
@@ -1701,7 +1708,7 @@ impl FilePane {
                                 Button::new("retry-listing")
                                     .small()
                                     .ghost()
-                                    .label(label("drive_retry"))
+                                    .label(label("drives.retry"))
                                     .on_click(cx.listener(|pane, _, _, cx| {
                                         if let Some((visit, ix, branch)) = pane.retry.take() {
                                             pane.start_listing(visit, ix, true, branch, cx);
@@ -1750,14 +1757,14 @@ impl FilePane {
                             let name = self.entry_name(&job.path, true);
                             d.child(div().min_w_0().truncate().child(format!(
                                 "{name} · {} · {}",
-                                label("scanning"),
+                                label("usage.scanning"),
                                 job.scan.progress().files
                             )))
                             .child(
                                 Button::new("stop-scan")
                                     .small()
                                     .ghost()
-                                    .label(label("cancel"))
+                                    .label(label("common.cancel"))
                                     .on_click(cx.listener(move |pane, _, _, cx| {
                                         pane.stop_measurement(&path, cx)
                                     })),

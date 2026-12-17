@@ -39,8 +39,8 @@ pub(crate) fn filter_command(state: &Entity<CommandState>) -> Command {
                             .text()
                             .xsmall()
                             .tab_stop(false)
-                            .accessibility_label(label("clear_filter"))
-                            .tooltip(label("clear_filter"))
+                            .accessibility_label(label("filter.clear"))
+                            .tooltip(label("filter.clear"))
                             .on_click(move |_, win, cx| {
                                 cx.stop_propagation();
                                 let _ = owner.update(cx, |state, cx| {

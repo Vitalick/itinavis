@@ -123,10 +123,10 @@ impl Work {
 impl Operation {
     fn title(&self) -> String {
         let action = match self.action {
-            Action::Copy(_) => "copy",
-            Action::Move(_) => "move",
-            Action::Delete => "delete",
-            Action::Sync(_) => "sync_folders",
+            Action::Copy(_) => "common.copy",
+            Action::Move(_) => "common.move",
+            Action::Delete => "common.delete",
+            Action::Sync(_) => "sync.folders",
         };
         format!("{} · {}", label(action).trim_end_matches('…'), self.name)
     }
@@ -146,13 +146,17 @@ impl Operation {
             return None;
         }
         let eta = total.map(|total| (total.saturating_sub(bytes) as f64 / speed).ceil() as u64);
-        let mut line = format!("{}{}", format_size(speed as u64, false), label("tx_rate"));
+        let mut line = format!(
+            "{}{}",
+            format_size(speed as u64, false),
+            label("transfer.queue.rate")
+        );
         if let Some(seconds) = eta {
             line.push_str(&format!(
                 " · {} {}{}",
-                label("tx_remaining"),
+                label("transfer.queue.remaining"),
                 seconds,
-                label("tx_seconds")
+                label("transfer.queue.seconds")
             ));
         }
         Some(line)
@@ -174,8 +178,10 @@ impl Operation {
         let stats = self.progress.stats();
         self.endpoints.clear();
         self.state = match result {
-            Ok(()) if stats.failed > 0 || stats.kept > 0 => Status::Failed(label("tx_incomplete")),
-            Ok(()) if stats.skipped > 0 => Status::Skipped(label("tx_incomplete")),
+            Ok(()) if stats.failed > 0 || stats.kept > 0 => {
+                Status::Failed(label("transfer.copy.incomplete"))
+            }
+            Ok(()) if stats.skipped > 0 => Status::Skipped(label("transfer.copy.incomplete")),
             Ok(()) => Status::Done,
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists && self.transferring() => {
                 Status::Skipped(error.to_string())
@@ -190,35 +196,42 @@ impl Operation {
         let copied = || {
             let mut parts = Vec::new();
             if files > 0 {
-                parts.push(count_label(files, ["file_one", "file_few", "file_many"]));
+                parts.push(count_label(
+                    files,
+                    ["files.count.one", "files.count.few", "files.count.many"],
+                ));
             }
             if folders > 0 {
                 parts.push(count_label(
                     folders,
-                    ["folder_one", "folder_few", "folder_many"],
+                    [
+                        "files.folders.one",
+                        "files.folders.few",
+                        "files.folders.many",
+                    ],
                 ));
             }
-            format!("{} {}", label("copied"), parts.join(", "))
+            format!("{} {}", label("transfer.actions.copied"), parts.join(", "))
         };
         let result = match &self.state {
-            Status::Queued(_) => return label("queued"),
+            Status::Queued(_) => return label("status.queued"),
             Status::Running => {
                 if self.progress.waiting() {
-                    return label("tx_need_choice");
+                    return label("transfer.conflict.need_choice");
                 }
                 return label(match self.action {
-                    Action::Copy(_) => "copy_started",
-                    Action::Move(_) => "move_started",
-                    Action::Delete => "delete_started",
-                    Action::Sync(_) => "sync_started",
+                    Action::Copy(_) => "transfer.actions.copy_started",
+                    Action::Move(_) => "transfer.actions.move_started",
+                    Action::Delete => "transfer.actions.delete_started",
+                    Action::Sync(_) => "sync.started",
                 });
             }
             Status::Done => {
                 let action = match self.action {
                     Action::Copy(_) => copied(),
-                    Action::Move(_) => label("moved"),
-                    Action::Delete => return label("deleted"),
-                    Action::Sync(_) => label("sync_done"),
+                    Action::Move(_) => label("transfer.actions.moved"),
+                    Action::Delete => return label("transfer.actions.deleted"),
+                    Action::Sync(_) => label("sync.done"),
                 };
                 return format!("{action} · {}", format_size(self.progress.bytes().0, false));
             }
@@ -228,27 +241,35 @@ impl Operation {
                 let remaining = (stats.count as u64).saturating_sub(processed);
                 format!(
                     "{} · {} {remaining}",
-                    label("cancelled"),
-                    label("tx_pending")
+                    label("status.cancelled"),
+                    label("transfer.queue.pending")
                 )
             }
             Status::Skipped(_) if self.progress.stats().skipped > 0 => {
                 if files + folders == 0 {
-                    format!("{} {}", label("tx_skipped"), self.progress.stats().skipped)
+                    format!(
+                        "{} {}",
+                        label("transfer.queue.skipped"),
+                        self.progress.stats().skipped
+                    )
                 } else {
-                    label("tx_partial")
+                    label("transfer.copy.partial")
                 }
             }
-            Status::Skipped(_) => label("conflict_skipped"),
+            Status::Skipped(_) => label("transfer.actions.conflict_skipped"),
             Status::Failed(_) => label(match self.action {
-                Action::Copy(_) => "copy_error",
-                Action::Move(_) => "move_error",
-                Action::Delete => "delete_error",
-                Action::Sync(_) => "sync_failed",
+                Action::Copy(_) => "transfer.actions.copy_error",
+                Action::Move(_) => "transfer.actions.move_error",
+                Action::Delete => "transfer.actions.delete_error",
+                Action::Sync(_) => "sync.failed",
             }),
         };
         if matches!(self.action, Action::Delete) && files + folders > 0 {
-            format!("{result} · {} {}", label("deleted"), files + folders)
+            format!(
+                "{result} · {} {}",
+                label("transfer.actions.deleted"),
+                files + folders
+            )
         } else if files > 0 || folders > 0 {
             format!("{result} · {}", copied())
         } else {
@@ -285,7 +306,7 @@ impl Operation {
             _ => NotificationType::Info,
         };
         let title = self.title();
-        let details = format!("{} · {title}", label("transfer_details"));
+        let details = format!("{} · {title}", label("transfer.details"));
         let finished = !self.pending();
         window.push_notification(
             Notification::new()
@@ -305,10 +326,10 @@ impl Operation {
                     Button::new(("transfer-details", id))
                         .ghost()
                         .accessibility_label(details.clone())
-                        .label(label("transfer_details"))
+                        .label(label("transfer.details"))
                         .tooltip(format!(
                             "{}  {}",
-                            label("operations"),
+                            label("transfer.title"),
                             itinavis::shortcut("Ctrl+J")
                         ))
                         .on_click(move |_, window, cx| {
@@ -519,7 +540,7 @@ impl Workspace {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned(),
-            _ => format!("{} · {}", label("items"), items.len()),
+            _ => format!("{} · {}", label("status.items"), items.len()),
         };
         let source = &work.manifest.source;
         let mut endpoints = vec![Arc::downgrade(&source.source)];
@@ -730,10 +751,10 @@ impl Workspace {
             .ghost()
             .selected(self.transfers.open)
             .toggled(self.transfers.open)
-            .accessibility_label(label("operations"))
+            .accessibility_label(label("transfer.title"))
             .tooltip(format!(
                 "{}  {}",
-                label("operations"),
+                label("transfer.title"),
                 itinavis::shortcut("Ctrl+J")
             ))
             .on_click(cx.listener(|w, _, _, cx| w.toggle_transfers(cx)));
@@ -743,15 +764,15 @@ impl Workspace {
                 .text_color(cx.theme().warning)
                 .tooltip(format!(
                     "{}  {}",
-                    label("tx_need_choice"),
+                    label("transfer.conflict.need_choice"),
                     itinavis::shortcut("Ctrl+J")
                 ));
         }
         if self.transfers.busy() && paused {
             button.icon(assets::IconName::Pause).tooltip(format!(
                 "{} · {} · {count}  {}",
-                label("operations"),
-                label("paused"),
+                label("transfer.title"),
+                label("status.paused"),
                 itinavis::shortcut("Ctrl+J")
             ))
         } else if count > 0 {
@@ -772,7 +793,7 @@ impl Workspace {
                 });
             // The outer ring shows the whole queue. For a batch, the inner
             // ring tracks the current file, without resizing the title bar.
-            let caption = format!("{} · {total}", label("operations"));
+            let caption = format!("{} · {total}", label("transfer.title"));
             let mut tip = format!("{caption}  {}", itinavis::shortcut("Ctrl+J"));
             let mut ring = ProgressCircle::new("combined")
                 .large()
@@ -802,13 +823,13 @@ impl Workspace {
                 .when(failed, |b| b.text_color(cx.theme().danger))
                 .when(!self.transfers.jobs.is_empty(), |b| {
                     let state = if failed {
-                        label("error")
+                        label("status.error")
                     } else {
                         self.transfers.jobs.len().to_string()
                     };
                     b.tooltip(format!(
                         "{} · {state}  {}",
-                        label("operations"),
+                        label("transfer.title"),
                         itinavis::shortcut("Ctrl+J")
                     ))
                 })
@@ -831,18 +852,18 @@ impl Workspace {
             let count = files + folders;
             let summary = format!(
                 "{} {count}/{} · {} {} · {} {}",
-                label("complete"),
+                label("status.complete"),
                 stats.count,
-                label("tx_skipped"),
+                label("transfer.queue.skipped"),
                 stats.skipped,
-                label("error"),
+                label("status.error"),
                 stats.failed + stats.kept
             );
             let status = match &job.state {
-                Status::Running if job.progress.cancelled() => label("cancelling"),
-                Status::Running if waiting => label("tx_need_choice"),
+                Status::Running if job.progress.cancelled() => label("status.cancelling"),
+                Status::Running if waiting => label("transfer.conflict.need_choice"),
                 Status::Running | Status::Queued(_) if job.progress.paused() => {
-                    format!("{} · {}", label("paused"), format_size(done, false))
+                    format!("{} · {}", label("status.paused"), format_size(done, false))
                 }
                 Status::Running if controllable => format!(
                     "{} / {}",
@@ -855,8 +876,8 @@ impl Workspace {
                 _ => job.summary(),
             };
             let target = match &job.action {
-                Action::Copy(target) | Action::Move(target) => Some(("to", target)),
-                Action::Sync(target) => Some(("sync_peer", target)),
+                Action::Copy(target) | Action::Move(target) => Some(("transfer.to", target)),
+                Action::Sync(target) => Some(("sync.peer", target)),
                 Action::Delete => None,
             };
             div()
@@ -892,7 +913,7 @@ impl Workspace {
                                 Button::new(("decide", id))
                                     .primary()
                                     .small()
-                                    .label(label("tx_decide"))
+                                    .label(label("transfer.conflict.decide"))
                                     .on_click(
                                         cx.listener(move |w, _, win, cx| w.resolve(id, win, cx)),
                                     ),
@@ -904,7 +925,11 @@ impl Workspace {
                                 Button::new(("pause", id))
                                     .small()
                                     .ghost()
-                                    .label(label(if paused { "resume" } else { "pause" }))
+                                    .label(label(if paused {
+                                        "common.resume"
+                                    } else {
+                                        "common.pause"
+                                    }))
                                     .disabled(job.progress.cancelled())
                                     .on_click(cx.listener(move |w, _, window, cx| {
                                         if let Some(j) =
@@ -921,7 +946,7 @@ impl Workspace {
                                 Button::new(("cancel", id))
                                     .small()
                                     .ghost()
-                                    .label(label("cancel"))
+                                    .label(label("common.cancel"))
                                     .disabled(job.progress.cancelled())
                                     .on_click(cx.listener(move |w, _, window, cx| {
                                         if let Some(j) =
@@ -938,14 +963,16 @@ impl Workspace {
                             )
                         }),
                 )
-                .children(std::iter::once(("from", &job.source)).chain(target).map(
-                    |(key, path)| {
-                        div()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(format!("{} · {path}", label(key)))
-                    },
-                ))
+                .children(
+                    std::iter::once(("transfer.from", &job.source))
+                        .chain(target)
+                        .map(|(key, path)| {
+                            div()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(format!("{} · {path}", label(key)))
+                        }),
+                )
                 .when(job.running(), |d| {
                     d.child(
                         Progress::new(("progress", id))
@@ -1005,7 +1032,7 @@ impl Workspace {
                             .small()
                             .ghost()
                             .justify_start()
-                            .label(label("tx_log"))
+                            .label(label("transfer.log"))
                             .on_click(
                                 cx.listener(move |w, _, win, cx| w.transfer_log(id, win, cx)),
                             ),
@@ -1047,14 +1074,14 @@ impl Workspace {
                         .items_center()
                         .gap_2()
                         .p_3()
-                        .child(div().flex_1().child(label("operations")))
+                        .child(div().flex_1().child(label("transfer.title")))
                         .child(self.rate_button(cx))
                         .child(
                             Button::new("clear")
                                 .ghost()
                                 .small()
                                 .disabled(jobs.iter().all(Operation::pending))
-                                .label(label("clear"))
+                                .label(label("transfer.clear"))
                                 .on_click(cx.listener(|w, _, window, cx| {
                                     w.transfers.jobs.retain(|job| {
                                         if job.pending() {
@@ -1071,7 +1098,7 @@ impl Workspace {
                                 .ghost()
                                 .small()
                                 .icon(IconName::Close)
-                                .accessibility_label(label("dismiss"))
+                                .accessibility_label(label("common.dismiss"))
                                 .on_click(cx.listener(|w, _, _, cx| w.toggle_transfers(cx))),
                         ),
                 )
@@ -1084,7 +1111,7 @@ impl Workspace {
                         .children(self.recovery_rows(cx))
                         .children(entries)
                         .when(jobs.is_empty() && self.transfers.recovery.empty(), |d| {
-                            d.child(div().p_3().child(label("no_jobs")))
+                            d.child(div().p_3().child(label("transfer.empty")))
                         }),
                 )
                 .with_animation("transfers-enter", crate::commands::opening(), |d, t| {

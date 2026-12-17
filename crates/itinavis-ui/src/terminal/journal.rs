@@ -48,7 +48,7 @@ impl Segments {
         if self.size + bytes.len() > PART_BYTES {
             self.file.flush()?;
             if self.part >= PARTS {
-                return Err(io::Error::other(label("terminal_log_limit")));
+                return Err(io::Error::other(label("terminal.log.limit")));
             }
             self.part += 1;
             let mut path = self.path.as_os_str().to_os_string();
@@ -151,7 +151,7 @@ impl Shell {
                 Button::new("term-profile-log-dismiss")
                     .small()
                     .ghost()
-                    .label(label("dismiss"))
+                    .label(label("common.dismiss"))
                     .on_click(cx.listener(|s, _, _, cx| {
                         s.log_offer = None;
                         cx.notify();
@@ -164,7 +164,7 @@ impl Shell {
             && queue.try_send(bytes.to_vec()).is_err()
         {
             self.recording = None;
-            self.error = Some(label("terminal_log_stopped"));
+            self.error = Some(label("terminal.log.stopped"));
         }
     }
 
@@ -263,12 +263,12 @@ impl Shell {
             let owner = owner.clone();
             d.confirm()
                 .title(label(if mode == Mode::Raw {
-                    "terminal_log_raw"
+                    "terminal.log.raw"
                 } else {
-                    "terminal_log_text"
+                    "terminal.log.text"
                 }))
-                .footer(commands::buttons("start"))
-                .child(label("terminal_log_warn"))
+                .footer(commands::buttons("common.start"))
+                .child(label("terminal.log.warn"))
                 .on_ok(move |_, _, cx| {
                     let _ = owner.update(cx, |s, cx| {
                         if s.epoch == epoch {
@@ -292,12 +292,12 @@ impl Shell {
         let mut menu = menu
             .separator()
             .item(
-                PopupMenuItem::new(label("terminal_export")).on_click(move |_, _, cx| {
+                PopupMenuItem::new(label("terminal.log.export")).on_click(move |_, _, cx| {
                     let _ = save.update(cx, |s, cx| s.save_output(Mode::Screen, cx));
                 }),
             )
             .item(
-                PopupMenuItem::new(label("terminal_export_selection"))
+                PopupMenuItem::new(label("terminal.log.export_selection"))
                     .disabled(!selected)
                     .on_click(move |_, _, cx| {
                         let _ = selection.update(cx, |s, cx| s.save_output(Mode::Selection, cx));
@@ -305,7 +305,7 @@ impl Shell {
             );
         if !closed {
             let inspector = owner.clone();
-            menu = menu.item(PopupMenuItem::new(label("terminal_hex")).on_click(
+            menu = menu.item(PopupMenuItem::new(label("terminal.hex.title")).on_click(
                 move |_, win, cx| {
                     let _ = inspector.update(cx, |s, cx| s.confirm_hex(win, cx));
                 },
@@ -313,7 +313,7 @@ impl Shell {
         }
         if recording {
             let stop = owner.clone();
-            return menu.item(PopupMenuItem::new(label("terminal_stop_log")).on_click(
+            return menu.item(PopupMenuItem::new(label("terminal.log.stop")).on_click(
                 move |_, _, cx| {
                     let _ = stop.update(cx, |s, cx| {
                         s.recording = None;
@@ -324,8 +324,8 @@ impl Shell {
         }
         if !closed {
             for (key, mode) in [
-                ("terminal_log_text", Mode::Plain),
-                ("terminal_log_raw", Mode::Raw),
+                ("terminal.log.text", Mode::Plain),
+                ("terminal.log.raw", Mode::Raw),
             ] {
                 let owner = owner.clone();
                 menu = menu.item(PopupMenuItem::new(label(key)).on_click(move |_, win, cx| {

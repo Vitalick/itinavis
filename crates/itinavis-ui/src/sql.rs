@@ -54,7 +54,7 @@ impl Workspace {
         let options = WindowOptions {
             window_min_size: Some(size(px(620.), px(420.))),
             titlebar: Some(TitlebarOptions {
-                title: Some(format!("Itinavis · {}", label("sql_title")).into()),
+                title: Some(format!("Itinavis · {}", label("sql.title")).into()),
                 ..Default::default()
             }),
             ..Default::default()
@@ -104,7 +104,7 @@ impl Console {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(label("sql_pick").into()),
+            prompt: Some(label("sql.pick").into()),
         });
         cx.spawn_in(win, async move |owner, cx| {
             let Ok(Ok(Some(mut paths))) = picker.await else {
@@ -139,7 +139,7 @@ impl Console {
         let stop = Stop::default();
         self.stop = Some(stop.clone());
         self.table = None;
-        self.message = label("working");
+        self.message = label("status.working");
         let task = cx.background_spawn(async move { query::run(&path, &sql, limit, &stop) });
         cx.spawn(async move |owner, cx| {
             let result = task.await;
@@ -149,23 +149,23 @@ impl Console {
                     Ok(table) => {
                         s.message = format!(
                             "{} {} · {} ms",
-                            label("sql_count"),
+                            label("sql.count"),
                             table.rows.len(),
                             table.elapsed.as_millis()
                         );
                         if table.limited {
-                            s.message.push_str(&format!(" · {}", label("sql_limited")));
+                            s.message.push_str(&format!(" · {}", label("sql.limited")));
                         }
                         s.table = Some(table);
                     }
                     Err(error) => {
                         s.message = match error {
-                            Failure::Unavailable => label("plugin_unavailable"),
-                            Failure::File => label("sql_file"),
-                            Failure::Cancelled => label("sql_stopped"),
-                            Failure::TimedOut => label("sql_timeout"),
-                            Failure::OneQuery => label("sql_one"),
-                            Failure::Limit => label("sql_limit_error"),
+                            Failure::Unavailable => label("plugins.unavailable"),
+                            Failure::File => label("sql.file"),
+                            Failure::Cancelled => label("sql.stopped"),
+                            Failure::TimedOut => label("sql.timeout"),
+                            Failure::OneQuery => label("sql.one"),
+                            Failure::Limit => label("sql.limit_error"),
                             Failure::Sql(error) => format!("SQLite · {error}"),
                         }
                     }
@@ -218,7 +218,7 @@ impl Render for Console {
             .path
             .as_ref()
             .map(|p| p.display().to_string())
-            .unwrap_or_else(|| label("sql_no_file"));
+            .unwrap_or_else(|| label("sql.no_file"));
         div()
             .size_full()
             .flex()
@@ -253,7 +253,7 @@ impl Render for Console {
                     .gap_2()
                     .child(
                         Button::new("sql-open")
-                            .label(label("sql_pick"))
+                            .label(label("sql.pick"))
                             .disabled(busy)
                             .on_click(cx.listener(|s, _, win, cx| s.choose(win, cx))),
                     )
@@ -269,7 +269,7 @@ impl Render for Console {
                     .child(
                         div()
                             .text_color(cx.theme().muted_foreground)
-                            .child(label("sql_readonly")),
+                            .child(label("sql.readonly")),
                     ),
             )
             .child(
@@ -287,14 +287,14 @@ impl Render for Console {
                     .child(
                         Button::new("sql-run")
                             .primary()
-                            .label(label("sql_run"))
+                            .label(label("sql.run"))
                             .tooltip(itinavis::shortcut("Ctrl+Enter"))
                             .disabled(self.path.is_none() || busy)
                             .on_click(cx.listener(|s, _, _, cx| s.run(cx))),
                     )
                     .child(
                         Button::new("sql-cancel")
-                            .label(label("cancel"))
+                            .label(label("common.cancel"))
                             .disabled(!busy)
                             .on_click(cx.listener(|s, _, _, _| {
                                 if let Some(stop) = &s.stop {
@@ -303,7 +303,7 @@ impl Render for Console {
                             })),
                     )
                     .child(div().flex_1())
-                    .child(label("sql_limit"))
+                    .child(label("sql.limit"))
                     .child(
                         RadioGroup::horizontal("sql-rows")
                             .selected_index(Some(self.limit))

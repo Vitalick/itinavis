@@ -17,10 +17,10 @@ impl FileDesign {
 
     pub const fn label_key(self) -> &'static str {
         match self {
-            Self::Classic => "design_classic",
-            Self::Explorer => "design_explorer",
-            Self::Finder => "design_finder",
-            Self::Places => "design_places",
+            Self::Classic => "files.style.classic",
+            Self::Explorer => "files.style.explorer",
+            Self::Finder => "files.style.finder",
+            Self::Places => "files.style.places",
         }
     }
 }

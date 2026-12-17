@@ -65,10 +65,16 @@ impl SpaceAnalysis {
             .bg(cx.theme().list_head)
             .border_b_1()
             .border_color(cx.theme().border)
-            .child(div().min_w_0().flex_1().truncate().child(label("name")))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .truncate()
+                    .child(label("columns.name")),
+            )
             .when(counts, |d| {
-                d.child(number(label("space_files")))
-                    .child(number(label("space_folders")))
+                d.child(number(label("usage.analysis.files")))
+                    .child(number(label("usage.analysis.folders")))
             })
             .when(bars, |d| {
                 d.child(
@@ -76,7 +82,7 @@ impl SpaceAnalysis {
                         .w(relative(0.26))
                         .flex_shrink_0()
                         .truncate()
-                        .child(label("space_usage")),
+                        .child(label("usage.analysis.usage")),
                 )
             })
             .child(
@@ -84,14 +90,14 @@ impl SpaceAnalysis {
                     .w(rems(3.5))
                     .flex_shrink_0()
                     .text_right()
-                    .child(label("space_share")),
+                    .child(label("usage.analysis.share")),
             )
             .child(
                 div()
                     .w_24()
                     .flex_shrink_0()
                     .text_right()
-                    .child(label("size")),
+                    .child(label("columns.size")),
             );
         let rows = uniform_list(
             "space-files",
@@ -108,7 +114,7 @@ impl SpaceAnalysis {
             .id("space-list")
             .test_support()
             .role(Role::ListBox)
-            .aria_label(label("files"))
+            .aria_label(label("files.title"))
             .relative()
             .min_h_0()
             .flex_1()
@@ -121,9 +127,9 @@ impl SpaceAnalysis {
                     .justify_center()
                     .text_color(cx.theme().muted_foreground)
                     .child(label(if live {
-                        "folder_running"
+                        "usage.folder.running"
                     } else {
-                        "space_empty"
+                        "usage.analysis.empty"
                     }))
             });
         div()
@@ -188,15 +194,15 @@ impl SpaceAnalysis {
             IconName::File
         };
         let status = label(match row.status {
-            RowStatus::Pending => "space_waiting",
-            RowStatus::Running => "folder_running",
-            RowStatus::Complete => "complete",
-            RowStatus::Partial => "folder_partial",
+            RowStatus::Pending => "usage.analysis.waiting",
+            RowStatus::Running => "usage.folder.running",
+            RowStatus::Complete => "status.complete",
+            RowStatus::Partial => "usage.folder.partial",
         });
         let metric = label(if id.is_none() {
-            "space_running_share"
+            "usage.analysis.running_share"
         } else {
-            "map_parent"
+            "usage.map.parent"
         });
         let hint = if id.is_none() && !pending {
             format!("{name} · {status}\n{metric} · {share}")

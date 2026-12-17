@@ -149,7 +149,7 @@ async fn inspect_xml_before_choosing_an_identity_and_saving(cx: &mut TestAppCont
         </key><key name="Commands"><string name="Run">PRIVATE</string></key></VanDyke>"#).unwrap();
     let before = Catalog::default();
     let plan = Plan::read_xml(&source, &before).unwrap();
-    assert_eq!(plan.rows[1].reason, Some("legacy_method_required"));
+    assert_eq!(plan.rows[1].reason, Some("legacy.review.method_required"));
     assert_eq!(plan.excluded, ["Commands"]);
     let (window, owner) = open_manager(cx, &path).await;
     cx.update_window(window, |_, win, cx| {
@@ -205,7 +205,7 @@ async fn inspect_xml_before_choosing_an_identity_and_saving(cx: &mut TestAppCont
             assert!(v.plan.rows[1].checked);
             assert_eq!(
                 v.plan.apply(&v.before).unwrap_err(),
-                "legacy_method_required"
+                "legacy.review.method_required"
             );
             v.set_all(false, cx);
             v.set_source(None, "ssh_agent");
@@ -401,7 +401,7 @@ async fn field_scope_keeps_both_servers_and_can_restore_original_colors(cx: &mut
         cx.run_until_parked();
     };
     click("legacy-fields".into(), cx);
-    click("legacy_fill_none".into(), cx);
+    click("legacy.fields.fill_none".into(), cx);
     click("legacy-options-apply".into(), cx);
     cx.update(|cx| {
         let report = preview.read(cx).plan.summary();
@@ -417,7 +417,7 @@ async fn field_scope_keeps_both_servers_and_can_restore_original_colors(cx: &mut
         }
     });
     click("legacy-fields".into(), cx);
-    click("legacy_fill_all".into(), cx);
+    click("legacy.fields.fill_all".into(), cx);
     click(("legacy-target", 1usize).into(), cx);
     click("legacy-appearance".into(), cx);
     for part in [
@@ -453,11 +453,11 @@ async fn field_scope_keeps_both_servers_and_can_restore_original_colors(cx: &mut
         assert!(p.plan.rows.iter().all(|r| r.checked));
     });
     click("legacy-fields".into(), cx);
-    click("legacy_fill_none".into(), cx);
+    click("legacy.fields.fill_none".into(), cx);
     click("legacy-options-cancel".into(), cx);
     click(("legacy-details", 0usize).into(), cx);
     click("legacy-one-fields".into(), cx);
-    click("legacy_fill_all".into(), cx);
+    click("legacy.fields.fill_all".into(), cx);
     click("legacy-options-apply".into(), cx);
     cx.update(|cx| {
         let p = preview.read(cx);

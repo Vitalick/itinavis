@@ -185,21 +185,23 @@ impl Search {
                 });
             })
         };
-        menu.item(item("search_result_reveal", "Enter", |s, i, win, cx| {
+        menu.item(item("search.results.reveal", "Enter", |s, i, win, cx| {
             s.reveal(i, win, cx)
         }))
         .when(PaneCommand::View.available(), |menu| {
-            menu.item(item("preview", "F3", |s, i, win, cx| s.preview(i, win, cx)))
+            menu.item(item("common.preview", "F3", |s, i, win, cx| {
+                s.preview(i, win, cx)
+            }))
         })
-        .item(item("search_show_panel", "", |s, _, win, cx| {
+        .item(item("search.results.show_panel", "", |s, _, win, cx| {
             s.show_results(win, cx)
         }))
         .separator()
-        .item(item("search_result_copy", "", |s, i, _, cx| {
+        .item(item("search.results.copy", "", |s, i, _, cx| {
             let path = s.full_path(&s.results.hits[i]);
             cx.write_to_clipboard(ClipboardItem::new_string(path));
         }))
-        .item(item("search_result_copy_all", "", |s, _, _, cx| {
+        .item(item("search.results.copy_all", "", |s, _, _, cx| {
             let paths = s
                 .visible_hits()
                 .map(|hit| s.full_path(hit))
@@ -208,13 +210,13 @@ impl Search {
             cx.write_to_clipboard(ClipboardItem::new_string(paths));
         }))
         .separator()
-        .item(item("search_result_remove", "", |s, i, _, cx| {
+        .item(item("search.results.remove", "", |s, i, _, cx| {
             s.remove_result(i, cx)
         }))
     }
 
     fn result_bar(&self, view: &View, cx: &Context<Self>) -> Div {
-        let hint = view.error.unwrap_or("filter_results_hint");
+        let hint = view.error.unwrap_or("filter.results_hint");
         div()
             .flex()
             .flex_wrap()
@@ -234,7 +236,7 @@ impl Search {
                             .small()
                             .cleanable(true)
                             .prefix(Icon::new(assets::IconName::Funnel).small())
-                            .aria_label(label("search_result_filter")),
+                            .aria_label(label("search.results.filter")),
                     )
                     .id("result-filter-field")
                     .tooltip(move |win, cx| Tooltip::new(label(hint)).build(win, cx)),
@@ -259,7 +261,7 @@ impl Search {
                         .aria_label(label(error))
                         .text_xs()
                         .text_color(cx.theme().danger)
-                        .child(label("filter_invalid"))
+                        .child(label("filter.invalid"))
                         .tooltip(move |win, cx| Tooltip::new(label(error)).build(win, cx)),
                 )
             })
@@ -276,8 +278,8 @@ impl Search {
             )
             .children(
                 [
-                    (Sort::Name, "search_result_name"),
-                    (Sort::Path, "search_result_path"),
+                    (Sort::Name, "search.results.name"),
+                    (Sort::Path, "search.results.path"),
                 ]
                 .map(|(key, id)| {
                     let current = view.sort.filter(|(active, _)| *active == key);
@@ -312,7 +314,7 @@ impl Search {
     ) -> (Entity<InputState>, Subscription) {
         let filter = cx.new(|cx| {
             InputState::new(win, cx)
-                .placeholder(label("search_result_filter"))
+                .placeholder(label("search.results.filter"))
                 .default_value(value)
         });
         let events = cx.subscribe(&filter, |s, _, event, cx| {
@@ -449,6 +451,6 @@ mod tests {
         assert_eq!(select("*.txt|app/", partial), [0]);
         assert_eq!(select(r"^result\.txt$", regex), [0]);
         assert_eq!(select(r"^C:\\Program Files\\app\\result.*", regex), [1]);
-        assert_eq!(rows(&hits, "[", regex, None), Err("search_bad_mask"));
+        assert_eq!(rows(&hits, "[", regex, None), Err("search.error.bad_mask"));
     }
 }

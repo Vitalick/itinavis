@@ -55,7 +55,7 @@ impl Draft {
                     continue;
                 };
                 if !field.accepts(&value) {
-                    return Err(format!("{} · {id} / {key}", label("settings_error")));
+                    return Err(format!("{} · {id} / {key}", label("settings.error")));
                 }
                 next.set(&id, &key, value);
             }
@@ -121,7 +121,7 @@ impl Draft {
                 }
                 let target = current.values.entry(id.clone()).or_default();
                 if target.get(key) != previous && target.get(key) != Some(value) {
-                    return Err(format!("{} · {id} / {key}", label("settings_stale")));
+                    return Err(format!("{} · {id} / {key}", label("settings.stale")));
                 }
                 target.insert(key.clone(), value.clone());
             }
@@ -135,11 +135,11 @@ impl Draft {
         &mut self,
         save_app: impl FnOnce() -> io::Result<()>,
     ) -> Result<(), String> {
-        let app_error = |e| format!("{} · {e}", label("settings_error"));
+        let app_error = |e| format!("{} · {e}", label("settings.error"));
         if self.base == self.edited {
             return save_app().map_err(app_error);
         }
-        let plugin_error = |e| format!("{} · {e}", label("plugins_write_error"));
+        let plugin_error = |e| format!("{} · {e}", label("plugins.state.write_error"));
         let before = State::read().map_err(plugin_error)?;
         let after = self.merge(before.clone())?;
         let options_changed = before.values != after.values;
@@ -178,13 +178,13 @@ pub(crate) fn types(entry: &Entry) -> String {
         .filter(|kind| kind.as_str() != "multi")
         .map(|kind| {
             label(match kind.as_str() {
-                "filesystem" => "plugins_filesystem",
-                "terminal" => "plugins_terminal",
-                "interface" => "plugins_interface",
-                "service" => "plugins_service",
-                "viewer" => "plugins_viewer",
-                "archive" => "plugins_archive",
-                "content" => "plugins_content",
+                "filesystem" => "plugins.type.filesystem",
+                "terminal" => "plugins.type.terminal",
+                "interface" => "plugins.type.interface",
+                "service" => "plugins.type.service",
+                "viewer" => "plugins.type.viewer",
+                "archive" => "plugins.type.archive",
+                "content" => "plugins.type.content",
                 _ => return kind.clone(),
             })
         })
@@ -194,14 +194,14 @@ pub(crate) fn types(entry: &Entry) -> String {
 
 pub(crate) fn status(entry: &Entry) -> String {
     let mut text = label(match entry.status {
-        "ready" if !entry.configurable() => "plugins_essential",
-        "ready" if entry.builtin => "plugins_builtin",
-        "ready" => "plugins_loaded",
-        "disabled" => "plugins_disabled",
-        "dependency" => "plugins_blocked",
-        "missing" => "plugins_missing",
-        "incompatible" => "plugins_incompatible",
-        _ => "plugins_invalid",
+        "ready" if !entry.configurable() => "plugins.type.essential",
+        "ready" if entry.builtin => "plugins.type.builtin",
+        "ready" => "plugins.state.loaded",
+        "disabled" => "plugins.state.disabled",
+        "dependency" => "plugins.state.blocked",
+        "missing" => "plugins.state.missing",
+        "incompatible" => "plugins.state.incompatible",
+        _ => "plugins.state.invalid",
     });
     if !matches!(entry.status, "ready" | "disabled") {
         text.push_str(" · ");
@@ -375,7 +375,11 @@ mod tests {
         let entry = sample("analysis");
         let text = types(&entry);
         assert!(!text.contains("multi"));
-        for key in ["plugins_viewer", "plugins_interface", "plugins_content"] {
+        for key in [
+            "plugins.type.viewer",
+            "plugins.type.interface",
+            "plugins.type.content",
+        ] {
             assert!(text.contains(&itinavis::label(key)), "{text} omits {key}");
         }
     }

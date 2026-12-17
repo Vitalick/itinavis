@@ -5,7 +5,7 @@ use itinavis_files_ui::format_size;
 fn caption(version: &Revision) -> String {
     let mut parts = Vec::new();
     if version.current {
-        parts.push(label("versions_current"));
+        parts.push(label("versions.current"));
     }
     if let Some(time) = version.modified {
         let stamp = chrono::DateTime::<chrono::Utc>::from(time);
@@ -15,7 +15,7 @@ fn caption(version: &Revision) -> String {
         version
             .size
             .map(|s| format_size(s, true))
-            .unwrap_or_else(|| label("versions_marker")),
+            .unwrap_or_else(|| label("versions.marker")),
     );
     if let Some(class) = &version.storage_class {
         parts.push(class.clone());
@@ -61,16 +61,16 @@ impl Render for Inspector {
             );
         }
         if self.page.entries.is_empty() && !self.busy && self.detail.is_empty() {
-            rows = rows.child(label("versions_empty"));
+            rows = rows.child(label("versions.empty"));
         }
 
         let disabled = self.busy || self.selected.as_ref().and_then(|v| v.size).is_none();
         let same = self.base == self.selected;
         let sections = [
-            ("preview", Inspect::Preview),
-            ("versions_properties", Inspect::Properties),
-            ("versions_tags", Inspect::Tags),
-            ("versions_compare", Inspect::Compare),
+            ("common.preview", Inspect::Preview),
+            ("versions.properties", Inspect::Properties),
+            ("versions.tags", Inspect::Tags),
+            ("versions.compare", Inspect::Compare),
         ];
         let nav = div()
             .flex()
@@ -78,11 +78,11 @@ impl Render for Inspector {
             .gap_1()
             .items_center()
             .child(
-                button("refresh", self.busy)
+                button("common.refresh", self.busy)
                     .on_click(cx.listener(|this, _, _, cx| this.load(vec![], cx))),
             )
             .child(
-                button("versions_prev", self.busy || self.cursors.is_empty()).on_click(
+                button("versions.prev", self.busy || self.cursors.is_empty()).on_click(
                     cx.listener(|this, _, _, cx| {
                         let mut cursors = this.cursors.clone();
                         cursors.pop();
@@ -92,7 +92,7 @@ impl Render for Inspector {
             )
             .child((self.cursors.len() + 1).to_string())
             .child(
-                button("versions_next", self.busy || self.page.next.is_none()).on_click(
+                button("versions.next", self.busy || self.page.next.is_none()).on_click(
                     cx.listener(|this, _, _, cx| {
                         if let Some(next) = &this.page.next {
                             let mut cursors = this.cursors.clone();
@@ -102,7 +102,7 @@ impl Render for Inspector {
                     }),
                 ),
             )
-            .when(self.busy, |line| line.child(label("loading")));
+            .when(self.busy, |line| line.child(label("status.loading")));
         let actions = div()
             .flex()
             .flex_wrap()
@@ -113,18 +113,18 @@ impl Render for Inspector {
                     .on_click(cx.listener(move |this, _, _, cx| this.inspect(action, cx)))
             }))
             .child(
-                button("versions_pin", disabled || same).on_click(cx.listener(|this, _, _, cx| {
+                button("versions.pin", disabled || same).on_click(cx.listener(|this, _, _, cx| {
                     this.base = this.selected.clone();
                     this.detail.clear();
                     cx.notify();
                 })),
             )
             .child(
-                button("versions_download", disabled)
+                button("versions.download", disabled)
                     .on_click(cx.listener(|this, _, win, cx| this.export(win, cx))),
             )
             .child(
-                button("versions_restore", self.busy || self.restorable().is_none())
+                button("versions.restore", self.busy || self.restorable().is_none())
                     .on_click(cx.listener(|this, _, win, cx| this.confirm(win, cx))),
             );
 
@@ -145,13 +145,13 @@ impl Render for Inspector {
                     })
                     .when(
                         matches!(v.storage_class.as_deref(), Some("GLACIER" | "DEEP_ARCHIVE")),
-                        |view| view.child(label("versions_archived")),
+                        |view| view.child(label("versions.archived")),
                     )
             })
             .when_some(self.base.as_ref(), |view, b| {
                 view.child(div().text_color(cx.theme().muted_foreground).child(format!(
                     "{} · {}",
-                    label("versions_compared"),
+                    label("versions.compared"),
                     b.id
                 )))
             })

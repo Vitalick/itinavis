@@ -67,7 +67,7 @@ struct BookmarkList {
 
 impl BookmarkList {
     fn save(&self, paths: Vec<Bookmark>, cx: &mut App) -> Task<Result<Vec<Bookmark>, String>> {
-        let message = label("bookmarks_write_error");
+        let message = label("bookmarks.write_error");
         match &self.scope {
             Scope::Session(items) => {
                 if *items.read(cx) != self.paths {
@@ -135,8 +135,8 @@ impl Render for BookmarkList {
         let pane = self.pane.clone();
         let selection = cx.weak_entity();
         let scope = match &self.scope {
-            Scope::Session(_) => label("bookmarks_session"),
-            Scope::Saved(Owner::Local) => label("bookmarks_local"),
+            Scope::Session(_) => label("bookmarks.session"),
+            Scope::Saved(Owner::Local) => label("bookmarks.local"),
             Scope::Saved(Owner::Storage { address, .. }) => address.clone(),
             Scope::Saved(Owner::Server {
                 host, user, port, ..
@@ -149,7 +149,7 @@ impl Render for BookmarkList {
             }) => format!("{profile} · {user}@{host}:{port}"),
         };
         let reorder = |up| {
-            let key = if up { "bookmark_up" } else { "bookmark_down" };
+            let key = if up { "bookmarks.up" } else { "bookmarks.down" };
             let pair = selected.and_then(|i| entries.neighbor(i, up).map(|other| (i, other)));
             Button::new(key)
                 .small()
@@ -171,7 +171,7 @@ impl Render for BookmarkList {
         let earlier = reorder(true);
         let later = reorder(false);
         let mut command = crate::controls::filter_command(&self.command)
-            .placeholder(label("bookmark_search"))
+            .placeholder(label("bookmarks.search"))
             .max_h((window.rem_size() * 18.).min(window.viewport_size().height * 0.39));
         for section in &entries.sections {
             command = command.group(
@@ -195,11 +195,11 @@ impl Render for BookmarkList {
                 command
                     .empty({
                         let key = if self.busy {
-                            "loading"
+                            "status.loading"
                         } else if entries.sections.is_empty() {
-                            "bookmarks_empty"
+                            "bookmarks.empty"
                         } else {
-                            "bookmark_no_match"
+                            "bookmarks.no_match"
                         };
                         move |_, _, _| div().p_3().text_sm().child(label(key))
                     })
@@ -226,7 +226,7 @@ impl Render for BookmarkList {
                     .child(
                         Button::new("bookmark-add")
                             .small()
-                            .label(label("bookmark_add"))
+                            .label(label("bookmarks.add"))
                             .disabled(self.busy || !add)
                             .when_some(self.current.clone(), |b, p| b.tooltip(p))
                             .on_click(cx.listener(|list, _, _, cx| {
@@ -243,7 +243,7 @@ impl Render for BookmarkList {
                     .child(
                         Button::new("bookmark-edit")
                             .small()
-                            .label(label("bookmark_edit"))
+                            .label(label("bookmarks.edit"))
                             .disabled(self.busy || selected.is_none())
                             .on_click(cx.listener(move |list, _, win, cx| {
                                 if let Some(index) = selected {
@@ -257,8 +257,8 @@ impl Render for BookmarkList {
                         Button::new("bookmark-remove")
                             .small()
                             .ghost()
-                            .tooltip(label("bookmark_forget"))
-                            .label(label("bookmark_remove"))
+                            .tooltip(label("bookmarks.forget"))
+                            .label(label("bookmarks.remove"))
                             .disabled(self.busy || selected.is_none())
                             .on_click(cx.listener(move |list, _, _, cx| {
                                 if let Some(ix) = selected {
@@ -317,7 +317,7 @@ impl Workspace {
                                 Err(e) => {
                                     list.current = None;
                                     list.error =
-                                        Some(format!("{} · {e}", label("bookmarks_read_error")));
+                                        Some(format!("{} · {e}", label("bookmarks.read_error")));
                                 }
                             }
                             cx.notify();
@@ -336,7 +336,7 @@ impl BookmarkList {
         let focus = list.read(cx).command.clone();
         window.open_dialog(cx, move |dialog, win, _| {
             dialog
-                .title(label("bookmarks"))
+                .title(label("bookmarks.title"))
                 .width((win.rem_size() * 42.).min(win.viewport_size().width * 0.94))
                 .child(list.clone())
         });

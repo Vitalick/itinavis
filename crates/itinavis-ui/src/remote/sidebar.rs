@@ -318,9 +318,9 @@ impl Workspace {
         let width = self.panel_width(window);
         let maximum = f64::from(self.max_server_width(window) / window.rem_size());
         let hint = if self.server_view.commands_visible {
-            "snippet_resize"
+            "snippet.resize"
         } else {
-            "ssh_resize"
+            "ssh.sidebar.resize"
         };
         resize_handle("server-resize", Axis::Horizontal)
             .inside(edge)
@@ -328,9 +328,9 @@ impl Workspace {
             .tab_stop(true)
             .role(Role::Splitter)
             .aria_label(label(if self.server_view.commands_visible {
-                "snippet_library"
+                "snippet.library"
             } else {
-                "ssh_servers"
+                "ssh.sidebar.servers"
             }))
             .aria_description(label(hint))
             .aria_orientation(Orientation::Vertical)
@@ -393,7 +393,7 @@ impl Workspace {
         let pinned =
             (shown && self.server_view.pinned) || (library && self.server_view.commands_pinned);
         let side = self.server_view.right;
-        let title = label("ssh_servers");
+        let title = label("ssh.sidebar.servers");
         let panel = |window: &mut Window, cx: &mut Context<Self>| {
             div()
                 .id("workspace-sidebar")
@@ -489,7 +489,7 @@ impl Workspace {
                             d.child(
                                 rail_button(
                                     "commands-library",
-                                    label("snippet_library"),
+                                    label("snippet.library"),
                                     assets::IconName::BookOpen,
                                     library,
                                     window,
@@ -557,14 +557,15 @@ impl Workspace {
 
     pub(crate) fn quick_connect(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         if !SshChannels::current().terminal {
-            self.notice = Some(label("plugin_unavailable"));
+            self.notice = Some(label("plugins.unavailable"));
             cx.notify();
             return;
         }
-        let host = cx.new(|cx| InputState::new(win, cx).placeholder(label("host")));
+        let host = cx.new(|cx| InputState::new(win, cx).placeholder(label("ssh.host")));
         let user = cx.new(|cx| InputState::new(win, cx).placeholder(profiles::system_user()));
         let port = cx.new(|cx| InputState::new(win, cx).default_value("22"));
-        let key = cx.new(|cx| InputState::new(win, cx).placeholder(label("ssh_auto")));
+        let key =
+            cx.new(|cx| InputState::new(win, cx).placeholder(label("ssh.authentication.auto")));
         let owner = cx.weak_entity();
         let anchor = self.active;
         host.update(cx, |f, cx| f.focus(win, cx));
@@ -572,9 +573,13 @@ impl Workspace {
             let owner = owner.clone();
             let mut dialog = dialog
                 .confirm()
-                .title(label("ssh_quick_connect"))
-                .footer(buttons("login"));
-            for (name, field) in [("host", &host), ("port", &port), ("user", &user)] {
+                .title(label("ssh.sidebar.quick_connect"))
+                .footer(buttons("ssh.login"));
+            for (name, field) in [
+                ("ssh.host", &host),
+                ("ssh.port", &port),
+                ("ssh.user", &user),
+            ] {
                 dialog = dialog
                     .child(label(name))
                     .child(Input::new(field).id(name).aria_label(label(name)));
@@ -590,7 +595,7 @@ impl Workspace {
                         .child(
                             Button::new("pick-quick-key")
                                 .small()
-                                .label(label("ssh_pick_key"))
+                                .label(label("ssh.credentials.pick_key"))
                                 .on_click(move |_, win, cx| {
                                     key_picker::pick_for_input(&picker, win, cx);
                                 }),
@@ -601,11 +606,11 @@ impl Workspace {
                                     .id("quick-key")
                                     .small()
                                     .cleanable(true)
-                                    .aria_label(label("keyfile")),
+                                    .aria_label(label("ssh.keyfile")),
                             ),
                         ),
                 )
-                .child(div().text_xs().child(label("ssh_auto_hint")))
+                .child(div().text_xs().child(label("ssh.hints.auto")))
                 .on_ok(move |_, win, cx| {
                     let host = host.read(cx).value().trim().to_owned();
                     let user = user.read(cx).value().trim().to_owned();
@@ -739,8 +744,8 @@ impl Workspace {
         let saved = matches!(reference, ProfileRef::Id(_));
         let path = settings::config_file("ssh-profiles.json");
         let job = cx.background_spawn(async move {
-            let path = path.map_err(|_| "ssh_read_error")?;
-            let data = catalog::load(&path).map_err(|_| "ssh_read_error")?;
+            let path = path.map_err(|_| "ssh.profile.read_error")?;
+            let data = catalog::load(&path).map_err(|_| "ssh.profile.read_error")?;
             reference.request(&data, anchor)
         });
         cx.spawn_in(win, async move |w, cx| {
@@ -917,7 +922,7 @@ fn address_requires_an_unambiguous_profile_and_safe_server_path() {
 
 impl ProfileRef {
     fn request(self, data: &catalog::Catalog, anchor: PaneId) -> Result<Request, &'static str> {
-        let missing = "ssh_missing_profile";
+        let missing = "ssh.error.missing_profile";
         match self {
             Self::Id(id) => {
                 let profile = data.profile(id).ok_or(missing)?;
@@ -948,7 +953,7 @@ impl ProfileRef {
                 if let Some(path) = path {
                     let path = percent_encoding::percent_decode_str(path)
                         .decode_utf8()
-                        .map_err(|_| "server_remote_error")?;
+                        .map_err(|_| "server.layout.remote_error")?;
                     req.prefs.remote_dir = Some(format!("/{path}"));
                 }
                 req.prefs.validate()?;

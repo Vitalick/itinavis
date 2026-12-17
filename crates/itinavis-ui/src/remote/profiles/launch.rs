@@ -7,9 +7,9 @@ const MODES: [Mode; 3] = [Mode::Terminal, Mode::Files, Mode::Both];
 impl Mode {
     pub(super) fn list_label(self) -> String {
         label(match self {
-            Self::Terminal => "server_list_ssh",
-            Self::Files => "server_list_sftp",
-            Self::Both => "server_list_both",
+            Self::Terminal => "server.connection.list_ssh",
+            Self::Files => "server.connection.list_sftp",
+            Self::Both => "server.connection.list_both",
         })
     }
 
@@ -17,7 +17,7 @@ impl Mode {
         match self {
             Self::Terminal => "SSH".into(),
             Self::Files => "SFTP".into(),
-            Self::Both => label("server_pair"),
+            Self::Both => label("server.pair"),
         }
     }
 
@@ -35,7 +35,7 @@ fn choices(defaults: bool, global: Mode) -> impl Iterator<Item = (Option<Mode>, 
         .then(|| {
             (
                 None,
-                format!("{} ({})", label("server_inherit"), global.short_label()),
+                format!("{} ({})", label("server.inherit"), global.short_label()),
             )
         })
         .into_iter()
@@ -121,7 +121,7 @@ impl Manager {
     ) -> PopupMenu {
         let owner = owner.clone();
         menu.submenu(
-            label("server_double_click"),
+            label("server.connection.double_click"),
             win,
             cx,
             move |mut sub, _, cx| {

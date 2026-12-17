@@ -171,26 +171,26 @@ impl Preferences {
 
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.keepalive_max.is_some_and(|v| v > 255) {
-            return Err("server_keepalive_max_error");
+            return Err("server.transport.keepalive_max_error");
         }
         if !matches!(self.address_family, None | Some(0 | 4 | 6)) {
-            return Err("server_ip_family");
+            return Err("server.transport.ip_family");
         }
         if self.face.is_some_and(|f| !(1..=1000).contains(&f.weight)) {
-            return Err("server_face_error");
+            return Err("server.font.style_error");
         }
         if self.keymap.as_ref().is_some_and(|map| !map.valid()) {
-            return Err("server_map_error");
+            return Err("server.terminal.map_error");
         }
         if self
             .font_family
             .as_ref()
             .is_some_and(|s| !valid_name(s) || s.chars().count() > 128)
         {
-            return Err("server_font_error");
+            return Err("server.font.error");
         }
         if self.font_size.is_some_and(|n| !(8..=96).contains(&n)) {
-            return Err("server_size_error");
+            return Err("server.font.size_error");
         }
         if self
             .foreground
@@ -199,16 +199,16 @@ impl Preferences {
             .chain(self.ansi_colors.iter().flatten())
             .any(|&v| v > 0xffffff)
         {
-            return Err("server_rgb_error");
+            return Err("server.colors.rgb_error");
         }
         if self.keepalive_secs.is_some_and(|n| n > 3600) {
-            return Err("server_keepalive_error");
+            return Err("server.transport.keepalive_error");
         }
         if self
             .connect_timeout_secs
             .is_some_and(|n| !(1..=600).contains(&n))
         {
-            return Err("server_timeout_error");
+            return Err("server.transport.timeout_error");
         }
         let mut active = BTreeSet::new();
         if self
@@ -216,19 +216,19 @@ impl Preferences {
             .iter()
             .any(|f| !f.validate() || (f.enabled && !active.insert((f.remote, f.listen_port))))
         {
-            return Err("server_forward_error");
+            return Err("server.connection.forward_error");
         }
         if self.cols.is_some_and(|n| !Dimensions::COLS.contains(&n)) {
-            return Err("server_cols_error");
+            return Err("server.terminal.cols_error");
         }
         if self.rows.is_some_and(|n| !Dimensions::ROWS.contains(&n)) {
-            return Err("server_rows_error");
+            return Err("server.terminal.rows_error");
         }
         if self
             .scrollback
             .is_some_and(|n| n > Dimensions::MAX_SCROLLBACK)
         {
-            return Err("server_scrollback_error");
+            return Err("server.terminal.scrollback_error");
         }
         if let Some(path) = self.remote_dir.as_deref()
             && (!path.starts_with('/')
@@ -237,12 +237,12 @@ impl Preferences {
                 || path.contains(char::is_control)
                 || path.split('/').any(|p| matches!(p, "." | "..")))
         {
-            return Err("server_remote_error");
+            return Err("server.layout.remote_error");
         }
         if let Some(path) = self.local_dir.as_deref()
             && (!Path::new(path).is_absolute() || path.contains(char::is_control))
         {
-            return Err("server_local_error");
+            return Err("server.layout.local_error");
         }
         Ok(())
     }
@@ -328,18 +328,18 @@ impl Profile {
         if let Some(storage) = &self.storage {
             storage.validate()?;
             if !valid_group(&self.group) {
-                return Err("server_group_error");
+                return Err("server.groups.error");
             }
             return self.prefs.validate();
         }
         if !itinavis_ssh::valid_host(&self.host) {
-            return Err("ssh_invalid_host");
+            return Err("ssh.profile.invalid_host");
         }
         if self.port == 0 {
-            return Err("ssh_invalid_port");
+            return Err("ssh.profile.invalid_port");
         }
         if !self.user.is_empty() && !valid_name(&self.user) {
-            return Err("ssh_invalid_user");
+            return Err("ssh.profile.invalid_user");
         }
         if self.agent.as_deref().is_some_and(|s| {
             !matches!(
@@ -357,10 +357,10 @@ impl Profile {
             || self.private_key.contains(char::is_control)
             || self.private_key.contains("PRIVATE KEY-----")
         {
-            return Err("server_key_error");
+            return Err("server.key_error");
         }
         if !valid_group(&self.group) {
-            return Err("server_group_error");
+            return Err("server.groups.error");
         }
         self.prefs.validate()
     }
@@ -483,7 +483,7 @@ impl Catalog {
 
     pub fn ensure_group(&mut self, group: &str) -> Result<(), &'static str> {
         if !valid_group(group) {
-            return Err("server_group_error");
+            return Err("server.groups.error");
         }
         let mut path = String::new();
         for part in group.split('/').filter(|s| !s.is_empty()) {
@@ -505,7 +505,7 @@ impl Catalog {
             || self.groups.iter().any(|g| g == new)
             || new.starts_with(&format!("{old}/"))
         {
-            return Err("server_group_error");
+            return Err("server.groups.error");
         }
         let prefix = format!("{old}/");
         if let Some((parent, _)) = new.rsplit_once('/') {
@@ -568,13 +568,13 @@ impl Catalog {
 
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.version != 1 {
-            return Err("ssh_read_error");
+            return Err("ssh.profile.read_error");
         }
         self.defaults.validate()?;
         for (name, preset) in &self.palettes {
             let p = preset.preferences();
             if !valid_name(name) || name.chars().count() > 80 || p.scheme().is_none() {
-                return Err("server_palette_error");
+                return Err("server.colors.error");
             }
             p.validate()?;
         }
@@ -589,7 +589,7 @@ impl Catalog {
                         .is_some_and(|(parent, _)| !groups.contains(parent))
             })
         {
-            return Err("server_group_error");
+            return Err("server.groups.error");
         }
         for p in &self.profiles {
             p.validate()?;
@@ -599,7 +599,7 @@ impl Catalog {
                 || !ids.insert(p.id)
                 || !p.group.is_empty() && !groups.contains(p.group.as_str())
             {
-                return Err("ssh_invalid_name");
+                return Err("ssh.profile.invalid_name");
             }
         }
         let mut recent = HashSet::new();
@@ -608,7 +608,7 @@ impl Catalog {
             .iter()
             .any(|id| !ids.contains(id) || !recent.insert(id))
         {
-            return Err("ssh_read_error");
+            return Err("ssh.profile.read_error");
         }
         Ok(())
     }
@@ -701,12 +701,13 @@ struct Undo {
 
 pub(super) fn before_import(path: &Path, current: &Catalog) -> Result<Catalog, &'static str> {
     let mut undo: Undo = serde_json::from_slice(
-        &std::fs::read(path.with_extension("before-toml.json")).map_err(|_| "legacy_no_backup")?,
+        &std::fs::read(path.with_extension("before-toml.json"))
+            .map_err(|_| "legacy.undo.no_backup")?,
     )
-    .map_err(|_| "legacy_no_backup")?;
+    .map_err(|_| "legacy.undo.no_backup")?;
     undo.after.recent.clone_from(&current.recent);
     if &undo.after != current {
-        return Err("ssh_conflict");
+        return Err("ssh.profile.conflict");
     }
     undo.before.validate()?;
     Ok(undo.before)
@@ -719,12 +720,12 @@ pub(super) fn save_change(
     importing: bool,
 ) -> Result<Catalog, &'static str> {
     let _guard = EDIT.lock().unwrap_or_else(|e| e.into_inner());
-    let current = read(path).map_err(|_| "ssh_read_error")?;
+    let current = read(path).map_err(|_| "ssh.profile.read_error")?;
     // A login updates recent history without superseding an outstanding editor.
     let mut expected = previous.clone();
     expected.recent.clone_from(&current.recent);
     if expected != current {
-        return Err("ssh_conflict");
+        return Err("ssh.profile.conflict");
     }
     next.recent = current
         .recent
@@ -738,11 +739,12 @@ pub(super) fn save_change(
     {
         let backup = path.with_extension("before-storage.json");
         if !backup.exists() {
-            let mut out = std::fs::File::create_new(backup).map_err(|_| "ssh_write_error")?;
-            let mut input = std::fs::File::open(path).map_err(|_| "ssh_read_error")?;
+            let mut out =
+                std::fs::File::create_new(backup).map_err(|_| "ssh.profile.write_error")?;
+            let mut input = std::fs::File::open(path).map_err(|_| "ssh.profile.read_error")?;
             io::copy(&mut input, &mut out)
                 .and_then(|_| out.sync_all())
-                .map_err(|_| "ssh_write_error")?;
+                .map_err(|_| "ssh.profile.write_error")?;
         }
     }
     if importing {
@@ -751,9 +753,9 @@ pub(super) fn save_change(
             after: next.clone(),
         };
         settings::write_json(&path.with_extension("before-toml.json"), &backup)
-            .map_err(|_| "ssh_write_error")?;
+            .map_err(|_| "ssh.profile.write_error")?;
     }
-    settings::write_json(path, &next).map_err(|_| "ssh_write_error")?;
+    settings::write_json(path, &next).map_err(|_| "ssh.profile.write_error")?;
     Ok(next)
 }
 

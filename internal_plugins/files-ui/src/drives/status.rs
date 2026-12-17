@@ -24,20 +24,20 @@ impl MarkedSize {
 
     fn summary(&self, count: usize, exact: bool, counts: bool) -> String {
         if self.known == 0 {
-            label("marked_unknown")
+            label("selection.unknown")
         } else {
             let bytes = u64::try_from(self.bytes).map_or_else(
-                |_| format!("{} {}", self.bytes, label("unit")),
+                |_| format!("{} {}", self.bytes, label("units.byte")),
                 |value| format_size(value, exact),
             );
             if self.known == count {
                 bytes
             } else if !counts {
-                format!("{} · {bytes}", label("marked_partial"))
+                format!("{} · {bytes}", label("selection.partial"))
             } else {
                 format!(
                     "{bytes} · {} {}/{count}",
-                    label("marked_partial"),
+                    label("selection.partial"),
                     self.known
                 )
             }
@@ -64,9 +64,9 @@ impl FilePane {
         let entry = self.current().filter(|_| !self.nested_map_selection());
         let mut parts = Vec::new();
         if marked > 0 && (fields.counts || fields.size) {
-            let mut summary = label("marked");
+            let mut summary = label("selection.marked");
             if fields.counts {
-                summary.push_str(&format!(" {marked} {} {total}", label("marked_of")));
+                summary.push_str(&format!(" {marked} {} {total}", label("selection.of")));
             }
             parts.push(summary);
             if fields.size {
@@ -100,31 +100,31 @@ impl FilePane {
             }
         }
         if parts.len() > cursor {
-            parts.insert(cursor, label("cursor_name"));
+            parts.insert(cursor, label("settings.style.cursor_name"));
         }
         if (fields.total && (marked == 0 || !fields.counts))
             || (marked == 0 && fields.counts && parts.is_empty())
         {
-            parts.push(format!("{} · {total}", label("items")));
+            parts.push(format!("{} · {total}", label("status.items")));
         }
         if fields.hints && self.on_folder() && self.active {
             let action = match self.options.folder_space {
-                FolderSpace::Measure => "folder_space_measure",
+                FolderSpace::Measure => "usage.folder.space_measure",
                 FolderSpace::MarkAndMeasure | FolderSpace::Mark
                     if self
                         .current()
                         .is_some_and(|e| self.marked.contains(&e.path)) =>
                 {
-                    "folder_unmark"
+                    "usage.folder.unmark"
                 }
                 FolderSpace::MarkAndMeasure
                     if !self.folder.source.is_remote() || self.options.auto_measure_remote =>
                 {
-                    "folder_space_mark_measure"
+                    "usage.folder.space_mark_measure"
                 }
-                _ => "folder_space_mark",
+                _ => "usage.folder.space_mark",
             };
-            parts.push(label("folder_space_key"));
+            parts.push(label("usage.folder.space_key"));
             parts.push(label(action));
         }
         parts.join(" · ")

@@ -137,7 +137,7 @@ impl Store {
             if write.await.is_err() {
                 let _ = store.update(cx, |v, cx| {
                     if v.sequence == sequence {
-                        v.error = Some("ssh_write_error");
+                        v.error = Some("ssh.profile.write_error");
                         cx.notify();
                     }
                 });
@@ -180,7 +180,7 @@ impl Store {
                             store.path = Some(path);
                             store.data = data;
                         }
-                        Err(_) => store.error = Some("ssh_read_error"),
+                        Err(_) => store.error = Some("ssh.profile.read_error"),
                     }
                     cx.notify();
                 });
@@ -232,6 +232,26 @@ enum Page {
     Batch,
 }
 
+// Authentication and palette values also occur in saved profiles.
+fn option_label(value: &str) -> String {
+    label(match value {
+        "ssh_only_name" => "ssh.authentication.only_name",
+        "ssh_only_key" => "ssh.authentication.only_key",
+        "ssh_only_password" => "ssh.authentication.only_password",
+        "ssh_public_auto" => "ssh.authentication.public_auto",
+        "ssh_prompts_auto" => "ssh.authentication.prompts_auto",
+        "ssh_password_key" => "ssh.authentication.password_key",
+        "ssh_pageant" => "ssh.authentication.pageant",
+        "ssh_agent" => "ssh.authentication.agent",
+        "ssh_interactive" => "ssh.authentication.interactive",
+        other => Scheme::ALL
+            .into_iter()
+            .find(|s| s.key() == other)
+            .map(crate::terminal::scheme_label)
+            .unwrap_or(other),
+    })
+}
+
 #[derive(Clone)]
 struct Choice(&'static str);
 
@@ -241,7 +261,7 @@ impl SelectItem for Choice {
         &self.0
     }
     fn title(&self) -> SharedString {
-        if self.0 == "storage_ssh" {
+        if self.0 == "storage.ssh" {
             let channels = SshChannels::current();
             if !channels.both()
                 && let Some(mode) = channels.resolve(None)
@@ -252,7 +272,7 @@ impl SelectItem for Choice {
         if Emulation::ALL.iter().any(|e| e.term() == self.0) {
             return self.0.into();
         }
-        label(self.0).into()
+        option_label(self.0).into()
     }
 }
 
@@ -393,11 +413,11 @@ impl Manager {
         let id = win.open_dialog(cx, move |dialog, win, cx| {
             let m = content.read(cx);
             let title = match m.page {
-                Page::Summary => "ssh_servers",
-                Page::Batch => "server_batch_title",
-                Page::Defaults => "server_default_settings",
-                _ if m.selected.is_some() => "ssh_edit",
-                _ => "ssh_new",
+                Page::Summary => "ssh.sidebar.servers",
+                Page::Batch => "server.catalog.batch_title",
+                Page::Defaults => "server.catalog.default_settings",
+                _ if m.selected.is_some() => "ssh.prompt.edit",
+                _ => "ssh.profile.new",
             };
             let width = if m.page == Page::Summary { 33. } else { 46. };
             dialog
@@ -455,9 +475,9 @@ impl Manager {
     ) {
         self.page = Page::Account;
         let key = match mode {
-            Mode::Files => "server_files",
-            Mode::Terminal => "server_terminal",
-            Mode::Both => "server_both",
+            Mode::Files => "server.layout.files",
+            Mode::Terminal => "server.layout.terminal",
+            Mode::Both => "server.layout.both",
         };
         if req.profile.is_some() {
             self.load_saved_tab(
@@ -481,7 +501,7 @@ impl Manager {
             self.storage.select(req.storage.as_ref(), win, cx);
             self.set_prefs(&req.prefs, win, cx);
             self.target.update(cx, |field, cx| {
-                field.set_selected_value(&"server_active", win, cx)
+                field.set_selected_value(&"server.catalog.active", win, cx)
             });
         }
     }
@@ -506,7 +526,7 @@ impl Manager {
                 });
             }
             m.target.update(cx, |field, cx| {
-                field.set_selected_value(&"server_active", win, cx)
+                field.set_selected_value(&"server.catalog.active", win, cx)
             });
             m.mode
                 .update(cx, |field, cx| field.set_selected_value(&mode, win, cx));
@@ -558,9 +578,9 @@ impl Manager {
                 )
             })
         };
-        let mut schemes = vec!["server_inherit"];
+        let mut schemes = vec!["server.inherit"];
         schemes.extend(Scheme::ALL.map(|s| s.key()));
-        let mut emulations = vec!["server_inherit"];
+        let mut emulations = vec!["server.inherit"];
         emulations.extend(Emulation::ALL.map(Emulation::term));
         let selected = if sidebar { store.read(cx).cursor } else { None };
         let manager = Self {
@@ -578,17 +598,21 @@ impl Manager {
             } else {
                 Page::Account
             },
-            search: cx.new(|cx| InputState::new(win, cx).placeholder(label("server_search"))),
+            search: cx
+                .new(|cx| InputState::new(win, cx).placeholder(label("server.catalog.search"))),
             selected,
-            name: cx.new(|cx| InputState::new(win, cx).placeholder(label("ssh_quick"))),
+            name: cx.new(|cx| InputState::new(win, cx).placeholder(label("ssh.profile.quick"))),
             host: field(cx, win),
             user: cx.new(|cx| InputState::new(win, cx).placeholder(system_user())),
-            key: cx.new(|cx| InputState::new(win, cx).placeholder(label("ssh_key_placeholder"))),
+            key: cx.new(|cx| {
+                InputState::new(win, cx).placeholder(label("ssh.credentials.key_placeholder"))
+            }),
             managed_key_name: None,
             batch_key_names: BTreeMap::new(),
             port: cx.new(|cx| InputState::new(win, cx).default_value("22")),
             password: cx.new(|cx| InputState::new(win, cx).masked(true)),
-            group: cx.new(|cx| InputState::new(win, cx).placeholder(label("server_ungrouped"))),
+            group: cx
+                .new(|cx| InputState::new(win, cx).placeholder(label("server.groups.ungrouped"))),
             local: field(cx, win),
             remote: field(cx, win),
             scheme: picker(schemes, cx, win),
@@ -603,32 +627,32 @@ impl Manager {
             double_click: None,
             mode: picker(
                 vec![
-                    "server_inherit",
-                    "server_files",
-                    "server_terminal",
-                    "server_both",
+                    "server.inherit",
+                    "server.layout.files",
+                    "server.layout.terminal",
+                    "server.layout.both",
                 ],
                 cx,
                 win,
             ),
             view: picker(
                 vec![
-                    "server_inherit",
-                    "server_detail",
-                    "server_brief",
-                    "nav_tree",
-                    "nav_columns",
+                    "server.inherit",
+                    "server.layout.detail",
+                    "server.layout.brief",
+                    "navigation.mode.tree",
+                    "navigation.mode.columns",
                 ],
                 cx,
                 win,
             ),
             target: picker(
                 vec![
-                    "server_tab",
-                    "server_split",
-                    "server_below",
-                    "server_neighbor",
-                    "server_active",
+                    "server.layout.tab",
+                    "server.layout.split",
+                    "server.layout.below",
+                    "server.layout.neighbor",
+                    "server.catalog.active",
                 ],
                 cx,
                 win,
@@ -852,14 +876,14 @@ impl Manager {
         storage_form::available_kinds()
             .next()
             .is_none()
-            .then_some("plugin_unavailable")
+            .then_some("plugins.unavailable")
     }
 
     pub(super) fn set_split(&mut self, axis: SplitAxis, win: &mut Window, cx: &mut Context<Self>) {
         let key = if axis == SplitAxis::Rows {
-            "server_below"
+            "server.layout.below"
         } else {
-            "server_split"
+            "server.layout.split"
         };
         self.target
             .update(cx, |field, cx| field.set_selected_value(&key, win, cx));
@@ -867,10 +891,10 @@ impl Manager {
 
     fn destination(&self, cx: &App) -> Destination {
         match value(&self.target, cx) {
-            "server_split" => Destination::Split(SplitAxis::Columns),
-            "server_below" => Destination::Split(SplitAxis::Rows),
-            "server_neighbor" => Destination::Neighbor,
-            "server_active" => Destination::Active,
+            "server.layout.split" => Destination::Split(SplitAxis::Columns),
+            "server.layout.below" => Destination::Split(SplitAxis::Rows),
+            "server.layout.neighbor" => Destination::Neighbor,
+            "server.catalog.active" => Destination::Active,
             _ => Destination::Tab,
         }
     }
@@ -899,7 +923,7 @@ impl Manager {
             return Some(request);
         }
         if matches!(self.page, Page::Batch | Page::Defaults) {
-            self.error = Some("server_apply_first");
+            self.error = Some("server.edit.apply_first");
             cx.notify();
             return None;
         }
@@ -922,12 +946,12 @@ impl Manager {
                 })
             })
         {
-            self.error = Some("server_replace_error");
+            self.error = Some("server.edit.replace_error");
             cx.notify();
             return None;
         }
         if !self.valid_access(cx) {
-            self.error = Some("vault_changed");
+            self.error = Some("vault.changed");
             cx.notify();
             return None;
         }
@@ -947,7 +971,7 @@ impl Manager {
                 .filter(|live| std::sync::Weak::ptr_eq(chosen, &Arc::downgrade(live)))
                 .and_then(|live| live.connection.as_ref()?.gateway())
             else {
-                self.error = Some("jump_gone");
+                self.error = Some("ssh.jump.gone");
                 cx.notify();
                 return None;
             };
@@ -1129,7 +1153,7 @@ fn value(picker: &Picker, cx: &App) -> &'static str {
         .read(cx)
         .selected_value()
         .copied()
-        .unwrap_or("server_inherit")
+        .unwrap_or("server.inherit")
 }
 
 fn text(field: &Field, cx: &App) -> String {
@@ -1161,7 +1185,7 @@ impl Workspace {
                             });
                         }
                     }
-                    Err(_) => w.notice = Some(label("ssh_write_error")),
+                    Err(_) => w.notice = Some(label("ssh.profile.write_error")),
                 }
                 cx.notify();
             });

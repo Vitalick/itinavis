@@ -54,9 +54,9 @@ pub enum Appearance {
 impl Appearance {
     pub fn key(self) -> &'static str {
         match self {
-            Self::System => "system",
-            Self::Light => "light",
-            Self::Dark => "dark",
+            Self::System => "theme.system",
+            Self::Light => "theme.light",
+            Self::Dark => "theme.dark",
         }
     }
     pub fn opposite(is_dark: bool) -> Self {
@@ -663,7 +663,7 @@ mod tests {
         fs::write(&path, "ru-RU\ndark\n").unwrap();
         let mut settings = Settings::read();
         assert_eq!(settings.language, "ru");
-        assert_eq!(settings.appearance.key(), "dark");
+        assert_eq!(settings.appearance.key(), "theme.dark");
         assert!(
             !settings.startup.dual
                 && !settings.configured

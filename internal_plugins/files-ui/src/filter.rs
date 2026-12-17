@@ -25,8 +25,8 @@ impl FilterMode {
         cx: &Context<T>,
         set: fn(&mut T, Self, &mut Context<T>),
     ) -> [Checkbox; 2] {
-        let partial = label("filter_partial");
-        let regex = label("filter_regex");
+        let partial = label("filter.partial");
+        let regex = label("filter.regex");
         [
             Checkbox::new(partial_id)
                 .small()
@@ -36,7 +36,7 @@ impl FilterMode {
                     partial.clone()
                 })
                 .accessibility_label(partial)
-                .tooltip(label("filter_partial_hint"))
+                .tooltip(label("filter.partial_hint"))
                 .checked(self.partial && !self.regex)
                 .disabled(self.regex)
                 .on_click(cx.listener(move |owner, value: &bool, _, cx| {
@@ -57,7 +57,7 @@ impl FilterMode {
                     regex.clone()
                 })
                 .accessibility_label(regex)
-                .tooltip(label("filter_regex_hint"))
+                .tooltip(label("filter.regex_hint"))
                 .checked(self.regex)
                 .on_click(cx.listener(move |owner, value: &bool, _, cx| {
                     set(
@@ -347,7 +347,7 @@ impl FilePane {
         let field = cx.new(|cx| {
             InputState::new(win, cx)
                 .default_value(self.mask.text.clone())
-                .placeholder(format!("{}  *.txt", label("filter")))
+                .placeholder(format!("{}  *.txt", label("filter.title")))
         });
         let events =
             cx.subscribe_in(
@@ -409,9 +409,9 @@ impl FilePane {
         let mode = self.mask.mode;
         let error = self.mask.compiled.as_ref().err().copied();
         let hint = error.unwrap_or(if mode.regex {
-            "filter_regex_hint"
+            "filter.regex_hint"
         } else {
-            "mask_hint"
+            "filter.mask_hint"
         });
         let compact = width < 35.;
         Some(
@@ -454,7 +454,7 @@ impl FilePane {
                                 .cleanable(true)
                                 .id("filter-mask")
                                 .small()
-                                .aria_label(label("filter"))
+                                .aria_label(label("filter.title"))
                                 .prefix(Icon::new(assets::IconName::Funnel).small())
                                 .suffix(
                                     div()
@@ -467,13 +467,13 @@ impl FilePane {
                                             cx.theme().muted_foreground
                                         })
                                         .aria_label(error.map(label).unwrap_or_else(|| {
-                                            format!("{} {visible}", label("items"))
+                                            format!("{} {visible}", label("status.items"))
                                         }))
                                         .child(if error.is_some() {
                                             if compact {
                                                 "!".to_owned()
                                             } else {
-                                                label("filter_invalid")
+                                                label("filter.invalid")
                                             }
                                         } else {
                                             visible.to_string()
@@ -500,8 +500,8 @@ impl FilePane {
                             .small()
                             .ghost()
                             .icon(assets::IconName::ChevronDown)
-                            .tooltip(label("recent_masks"))
-                            .accessibility_label(label("recent_masks"))
+                            .tooltip(label("filter.recent_masks"))
+                            .accessibility_label(label("filter.recent_masks"))
                             .dropdown_menu(move |mut menu, _, _| {
                                 for (mask, mode) in &masks {
                                     let field = field.clone();
@@ -529,10 +529,10 @@ impl FilePane {
                         .ghost()
                         .small()
                         .icon(IconName::Close)
-                        .accessibility_label(label("clear_filter"))
+                        .accessibility_label(label("filter.clear"))
                         .tooltip(format!(
                             "{}  {}",
-                            label("clear_filter"),
+                            label("filter.clear"),
                             itinavis::shortcut("Ctrl+F10")
                         ))
                         .on_click(

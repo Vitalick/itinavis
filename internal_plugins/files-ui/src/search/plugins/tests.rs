@@ -103,7 +103,7 @@ fn external_and_native_metadata_never_run_for_remote_or_archive_entries() {
     spec.rules[0].field.provider = "wdx-demo".into();
     assert_eq!(
         spec.clone().compile(false, false).err(),
-        Some("search_plugin_local")
+        Some("search.plugin.error.local")
     );
     spec.enabled = false;
     spec.duplicate = spec.rules[0].field.clone();

@@ -42,6 +42,46 @@ pub(super) fn read(path: &Path, charset: Charset, display: Display) -> io::Resul
     parse(&bytes, charset, display)
 }
 
+// Only known import fields can be applied and shown in the preview.
+pub(super) fn setting_label(change: &Change) -> Option<&'static str> {
+    Some(match change {
+        Change::Color(id, _) => match id.as_str() {
+            "base_text" => "settings.style.text",
+            "base_bg" => "settings.style.background",
+            "marked_row" => "settings.style.marked_row",
+            "cursor_row" => "settings.style.cursor_row",
+            "base_cursor_text" => "settings.style.cursor_text",
+            _ => return None,
+        },
+        Change::Flag(id, _) => match id.as_str() {
+            "top_bar" => "toolbar.top",
+            "side_bar" => "toolbar.side",
+            "pref_show_tabs" => "settings.tabs.show",
+            "command" => "command.title",
+            "buttons" => "toolbar.buttons",
+            "solid_cursor" => "settings.style.solid_cursor",
+            "solid_mark" => "settings.style.solid_mark",
+            "parent_at_root" => "navigation.parent_at_root",
+            "always_root" => "settings.drives.always_root",
+            "show_hidden" => "settings.list.show_hidden",
+            "show_system" => "settings.list.show_system",
+            "dim_hidden" => "settings.list.dim_hidden",
+            "hidden_badge" => "files.hidden_badge",
+            "brackets" => "files.brackets",
+            "suffix_dir" => "files.suffix_dir",
+            "both_drive_bars" => "import.both_drive_bars",
+            "pref_drive_bar" => "settings.drives.bar",
+            "pref_drive_selector" => "settings.drives.selector",
+            "show_path_bar" => "settings.list.show_path_bar",
+            "crumb_bar" => "settings.list.crumb_bar",
+            "show_columns" => "settings.list.show_columns",
+            "show_status" => "settings.list.show_status",
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
 // Validate the domain of every discriminator used to index the two sample
 // panes and their editable fields. Unknown keys cannot mutate a setting.
 fn supported(change: &Change) -> bool {
@@ -51,35 +91,7 @@ fn supported(change: &Change) -> bool {
         | Change::Tree(i)
         | Change::Tabs(i, _)
         | Change::Sort(i, _) => *i < 2,
-        Change::Color(key, _) => matches!(
-            key.as_str(),
-            "base_text" | "base_bg" | "marked_row" | "cursor_row" | "base_cursor_text"
-        ),
-        Change::Flag(key, _) => matches!(
-            key.as_str(),
-            "top_bar"
-                | "side_bar"
-                | "pref_show_tabs"
-                | "command"
-                | "buttons"
-                | "solid_cursor"
-                | "solid_mark"
-                | "parent_at_root"
-                | "always_root"
-                | "show_hidden"
-                | "show_system"
-                | "dim_hidden"
-                | "hidden_badge"
-                | "brackets"
-                | "suffix_dir"
-                | "both_drive_bars"
-                | "pref_drive_bar"
-                | "pref_drive_selector"
-                | "show_path_bar"
-                | "crumb_bar"
-                | "show_columns"
-                | "show_status"
-        ),
+        Change::Color(..) | Change::Flag(..) => setting_label(change).is_some(),
         _ => true,
     }
 }

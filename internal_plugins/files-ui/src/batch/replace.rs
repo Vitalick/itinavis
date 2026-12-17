@@ -2,7 +2,7 @@
 use regex::{Regex, RegexBuilder};
 
 use super::LIMIT;
-const BAD_REPLACEMENT: &str = "batch_bad_replacement";
+const BAD_REPLACEMENT: &str = "batch.error.bad_replacement";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -42,7 +42,7 @@ impl Search {
             return Ok(Matcher::default());
         }
         if self.find.len() > LIMIT || self.replacement.len() > LIMIT {
-            return Err("batch_too_long");
+            return Err("batch.error.too_long");
         }
         let compile = |pattern: &str| {
             RegexBuilder::new(pattern)
@@ -50,7 +50,7 @@ impl Search {
                 .dot_matches_new_line(!self.regex)
                 .size_limit(1 << 20)
                 .build()
-                .map_err(|_| "batch_bad_regex")
+                .map_err(|_| "batch.error.bad_regex")
         };
         let (pattern, replacements) = if self.regex {
             let pattern = compile(&self.find)?;
@@ -167,7 +167,7 @@ impl Replacement {
 
 fn append(output: &mut String, value: &str) -> Result<(), &'static str> {
     if output.len() + value.len() > LIMIT {
-        return Err("batch_too_long");
+        return Err("batch.error.too_long");
     }
     output.push_str(value);
     Ok(())
@@ -176,7 +176,7 @@ fn append(output: &mut String, value: &str) -> Result<(), &'static str> {
 impl Matcher {
     pub(super) fn apply(&self, text: &str) -> Result<String, &'static str> {
         if text.len() > LIMIT {
-            return Err("batch_too_long");
+            return Err("batch.error.too_long");
         }
         let Some(pattern) = &self.pattern else {
             return Ok(text.to_owned());
@@ -307,7 +307,7 @@ mod tests {
             regex: true,
             ..search("(", "")
         };
-        assert_eq!(regex.compile().unwrap_err(), "batch_bad_regex");
+        assert_eq!(regex.compile().unwrap_err(), "batch.error.bad_regex");
         regex.find = "(a)".into();
         for value in ["$2", "${1", "${x}", "${20}"] {
             regex.replacement = value.into();
@@ -318,15 +318,21 @@ mod tests {
     #[test]
     fn oversized_patterns_and_expansions_fail_cleanly() {
         let query = search(&"a".repeat(LIMIT + 1), "");
-        assert_eq!(query.compile().unwrap_err(), "batch_too_long");
+        assert_eq!(query.compile().unwrap_err(), "batch.error.too_long");
         let matcher = search("*", "$1$1").compile().unwrap();
-        assert_eq!(matcher.apply(&"я".repeat(LIMIT / 2)), Err("batch_too_long"));
+        assert_eq!(
+            matcher.apply(&"я".repeat(LIMIT / 2)),
+            Err("batch.error.too_long")
+        );
         let prefix = Search {
             regex: true,
             ..search("^", "_")
         }
         .compile()
         .unwrap();
-        assert_eq!(prefix.apply(&"a".repeat(LIMIT)), Err("batch_too_long"));
+        assert_eq!(
+            prefix.apply(&"a".repeat(LIMIT)),
+            Err("batch.error.too_long")
+        );
     }
 }

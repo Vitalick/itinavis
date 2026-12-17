@@ -34,9 +34,9 @@ impl ActivityKind {
 
     fn title(self) -> &'static str {
         match self {
-            Self::Search => "search_files",
-            Self::Space => "size_map",
-            Self::Rename => "batch_title",
+            Self::Search => "search.files",
+            Self::Space => "usage.map.title",
+            Self::Rename => "batch.title",
         }
     }
 }
@@ -53,11 +53,11 @@ pub(crate) enum Status {
 impl Status {
     fn key(self) -> &'static str {
         match self {
-            Self::Draft => "job_draft",
-            Self::Running => "job_running",
-            Self::Stopped => "job_stopped",
-            Self::Done => "job_done",
-            Self::Failed => "job_failed",
+            Self::Draft => "activity.draft",
+            Self::Running => "activity.running",
+            Self::Stopped => "activity.stopped",
+            Self::Done => "activity.done",
+            Self::Failed => "activity.failed",
         }
     }
 }
@@ -142,7 +142,11 @@ impl Job {
         win.open_dialog(cx, move |dialog, win, cx| {
             let full = job.expanded(cx);
             let title = label(job.kind().title());
-            let toggle = label(if full { "job_restore" } else { "job_expand" });
+            let toggle = label(if full {
+                "activity.restore"
+            } else {
+                "activity.expand"
+            });
             let id = job.id();
             let resize = job.clone();
             let close = jobs.clone();
@@ -159,8 +163,8 @@ impl Job {
                         .ghost()
                         .small()
                         .icon(assets::IconName::ChevronDown)
-                        .accessibility_label(label("job_list"))
-                        .tooltip(label("job_list"))
+                        .accessibility_label(label("activity.list"))
+                        .tooltip(label("activity.list"))
                         .dropdown_menu(move |menu, _, cx| list.entries(menu, kind, Some(id), cx)),
                 )
                 .child(
@@ -168,8 +172,8 @@ impl Job {
                         .ghost()
                         .small()
                         .icon(assets::IconName::Minus)
-                        .accessibility_label(label("job_hide"))
-                        .tooltip(label("job_hide"))
+                        .accessibility_label(label("activity.hide"))
+                        .tooltip(label("activity.hide"))
                         .on_click(|_, win, cx| win.close_dialog(cx)),
                 )
                 .child(
@@ -190,8 +194,8 @@ impl Job {
                         .ghost()
                         .small()
                         .icon(IconName::Close)
-                        .accessibility_label(label("job_close"))
-                        .tooltip(label("job_close"))
+                        .accessibility_label(label("activity.close"))
+                        .tooltip(label("activity.close"))
                         .on_click(move |_, win, cx| {
                             close.jobs.borrow_mut().retain(|j| j.id() != id);
                             win.close_dialog(cx);
@@ -262,9 +266,9 @@ impl Activities {
                         menu = menu.separator();
                     }
                     menu = menu.label(label(if running {
-                        "job_in_progress"
+                        "activity.in_progress"
                     } else {
-                        "job_saved"
+                        "activity.saved"
                     }));
                     first = false;
                 }
@@ -344,8 +348,8 @@ impl Activities {
             let start = |key: &'static str, child: bool| {
                 let pane = pane.clone();
                 let caption = match (key, self.in_tabs()) {
-                    ("job_current", true) => "space_current_tab",
-                    ("job_selected", true) => "space_selected_tab",
+                    ("activity.current", true) => "usage.analysis.current_tab",
+                    ("activity.selected", true) => "usage.analysis.selected_tab",
                     _ => key,
                 };
                 PopupMenuItem::element(move |_, _| {
@@ -375,12 +379,12 @@ impl Activities {
                 })
             };
             match kind {
-                ActivityKind::Search => menu = menu.item(start("job_new_search", false)),
-                ActivityKind::Rename => menu = menu.item(start("batch_title", false)),
+                ActivityKind::Search => menu = menu.item(start("activity.new_search", false)),
+                ActivityKind::Rename => menu = menu.item(start("batch.title", false)),
                 ActivityKind::Space => {
-                    menu = menu.item(start("job_current", false));
+                    menu = menu.item(start("activity.current", false));
                     if selected {
-                        menu = menu.item(start("job_selected", true));
+                        menu = menu.item(start("activity.selected", true));
                     }
                 }
             }
@@ -418,9 +422,9 @@ impl FilePane {
     pub fn activity_caption(&self, cx: &App) -> Option<String> {
         Some(match self.activity.as_ref()? {
             Job::Space(view) => view.read(cx).caption(),
-            Job::Rename(_) => label("batch_title"),
+            Job::Rename(_) => label("batch.title"),
             Job::Search(view) => {
-                format!("{} · {}", label("search_files"), view.read(cx).summary(cx))
+                format!("{} · {}", label("search.files"), view.read(cx).summary(cx))
             }
         })
     }

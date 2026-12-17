@@ -309,10 +309,10 @@ enum Action {
 impl Action {
     fn title(self) -> &'static str {
         match self {
-            Self::Load => "vault_load",
-            Self::Store => "vault_store",
-            Self::Remove => "vault_remove",
-            Self::Change => "vault_change",
+            Self::Load => "vault.load",
+            Self::Store => "vault.store",
+            Self::Remove => "vault.remove",
+            Self::Change => "vault.change",
         }
     }
 }
@@ -362,11 +362,11 @@ impl Manager {
             dialog
                 .confirm()
                 .title(label(if key.is_identity() {
-                    "ssh_forget_key"
+                    "ssh.credentials.forget_key"
                 } else {
-                    "ssh_forget"
+                    "ssh.credentials.forget"
                 }))
-                .footer(buttons("vault_remove"))
+                .footer(buttons("vault.remove"))
                 .on_ok(move |_, _, cx| {
                     let _ = owner.update(cx, |_, cx| {
                         let key = key.clone();
@@ -374,7 +374,7 @@ impl Manager {
                         cx.spawn(async move |owner, cx| {
                             let result = job.await;
                             let _ = owner.update(cx, |m, cx| {
-                                m.error = result.err().map(|_| "vault_error");
+                                m.error = result.err().map(|_| "vault.error");
                                 cx.notify();
                             });
                         })
@@ -440,9 +440,9 @@ impl Manager {
                 .items_center()
                 .gap_1()
                 .child(label(if system {
-                    "vault_windows"
+                    "vault.windows"
                 } else {
-                    "vault_master"
+                    "vault.master"
                 }));
             for action in [Action::Load, Action::Store, Action::Change, Action::Remove] {
                 if system && action == Action::Change {
@@ -465,7 +465,7 @@ impl Manager {
             Button::new("vault-clear")
                 .xsmall()
                 .ghost()
-                .label(label("vault_clear"))
+                .label(label("vault.clear"))
                 .on_click(cx.listener(|m, _, win, cx| m.lock_fields(win, cx))),
         )
     }
@@ -480,7 +480,7 @@ impl Manager {
         let profile = self.profile(cx);
         if self.store.read(cx).data.profile(profile.id) != Some(&profile) || !self.valid_access(cx)
         {
-            self.error = Some("vault_changed");
+            self.error = Some("vault.changed");
             cx.notify();
             return;
         }
@@ -495,17 +495,17 @@ impl Manager {
                 .footer(buttons(action.title()))
                 .child(profile.caption());
             if action == Action::Store {
-                d = d.child(label("vault_overwrite"))
+                d = d.child(label("vault.overwrite"))
             }
             if !system {
                 d = d
-                    .child(label("vault_master"))
-                    .child(Input::new(&master).aria_label(label("vault_master")));
+                    .child(label("vault.master"))
+                    .child(Input::new(&master).aria_label(label("vault.master")));
                 if matches!(action, Action::Store | Action::Change) {
                     let caption = label(if action == Action::Store {
-                        "vault_repeat"
+                        "vault.repeat"
                     } else {
-                        "vault_new"
+                        "vault.new"
                     });
                     d = d
                         .child(caption.clone())
@@ -521,7 +521,7 @@ impl Manager {
                         return;
                     };
                     if binding(&m.profile(cx)) != id {
-                        m.error = Some("vault_changed");
+                        m.error = Some("vault.changed");
                         cx.notify();
                         return;
                     }
@@ -534,7 +534,7 @@ impl Manager {
                                 .collect::<Vec<_>>(),
                         );
                         if values[0].is_empty() || values.get(1).is_some_and(String::is_empty) {
-                            m.error = Some("vault_error");
+                            m.error = Some("vault.error");
                             cx.notify();
                             return;
                         }
@@ -560,13 +560,13 @@ impl Manager {
                                 Ok(Some(bytes)) => {
                                     let Ok(values) = serde_json::from_slice::<Vec<String>>(&bytes)
                                     else {
-                                        m.error = Some("vault_error");
+                                        m.error = Some("vault.error");
                                         cx.notify();
                                         return;
                                     };
                                     let values = Zeroizing::new(values);
                                     if values.len() != fields.len() {
-                                        m.error = Some("vault_error");
+                                        m.error = Some("vault.error");
                                         cx.notify();
                                         return;
                                     }
@@ -577,7 +577,7 @@ impl Manager {
                                     m.error = None;
                                 }
                                 Ok(None) => m.lock_fields(win, cx),
-                                Err(_) => m.error = Some("vault_error"),
+                                Err(_) => m.error = Some("vault.error"),
                             }
                             cx.notify();
                         });

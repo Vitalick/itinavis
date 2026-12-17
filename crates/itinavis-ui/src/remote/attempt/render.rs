@@ -22,20 +22,20 @@ fn section(cx: &App) -> Div {
 
 pub(in crate::remote) fn stage_name(stage: Stage) -> String {
     label(match stage {
-        Stage::Resolve => "ssh_resolve",
-        Stage::Network => "ssh_network",
-        Stage::Gateway => "ssh_gateway",
-        Stage::Handshake => "ssh_handshake",
-        Stage::HostKey => "ssh_verify",
-        Stage::Name => "ssh_name_login",
-        Stage::Agent => "ssh_agent_login",
-        Stage::Key => "ssh_key_login",
-        Stage::Password => "ssh_password_login",
-        Stage::Interactive => "ssh_interactive",
-        Stage::SecondFactor => "ssh_factor",
-        Stage::Forward(port) => return format!("{} {port}", label("ssh_forward_start")),
-        Stage::Terminal => "ssh_terminal",
-        Stage::Files => "ssh_files",
+        Stage::Resolve => "ssh.status.resolve",
+        Stage::Network => "ssh.status.network",
+        Stage::Gateway => "ssh.status.gateway",
+        Stage::Handshake => "ssh.status.handshake",
+        Stage::HostKey => "ssh.status.verify",
+        Stage::Name => "ssh.status.name_login",
+        Stage::Agent => "ssh.status.agent_login",
+        Stage::Key => "ssh.status.key_login",
+        Stage::Password => "ssh.status.password_login",
+        Stage::Interactive => "ssh.authentication.interactive",
+        Stage::SecondFactor => "ssh.status.factor",
+        Stage::Forward(port) => return format!("{} {port}", label("ssh.forward.start")),
+        Stage::Terminal => "ssh.status.terminal",
+        Stage::Files => "ssh.status.files",
     })
 }
 
@@ -84,9 +84,9 @@ impl Attempt {
     }
     pub(in crate::remote) fn status(&self) -> String {
         if self.problem.is_some() {
-            format!("! {}", label("tab_connection_failed"))
+            format!("! {}", label("tabs.status.connection_failed"))
         } else if self.question().is_some() {
-            format!("? {}", label("ssh_needs_reply"))
+            format!("? {}", label("ssh.prompt.needs_reply"))
         } else {
             format!("… {}", stage_name(self.stage))
         }
@@ -107,10 +107,10 @@ impl Attempt {
                     .child(
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(label("agent_add_title")),
+                            .child(label("agent.add_title")),
                     )
                     .child(div().text_color(cx.theme().link).child(fingerprint.clone()))
-                    .child(label("agent_add_hint"))
+                    .child(label("agent.add_hint"))
                     .child(
                         div()
                             .flex()
@@ -118,14 +118,14 @@ impl Attempt {
                             .child(
                                 Button::new("agent-skip")
                                     .small()
-                                    .label(label("agent_skip"))
+                                    .label(label("agent.skip"))
                                     .on_click(cx.listener(|a, _, _, cx| a.reply(Answer::Skip, cx))),
                             )
                             .child(
                                 Button::new("agent-add")
                                     .small()
                                     .primary()
-                                    .label(label("agent_add"))
+                                    .label(label("agent.add"))
                                     .on_click(
                                         cx.listener(|a, _, _, cx| a.reply(Answer::AddToAgent, cx)),
                                     ),
@@ -135,11 +135,11 @@ impl Attempt {
             }
             Prompt::AgentAddFailed => {
                 return section
-                    .child(label("agent_failed"))
+                    .child(label("agent.failed"))
                     .child(
                         Button::new("agent-continue")
                             .small()
-                            .label(label("agent_continue"))
+                            .label(label("agent.continue"))
                             .on_click(cx.listener(|a, _, _, cx| a.reply(Answer::Skip, cx))),
                     )
                     .into_any_element();
@@ -152,9 +152,9 @@ impl Attempt {
                     .child(
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(label("unknown_key")),
+                            .child(label("ssh.host_key.unknown")),
                     )
-                    .child(label("verify_key"))
+                    .child(label("ssh.host_key.verify"))
                     .child(algorithm.clone())
                     .child(div().text_color(cx.theme().link).child(fingerprint.clone()))
                     .child(
@@ -166,13 +166,13 @@ impl Attempt {
                                 Button::new("ssh-trust")
                                     .small()
                                     .primary()
-                                    .label(label("trust"))
+                                    .label(label("ssh.trust"))
                                     .on_click(
                                         cx.listener(|a, _, _, cx| a.reply(Answer::Trust, cx)),
                                     ),
                             )
                             .child(
-                                copy("ssh-copy-fingerprint", "copy", fingerprint.clone())
+                                copy("ssh-copy-fingerprint", "common.copy", fingerprint.clone())
                                     .xsmall()
                                     .ghost(),
                             ),
@@ -189,19 +189,19 @@ impl Attempt {
                         div()
                             .text_color(cx.theme().danger)
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(label("ssh_rotation")),
+                            .child(label("ssh.host_key.rotation")),
                     )
-                    .child(label("ssh_rotation_hint"))
+                    .child(label("ssh.host_key.rotation_hint"))
                     .child(
                         div()
                             .text_color(cx.theme().muted_foreground)
-                            .child(label("ssh_previous_key")),
+                            .child(label("ssh.host_key.previous")),
                     )
                     .child(previous.clone())
                     .child(
                         div()
                             .text_color(cx.theme().muted_foreground)
-                            .child(label("unknown_key")),
+                            .child(label("ssh.host_key.unknown")),
                     )
                     .child(
                         div()
@@ -209,13 +209,13 @@ impl Attempt {
                             .child(format!("{algorithm} {fingerprint}")),
                     )
                     .child(
-                        copy("ssh-copy-fingerprint", "copy", fingerprint.clone())
+                        copy("ssh-copy-fingerprint", "common.copy", fingerprint.clone())
                             .xsmall()
                             .ghost(),
                     )
                     .child(
                         Checkbox::new("ssh-host-verified")
-                            .label(label("ssh_host_verified"))
+                            .label(label("ssh.host_key.verified"))
                             .checked(question.verified)
                             .on_change(cx.listener(|a, verified, _, cx| {
                                 if let Some(q) = &mut a.pending {
@@ -228,7 +228,7 @@ impl Attempt {
                         Button::new("ssh-replace-host")
                             .small()
                             .danger()
-                            .label(label("ssh_replace_host"))
+                            .label(label("ssh.host_key.replace"))
                             .disabled(!question.verified)
                             .on_click(cx.listener(|a, _, _, cx| {
                                 if let Some(Question {
@@ -256,19 +256,19 @@ impl Attempt {
             }
             Prompt::Choose(candidates) => {
                 return section
-                    .child(label("ssh_choose_key"))
+                    .child(label("ssh.credentials.choose_key"))
                     .children(candidates.iter().enumerate().map(|(index, candidate)| {
                         let origin = match &candidate.method {
-                            AuthMethod::Agent(Agent::OpenSsh) => "ssh_agent",
-                            AuthMethod::Agent(Agent::Pageant) => "ssh_pageant",
+                            AuthMethod::Agent(Agent::OpenSsh) => "ssh.authentication.agent",
+                            AuthMethod::Agent(Agent::Pageant) => "ssh.authentication.pageant",
                             AuthMethod::Key(path)
                                 if path.to_str().is_some_and(|s| {
                                     s.starts_with(itinavis_ssh::MANAGED_PREFIX)
                                 }) =>
                             {
-                                "keyring_title"
+                                "keyring.title"
                             }
-                            _ => "keyfile",
+                            _ => "ssh.keyfile",
                         };
                         let title = format!("{} · {}", label(origin), candidate.name);
                         Button::new(("ssh-choice", index))
@@ -303,7 +303,7 @@ impl Attempt {
                             d.child(
                                 Button::new("ssh-skip")
                                     .small()
-                                    .label(label("ssh_skip"))
+                                    .label(label("ssh.prompt.skip"))
                                     .on_click(cx.listener(|a, _, _, cx| a.reply(Answer::Skip, cx))),
                             )
                         },
@@ -318,15 +318,15 @@ impl Attempt {
                     section = section.child(
                         div()
                             .text_color(cx.theme().danger)
-                            .child(label("ssh_rejected_key")),
+                            .child(label("ssh.error.rejected_key")),
                     );
                 }
                 inputs.push(format!(
                     "{} · {}",
                     label(if *second_factor {
-                        "ssh_factor"
+                        "ssh.status.factor"
                     } else {
-                        "ssh_password_name"
+                        "ssh.prompt.password_name"
                     }),
                     self.request.options.user
                 ));
@@ -335,25 +335,25 @@ impl Attempt {
                 section = section.child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(format!("{} · {name}", label("keyring_title"))),
+                        .child(format!("{} · {name}", label("keyring.title"))),
                 );
-                section = section.child(hint("ssh_unlock_hint", cx));
-                inputs.push(label("vault_master"));
+                section = section.child(hint("ssh.hints.unlock", cx));
+                inputs.push(label("vault.master"));
             }
             Prompt::Passphrase { path, fingerprint } => {
                 let source = if path
                     .to_str()
                     .is_some_and(|id| id.starts_with(itinavis_ssh::MANAGED_PREFIX))
                 {
-                    label("keyring_title")
+                    label("keyring.title")
                 } else {
                     path.to_string_lossy().into_owned()
                 };
                 section = section
                     .child(div().truncate().child(source))
                     .children(fingerprint.clone().map(|fp| div().text_xs().child(fp)));
-                section = section.child(hint("ssh_passphrase_hint", cx));
-                inputs.push(label("ssh_passphrase"));
+                section = section.child(hint("ssh.hints.passphrase", cx));
+                inputs.push(label("ssh.credentials.passphrase"));
             }
             Prompt::Challenge {
                 instructions,
@@ -363,10 +363,10 @@ impl Attempt {
                     .child(
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(label("ssh_server_request")),
+                            .child(label("ssh.prompt.server_request")),
                     )
                     .when(!instructions.is_empty(), |d| d.child(instructions.clone()))
-                    .child(hint("ssh_challenge_hint", cx));
+                    .child(hint("ssh.hints.challenge", cx));
                 inputs.clone_from(prompts);
             }
         }
@@ -393,7 +393,7 @@ impl Attempt {
                 ..
             }
         ) {
-            section = section.child(hint("ssh_save_profile_hint", cx));
+            section = section.child(hint("ssh.hints.save_profile", cx));
         }
         section
             .child(
@@ -405,7 +405,7 @@ impl Attempt {
                         Button::new("ssh-submit")
                             .small()
                             .primary()
-                            .label(label("login"))
+                            .label(label("ssh.login"))
                             .on_click(cx.listener(|a, _, _, cx| a.submit(cx))),
                     )
                     .when(
@@ -422,7 +422,7 @@ impl Attempt {
                             d.child(
                                 Button::new("ssh-skip")
                                     .small()
-                                    .label(label("ssh_skip"))
+                                    .label(label("ssh.prompt.skip"))
                                     .on_click(cx.listener(|a, _, _, cx| a.reply(Answer::Skip, cx))),
                             )
                         },
@@ -434,9 +434,9 @@ impl Attempt {
     fn remember_scope(&self, cx: &Context<Self>) -> AnyElement {
         use crate::controls::{Radio, RadioGroup};
         let scopes = [
-            (Lifetime::Once, "ssh_once"),
-            (Lifetime::Process, "ssh_process"),
-            (Lifetime::Protected, "ssh_protected"),
+            (Lifetime::Once, "ssh.prompt.once"),
+            (Lifetime::Process, "ssh.prompt.process"),
+            (Lifetime::Protected, "ssh.prompt.protected"),
         ];
         let key = self.identity.is_some() || matches!(self.request.method, AuthMethod::Key(_));
         div()
@@ -449,9 +449,9 @@ impl Attempt {
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
                     .child(label(if key {
-                        "ssh_remember_key"
+                        "ssh.credentials.remember_key"
                     } else {
-                        "ssh_remember_password"
+                        "ssh.credentials.remember_password"
                     })),
             )
             .child(
@@ -479,12 +479,12 @@ impl Attempt {
         let picker = Button::new("ssh-use-key")
             .flex_shrink_1()
             .min_w_0()
-            .label(label("ssh_pick_key"))
+            .label(label("ssh.credentials.pick_key"))
             .on_click(cx.listener(|a, _, win, cx| a.pick_key(win, cx)));
         let vault = Button::new("ssh-use-saved-key")
             .flex_shrink_1()
             .min_w_0()
-            .label(label("keyring_title"))
+            .label(label("keyring.title"))
             .selected(!matches!(self.saved_keys, SavedKeys::Closed))
             .loading(matches!(self.saved_keys, SavedKeys::Loading { .. }))
             .on_click(cx.listener(|a, _, _, cx| a.toggle_saved_keys(cx)));
@@ -498,13 +498,15 @@ impl Attempt {
                     .child(picker)
                     .child(vault),
             )
-            .child(hint("ssh_key_sources_hint", cx));
+            .child(hint("ssh.hints.key_sources", cx));
         match &self.saved_keys {
             SavedKeys::Closed | SavedKeys::Loading { .. } => row,
             SavedKeys::Open(Err(key)) => {
                 row.child(div().text_color(cx.theme().danger).child(label(key)))
             }
-            SavedKeys::Open(Ok(keys)) if keys.is_empty() => row.child(hint("ssh_empty_keys", cx)),
+            SavedKeys::Open(Ok(keys)) if keys.is_empty() => {
+                row.child(hint("ssh.hints.empty_keys", cx))
+            }
             SavedKeys::Open(Ok(keys)) => row.child(
                 div()
                     .id("ssh-saved-keys")
@@ -544,16 +546,16 @@ impl Attempt {
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(label("ssh_switch_method")),
+                    .child(label("ssh.prompt.switch_method")),
             )
             .child(
                 row()
-                    .child(label("ssh_change_user"))
+                    .child(label("ssh.prompt.change_user"))
                     .child(
                         Input::new(&self.user)
                             .id("ssh-new-user")
                             .small()
-                            .aria_label(label("ssh_change_user")),
+                            .aria_label(label("ssh.prompt.change_user")),
                     )
                     .when_some(self.retry_error, |d, error| {
                         d.child(
@@ -575,23 +577,23 @@ impl Attempt {
                                 .when(password, |g| {
                                     g.child(method(
                                         "ssh_only_password",
-                                        "ssh_password_name",
+                                        "ssh.prompt.password_name",
                                         AuthMethod::Password,
                                     ))
                                 })
                                 .when(interactive, |g| {
                                     g.child(method(
                                         "ssh_interactive",
-                                        "ssh_prompts_name",
+                                        "ssh.prompt.prompts_name",
                                         AuthMethod::Interactive,
                                     ))
                                 }),
                         )
                         .child(hint(
                             if interactive {
-                                "ssh_retry_prompts_hint"
+                                "ssh.hints.retry_prompts"
                             } else {
-                                "ssh_retry_password_hint"
+                                "ssh.hints.retry_password"
                             },
                             cx,
                         )),
@@ -605,29 +607,29 @@ impl Attempt {
                                 .small()
                                 .child(method(
                                     "ssh_agent",
-                                    "ssh_agent",
+                                    "ssh.authentication.agent",
                                     AuthMethod::Agent(Agent::OpenSsh),
                                 ))
                                 .when(cfg!(windows), |g| {
                                     g.child(method(
                                         "ssh_pageant",
-                                        "ssh_pageant",
+                                        "ssh.authentication.pageant",
                                         AuthMethod::Agent(Agent::Pageant),
                                     ))
                                 }),
                         )
-                        .child(hint("ssh_agent_hint", cx))
-                        .when(cfg!(windows), |r| r.child(hint("ssh_pageant_hint", cx))),
+                        .child(hint("ssh.hints.agent", cx))
+                        .when(cfg!(windows), |r| r.child(hint("ssh.hints.pageant", cx))),
                 )
             })
             .child(
                 row()
-                    .child(
-                        div()
-                            .flex()
-                            .child(method("ssh_auto", "ssh_auto", AuthMethod::Auto)),
-                    )
-                    .child(hint("ssh_retry_auto_hint", cx)),
+                    .child(div().flex().child(method(
+                        "ssh.authentication.auto",
+                        "ssh.authentication.auto",
+                        AuthMethod::Auto,
+                    )))
+                    .child(hint("ssh.hints.retry_auto", cx)),
             )
     }
 
@@ -636,7 +638,7 @@ impl Attempt {
             .small()
             .flex_shrink_1()
             .min_w_0()
-            .label(label("ssh_edit"))
+            .label(label("ssh.prompt.edit"))
             .on_click(cx.listener(|a, _, win, cx| a.edit(win, cx)))
     }
 
@@ -661,7 +663,7 @@ impl Attempt {
                     Button::new("ssh-retry")
                         .small()
                         .primary()
-                        .label(label("drive_retry"))
+                        .label(label("drives.retry"))
                         .on_click(
                             cx.listener(|a, _, win, cx| a.retry(a.request.method.clone(), win, cx)),
                         ),
@@ -672,7 +674,7 @@ impl Attempt {
                     .small()
                     .child(Self::edit_button(cx))
                     .child(
-                        copy("ssh-copy-error", "ssh_copy_report", report)
+                        copy("ssh-copy-error", "ssh.prompt.copy_report", report)
                             .min_w_0()
                             .flex_shrink_1(),
                     ),
@@ -683,9 +685,9 @@ impl Attempt {
                         .small()
                         .ghost()
                         .label(label(if self.identity.is_some() {
-                            "ssh_drop_passphrase"
+                            "ssh.credentials.drop_passphrase"
                         } else {
-                            "ssh_drop_password"
+                            "ssh.credentials.drop_password"
                         }))
                         .on_click(cx.listener(|a, _, win, cx| a.confirm_forget(win, cx))),
                 )
@@ -696,9 +698,9 @@ impl Attempt {
         let owner = cx.weak_entity();
         let key = self.previous.clone();
         let title = if self.identity.is_some() {
-            "ssh_forget_key"
+            "ssh.credentials.forget_key"
         } else {
-            "ssh_forget"
+            "ssh.credentials.forget"
         };
         win.open_alert_dialog(cx, move |dialog, _, _| {
             let owner = owner.clone();
@@ -706,7 +708,7 @@ impl Attempt {
             dialog
                 .confirm()
                 .title(label(title))
-                .footer(buttons("vault_remove"))
+                .footer(buttons("vault.remove"))
                 .on_ok(move |_, _, cx| {
                     let _ = owner.update(cx, |a, cx| {
                         if a.previous == key {
@@ -724,7 +726,7 @@ impl Attempt {
             cx.spawn(async move |owner, cx| {
                 if job.await.is_err() {
                     let _ = owner.update(cx, |a, cx| {
-                        a.retry_error = Some("vault_error");
+                        a.retry_error = Some("vault.error");
                         cx.notify()
                     });
                 }
@@ -828,9 +830,9 @@ impl Render for Attempt {
                                     .small()
                                     .ghost()
                                     .label(label(if problem.is_some() {
-                                        "tab_close"
+                                        "tabs.close"
                                     } else {
-                                        "cancel"
+                                        "common.cancel"
                                     }))
                                     .on_click(cx.listener(|a, _, win, cx| a.cancel(win, cx))),
                             ),
@@ -843,7 +845,7 @@ impl Render for Attempt {
                                 .id("ssh-error")
                                 .test_support()
                                 .text_color(cx.theme().danger)
-                                .child(label(if storage { "ssh_storage_error" } else { key })),
+                                .child(label(if storage { "ssh.error.storage" } else { key })),
                         )
                     })
                     .when_some(self.blocked_key.as_ref(), |d, key| {
@@ -856,15 +858,19 @@ impl Render for Attempt {
                                 .items_start()
                                 .gap_2()
                                 .child(label(key.reason))
-                                .child(label("ssh_presented_key"))
+                                .child(label("ssh.host_key.presented"))
                                 .child(
                                     div()
                                         .text_color(cx.theme().link)
                                         .child(key.fingerprint.clone()),
                                 )
                                 .child(
-                                    copy("ssh-copy-fingerprint", "copy", key.fingerprint.clone())
-                                        .xsmall(),
+                                    copy(
+                                        "ssh-copy-fingerprint",
+                                        "common.copy",
+                                        key.fingerprint.clone(),
+                                    )
+                                    .xsmall(),
                                 )
                                 .child(label(key.guidance)),
                         )
@@ -877,7 +883,7 @@ impl Render for Attempt {
                         d.child(
                             Checkbox::new("ssh-remember-method")
                                 .checked(self.save)
-                                .label(label("ssh_remember_method"))
+                                .label(label("ssh.prompt.remember_method"))
                                 .on_change(cx.listener(|a, v, _, cx| {
                                     a.save = *v;
                                     cx.notify();

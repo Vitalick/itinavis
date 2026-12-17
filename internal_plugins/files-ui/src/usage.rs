@@ -155,12 +155,12 @@ impl PartialScan {
             .icon(assets::IconName::TriangleAlert)
             .label(format!(
                 "{} · {}…",
-                label("scan_skipped"),
+                label("usage.scan.skipped"),
                 self.report.progress.skipped
             ))
             .tooltip(format!(
                 "{}  {}",
-                label("scan_details"),
+                label("usage.scan.details"),
                 itinavis::shortcut("Ctrl+Shift+E")
             ))
             .on_click(cx.listener(|pane, _, win, cx| pane.scan_details(win, cx)))
@@ -206,21 +206,21 @@ impl FilePane {
         let skipped = report.progress.skipped;
         if issues.is_empty() {
             text.push_str("\n\n");
-            text.push_str(&label("scan_no_paths"));
+            text.push_str(&label("usage.scan.no_paths"));
         } else {
             if skipped > issues.len() as u64 {
-                let _ = write!(text, "\n{} · {}", label("scan_sample"), issues.len());
+                let _ = write!(text, "\n{} · {}", label("usage.scan.sample"), issues.len());
             }
             for issue in issues {
                 let _ = write!(text, "\n\n{}\n{}", display(&issue.path), issue.error);
             }
         }
-        let title = format!("{} · {}", label("partial"), skipped);
+        let title = format!("{} · {}", label("usage.partial"), skipped);
         let details = cx.new(|cx| TextareaState::new(window, cx).rows(9).default_value(text));
         window.open_dialog(cx, move |dialog, _, _| {
             dialog.title(title.clone()).child(
                 Textarea::new(&details)
-                    .aria_label(label("scan_details"))
+                    .aria_label(label("usage.scan.details"))
                     .readonly(true),
             )
         });
@@ -428,17 +428,17 @@ impl SizeMap {
         }
         let mut path = self.report.path_below(self.root, id);
         match tile.target {
-            Target::Others(_) => path.push(label("map_other")),
-            Target::Unknown(_) => path.push(label("map_unknown")),
+            Target::Others(_) => path.push(label("usage.map.other")),
+            Target::Unknown(_) => path.push(label("usage.map.unknown")),
             Target::Entry(_) => {}
         }
         format!(
             "{}\n{} · {} {}% · {} {}%",
             display(path),
             map_size(tile.bytes),
-            label("map_parent"),
+            label("usage.map.parent"),
             self.share(tile),
-            label("map_total"),
+            label("usage.map.total"),
             decimal(tile.bytes as f64 * 100. / self.report.nodes[self.root].bytes as f64),
         )
     }
@@ -473,7 +473,7 @@ impl SizeMap {
             return chart
                 .text_sm()
                 .text_color(theme.muted_foreground)
-                .child(label("map_empty"));
+                .child(label("usage.map.empty"));
         }
         chart.children(tiles.into_iter().enumerate().map(|(i, tile)| {
             let Tile {
@@ -488,8 +488,8 @@ impl SizeMap {
                     self.report.nodes[id].name.to_string_lossy().into_owned(),
                     colors[i % colors.len()],
                 ),
-                Target::Others(_) => (label("map_other"), theme.muted_foreground),
-                Target::Unknown(_) => (label("map_unknown"), theme.muted_foreground),
+                Target::Others(_) => (label("usage.map.other"), theme.muted_foreground),
+                Target::Unknown(_) => (label("usage.map.unknown"), theme.muted_foreground),
             };
             let owner = cx.weak_entity();
             // Paint parents first. A child's hitbox masks only the covered part
@@ -560,8 +560,8 @@ impl SizeMap {
             .ghost()
             .icon(assets::IconName::Search)
             .disabled(!crate::ActivityKind::Search.enabled())
-            .tooltip(label("snapshot_search"))
-            .accessibility_label(label("snapshot_search"))
+            .tooltip(label("snapshot.search"))
+            .accessibility_label(label("snapshot.search"))
             .on_click(cx.listener(|host, _, win, cx| search::snapshot_search(host, win, cx)))
     }
 
@@ -572,11 +572,11 @@ impl SizeMap {
             .small()
             .ghost()
             .icon(assets::IconName::Layers)
-            .tooltip(label("map_depth"))
-            .accessibility_label(label("map_depth"))
+            .tooltip(label("usage.map.depth"))
+            .accessibility_label(label("usage.map.depth"))
             .label(depth.to_string())
             .dropdown_menu(move |mut menu, _, _| {
-                menu = menu.label(label("map_depth"));
+                menu = menu.label(label("usage.map.depth"));
                 for value in 1..=MAX_DEPTH {
                     let owner = owner.clone();
                     menu = menu.item(
@@ -600,9 +600,9 @@ impl SizeMap {
         let selected = self.selected_target(pane);
         let region = self.viewport();
         let title = if region.start > 0 {
-            label("map_other")
+            label("usage.map.other")
         } else if region.folder == self.root {
-            label("size_map")
+            label("usage.map.title")
         } else {
             self.report.nodes[region.folder]
                 .name
@@ -627,7 +627,7 @@ impl SizeMap {
             .text_xs()
             .when(!self.zoom.is_empty(), |d| {
                 d.child(
-                    button("map-back", assets::IconName::ZoomOut, "map_back").on_click(
+                    button("map-back", assets::IconName::ZoomOut, "usage.map.back").on_click(
                         cx.listener(|pane, _, _, cx| {
                             if let Some(map) = pane.map.as_mut() {
                                 map.zoom.pop();
@@ -652,19 +652,23 @@ impl SizeMap {
             )
             .child(Self::search_button(cx))
             .child(
-                button("map-reveal", assets::IconName::FolderSearch, "map_reveal")
-                    .loading(self.opening.is_some())
-                    .disabled(!pane.ready() || !matches!(selected, Some(Target::Entry(_))))
-                    .on_click(cx.listener(|pane, _, _, cx| {
-                        if let Some(Target::Entry(id)) =
-                            pane.map.as_ref().and_then(|map| map.selected_target(pane))
-                        {
-                            pane.open_tile(id, false, cx);
-                        }
-                    })),
+                button(
+                    "map-reveal",
+                    assets::IconName::FolderSearch,
+                    "usage.map.reveal",
+                )
+                .loading(self.opening.is_some())
+                .disabled(!pane.ready() || !matches!(selected, Some(Target::Entry(_))))
+                .on_click(cx.listener(|pane, _, _, cx| {
+                    if let Some(Target::Entry(id)) =
+                        pane.map.as_ref().and_then(|map| map.selected_target(pane))
+                    {
+                        pane.open_tile(id, false, cx);
+                    }
+                })),
             )
             .child(
-                button("map-zoom", assets::IconName::ZoomIn, "map_zoom")
+                button("map-zoom", assets::IconName::ZoomIn, "usage.map.zoom")
                     .disabled(selected.and_then(|t| self.zoom_target(t)).is_none())
                     .on_click(cx.listener(|pane, _, _, cx| {
                         if let Some(target) =
@@ -683,7 +687,7 @@ impl SizeMap {
                     .ghost()
                     .icon(IconName::Close)
                     .tooltip("Esc")
-                    .accessibility_label(label("dismiss"))
+                    .accessibility_label(label("common.dismiss"))
                     .on_click(cx.listener(|pane, _, _, cx| pane.toggle_map(cx))),
             )
     }
@@ -702,7 +706,7 @@ impl SizeMap {
                 div()
                     .id("map-tiles")
                     .role(Role::ListBox)
-                    .aria_label(label("size_map"))
+                    .aria_label(label("usage.map.title"))
                     .relative()
                     .flex_1()
                     .min_h_0()

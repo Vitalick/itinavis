@@ -103,14 +103,14 @@ impl Workspace {
             return None;
         }
         let hint = label(if elevated {
-            "sudo_files_off"
+            "sudo.files_off"
         } else {
-            "sudo_files_open"
+            "sudo.files_open"
         });
         let open = label(if self.linked_shell(id, cx).is_some() {
-            "terminal_linked_ssh"
+            "terminal.layout.linked_ssh"
         } else {
-            "terminal_open_ssh"
+            "terminal.layout.open_ssh"
         });
         let action = |handler: fn(&mut Self, PaneId, &mut Window, &mut Context<Self>)| {
             let owner = owner.clone();
@@ -157,8 +157,8 @@ impl Workspace {
                             .compact()
                             .label("cd")
                             .disabled(offline || !pane.ready())
-                            .accessibility_label(label("terminal_cd_here"))
-                            .tooltip(label("terminal_cd_here_hint"))
+                            .accessibility_label(label("terminal.directory.cd_here"))
+                            .tooltip(label("terminal.directory.cd_here_hint"))
                             .on_click(action(Self::cd_here)),
                     )
                 })
@@ -182,7 +182,7 @@ impl Workspace {
 
     pub(crate) fn toggle_sudo(&mut self, id: PaneId, win: &mut Window, cx: &mut Context<Self>) {
         if !enabled(Plugin::Sftp) {
-            self.notice = Some(label("plugin_unavailable"));
+            self.notice = Some(label("plugins.unavailable"));
             cx.notify();
             return;
         }
@@ -211,7 +211,7 @@ impl Workspace {
         }
         let folder = slot.pane.read(cx).folder();
         if !Arc::ptr_eq(&ordinary.source, &folder.source) || session.disconnected() {
-            self.notice = Some(label("sudo_files_failed"));
+            self.notice = Some(label("sudo.files_failed"));
             cx.notify();
             return;
         }
@@ -228,14 +228,14 @@ impl Workspace {
             let target = target.clone();
             dialog
                 .confirm()
-                .title(label("sudo_files_question"))
+                .title(label("sudo.files_question"))
                 .description(format!(
                     "{} · {}\n{}",
                     target.session.title,
                     target.path.display(),
-                    label("sudo_files_warning")
+                    label("sudo.files_warning")
                 ))
-                .footer(buttons("sudo_files_confirm").ok_variant(ButtonVariant::Danger))
+                .footer(buttons("sudo.files_confirm").ok_variant(ButtonVariant::Danger))
                 .on_ok(move |_, win, cx| {
                     let _ = owner.update(cx, |w, cx| w.start_sudo(target.clone(), None, win, cx));
                     true
@@ -289,16 +289,16 @@ impl Workspace {
                     }
                     Err(error) => {
                         let key = if matches!(error, ConnectError::SudoDenied) {
-                            "sudo_files_denied"
+                            "sudo.files_denied"
                         } else {
-                            "sudo_files_failed"
+                            "sudo.files_failed"
                         };
                         w.notice = Some(format!("{} · {}", target.session.title, label(key)));
                         return;
                     }
                 };
                 if !folder.source.is_elevated() || target.session.disconnected() {
-                    w.notice = Some(label("sudo_files_failed"));
+                    w.notice = Some(label("sudo.files_failed"));
                     return;
                 }
                 let bookmarks = slot.bookmarks.clone();
@@ -338,18 +338,18 @@ impl Workspace {
             let cancel = challenge.clone();
             dialog
                 .confirm()
-                .title(label("sudo_password"))
+                .title(label("sudo.password"))
                 .description(format!(
                     "{}\n{}",
                     target.session.title,
-                    label("sudo_password_hint")
+                    label("sudo.password_hint")
                 ))
                 .child(
                     Input::new(&field)
                         .id("sudo-password")
-                        .aria_label(label("sudo_password")),
+                        .aria_label(label("sudo.password")),
                 )
-                .footer(buttons("sudo_files_confirm").ok_variant(ButtonVariant::Danger))
+                .footer(buttons("sudo.files_confirm").ok_variant(ButtonVariant::Danger))
                 .on_ok(move |_, win, cx| {
                     let secret = Zeroizing::new(password.read(cx).value().to_string());
                     if secret.is_empty() {
@@ -407,7 +407,7 @@ impl Workspace {
             self.select_tab(id, win, cx);
         }
         if !transfers.is_empty() {
-            self.notice = Some(label("transfer_continues"));
+            self.notice = Some(label("transfer.continues"));
         }
         cx.notify();
     }

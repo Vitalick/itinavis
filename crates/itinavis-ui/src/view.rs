@@ -52,11 +52,18 @@ impl Render for LayoutForm {
             .flex_col()
             .gap_2()
             .text_sm()
-            .child(group("use_question"))
+            .child(group("startup.use_question"))
             .child(
                 RadioGroup::horizontal("work-mode")
                     .selected_index(modes[..3].iter().position(|&m| m == self.choices.mode))
-                    .children(["mode_files", "mode_ssh", "mode_both"].map(radio))
+                    .children(
+                        [
+                            "startup.mode.files",
+                            "startup.mode.ssh",
+                            "startup.mode.both",
+                        ]
+                        .map(radio),
+                    )
                     .on_change(cx.listener(move |form, ix, _, cx| {
                         form.choices.mode = modes[*ix];
                         cx.notify();
@@ -65,13 +72,13 @@ impl Render for LayoutForm {
             .child(
                 RadioGroup::horizontal("local-mode")
                     .selected_index(modes[3..].iter().position(|&m| m == self.choices.mode))
-                    .children(["mode_local", "mode_local_both"].map(radio))
+                    .children(["startup.mode.local", "startup.mode.local_both"].map(radio))
                     .on_change(cx.listener(move |form, ix, _, cx| {
                         form.choices.mode = modes[3 + *ix];
                         cx.notify();
                     })),
             )
-            .child(group("navigation_question"))
+            .child(group("startup.navigation_question"))
             .child(
                 RadioGroup::vertical("navigation-mode")
                     .selected_index(
@@ -79,7 +86,14 @@ impl Render for LayoutForm {
                             .iter()
                             .position(|&m| m == self.choices.navigation),
                     )
-                    .children(["nav_panels", "nav_tree", "nav_columns"].map(radio))
+                    .children(
+                        [
+                            "navigation.mode.panels",
+                            "navigation.mode.tree",
+                            "navigation.mode.columns",
+                        ]
+                        .map(radio),
+                    )
                     .on_change(cx.listener(move |form, ix, _, cx| {
                         form.choices.navigation = navigation[*ix];
                         form.choices.dual = form.choices.navigation == Navigation::Panels;
@@ -89,7 +103,7 @@ impl Render for LayoutForm {
             .child(
                 Checkbox::new("two-panes")
                     .checked(self.choices.dual)
-                    .label(label("two_panes"))
+                    .label(label("pane.two_panes"))
                     .on_change(cx.listener(|form, checked, _, cx| {
                         form.choices.dual = *checked;
                         cx.notify();
@@ -99,7 +113,7 @@ impl Render for LayoutForm {
                 d.child(
                     Checkbox::new("remember-view")
                         .checked(self.remember)
-                        .label(label("remember_view"))
+                        .label(label("layout.remember"))
                         .on_change(cx.listener(|form, checked, _, cx| {
                             form.remember = *checked;
                             cx.notify();
@@ -108,11 +122,11 @@ impl Render for LayoutForm {
             })
             .child(div().text_color(cx.theme().muted_foreground).child(label(
                 if self.purpose == Purpose::Startup {
-                    "next_launch_hint"
+                    "layout.launch_hint"
                 } else if self.purpose == Purpose::FirstRun {
-                    "change_view_hint"
+                    "layout.change_hint"
                 } else {
-                    "switch_view_hint"
+                    "layout.switch_hint"
                 },
             )))
     }
@@ -135,7 +149,10 @@ impl Render for ColorsForm {
             .child(
                 RadioGroup::vertical("terminal-schemes")
                     .selected_index(Scheme::ALL.iter().position(|&s| s == self.scheme))
-                    .children(Scheme::ALL.map(|s| Radio::new(s.key()).label(label(s.key()))))
+                    .children(
+                        Scheme::ALL
+                            .map(|s| Radio::new(s.key()).label(label(terminal::scheme_label(s)))),
+                    )
                     .on_change(cx.listener(|form, ix, _, cx| {
                         form.scheme = Scheme::ALL[*ix];
                         cx.notify();
@@ -150,7 +167,7 @@ impl Render for ColorsForm {
                 d.child(
                     Checkbox::new("remember-scheme")
                         .checked(self.remember)
-                        .label(label("remember_colors"))
+                        .label(label("layout.remember_colors"))
                         .on_change(cx.listener(|form, checked, _, cx| {
                             form.remember = *checked;
                             cx.notify();
@@ -161,7 +178,7 @@ impl Render for ColorsForm {
                 d.child(
                     div()
                         .text_color(cx.theme().muted_foreground)
-                        .child(label("new_session_colors")),
+                        .child(label("terminal.colors.hint")),
                 )
             })
     }
@@ -199,10 +216,10 @@ impl Workspace {
             self.settings.startup
         };
         let (title, ok) = match purpose {
-            Purpose::FirstRun => ("first_run", "start"),
-            Purpose::Current => ("workspace_view", "apply"),
-            Purpose::Remember => ("remember_view", "save_view"),
-            Purpose::Startup => ("startup_view", "save_view"),
+            Purpose::FirstRun => ("startup.first_run", "common.start"),
+            Purpose::Current => ("layout.workspace", "common.apply"),
+            Purpose::Remember => ("layout.remember", "layout.save"),
+            Purpose::Startup => ("startup.view", "layout.save"),
         };
         let form = cx.new(|_| LayoutForm {
             choices,
@@ -224,7 +241,7 @@ impl Workspace {
                         Button::new("startup-presets")
                             .ghost()
                             .icon(assets::IconName::FolderOpen)
-                            .label(label("startup_preferences"))
+                            .label(label("startup.preferences"))
                             .on_click(move |_, win, cx| {
                                 let owner = owner.clone();
                                 win.close_dialog(cx);
@@ -363,9 +380,9 @@ impl Workspace {
             let owner = owner.clone();
             dialog
                 .confirm()
-                .title(label("terminal_colors"))
+                .title(label("terminal.colors.title"))
                 .child(form.clone())
-                .footer(commands::buttons("apply"))
+                .footer(commands::buttons("common.apply"))
                 .on_ok(move |_, _, cx| {
                     let scheme = form.read(cx).scheme;
                     if form.read(cx).remember {

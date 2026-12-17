@@ -127,7 +127,7 @@ impl Workspace {
                 .overlay_closable(false)
                 .width((viewport.width - rem * 2.).min(rem * 74.))
                 .h((viewport.height - rem * 2.).min(rem * 50.))
-                .title(label("import_settings"))
+                .title(label("import.settings"))
                 .child(form.clone())
                 .footer(form.update(cx, |w, cx| w.footer(cx)))
         });
@@ -148,7 +148,7 @@ impl Wizard {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(label("import_pick").into()),
+            prompt: Some(label("import.pick").into()),
         });
         cx.spawn_in(win, async move |owner, cx| {
             let picked = picker.await;
@@ -223,7 +223,7 @@ impl Wizard {
         };
         let live = &owner.read(cx).settings;
         let result = if serde_json::to_value(live).ok() != serde_json::to_value(&self.base).ok() {
-            Err(io::Error::other(label("import_stale")))
+            Err(io::Error::other(label("import.stale")))
         } else {
             publish(live, &self.original, preview.draft.clone())
         };
@@ -233,13 +233,13 @@ impl Wizard {
                     if let Some(next) = settings {
                         w.install_import(next, cx);
                     }
-                    w.notice = Some(label("import_done"));
+                    w.notice = Some(label("import.done"));
                     cx.notify();
                 });
                 win.close_dialog(cx);
             }
             Err(e) => {
-                self.error = Some(format!("{} · {e}", label("settings_error")));
+                self.error = Some(format!("{} · {e}", label("settings.error")));
                 cx.notify();
             }
         }
@@ -256,7 +256,7 @@ impl Wizard {
             .when(any, |d| {
                 d.child(
                     Button::new("import-open-tabs")
-                        .label(label("import_open_tabs"))
+                        .label(label("import.open_tabs"))
                         .on_click(cx.listener(|s, _, win, cx| {
                             win.close_dialog(cx);
                             let _ = s.owner.update(cx, |w, cx| w.open_imported(win, cx));
@@ -265,13 +265,13 @@ impl Wizard {
             })
             .child(
                 Button::new("import-cancel")
-                    .label(label("cancel"))
+                    .label(label("common.cancel"))
                     .on_click(|_, win, cx| win.close_dialog(cx)),
             )
             .child(
                 Button::new("import-apply")
                     .primary()
-                    .label(label("apply"))
+                    .label(label("common.apply"))
                     .disabled(self.preview.as_ref().is_none_or(|p| p.changes.is_empty()))
                     .on_click(cx.listener(|s, _, win, cx| s.apply(win, cx))),
             )

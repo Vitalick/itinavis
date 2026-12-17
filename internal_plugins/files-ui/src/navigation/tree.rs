@@ -77,7 +77,7 @@ impl FolderTree {
         div()
             .id("folders")
             .role(Role::Tree)
-            .aria_label(label("folder_tree"))
+            .aria_label(label("files.folders.tree"))
             .w(rems(17.))
             .max_w(relative(0.38))
             .flex_shrink_0()
@@ -216,9 +216,9 @@ impl FilePane {
                 let expanded = matches!(row.state, Branch::Open);
                 let hover = cx.theme().list_hover;
                 let action = label(if expanded {
-                    "collapse_folder"
+                    "files.folders.collapse"
                 } else {
-                    "expand_folder"
+                    "files.folders.expand"
                 });
                 let item = self.entry_name(&path, true);
                 let style = self.options.selection;

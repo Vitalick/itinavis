@@ -178,9 +178,9 @@ async fn shortcut_opens_properties_for_one_item_and_copies_native_path_and_uri(
         cx.run_until_parked();
     }
     for (button, expected) in [
-        ("prop_copy_path", file.display().to_string()),
+        ("properties.copy_path", file.display().to_string()),
         (
-            "prop_copy_uri",
+            "properties.copy_uri",
             url::Url::from_file_path(&file).unwrap().to_string(),
         ),
     ] {

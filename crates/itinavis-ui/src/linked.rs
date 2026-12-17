@@ -123,7 +123,7 @@ fn corresponding(
 impl Workspace {
     pub(super) fn link_folders(&mut self, cx: &mut Context<Self>) {
         if self.linked.take().is_some() {
-            self.notice = Some(label("link_off"));
+            self.notice = Some(label("navigation.disabled"));
         } else if let Some(roots) = self.sync_pair(cx)
             && let Some(other) = self.layout.neighbor(self.group(self.active))
         {
@@ -132,7 +132,7 @@ impl Workspace {
                 .iter()
                 .any(|id| self.files[id].pane.read(cx).path_locked() || self.locked(*id, cx))
             {
-                self.notice = Some(label("tab_path_locked"));
+                self.notice = Some(label("tabs.status.path_locked"));
             } else {
                 self.linked = Some(Pair {
                     tabs,
@@ -141,7 +141,7 @@ impl Workspace {
                     roots,
                     pending: None,
                 });
-                self.notice = Some(label("link_on"));
+                self.notice = Some(label("navigation.enabled"));
             }
         }
         cx.notify();
@@ -167,7 +167,7 @@ impl Workspace {
             })
         {
             self.linked = None;
-            self.notice = Some(label("link_off"));
+            self.notice = Some(label("navigation.disabled"));
             return;
         }
         let pane = self.files[&id].pane.read(cx);
@@ -183,7 +183,7 @@ impl Workspace {
             || self.solo
         {
             self.linked = None;
-            self.notice = Some(label("link_off"));
+            self.notice = Some(label("navigation.disabled"));
             return;
         }
         let source = pane.folder().clone();
@@ -212,7 +212,7 @@ impl Workspace {
                 }
                 if !ok {
                     w.linked = None;
-                    w.notice = Some(label("link_missing"))
+                    w.notice = Some(label("navigation.missing"))
                 }
                 cx.notify();
             });

@@ -20,7 +20,10 @@ impl Tab {
         self.doc
             .file()
             .and_then(|f| f.source.transfer_name(&f.path).ok())
-            .map_or_else(|| label("doc_draft"), |s| s.to_string_lossy().to_string())
+            .map_or_else(
+                || label("editor.draft"),
+                |s| s.to_string_lossy().to_string(),
+            )
     }
     fn dirty(&self, cx: &App) -> bool {
         self.doc.body() != self.input.read(cx).value().as_str()
@@ -86,9 +89,9 @@ impl Workspace {
     ) {
         let owner = cx.weak_entity();
         let explanation = size.map_or_else(
-            || label("doc_load_unknown"),
+            || label("editor.load_unknown"),
             |n| {
-                label("doc_load_full")
+                label("editor.load_full")
                     .replace("{size}", &self.settings.viewers.size_units.format(n))
             },
         );
@@ -96,10 +99,10 @@ impl Workspace {
             let (owner, file) = (owner.clone(), file.clone());
             dialog
                 .confirm()
-                .title(label("edit"))
+                .title(label("common.edit"))
                 .child(div().truncate().child(file.display_path()))
                 .child(explanation.clone())
-                .footer(commands::buttons("open"))
+                .footer(commands::buttons("common.open"))
                 .on_ok(move |_, win, cx| {
                     let _ = owner.update(cx, |w, cx| w.read_document(file.clone(), None, win, cx));
                     true
@@ -133,7 +136,7 @@ impl Workspace {
                         w.confirm_edit(file, None, win, cx);
                     }
                     Err(e) => {
-                        w.notice = Some(format!("{} · {e}", label("doc_error")));
+                        w.notice = Some(format!("{} · {e}", label("editor.versions.error")));
                         cx.notify();
                     }
                 }
@@ -196,7 +199,7 @@ impl EventEmitter<Closed> for Documents {}
 
 fn first_change(a: &str, b: &str) -> String {
     if a == b {
-        return label("doc_equal");
+        return label("editor.versions.equal");
     }
     let line = a
         .split('\n')
@@ -204,7 +207,7 @@ fn first_change(a: &str, b: &str) -> String {
         .take_while(|(a, b)| a == b)
         .count()
         + 1;
-    format!("{} {line}", label("doc_line"))
+    format!("{} {line}", label("editor.versions.line"))
 }
 
 impl Documents {
@@ -322,8 +325,8 @@ impl Documents {
         win.open_alert_dialog(cx, move |dlg, _, _| {
             let weak = weak.clone();
             dlg.confirm()
-                .title(label("doc_unsaved"))
-                .footer(commands::buttons("doc_discard"))
+                .title(label("editor.unsaved"))
+                .footer(commands::buttons("editor.discard"))
                 .on_ok(move |_, win, cx| {
                     let _ = weak.update(cx, |ed, cx| {
                         if all || ed.tabs.len() == 1 {
@@ -360,9 +363,9 @@ impl Documents {
                 let weak = weak.clone();
                 dialog
                     .confirm()
-                    .title(label("doc_confirm_save"))
+                    .title(label("editor.confirm_save"))
                     .child(target.clone())
-                    .footer(commands::buttons("doc_save"))
+                    .footer(commands::buttons("editor.save"))
                     .on_ok(move |_, win, cx| {
                         let _ = weak.update(cx, |ed, cx| {
                             if ed.tabs[ed.active].input.entity_id() == input {
@@ -374,7 +377,7 @@ impl Documents {
             });
             return;
         }
-        let input = cx.new(|cx| InputState::new(win, cx).placeholder(label("doc_name")));
+        let input = cx.new(|cx| InputState::new(win, cx).placeholder(label("editor.name")));
         let weak = cx.weak_entity();
         let folder = if tab.elevated() {
             format!("SUDO · {}", tab.doc.folder.display_path())
@@ -387,10 +390,10 @@ impl Documents {
             let weak = weak.clone();
             let field = input.clone();
             dlg.confirm()
-                .title(label("doc_save_as"))
-                .footer(commands::buttons("doc_save"))
+                .title(label("editor.save_as"))
+                .footer(commands::buttons("editor.save"))
                 .child(folder.clone())
-                .child(Input::new(&input).aria_label(label("doc_name")))
+                .child(Input::new(&input).aria_label(label("editor.name")))
                 .on_ok(move |_, win, cx| {
                     let name = field.read(cx).value();
                     if name.is_empty() {
@@ -435,18 +438,18 @@ impl Documents {
                             .update(cx, |w, cx| w.refresh_location(&saved.folder, cx));
                         ed.tabs[ix].doc = Arc::new(saved);
                         ed.tabs[ix].compare = None;
-                        label("doc_saved")
+                        label("editor.versions.saved")
                     }
                     Err(e) => {
                         let error = match e.kind() {
-                            io::ErrorKind::AlreadyExists => label("doc_conflict"),
+                            io::ErrorKind::AlreadyExists => label("editor.versions.conflict"),
                             io::ErrorKind::PermissionDenied
                                 if ed.tabs[ix].doc.folder.source.publication()
                                     == Publication::Staged =>
                             {
-                                format!("{} · {e}", label("doc_save_denied"))
+                                format!("{} · {e}", label("editor.versions.save_denied"))
                             }
-                            _ => format!("{} · {e}", label("doc_save_error")),
+                            _ => format!("{} · {e}", label("editor.versions.save_error")),
                         };
                         ed.tabs[ix].save_error = Some(error);
                         String::new()
@@ -478,7 +481,11 @@ impl Documents {
         let ix = self.active;
         let tab = &mut self.tabs[ix];
         let doc = tab.doc.clone();
-        let key = if current { "doc_current" } else { "doc_base" };
+        let key = if current {
+            "editor.versions.current"
+        } else {
+            "editor.versions.base"
+        };
         if tab.compare.as_ref().is_some_and(|(_, k)| *k == key) {
             tab.compare = None;
             cx.notify();
@@ -531,7 +538,7 @@ impl Documents {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(label("open").into()),
+            prompt: Some(label("common.open").into()),
         });
         cx.spawn_in(win, async move |owner, cx| {
             let Ok(Ok(Some(mut paths))) = picker.await else {
@@ -548,7 +555,7 @@ impl Documents {
             let _ = owner.update_in(cx, |ed, win, cx| match result {
                 Ok(doc) => ed.add(doc, win, cx),
                 Err(e) => {
-                    ed.notice = format!("{} · {e}", label("doc_error"));
+                    ed.notice = format!("{} · {e}", label("editor.versions.error"));
                     cx.notify();
                 }
             });
@@ -623,7 +630,7 @@ impl Render for Documents {
             return surface
                 .when(self.busy || !self.notice.is_empty(), |d| {
                     d.child(if self.busy {
-                        label("working")
+                        label("status.working")
                     } else {
                         self.notice.clone()
                     })
@@ -633,14 +640,16 @@ impl Render for Documents {
                         .flex()
                         .gap_1()
                         .child(
-                            button("edit")
+                            button("common.edit")
                                 .on_click(cx.listener(|ed, _, win, cx| ed.toggle_mode(win, cx))),
                         )
-                        .child(button("doc_close").on_click(cx.listener(|ed, _, win, cx| {
-                            if ed.close(false, win, cx) {
-                                cx.emit(Closed);
-                            }
-                        }))),
+                        .child(
+                            button("editor.close").on_click(cx.listener(|ed, _, win, cx| {
+                                if ed.close(false, win, cx) {
+                                    cx.emit(Closed);
+                                }
+                            })),
+                        ),
                 )
                 .child(div().flex_1().min_h_0().child(preview.clone()));
         }
@@ -654,70 +663,77 @@ impl Render for Documents {
                         itinavis_plugins::enabled(itinavis_plugins::Plugin::Viewer),
                         |d| {
                             d.child(
-                                button("preview").on_click(
+                                button("common.preview").on_click(
                                     cx.listener(|ed, _, win, cx| ed.toggle_mode(win, cx)),
                                 ),
                             )
                         },
                     )
-                    .child(button("doc_new").on_click(cx.listener(|ed, _, win, cx| {
+                    .child(button("editor.new").on_click(cx.listener(|ed, _, win, cx| {
                         ed.add(
                             Document::draft(ed.tabs[ed.active].doc.folder.clone()),
                             win,
                             cx,
                         )
                     })))
-                    .child(button("open").on_click(cx.listener(|ed, _, win, cx| ed.pick(win, cx))))
                     .child(
-                        button("doc_save")
+                        button("common.open")
+                            .on_click(cx.listener(|ed, _, win, cx| ed.pick(win, cx))),
+                    )
+                    .child(
+                        button("editor.save")
                             .primary()
                             .disabled(!writable || self.busy)
                             .tooltip(itinavis::shortcut("Ctrl+S"))
                             .on_click(cx.listener(|ed, _, win, cx| ed.save(false, win, cx))),
                     )
                     .child(
-                        button("doc_save_as")
+                        button("editor.save_as")
                             .disabled(!writable || self.busy)
                             .tooltip(itinavis::shortcut("Ctrl+Shift+S"))
                             .on_click(cx.listener(|ed, _, win, cx| ed.save(true, win, cx))),
                     )
                     .child(
-                        button("doc_base")
+                        button("editor.versions.base")
                             .on_click(cx.listener(|ed, _, win, cx| ed.compare(false, win, cx))),
                     )
-                    .child(button("doc_wrap").selected(tab.wrap).on_click(cx.listener(
-                        |ed, _, win, cx| {
-                            let tab = &mut ed.tabs[ed.active];
-                            tab.wrap = !tab.wrap;
-                            for state in std::iter::once(&tab.input)
-                                .chain(tab.compare.as_ref().map(|(state, _)| state))
-                            {
-                                state.update(cx, |s, cx| s.set_soft_wrap(tab.wrap, win, cx));
-                            }
-                            cx.notify();
-                        },
-                    )))
                     .child(
-                        button("doc_regex")
+                        button("editor.wrap")
+                            .selected(tab.wrap)
+                            .on_click(cx.listener(|ed, _, win, cx| {
+                                let tab = &mut ed.tabs[ed.active];
+                                tab.wrap = !tab.wrap;
+                                for state in std::iter::once(&tab.input)
+                                    .chain(tab.compare.as_ref().map(|(state, _)| state))
+                                {
+                                    state.update(cx, |s, cx| s.set_soft_wrap(tab.wrap, win, cx));
+                                }
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        button("editor.search.regex")
                             .on_click(cx.listener(|ed, _, win, cx| ed.regex(false, win, cx))),
                     )
                     .when(writable, |d| {
                         d.child(
-                            button("doc_regex_replace")
+                            button("editor.search.regex_replace")
                                 .on_click(cx.listener(|ed, _, win, cx| ed.regex(true, win, cx))),
                         )
                     })
                     .when(tab.doc.file().is_some(), |d| {
                         d.child(
-                            button("doc_current")
+                            button("editor.versions.current")
                                 .on_click(cx.listener(|ed, _, win, cx| ed.compare(true, win, cx))),
                         )
                     })
-                    .child(button("doc_close").on_click(cx.listener(|ed, _, win, cx| {
-                        if ed.close(false, win, cx) {
-                            cx.emit(Closed)
-                        }
-                    }))),
+                    .child(
+                        button("editor.close").on_click(cx.listener(|ed, _, win, cx| {
+                            if ed.close(false, win, cx) {
+                                cx.emit(Closed)
+                            }
+                        })),
+                    ),
             )
             .child(
                 div()
@@ -758,7 +774,7 @@ impl Render for Documents {
                     .gap_2()
                     .flex_wrap()
                     .child(tab.doc.format())
-                    .when(!writable, |d| d.child(label("storage_ro")))
+                    .when(!writable, |d| d.child(label("storage.ro")))
                     .when_some(tab.compare.as_ref(), |d, (other, key)| {
                         d.child(format!(
                             "{} · {}",
@@ -767,7 +783,7 @@ impl Render for Documents {
                         ))
                     })
                     .child(if self.busy {
-                        label("working")
+                        label("status.working")
                     } else {
                         self.notice.clone()
                     }),

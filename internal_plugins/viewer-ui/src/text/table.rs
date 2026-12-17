@@ -88,7 +88,7 @@ impl State {
                     one_line(&column.title)
                 };
                 let active = self.sort.filter(|order| order.column == i);
-                let heading = format!("{} · {name}", label("file_sort_by"));
+                let heading = format!("{} · {name}", label("files.sort_by"));
                 div()
                     .id(("preview-column", i))
                     .role(Role::Button)
@@ -194,9 +194,9 @@ impl State {
                     .when(count == 0, |d| {
                         d.child(div().p_2().text_color(t.muted_foreground).child(label(
                             if query.is_empty() {
-                                "emptyfile"
+                                "viewer.empty"
                             } else {
-                                "doc_no_matches"
+                                "editor.search.no_matches"
                             },
                         )))
                     })
