@@ -345,6 +345,22 @@ impl FileSource for Remote {
     fn parallel_tree_reads(&self) -> bool {
         self.0.client.plugin == Plugin::Sftp
     }
+    fn du_summary(
+        &self,
+        root: &Path,
+        check: &dyn Fn() -> io::Result<()>,
+    ) -> io::Result<Option<FolderSummary>> {
+        if !self.1.du_summary || !self.parallel_tree_reads() || self.is_elevated() {
+            return Ok(None);
+        }
+        self.0.with(
+            Request::DuSummary(root.into()),
+            Context {
+                advance: Some(&mut |_| check()),
+                ..Default::default()
+            },
+        )
+    }
     fn flat_tree(
         &self,
         p: &Path,

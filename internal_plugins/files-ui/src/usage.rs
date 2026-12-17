@@ -6,7 +6,7 @@ use gpui_kit::component::{
     menu::PopupMenuItem,
     tooltip::Tooltip,
 };
-use itinavis_analysis::{Node, Report};
+use itinavis_analysis::{Node, Report, ScanMethod};
 use itinavis_ui_components::DropdownMenu;
 use std::{collections::HashMap, fmt::Write as _};
 
@@ -24,6 +24,15 @@ pub(super) use traversal::Pending;
 mod tests;
 
 use layout::{MAX_DEPTH, Region, Target, Tile};
+
+pub(super) fn method_label(method: ScanMethod) -> Option<String> {
+    Some(label(match method {
+        ScanMethod::Standard => return None,
+        ScanMethod::SshDu => "usage.method.du",
+        ScanMethod::SshFind => "usage.method.find",
+        ScanMethod::Sftp => "usage.method.sftp",
+    }))
+}
 
 fn grouped_bytes(bytes: u64, russian: bool) -> String {
     let digits = bytes.to_string();

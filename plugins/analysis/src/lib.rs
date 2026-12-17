@@ -34,7 +34,7 @@ pub trait Analyzer: Send + Sync {
     }
 }
 
-/// Totals always use the built-in metadata walker. For detailed local maps,
+/// Totals can use a server-side summary. For detailed local maps,
 /// `ITINAVIS_SIZE_ANALYZER` can name a trusted executable by absolute path
 /// or a path under the application's `plugins/` directory. It takes precedence
 /// over installed `size-map` adapters.
@@ -94,9 +94,19 @@ pub struct Node {
     pub complete: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ScanMethod {
+    #[default]
+    Standard,
+    SshDu,
+    SshFind,
+    Sftp,
+}
+
 #[derive(Debug, Default)]
 #[non_exhaustive]
 pub struct Report {
+    pub method: ScanMethod,
     pub progress: Progress,
     /// Only immediate names, never paths to open. Match against the live listing.
     pub sizes: HashMap<OsString, u64>,
@@ -267,6 +277,26 @@ impl Analyzer for FolderSize {
         if (root.source.as_ref() as &dyn std::any::Any).is::<LocalFiles>() {
             return count_local(root, scan);
         }
+        if root.source.parallel_tree_reads() && !root.source.is_elevated() {
+            scan.check()?;
+            scan.set_method(ScanMethod::SshDu);
+            let summary = root.source.du_summary(&root.path, &|| scan.check())?;
+            scan.check()?;
+            if let Some(total) = summary {
+                let progress = Progress {
+                    bytes: total.bytes,
+                    files: total.files,
+                    folders: total.folders,
+                    skipped: total.skipped,
+                };
+                scan.publish(progress);
+                return Ok(Report {
+                    method: ScanMethod::SshDu,
+                    progress,
+                    ..Default::default()
+                });
+            }
+        }
         walk::<false>(root, scan, &HashMap::new())
     }
     fn breakdown(&self, root: &Location, scan: &Scan) -> io::Result<Report> {
@@ -356,7 +386,10 @@ fn walk<const DETAILS: bool>(
         parent: None,
         row: None,
     }];
-    let mut report = Report::default();
+    let mut report = Report {
+        method: scan.method(),
+        ..Default::default()
+    };
     while let Some((
         Pending {
             directory,

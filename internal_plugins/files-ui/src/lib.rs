@@ -1767,12 +1767,20 @@ impl FilePane {
                         .when_some(self.scan.as_ref(), |d, job| {
                             let path = job.path.clone();
                             let name = self.entry_name(&job.path, true);
-                            d.child(div().min_w_0().truncate().child(format!(
-                                "{name} · {} · {}",
-                                label("usage.scanning"),
-                                job.scan.progress().files
-                            )))
-                            .child(
+                            let method = job.scan.method();
+                            let text = if method == itinavis_analysis::ScanMethod::SshDu {
+                                format!("{} · {name}", label("usage.method.du"))
+                            } else {
+                                let prefix = usage::method_label(method)
+                                    .map(|s| format!("{s} · "))
+                                    .unwrap_or_default();
+                                format!(
+                                    "{prefix}{name} · {} · {}",
+                                    label("usage.scanning"),
+                                    job.scan.progress().files
+                                )
+                            };
+                            d.child(div().min_w_0().truncate().child(text)).child(
                                 Button::new("stop-scan")
                                     .small()
                                     .ghost()

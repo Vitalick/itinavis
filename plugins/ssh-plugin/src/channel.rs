@@ -148,7 +148,20 @@ pub unsafe extern "C" fn itinavis_ssh_tree_v1(
     sink: TreeSink,
 ) -> bool {
     // SAFETY: called with the same borrowed input and sink as the export.
-    unsafe { scan(id, path, len, sink, false) }
+    unsafe { scan(id, path, len, sink, Scan::Tree) }
+}
+
+/// # Safety
+/// The path and sink must obey the same lifetime rules as itinavis_ssh_tree_v1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn itinavis_ssh_du_v1(
+    id: u64,
+    path: *const u8,
+    len: usize,
+    sink: TreeSink,
+) -> bool {
+    // SAFETY: the inputs are borrowed only for this call.
+    unsafe { scan(id, path, len, sink, Scan::Du) }
 }
 
 /// # Safety
@@ -162,16 +175,26 @@ pub unsafe extern "C" fn itinavis_ssh_search_text_v1(
     sink: TreeSink,
 ) -> bool {
     // SAFETY: called with the same borrowed input and sink as the export.
-    unsafe { scan(id, request, len, sink, true) }
+    unsafe { scan(id, request, len, sink, Scan::Search) }
 }
 
-unsafe fn scan(id: u64, data: *const u8, len: usize, sink: TreeSink, text: bool) -> bool {
+enum Scan {
+    Tree,
+    Du,
+    Search,
+}
+
+unsafe fn scan(id: u64, data: *const u8, len: usize, sink: TreeSink, mode: Scan) -> bool {
     catch_unwind(AssertUnwindSafe(|| {
         let Ok(src) = get::<Source>(id) else {
             return false;
         };
         // Never substitute a non-elevated shell for the sudo SFTP view.
-        let limit = if text { SEARCH_LIMIT } else { TREE_PATH_LIMIT };
+        let limit = if matches!(mode, Scan::Search) {
+            SEARCH_LIMIT
+        } else {
+            TREE_PATH_LIMIT
+        };
         if src.elevated || data.is_null() || len > limit {
             return false;
         }
@@ -187,15 +210,13 @@ unsafe fn scan(id: u64, data: *const u8, len: usize, sink: TreeSink, text: bool)
                 Err(std::io::ErrorKind::Interrupted.into())
             }
         };
-        if text {
-            src.connection
-                .stream_search(request, &|| emit(&[]), emit)
-                .is_ok()
-        } else {
-            src.connection
-                .stream_tree(request, &|| emit(&[]), emit)
-                .is_ok()
+        let check = || emit(&[]);
+        match mode {
+            Scan::Tree => src.connection.stream_tree(request, &check, emit),
+            Scan::Du => src.connection.stream_du(request, &check, emit),
+            Scan::Search => src.connection.stream_search(request, &check, emit),
         }
+        .is_ok()
     }))
     .unwrap_or(false)
 }

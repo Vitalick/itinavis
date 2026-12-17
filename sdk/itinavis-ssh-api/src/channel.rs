@@ -47,6 +47,11 @@ pub const TREE_PATH_LIMIT: usize = 4096;
 pub type Tree = unsafe extern "C" fn(u64, *const u8, usize, TreeSink) -> bool;
 pub type BindTree = unsafe extern "C" fn(Tree);
 
+/// Same call and cancellation contract as Tree. Returns a numeric summary
+/// followed by the top-level inventory for comparison with the SFTP namespace.
+pub type Du = Tree;
+pub type BindDu = unsafe extern "C" fn(Du);
+
 /// Optional text scan ABI, independent of both stream and tree versions.
 /// The request is bounded UTF-8 lines (mode, literal, absolute file paths).
 /// Only matching path names and control records may leave the SSH provider.

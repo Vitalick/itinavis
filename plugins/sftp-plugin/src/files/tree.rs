@@ -1,12 +1,69 @@
 //! Parse GNU find's NUL-delimited metadata. Reject the entire snapshot on
 //! disagreement with SFTP, malformed paths or a truncated record.
 use super::{Entry, FileSource, Kind, Path, Remote, child, io, wire};
-use itinavis_files::{TreeListing, TreeUpdate};
+use itinavis_files::{FolderSummary, TreeListing, TreeUpdate};
 use std::{
     collections::{HashMap, HashSet},
     io::ErrorKind::InvalidData,
     time::{Duration, UNIX_EPOCH},
 };
+
+fn summary_line(line: &[u8]) -> io::Result<FolderSummary> {
+    let text = str::from_utf8(line).map_err(|_| InvalidData)?;
+    let mut fields = text.split(' ');
+    let mut number = || {
+        fields
+            .next()
+            .and_then(|v| v.parse::<u64>().ok())
+            .ok_or(InvalidData)
+    };
+    let summary = FolderSummary {
+        bytes: number()?,
+        files: number()?,
+        folders: number()?,
+        skipped: number()?,
+    };
+    if fields.next().is_some() || summary.folders == 0 || (summary.files == 0 && summary.bytes != 0)
+    {
+        return Err(InvalidData.into());
+    }
+    Ok(summary)
+}
+
+pub(super) fn summary(
+    remote: &Remote,
+    root: &Path,
+    check: &dyn Fn() -> io::Result<()>,
+) -> io::Result<FolderSummary> {
+    let dir = remote.transfer_info(root)?.ok_or(InvalidData)?;
+    if dir.kind != Kind::Folder {
+        return Err(InvalidData.into());
+    }
+    let mut inventory = Inventory::default();
+    let mut header = Vec::new();
+    let mut summary = None;
+    remote.connection.du(&wire(root)?, check, &mut |mut data| {
+        if summary.is_none() {
+            let end = data.iter().position(|&b| b == b'\n').unwrap_or(data.len());
+            if header.len() + end > 96 {
+                return Err(InvalidData.into());
+            }
+            header.extend_from_slice(&data[..end]);
+            if end == data.len() {
+                return Ok(());
+            }
+            summary = Some(summary_line(&header)?);
+            data = &data[end + 1..];
+        }
+        inventory.feed(&dir, data, &mut |_| {})
+    })?;
+    let tree = inventory.finish(&mut |_| {})?;
+    let actual = remote.list_checked(root, check)?;
+    if !matches_root(&actual, &tree[root]) {
+        return Err(InvalidData.into());
+    }
+    summary.ok_or_else(|| InvalidData.into())
+}
 
 pub(super) fn snapshot(
     remote: &Remote,
@@ -224,6 +281,23 @@ mod tests {
 
     fn record(kind: &str, name: &str) -> String {
         format!("{kind}\0{}\0{}\0{name}\0", 11, "19.001")
+    }
+
+    #[test]
+    fn summary_requires_a_complete_bounded_total_and_a_root() {
+        let total = summary_line(b"8123 3 2 0").unwrap();
+        assert_eq!((total.bytes, total.files, total.folders), (8123, 3, 2));
+        assert_eq!(summary_line(b"0 0 1 0").unwrap().files, 0);
+        for bad in [
+            "",
+            "8 1 1",
+            "8 0 1 0",
+            "0 0 0 0",
+            "1 1 1 0 extra",
+            "18446744073709551616 1 1 0",
+        ] {
+            assert!(summary_line(bad.as_bytes()).is_err());
+        }
     }
 
     #[test]

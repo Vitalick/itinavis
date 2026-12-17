@@ -4,8 +4,8 @@
 mod client;
 mod provider;
 use itinavis_files::{
-    Entry, EntryMetadata, FileSource, Kind, Listing, Location, Publication, TreeListing,
-    TreeUpdate,
+    Entry, EntryMetadata, FileSource, FolderSummary, Kind, Listing, Location, Publication,
+    TreeListing, TreeUpdate,
     versions::{History, Revision, VersionStore},
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -130,6 +130,8 @@ struct Descriptor {
     tree_updates: bool,
     #[serde(default)]
     search_text: bool,
+    #[serde(default)]
+    du_summary: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -147,6 +149,7 @@ enum Request {
     Tree(PathBuf),
     Flat(PathBuf),
     FlatObserved(PathBuf),
+    DuSummary(PathBuf),
     SearchText(PathBuf, Vec<PathBuf>, String, bool),
     Link(PathBuf),
     Info(PathBuf),

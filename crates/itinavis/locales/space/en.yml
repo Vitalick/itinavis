@@ -5,6 +5,11 @@ usage:
   scanning: "Files scanned"
   space: "Space · Calculate or cancel"
 
+  method:
+    du: "Size over SSH · du"
+    find: "Tree over SSH · find"
+    sftp: "Scanning folders over SFTP"
+
   analysis:
     all: "Of total space"
     current_tab: "Analyze current folder in a new tab"

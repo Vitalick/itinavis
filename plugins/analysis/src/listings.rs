@@ -1,6 +1,6 @@
 //! A single consumer owns the tree and its counters. Providers that support
 //! independent checked reads may overlap directory round trips on one mount.
-use super::{Location, Pending, Report, Scan};
+use super::{Location, Pending, Report, Scan, ScanMethod};
 use itinavis_files::{Entry, FileSource, TreeListing};
 use std::{
     collections::HashMap,
@@ -40,6 +40,13 @@ impl<'a> Listings<'a> {
         details: bool,
     ) -> io::Result<Self> {
         let parallel = root.source.parallel_tree_reads();
+        if parallel {
+            scan.set_method(if has_cache || root.source.is_elevated() {
+                ScanMethod::Sftp
+            } else {
+                ScanMethod::SshFind
+            });
+        }
         // A whole-tree export cannot skip the subtrees already in the cache.
         let flat = if parallel && has_cache {
             None
@@ -55,6 +62,9 @@ impl<'a> Listings<'a> {
             root.source.flat_tree(&root.path, &|| scan.check())?
         };
         scan.check()?;
+        if parallel && flat.is_none() {
+            scan.set_method(ScanMethod::Sftp);
+        }
         let local = (root.source.as_ref() as &dyn std::any::Any).is::<super::LocalFiles>();
         let pool = if flat.is_none() && (parallel || (details && local && scan.threads() > 1)) {
             Some(Pool::new(&root.source, scan)?)

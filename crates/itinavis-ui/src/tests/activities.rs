@@ -17,6 +17,91 @@ fn assert_report_layout(win: &gpui_kit::Window) {
 }
 
 #[gpui_kit::test]
+async fn tools_share_the_overflowing_strip_with_their_source(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("one.txt"), "one").unwrap();
+    std::fs::write(dir.path().join("two.txt"), "two").unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: dir.path().to_owned(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::open_workspace(folder, true, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(760.), px(750.)));
+    cx.run_until_parked();
+    let source = cx
+        .update_window(window, |_, win, cx| {
+            workspace.update(cx, |w, cx| {
+                w.settings.show_tabs = false;
+                for _ in 0..7 {
+                    w.create_tab(w.active, None, win, cx);
+                }
+                w.active
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let mut tools = Vec::new();
+    for action in [
+        "down",
+        "ctrl-a",
+        "ctrl-m",
+        "source",
+        "ctrl-shift-s",
+        "activity.current",
+        "source",
+        "ctrl-f",
+    ] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            match action {
+                "source" => win.click(("tab", source), cx),
+                "activity.current" => win.click(action, cx),
+                _ => win.press(action, cx),
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        if matches!(action, "ctrl-m" | "activity.current" | "ctrl-f") {
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                let w = workspace.read(cx);
+                let id = w.active;
+                let group = &w.groups[&w.group(source)];
+                assert!(w.active_pane(cx).is_activity(), "{action}");
+                assert_eq!(group.tabs[8], id);
+                assert_eq!(group.tabs[7], source);
+                assert!(win.try_find("activity-strip").is_none());
+                let origin = win.find(("tab", source)).bounds();
+                let tab = win.find(("tab", id)).bounds();
+                assert!(origin.right() <= tab.left() && origin.top() < tab.bottom());
+                assert!(
+                    tab.size.width < win.find(("strip", w.group(source))).bounds().size.width / 2.
+                );
+                tools.push(id);
+            })
+            .unwrap();
+        }
+    }
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        for tool in tools {
+            assert!(win.find(("tab", tool)).visible());
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn search_tabs_keep_independent_queries_and_return_to_the_source(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     for name in ["first.txt", "second.txt", "only.log"] {

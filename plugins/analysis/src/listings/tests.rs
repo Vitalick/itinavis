@@ -13,6 +13,70 @@ struct Remote {
     checked: Mutex<Vec<PathBuf>>,
 }
 
+#[test]
+fn ssh_summary_does_not_list_descendants_and_detailed_maps_use_the_tree() {
+    use itinavis_files::FolderSummary;
+    struct Server;
+    impl FileSource for Server {
+        fn is_remote(&self) -> bool {
+            true
+        }
+        fn parallel_tree_reads(&self) -> bool {
+            true
+        }
+        fn du_summary(
+            &self,
+            root: &Path,
+            check: &dyn Fn() -> io::Result<()>,
+        ) -> io::Result<Option<FolderSummary>> {
+            check()?;
+            assert_ne!(root, Path::new("map"));
+            if root == Path::new("cancel") {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            Ok((root == Path::new("quick")).then_some(FolderSummary {
+                bytes: 101,
+                files: 8,
+                folders: 3,
+                skipped: 0,
+            }))
+        }
+        fn flat_tree(
+            &self,
+            root: &Path,
+            _: &dyn Fn() -> io::Result<()>,
+        ) -> io::Result<Option<TreeListing>> {
+            assert!(root == Path::new("map") || root == Path::new("fallback"));
+            Ok(Some(TreeListing::from([(root.into(), vec![])])))
+        }
+        fn list(&self, _: &Path) -> io::Result<Vec<Entry>> {
+            panic!("unexpected directory walk")
+        }
+        fn open(&self, _: &Path) -> io::Result<Box<dyn Read + Send>> {
+            panic!("no file downloads")
+        }
+    }
+    let root = Location {
+        source: Arc::new(Server),
+        path: "quick".into(),
+    };
+    let scan = Scan::default();
+    let report = Snapshots::default().scan(&root, &scan, false).unwrap();
+    assert_eq!(scan.method(), ScanMethod::SshDu);
+    assert_eq!(report.method, scan.method());
+    assert_eq!(scan.progress().bytes, 101);
+    assert!(report.nodes.is_empty());
+    for (name, details) in [("map", true), ("fallback", false)] {
+        let report = Snapshots::default()
+            .scan(&root.at(name.into()), &Scan::default(), details)
+            .unwrap();
+        assert_eq!(report.method, ScanMethod::SshFind);
+        assert_eq!(!report.nodes.is_empty(), details);
+    }
+    let result = Snapshots::default().scan(&root.at("cancel".into()), &Scan::default(), false);
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Interrupted);
+}
+
 impl FileSource for Remote {
     fn is_remote(&self) -> bool {
         true

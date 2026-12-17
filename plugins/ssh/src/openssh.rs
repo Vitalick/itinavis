@@ -111,7 +111,12 @@ fn live_openssh_tree() {
     assert!(item.metadata.modified.is_some());
     // The stdin protocol deliberately declines a multi-line root. Scan the
     // same metadata through both routes on the same connection.
-    use itinavis_analysis::{Analyzer, FolderSize, Scan};
+    use itinavis_analysis::{Analyzer, FolderSize, Scan, ScanMethod};
+    let quick = FolderSize
+        .analyze(&home.at(root.clone()), &Scan::default())
+        .unwrap();
+    assert_eq!(quick.method, ScanMethod::SshDu);
+    assert!(quick.nodes.is_empty());
     let start = std::time::Instant::now();
     let fast = FolderSize
         .breakdown(&home.at(root.clone()), &Scan::default())
@@ -128,6 +133,9 @@ fn live_openssh_tree() {
         "Tree via SSH: {fast_elapsed:?}, SFTP: {:?}",
         start.elapsed()
     );
+    assert_eq!(quick.progress, fast.progress);
+    assert_eq!(fast.method, ScanMethod::SshFind);
+    assert_eq!(plain.method, ScanMethod::Sftp);
     assert_eq!(plain.progress, fast.progress);
     assert_eq!(plain.sizes, fast.sizes);
     assert_eq!(plain.progress.bytes, 5);

@@ -491,6 +491,14 @@ impl Render for SpaceAnalysis {
             label("usage.analysis.folders"),
             p.folders.saturating_sub(1)
         );
+        let method = self
+            .pending
+            .as_ref()
+            .map(|pending| pending.scan.method())
+            .or_else(|| self.map.as_ref().map(|map| map.report.method));
+        if let Some(method) = method.and_then(method_label) {
+            stats = format!("{method} · {stats}");
+        }
         if running || !elapsed.is_zero() {
             let _ = write!(
                 stats,

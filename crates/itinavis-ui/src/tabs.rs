@@ -69,6 +69,7 @@ impl FileTabView {
 pub(super) struct Group {
     pub active: TabId,
     pub(super) tabs: Vec<TabId>,
+    first_visible: std::cell::Cell<usize>,
     lifts: std::cell::RefCell<lift::Lifts>,
 }
 
@@ -77,6 +78,7 @@ impl Group {
         Self {
             active: id,
             tabs: vec![id],
+            first_visible: Default::default(),
             lifts: Default::default(),
         }
     }

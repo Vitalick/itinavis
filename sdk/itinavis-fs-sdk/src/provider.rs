@@ -108,6 +108,7 @@ impl Call {
                 checked_page: true,
                 tree_updates: true,
                 search_text: true,
+                du_summary: true,
             }),
             Resolve(uri) => Reply::json(fs.resolve_uri(&uri)),
             Storage(p) => Reply::json(fs.storage_path(&p)),
@@ -126,6 +127,7 @@ impl Call {
                 Reply::json(entries)
             }
             Tree(p) => Reply::json(fs.list_tree(&p)?),
+            DuSummary(p) => Reply::json(fs.du_summary(&p, &|| self.progress(0))?),
             Flat(p) => Reply::json(fs.flat_tree(&p, &|| self.progress(0))?),
             SearchText(root, paths, text, case) => {
                 let result = fs.search_text(&root, &paths, &text, case, &|| self.progress(0))?;

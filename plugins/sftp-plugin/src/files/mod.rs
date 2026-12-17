@@ -292,6 +292,24 @@ impl FileSource for Remote {
         true
     }
 
+    fn du_summary(
+        &self,
+        root: &Path,
+        check: &dyn Fn() -> io::Result<()>,
+    ) -> io::Result<Option<itinavis_files::FolderSummary>> {
+        if self.elevated {
+            return Ok(None);
+        }
+        check()?;
+        let result = tree::summary(self, root, check);
+        check()?;
+        match result {
+            Ok(total) => Ok(Some(total)),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => Err(error),
+            Err(_) => Ok(None),
+        }
+    }
+
     fn flat_tree(
         &self,
         root: &Path,

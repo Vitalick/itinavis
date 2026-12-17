@@ -80,6 +80,9 @@ impl FilePane {
             return Some(error.clone());
         }
         if let Some(job) = self.scan.as_ref().filter(|job| job.path == entry.path) {
+            if job.scan.method() == ScanMethod::SshDu {
+                return Some("du…".into());
+            }
             return Some(format!(
                 "… {}",
                 format_size(job.scan.progress().bytes, self.options.exact_bytes)
@@ -259,7 +262,10 @@ impl FilePane {
         if let Some(job) = pane.scan.as_ref().filter(|job| job.path == path) {
             let progress = job.scan.progress();
             info = info
-                .child(label("usage.folder.running"))
+                .child(
+                    method_label(job.scan.method())
+                        .unwrap_or_else(|| label("usage.folder.running")),
+                )
                 .child(
                     div()
                         .text_lg()
@@ -283,6 +289,7 @@ impl FilePane {
         } else if let Some(error) = pane.sizes.errors.get(&path) {
             info = info.child(div().text_color(theme.danger).child(error.clone()));
         } else if let Some((report, root)) = &cached {
+            info = info.children(method_label(report.method));
             let node = &report.nodes[*root];
             info = info.child(
                 div()
@@ -324,6 +331,7 @@ impl FilePane {
             details = true;
             refresh = true;
         } else if let Some(report) = pane.snapshots.total(&location) {
+            info = info.children(method_label(report.method));
             let progress = report.progress;
             info = info
                 .child(

@@ -5,6 +5,11 @@ usage:
   scanning: "Обработано файлов"
   space: "Пробел · Подсчитать или отменить"
 
+  method:
+    du: "Размер по SSH · du"
+    find: "Дерево по SSH · find"
+    sftp: "Обход папок по SFTP"
+
   analysis:
     all: "От всего объёма"
     current_tab: "Текущая папка - анализ в новой вкладке"

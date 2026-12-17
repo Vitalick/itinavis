@@ -124,6 +124,15 @@ fn attach(stream: channel::Stream) -> Result<Location, ConnectError> {
         ) {
             bind_tree(tree);
         }
+        if let (Some(du), Some(bind_du)) = (
+            itinavis_plugins::native_symbol::<channel::Du>(Plugin::Ssh, b"itinavis_ssh_du_v1\0"),
+            itinavis_plugins::native_symbol::<channel::BindDu>(
+                Plugin::Sftp,
+                b"itinavis_sftp_bind_du_v1\0",
+            ),
+        ) {
+            bind_du(du);
+        }
         if let (Some(search), Some(bind_search)) = (
             itinavis_plugins::native_symbol::<channel::SearchText>(
                 Plugin::Ssh,

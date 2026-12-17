@@ -148,6 +148,16 @@ fn check_text_search(folder: &itinavis_files::Location) {
     for (path, mut bytes) in paths.iter().zip(content) {
         source.write_new(path, &mut bytes).unwrap();
     }
+    let summary = source
+        .du_summary(&root, &|| Ok(()))
+        .unwrap()
+        .expect("GNU du");
+    assert_eq!(summary.files, paths.len() as u64);
+    assert_eq!(summary.folders, 1);
+    assert_eq!(
+        summary.bytes,
+        content.iter().map(|bytes| bytes.len() as u64).sum::<u64>()
+    );
     let inventory = source
         .flat_tree(&root, &|| Ok(()))
         .unwrap()

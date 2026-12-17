@@ -31,6 +31,15 @@ pub struct Listing {
 /// Immediate children grouped by parent from a single recursive query.
 pub type TreeListing = std::collections::HashMap<PathBuf, Vec<Entry>>;
 
+/// Logical bytes of regular files. Count each name, omit symlinks, include the root.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FolderSummary {
+    pub bytes: u64,
+    pub files: u64,
+    pub folders: u64,
+    pub skipped: u64,
+}
+
 /// Provisional totals for one immediate child of the scanned root.
 /// Each update replaces the previous totals for this name.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -159,6 +168,14 @@ pub trait FileSource: Send + Sync + std::any::Any {
     /// already have excluded traversal through links at every depth.
     fn parallel_tree_reads(&self) -> bool {
         false
+    }
+    /// Optional server-side total, without transferring a recursive listing.
+    fn du_summary(
+        &self,
+        _root: &Path,
+        _check: &dyn Fn() -> io::Result<()>,
+    ) -> io::Result<Option<FolderSummary>> {
+        Ok(None)
     }
     /// Flat-list providers may avoid one network round trip per directory.
     fn flat_tree(

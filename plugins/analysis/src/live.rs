@@ -1,6 +1,6 @@
 //! A detailed walk keeps one live row per immediate child. Only the walker
 //! folds listings into the report, even when several reads are in flight.
-use super::{Kind, Node, OsString, Pending, Progress, Report, Scan, io};
+use super::{Kind, Node, OsString, Pending, Progress, Report, Scan, ScanMethod, io};
 use itinavis_files::TreeUpdate;
 use std::{collections::HashMap, sync::MutexGuard};
 
@@ -49,6 +49,7 @@ impl Branch {
 
 #[derive(Debug, Default)]
 pub(super) struct Live {
+    method: ScanMethod,
     incoming: Option<Incoming>,
     progress: Progress,
     rows: Vec<Branch>,
@@ -106,6 +107,14 @@ impl Live {
 impl Scan {
     fn live(&self) -> MutexGuard<'_, Live> {
         self.0.live.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(super) fn set_method(&self, method: ScanMethod) {
+        self.live().method = method;
+    }
+
+    pub fn method(&self) -> ScanMethod {
+        self.live().method
     }
 
     pub fn progress(&self) -> Progress {

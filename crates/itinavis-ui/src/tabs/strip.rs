@@ -895,6 +895,7 @@ impl Workspace {
             let mut view = Group {
                 active: id,
                 tabs: data.tabs.clone(),
+                first_visible: data.first_visible.clone(),
                 lifts: Default::default(),
             };
             view.remove(tab);
@@ -903,24 +904,59 @@ impl Workspace {
         let view = projected.as_ref().unwrap_or(data);
         let shown_tabs = &view.tabs;
         let selected_id = view.active;
-        // A background search must remain reachable even in single-pane
-        // mode with the regular file strip hidden.
+        // Keep the source and its tools reachable on the same strip even
+        // when the user normally hides file tabs.
+        let has_tools = shown_tabs
+            .iter()
+            .any(|id| self.files[id].pane.read(cx).is_activity());
         let show = (self.settings.show_tabs
             && (!self.settings.tab_bar.hide_single || shown_tabs.len() > 1))
-            || shown_tabs
-                .iter()
-                .any(|id| self.files[id].pane.read(cx).is_search());
+            || has_tools;
         let min = if self.settings.tab_bar.width == TabWidth::Fixed {
             f32::from(win.rem_size()) * FIXED_WIDTH
+        } else if has_tools {
+            f32::from(win.rem_size()) * 6.
         } else {
             f32::from(win.rem_size()) * 10.
         };
-        let limit = (((f32::from(width) - 96.) / min).floor() as usize).max(1);
+        let limit =
+            (((f32::from(width) - 96.) / min).floor() as usize).max(if has_tools { 2 } else { 1 });
         let ix = shown_tabs
             .iter()
             .position(|&t| t == selected_id)
             .unwrap_or_default();
-        let from = (ix / limit) * limit;
+        // Scroll only as far as necessary, never to a new page containing
+        // only the last tab. Keep a nearby origin in view after a selection.
+        let origin = self.files[&selected_id]
+            .pane
+            .read(cx)
+            .activity_origin(cx)
+            .and_then(|origin| {
+                shown_tabs
+                    .iter()
+                    .position(|t| self.files[t].pane.entity_id() == origin)
+            })
+            .filter(|&source| source.abs_diff(ix) < limit)
+            .unwrap_or(ix);
+        let parent = self.files[shown_tabs.get(origin).unwrap_or(&selected_id)]
+            .pane
+            .entity_id();
+        let mut end = ix.max(origin) + 1;
+        // Opening a tool inserts it on the right of its source. Leave room
+        // for the previous tools pushed to the right by that insertion.
+        while end - ix.min(origin) < limit
+            && shown_tabs
+                .get(end)
+                .is_some_and(|id| self.files[id].pane.read(cx).activity_origin(cx) == Some(parent))
+        {
+            end += 1;
+        }
+        let from = view
+            .first_visible
+            .get()
+            .clamp(end.saturating_sub(limit), ix.min(origin))
+            .min(shown_tabs.len().saturating_sub(limit));
+        view.first_visible.set(from);
         let visible = &shown_tabs[from..(from + limit).min(shown_tabs.len())];
         let count = if show { visible.len() } else { 1 };
         let measured =

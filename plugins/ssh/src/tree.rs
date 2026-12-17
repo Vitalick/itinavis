@@ -9,6 +9,32 @@ use tokio::time::{Instant, sleep, sleep_until, timeout};
 const INVENTORY: &str =
     r#"IFS= read -r path && LC_ALL=C find -P "$path" -printf '%y\0%s\0%T@\0%P\0'"#;
 
+// A plain du -s includes directory entries and links. Batch only regular
+// files into GNU du (logical bytes, hard links per name, NUL framing).
+// Reduce on the server and require find's success marker. Reject totals
+// outside awk's exact integer range. The last shallow inventory lets the
+// SFTP provider check that exec and the subsystem agree on the root.
+const DU: &str = r#"
+IFS= read -r path || exit 1
+export LC_ALL=C
+{
+    find -P "$path" -type d -printf 'D\0' -o -type l -o -type f -exec du -bl0 -- {} + -o -printf 'X\0' &&
+        printf 'OK\0'
+} | tr '\n\000' '?\n' | awk '
+    BEGIN { FS = "\t" }
+    $0 == "D" { dirs++; next }
+    $0 == "X" { skipped++; next }
+    $0 == "OK" { done = 1; next }
+    $1 ~ /^[0-9]+$/ && NF > 1 { bytes += $1; files++; next }
+    { exit 1 }
+    END {
+        if (!done || !dirs || bytes >= 9007199254740992) exit 1
+        printf "%.0f %.0f %.0f %.0f\n", bytes, files, dirs, skipped
+    }
+' || exit 1
+find -P "$path" -maxdepth 1 -printf '%y\0%s\0%T@\0%P\0'
+"#;
+
 // Fixed command only. Neither paths nor the query are shell source. Keep
 // the literal off process command lines too, using grep's stdin pattern file.
 // The request contains only preselected absolute paths from the verified tree.
@@ -115,6 +141,16 @@ async fn checked<T>(
 }
 
 impl Connection {
+    /// Fetch only a size summary and enough metadata to verify the root.
+    pub fn stream_du(
+        &self,
+        path: &str,
+        check: &dyn Fn() -> io::Result<()>,
+        emit: impl FnMut(&[u8]) -> io::Result<()>,
+    ) -> Result<(), ConnectError> {
+        self.stream_scan(DU, &input(path)?, check, emit)
+    }
+
     /// Stream one inventory over a fresh, unprivileged exec channel. The
     /// caller must discard all bytes unless the entire request succeeds.
     pub fn stream_tree(
@@ -193,6 +229,19 @@ impl Connection {
     }
 
     // The test transport builds the SFTP provider directly, without a DLL.
+    #[cfg(test)]
+    pub(crate) fn du(
+        &self,
+        path: &str,
+        check: &dyn Fn() -> io::Result<()>,
+        emit: &mut dyn FnMut(&[u8]) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.stream_du(path, check, emit).map_err(|e| match e {
+            ConnectError::Io(error) => error,
+            other => io::Error::other(other),
+        })
+    }
+
     #[cfg(test)]
     pub(crate) fn search(
         &self,

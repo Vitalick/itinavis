@@ -79,6 +79,21 @@ impl FileSource for Fixture {
             paths.iter().take(2).cloned().zip([true, false]).collect(),
         ))
     }
+    fn du_summary(
+        &self,
+        root: &Path,
+        check: &dyn Fn() -> io::Result<()>,
+    ) -> io::Result<Option<FolderSummary>> {
+        assert_eq!(root, Path::new("/"));
+        check()?;
+        Ok(Some(FolderSummary {
+            bytes: 42,
+            files: 2,
+            folders: 3,
+            skipped: 0,
+        }))
+    }
+
     fn flat_tree(
         &self,
         _: &Path,
@@ -254,6 +269,33 @@ fn text_search_roundtrips_partial_results_and_cancellation() {
 }
 
 #[test]
+fn server_total_crosses_the_plugin_boundary_and_observes_cancellation() {
+    let id = store(Location {
+        path: "/".into(),
+        source: Arc::new(Fixture),
+    });
+    let handle = client(Plugin::Sftp).handle(id).unwrap();
+    let descriptor = handle.call(Request::Describe).unwrap();
+    let mut source = Remote(handle, descriptor);
+    assert!(
+        source
+            .du_summary(Path::new("/"), &|| panic!("sudo"))
+            .unwrap()
+            .is_none()
+    );
+    source.1.elevated = false;
+    let summary = source
+        .du_summary(Path::new("/"), &|| Ok(()))
+        .unwrap()
+        .unwrap();
+    assert_eq!((summary.bytes, summary.files, summary.folders), (42, 2, 3));
+    let err = source
+        .du_summary(Path::new("/"), &|| Err(ErrorKind::Interrupted.into()))
+        .unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::Interrupted);
+}
+
+#[test]
 fn older_descriptors_use_the_original_flat_request() {
     let id = store(Location {
         path: "/".into(),
@@ -263,7 +305,15 @@ fn older_descriptors_use_the_original_flat_request() {
     let mut legacy: serde_json::Value = handle.call(Request::Describe).unwrap();
     legacy.as_object_mut().unwrap().remove("tree_updates");
     legacy.as_object_mut().unwrap().remove("search_text");
+    legacy.as_object_mut().unwrap().remove("du_summary");
+    legacy["elevated"] = false.into();
     let remote = Remote(handle, serde_json::from_value(legacy).unwrap());
+    assert!(
+        remote
+            .du_summary(Path::new("/"), &|| panic!("legacy"))
+            .unwrap()
+            .is_none()
+    );
     assert!(
         remote
             .search_text(Path::new("/"), &[], "q", true, &|| panic!("legacy"))

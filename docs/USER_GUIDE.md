@@ -68,7 +68,7 @@ The disk usage tab moves the largest items to the top as sizes change. Hover ove
 
 Under **Settings > Plugin settings > Disk usage**, choose the thread count for new local scans and parallel SFTP listings. The default is four. External analyzers and server commands manage their own concurrency.
 
-For SFTP, Itinavis can read file metadata in one pass using GNU `find` over the existing SSH connection. No terminal tab is required. If the command is unavailable, the results are incomplete or the session is elevated, Itinavis uses the configured number of concurrent SFTP directory reads. Both paths count logical file sizes and skip symbolic links.
+For fast SFTP totals, Itinavis first runs GNU `du` over the existing SSH connection. GNU `find` supplies regular files in batches. Detailed maps and totals on servers without `du` use per-file metadata from `find` over SSH. If commands are unavailable, results are incomplete or the session is elevated, Itinavis lists directories in parallel over SFTP. The interface shows the current method. All methods count logical file sizes and skip symbolic links.
 
 When you enter a remote folder, its path appears immediately. A spinner replaces the previous listing until the folder opens. Press **Esc** to return to the last folder, or **Retry** if the initial request was cancelled. Continuing to navigate prevents old responses from replacing the new listing.
 
@@ -194,6 +194,8 @@ Click a drive button or use the selector for more drives. The active drive shows
 | Ctrl+Down | Focus the local command line or switch from SFTP to the linked SSH terminal. |
 
 **System menu.** Windows loads menu handlers in the background. Choose **Show more options** in the compact menu for all Shell commands. If the compact menu is unavailable, the full menu opens directly. On macOS, use **Show in Finder** for selected items. On Linux, the desktop file manager handles **Show in file manager** and **Properties** above the Itinavis commands.
+
+Search, size maps and batch rename open beside the source folder in the same tab strip. Click a tab to switch back and forth. You can drag each tab independently.
 
 **Batch rename.** Select files or folders in one directory and press **Ctrl+M**. On macOS you can also press **⌘⇧R**. The preview opens in the current pane and updates as you type. Use **Fill window** to see more columns, then **Restore size** to return to the split view. For example, enter `DSCF` in **Find** and `Trip-` in **Replace with** to turn `DSCF0295.jpg` into `Trip-0295.jpg`. Clear **Include extension** to keep replacements in the stem. The contents of the files stay unchanged.
 

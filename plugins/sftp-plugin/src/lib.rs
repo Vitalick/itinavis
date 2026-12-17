@@ -16,7 +16,7 @@ use files::Session as SftpSession;
 use itinavis_files::Location;
 use itinavis_fs_sdk::{Reply, store};
 use itinavis_ssh_api::{
-    channel::{Channels, SearchText, Stream, Tree},
+    channel::{Channels, Du, SearchText, Stream, Tree},
     wire::ConnectError,
 };
 use std::{
@@ -29,6 +29,7 @@ use tokio::runtime::Runtime;
 
 static CHANNELS: OnceLock<Channels> = OnceLock::new();
 static TREE: OnceLock<Tree> = OnceLock::new();
+static DU: OnceLock<Du> = OnceLock::new();
 static SEARCH_TEXT: OnceLock<SearchText> = OnceLock::new();
 
 /// # Safety
@@ -46,6 +47,13 @@ pub unsafe extern "C" fn itinavis_sftp_bind_tree_v1(tree: Tree) {
 }
 
 /// # Safety
+/// The host pins the summary export from the same SSH provider as CHANNELS.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn itinavis_sftp_bind_du_v1(du: Du) {
+    let _ = DU.set(du);
+}
+
+/// # Safety
 /// The host pins the search export from the same SSH provider as CHANNELS.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn itinavis_sftp_bind_search_text_v1(search: SearchText) {
@@ -58,6 +66,15 @@ struct Connection {
     stream: Pipe,
 }
 impl Connection {
+    fn du(
+        &self,
+        path: &str,
+        check: &dyn Fn() -> io::Result<()>,
+        emit: &mut dyn FnMut(&[u8]) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let du = DU.get().ok_or(io::ErrorKind::Unsupported)?;
+        self.stream.scan(*du, path, check, emit)
+    }
     fn tree(
         &self,
         path: &str,
