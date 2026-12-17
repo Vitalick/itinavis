@@ -12,9 +12,15 @@ Itinavis - файловый менеджер для Windows, macOS и Linux. О�
 
 Если готовой сборки для вашей системы пока нет, [соберите Itinavis из исходников](docs/BUILD.ru.md).
 
-## Поддержать разработку
+## История звёзд
 
-Если Itinavis вам полезен, можно [поддержать разработку любой удобной суммой](https://app.lava.top/4026101527). Поддержка добровольна и не предполагает платных услуг.
+<a href="https://www.star-history.com/?type=date&repos=Vitalick%2Fitinavis">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=Vitalick/itinavis&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=Vitalick/itinavis&type=date&legend=top-left" />
+   <img alt="График истории звёзд" src="https://api.star-history.com/chart?repos=Vitalick/itinavis&type=date&legend=top-left" />
+ </picture>
+</a>
 
 ## Лицензия
 
@@ -27,3 +33,7 @@ Itinavis распространяется на условиях GNU General Publ
 за исключением сторонних компонентов, на которые действуют собственные лицензии.
 
 Подробности см. в файле [LICENSE](LICENSE).
+
+## Поддержать разработку
+
+Если Itinavis вам полезен, можно [поддержать разработку любой удобной суммой](https://app.lava.top/4026101527). Поддержка добровольна и не предполагает платных услуг.

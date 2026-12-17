@@ -4,6 +4,28 @@ English | [Русский](ROADMAP.ru.md)
 
 For features available today, see the [user guide](docs/USER_GUIDE.md).
 
+## 0.4.3
+
+### Copying between file panes
+
+Fix copying in both directions between two file panes. Test with different writable folders, first with just two file panes, then with two or three SSH terminals side by side and a file pane below each terminal. `F5` should find destinations across columns, skip terminals and let the user choose when several folders qualify. Keep the check that prevents copying a file onto itself.
+
+### Workspace grid
+
+- Arrange file panes and terminals in a single grid with uniform spacing and aligned dividers. Use [GPUI Kit Grid Layout](https://gpui-kit.com/component/grid-layout/) as a reference. Panes must fill the workspace. Reject drops that would leave a gap and restore the original layout on release.
+- Where four panes meet, dragging a divider should move the whole line and resize all four panes by default. Allow the lower-right pane to grow leftward or upward by dragging its left or top edge.
+- Briefly hold the left mouse button before dragging to highlight and move only the divider segment between two panes. Use the same hold gesture as for the context menu in right-button selection mode. When the segment comes close to the adjoining divider, snap them back into alignment to restore the four-way junction.
+
+### Direct terminal input
+
+Keep the focus highlight, caret and recipient indicator visible in the command bar. In direct input mode, send keystrokes only to the selected terminals. Keep the field empty and discard the local copy of each keystroke so it cannot appear in the draft when direct input ends. Preserve normal draft editing.
+
+### README
+
+- Add screenshots in light and dark themes showing file transfers, remote terminals and shared input across several sessions.
+- Introduce Itinavis as a Commander-style dual-pane file manager (orthodox file manager, OFM) with extended support for remote terminals. Briefly explain how plugins add file viewers and access to new storage systems.
+- Credit the [GPUI Kit](https://gpui-kit.com/) team and explain that the desktop interface is fully native and runs without an embedded browser engine.
+
 ## Plans without a target version
 
 ### Master password for settings
