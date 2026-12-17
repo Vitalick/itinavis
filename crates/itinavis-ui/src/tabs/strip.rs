@@ -703,7 +703,7 @@ impl Workspace {
             && slot.resume_state.get().is_none()
             && !self.locked(id, cx)
             && !slot.pane.read(cx).path_locked();
-        let close = selected && !self.locked(id, cx) && !slot.pinned;
+        let show_close_button = !self.locked(id, cx) && !slot.pinned;
         let tab = div()
             .id(if preview {
                 ("tab-gap", group)
@@ -816,7 +816,7 @@ impl Workspace {
         if preview {
             // Use the real padding and text metrics in every sizing mode.
             return tab
-                .when(close, |d| {
+                .when(show_close_button, |d| {
                     d.child(
                         Button::new(("preview-close-gap", group))
                             .xsmall()
@@ -829,7 +829,7 @@ impl Workspace {
         }
         self.file_drop_target(tab, id, true, cx)
             .tooltip(Self::tab_hint(id, cx))
-            .when(close, |d| {
+            .when(show_close_button, |d| {
                 d.child(
                     Button::new(("tab-close", id))
                         .xsmall()
