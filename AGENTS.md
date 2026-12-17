@@ -8,6 +8,27 @@
 - Keep one `AGENTS.md` per scope. Use English for the root instructions and Russian for Markdown under `private/`, including its `AGENTS.md`.
 - Keep public files focused on Itinavis. Keep product references, private design notes, and other internal material only under `private/`.
 
+## Release tags
+
+- Use annotated tags named `vX.Y.Z`, matching the workspace version in `Cargo.toml`. The release script uses the annotation as the GitHub release notes.
+- Read the previous release tag's annotation and compare its commit with the release commit. In the template below, replace `vX.Y.Z` with the new tag and `vA.B.C` with the previous release tag.
+- Describe only user-visible changes since that release. Write concise English bullets followed by a full Russian translation in the same order. Use backticks for file names, commands and shortcuts. Keep the blank lines and match each underline to its heading.
+- When asked for tag text, return the complete annotation in one copyable block. Create or push a tag only when requested.
+
+```text
+Itinavis vX.Y.Z
+
+Changes since vA.B.C
+--------------------
+
+- <Change in English>
+
+Изменения с vA.B.C
+------------------
+
+- <Same change in Russian>
+```
+
 ## Local work
 
 - Read `private/AGENTS.md` before working with private materials when that file is available.
