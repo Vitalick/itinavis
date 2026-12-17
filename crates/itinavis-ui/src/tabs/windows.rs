@@ -425,7 +425,7 @@ impl Workspace {
         {
             let index = (digit + 9) % 10;
             if let Some(&id) = self.groups[&self.group(self.active)].tabs.get(index) {
-                self.select_tab(id, win, cx);
+                self.select_single_tab(id, win, cx);
             }
             return true;
         }
@@ -441,7 +441,7 @@ impl Workspace {
                         .rev()
                         .find(|&&id| id != self.active && self.files.contains_key(&id))
                     {
-                        self.select_tab(id, win, cx);
+                        self.select_single_tab(id, win, cx);
                     }
                 }
                 _ => return false,

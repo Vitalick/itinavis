@@ -894,13 +894,13 @@ impl Workspace {
                     }
                 } else if e.click_count() == 2 && !win.has_active_dialog(cx) {
                     match w.settings.tab_bar.double_click {
-                        DoubleClick::None => w.select_tab(id, win, cx),
+                        DoubleClick::None => w.select_single_tab(id, win, cx),
                         DoubleClick::Close => w.close_tab_selection(id, win, cx),
                         DoubleClick::Duplicate => w.create_tab(id, None, win, cx),
                         DoubleClick::Move => w.new_window(Some(id), win, cx),
                     }
                 } else {
-                    w.select_tab(id, win, cx);
+                    w.select_single_tab(id, win, cx);
                 }
             }))
             .on_mouse_down(
@@ -1399,7 +1399,7 @@ impl Workspace {
                                         .checked(current.active == t)
                                         .on_click(move |_, win, cx| {
                                             let _ =
-                                                owner.update(cx, |w, cx| w.select_tab(t, win, cx));
+                                                owner.update(cx, |w, cx| w.select_single_tab(t, win, cx));
                                         }),
                                 );
                             }

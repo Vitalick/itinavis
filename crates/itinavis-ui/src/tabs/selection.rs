@@ -15,6 +15,21 @@ enum Action {
 }
 
 impl Workspace {
+    // Explicit navigation ends a selection. Focusing a tab after a drop or
+    // reconnect must leave the selection intact.
+    pub(super) fn select_single_tab(
+        &mut self,
+        id: TabId,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.files.contains_key(&id) {
+            return;
+        }
+        self.clear_tab_marks(self.group(id), cx);
+        self.select_tab(id, win, cx);
+    }
+
     pub(super) fn clear_tab_marks(&mut self, group: PaneId, cx: &mut Context<Self>) {
         if let Some(tabs) = self.groups.get_mut(&group) {
             tabs.set_marks(&[], tabs.active);

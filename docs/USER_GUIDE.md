@@ -140,7 +140,7 @@ Press **Ctrl+B** to list files in this folder and its subfolders together. The r
 
 Tabs fit their titles while space allows, then shrink and show an ellipsis. Use the wheel or trackpad to scroll. Hover over the tab strip to reveal the scrollbar. The thumb widens when you point at it, and you can drag it in either direction. **Ctrl**-click (**⌘**-click on Mac) to select individual tabs or **Shift**-click to select a range. Right-click a tab and choose **Select all tabs in pane** to include tabs outside the visible area.
 
-Drag any selected tab to move the selection in its original order. The tab strip shows where the tabs will land. They stay highlighted after the move. Click **×** beside the selection count to clear the selection. Right-click a selected tab to group the tabs together, move them to another pane or window, pin them or reconnect failed sessions. Working sessions stay connected.
+Drag any selected tab to move the selection in its original order. The tab strip shows where the tabs will land. They stay highlighted after the move. Click a tab without holding a modifier key to switch to it and clear the selection. To clear the selection without switching tabs, click **×** beside the count. Right-click a selected tab to group the tabs together, move them to another pane or window, pin them or reconnect failed sessions. Working sessions stay connected.
 
 Click the **×** on a selected tab, middle-click it or choose **Close selected tabs** to review and close the selection in one step. Pinned tabs, locked terminals and tabs with a rename in progress stay open. Closing a tab outside the selection affects only that tab.
 

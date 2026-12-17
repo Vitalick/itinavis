@@ -329,7 +329,7 @@ impl Workspace {
         let group = &self.groups[&self.group(self.active)];
         let ix = group.tabs.iter().position(|&t| t == self.active).unwrap();
         let next = (ix as isize + delta).rem_euclid(group.tabs.len() as isize) as usize;
-        self.select_tab(group.tabs[next], win, cx);
+        self.select_single_tab(group.tabs[next], win, cx);
     }
 
     pub(super) fn next_pane(&mut self, cx: &mut Context<Self>) {

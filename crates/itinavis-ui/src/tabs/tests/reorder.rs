@@ -714,15 +714,84 @@ async fn dragging_marked_tabs_moves_the_range_in_strip_order(cx: &mut TestAppCon
         );
         win.click(("tab", 5usize), cx);
         win.render_frame(cx);
-        assert_eq!(
-            strip.workspace.read(cx).groups[&right].marked,
-            [0, 2, 3].into()
-        );
-        win.click(("clear-tab-selection", right), cx);
+        assert!(win.try_find(("clear-tab-selection", right)).is_none());
         let w = strip.workspace.read(cx);
         assert!(w.groups[&right].marked.is_empty());
+        assert_eq!(w.groups[&right].anchor, None);
         assert_eq!(w.active, 5);
     });
+}
+
+#[gpui_kit::test]
+async fn plain_click_clears_marks_and_starts_the_next_range_at_the_clicked_tab(
+    cx: &mut TestAppContext,
+) {
+    let strip = Strip::new(cx, 5).await;
+    let shift = gpui_kit::Modifiers {
+        shift: true,
+        ..Default::default()
+    };
+    strip.frame(cx, 150, |win, cx| {
+        win.click_with_modifiers(("tab", 3usize), shift, cx);
+        win.render_frame(cx);
+        assert_eq!(
+            strip.workspace.read(cx).groups[&0].marked,
+            [0, 1, 2, 3].into()
+        );
+        win.click(("tab", 2usize), cx);
+        win.render_frame(cx);
+        let w = strip.workspace.read(cx);
+        assert_eq!(w.active, 2);
+        assert!(w.groups[&0].marked.is_empty());
+        assert_eq!(w.groups[&0].anchor, None);
+
+        win.click_with_modifiers(("tab", 4usize), shift, cx);
+        win.render_frame(cx);
+        assert_eq!(strip.workspace.read(cx).groups[&0].marked, [2, 3, 4].into());
+        win.click(("clear-tab-selection", 0usize), cx);
+        let w = strip.workspace.read(cx);
+        assert!(w.groups[&0].marked.is_empty());
+        assert_eq!(w.active, 2);
+    });
+}
+
+#[gpui_kit::test]
+async fn keyboard_and_tab_list_navigation_also_reset_the_selection(cx: &mut TestAppContext) {
+    let strip = Strip::new(cx, 4).await;
+    for (use_list, expected) in [(false, 1), (true, 3)] {
+        strip.frame(cx, 150, |win, cx| {
+            win.click_with_modifiers(
+                ("tab", 2usize),
+                gpui_kit::Modifiers {
+                    control: true,
+                    ..Default::default()
+                },
+                cx,
+            );
+            win.render_frame(cx);
+            assert_eq!(strip.workspace.read(cx).groups[&0].marked.len(), 2);
+            if use_list {
+                win.click(("tab-list", 0usize), cx);
+            } else {
+                win.press("ctrl-tab", cx);
+            }
+        });
+        cx.run_until_parked();
+        if use_list {
+            strip.frame(cx, 150, |win, cx| {
+                let mut menu = win.within("popup-menu");
+                let action = menu.find_by_label("Work");
+                menu.click(action.path().last().unwrap().clone(), cx);
+            });
+            cx.run_until_parked();
+        }
+        cx.update(|cx| {
+            let w = strip.workspace.read(cx);
+            assert_eq!(w.active, expected);
+            assert!(w.groups[&0].marked.is_empty());
+            assert_eq!(w.groups[&0].anchor, None);
+        });
+    }
 }
 
 #[gpui_kit::test]
