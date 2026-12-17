@@ -188,7 +188,7 @@ async fn shared_sftp_transport_signals_loss_only_once(cx: &mut TestAppContext) {
 // event channel open at the handshake for UI-only cancellation tests. Live SSH
 // tests exercise the real transport independently.
 #[derive(Default)]
-struct PendingHandshake(std::cell::RefCell<Option<async_channel::Sender<LoginEvent>>>);
+struct PendingHandshake(std::cell::RefCell<Vec<async_channel::Sender<LoginEvent>>>);
 impl gpui_kit::Global for PendingHandshake {}
 
 pub(super) fn pending_handshake(
@@ -201,7 +201,7 @@ pub(super) fn pending_handshake(
     sender
         .try_send(LoginEvent::Stage(Stage::Handshake))
         .unwrap();
-    pending.0.replace(Some(sender.clone()));
+    pending.0.borrow_mut().push(sender.clone());
     true
 }
 
@@ -222,7 +222,7 @@ fn loopback_profile(listener: &std::net::TcpListener) -> catalog::Profile {
 }
 
 #[gpui_kit::test]
-async fn batch_tabs_follow_request_order_after_the_anchor(cx: &mut TestAppContext) {
+async fn batch_tabs_keep_request_order_and_only_failed_logins_retry(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_global(PendingHandshake::default()));
     let temp = tempfile::tempdir().unwrap();
     let folder = Location {
@@ -265,6 +265,47 @@ async fn batch_tabs_follow_request_order_after_the_anchor(cx: &mut TestAppContex
             .filter_map(|id| w.files[id].attempt.as_ref()?.read(cx).profile())
             .collect();
         assert_eq!(profiles, [7, 3, 5]);
+    });
+    let attempts = cx.update(|cx| {
+        let w = owner.read(cx);
+        w.groups[&0]
+            .tabs
+            .iter()
+            .filter_map(|id| w.files[id].attempt.clone())
+            .collect::<Vec<_>>()
+    });
+    cx.update_window(window, |_, win, cx| {
+        owner.update(cx, |w, cx| {
+            w.settings.show_tabs = true;
+            w.select_tab(attempts[0].read(cx).id, win, cx);
+        });
+        for i in [0, 2] {
+            attempts[i].update(cx, |a, cx| {
+                a.problem = Some("ssh.connection_error");
+                a.notify(cx);
+            });
+        }
+        win.render_frame(cx);
+        let last = attempts[2].read(cx).id;
+        win.click_with_modifiers(
+            ("tab", last),
+            gpui_kit::Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        win.render_frame(cx);
+        win.click(("tab-reconnect", last), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let channels = cx.global::<PendingHandshake>().0.borrow();
+        assert_eq!(channels.len(), 5);
+        assert!(channels[0].is_closed() && channels[2].is_closed());
+        assert!(!channels[1].is_closed());
+        assert!(attempts.iter().all(|a| a.read(cx).problem.is_none()));
     });
 }
 
@@ -486,7 +527,7 @@ async fn restored_connect_button_targets_only_the_requested_saved_tab(cx: &mut T
                     cx.global::<PendingHandshake>()
                         .0
                         .borrow()
-                        .as_ref()
+                        .last()
                         .unwrap()
                         .is_closed()
                 );

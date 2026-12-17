@@ -163,6 +163,16 @@ impl Attempt {
         self.request.profile
     }
 
+    pub(super) fn can_retry(&self) -> bool {
+        self.problem.is_some() && self.request.storage.is_none() && self.blocked_key.is_none()
+    }
+
+    pub(super) fn retry_failed(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if self.can_retry() {
+            self.retry(self.request.method.clone(), win, cx);
+        }
+    }
+
     fn run(&mut self, initial: bool, win: &mut Window, cx: &mut Context<Self>) {
         if let Err(key) = self.request.prepare_plugins() {
             self.problem = Some(key);

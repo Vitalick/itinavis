@@ -11,6 +11,7 @@ mod labels;
 mod lift;
 pub(crate) use create::{Content, TabPopup, TabTrigger};
 mod persistence;
+mod selection;
 pub(crate) use persistence::{
     LayoutWriter, Resume, ResumeView, SavedLayout, WindowPlacement, initial_bounds,
 };
@@ -134,6 +135,25 @@ impl Group {
             .filter(|t| self.marked.contains(t))
             .collect()
     }
+
+    fn set_marks(&mut self, ids: &[TabId], anchor: TabId) {
+        self.marked = ids.iter().copied().collect();
+        self.anchor = (!ids.is_empty()).then_some(anchor);
+    }
+
+    // Both the preview and the drop use the slot in the original strip.
+    // Count only non-moving tabs before it, even for disjoint selections.
+    fn inserted(&self, moving: &[TabId], before: Option<TabId>) -> Vec<TabId> {
+        let slot = before
+            .and_then(|id| self.tabs.iter().position(|&t| t == id))
+            .unwrap_or(self.tabs.len());
+        let mut order = Vec::with_capacity(self.tabs.len() + moving.len());
+        let keep = |id: &&TabId| !moving.contains(id);
+        order.extend(self.tabs[..slot].iter().filter(keep).copied());
+        order.extend_from_slice(moving);
+        order.extend(self.tabs[slot..].iter().filter(keep).copied());
+        order
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -242,8 +262,6 @@ impl Workspace {
         // Alt+digit can replace the popup's anchor without a mouse press.
         let group = self.group(id);
         let tabs = self.groups.get_mut(&group).unwrap();
-        tabs.marked.clear();
-        tabs.anchor = None;
         tabs.scroll.reveal_active();
         self.tab_popup = None;
         self.dismiss_preview();
@@ -436,6 +454,28 @@ impl Workspace {
         lines.join("\n")
     }
 
+    pub(super) fn close_tab_selection(
+        &mut self,
+        id: TabId,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.files.contains_key(&id) {
+            return;
+        }
+        let group = self.group(id);
+        let tabs = &self.groups[&group];
+        if tabs.marked.len() > 1 && tabs.marked.contains(&id) {
+            Self::cancel_tab_capture(win, cx);
+            let mut ids = tabs.moving(id);
+            ids.retain(|&t| self.can_close_selected(t, cx));
+            self.confirm_close_tabs(group, &ids, "tabs.close_selected", win, cx);
+            return;
+        }
+        self.close_tab(id, win, cx);
+    }
+
+    // Internal cleanup (for example cancelling one login) always targets one tab.
     pub(super) fn close_tab(&mut self, id: TabId, win: &mut Window, cx: &mut Context<Self>) {
         Self::cancel_tab_capture(win, cx);
         if self.locked(id, cx) {
@@ -504,16 +544,33 @@ impl Workspace {
     ) {
         let group = self.group(keep);
         let tabs = &self.groups[&group].tabs;
+        let kept = self.groups[&group].moving(keep);
         let start = if right {
-            tabs.iter().position(|&id| id == keep).unwrap() + 1
+            tabs.iter().rposition(|id| kept.contains(id)).unwrap() + 1
         } else {
             0
         };
         let ids = tabs[start..]
             .iter()
             .copied()
-            .filter(|&id| id != keep && !self.files[&id].pinned && !self.locked(id, cx))
+            .filter(|&id| !kept.contains(&id) && self.can_close_selected(id, cx))
             .collect::<Vec<_>>();
+        let title = if right {
+            "tabs.close_right"
+        } else {
+            "tabs.close_others"
+        };
+        self.confirm_close_tabs(group, &ids, title, win, cx);
+    }
+
+    fn confirm_close_tabs(
+        &mut self,
+        group: PaneId,
+        ids: &[TabId],
+        title: &'static str,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if ids.is_empty() {
             return;
         }
@@ -521,17 +578,14 @@ impl Workspace {
             .iter()
             .map(|&id| (id, self.files[&id].pane.entity_id()))
             .collect::<Vec<_>>();
-        let body = self.closing_details(&ids, cx);
+        let body = self.closing_details(ids, cx);
+        let whole_group = self.groups[&group].tabs.len() == ids.len();
         let owner = cx.weak_entity();
         win.open_alert_dialog(cx, move |d, _, _| {
             let owner = owner.clone();
             let anchors = anchors.clone();
             d.confirm()
-                .title(label(if right {
-                    "tabs.close_right"
-                } else {
-                    "tabs.close_others"
-                }))
+                .title(label(title))
                 .description(body.clone())
                 .footer(commands::buttons("pane.close"))
                 .on_ok(move |_, win, cx| {
@@ -539,14 +593,19 @@ impl Workspace {
                         let Some(tabs) = w.groups.get(&group) else {
                             return;
                         };
-                        if !tabs.tabs.contains(&keep)
-                            || anchors.iter().any(|&(id, pane)| {
-                                !tabs.tabs.contains(&id)
-                                    || w.locked(id, cx)
-                                    || w.files[&id].pinned
-                                    || w.files[&id].pane.entity_id() != pane
-                            })
-                        {
+                        if anchors.iter().any(|&(id, pane)| {
+                            !tabs.tabs.contains(&id)
+                                || w.locked(id, cx)
+                                || w.files[&id].pinned
+                                || w.files[&id].pane.read(cx).renaming(cx)
+                                || w.files[&id].pane.entity_id() != pane
+                        }) {
+                            return;
+                        }
+                        if anchors.len() == tabs.tabs.len() {
+                            if whole_group {
+                                w.close_group(group, win, cx);
+                            }
                             return;
                         }
                         for &(id, _) in &anchors {
@@ -697,7 +756,12 @@ impl Workspace {
             SplitAxis::Rows => Placement::Below,
             SplitAxis::Columns => Placement::Right,
         };
-        self.move_tab(terminal, self.group(files), None, placement, win, cx);
+        let landing = windows::Landing {
+            group: self.group(files),
+            before: None,
+            placement,
+        };
+        self.move_tabs(terminal, vec![terminal], landing, win, cx);
     }
 
     fn move_tab(
@@ -709,14 +773,38 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.files.contains_key(&id) || !self.groups.contains_key(&target) || before == Some(id)
-        {
+        if !self.files.contains_key(&id) || !self.groups.contains_key(&target) {
             return;
         }
+        let moving = self.groups[&self.group(id)].moving(id);
+        let landing = windows::Landing {
+            group: target,
+            before,
+            placement,
+        };
+        self.move_tabs(id, moving, landing, win, cx);
+    }
+
+    fn move_tabs(
+        &mut self,
+        id: TabId,
+        moving: Vec<TabId>,
+        landing: windows::Landing,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let windows::Landing {
+            group: target,
+            before,
+            placement,
+        } = landing;
         self.dismiss_preview();
         let source = self.group(id);
         let edge = placement.edge();
-        let moving = self.groups[&source].moving(id);
+        let marked = self.groups[&source].marked.contains(&id);
+        if before == Some(id) && moving.len() == 1 {
+            return;
+        }
         let entire = self.groups[&source].tabs.len() == moving.len();
         if entire && (source == target || edge.is_some()) {
             if source != target {
@@ -739,27 +827,24 @@ impl Workspace {
         } else {
             target
         };
-        let original = self.groups.get_mut(&source).unwrap();
-        let before = before.and_then(|t| {
-            if dest != source {
-                return Some(t);
+        let order = edge
+            .is_none()
+            .then(|| self.groups[&dest].inserted(&moving, before));
+        if source != dest {
+            let original = self.groups.get_mut(&source).unwrap();
+            for &tab in &moving {
+                original.remove(tab);
             }
-            let tabs = &original.tabs;
-            let index = tabs.iter().position(|&v| v == t)?;
-            tabs[index..].iter().find(|t| !moving.contains(t)).copied()
-        });
-        for &tab in &moving {
-            original.remove(tab);
         }
         if entire {
             self.groups.remove(&source);
             self.layout.close(source);
         }
-        if edge.is_none() {
-            let tabs = &mut self.groups.get_mut(&dest).unwrap().tabs;
-            let index = before.and_then(|t| tabs.iter().position(|&item| item == t));
-            let index = index.unwrap_or(tabs.len());
-            tabs.splice(index..index, moving.iter().copied());
+        if let Some(order) = order {
+            self.groups.get_mut(&dest).unwrap().tabs = order;
+        }
+        if marked {
+            self.groups.get_mut(&dest).unwrap().set_marks(&moving, id);
         }
         if dest != source {
             for tab in moving {

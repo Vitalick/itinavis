@@ -7,6 +7,7 @@ pub(super) struct TabFace {
     pub compact: bool,
     pub dx: Pixels,
     pub preview: bool,
+    pub marked: bool,
     pub selected: bool,
     pub focused: bool,
     pub lift: f32,

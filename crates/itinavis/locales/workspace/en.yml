@@ -102,6 +102,14 @@ startup:
     ssh: "SSH terminal"
 
 tabs:
+  select_all: "Select all tabs in pane"
+  clear_selection: "Clear tab selection"
+  gather: "Group selected tabs together"
+  split_selected: "Move selection to a new pane on the right"
+  close_selected: "Close selected tabs"
+  reconnect_selected: "Reconnect disconnected tabs"
+  pin_selected: "Pin selected tabs"
+  unpin_selected: "Unpin selected tabs"
   close: "Close tab"
   close_others: "Close other tabs"
   close_right: "Close tabs to the right"

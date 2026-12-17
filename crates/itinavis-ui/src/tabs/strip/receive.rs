@@ -77,7 +77,7 @@ pub(super) fn departure(
         return None;
     }
     let drag = cx.global::<DockDrag>();
-    let Drag::Tab(tab) = drag.source else {
+    let Drag::Tab(_) = drag.source else {
         return None;
     };
     let (strip, fresh) = {
@@ -89,7 +89,7 @@ pub(super) fn departure(
             }
             (strip.clone(), false)
         } else {
-            let from = areas.remaining(group, tab, visible)?;
+            let from = areas.remaining(group, &drag.moving, visible)?;
             let strip = Strip {
                 gap: None,
                 live: Rc::new(RefCell::new(from.clone())),

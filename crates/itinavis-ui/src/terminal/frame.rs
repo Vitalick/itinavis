@@ -2,6 +2,7 @@
 //! resolve its printable ASCII glyphs once instead of shaping every changed
 //! number, space and coloured meter in a full-screen application.
 use super::*;
+use gpui_kit::{LineLayout, ShapedGlyphs, ShapedLine, ShapedRun, StrikethroughStyle};
 use itinavis_terminal::Style as CellStyle;
 use std::{ops::Range, rc::Rc};
 
@@ -19,6 +20,7 @@ struct Frame {
     palette: Palette,
     text: SharedString,
     runs: Vec<(Range<usize>, CellStyle)>,
+    columns: Vec<Vec<u16>>,
 }
 
 impl Display {
@@ -50,6 +52,14 @@ impl Display {
                 || &old.palette != palette
         }) {
             let (text, runs) = palette.render_selected(screen, connected, selected);
+            let columns = if text.is_ascii() {
+                Vec::new()
+            } else {
+                text.split('\n')
+                    .enumerate()
+                    .map(|(row, line)| cell_columns(screen, row as u16, line))
+                    .collect()
+            };
             self.screen = Some(Rc::new(Frame {
                 size: screen.size(),
                 offset: screen.scrollback(),
@@ -58,13 +68,11 @@ impl Display {
                 palette: palette.clone(),
                 text: text.into(),
                 runs,
+                columns,
             }));
         }
         let frame = self.screen.as_ref().unwrap();
-        let styled = || styled_text(frame.text.clone(), &frame.runs, palette, appearance);
-        if appearance.face.underline || appearance.face.strike {
-            return styled();
-        }
+        let face = appearance.face;
         let (size, height) = appearance.metrics();
         let size = size.to_pixels(window.rem_size());
         let height = height.to_pixels(window.rem_size());
@@ -77,15 +85,12 @@ impl Display {
             self.faces = Some(Rc::new(Faces::new(font, size, window)));
         }
         let faces = self.faces.as_ref().unwrap();
-        if faces.glyphs[0].is_none() {
-            return styled();
-        }
         let frame = frame.clone();
         let faces = faces.clone();
         div().overflow_hidden().child(
             canvas(
                 |_, _, _| (),
-                move |bounds, _, win, cx| frame.paint(bounds, height, &faces, win, cx),
+                move |bounds, _, win, cx| frame.paint(bounds, height, &faces, face, win, cx),
             )
             .absolute()
             .size_full(),
@@ -116,7 +121,9 @@ impl Faces {
         let system = win.text_system();
         let width = system
             .ch_advance(system.resolve_font(&font), size)
-            .unwrap_or_default();
+            .ok()
+            .filter(|width| *width > px(0.))
+            .unwrap_or(size * 0.63);
         let sample: SharedString = (b' '..=b'~').map(char::from).collect::<String>().into();
         let glyphs = std::array::from_fn(|i| {
             let mut font = font.clone();
@@ -135,8 +142,7 @@ impl Faces {
             let [run] = line.runs.as_slice() else {
                 return None;
             };
-            if width <= px(0.)
-                || run.glyphs.len() != sample.len()
+            if run.glyphs.len() != sample.len()
                 || run.glyphs.iter().enumerate().any(|(slot, g)| {
                     g.is_emoji
                         || g.index != slot
@@ -162,12 +168,70 @@ impl Faces {
     }
 }
 
+// Store the terminal column for each UTF-8 byte in a mixed row and one
+// sentinel for the right edge. ASCII rows can use byte offsets directly.
+fn cell_columns(screen: &vt100::Screen, row: u16, line: &str) -> Vec<u16> {
+    if line.is_ascii() {
+        return Vec::new();
+    }
+    let mut columns = Vec::with_capacity(line.len() + 1);
+    let mut col = 0;
+    while columns.len() < line.len() {
+        let Some(cell) = screen.cell(row, col) else {
+            break;
+        };
+        columns.extend(std::iter::repeat_n(col, cell.contents().len().max(1)));
+        col += 1 + u16::from(cell.is_wide());
+    }
+    columns.push(col);
+    columns
+}
+
+// Font fallback (especially Braille plots) can have a different advance
+// from the terminal font. Move each cluster to its VT cell, retaining the
+// shaper's offsets inside a cell. Never mutate the shared GPUI layout cache.
+fn align_to_grid(line: &mut ShapedLine, columns: &[u16], width: Pixels) {
+    let column = |byte: usize| columns.get(byte).map_or(byte, |col| usize::from(*col));
+    let mut previous = None;
+    let mut shift = px(0.);
+    let mut runs = Vec::with_capacity(line.runs.len());
+    for run in &line.runs {
+        let mut glyphs = ShapedGlyphs::with_capacity(run.glyphs.len());
+        for mut glyph in run.glyphs.iter().cloned() {
+            let col = column(glyph.index);
+            // Preserve visual ordering for bidirectional text.
+            if previous.is_some_and(|last| col < last) {
+                return;
+            }
+            if previous != Some(col) {
+                shift = width * col as f32 - glyph.position.x;
+                previous = Some(col);
+            }
+            glyph.position.x += shift;
+            glyphs.push(glyph);
+        }
+        runs.push(ShapedRun {
+            font_id: run.font_id,
+            glyphs,
+        });
+    }
+    **line = Arc::new(LineLayout {
+        font_size: line.font_size,
+        width: width * column(line.len()) as f32,
+        ascent: line.ascent,
+        descent: line.descent,
+        runs,
+        len: line.len(),
+    });
+}
+
 impl Frame {
     fn paint(
         &self,
         bounds: Bounds<Pixels>,
         height: Pixels,
         faces: &Faces,
+        face: Face,
         win: &mut Window,
         cx: &mut App,
     ) {
@@ -176,7 +240,7 @@ impl Frame {
         let mut start = 0;
         let mut y = bounds.top();
         let mut shaped_runs = Vec::new();
-        for line in self.text.split('\n') {
+        for (row_index, line) in self.text.split('\n').enumerate() {
             if y >= bounds.bottom() {
                 break;
             }
@@ -189,6 +253,9 @@ impl Frame {
             // meters through the system shaper. Keep a complete line when
             // shaping to preserve combining marks, wide text and bidi order.
             if !line.is_ascii()
+                || face.underline
+                || face.strike
+                || faces.glyphs[0].is_none()
                 || pieces.iter().any(|(_, style)| {
                     style.is_underlined() || faces.glyphs[index(*style)].is_none()
                 })
@@ -208,19 +275,26 @@ impl Frame {
                         color: rgb(style.foreground()).into(),
                         background_color: (style.background() != plain.background())
                             .then(|| rgb(style.background()).into()),
-                        underline: style.is_underlined().then_some(UnderlineStyle {
+                        underline: (face.underline || style.is_underlined()).then_some(
+                            UnderlineStyle {
+                                thickness: px(1.),
+                                ..Default::default()
+                            },
+                        ),
+                        strikethrough: face.strike.then_some(StrikethroughStyle {
                             thickness: px(1.),
                             ..Default::default()
                         }),
-                        strikethrough: None,
                     });
                 });
-                let shaped = win.text_system().shape_line(
+                let mut shaped = win.text_system().shape_line(
                     line.to_owned().into(),
                     faces.size,
                     &shaped_runs,
                     None,
                 );
+                let columns = self.columns.get(row_index).map_or(&[][..], Vec::as_slice);
+                align_to_grid(&mut shaped, columns, faces.width);
                 let _ = shaped.paint_background(row.origin, height, TextAlign::Left, None, win, cx);
                 let _ = shaped.paint(row.origin, height, TextAlign::Left, None, win, cx);
                 start = end + 1;
@@ -283,5 +357,85 @@ fn for_each_run(
     }
     if offset < line.end {
         draw(offset..line.end, plain);
+    }
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    #[cfg(windows)]
+    use super::{Appearance, Faces, TextRun, Window};
+    use super::{align_to_grid, cell_columns};
+    use gpui_kit::{
+        FontId, GlyphId, LineLayout, ShapedGlyph, ShapedGlyphs, ShapedLine, ShapedRun, point, px,
+    };
+    use std::sync::Arc;
+
+    #[test]
+    fn fallback_graphs_leave_the_next_field_at_its_terminal_column() {
+        let text = "│⣶⣶界e\u{301}│";
+        let mut parser = vt100::Parser::new(1, 16, 0);
+        parser.process(text.as_bytes());
+        let columns = cell_columns(parser.screen(), 0, text);
+        let mut line = ShapedLine::default();
+        // Simulate a 14px graph font inside a 10px terminal. A CJK cell
+        // occupies two columns and the accent shares its base's column.
+        let mut glyphs = ShapedGlyphs::default();
+        for ((index, _), x) in text.char_indices().zip([0., 10., 24., 38., 58., 60., 68.]) {
+            glyphs.push(ShapedGlyph {
+                id: GlyphId(1),
+                position: point(px(x), px(0.)),
+                index,
+                is_emoji: false,
+            });
+        }
+        *line = Arc::new(LineLayout {
+            len: text.len(),
+            width: px(78.),
+            runs: vec![ShapedRun {
+                font_id: FontId(0),
+                glyphs,
+            }],
+            ..Default::default()
+        });
+        let cached = line.clone();
+        align_to_grid(&mut line, &columns, px(10.));
+        let positions: Vec<_> = line.runs[0].glyphs.iter().map(|g| g.position.x).collect();
+        assert_eq!(positions, [0., 10., 20., 30., 50., 52., 60.].map(px));
+        assert_eq!(line.width(), px(70.));
+        assert_eq!(cached.width(), px(78.));
+    }
+
+    #[cfg(windows)]
+    pub(in crate::terminal) fn check_monitor_columns(win: &Window) {
+        let appearance = Appearance::default();
+        let size = appearance.metrics().0.to_pixels(win.rem_size());
+        let faces = Faces::new(appearance.font(), size, win);
+        for count in [0, 7, 37, 80] {
+            let text = format!("│{}{}│C0  42%│", " ".repeat(80 - count), "⣶".repeat(count));
+            let mut parser = vt100::Parser::new(1, 120, 0);
+            parser.process(text.as_bytes());
+            let columns = cell_columns(parser.screen(), 0, &text);
+            let runs = [TextRun {
+                len: text.len(),
+                font: faces.font.clone(),
+                ..Default::default()
+            }];
+            let mut line = win.text_system().shape_line(text.into(), size, &runs, None);
+            let before = line.width();
+            align_to_grid(&mut line, &columns, faces.width);
+            let positions = line.runs.iter().flat_map(|r| r.glyphs.iter());
+            eprintln!(
+                "DirectWrite: {count} graph cells, original width {before:?}, grid width {:?}",
+                line.width()
+            );
+            let mut checked = 0;
+            for glyph in positions {
+                let expected = faces.width * f32::from(columns[glyph.index]);
+                assert!((glyph.position.x - expected).abs() < px(0.01));
+                checked += 1;
+            }
+            assert_eq!(checked, 90);
+            assert_eq!(line.width(), faces.width * 90.);
+        }
     }
 }

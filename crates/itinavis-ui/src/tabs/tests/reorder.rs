@@ -215,6 +215,43 @@ async fn releasing_outside_detaches_only_the_grabbed_tab_and_dropping_back_prese
 }
 
 #[gpui_kit::test]
+async fn detaching_a_selection_preserves_the_order_focus_and_marks(cx: &mut TestAppContext) {
+    let strip = Strip::new(cx, 5).await;
+    let original = cx.update(|cx| {
+        strip.workspace.update(cx, |w, cx| {
+            w.groups.get_mut(&0).unwrap().set_marks(&[0, 2, 4], 0);
+            cx.notify();
+            [0, 2, 4].map(|id| w.files[&id].pane.entity_id())
+        })
+    });
+    let [grab] = strip.tabs(cx, 150, [2]);
+    let outside = point(px(-115.), px(140.));
+    strip.begin(cx, grab.center());
+    strip.drag(cx, outside);
+    strip.release(cx, outside);
+    assert_eq!(strip.order(cx, 0), [1, 3]);
+    cx.update(|cx| {
+        strip.workspace.update(cx, |w, cx| {
+            assert!(w.groups[&0].marked.is_empty());
+            assert!(w.groups[&0].tabs.contains(&w.active));
+            let windows = Workspace::other_workspaces(cx);
+            assert_eq!(windows.len(), 1);
+            let target = windows[0].read(cx);
+            let tabs = &target.groups[&target.group(target.active)];
+            assert_eq!(
+                tabs.tabs
+                    .iter()
+                    .map(|t| target.files[t].pane.entity_id())
+                    .collect::<Vec<_>>(),
+                original
+            );
+            assert_eq!(tabs.moving(target.active), tabs.tabs);
+            assert_eq!(target.active, tabs.tabs[1]);
+        })
+    });
+}
+
+#[gpui_kit::test]
 async fn closing_a_dragged_tab_cancels_the_pending_detach(cx: &mut TestAppContext) {
     let strip = Strip::new(cx, 2).await;
     let [tab] = strip.tabs(cx, 0, [0]);
@@ -537,6 +574,96 @@ async fn single_tab_fits_title_and_overflow_scrolls_without_changing_focus(
 }
 
 #[gpui_kit::test]
+async fn scrollbar_appears_over_tabs_and_expands_on_thumb_hover(cx: &mut TestAppContext) {
+    let strip = Strip::new(cx, 22).await;
+    let thickness = |win: &Window| {
+        let track = win
+            .find(("tab-scroll", 0usize))
+            .bounds()
+            .scale(win.scale_factor());
+        win.painted_quads()
+            .iter()
+            .filter(|q| {
+                track.contains(&q.bounds.center())
+                    && q.bounds.size.width > track.size.width * 0.2
+                    && q.bounds.size.width < track.size.width
+                    && q.bounds.size.height <= track.size.height
+                    && q.background.as_solid().is_some_and(|c| c.a > 0.)
+            })
+            .map(|q| q.bounds.size.height.as_f32())
+            .fold(0., f32::max)
+    };
+    strip.frame(cx, 0, |win, cx| {
+        cx.set_reduce_motion(true);
+        // GPUI measures scrollbar idle time on the system clock.
+        let theme = gpui_kit::base::Theme::global_mut(cx);
+        let motion = theme.scrollbar.motion().with_idle(Duration::ZERO);
+        theme.scrollbar = theme.scrollbar.clone().with_motion(motion);
+        win.simulate_mouse_move(win.find(("body", 0usize)).bounds().center(), cx);
+    });
+    strip.frame(cx, 0, |win, cx| {
+        assert_eq!(thickness(win), 0.);
+        win.simulate_mouse_move(win.find(("tab", 0usize)).bounds().center(), cx);
+    });
+    let thin = strip.frame(cx, 200, |win, cx| {
+        let track = win.find(("tab-scroll", 0usize)).bounds();
+        let thin = thickness(win);
+        assert!(thin > 0.);
+        win.simulate_mouse_move(point(track.left() + px(42.), track.center().y), cx);
+        thin
+    });
+    strip.frame(cx, 200, |win, cx| {
+        assert!(thickness(win) > thin);
+        win.simulate_mouse_move(win.find(("body", 0usize)).bounds().center(), cx);
+    });
+    strip.frame(cx, 0, |win, _| assert_eq!(thickness(win), 0.));
+}
+
+#[gpui_kit::test]
+async fn overflow_tracks_live_divider_without_taking_body_height(cx: &mut TestAppContext) {
+    let strip = Strip::new(cx, 5).await;
+    let right = strip.frame(cx, 0, |win, cx| {
+        strip.workspace.update(cx, |w, cx| {
+            w.move_tab(4, 0, None, Placement::Right, win, cx);
+            w.group(4)
+        })
+    });
+    for bottom in [false, true] {
+        strip.workspace.update(cx, |w, cx| {
+            w.settings.tab_bar.bottom = bottom;
+            cx.notify();
+        });
+        let (seam, body) = strip.frame(cx, 100, |win, _| {
+            let body = win.find(("body", 0usize)).bounds();
+            let x = win.find(("split-second", right)).bounds().left();
+            assert!(win.try_find(("tab-scroll", 0usize)).is_none());
+            (point(x, body.center().y), body)
+        });
+        strip.begin(cx, seam);
+        strip.drag(cx, seam - point(px(18.), px(0.)));
+        strip.drag(cx, point(body.left() + px(295.), seam.y));
+        strip.frame(cx, 0, |win, cx| {
+            assert!(cx.has_active_drag());
+            let header = win.find(("strip", 0usize)).bounds();
+            let overlay = win.find(("tab-scroll", 0usize)).bounds();
+            assert!(overlay.top() >= header.top() && overlay.bottom() <= header.bottom());
+            assert_eq!(overlay.size.width, header.size.width);
+            assert_eq!(
+                body.size.height,
+                win.find(("body", 0usize)).bounds().size.height
+            );
+            assert!(win.try_find(("tab-scroll", right)).is_none());
+        });
+        strip.drag(cx, seam);
+        strip.frame(cx, 0, |win, cx| {
+            assert!(cx.has_active_drag());
+            assert!(win.try_find(("tab-scroll", 0usize)).is_none());
+        });
+        strip.release(cx, seam);
+    }
+}
+
+#[gpui_kit::test]
 async fn dragging_marked_tabs_moves_the_range_in_strip_order(cx: &mut TestAppContext) {
     let strip = Strip::new(cx, 6).await;
     let right = strip.frame(cx, 0, |win, cx| {
@@ -569,9 +696,212 @@ async fn dragging_marked_tabs_moves_the_range_in_strip_order(cx: &mut TestAppCon
     let end = point(target.left() + px(3.), target.center().y);
     strip.begin(cx, grab.center());
     strip.drag(cx, end);
+    let preview = strip.frame(cx, 150, |win, _| {
+        [0usize, 2, 3].map(|id| {
+            assert_dragged_tab_absent(win, id);
+            win.find(("tab-batch-gap", id)).bounds()
+        })
+    });
+    assert!(preview.windows(2).all(|p| p[0].right() <= p[1].left()));
     strip.release(cx, end);
     assert_eq!(strip.order(cx, 0), [1, 4]);
     assert_eq!(strip.order(cx, right), [0, 2, 3, 5]);
+    assert_same_slots(strip.tabs(cx, 150, [0, 2, 3]), preview);
+    strip.frame(cx, 0, |win, cx| {
+        assert_eq!(
+            strip.workspace.read(cx).groups[&right].marked,
+            [0, 2, 3].into()
+        );
+        win.click(("tab", 5usize), cx);
+        win.render_frame(cx);
+        assert_eq!(
+            strip.workspace.read(cx).groups[&right].marked,
+            [0, 2, 3].into()
+        );
+        win.click(("clear-tab-selection", right), cx);
+        let w = strip.workspace.read(cx);
+        assert!(w.groups[&right].marked.is_empty());
+        assert_eq!(w.active, 5);
+    });
+}
+
+#[gpui_kit::test]
+async fn disjoint_selection_previews_as_one_block_before_commit_or_escape(cx: &mut TestAppContext) {
+    let strip = Strip::new(cx, 6).await;
+    strip.frame(cx, 0, |_, cx| {
+        strip.workspace.update(cx, |w, cx| {
+            w.groups.get_mut(&0).unwrap().set_marks(&[0, 2, 3], 2);
+            cx.notify();
+        });
+    });
+    for cancel in [true, false] {
+        let [grab, last] = strip.tabs(cx, 150, [2, 5]);
+        let end = point(last.right() - px(2.), last.center().y);
+        strip.begin(cx, grab.center());
+        strip.drag(cx, end);
+        let preview = strip.tabs(cx, 150, [1, 4, 5, 0, 2, 3]);
+        assert!(preview.windows(2).all(|p| p[0].right() <= p[1].left()));
+        assert_eq!(strip.order(cx, 0), [0, 1, 2, 3, 4, 5]);
+        if cancel {
+            strip.frame(cx, 0, |win, cx| win.press("escape", cx));
+            strip.release(cx, end);
+            assert_eq!(strip.order(cx, 0), [0, 1, 2, 3, 4, 5]);
+        } else {
+            strip.release(cx, end);
+            assert_eq!(strip.order(cx, 0), [1, 4, 5, 0, 2, 3]);
+            assert_same_slots(strip.tabs(cx, 150, [1, 4, 5, 0, 2, 3]), preview);
+        }
+        cx.update(|cx| assert_eq!(strip.workspace.read(cx).groups[&0].marked, [0, 2, 3].into()));
+    }
+}
+
+#[gpui_kit::test]
+async fn context_actions_keep_the_same_selection_after_gather_split_and_merge(
+    cx: &mut TestAppContext,
+) {
+    let strip = Strip::new(cx, 5).await;
+    strip.frame(cx, 150, |win, cx| {
+        win.click_with_modifiers(
+            ("tab", 2usize),
+            gpui_kit::Modifiers {
+                control: true,
+                ..Default::default()
+            },
+            cx,
+        );
+    });
+    let menu_action = |cx: &mut TestAppContext, key, with_count| {
+        strip.frame(cx, 150, |win, cx| win.right_click(("tab", 2usize), cx));
+        cx.run_until_parked();
+        strip.frame(cx, 150, |win, cx| {
+            let mut menu = win.within("popup-menu");
+            let mut title = itinavis::label(key);
+            if with_count {
+                title.push_str(" · 2");
+            }
+            let action = menu.find_by_label(&title);
+            menu.click(action.path().last().unwrap().clone(), cx);
+        });
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let w = strip.workspace.read(cx);
+            let group = w.group(2);
+            assert_eq!(w.groups[&group].moving(2), [0, 2]);
+            group
+        })
+    };
+    assert_eq!(menu_action(cx, "tabs.gather", false), 0);
+    assert_eq!(strip.order(cx, 0), [1, 0, 2, 3, 4]);
+    menu_action(cx, "tabs.pin_selected", true);
+    cx.update(|cx| {
+        let w = strip.workspace.read(cx);
+        assert!(w.files[&0].pinned && w.files[&2].pinned && !w.files[&1].pinned);
+    });
+    menu_action(cx, "tabs.unpin_selected", true);
+    let right = menu_action(cx, "tabs.split_selected", false);
+    assert_eq!(strip.order(cx, right), [0, 2]);
+    assert_eq!(strip.order(cx, 0), [1, 3, 4]);
+    assert_eq!(menu_action(cx, "tabs.transfer_selected", true), 0);
+    assert_eq!(strip.order(cx, 0), [1, 3, 4, 0, 2]);
+    menu_action(cx, "tabs.close_others", false);
+    strip.frame(cx, 150, |win, cx| win.click("ok", cx));
+    cx.run_until_parked();
+    assert_eq!(strip.order(cx, 0), [0, 2]);
+}
+
+#[gpui_kit::test]
+async fn select_all_includes_hidden_tabs_and_cancel_keeps_them_selected(cx: &mut TestAppContext) {
+    let strip = Strip::new(cx, 18).await;
+    strip.frame(cx, 150, |win, cx| {
+        assert!(win.try_find(("tab", 17usize)).is_none());
+        win.right_click(("tab", 1usize), cx);
+    });
+    cx.run_until_parked();
+    strip.frame(cx, 150, |win, cx| {
+        let mut menu = win.within("popup-menu");
+        let action = menu.find_by_label(&itinavis::label("tabs.select_all"));
+        menu.click(action.path().last().unwrap().clone(), cx);
+    });
+    cx.run_until_parked();
+    for action in ["cancel", "ok"] {
+        strip.frame(cx, 150, |win, cx| {
+            assert_eq!(strip.workspace.read(cx).groups[&0].marked.len(), 18);
+            win.click(("tab-close", 1usize), cx);
+        });
+        cx.run_until_parked();
+        strip.frame(cx, 150, |win, cx| win.click(action, cx));
+        cx.run_until_parked();
+    }
+    cx.update(|cx| {
+        let w = strip.workspace.read(cx);
+        assert!(w.groups.is_empty() && w.files.is_empty());
+    });
+}
+
+#[gpui_kit::test]
+async fn selected_tabs_close_together_by_cross_middle_button_or_menu(cx: &mut TestAppContext) {
+    for method in ["cross", "middle", "menu"] {
+        let strip = Strip::new(cx, 5).await;
+        strip.frame(cx, 0, |win, cx| {
+            strip.workspace.update(cx, |w, cx| {
+                w.files.get_mut(&2).unwrap().pinned = true;
+                w.groups.get_mut(&0).unwrap().set_marks(&[0, 1, 2], 0);
+                cx.notify();
+            });
+            win.render_frame(cx);
+            win.click(("tab-close", 4usize), cx);
+            assert!(!win.has_active_dialog(cx));
+        });
+        assert_eq!(strip.order(cx, 0), [0, 1, 2, 3]);
+        strip.frame(cx, 150, |win, cx| match method {
+            "cross" => win.click(("tab-close", 1usize), cx),
+            "middle" => {
+                let position = win.find(("tab", 1usize)).bounds().center();
+                win.simulate_mouse_move(position, cx);
+                win.render_frame(cx);
+                win.dispatch_event(
+                    PlatformInput::MouseDown(MouseDownEvent {
+                        position,
+                        button: MouseButton::Middle,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                win.dispatch_event(
+                    PlatformInput::MouseUp(MouseUpEvent {
+                        position,
+                        button: MouseButton::Middle,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+            }
+            _ => win.right_click(("tab", 1usize), cx),
+        });
+        cx.run_until_parked();
+        if method == "menu" {
+            strip.frame(cx, 150, |win, cx| {
+                let mut menu = win.within("popup-menu");
+                let action =
+                    menu.find_by_label(&format!("{} · 2", itinavis::label("tabs.close_selected")));
+                menu.click(action.path().last().unwrap().clone(), cx);
+            });
+            cx.run_until_parked();
+        }
+        assert_eq!(strip.order(cx, 0), [0, 1, 2, 3]);
+        strip.frame(cx, 150, |win, cx| {
+            assert!(win.has_active_dialog(cx), "{method}");
+            win.click("ok", cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(strip.order(cx, 0), [2, 3], "{method}");
+        strip.frame(cx, 150, |win, cx| {
+            assert!(!win.has_active_dialog(cx));
+            assert_eq!(strip.workspace.read(cx).groups[&0].marked, [2].into());
+        });
+    }
 }
 
 #[gpui_kit::test]

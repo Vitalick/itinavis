@@ -654,7 +654,7 @@ impl Workspace {
             }
             New => self.choose_tab(self.active, None, win, cx),
             Reopen => self.reopen_tab(win, cx),
-            CloseTab => self.close_tab(self.active, win, cx),
+            CloseTab => self.close_tab_selection(self.active, win, cx),
             CloseWindow => {
                 if self.request_exit(win, cx) {
                     win.remove_window();

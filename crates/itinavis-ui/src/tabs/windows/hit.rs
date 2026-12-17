@@ -5,8 +5,8 @@ use std::{cell::RefCell, rc::Rc};
 #[derive(Clone, Copy)]
 pub(in crate::tabs) struct Landing {
     pub(in crate::tabs) group: PaneId,
-    pub(super) before: Option<TabId>,
-    pub(super) placement: Placement,
+    pub(in crate::tabs) before: Option<TabId>,
+    pub(in crate::tabs) placement: Placement,
 }
 
 impl Landing {
@@ -57,13 +57,13 @@ impl WindowAreas {
     pub(in crate::tabs) fn remaining(
         &self,
         group: PaneId,
-        removed: TabId,
+        removed: &[TabId],
         visible: &[TabId],
     ) -> Option<Vec<Bounds<Pixels>>> {
         let areas = self.0.borrow();
         let tabs = &areas.get(&group)?.tabs;
         // A page switch can replace some or all of the visible tabs.
-        let peers = tabs.iter().filter(|(id, _)| *id != removed);
+        let peers = tabs.iter().filter(|(id, _)| !removed.contains(id));
         peers
             .clone()
             .map(|(id, _)| id)
@@ -106,29 +106,33 @@ impl Workspace {
             let strip = area
                 .tabs
                 .first()
-                .is_some_and(|(_, r)| p.y >= r.top() - px(8.) && p.y <= r.bottom() + px(8.));
-            if strip {
-                to.before = area
-                    .tabs
-                    .iter()
-                    .find(|(_, r)| p.x <= r.center().x)
-                    .map(|(id, _)| *id);
-            } else {
-                let b = area.bounds;
-                let x = f32::from(p.x - b.left()) / f32::from(b.size.width);
-                let y = f32::from(p.y - b.top()) / f32::from(b.size.height);
-                to.placement = if x < 0.24 {
-                    Placement::Left
-                } else if x > 0.76 {
-                    Placement::Right
-                } else if y < 0.24 {
-                    Placement::Above
-                } else if y > 0.76 {
-                    Placement::Below
-                } else {
-                    Placement::Center
-                };
+                .filter(|(_, r)| p.y >= r.top() - px(8.) && p.y <= r.bottom() + px(8.));
+            if let Some((_, first)) = strip {
+                let before = area.tabs.iter().find(|(_, r)| p.x <= r.center().x);
+                to.before = before.map(|(id, _)| *id);
+                // Cross-window drags use the receiving window's measured slots.
+                let x =
+                    before.map_or_else(|| area.tabs.last().unwrap().1.right(), |(_, r)| r.left());
+                let marker = Bounds::new(
+                    point(x - px(2.), first.top()),
+                    size(px(4.), first.size.height),
+                );
+                return (Some(to), marker);
             }
+            let b = area.bounds;
+            let x = f32::from(p.x - b.left()) / f32::from(b.size.width);
+            let y = f32::from(p.y - b.top()) / f32::from(b.size.height);
+            to.placement = if x < 0.24 {
+                Placement::Left
+            } else if x > 0.76 {
+                Placement::Right
+            } else if y < 0.24 {
+                Placement::Above
+            } else if y > 0.76 {
+                Placement::Below
+            } else {
+                Placement::Center
+            };
             return (
                 Some(to),
                 super::super::strip::destination(area.bounds, to.placement),

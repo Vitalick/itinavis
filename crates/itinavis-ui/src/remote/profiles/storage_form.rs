@@ -274,20 +274,20 @@ impl Request {
 }
 
 impl Workspace {
-    pub(in crate::remote) fn queue_saved_request(
+    pub(in crate::remote) fn queue_saved_requests(
         &mut self,
-        request: Request,
+        requests: Vec<Request>,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !request.needs_storage_login() {
-            self.queue_connections(vec![request], win, cx);
+        if !requests.iter().any(Request::needs_storage_login) {
+            self.queue_connections(requests, win, cx);
             return;
         }
         let owner = cx.weak_entity();
         let store = self.server_store.get(cx);
         win.defer(cx, move |win, cx| {
-            Manager::queue_profiles(owner, store, vec![request], win, cx)
+            Manager::queue_profiles(owner, store, requests, win, cx)
         });
     }
 }

@@ -341,6 +341,7 @@ fn windows_terminal_monitor_frames() {
                 .timer(std::time::Duration::from_millis(200))
                 .await;
             cx.update_window(window, |_, win, cx| {
+                super::super::frame::tests::check_monitor_columns(win);
                 benchmark(
                     &shell,
                     win,

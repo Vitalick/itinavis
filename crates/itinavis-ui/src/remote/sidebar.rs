@@ -653,6 +653,74 @@ impl Workspace {
         self.resolve_profile(ProfileRef::Id(id), None, win, cx);
     }
 
+    pub(crate) fn can_reconnect_tab(&self, tab: tabs::TabId, cx: &App) -> bool {
+        let Some(slot) = self.files.get(&tab) else {
+            return false;
+        };
+        if slot.resume_state.get().is_some()
+            || self.locked(tab, cx)
+            || slot.pane.read(cx).path_locked()
+        {
+            return false;
+        }
+        if let Some(attempt) = &slot.attempt {
+            return attempt.read(cx).can_retry();
+        }
+        if let Some(resume) = &slot.resume {
+            return matches!(
+                resume,
+                tabs::Resume::Server {
+                    profile: Some(_),
+                    ..
+                }
+            ) && resume.blocker().is_none();
+        }
+        slot.connection_lost(cx)
+    }
+
+    pub(crate) fn can_batch_reconnect_tab(&self, tab: tabs::TabId, cx: &App) -> bool {
+        if !self.can_reconnect_tab(tab, cx) {
+            return false;
+        }
+        let slot = &self.files[&tab];
+        // Manual and nested routes need an explicit first hop in their own dialog.
+        slot.attempt.is_some()
+            || slot.session.as_ref().is_none_or(|live| {
+                live.has_ssh_transport()
+                    && (live.profile.is_some() || live.diagnostics.quick_profile.is_some())
+            })
+    }
+
+    pub(crate) fn reconnect_tabs(
+        &mut self,
+        ids: &[tabs::TabId],
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut saved = Vec::new();
+        for &tab in ids {
+            if !self.can_batch_reconnect_tab(tab, cx) {
+                continue;
+            }
+            let slot = &self.files[&tab];
+            let profile = match &slot.resume {
+                Some(tabs::Resume::Server { profile, .. }) => *profile,
+                _ => slot.session.as_ref().and_then(|live| live.profile),
+            };
+            if slot.attempt.is_none()
+                && let Some(profile) = profile
+            {
+                slot.set_resume_state(Some(tabs::TabState::Connecting), cx);
+                saved.push((tab, ProfileRef::Id(profile), Some(slot.pane.entity_id())));
+            } else {
+                self.reconnect_tab(tab, win, cx);
+            }
+        }
+        if !saved.is_empty() {
+            self.resolve_profiles(saved, win, cx);
+        }
+    }
+
     pub(crate) fn reconnect_tab(
         &mut self,
         tab: tabs::TabId,
@@ -666,6 +734,14 @@ impl Workspace {
             || self.locked(tab, cx)
             || slot.pane.read(cx).path_locked()
         {
+            return;
+        }
+        if let Some(attempt) = &slot.attempt {
+            // Retry notifies the owning workspace. Release its current borrow first.
+            let attempt = attempt.downgrade();
+            win.defer(cx, move |win, cx| {
+                let _ = attempt.update(cx, |a, cx| a.retry_failed(win, cx));
+            });
             return;
         }
         if slot.resume.is_some() {
@@ -740,38 +816,60 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let anchor = self.active;
-        let saved = matches!(reference, ProfileRef::Id(_));
+        self.resolve_profiles(vec![(self.active, reference, exact)], win, cx);
+    }
+
+    fn resolve_profiles(
+        &mut self,
+        targets: Vec<(tabs::TabId, ProfileRef, Option<EntityId>)>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let path = settings::config_file("ssh-profiles.json");
         let job = cx.background_spawn(async move {
-            let path = path.map_err(|_| "ssh.profile.read_error")?;
-            let data = catalog::load(&path).map_err(|_| "ssh.profile.read_error")?;
-            reference.request(&data, anchor)
+            let data = path.ok().and_then(|path| catalog::load(&path).ok());
+            targets
+                .into_iter()
+                .map(|(anchor, reference, exact)| {
+                    let saved = matches!(reference, ProfileRef::Id(_));
+                    let result = data
+                        .as_ref()
+                        .ok_or("ssh.profile.read_error")
+                        .and_then(|data| reference.request(data, anchor));
+                    (anchor, exact, saved, result)
+                })
+                .collect::<Vec<_>>()
         });
         cx.spawn_in(win, async move |w, cx| {
-            let result = job.await;
+            let results = job.await;
             let _ = w.update_in(cx, |w, win, cx| {
-                if let Some(pane) = exact {
-                    let Some(slot) = w.files.get(&anchor).filter(|s| s.pane.entity_id() == pane)
-                    else {
-                        return;
-                    };
-                    slot.set_resume_state(None, cx);
-                }
-                match result {
-                    Ok(mut req) => {
-                        if saved {
-                            let restored = w.resume_target(&mut req, exact, cx);
-                            if exact.is_some() && !restored {
-                                return;
+                let mut requests = Vec::new();
+                let mut failure = None;
+                for (anchor, exact, saved, result) in results {
+                    if let Some(pane) = exact {
+                        let Some(slot) =
+                            w.files.get(&anchor).filter(|s| s.pane.entity_id() == pane)
+                        else {
+                            continue;
+                        };
+                        slot.set_resume_state(None, cx);
+                    }
+                    match result {
+                        Ok(mut req) => {
+                            if saved && !w.resume_target(&mut req, exact, cx) && exact.is_some() {
+                                continue;
                             }
+                            requests.push(req);
                         }
-                        w.queue_saved_request(req, win, cx);
+                        Err(key) => failure = Some(key),
                     }
-                    Err(key) => {
-                        w.notice = Some(label(key));
-                        cx.notify();
-                    }
+                }
+                if !requests.is_empty() {
+                    w.queue_saved_requests(requests, win, cx);
+                }
+                if let Some(key) = failure {
+                    w.notice = Some(label(key));
+                    cx.notify();
                 }
             });
         })

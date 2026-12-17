@@ -68,12 +68,14 @@ struct DockDrag {
     foreign: Cell<Option<(AnyWindowHandle, Bounds<Pixels>)>>,
     badge: WeakEntity<Badge>,
     source: Drag,
+    moving: Vec<TabId>,
     stationary: Option<PaneId>,
     // Measure the whole pane before its child hit regions are prepainted.
     pane: Cell<Bounds<Pixels>>,
     target: Cell<Option<Bounds<Pixels>>>,
     // Keep the drop zones of the original order while neighbours make room.
     slots: RefCell<std::collections::BTreeMap<PaneId, Vec<Bounds<Pixels>>>>,
+    pages: RefCell<BTreeMap<PaneId, usize>>,
     over: Cell<Option<(PaneId, usize)>>,
     slides: RefCell<std::collections::BTreeMap<TabId, TransitionState<Pixels>>>,
     receivers: RefCell<BTreeMap<PaneId, receive::Strip>>,
@@ -127,6 +129,7 @@ impl Badge {
     fn start(
         name: &str,
         source: Drag,
+        moving: Vec<TabId>,
         stationary: Option<PaneId>,
         win: &Window,
         cx: &mut App,
@@ -153,10 +156,12 @@ impl Badge {
             foreign: Cell::new(None),
             badge: badge.downgrade(),
             source,
+            moving,
             stationary,
             pane: Cell::default(),
             target: Cell::new(None),
             slots: RefCell::default(),
+            pages: RefCell::default(),
             over: Cell::default(),
             slides: RefCell::default(),
             receivers: RefCell::default(),
@@ -203,7 +208,7 @@ impl Render for Badge {
             .test_support()
             .max_w(width)
             .truncate()
-            .text_ellipsis_start()
+            .when(drag.moving.len() <= 1, |d| d.text_ellipsis_start())
             .rounded_md()
             .py_1()
             .px_3()
@@ -379,6 +384,10 @@ impl Workspace {
             return menu;
         };
         let group = self.group(id);
+        let menu = self.selection_menu(group, id, menu, cx);
+        if self.groups[&group].marked.contains(&id) && self.groups[&group].marked.len() > 1 {
+            return menu;
+        }
         let peer = self
             .layout
             .neighbor(group)
@@ -394,6 +403,9 @@ impl Workspace {
             })
         };
         let mut menu = menu
+            .when(self.can_reconnect_tab(id, cx), |menu| {
+                menu.item(action("tabs.status.reconnect", Self::reconnect_tab))
+            })
             .item(
                 action("tabs.title", |w, id, win, cx| w.title_dialog(id, win, cx))
                     .disabled(slot.attempt.is_some()),
@@ -458,8 +470,10 @@ impl Workspace {
                 },
             )
             .item(
-                action("tabs.close", |w, id, win, cx| w.close_tab(id, win, cx))
-                    .disabled(slot.pinned || self.locked(id, cx)),
+                action("tabs.close", |w, id, win, cx| {
+                    w.close_tab_selection(id, win, cx)
+                })
+                .disabled(slot.pinned || self.locked(id, cx)),
             )
             .when(self.groups[&group].tabs.len() > 1, |m| {
                 m.item(action("tabs.close_others", |w, id, win, cx| {
@@ -515,26 +529,15 @@ impl Workspace {
         }
         if let Some(target) = peer {
             let owner = cx.weak_entity();
-            menu = menu.separator().item(
-                PopupMenuItem::new(
-                    if self.groups[&group].marked.contains(&id)
-                        && self.groups[&group].marked.len() > 1
-                    {
-                        format!(
-                            "{} · {}",
-                            label("tabs.transfer_selected"),
-                            self.groups[&group].marked.len()
-                        )
-                    } else {
-                        label("tabs.transfer")
-                    },
-                )
-                .on_click(move |_, win, cx| {
-                    let _ = owner.update(cx, |w, cx| {
-                        w.move_tab(id, target, None, Placement::Center, win, cx)
-                    });
-                }),
-            );
+            menu = menu
+                .separator()
+                .item(
+                    PopupMenuItem::new(label("tabs.transfer")).on_click(move |_, win, cx| {
+                        let _ = owner.update(cx, |w, cx| {
+                            w.move_tab(id, target, None, Placement::Center, win, cx)
+                        });
+                    }),
+                );
             for (key, place) in [
                 ("pane.swap", Placement::Center),
                 ("pane.left", Placement::Left),
@@ -678,6 +681,7 @@ impl Workspace {
             width,
             compact,
             preview,
+            marked,
             selected,
             focused,
             dx,
@@ -687,8 +691,6 @@ impl Workspace {
         // The hover outline gives way to the active tab's focus stripe.
         let outline = (lift / lift::HOVER_LIFT).min((1. - lift) / (1. - lift::HOVER_LIFT));
         let stationary = (self.groups[&group].tabs.len() == 1).then_some(group);
-        let marks = &self.groups[&group].marked;
-        let marked = !preview && marks.contains(&id);
         let name = self.display_name(id, cx);
         let privilege = slot.privilege_marker(cx);
         let badge = slot.tab_badge(cx);
@@ -708,21 +710,22 @@ impl Workspace {
         } else {
             assets::IconName::Folder
         };
-        let reconnect = !preview
-            && (slot.connection_lost(cx)
-                || matches!(
-                    slot.resume,
-                    Some(Resume::Server {
-                        profile: Some(_),
-                        ..
-                    })
-                ))
-            && slot.resume_state.get().is_none()
-            && !self.locked(id, cx)
-            && !slot.pane.read(cx).path_locked();
+        let batch = marked && self.groups[&group].marked.len() > 1;
+        let reconnect = if batch {
+            self.can_batch_reconnect_tab(id, cx)
+        } else {
+            self.can_reconnect_tab(id, cx)
+        };
+        let close_label = if batch {
+            "tabs.close_selected"
+        } else {
+            "tabs.close"
+        };
         let show_close_button = !self.locked(id, cx) && !slot.pinned;
         let tab = div()
-            .id(if preview {
+            .id(if preview && marked {
+                ("tab-batch-gap", id)
+            } else if preview {
                 ("tab-gap", group)
             } else {
                 ("tab", id)
@@ -733,7 +736,7 @@ impl Workspace {
                 privilege.map_or_else(|| name.clone(), |marker| format!("{marker} · {name}")),
             )
             .when_some(badge, |d, b| d.aria_description(b.description()))
-            .aria_selected(if marks.is_empty() { selected } else { marked })
+            .aria_selected(marked || selected)
             .flex()
             .items_center()
             .min_w_0()
@@ -811,6 +814,7 @@ impl Workspace {
             .when(reconnect, |d| {
                 d.child(
                     Button::new(("tab-reconnect", id))
+                        .disabled(preview)
                         .xsmall()
                         .ghost()
                         .icon(assets::IconName::RefreshCw)
@@ -818,7 +822,7 @@ impl Workspace {
                         .accessibility_label(label("tabs.status.reconnect"))
                         .on_click(cx.listener(move |w, _, win, cx| {
                             cx.stop_propagation();
-                            w.reconnect_tab(id, win, cx);
+                            w.reconnect_selection(id, win, cx);
                         })),
                 )
             })
@@ -831,7 +835,7 @@ impl Workspace {
                         || slot.pinned
                         || self.locked(id, cx)),
                 |d| {
-                    if marked {
+                    if marked && !slot.pinned && !self.locked(id, cx) {
                         return d.child(
                             Icon::new(IconName::Check)
                                 .small()
@@ -856,7 +860,7 @@ impl Workspace {
             return tab
                 .when(show_close_button, |d| {
                     d.child(
-                        Button::new(("preview-close-gap", group))
+                        Button::new(("preview-close-gap", id))
                             .xsmall()
                             .ghost()
                             .icon(IconName::Close)
@@ -873,11 +877,11 @@ impl Workspace {
                         .xsmall()
                         .ghost()
                         .icon(IconName::Close)
-                        .tooltip(label("tabs.close"))
-                        .accessibility_label(label("tabs.close"))
+                        .tooltip(label(close_label))
+                        .accessibility_label(label(close_label))
                         .on_click(cx.listener(move |w, _, win, cx| {
                             cx.stop_propagation();
-                            w.close_tab(id, win, cx)
+                            w.close_tab_selection(id, win, cx)
                         })),
                 )
             })
@@ -891,7 +895,7 @@ impl Workspace {
                 } else if e.click_count() == 2 && !win.has_active_dialog(cx) {
                     match w.settings.tab_bar.double_click {
                         DoubleClick::None => w.select_tab(id, win, cx),
-                        DoubleClick::Close => w.close_tab(id, win, cx),
+                        DoubleClick::Close => w.close_tab_selection(id, win, cx),
                         DoubleClick::Duplicate => w.create_tab(id, None, win, cx),
                         DoubleClick::Move => w.new_window(Some(id), win, cx),
                     }
@@ -901,18 +905,37 @@ impl Workspace {
             }))
             .on_mouse_down(
                 MouseButton::Middle,
-                cx.listener(move |w, _, win, cx| w.close_tab(id, win, cx)),
+                cx.listener(move |w, _, win, cx| w.close_tab_selection(id, win, cx)),
             )
             .on_drag(Drag::Tab(id), {
-                let title = if marked && marks.len() > 1 {
-                    format!("{} · {}", marks.len(), name)
-                } else {
-                    name
-                };
+                let drag_owner = owner.clone();
                 move |drag, _, win, cx| {
+                    let Some(workspace) = drag_owner.upgrade() else {
+                        return Badge::start(&name, *drag, vec![id], stationary, win, cx);
+                    };
+                    let w = workspace.read(cx);
+                    let moving = w
+                        .groups
+                        .get(&group)
+                        .map_or_else(|| vec![id], |g| g.moving(id));
+                    let title = if moving.len() > 1 {
+                        let names = moving
+                            .iter()
+                            .take(3)
+                            .map(|&t| w.display_name(t, cx))
+                            .collect::<Vec<_>>()
+                            .join(" · ");
+                        format!(
+                            "{} · {names}{}",
+                            moving.len(),
+                            if moving.len() > 3 { " …" } else { "" }
+                        )
+                    } else {
+                        name.clone()
+                    };
                     cx.stop_propagation();
                     win.refresh();
-                    Badge::start(&title, *drag, stationary, win, cx)
+                    Badge::start(&title, *drag, moving, stationary, win, cx)
                 }
             })
             .context_menu(move |menu, _, cx| {
@@ -939,22 +962,46 @@ impl Workspace {
         let drag_group = move |drag: &Drag, _: Point<Pixels>, win: &mut Window, cx: &mut App| {
             cx.stop_propagation();
             win.refresh();
-            Badge::start(&name, *drag, Some(group), win, cx)
+            Badge::start(&name, *drag, Vec::new(), Some(group), win, cx)
         };
         let departure = self.departing_tab(group, win, cx);
-        let projected = departure.map(|tab| {
-            let mut view = Group {
-                active: id,
-                tabs: data.tabs.clone(),
-                scroll: data.scroll.clone(),
-                marked: Default::default(),
-                anchor: None,
-                lifts: Default::default(),
+        let drag = Badge::active(group, win, cx).then(|| cx.global::<DockDrag>());
+        let batch = drag.filter(|d| d.moving.len() > 1);
+        let first_slot = batch.and_then(|d| d.pages.borrow().get(&group).copied());
+        let insertion_preview = batch.and_then(|drag| {
+            let Drag::Tab(tab) = drag.source else {
+                return None;
             };
-            for id in data.moving(tab) {
-                view.remove(id);
+            let (target, slot) = drag.over.get()?;
+            if target != group
+                || departure.is_some()
+                || !drag.moving.iter().all(|id| self.files.contains_key(id))
+            {
+                return None;
             }
-            view
+            let before = data.tabs.get(slot).copied();
+            let mut view = Group::new(tab);
+            view.tabs = data.inserted(&drag.moving, before);
+            view.set_marks(&drag.moving, tab);
+            view.scroll = data.scroll.preview();
+            Some(view)
+        });
+        let previewing = insertion_preview.is_some();
+        let projected = insertion_preview.or_else(|| {
+            departure.map(|tab| {
+                let mut view = Group {
+                    active: id,
+                    tabs: data.tabs.clone(),
+                    scroll: data.scroll.preview(),
+                    marked: Default::default(),
+                    anchor: None,
+                    lifts: Default::default(),
+                };
+                for id in data.moving(tab) {
+                    view.remove(id);
+                }
+                view
+            })
         });
         let view = projected.as_ref().unwrap_or(data);
         let shown_tabs = &view.tabs;
@@ -980,7 +1027,8 @@ impl Workspace {
             6.75
         };
         // Leave space for the grip, new tab button and overflow menu.
-        let room = (width - rem * 7.).max(px(0.));
+        let tools = if view.marked.is_empty() { 7. } else { 10. };
+        let room = (width - rem * tools).max(px(0.));
         let limit =
             ((room / (rem * min + TAB_GAP)).floor() as usize).max(if has_tools { 2 } else { 1 });
         let ix = shown_tabs
@@ -1013,12 +1061,19 @@ impl Workspace {
         {
             end += 1;
         }
-        let (scroll, from) = view.scroll.page(
-            shown_tabs.len(),
-            limit,
-            end.saturating_sub(limit),
-            ix.min(origin),
-        );
+        let mut first = ix.min(origin);
+        if view.marked.contains(&selected_id)
+            && let Some(left) = shown_tabs.iter().position(|t| view.marked.contains(t))
+            && let Some(right) = shown_tabs.iter().rposition(|t| view.marked.contains(t))
+            && right.max(end - 1) - left.min(first) < limit
+        {
+            first = first.min(left);
+            end = end.max(right + 1);
+        }
+        let (scroll, from) =
+            view.scroll
+                .page(shown_tabs.len(), limit, end.saturating_sub(limit), first);
+        let original_from = first_slot.unwrap_or(from);
         let visible = &shown_tabs[from..(from + limit).min(shown_tabs.len())];
         let count = if show { visible.len() } else { 1 };
         let measured =
@@ -1031,7 +1086,7 @@ impl Workspace {
             if show {
                 receiver = receive::departure(group, visible, &self.window_areas, win, cx);
             }
-        } else if show && measured.is_some() {
+        } else if show && measured.is_some() && batch.is_none() {
             let drag = cx.global::<DockDrag>();
             if let Drag::Tab(tab) = drag.source
                 && self.files.contains_key(&tab)
@@ -1071,13 +1126,18 @@ impl Workspace {
             // from a recessed state when the gesture ends (including Escape).
             data.lifts.take();
         }
-        let lifts = view.lifts.borrow_mut().sample(
+        let mut lifts = view.lifts.borrow_mut().sample(
             if show { &order } else { &[] },
             selected_id,
             incoming,
             win,
             cx,
         );
+        for (&tab, lift) in order.iter().zip(&mut lifts) {
+            if view.marked.contains(&tab) {
+                *lift = 1.;
+            }
+        }
         let mut tabs = Vec::new();
         if show {
             let compact = room < (rem * 10. + TAB_GAP) * order.len() as f32;
@@ -1106,13 +1166,14 @@ impl Workspace {
                     .fold(rem * 6., Pixels::max),
             };
             for (index, &tab) in order.iter().enumerate() {
-                let preview = incoming == Some(tab);
+                let preview = incoming == Some(tab) || (previewing && !data.tabs.contains(&tab));
                 let selected = incoming.unwrap_or(selected_id) == tab;
                 let face = TabFace {
                     width,
                     compact,
                     dx: shifts.get(index).copied().unwrap_or_default(),
                     preview,
+                    marked: view.marked.contains(&tab),
                     selected,
                     focused: focused && selected,
                     lift: lifts[index],
@@ -1171,11 +1232,12 @@ impl Workspace {
                     return;
                 };
                 let drag = cx.global::<DockDrag>();
-                if matches!(drag.source, Drag::Tab(t) if incoming.is_none() && order.contains(&t)) {
+                if !previewing && matches!(drag.source, Drag::Tab(t) if incoming.is_none() && order.contains(&t)) {
                     // Track the painted offsets separately from the fixed hit zones.
                     areas.strip(group, &order, tabs);
                 }
                 let mut slots = drag.slots.borrow_mut();
+                drag.pages.borrow_mut().entry(group).or_insert(from);
                 let tabs = slots.entry(group).or_insert_with(|| tabs.to_vec());
                 measured.borrow_mut().clone_from(tabs);
                 let pointer = win.mouse_position();
@@ -1192,7 +1254,8 @@ impl Workspace {
                     Drag::Group(_) => drag.target.set(Some(pane)),
                     Drag::Tab(_) => {
                         let x = if show { pointer.x } else { pane.right() };
-                        let next = Some((group, insertion(tabs, x)));
+                        let index = insertion(tabs, x);
+                        let next = Some((group, if drag.moving.len() > 1 { original_from + index } else { index }));
                         if drag.over.replace(next) != next {
                             win.request_animation_frame();
                         }
@@ -1279,6 +1342,16 @@ impl Workspace {
                         }),
                 )
             })
+            .when(!view.marked.is_empty(), |d| d.child(
+                Button::new(("clear-tab-selection", group))
+                    .xsmall()
+                    .ghost()
+                    .icon(IconName::Close)
+                    .label(view.marked.len().to_string())
+                    .tooltip(label("tabs.clear_selection"))
+                    .accessibility_label(label("tabs.clear_selection"))
+                    .on_click(cx.listener(move |w, _, _, cx| w.clear_tab_marks(group, cx)))
+            ))
             .child(self.new_tab_button(id, TabTrigger::Strip, cx))
             .child(
                 div()
@@ -1330,7 +1403,9 @@ impl Workspace {
                                         }),
                                 );
                             }
-                            w.tab_actions(id, menu.separator(), cx)
+                            let subject = current.tabs.iter().copied()
+                                .find(|t| current.marked.contains(t)).unwrap_or(id);
+                            w.tab_actions(subject, menu.separator(), cx)
                         })
                     }),
             )
@@ -1342,8 +1417,8 @@ impl Workspace {
                     let before = measured
                         .as_ref()
                         .filter(|_| show)
-                        .map(|tabs| insertion(&tabs.borrow(), win.mouse_position().x).min(count))
-                        .and_then(|index| w.groups.get(&group)?.tabs.get(from + index).copied());
+                        .map(|tabs| insertion(&tabs.borrow(), win.mouse_position().x))
+                        .and_then(|index| w.groups.get(&group)?.tabs.get(original_from + index).copied());
                     w.move_tab(id, group, before, Placement::Center, win, cx)
                 }
                 Drag::Group(from) => w.dock_group(from, group, Placement::Center, cx),
@@ -1678,6 +1753,20 @@ impl Workspace {
                 let slot = &self.files[&id];
                 let areas = self.window_areas.clone();
                 let dragging = Badge::active(group, win, cx);
+                // Split ratios are committed on mouse-up. The actual pane width
+                // already reflects the live divider, sidebar and toolbar layout.
+                let owner = cx.entity();
+                let strip = || {
+                    let owner = owner.clone();
+                    let aura = aura.cloned();
+                    container_query(move |size, win, cx| {
+                        owner.update(cx, |w, cx| {
+                            w.strip(group, size.width, aura.as_ref(), win, cx)
+                        })
+                    })
+                    .h_10()
+                    .flex_none()
+                };
                 div()
                     .id(("pane", group))
                     .test_support()
@@ -1727,9 +1816,7 @@ impl Workspace {
                         .absolute()
                         .inset_0(),
                     )
-                    .when(!self.settings.tab_bar.bottom, |d| {
-                        d.child(self.strip(group, area.width, aura, win, cx))
-                    })
+                    .when(!self.settings.tab_bar.bottom, |d| d.child(strip()))
                     .child(
                         div()
                             .id(("body", group))
@@ -1788,9 +1875,7 @@ impl Workspace {
                                 )
                             }),
                     )
-                    .when(self.settings.tab_bar.bottom, |d| {
-                        d.child(self.strip(group, area.width, aura, win, cx))
-                    })
+                    .when(self.settings.tab_bar.bottom, |d| d.child(strip()))
                     .into_any_element()
             }
         }

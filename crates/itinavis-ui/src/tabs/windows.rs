@@ -118,12 +118,18 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(id) = move_id
-            && !self.can_detach(id, cx)
-        {
-            return;
-        }
-        let anchor = move_id.map(|id| (id, self.files[&id].pane.entity_id()));
+        let anchor = if let Some(id) = move_id {
+            let Some(moving) = self.detach_selection(id, cx) else {
+                return;
+            };
+            let panes = moving
+                .iter()
+                .map(|t| self.files[t].pane.entity_id())
+                .collect::<Vec<_>>();
+            Some((id, moving, panes))
+        } else {
+            None
+        };
         let folder = self
             .files
             .get(&self.active)
@@ -159,8 +165,13 @@ impl Workspace {
             let result = open.await;
             let _ = owner.update_in(cx, |w, win, cx| match result {
                 Ok((handle, destination)) => {
-                    if let Some((id, pane)) = anchor
-                        && w.files.get(&id).is_some_and(|s| s.pane.entity_id() == pane)
+                    if let Some((id, moving, panes)) = anchor
+                        && moving.iter().zip(panes).all(|(t, pane)| {
+                            w.files
+                                .get(t)
+                                .is_some_and(|slot| slot.pane.entity_id() == pane)
+                        })
+                        && w.groups[&w.group(id)].moving(id) == moving
                     {
                         let target = Target {
                             handle,
@@ -176,6 +187,15 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    fn detach_selection(&mut self, id: TabId, cx: &mut Context<Self>) -> Option<Vec<TabId>> {
+        self.files.get(&id)?;
+        let moving = self.groups[&self.group(id)].moving(id);
+        moving
+            .iter()
+            .all(|&t| self.can_detach(t, cx))
+            .then_some(moving)
     }
 
     fn can_detach(&mut self, id: TabId, cx: &mut Context<Self>) -> bool {
@@ -216,19 +236,41 @@ impl Workspace {
         let Some(destination) = target.owner.upgrade() else {
             return;
         };
-        if destination.entity_id() == cx.entity_id() || !self.can_detach(id, cx) {
+        if destination.entity_id() == cx.entity_id() {
             return;
         }
+        let Some(moving) = self.detach_selection(id, cx) else {
+            return;
+        };
         // Check the target before touching the source. It may have been
         // closed or opened a modal since the drag or menu was started.
         let group = self.group(id);
+        let marked = self.groups[&group].marked.contains(&id);
         let moved = target.handle.update(cx, |_, other, cx| {
             if other.has_active_dialog(cx) {
                 return false;
             }
-            let slot = self.files.remove(&id).unwrap();
             destination.update(cx, |w, cx| {
-                w.attach_tab(slot, landing, other, cx);
+                let mut landing = landing;
+                let mut attached = Vec::with_capacity(moving.len());
+                let mut focus = w.active;
+                for &tab in &moving {
+                    let slot = self.files.remove(&tab).unwrap();
+                    w.attach_tab(slot, landing, other, cx);
+                    attached.push(w.active);
+                    if tab == id {
+                        focus = w.active;
+                    }
+                    // A split creates just one pane for the whole selection.
+                    if landing.is_some_and(|to| to.placement.edge().is_some()) {
+                        landing = Some(Landing::append(w.group(w.active)));
+                    }
+                }
+                if marked {
+                    let dest = w.group(focus);
+                    w.groups.get_mut(&dest).unwrap().set_marks(&attached, focus);
+                    w.select_tab(focus, other, cx);
+                }
             });
             true
         });
@@ -237,24 +279,28 @@ impl Workspace {
         }
         self.dismiss_preview();
         self.expanded = false;
-        let next = if let Some(next) = self.groups.get_mut(&group).unwrap().remove(id) {
-            Some(next)
-        } else {
+        let original = self.groups.get_mut(&group).unwrap();
+        for &tab in &moving {
+            original.remove(tab);
+        }
+        let next = if original.tabs.is_empty() {
             self.groups.remove(&group);
             let neighbor = self.layout.neighbor(group);
             if neighbor.is_some() {
                 self.layout.close(group);
             }
             neighbor.map(|key| self.groups[&key].active)
+        } else {
+            Some(original.active)
         };
-        if self.active == id {
+        if moving.contains(&self.active) {
             if let Some(next) = next {
                 self.select_tab(next, win, cx);
             } else {
                 self.reset_empty_window(win, cx);
             }
         }
-        self.recent.retain(|&t| t != id);
+        self.recent.retain(|t| !moving.contains(t));
         self.layout_epoch += 1;
         if self.files.is_empty()
             && self.editor.as_ref().is_some_and(|editor| {

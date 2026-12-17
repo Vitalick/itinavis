@@ -7,12 +7,20 @@ use gpui_kit::component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
 pub(in crate::tabs) struct TabScroll {
     position: Rc<Cell<f32>>,
     manual: Rc<Cell<bool>>,
+    hovered: Rc<Cell<bool>>,
     viewport: Rc<Cell<Bounds<Pixels>>>,
     visible: usize,
     total: usize,
 }
 
 impl TabScroll {
+    pub(super) fn preview(&self) -> Self {
+        Self {
+            position: Rc::new(Cell::new(self.position.get())),
+            ..Default::default()
+        }
+    }
+
     pub(in crate::tabs) fn reveal_active(&self) {
         self.manual.set(false);
     }
@@ -36,6 +44,7 @@ impl TabScroll {
         }
         if maximum == 0 {
             self.reveal_active();
+            self.hovered.set(false);
         }
         self.position.set(offset);
         (page, offset.round() as usize)
@@ -58,27 +67,43 @@ impl TabScroll {
             return strip;
         }
         let bounds = self.viewport.clone();
+        let hovered = self.hovered.clone();
+        let mode = if hovered.get() || cx.has_active_drag() {
+            ScrollbarMode::Always
+        } else {
+            ScrollbarMode::Hover
+        };
+        let thickness = px(8.);
         let scroll = div()
             .id(("tab-scroll", group))
             .test_support()
-            .relative()
+            .absolute()
+            .left_0()
+            .when(bottom, |d| d.bottom_0())
+            .when(!bottom, |d| d.top_0())
             .w_full()
-            .h_3()
-            .flex_none()
+            .h(thickness)
             .on_prepaint(move |area, _, _| bounds.set(area))
             .child(
                 Scrollbar::horizontal(&self)
                     .id(("tab-thumb", group))
-                    .mode(ScrollbarMode::Always),
+                    .mode(mode)
+                    .styles(move |s| {
+                        s.track(|t| t.width(thickness))
+                            .thumb(|t| t.width(px(3.)).inset(px(1.)))
+                            .thumb_hover(|t| t.width(px(6.)))
+                            .thumb_active(|t| t.width(px(6.)))
+                    }),
             );
         div()
             .id(("tab-viewport", group))
-            .w_full()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .bg(cx.theme().tab_bar)
-            .when(bottom, |d| d.flex_col_reverse())
+            .size_full()
+            .relative()
+            .on_hover(cx.listener(move |_, over: &bool, _, cx| {
+                if hovered.replace(*over) != *over {
+                    cx.notify();
+                }
+            }))
             .on_scroll(cx.listener(move |_, e: &ScrollEvent, win, cx| {
                 let step = win.rem_size() * 2.;
                 let delta = e.delta.pixel_delta(step);
@@ -91,8 +116,8 @@ impl TabScroll {
                 cx.stop_propagation();
                 cx.notify();
             }))
-            .child(scroll)
             .child(strip)
+            .child(scroll)
             .into_any_element()
     }
 

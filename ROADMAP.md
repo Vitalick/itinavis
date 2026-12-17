@@ -7,9 +7,10 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 ## 0.4.1 fixes
 
 - Send commands to selected terminals without a confirmation dialog. Direct input shows recent keystrokes and highlights the field while it has focus. Click a terminal to edit just that session, then click the field to resume.
-- Tabs fit their titles, shrink with an ellipsis and scroll when space runs out. Ctrl-click (⌘-click on Mac) or Shift-click to move several tabs to a group together.
+- Tabs fit their titles, shrink with an ellipsis and scroll when space runs out. The scrollbar overlays the tab strip and follows the pane width as you drag the divider.
+- Select tabs with Ctrl (⌘ on Mac) or Shift. Dragging shows their new positions and keeps them selected after the move. Right-click to group, move, pin or reconnect them. The close button, middle click and context menu close the selection with one confirmation. Use the × beside the count to clear the selection.
 - Double-click a selected server to open the selection in folder order. Clicking outside the selection clears it.
-- Correct cursor positioning in full-screen terminal programs such as btop.
+- Full-screen terminal programs such as btop position the cursor correctly. Graphs and text stay aligned to the terminal grid even when the system uses a different font for some symbols.
 - The Windows installer checks for a running copy and offers a destination folder, plugins, an optional desktop shortcut and launch after setup. It always creates the Start menu shortcut.
 - The macOS disk image places Itinavis on the left and Applications on the right, with an arrow between them.
 
