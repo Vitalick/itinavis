@@ -44,6 +44,11 @@ pub struct TreeUpdate {
 }
 
 pub trait FileSource: Send + Sync + std::any::Any {
+    /// The file the user entered, even when the provider reads a temporary copy.
+    fn archive_file(&self) -> Option<&Location> {
+        None
+    }
+
     /// Only the native filesystem supports durable, locked staging files.
     fn local_staging(&self) -> bool {
         false
@@ -289,6 +294,48 @@ pub struct Location {
 }
 
 impl Location {
+    /// The outermost real entry, without crossing into a temporary copy.
+    pub fn host_entry(&self) -> &Self {
+        let mut entry = self;
+        while let Some(file) = entry.source.archive_file() {
+            entry = file;
+        }
+        entry
+    }
+
+    /// The folder to restore outside any transient archive mounts.
+    pub fn host_folder(&self) -> Self {
+        let mut folder = self.host_entry().clone();
+        if self.source.archive_file().is_some() {
+            folder.path.pop();
+        }
+        folder
+    }
+
+    /// Show nested archives as directories without passing a synthetic path to a provider.
+    pub fn navigation_label(&self) -> String {
+        if self.source.archive_file().is_none() {
+            return self.display_path();
+        }
+        let mut members = Vec::new();
+        let mut entry = self;
+        while let Some(file) = entry.source.archive_file() {
+            if entry.path.parent().is_some() {
+                members.push(entry.display_path());
+            }
+            entry = file;
+        }
+        let mut label = entry.display_path();
+        for member in members.into_iter().rev() {
+            if cfg!(windows) && !entry.source.is_remote() {
+                label.push_str(&member.replace('/', "\\"));
+            } else {
+                label.push_str(&member);
+            }
+        }
+        label
+    }
+
     /// Only Windows drive paths from the built-in local provider can ask the
     /// desktop to restart. A remote permission error must stay with its provider.
     #[cfg(windows)]
@@ -313,6 +360,11 @@ impl Location {
 
     pub fn storage_path(&self) -> PathBuf {
         self.source.storage_path(&self.path)
+    }
+
+    /// Navigation must distinguish the roots of different mounts, even if both are "/".
+    pub fn same_location(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.source, &other.source) && self.path == other.path
     }
 
     pub fn same_storage(&self, other: &Location) -> bool {

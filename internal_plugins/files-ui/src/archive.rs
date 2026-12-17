@@ -53,9 +53,7 @@ pub fn supported(path: &Path) -> bool {
 }
 
 pub fn name(location: &Location) -> Option<&str> {
-    (location.source.as_ref() as &dyn std::any::Any)
-        .downcast_ref::<Mount>()
-        .map(|mount| mount.name.as_str())
+    location.source.archive_file()?.path.file_name()?.to_str()
 }
 
 pub fn tag(location: &Location) -> Option<&'static str> {
@@ -152,13 +150,28 @@ fn tar_stream(file: &mut File, gzip: bool) -> io::Result<tar::Archive<impl Read 
 }
 
 struct Mount {
-    name: String,
+    origin: Location,
     index: Index,
     contents: Mutex<Contents>,
     _temporary: Option<tempfile::TempDir>,
 }
 
 pub fn open(path: &Path, temporary: Option<tempfile::TempDir>) -> io::Result<Location> {
+    open_from(
+        Location {
+            source: Arc::new(itinavis_files::LocalFiles),
+            path: path.to_owned(),
+        },
+        path,
+        temporary,
+    )
+}
+
+pub fn open_from(
+    origin: Location,
+    path: &Path,
+    temporary: Option<tempfile::TempDir>,
+) -> io::Result<Location> {
     let mut index = Index::default();
     index.dirs.insert("/".into(), Vec::new());
     let mut file = File::open(path)?;
@@ -206,11 +219,7 @@ pub fn open(path: &Path, temporary: Option<tempfile::TempDir>) -> io::Result<Loc
     };
     Ok(Location {
         source: Arc::new(Mount {
-            name: path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned(),
+            origin,
             index,
             contents: Mutex::new(contents),
             _temporary: temporary,
@@ -243,6 +252,10 @@ fn read_member(reader: impl Read, size: u64) -> io::Result<Box<dyn Read + Send>>
 }
 
 impl FileSource for Mount {
+    fn archive_file(&self) -> Option<&Location> {
+        Some(&self.origin)
+    }
+
     fn publication(&self) -> Publication {
         Publication::ReadOnly
     }

@@ -10,6 +10,78 @@ fn saved_desktop() -> SavedLayout {
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
 }
 
+#[gpui_kit::test]
+async fn archive_open_keeps_the_other_pane_active_and_restores_the_host_on_restart(
+    cx: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let host = Location {
+        source: Arc::new(LocalFiles),
+        path: dir.path().to_owned(),
+    };
+    let file = host.at(dir.path().join("archive.zip"));
+    let mut empty = [0; 22];
+    empty[..4].copy_from_slice(b"PK\x05\x06");
+    std::fs::write(&file.path, empty).unwrap();
+    let (window, owner) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            let folder = host.clone();
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::new(folder, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        owner.update(cx, |w, cx| w.split(crate::SplitAxis::Columns, win, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let right = cx
+        .update_window(window, |_, win, cx| {
+            owner.update(cx, |w, cx| {
+                let right = w.active;
+                w.launch_file(file.clone(), false, win, cx);
+                w.activate(0, cx);
+                right
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        owner.update(cx, |w, cx| {
+            assert_eq!(w.active, 0);
+            assert!(w.active_pane(cx).folder().same_location(&host));
+            assert_eq!(w.files.len(), 2);
+            let folder = w.files[&right].pane.read(cx).folder();
+            assert!(folder.source.archive_file().unwrap().same_location(&file));
+            let saved = w.snapshot(cx);
+            assert!(saved.valid());
+            assert_eq!(saved.groups.len(), 2);
+            assert_eq!(
+                saved.groups[&w.group(right)].tabs[0].path.as_ref(),
+                Some(&host.path)
+            );
+            w.install_layout(saved, false, win, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let w = owner.read(cx);
+        assert_eq!(w.groups.len(), 2);
+        let restored = w
+            .files
+            .values()
+            .find(|slot| slot.pane.read(cx).selected_file_path() == Some(file.path.as_path()))
+            .unwrap();
+        assert_eq!(restored.pane.read(cx).folder().path, host.path);
+    });
+}
+
 async fn close_pair(cx: &mut TestAppContext, empty_first: bool) {
     let temp = tempfile::tempdir().unwrap();
     let root = Location {

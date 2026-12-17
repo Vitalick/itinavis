@@ -209,7 +209,7 @@ impl Render for BookmarkList {
                     .on_query(cx.listener(|_, _, _, cx| cx.notify()))
                     .on_confirm(move |ix, win, cx| {
                         if let Some(path) = entries.path(ix) {
-                            let _ = pane.update(cx, |p, cx| p.go_to(path, cx));
+                            let _ = pane.update(cx, |p, cx| p.go_to_host(path, cx));
                             win.close_dialog(cx);
                         }
                     }),
@@ -278,7 +278,7 @@ impl Workspace {
         let pane = slot.pane.clone();
         let scope = slot.bookmarks.clone();
         let folder = pane.read(cx).folder();
-        let current = (pane.read(cx).ready() && !pane.read(cx).is_computer())
+        let current = (pane.read(cx).ready() && folder.source.archive_file().is_none())
             .then(|| folder.path.to_str())
             .flatten()
             .map(|s| {

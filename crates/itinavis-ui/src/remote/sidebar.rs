@@ -804,7 +804,7 @@ impl Workspace {
             });
             if !slot.terminal_tab
                 && !slot.is_elevated(cx)
-                && let Some(path) = saved_sftp_path(&slot.pane.read(cx).folder().path)
+                && let Some(path) = saved_sftp_path(&slot.pane.read(cx).folder().host_folder().path)
             {
                 req.prefs.remote_dir = Some(path.to_string_lossy().to_string());
             }

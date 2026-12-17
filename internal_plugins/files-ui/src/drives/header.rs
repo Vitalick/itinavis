@@ -122,14 +122,7 @@ impl FilePane {
     }
 
     pub(super) fn short_root(&self, root: &Path) -> SharedString {
-        if let Some(name) = root.file_name() {
-            return name.to_string_lossy().into_owned().into();
-        }
-        let name = self.path_label(root);
-        if name.ends_with(":\\") {
-            return name.trim_end_matches('\\').to_owned().into();
-        }
-        name
+        Self::crumb_name(&self.folder.host_entry().at(root.to_owned()))
     }
 
     pub(crate) fn drive_header(&self, options: PaneOptions, cx: &Context<Self>) -> Div {
@@ -138,8 +131,9 @@ impl FilePane {
             .flatten();
         let show_row = options.drive_selector || options.drive_bar || session.is_some();
         let overflow = options.drive_bar && !options.drive_selector && self.drives.items.len() > 1;
-        let current = self.drives.current(self.displayed_path());
-        let root = current.map_or_else(|| self.drives.root(self.displayed_path()), |d| &d.root);
+        let host = self.displayed_folder().host_entry();
+        let current = self.drives.current(&host.path);
+        let root = current.map_or_else(|| self.drives.root(&host.path), |d| &d.root);
         let title = current.map_or_else(
             || self.path_label(root).to_string(),
             |d| self.drive_title(d, cx),
@@ -359,7 +353,7 @@ impl FilePane {
             .gap_1()
             .size_full()
             .children(buttons(&[Action::Back, Action::Forward]))
-            .when(!self.folder.source.is_remote(), |d| {
+            .when(!self.folder.host_entry().source.is_remote(), |d| {
                 d.child(
                     Button::new("this-computer")
                         .small()
@@ -483,10 +477,10 @@ impl FilePane {
     }
 
     fn path_crumbs(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let path = if self.is_computer() {
+        let path: SharedString = if self.is_computer() {
             label("all_drives").into()
         } else {
-            self.path_label(self.displayed_path())
+            self.displayed_folder().navigation_label().into()
         };
         div()
             .id("current-path")
@@ -535,12 +529,12 @@ impl FilePane {
     ) -> PopupMenu {
         for ix in indices {
             let visit = &self.history[ix];
-            let path = visit.path.clone();
+            let folder = visit.folder.clone();
             let computer = visit.computer;
-            let title = if computer {
+            let title: SharedString = if computer {
                 label("all_drives").into()
             } else {
-                self.path_label(&path)
+                folder.navigation_label().into()
             };
             let owner = owner.clone();
             menu = menu.item(
@@ -566,7 +560,7 @@ impl FilePane {
                         // A pending navigation may have replaced this entry.
                         if let Some(target) = pane.history.get(ix)
                             && target.computer == computer
-                            && target.path == path
+                            && target.folder.same_location(&folder)
                         {
                             cx.emit(PaneEvent::Activate);
                             pane.visit_history(ix, cx);
@@ -595,16 +589,19 @@ impl FilePane {
                     .min_w_0()
                     .truncate()
                     .text_ellipsis_middle()
-                    .child(self.path_label(self.displayed_path())),
+                    .child(self.displayed_folder().navigation_label()),
             );
         }
-        let mut path = self.displayed_path().ancestors();
+        let mut path = std::iter::successors(
+            Some(Visit::new(self.displayed_folder().clone(), None)),
+            |v| Visit::parent(&v.folder),
+        );
         let mut visible: Vec<_> = path.by_ref().take((width / 6.) as usize + 1).collect();
         visible.reverse();
-        let ellipsis = path.next().is_some();
-        // The root button already handles a bare slash. Keep a named root
-        // (drive letter, network share or bucket) as a clickable first crumb.
-        if visible.len() > 1 && matches!(self.short_root(visible[0]).as_ref(), "/" | "\\") {
+        let earlier = path.next();
+        // Keep named roots (including archives) as clickable crumbs.
+        if visible.len() > 1 && matches!(Self::crumb_name(&visible[0].folder).as_ref(), "/" | "\\")
+        {
             visible.remove(0);
         }
         let owner = cx.weak_entity();
@@ -613,8 +610,7 @@ impl FilePane {
             .items_center()
             .min_w_0()
             .size_full()
-            .when(ellipsis, |d| {
-                let more = visible[0].to_owned();
+            .when_some(earlier, |d, more| {
                 d.child(
                     Button::new("earlier-folders")
                         .ghost()
@@ -623,19 +619,16 @@ impl FilePane {
                         .icon(assets::IconName::Ellipsis)
                         .tooltip(label("drive_ancestors"))
                         .accessibility_label(label("drive_ancestors"))
-                        .dropdown_menu(move |mut menu, _, cx| {
-                            for folder in more.ancestors().skip(1) {
+                        .dropdown_menu(move |mut menu, _, _| {
+                            for visit in std::iter::successors(Some(more.clone()), |v| {
+                                Visit::parent(&v.folder)
+                            }) {
                                 let owner = owner.clone();
-                                let path = folder.to_owned();
-                                let Some(title) =
-                                    owner.upgrade().map(|pane| pane.read(cx).path_label(folder))
-                                else {
-                                    break;
-                                };
+                                let title = visit.folder.navigation_label();
                                 menu = menu.item(PopupMenuItem::new(title).on_click(
                                     move |_, _, cx| {
                                         let _ =
-                                            owner.update(cx, |pane, cx| pane.jump_up(&path, cx));
+                                            owner.update(cx, |pane, cx| pane.jump_up(&visit, cx));
                                     },
                                 ));
                             }
@@ -643,10 +636,9 @@ impl FilePane {
                         }),
                 )
             })
-            .children(visible.into_iter().enumerate().map(|(i, folder)| {
-                let folder = folder.to_owned();
-                let current = folder == self.displayed_path();
-                let mut title = self.short_root(&folder);
+            .children(visible.into_iter().enumerate().map(|(i, visit)| {
+                let current = visit.folder.same_location(self.displayed_folder());
+                let mut title = Self::crumb_name(&visit.folder);
                 if matches!(title.as_ref(), "/" | "\\") {
                     title = label("drive_root_name").into();
                 }
@@ -696,27 +688,38 @@ impl FilePane {
                                 )
                             })
                             .child(title)
-                            .on_click(cx.listener(move |pane, _, _, cx| pane.jump_up(&folder, cx))),
+                            .on_click(cx.listener(move |pane, _, _, cx| pane.jump_up(&visit, cx))),
                     )
             }))
     }
 
-    fn jump_up(&mut self, folder: &Path, cx: &mut Context<Self>) {
+    fn crumb_name(folder: &Location) -> SharedString {
+        if let Some(name) = folder
+            .path
+            .file_name()
+            .or_else(|| folder.source.archive_file()?.path.file_name())
+        {
+            return name.to_string_lossy().into_owned().into();
+        }
+        let name = folder.display_path();
+        if name.ends_with(":\\") {
+            return name.trim_end_matches('\\').to_owned().into();
+        }
+        name.into()
+    }
+
+    fn jump_up(&mut self, visit: &Visit, cx: &mut Context<Self>) {
         cx.stop_propagation();
         cx.emit(PaneEvent::Activate);
-        if folder == self.displayed_path() {
+        if visit.folder.same_location(self.displayed_folder()) {
             cx.emit(PaneEvent::OpenPath);
-        } else if folder == self.folder.path
+        } else if visit.folder.same_location(&self.folder)
             && self.can_interrupt_navigation()
             && !self.history.is_empty()
         {
             self.interrupt_navigation(cx);
         } else {
-            let cursor = self
-                .displayed_path()
-                .ancestors()
-                .find(|p| p.parent() == Some(folder));
-            self.navigate(folder.to_owned(), cursor.map(Path::to_owned), cx);
+            self.navigate_to(visit.clone(), cx);
         }
     }
 }

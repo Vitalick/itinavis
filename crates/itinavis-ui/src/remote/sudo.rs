@@ -28,7 +28,14 @@ impl SudoTarget {
 
 impl FileSlot {
     pub(crate) fn is_elevated(&self, cx: &App) -> bool {
-        !self.terminal_tab && self.pane.read(cx).folder().source.is_elevated()
+        !self.terminal_tab
+            && self
+                .pane
+                .read(cx)
+                .folder()
+                .host_entry()
+                .source
+                .is_elevated()
     }
 
     pub(crate) fn direct_root(&self) -> bool {
@@ -83,6 +90,7 @@ impl Workspace {
             || slot.resume.is_some()
             || !session.has_ssh_transport()
             || pane.is_activity()
+            || pane.folder().source.archive_file().is_some()
         {
             return None;
         }

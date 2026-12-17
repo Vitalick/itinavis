@@ -19,6 +19,29 @@ const PATH_LIMIT: usize = 4096;
 /// Mount a registered filesystem, or a local archive with a supported extension.
 /// The first listing is requested by the caller's usual background loader.
 pub fn open(addon: Addon, archive: Option<PathBuf>) -> io::Result<Location> {
+    let origin = archive.as_ref().map(|path| Location {
+        source: Arc::new(super::LocalFiles),
+        path: path.clone(),
+    });
+    mount(addon, archive, origin, None)
+}
+
+/// Keep both the original provider and any private working copy alive while browsing.
+pub fn open_archive(
+    addon: Addon,
+    file: Location,
+    path: PathBuf,
+    temporary: Option<tempfile::TempDir>,
+) -> io::Result<Location> {
+    mount(addon, Some(path), Some(file), temporary)
+}
+
+fn mount(
+    addon: Addon,
+    archive: Option<PathBuf>,
+    origin: Option<Location>,
+    temporary: Option<tempfile::TempDir>,
+) -> io::Result<Location> {
     let archive = match (addon.kind.as_str(), archive) {
         ("filesystem", None) => None,
         ("archive", Some(file)) if addon.adapter.as_deref() == Some("wcx") => {
@@ -29,7 +52,12 @@ pub fn open(addon: Addon, archive: Option<PathBuf>) -> io::Result<Location> {
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
     Ok(Location {
-        source: Arc::new(Mount { addon, archive }),
+        source: Arc::new(Mount {
+            addon,
+            archive,
+            origin,
+            _temporary: temporary,
+        }),
         path: "/".into(),
     })
 }
@@ -75,6 +103,8 @@ fn local_archive(file: &Path) -> io::Result<String> {
 }
 
 struct Mount {
+    origin: Option<Location>,
+    _temporary: Option<tempfile::TempDir>,
     addon: Addon,
     archive: Option<String>,
 }
@@ -153,6 +183,10 @@ fn listing(folder: &Path, bytes: &[u8]) -> io::Result<Vec<Entry>> {
 }
 
 impl FileSource for Mount {
+    fn archive_file(&self) -> Option<&Location> {
+        self.origin.as_ref()
+    }
+
     fn publication(&self) -> Publication {
         Publication::ReadOnly
     }
@@ -273,6 +307,30 @@ mod tests {
         assert!(reopen(addon.clone(), None, Path::new("/sub")).is_err());
         assert!(reopen(addon.clone(), Some(path), Path::new("/../file")).is_err());
         assert!(reopen(addon, Some(temp.path().join("missing.zip")), Path::new("/")).is_err());
+    }
+
+    #[test]
+    fn archive_mount_keeps_the_origin_and_owns_only_its_working_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let copy = dir.path().join("work.zip");
+        fs::write(&copy, []).unwrap();
+        let origin = Location {
+            source: Arc::new(crate::LocalFiles),
+            path: "/projects/original.zip".into(),
+        };
+        let addon = serde_json::from_value(json!({
+            "api": 1, "id": "zip-test", "kind": "archive",
+            "program": "unused-helper", "extensions": ["zip"]
+        }))
+        .unwrap();
+        let root = open_archive(addon, origin.clone(), copy.clone(), Some(dir)).unwrap();
+        let nested = root.at("/sub".into());
+        drop(root);
+        assert!(copy.exists());
+        assert!(nested.source.archive_file().unwrap().same_location(&origin));
+        assert_eq!(nested.host_folder().path, origin.path.parent().unwrap());
+        drop(nested);
+        assert!(!copy.exists());
     }
 
     #[test]

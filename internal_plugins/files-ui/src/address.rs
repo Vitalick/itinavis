@@ -67,11 +67,55 @@ pub fn directory(folder: &Location, text: &str) -> Option<PathBuf> {
     Some(path)
 }
 
+/// Resolve an edited breadcrumb path only against mounts the user has entered.
+/// A path typed outside that chain goes to the original filesystem.
+pub(super) fn address_visit(folder: &Location, text: &str) -> Option<Visit> {
+    if folder.source.archive_file().is_none() {
+        return Some(visit_for_path(folder, folder.at(directory(folder, text)?)));
+    }
+    let text = text.trim().trim_matches('"');
+    if text == ".." {
+        return Visit::parent(folder);
+    }
+    let host = folder.host_entry();
+    let mut current = folder;
+    // Provider URLs can encode their own path components. Match a mounted
+    // prefix before asking the outer provider to interpret such a URL.
+    let path = if text.contains("://") {
+        PathBuf::from(text)
+    } else {
+        directory(&host.at(folder.navigation_label().into()), text)?
+    };
+    while let Some(file) = current.source.archive_file() {
+        if let Ok(member) = path.strip_prefix(file.navigation_label()) {
+            let root = current.at("/".into());
+            let member = member.to_str()?;
+            #[cfg(windows)]
+            let member = member.replace('\\', "/");
+            let path = directory(&root, &format!("/{member}"))?;
+            return Some(visit_for_path(folder, root.at(path)));
+        }
+        current = file;
+    }
+    let path = if text.contains("://") {
+        host.source.resolve_uri(text)?
+    } else {
+        path
+    };
+    Some(visit_for_path(folder, host.at(path)))
+}
+
+fn visit_for_path(folder: &Location, target: Location) -> Visit {
+    Visit::parent(folder)
+        .filter(|parent| parent.folder.same_location(&target))
+        .unwrap_or_else(|| Visit::new(target, None))
+}
+
 impl FilePane {
     pub fn edit_path(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         cx.emit(PaneEvent::Activate);
         if self.address.is_none() {
-            let path = self.path_label(self.displayed_path());
+            let path = self.displayed_folder().navigation_label();
             let field = cx.new(|cx| InputState::new(win, cx).default_value(path));
             let events =
                 cx.subscribe_in(
@@ -94,15 +138,12 @@ impl FilePane {
                                     cx.emit(PaneEvent::OpenServer(text.to_owned()));
                                     return;
                                 }
-                            } else if let Some(path) =
-                                directory(&pane.folder.at(pane.displayed_path().to_owned()), text)
+                            } else if let Some(visit) = address_visit(pane.displayed_folder(), text)
                             {
                                 if let Some(editor) = &mut pane.address {
                                     editor.pending = true;
                                 }
-                                let cursor = (pane.folder.path.parent() == Some(&path))
-                                    .then(|| pane.folder.path.clone());
-                                pane.navigate(path, cursor, cx);
+                                pane.navigate_to(visit, cx);
                                 if pane.load.is_none()
                                     && let Some(editor) = &mut pane.address
                                 {

@@ -277,7 +277,7 @@ impl SpaceAnalysis {
                     if !view.same_source(pane) || !pane.ready() || pane.folder.path != before {
                         return Err("map_changed");
                     }
-                    let ix = (visit.path == pane.folder.path).then_some(pane.history_ix);
+                    let ix = (visit.folder.same_location(&pane.folder)).then_some(pane.history_ix);
                     if pane.path_locked && ix.is_none() {
                         return Err("tab_path_locked");
                     }

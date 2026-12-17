@@ -288,7 +288,7 @@ impl FilePane {
     }
 
     pub(crate) fn set(&self) -> &ColumnSet {
-        if self.folder.source.is_remote() {
+        if self.folder.host_entry().source.is_remote() {
             &self.columns.remote
         } else {
             &self.columns.local
@@ -296,7 +296,7 @@ impl FilePane {
     }
 
     fn set_mut(&mut self) -> &mut ColumnSet {
-        if self.folder.source.is_remote() {
+        if self.folder.host_entry().source.is_remote() {
             &mut self.columns.remote
         } else {
             &mut self.columns.local
@@ -384,7 +384,7 @@ impl FilePane {
     pub(crate) fn order(&mut self) {
         self.table.brief_layout.get_mut().clear();
         self.gestures = Default::default();
-        let set = if self.folder.source.is_remote() {
+        let set = if self.folder.host_entry().source.is_remote() {
             &self.columns.remote
         } else {
             &self.columns.local

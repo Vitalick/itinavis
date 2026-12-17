@@ -93,7 +93,6 @@ fn system_open(path: &Path) -> io::Result<()> {
 
 enum Ready {
     Archive(Location),
-    Addon(Location, Option<TempDir>),
     System(PathBuf, Option<TempDir>),
 }
 
@@ -105,7 +104,7 @@ fn prepare(file: &Location, external: bool, temp: Option<TempDir>) -> io::Result
     };
     if !external {
         if archive::supported(&path) || archive::app_image(&path) {
-            return archive::open(&path, temp).map(Ready::Archive);
+            return archive::open_from(file.clone(), &path, temp).map(Ready::Archive);
         }
         // Only a registered, enabled archive provider with an explicit
         // extension can become an automatic handler.
@@ -115,8 +114,8 @@ fn prepare(file: &Location, external: bool, temp: Option<TempDir>) -> io::Result
                 && a.can_launch()
                 && a.matches_path(&path)
         }) {
-            let folder = itinavis_files::addon::open(addon.clone(), Some(path))?;
-            return Ok(Ready::Addon(folder, temp));
+            return itinavis_files::addon::open_archive(addon.clone(), file.clone(), path, temp)
+                .map(Ready::Archive);
         }
     }
     Ok(Ready::System(path, temp))
@@ -155,15 +154,14 @@ impl Workspace {
             }
         };
         let dir = std::rc::Rc::new(std::cell::RefCell::new(Some(dir)));
-        let addon_member =
-            itinavis_files::addon::snapshot(&file).is_some_and(|(_, path, _)| path.is_some());
-        let title = label(if addon_member || archive::name(&file).is_some() {
+        let member = file.source.archive_file().is_some();
+        let title = label(if member {
             "open_member_title"
         } else {
             "open_remote_title"
         });
-        let source = if addon_member {
-            file.display_path()
+        let source = if member {
+            file.navigation_label()
         } else {
             self.describe(&file, cx)
         };
@@ -200,6 +198,7 @@ impl Workspace {
     ) {
         let from = self.active;
         let origin = self.files[&from].pane.entity_id();
+        let start = self.active_pane(cx).folder().clone();
         let name = file
             .path
             .file_name()
@@ -212,7 +211,7 @@ impl Workspace {
         let job = cx.background_spawn(async move { prepare(&file, external, temp) });
         cx.spawn_in(win, async move |owner, cx| {
             let result = job.await;
-            let _ = owner.update_in(cx, |w, win, cx| {
+            let _ = owner.update_in(cx, |w, _, cx| {
                 if w.notice.as_ref() == Some(&status) {
                     w.notice = None;
                 }
@@ -229,10 +228,10 @@ impl Workspace {
                     }
                 };
                 match result {
-                    Ok(Ready::Archive(folder)) => w.archive_tab(from, folder, name, win, cx),
-                    Ok(Ready::Addon(folder, temp)) => {
-                        keep(temp);
-                        w.archive_tab(from, folder, name, win, cx);
+                    Ok(Ready::Archive(folder)) => {
+                        w.files[&from]
+                            .pane
+                            .update(cx, |pane, cx| pane.enter_archive(&start, folder, cx));
                     }
                     Ok(Ready::System(path, temp)) => {
                         if cfg!(test) {
@@ -250,19 +249,6 @@ impl Workspace {
             });
         })
         .detach();
-    }
-
-    fn archive_tab(
-        &mut self,
-        from: PaneId,
-        folder: Location,
-        name: String,
-        win: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.create_tab(from, Some(folder), win, cx);
-        self.files.get_mut(&self.active).unwrap().title = Some(name);
-        cx.notify();
     }
 }
 
@@ -286,14 +272,18 @@ mod tests {
             true
         }
         fn list(&self, dir: &Path) -> io::Result<Vec<Entry>> {
-            Ok(vec![Entry::posix(
-                dir.join("notes.txt"),
-                Kind::File,
-                Some(4),
-            )])
+            Ok(vec![
+                Entry::posix(dir.join("notes.txt"), Kind::File, Some(4)),
+                Entry::posix(dir.join("archive.zip"), Kind::File, Some(22)),
+            ])
         }
-        fn open(&self, _: &Path) -> io::Result<Box<dyn io::Read + Send>> {
+        fn open(&self, path: &Path) -> io::Result<Box<dyn io::Read + Send>> {
             self.0.fetch_add(1, Ordering::Relaxed);
+            if path.ends_with("archive.zip") {
+                let mut empty = [0; 22];
+                empty[..4].copy_from_slice(b"PK\x05\x06");
+                return Ok(Box::new(io::Cursor::new(empty)));
+            }
             Ok(Box::new(io::Cursor::new(b"data")))
         }
     }
@@ -321,7 +311,7 @@ mod tests {
             .await
             .unwrap();
         cx.run_until_parked();
-        let initial = cx.update(|cx| w.read(cx).files.len());
+        let (initial, active) = cx.update(|cx| (w.read(cx).files.len(), w.read(cx).active));
         for key in ["down", "enter"] {
             cx.update_window(window, |_, win, cx| {
                 win.render_frame(cx);
@@ -337,8 +327,19 @@ mod tests {
                 assert_eq!(archive::name(folder), Some("archive.zip"));
                 assert_eq!(w.describe(folder, cx), "archive.zip · /");
                 assert!(w.tab_hint_text(w.active, cx).contains("ZIP"));
-                assert_eq!(w.files.len(), initial + 1);
-                w.select_tab(0, win, cx);
+                assert_eq!(w.files.len(), initial);
+                assert_eq!(w.active, active);
+                assert!(w.active_pane(cx).on_parent());
+                assert_eq!(w.display_name(active, cx), "archive.zip");
+            });
+            win.press("backspace", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| {
+            w.update(cx, |w, cx| {
+                assert_eq!(w.active_pane(cx).folder().path, dir.path());
+                assert_eq!(w.active_pane(cx).selected_file_path(), Some(path.as_path()));
                 w.update_pane(cx, |p, cx| {
                     p.set_options(
                         itinavis_files_ui::PaneOptions {
@@ -350,8 +351,7 @@ mod tests {
                     )
                 });
             });
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         for action in [
             "menu",
@@ -423,11 +423,73 @@ mod tests {
                 cx.global::<Copies>().opened,
                 [path.clone(), path.clone(), path]
             );
-            assert_eq!(w.read(cx).files.len(), initial + 2);
+            assert_eq!(w.read(cx).files.len(), initial);
+            assert_eq!(w.read(cx).active, active);
             assert_eq!(
                 archive::tag(w.read(cx).active_pane(cx).folder()),
                 Some("ZIP")
             );
+        });
+    }
+
+    #[gpui_kit::test]
+    async fn remote_archive_returns_to_server_root_even_when_both_paths_are_slashes(
+        cx: &mut TestAppContext,
+    ) {
+        let remote = Arc::new(Remote(AtomicUsize::new(0)));
+        let root = Location {
+            source: remote.clone(),
+            path: "/".into(),
+        };
+        let folder = root.clone();
+        let (window, w) = cx
+            .update(|cx| {
+                gpui_kit::init(cx);
+                cx.set_reduce_motion(true);
+                bind_keys(cx);
+                gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                    cx.new(|cx| Workspace::new(folder, win, cx))
+                })
+            })
+            .await
+            .unwrap();
+        cx.run_until_parked();
+        let pane = cx.update(|cx| w.read(cx).files[&w.read(cx).active].pane.clone());
+        let file = root.at("/archive.zip".into());
+        cx.update_window(window, |_, win, cx| {
+            w.update(cx, |w, cx| w.launch_file(file.clone(), false, win, cx));
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.has_active_dialog(cx));
+            assert_eq!(remote.0.load(Ordering::Relaxed), 0);
+            win.click("ok", cx);
+        })
+        .unwrap();
+        cx.background_executor
+            .advance_clock(std::time::Duration::from_millis(300));
+        cx.run_until_parked();
+        pane.update(cx, |p, cx| {
+            assert_eq!(archive::name(p.folder()), Some("archive.zip"));
+            assert!(p.folder().host_folder().same_location(&root));
+            assert_eq!(p.folder().navigation_label(), "/archive.zip");
+            p.set_path_locked(true, cx);
+            p.parent(cx);
+            assert!(p.ready());
+            assert!(p.folder().source.archive_file().is_some());
+            p.set_path_locked(false, cx);
+            p.open(cx);
+        });
+        cx.run_until_parked();
+        cx.update(|cx| {
+            assert!(w.read(cx).active_pane(cx).folder().same_location(&root));
+            assert_eq!(
+                pane.read(cx).selected_file_path(),
+                Some(file.path.as_path())
+            );
+            assert_eq!(remote.0.load(Ordering::Relaxed), 1);
         });
     }
 

@@ -37,8 +37,18 @@ impl Workspace {
         match addon.kind.as_str() {
             "terminal" => self.addon_terminal(addon, win, cx),
             "filesystem" | "archive" => {
-                let archive = if addon.kind == "archive" { path } else { None };
-                match itinavis_files::addon::open(addon.clone(), archive) {
+                let result = if addon.kind == "archive" {
+                    let Some(path) = path else { return };
+                    let file = self.active_pane(cx).folder().at(path.clone());
+                    itinavis_files::addon::open_archive(addon.clone(), file, path, None)
+                } else {
+                    itinavis_files::addon::open(addon.clone(), None)
+                };
+                match result {
+                    Ok(folder) if addon.kind == "archive" => {
+                        let origin = self.active_pane(cx).folder().clone();
+                        self.update_pane(cx, |pane, cx| pane.enter_archive(&origin, folder, cx));
+                    }
                     Ok(folder) => {
                         if self.files.is_empty() {
                             self.first_tab(folder, win, cx);

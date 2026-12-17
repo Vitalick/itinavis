@@ -40,26 +40,12 @@ pub(super) fn resolve(
             return Err(io::Error::other(label("map_filtered")));
         }
         if last && !(open && kind == Kind::Folder) {
-            return Ok((
-                Visit {
-                    path,
-                    cursor: Some(next),
-                    computer: false,
-                },
-                entries,
-            ));
+            return Ok((Visit::new(root.at(path), Some(next)), entries));
         }
         path = next;
     }
     let entries = root.source.list(&path)?;
-    Ok((
-        Visit {
-            path,
-            cursor: None,
-            computer: false,
-        },
-        entries,
-    ))
+    Ok((Visit::new(root.at(path), None), entries))
 }
 
 impl FilePane {
@@ -100,8 +86,8 @@ impl FilePane {
                         return;
                     }
                 };
-                let ix = (visit.path == pane.folder.path).then_some(pane.history_ix);
-                if pane.blocked_by_lock(&visit.path, cx) {
+                let ix = (visit.folder.same_location(&pane.folder)).then_some(pane.history_ix);
+                if pane.blocked_by_lock(&visit.folder, cx) {
                     return;
                 }
                 pane.accept_listing(visit, ix, entries, cx);

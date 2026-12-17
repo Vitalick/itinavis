@@ -92,7 +92,7 @@ IDs use lowercase ASCII letters, digits and hyphens, up to 64 characters. They m
 | --- | --- |
 | `interface` | A Tools command receives `{"op":"menu","path":null}` or the current local file path. Returns UTF-8 text. |
 | `content` | An explicit file inspector receives `{"op":"content","path":"..."}`. Returns UTF-8 text for a dialog. The optional size-map adapter is described below. |
-| `archive` | Specify `extensions`, for example `["zip"]`. Opens the selected local archive as a read-only tab. |
+| `archive` | Specify `extensions`, for example `["zip"]`. Opens the selected local archive as a read-only folder in the current tab. |
 | `filesystem` | Opens a read-only virtual root in a file tab. |
 | `terminal` | Runs the local program in an interactive PTY. It receives terminal I/O directly. |
 | `viewer` | Requires `viewer`. Supports text, structured previews and syntax highlighting. F3 honors explicit associations first when external viewers are enabled. See the [viewer guide](docs/USER_GUIDE.md#viewers-and-analysis). |

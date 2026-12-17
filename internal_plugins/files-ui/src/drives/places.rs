@@ -98,7 +98,7 @@ impl FilePane {
                             pane.places(cx)
                                 .filter_map(|place| {
                                     place
-                                        .matching_depth(pane.displayed_path())
+                                        .matching_depth(&pane.displayed_folder().host_entry().path)
                                         .map(|depth| (depth, place))
                                 })
                                 .max_by_key(|(depth, _)| *depth)
@@ -237,7 +237,7 @@ impl FilePane {
                         pane.switch_drive(path, cx);
                     } else {
                         cx.emit(PaneEvent::Activate);
-                        pane.go_to(path.clone(), cx);
+                        pane.go_to_host(path.clone(), cx);
                     }
                 } else {
                     cx.emit(PaneEvent::Activate);

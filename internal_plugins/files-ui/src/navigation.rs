@@ -152,6 +152,14 @@ fn name(path: &Path) -> SharedString {
 }
 
 impl Side {
+    pub(super) fn reset(&mut self) {
+        match self {
+            Self::Panels => {}
+            Self::Tree(tree) => *tree = Default::default(),
+            Self::Columns(columns) => *columns = Default::default(),
+        }
+    }
+
     fn column(&self, path: &Path) -> Option<&Column> {
         let Self::Columns(columns) = self else {
             return None;

@@ -77,11 +77,7 @@ impl FilePane {
             Some(path.join(first))
         });
         self.start_listing(
-            Visit {
-                path,
-                cursor,
-                computer: false,
-            },
+            Visit::new(self.folder.at(path), cursor),
             Some(self.history_ix),
             true,
             !self.branch_view(),

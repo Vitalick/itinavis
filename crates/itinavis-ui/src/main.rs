@@ -412,7 +412,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let remote = pane.read(cx).folder().source.is_remote();
+        let remote = pane.read(cx).folder().host_entry().source.is_remote();
         let events = Self::subscribe_pane(id, &pane, window, cx);
         let command = (!remote && !pane.read(cx).is_activity())
             .then(|| commands::CommandLine::new(id, &pane, window, cx));
@@ -444,7 +444,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Subscription {
-        if pane.read(cx).folder().source.is_remote() {
+        if pane.read(cx).folder().host_entry().source.is_remote() {
             let owner = cx.weak_entity();
             pane.update(cx, |p, _| {
                 p.set_header_tools(move |pane, cx| {

@@ -192,7 +192,7 @@ impl FilePane {
     fn open_measured(&mut self, path: &Path, cx: &mut Context<Self>) {
         if !self.on_folder()
             || self.current().is_none_or(|e| e.path != path)
-            || self.blocked_by_lock(path, cx)
+            || self.blocked_by_lock(&self.folder.at(path.to_owned()), cx)
         {
             return;
         }

@@ -150,6 +150,121 @@ fn cursor(pane: &FilePane) -> &Path {
 }
 
 #[gpui_kit::test]
+fn archive_visits_restore_nested_sources_cursors_and_history(cx: &mut TestAppContext) {
+    use super::archive;
+    use std::{fs::File, io::Write};
+    let dir = tempfile::tempdir().unwrap();
+    let host = Location {
+        source: Arc::new(LocalFiles),
+        path: dir.path().to_owned(),
+    };
+    let path = dir.path().join("outer.zip");
+    let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+    zip.start_file("sub/inner.zip", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    let mut inner_zip = [0; 22];
+    inner_zip[..4].copy_from_slice(b"PK\x05\x06");
+    zip.write_all(&inner_zip).unwrap();
+    drop(zip.finish().unwrap());
+    let outer = archive::open_from(host.at(path.clone()), &path, None).unwrap();
+    let sub = outer.at("/sub".into());
+    let member = sub.at("/sub/inner.zip".into());
+    let temp = tempfile::tempdir().unwrap();
+    let copy = temp.path().join("inner.zip");
+    std::fs::write(&copy, inner_zip).unwrap();
+    let inner = archive::open_from(member.clone(), &copy, Some(temp)).unwrap();
+    let pane = cx.new(|cx| {
+        FilePane::new(
+            host.clone(),
+            PaneOptions {
+                parent_at_root: false,
+                ..Default::default()
+            },
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        p.set_navigation(Navigation::Columns, cx);
+        p.step(1, cx);
+        assert_eq!(cursor(p), path);
+        p.enter_archive(&host, outer.at("/missing".into()), cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert_eq!(p.listing_status(), ListingStatus::Failed);
+        assert!(p.folder().same_location(&host));
+        assert_eq!(cursor(p), path);
+        p.enter_archive(&host, outer.clone(), cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert!(p.folder().same_location(&outer));
+        assert!(p.on_parent() && p.has_parent_row());
+        assert_eq!(p.navigation(), Navigation::Columns);
+        p.step(1, cx);
+        p.open(cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert!(p.folder().same_location(&sub));
+        p.step(1, cx);
+        assert_eq!(cursor(p), member.path);
+        p.enter_archive(&sub, inner.clone(), cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert!(p.folder().same_location(&inner));
+        assert!(p.folder().host_folder().same_location(&host));
+        assert_eq!(
+            p.folder().navigation_label(),
+            path.join("sub").join("inner.zip").display().to_string()
+        );
+        assert!(p.on_parent());
+        let parent = super::address::address_visit(p.folder(), "..").unwrap();
+        assert!(parent.folder.same_location(&sub));
+        assert_eq!(parent.cursor.as_deref(), Some(member.path.as_path()));
+        let same =
+            super::address::address_visit(p.folder(), &p.folder().navigation_label()).unwrap();
+        assert!(same.folder.same_location(&inner));
+        let outside = super::address::address_visit(p.folder(), "../../..").unwrap();
+        assert!(outside.folder.same_location(&host));
+        p.open(cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert!(p.folder().same_location(&sub));
+        assert_eq!(cursor(p), member.path);
+        p.history(false, cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert!(p.folder().same_location(&inner));
+        p.history(true, cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert!(p.folder().same_location(&sub));
+        assert_eq!(cursor(p), member.path);
+        p.parent(cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert!(p.folder().same_location(&outer));
+        assert_eq!(cursor(p), sub.path);
+        p.parent(cx);
+    });
+    cx.run_until_parked();
+    pane.update(cx, |p, cx| {
+        assert!(p.folder().same_location(&host));
+        assert_eq!(cursor(p), path);
+        // An older background job must not replace the now visible directory.
+        p.enter_archive(&sub, inner, cx);
+        assert!(p.ready());
+    });
+}
+
+#[gpui_kit::test]
 fn listing_status_tracks_results_reloads_and_cancelled_navigation(cx: &mut TestAppContext) {
     use ListingStatus::{Failed, Pending, Ready};
     let pane = cx.new(|cx| {
@@ -290,7 +405,10 @@ fn initial_remote_listing_can_be_cancelled_and_retried(cx: &mut TestAppContext) 
     pane.update(cx, |p, _| {
         assert!(p.ready() && p.error.is_some());
         assert_eq!(p.displayed_path(), Path::new("/root"));
-        assert_eq!(p.retry.as_ref().unwrap().0.path, Path::new("/blocked"));
+        assert_eq!(
+            p.retry.as_ref().unwrap().0.folder.path,
+            Path::new("/blocked")
+        );
     });
 }
 

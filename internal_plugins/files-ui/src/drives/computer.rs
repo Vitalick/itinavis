@@ -108,7 +108,7 @@ impl FilePane {
     }
 
     pub(crate) fn enter_computer(&mut self, ix: Option<usize>, cx: &mut Context<Self>) {
-        if self.folder.source.is_remote() {
+        if self.folder.host_entry().source.is_remote() {
             return;
         }
         if self.path_locked {
@@ -126,9 +126,17 @@ impl FilePane {
         if let Some(current) = self.history.get_mut(self.history_ix) {
             current.cursor = cursor;
         }
+        if self.folder.source.archive_file().is_some() {
+            self.reset_provider();
+            self.folder = self.folder.host_folder();
+            self.entries.clear();
+            self.hidden.clear();
+            self.marked.clear();
+            self.selected = None;
+        }
         self.history_ix = ix.unwrap_or_else(|| {
             self.push_visit(Visit {
-                path: self.folder.path.clone(),
+                folder: self.folder.clone(),
                 cursor: None,
                 computer: true,
             })

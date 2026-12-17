@@ -97,13 +97,15 @@ impl Resume {
                 folder: (session.profile.is_some()
                     && session.has_ssh_transport()
                     && !slot.terminal_tab)
-                    .then(|| remote::saved_sftp_path(&slot.pane.read(cx).folder().path))
+                    .then(|| {
+                        remote::saved_sftp_path(&slot.pane.read(cx).folder().host_folder().path)
+                    })
                     .flatten(),
                 caption: None,
             });
         }
         if let Some((plugin, archive, folder)) =
-            itinavis_files::addon::snapshot(slot.pane.read(cx).folder())
+            itinavis_files::addon::snapshot(&slot.pane.read(cx).folder().host_folder())
         {
             return Some(Self::AddonFiles {
                 plugin: plugin.to_owned(),

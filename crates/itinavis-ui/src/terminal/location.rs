@@ -206,7 +206,7 @@ impl Workspace {
         let shell = self.files[&id].shell.clone().unwrap();
         let view = shell.read(cx);
         let pane = self.files[&target].pane.read(cx);
-        let path = pane.folder().path.clone();
+        let path = pane.folder().host_folder().path;
         let command = match &view.local {
             Some(local) => local.change_dir(&path),
             None => change_dir(&path),
@@ -230,7 +230,7 @@ impl Workspace {
             cx,
             move |w, shell, win, cx| {
                 if w.terminal_target(id, cx) == Some(target)
-                    && w.files[&target].pane.read(cx).folder().path == path
+                    && w.files[&target].pane.read(cx).folder().host_folder().path == path
                 {
                     shell.update(cx, |s, cx| s.send(bytes, cx));
                     w.select_tab(id, win, cx);

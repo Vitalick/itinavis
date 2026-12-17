@@ -166,8 +166,10 @@ impl Workspace {
             }
             return title;
         }
-        let path = slot.pane.read(cx).displayed_path();
+        let folder = slot.pane.read(cx).displayed_folder();
+        let path = &folder.path;
         path.file_name()
+            .or_else(|| folder.source.archive_file()?.path.file_name())
             .unwrap_or(path.as_os_str())
             .to_string_lossy()
             .into_owned()

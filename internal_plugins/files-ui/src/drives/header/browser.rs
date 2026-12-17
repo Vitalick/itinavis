@@ -181,12 +181,12 @@ impl FilePane {
         let name = if self.is_computer() {
             label("all_drives").into()
         } else {
-            self.short_root(self.displayed_path())
+            Self::crumb_name(self.displayed_folder())
         };
         let path = if self.is_computer() {
             label("all_drives")
         } else {
-            self.path_label(self.displayed_path()).to_string()
+            self.displayed_folder().navigation_label()
         };
         Button::new("browser-folder")
             .ghost()
@@ -209,7 +209,7 @@ impl FilePane {
     }
 
     fn drive_picker(&self, cx: &Context<Self>) -> AnyElement {
-        let remote = self.folder.source.is_remote();
+        let remote = self.folder.host_entry().source.is_remote();
         let title = self.drives.server.as_ref().map_or_else(
             || label("drive_choose"),
             |name| format!("{name} · {}", label("drive_choose")),

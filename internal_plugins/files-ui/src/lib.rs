@@ -214,9 +214,29 @@ struct SizeJob {
 
 #[derive(Clone)]
 struct Visit {
-    path: PathBuf,
+    folder: Location,
     cursor: Option<PathBuf>,
     computer: bool,
+}
+
+impl Visit {
+    fn new(folder: Location, cursor: Option<PathBuf>) -> Self {
+        Self {
+            folder,
+            cursor,
+            computer: false,
+        }
+    }
+
+    fn parent(folder: &Location) -> Option<Self> {
+        let child = if folder.path.parent().is_some() {
+            folder
+        } else {
+            folder.source.archive_file()?
+        };
+        let parent = child.at(child.path.parent()?.to_owned());
+        Some(Self::new(parent, Some(child.path.clone())))
+    }
 }
 
 struct Load {
@@ -283,9 +303,9 @@ impl FilePane {
         activity: Option<activity::Job>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let options = options.for_source(folder.source.is_remote());
+        let options = options.for_source(folder.host_entry().source.is_remote());
         let mut pane = Self {
-            drives: drives::Drives::new(&folder, cx),
+            drives: drives::Drives::new(&folder.host_folder(), cx),
             icon_rules: Vec::new(),
             header_tools: None,
             activity,
@@ -342,9 +362,13 @@ impl FilePane {
 
     /// Keep the committed folder for rollback and operations. Show the pending
     /// destination in navigation controls as soon as its request starts.
-    pub fn displayed_path(&self) -> &Path {
+    pub fn displayed_folder(&self) -> &Location {
         self.pending_visit()
-            .map_or(&self.folder.path, |visit| visit.path.as_path())
+            .map_or(&self.folder, |visit| &visit.folder)
+    }
+
+    pub fn displayed_path(&self) -> &Path {
+        &self.displayed_folder().path
     }
 
     fn pending_visit(&self) -> Option<&Visit> {
@@ -370,8 +394,8 @@ impl FilePane {
         cx.notify();
     }
 
-    fn blocked_by_lock(&mut self, target: &Path, cx: &mut Context<Self>) -> bool {
-        if self.path_locked && target != self.folder.path {
+    fn blocked_by_lock(&mut self, target: &Location, cx: &mut Context<Self>) -> bool {
+        if self.path_locked && !target.same_location(&self.folder) {
             self.error = Some(label("tab_path_locked"));
             cx.notify();
             return true;
@@ -381,7 +405,7 @@ impl FilePane {
 
     pub fn set_options(&mut self, options: PaneOptions, cx: &mut Context<Self>) {
         self.gestures = Default::default();
-        let options = options.for_source(self.folder.source.is_remote());
+        let options = options.for_source(self.folder.host_entry().source.is_remote());
         let refilter = self.options.show_hidden != options.show_hidden
             || self.options.show_dots != options.show_dots
             || self.options.show_system != options.show_system;
@@ -398,11 +422,7 @@ impl FilePane {
                 .map_or(self.branch_view(), |job| job.branch)
         {
             self.start_listing(
-                Visit {
-                    path: self.folder.path.clone(),
-                    cursor: self.current().map(|e| e.path.clone()),
-                    computer: false,
-                },
+                Visit::new(self.folder.clone(), self.current().map(|e| e.path.clone())),
                 Some(self.history_ix),
                 false,
                 true,
@@ -552,6 +572,11 @@ impl FilePane {
         self.navigate(path, None, cx);
     }
 
+    /// Drives, bookmarks and terminal paths refer to the real host, even inside a mount.
+    pub fn go_to_host(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.navigate_to(Visit::new(self.folder.host_entry().at(path), None), cx);
+    }
+
     /// Apply a linked navigation only if the tab still shows its original location.
     pub fn follow_folder(
         &mut self,
@@ -572,16 +597,7 @@ impl FilePane {
         }
         self.error = None;
         self.retry = None;
-        self.accept_listing(
-            Visit {
-                path,
-                cursor: None,
-                computer: false,
-            },
-            None,
-            entries,
-            cx,
-        );
+        self.accept_listing(Visit::new(self.folder.at(path), None), None, entries, cx);
         true
     }
 
@@ -666,18 +682,30 @@ impl FilePane {
         self.navigate(self.folder.path.clone(), cursor, cx);
     }
 
+    /// Archive indexing runs off the UI thread. Discard its result if the
+    /// originating pane has since navigated elsewhere or started another load.
+    pub fn enter_archive(&mut self, origin: &Location, root: Location, cx: &mut Context<Self>) {
+        if self.ready()
+            && self.folder.same_location(origin)
+            && root
+                .source
+                .archive_file()
+                .is_some_and(|file| file.same_storage(origin))
+        {
+            self.load_directory(Visit::new(root, None), None, cx);
+        }
+    }
+
     fn navigate(&mut self, path: PathBuf, cursor: Option<PathBuf>, cx: &mut Context<Self>) {
-        let ix = (!self.history.is_empty() && !self.is_computer() && path == self.folder.path)
-            .then_some(self.history_ix);
-        self.load_directory(
-            Visit {
-                path,
-                cursor,
-                computer: false,
-            },
-            ix,
-            cx,
-        );
+        self.navigate_to(Visit::new(self.folder.at(path), cursor), cx);
+    }
+
+    fn navigate_to(&mut self, target: Visit, cx: &mut Context<Self>) {
+        let ix = (!self.history.is_empty()
+            && !self.is_computer()
+            && target.folder.same_location(&self.folder))
+        .then_some(self.history_ix);
+        self.load_directory(target, ix, cx);
     }
 
     // Both the next step and the jump list start at an in-flight history
@@ -743,6 +771,16 @@ impl FilePane {
         self.install_listing(target, ix, entries, None, cx);
     }
 
+    fn reset_provider(&mut self) {
+        // Column previews, gestures and in-progress measurements use provider-local paths.
+        self.side.reset();
+        self.gestures = Default::default();
+        self.marked_size = Default::default();
+        self.scan = None;
+        self.partial = None;
+        self.sizes = Default::default();
+    }
+
     fn install_listing(
         &mut self,
         target: Visit,
@@ -754,29 +792,26 @@ impl FilePane {
         self.last_listing = ListingStatus::Ready;
         // A descent in columns mode moves the current entries into a side column.
         let cursor = self.current().map(|e| e.path.clone());
-        self.prepare_columns(&target.path);
+        let switching = !Arc::ptr_eq(&self.folder.source, &target.folder.source);
+        if switching {
+            self.reset_provider();
+        } else {
+            self.prepare_columns(&target.folder.path);
+        }
         self.branch = branch;
-        if self.folder.path != target.path {
+        if !self.folder.same_location(&target.folder) {
             self.reset_cursor_motion();
-            self.sizes.leave(&target.path);
+            self.sizes.leave(&target.folder.path);
         }
         if ix != Some(self.history_ix) {
             if let Some(current) = self.history.get_mut(self.history_ix) {
                 current.cursor = cursor;
             }
             self.marked.clear();
-            // Start on [..] unless the visit restores a particular item below.
-            self.folder.path = target.path;
+            self.folder = target.folder;
             self.selected = self.can_parent().then_some(Row::Parent);
-            self.history_ix = if let Some(ix) = ix {
-                ix
-            } else {
-                self.push_visit(Visit {
-                    path: self.folder.path.clone(),
-                    cursor: None,
-                    computer: false,
-                })
-            };
+            self.history_ix =
+                ix.unwrap_or_else(|| self.push_visit(Visit::new(self.folder.clone(), None)));
         }
         if let Some(job) = &mut self.scan {
             if self.folder.path.starts_with(&job.path) || job.path.starts_with(&self.folder.path) {
@@ -824,14 +859,21 @@ impl FilePane {
 
     fn loading_message(&self) -> Option<SharedString> {
         let target = self.pending_visit()?;
-        Some(format!("{} · {}", label("loading"), self.path_label(&target.path)).into())
+        Some(
+            format!(
+                "{} · {}",
+                label("loading"),
+                target.folder.navigation_label()
+            )
+            .into(),
+        )
     }
 
     fn load_directory(&mut self, target: Visit, history_ix: Option<usize>, cx: &mut Context<Self>) {
         // Restoring tabs and automatic refreshes must not bring up UAC.
         let explicit = !self.history.is_empty() && history_ix != Some(self.history_ix);
         let branch = self.branch_view()
-            && target.path == self.folder.path
+            && target.folder.same_location(&self.folder)
             && history_ix == Some(self.history_ix);
         self.start_listing(target, history_ix, explicit, branch, cx);
     }
@@ -848,7 +890,7 @@ impl FilePane {
             return;
         }
         self.rename = None;
-        if self.sizes.map_after_open.as_ref() != Some(&target.path) {
+        if self.sizes.map_after_open.as_ref() != Some(&target.folder.path) {
             self.sizes.map_after_open = None;
         }
         if target.computer {
@@ -856,30 +898,35 @@ impl FilePane {
             return;
         }
         self.retry = None;
-        if self.blocked_by_lock(&target.path, cx) {
+        if self.blocked_by_lock(&target.folder, cx) {
             return;
         }
         self.error = None;
-        if !branch && let Some(entries) = self.side.take_child(&target.path) {
+        let source = target.folder.source.clone();
+        let switching = !Arc::ptr_eq(&source, &self.folder.source);
+        if !branch
+            && !switching
+            && let Some(entries) = self.side.take_child(&target.folder.path)
+        {
             self.load = None;
             self.accept_listing(target, history_ix, entries, cx);
             return;
         }
         cx.emit(PaneEvent::Selection);
-        let source = self.folder.source.clone();
         let options = self.options;
-        let remote = (source.is_remote() || branch || self.branch_view()).then(|| target.clone());
+        let remote = (switching || source.is_remote() || branch || self.branch_view())
+            .then(|| target.clone());
         #[cfg(windows)]
-        let local = self.folder.at(target.path.clone());
+        let local = target.folder.clone();
         let lifetime = Arc::new(());
         let check = listing_probe(&lifetime);
         let owner = Arc::downgrade(&lifetime);
         let job = cx.background_spawn(async move {
             let result = if branch {
-                branch::collect(source.as_ref(), &target.path, options, &check)
+                branch::collect(source.as_ref(), &target.folder.path, options, &check)
             } else {
                 source
-                    .list_checked(&target.path, &check)
+                    .list_checked(&target.folder.path, &check)
                     .map(|rows| (rows, 0))
             };
             (target, result)
@@ -924,17 +971,13 @@ impl FilePane {
                     Err(error) => {
                         #[cfg(windows)]
                         if denied {
-                            cx.emit(PaneEvent::AccessDenied(target.path.clone()));
+                            cx.emit(PaneEvent::AccessDenied(target.folder.path.clone()));
                         }
                         #[cfg(windows)]
                         if let Some((path, entries)) = fallback {
-                            let failed = pane.path_label(&target.path);
+                            let failed = target.folder.navigation_label();
                             pane.accept_listing(
-                                Visit {
-                                    path,
-                                    cursor: None,
-                                    computer: false,
-                                },
+                                Visit::new(target.folder.at(path), None),
                                 None,
                                 entries,
                                 cx,
@@ -945,7 +988,8 @@ impl FilePane {
                         }
                         pane.last_listing = ListingStatus::Failed;
                         pane.failed_address();
-                        pane.error = Some(format!("{} · {error}", pane.path_label(&target.path)));
+                        pane.error =
+                            Some(format!("{} · {error}", target.folder.navigation_label()));
                         pane.retry = Some((target, history_ix, branch));
                         cx.emit(PaneEvent::Selection);
                         cx.notify();
@@ -967,18 +1011,14 @@ impl FilePane {
     pub fn parent(&mut self, cx: &mut Context<Self>) {
         if self.is_computer() {
             self.history(false, cx);
-        } else if let Some(parent) = self.displayed_path().parent() {
+        } else if let Some(parent) = Visit::parent(self.displayed_folder()) {
             if self.pending_visit().is_some()
-                && parent == self.folder.path
+                && parent.folder.same_location(&self.folder)
                 && !self.history.is_empty()
             {
                 self.interrupt_navigation(cx);
             } else {
-                self.navigate(
-                    parent.to_owned(),
-                    Some(self.displayed_path().to_owned()),
-                    cx,
-                );
+                self.navigate_to(parent, cx);
             }
         } else if self.can_parent() {
             self.show_computer(cx);
@@ -986,8 +1026,10 @@ impl FilePane {
     }
 
     fn can_parent(&self) -> bool {
-        self.displayed_path().parent().is_some()
-            || (self.options.parent_at_root && !self.folder.source.is_remote())
+        let folder = self.displayed_folder();
+        folder.path.parent().is_some()
+            || folder.source.archive_file().is_some()
+            || (self.options.parent_at_root && !folder.source.is_remote())
     }
 
     fn push_visit(&mut self, visit: Visit) -> usize {
@@ -1000,15 +1042,18 @@ impl FilePane {
     }
 
     fn root(&mut self, cx: &mut Context<Self>) {
-        let root = self.drives.root(self.displayed_path());
-        if root != self.displayed_path() || self.is_computer() {
-            self.navigate(root.to_owned(), None, cx);
+        let folder = self.displayed_folder();
+        let root = self.drives.root(&folder.path);
+        if root != folder.path || self.is_computer() {
+            self.navigate_to(Visit::new(folder.at(root.to_owned()), None), cx);
         }
     }
 
     fn has_parent_row(&self) -> bool {
         !self.history.is_empty()
-            && (self.folder.path.parent().is_some() || self.options.parent_at_root)
+            && (self.folder.path.parent().is_some()
+                || self.folder.source.archive_file().is_some()
+                || self.options.parent_at_root)
     }
 
     fn select(&mut self, i: usize, cx: &mut Context<Self>) {
@@ -1124,13 +1169,15 @@ impl FilePane {
     fn parent_row(&self, folder: &Path, listing: bool, cx: &Context<Self>) -> AnyElement {
         let enabled = folder.parent().is_some() || (listing && self.can_parent());
         let selected = listing && self.on_parent();
-        let help = label(if enabled && folder.parent().is_none() {
-            "all_drives"
-        } else if enabled {
-            "up"
-        } else {
-            "already_root"
-        });
+        let help = label(
+            if enabled && folder.parent().is_none() && self.folder.source.archive_file().is_none() {
+                "all_drives"
+            } else if enabled {
+                "up"
+            } else {
+                "already_root"
+            },
+        );
         let hover = cx.theme().list_hover;
         let style = self.options.selection;
         let tile = listing && self.layout() != FileLayout::List;

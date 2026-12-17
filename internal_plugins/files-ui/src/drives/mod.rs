@@ -80,7 +80,9 @@ impl Drives {
             let catalog = Catalog::shared(cx);
             state.items.clone_from(&catalog.read(cx).drives);
             let sub = cx.observe(&catalog, |pane, catalog, cx| {
-                let path = (!pane.history.is_empty()).then_some(pane.folder.path.as_path());
+                let path = (!pane.history.is_empty()
+                    && pane.folder.source.archive_file().is_none())
+                .then_some(pane.folder.path.as_path());
                 pane.drives.update(&catalog.read(cx).drives, path);
                 cx.notify();
             });
@@ -177,6 +179,9 @@ impl FilePane {
     }
 
     pub(crate) fn remember_drive(&mut self, cx: &mut Context<Self>) {
+        if self.folder.source.archive_file().is_some() {
+            return;
+        }
         let path = &self.folder.path;
         #[cfg(windows)]
         if let Some((catalog, _)) = &self.drives.monitor
@@ -205,7 +210,7 @@ impl FilePane {
     fn switch_drive(&mut self, root: &Path, cx: &mut Context<Self>) {
         cx.emit(PaneEvent::Activate);
         let target = self.drives.destination(root, self.options.always_root);
-        self.go_to(target, cx);
+        self.go_to_host(target, cx);
     }
 
     fn drive_item(&self, index: usize, drive: &Drive, cx: &App) -> PopupMenuItem {
@@ -287,7 +292,9 @@ impl FilePane {
     }
 
     fn drive_items(&self, mut menu: PopupMenu, owner: WeakEntity<FilePane>, cx: &App) -> PopupMenu {
-        let current = self.drives.current(self.displayed_path());
+        let current = self
+            .drives
+            .current(&self.displayed_folder().host_entry().path);
         if let Some(server) = &self.drives.server {
             menu = menu.label(server.clone());
         } else {

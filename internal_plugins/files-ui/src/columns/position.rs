@@ -39,6 +39,23 @@ impl FilePane {
         }
     }
 
+    /// Archive mounts are transient. Restore the outer file in its real folder.
+    pub fn host_position(&self) -> PanePosition {
+        if self.folder.source.archive_file().is_none() {
+            return self.position();
+        }
+        PanePosition {
+            cursor: self
+                .folder
+                .host_entry()
+                .path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .map(str::to_owned),
+            ..Default::default()
+        }
+    }
+
     /// Call after setting the tab's listing mode, sort keys and filter. The
     /// first directory read can finish before or after this call.
     pub fn restore_position(&mut self, position: PanePosition, cx: &mut Context<Self>) {

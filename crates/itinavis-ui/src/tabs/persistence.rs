@@ -206,7 +206,7 @@ impl Workspace {
                         continue;
                     }
                     activity_only = false;
-                    let folder = pane.folder();
+                    let folder = pane.folder().host_folder();
                     let mut resume = Resume::capture(slot, cx);
                     if !named {
                         if slot.attempt.is_some() && slot.resume.is_none() {
@@ -263,7 +263,8 @@ impl Workspace {
                     tabs.push(SavedTab {
                         path: resume.is_none().then(|| folder.path.clone()),
                         position: if resume.is_none() || addon_files {
-                            pending.map_or_else(|| pane.position(), |view| view.position.clone())
+                            pending
+                                .map_or_else(|| pane.host_position(), |view| view.position.clone())
                         } else {
                             Default::default()
                         },

@@ -276,6 +276,7 @@ impl Workspace {
                 && slot.resume.is_none()
                 && slot.attempt.is_none()
                 && slot.pane.read(cx).ready()
+                && slot.pane.read(cx).folder().source.archive_file().is_none()
                 && match &slot.session {
                     Some(session) => session.has_terminal() && !session.disconnected(),
                     None => self.linked_shell(id, cx).is_some(),
@@ -435,7 +436,10 @@ impl Workspace {
             && self.groups[&self.group(target)].active == target
         {
             let pane = &self.files[&target].pane;
-            if pane.read(cx).folder().path != path && !pane.read(cx).path_locked() {
+            if pane.read(cx).folder().source.archive_file().is_none()
+                && pane.read(cx).folder().path != path
+                && !pane.read(cx).path_locked()
+            {
                 pane.update(cx, |p, cx| p.go_to(path, cx));
             }
         }
@@ -543,9 +547,10 @@ impl Workspace {
             }
             let pane = &self.files[&target].pane;
             if let Some(path) = path
-                && pane.read(cx).folder().path != path
+                && (pane.read(cx).folder().source.archive_file().is_some()
+                    || pane.read(cx).folder().path != path)
             {
-                pane.update(cx, |p, cx| p.go_to(path, cx));
+                pane.update(cx, |p, cx| p.go_to_host(path, cx));
             }
             target
         } else if self.files[&id].session.is_some() {

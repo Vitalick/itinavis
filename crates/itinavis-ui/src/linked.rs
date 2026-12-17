@@ -1,5 +1,5 @@
 //! Mirror relative navigation in a second tab without changing its selection on a failed lookup.
-use super::{Context, EntityId, Location, PaneId, PathBuf, Task, Workspace, label};
+use super::{Arc, Context, EntityId, Location, PaneId, PathBuf, Task, Workspace, label};
 use gpui_kit::AppContext;
 use itinavis_files::{Entry, Kind};
 
@@ -78,7 +78,7 @@ use std::{
 pub(super) struct Pair {
     tabs: [PaneId; 2],
     entities: [EntityId; 2],
-    roots: [PathBuf; 2],
+    roots: [Location; 2],
     previous: [PathBuf; 2],
     pending: Option<Task<()>>,
 }
@@ -134,11 +134,10 @@ impl Workspace {
             {
                 self.notice = Some(label("tab_path_locked"));
             } else {
-                let roots = roots.map(|l| l.path);
                 self.linked = Some(Pair {
                     tabs,
                     entities: tabs.map(|id| self.files[&id].pane.entity_id()),
-                    previous: roots.clone(),
+                    previous: roots.each_ref().map(|l| l.path.clone()),
                     roots,
                     pending: None,
                 });
@@ -154,12 +153,19 @@ impl Workspace {
             return;
         };
         let peer = link.tabs[1 - i];
-        if link.tabs.iter().zip(link.entities).any(|(&n, entity)| {
-            self.files
-                .get(&n)
-                .is_none_or(|s| s.pane.entity_id() != entity || s.terminal_tab)
-                || self.locked(n, cx)
-        }) {
+        if link
+            .tabs
+            .iter()
+            .zip(link.entities)
+            .zip(&link.roots)
+            .any(|((&n, entity), root)| {
+                self.files.get(&n).is_none_or(|s| {
+                    s.pane.entity_id() != entity
+                        || s.terminal_tab
+                        || !Arc::ptr_eq(&s.pane.read(cx).folder().source, &root.source)
+                }) || self.locked(n, cx)
+            })
+        {
             self.linked = None;
             self.notice = Some(label("link_off"));
             return;
@@ -182,8 +188,8 @@ impl Workspace {
         }
         let source = pane.folder().clone();
         let before = target.folder().clone();
-        let root = link.roots[i].clone();
-        let dest = before.at(link.roots[1 - i].clone());
+        let root = link.roots[i].path.clone();
+        let dest = link.roots[1 - i].clone();
         let present = source.path.clone();
         let link = self.linked.as_mut().unwrap();
         link.previous[i] = present.clone();

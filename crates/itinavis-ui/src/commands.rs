@@ -249,7 +249,7 @@ impl CommandLine {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Self {
-        let remote = pane.read(cx).folder().source.is_remote();
+        let remote = pane.read(cx).folder().host_entry().source.is_remote();
         let input = cx.new(|cx| {
             let input = draft_state(window, cx).submit_on_enter(true);
             if remote {
@@ -262,9 +262,9 @@ impl CommandLine {
             if matches!(event, PaneEvent::Selection)
                 && let Some(line) = w.files.get_mut(&id).and_then(|slot| slot.command.as_mut())
             {
-                let folder = &pane.read(cx).folder().path;
-                if *folder != line.folder {
-                    line.change_folder(folder.clone(), window, cx);
+                let folder = pane.read(cx).folder();
+                if folder.source.archive_file().is_none() && folder.path != line.folder {
+                    line.change_folder(folder.path.clone(), window, cx);
                 }
             }
         });
@@ -313,7 +313,7 @@ impl CommandLine {
             opening_ssh: false,
             _events: events,
             _folder_events: folder_events,
-            folder: pane.read(cx).folder().path.clone(),
+            folder: pane.read(cx).folder().host_folder().path,
             drafts: VecDeque::new(),
             history: VecDeque::new(),
             browsing: None,
@@ -492,6 +492,7 @@ impl Workspace {
             && slot.shell.is_none()
             && !pane.is_computer()
             && !pane.is_activity()
+            && pane.folder().source.archive_file().is_none()
             && if pane.folder().source.is_remote() {
                 slot.session
                     .as_ref()
