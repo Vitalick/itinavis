@@ -13,6 +13,13 @@ fn language_follows_names_paths_and_interpreters() {
         ("util.hpp", "", "cpp"),
         ("styles.scss", "", "scss"),
         ("styles.css", "", "css"),
+        ("Dockerfile", "FROM scratch", "Dockerfile"),
+        ("packaging/linux.Dockerfile", "FROM rust", "Dockerfile"),
+        (r"C:\src\Dockerfile.dev", "FROM alpine", "Dockerfile"),
+        ("Containerfile", "", "Dockerfile"),
+        ("containerfile.test", "", "Dockerfile"),
+        ("build.CONTAINERFILE", "", "Dockerfile"),
+        ("docker-compose.yml", "services:", "yaml"),
         ("deploy.ps1", "", "powershell"),
         ("/home/test/.bashrc", "", "bash"),
         ("deploy", "#!/usr/bin/env bash", "bash"),
@@ -37,6 +44,9 @@ fn language_follows_names_paths_and_interpreters() {
         "unknown",
         "a.pub",
         ".git/config",
+        ".dockerignore",
+        "Dockerfile.dev.dockerignore",
+        "Dockerfiles",
     ] {
         assert!(detect(Path::new(path), "text").is_none());
     }
@@ -61,6 +71,11 @@ async fn source_editor_uses_the_bundled_grammars_and_keeps_its_selection(cx: &mu
         (".bashrc", "bash", "hello() {\n    echo test\n}\n"),
         ("style.scss", "scss", "body {\n    color: blue;\n}\n"),
         ("style.css", "css", "body {\n    color: blue;\n}\n"),
+        (
+            "linux.Dockerfile",
+            "Dockerfile",
+            "FROM alpine\nRUN <<EOF\nhello() {\n  echo hello\n}\nhello\nEOF\n",
+        ),
         ("~/.ssh/config", "ssh_config", "Host test\n   Port 22\n"),
         ("authorized_keys", "ssh_keys", "ssh-ed25519 AAAA test\n"),
         (

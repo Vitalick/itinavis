@@ -99,7 +99,14 @@ pub(super) fn detect(path: &Path, text: &str) -> Option<Language> {
         | "bash.bashrc" | "profile" | "zshrc" => "bash",
         "makefile" | "gnumakefile" => "make",
         "cmakelists.txt" => "cmake",
-        "dockerfile" | "containerfile" => "Dockerfile",
+        // Both Dockerfile.dev and linux.Dockerfile describe builds. The adjacent
+        // Dockerfile.dev.dockerignore contains ignore rules instead.
+        _ if ext != "dockerignore"
+            && (matches!(name.split('.').next(), Some("dockerfile" | "containerfile"))
+                || matches!(ext, "dockerfile" | "containerfile")) =>
+        {
+            "Dockerfile"
+        }
         ".gitconfig" | ".gitmodules" => "gitconfig",
         ".gitignore" => "gitignore",
         ".env" => "env",

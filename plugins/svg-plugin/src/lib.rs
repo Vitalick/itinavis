@@ -4,6 +4,8 @@ include!("../register.rs");
 #[path = "../../../sdk/native/media.rs"]
 pub mod api;
 
+mod limits;
+
 use resvg::{
     tiny_skia,
     usvg::{self, roxmltree},
@@ -87,11 +89,17 @@ fn validate(doc: &roxmltree::Document<'_>) -> io::Result<()> {
 
 fn options(text: bool) -> usvg::Options<'static> {
     let mut options = usvg::Options {
-        // Never allow document-controlled paths, network loads, embedded
-        // bitmap decoders or nested SVG images in this in-process provider.
+        // Only accept inline bitmaps. The default resolvers also open local
+        // files and parse nested SVGs outside our XML and expansion limits.
         image_href_resolver: usvg::ImageHrefResolver {
             resolve_string: Box::new(|_, _| None),
-            resolve_data: Box::new(|_, _, _| None),
+            resolve_data: Box::new(|mime, data, _| match mime {
+                "image/png" => Some(usvg::ImageKind::PNG(data)),
+                "image/jpeg" | "image/jpg" => Some(usvg::ImageKind::JPEG(data)),
+                "image/gif" => Some(usvg::ImageKind::GIF(data)),
+                "image/webp" => Some(usvg::ImageKind::WEBP(data)),
+                _ => None,
+            }),
         },
         ..Default::default()
     };
@@ -106,30 +114,6 @@ fn options(text: bool) -> usvg::Options<'static> {
             .clone();
     }
     options
-}
-
-// Isolated groups and filters can allocate intermediate bitmaps much
-// larger than the viewport. Bound the total pixel count on each branch.
-fn check_layers(group: &usvg::Group, scale: f32, mut budget: f32) -> io::Result<()> {
-    if group.should_isolate() {
-        let bbox = group.abs_layer_bounding_box();
-        let layers = group
-            .filters()
-            .iter()
-            .map(|f| f.primitives().len() + 3)
-            .sum::<usize>();
-        let area = (bbox.width() * scale + 6.) * (bbox.height() * scale + 6.);
-        budget -= area * (1 + layers) as f32;
-        if !budget.is_finite() || budget < 0. {
-            return Err(ErrorKind::FileTooLarge.into());
-        }
-    }
-    for node in group.children() {
-        if let usvg::Node::Group(child) = node {
-            check_layers(child, scale, budget)?;
-        }
-    }
-    Ok(())
 }
 
 fn render(bytes: &[u8], page: u32) -> io::Result<(u32, u32, u32, Vec<u8>)> {
@@ -161,11 +145,6 @@ fn render_vector(
     validate(&xml)?;
     let options = options(xml.descendants().any(|n| n.has_tag_name("text")));
     let tree = usvg::Tree::from_xmltree(&xml, &options).map_err(|_| ErrorKind::InvalidData)?;
-    // Pattern tile allocations depend on the painting transform, not on
-    // the output dimensions. Leave them to an external viewer.
-    if !tree.patterns().is_empty() {
-        return Err(ErrorKind::Unsupported.into());
-    }
     let size = tree.size();
     intrinsic.width = size.width().round().max(1.) as u32;
     intrinsic.height = size.height().round().max(1.) as u32;
@@ -177,7 +156,7 @@ fn render_vector(
     }
     // Scale vector paths before rasterization. Reduce supersampling for costly
     // filter layers instead of rejecting an otherwise displayable document.
-    while let Err(error) = check_layers(tree.root(), scale, 24. * 1024. * 1024.) {
+    while let Err(error) = limits::check(tree.root(), scale) {
         if scale <= native {
             return Err(error);
         }

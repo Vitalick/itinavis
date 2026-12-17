@@ -12,4 +12,4 @@ name = "itinavis_svg_plugin"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-resvg = { version = "0.49", default-features = false, features = ["text", "system-fonts"] }
+resvg = { version = "0.49", default-features = false, features = ["text", "system-fonts", "raster-images"] }

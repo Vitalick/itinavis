@@ -1,6 +1,89 @@
 use super::*;
 use std::ffi::c_void;
 
+const RED_PNG: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
+
+#[test]
+fn renders_embedded_png_directly_and_through_a_clipped_pattern() {
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+                 width="12" height="4">
+            <image width="4" height="4" href="{RED_PNG}"/>
+            <g clip-path="url(#clip)">
+                <rect x="4" width="8" height="4" fill="url(#tile)"/>
+            </g>
+            <defs>
+                <pattern id="tile" patternContentUnits="objectBoundingBox" width="1" height="1">
+                    <use xlink:href="#photo" transform="scale(0.25)"/>
+                </pattern>
+                <clipPath id="clip"><rect x="4" width="4" height="4"/></clipPath>
+                <image id="photo" width="4" height="4" xlink:href="{RED_PNG}"/>
+            </defs>
+        </svg>"##
+    );
+    let mut intrinsic = api::VectorSize::default();
+    let (w, h, _, pixels) = render_vector(svg.as_bytes(), 0, 120, &mut intrinsic).unwrap();
+    assert_eq!((intrinsic.width, intrinsic.height, w, h), (12, 4, 120, 40));
+    for (x, expected) in [
+        (20, [255, 0, 0, 255]),
+        (60, [255, 0, 0, 255]),
+        (100, [0; 4]),
+    ] {
+        let at = (20 * w as usize + x) * 4;
+        assert_eq!(&pixels[at..at + 4], &expected, "pixel at x={x}");
+    }
+}
+
+#[test]
+fn embedded_image_limits_use_the_intrinsic_size_before_decoding() {
+    // The PNG header declares 8192 x 8192 even though the document draws one pixel.
+    let svg = br#"<svg width="1" height="1"><image width="1" height="1"
+        href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAIAAAACAACAYAAAByqspZAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="/></svg>"#;
+    assert_eq!(render(svg, 0).unwrap_err().kind(), ErrorKind::FileTooLarge);
+}
+
+#[test]
+fn pattern_limits_include_transforms_and_repeated_strokes() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">
+        <pattern id="a" patternUnits="userSpaceOnUse" width="16" height="16"
+                 patternTransform="scale(2)">
+            <rect width="8" height="8" fill="red"/>
+        </pattern>
+        <g transform="scale(2)">
+            <rect width="8" height="8" fill="url(#a)" stroke="url(#a)"/>
+        </g>
+    </svg>"##;
+    let tree = usvg::Tree::from_str(svg, &options(false)).unwrap();
+    limits::check(tree.root(), 1.).unwrap();
+    // At 64x a single tile fits, but using it for both fill and stroke exceeds the budget.
+    assert_eq!(
+        limits::check(tree.root(), 64.).unwrap_err().kind(),
+        ErrorKind::FileTooLarge
+    );
+    assert_eq!(
+        limits::check(tree.root(), 512.).unwrap_err().kind(),
+        ErrorKind::Unsupported
+    );
+}
+
+#[test]
+fn embedded_svg_and_external_references_are_not_resolved() {
+    let resolver = options(false);
+    let href = &resolver.image_href_resolver;
+    let vector =
+        Arc::new(br#"<svg width="1" height="1"><rect width="1" height="1"/></svg>"#.to_vec());
+    for mime in ["image/svg+xml", "text/plain"] {
+        assert!((href.resolve_data)(mime, vector.clone(), &resolver).is_none());
+    }
+    for path in [
+        "file:///tmp/picture.png",
+        "photo.jpg",
+        "https://example.com/image.png",
+    ] {
+        assert!((href.resolve_string)(path, &resolver).is_none());
+    }
+}
+
 #[test]
 fn probe_inspects_the_document_root_only() {
     assert!(probe(
