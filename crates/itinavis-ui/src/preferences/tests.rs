@@ -37,6 +37,8 @@ async fn terminal_sound_can_be_tested_disabled_and_reset(cx: &mut TestAppContext
         let before = SIGNAL_COUNT.get();
         win.click("terminal.options.test", cx);
         assert_eq!(SIGNAL_COUNT.get(), before + 1);
+        win.click("terminal.options.test", cx);
+        assert_eq!(SIGNAL_COUNT.get(), before + 2);
         win.click("terminal.options.alerts", cx);
         win.render_frame(cx);
         assert_eq!(win.find("terminal.options.test").disabled(), Some(true));

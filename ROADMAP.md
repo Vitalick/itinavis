@@ -47,7 +47,7 @@ Windows will load menu handlers in the background. The compact menu will offer c
 Local and SSH terminals will play the system sound when the shell or running program sends a bell. A keystroke alone will never trigger a sound.
 
 - Under **Settings > Terminal**, test or disable the sound. Mute individual tabs from the terminal context menu.
-- Group repeated signals while a key is held down. A bell alone will leave the terminal and tab appearance unchanged.
+- Restart the sound immediately when the terminal rings again. A bell alone will leave the terminal and tab appearance unchanged.
 - When you scroll up to read earlier lines, keep your place as output arrives. Show a **New output ↓** button to jump to the latest line and resume automatic scrolling.
 
 ### Add keys to the macOS SSH agent

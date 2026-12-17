@@ -1,7 +1,4 @@
 use super::*;
-use std::time::{Duration, Instant};
-
-const BELL_INTERVAL: Duration = Duration::from_millis(450);
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -32,29 +29,35 @@ fn play(_: &App) {
 
 #[cfg(not(any(test, windows, target_os = "macos")))]
 fn play(cx: &App) {
-    // The sound player may block until playback ends. Never stall the PTY.
-    cx.background_executor()
-        .spawn(async {
-            let players: &[(&str, &[&str])] = &[
-                ("canberra-gtk-play", &["-i", "bell-terminal"]),
-                ("paplay", &["/usr/share/sounds/freedesktop/stereo/bell.oga"]),
-                (
-                    "pw-play",
-                    &["/usr/share/sounds/freedesktop/stereo/bell.oga"],
-                ),
-            ];
-            for (command, args) in players {
-                if std::process::Command::new(command)
-                    .args(*args)
-                    .status()
-                    .is_ok_and(|s| s.success())
-                {
-                    return;
-                }
+    // Both terminal tabs and the preview use the UI thread's one player.
+    // Cancelling its task stops the old process, including any pending fallback.
+    thread_local! {
+        static PLAYER: std::cell::RefCell<Option<Task<()>>> = const { std::cell::RefCell::new(None) };
+    }
+    drop(PLAYER.take());
+    let task = cx.background_executor().spawn(async {
+        let players: &[(&str, &[&str])] = &[
+            ("canberra-gtk-play", &["-i", "bell-terminal"]),
+            ("paplay", &["/usr/share/sounds/freedesktop/stereo/bell.oga"]),
+            (
+                "pw-play",
+                &["/usr/share/sounds/freedesktop/stereo/bell.oga"],
+            ),
+        ];
+        for (command, args) in players {
+            if async_process::Command::new(command)
+                .args(*args)
+                .kill_on_drop(true)
+                .status()
+                .await
+                .is_ok_and(|s| s.success())
+            {
+                return;
             }
-            crate::transfer::signal(true);
-        })
-        .detach();
+        }
+        crate::transfer::signal(true);
+    });
+    PLAYER.set(Some(task));
 }
 
 #[derive(Default)]
@@ -62,20 +65,11 @@ pub(super) struct Alerts {
     pub mode: Bell,
     pub muted: bool,
     pub new_output: bool,
-    last: Option<Instant>,
 }
 
 impl Alerts {
-    pub(super) fn bell(&mut self, cx: &App) {
-        if self.muted || self.mode == Bell::Off {
-            return;
-        }
-        let now = Instant::now();
-        if self
-            .last
-            .replace(now)
-            .is_none_or(|t| now.duration_since(t) >= BELL_INTERVAL)
-        {
+    pub(super) fn bell(&self, cx: &App) {
+        if !self.muted {
             self.mode.ring(cx);
         }
     }
@@ -97,7 +91,9 @@ mod tests {
     use super::{Alerts, Bell, Directory};
 
     #[gpui_kit::test]
-    fn muted_tabs_and_disabled_bells_stay_silent(cx: &mut gpui_kit::TestAppContext) {
+    fn successive_bells_restart_immediately_unless_muted_or_disabled(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
         use crate::transfer::SIGNAL_COUNT;
         cx.update(|cx| {
             let before = SIGNAL_COUNT.get();
@@ -112,8 +108,9 @@ mod tests {
             assert_eq!(SIGNAL_COUNT.get(), before);
             alerts.mode = Bell::Audio;
             alerts.bell(cx);
-            alerts.bell(cx);
             assert_eq!(SIGNAL_COUNT.get(), before + 1);
+            alerts.bell(cx);
+            assert_eq!(SIGNAL_COUNT.get(), before + 2);
         });
     }
 
