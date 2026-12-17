@@ -97,19 +97,37 @@ The scripts verify staged plugins against Cargo artifacts and write the archive 
 
 ## Release a tag
 
-Only a new `v*` tag can request a release automatically. Branch pushes and pull requests do not start builds. The tag must match the workspace version, for example `v0.4.0`. Use an annotated tag to supply release notes. The workflow in the tagged commit determines what runs.
+The tag must match the workspace version, for example `v0.4.0`. Use an annotated tag to supply release notes. Pushing a new `v*` tag triggers the [workflow](../.github/workflows/ci.yml) from the tagged commit. Branch pushes and pull requests do not trigger it.
+
+### Run a build manually on GitHub
+
+Leave `TAG_APPROVAL_ENABLED` unset. When you push a tag, GitHub skips all jobs without allocating a runner. A skipped run has no approval button. Start a separate run when you are ready.
+
+1. Open [Actions > Build and verify Itinavis](https://github.com/Vitalick/itinavis/actions/workflows/ci.yml) and click **Run workflow** above the run list.
+2. Keep the default branch (`master`) selected for the workflow. Enter the tag already on GitHub in **Existing release tag (e.g. v0.4.0)**.
+3. Under **Build target**, choose `windows`, `linux`, `macos` or `all` (the default).
+4. For a build only, leave **Publish after all three builds pass** unchecked. To publish a release, select `all` and check that box. Click **Run workflow**.
+
+If the button is missing, check that Actions is enabled, you have write access and the default branch contains [`workflow_dispatch`](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow). Manual runs use `manual-build` and require no `tag-approval` setup.
+
+The workflow uses standard GitHub-hosted runners. [GitHub provides free compute for public repositories](https://docs.github.com/en/billing/concepts/product-billing/github-actions). Private repositories draw on the owner's included allowance and may incur charges beyond it.
 
 ### Approve a build on GitHub
 
-1. Under **Settings > Environments**, create `tag-approval`. Add yourself under **Required reviewers**, allow self-review and save.
-2. Only after saving the protection rule, set the repository variable `TAG_APPROVAL_ENABLED` to `true` under **Settings > Secrets and variables > Actions > Variables**. Clear it before removing the rule. An unprotected environment cannot stop a job.
-3. Push the tag. Open **Actions > Build and verify Itinavis > Review deployments** to approve all three builds and publication. The first job waits for approval before taking a runner.
+Use this option to approve **all three builds and publication** in one step after pushing a tag.
 
-With the variable unset, tag jobs are skipped. If required reviewers are unavailable, leave it unset. On the default branch, use **Actions > Build and verify Itinavis > Run workflow**, enter an existing tag and choose one platform or **all**. This explicit run uses hosted runners. It only publishes if **all** and **Publish** are selected.
+GitHub Free does not offer **Environments** in private repositories. Pro and Team support environments there, but **Required reviewers** are [available only in public repositories](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) on these plans. If this option is missing, leave `TAG_APPROVAL_ENABLED` unset and use the manual steps above.
+
+1. As a repository admin, open **Settings > Environments**. Select `tag-approval` or click **New environment**, enter `tag-approval` and click **Configure environment**.
+2. Enable **Required reviewers** and add your account. To approve your own tags, leave **Prevent self-review** unchecked. Click **Save protection rules**.
+3. Only after saving the rule, open **Settings > Secrets and variables > Actions > Variables**. Click [**New repository variable**](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-variables#creating-configuration-variables-for-a-repository), set **Name** to `TAG_APPROVAL_ENABLED` and **Value** to `true`, then click **Add variable**.
+4. Push a new tag. Under **Actions > Build and verify Itinavis**, open the waiting run. Click [**Review deployments**](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments), select `tag-approval` and click **Approve and deploy**. The first job waits for approval before taking a runner. Publication follows successful builds and checks.
+
+**Remove the variable before disabling the rule or deleting the environment.** With the variable set to `true` and no protection rule, a new tag can trigger builds and publication automatically.
 
 ### Build locally without hosted runners
 
-Use the local prerequisites above, Python 3.11.4+ and Docker Desktop in Linux container mode on Windows. Keep the approval variable unset or leave the tag run unapproved. Fetch the same trusted tag on both machines. The tool builds an isolated copy from the tag, including plugins. Local edits are excluded.
+Use the local prerequisites above, Python 3.11.4+ and Docker Desktop in Linux container mode on Windows. Leave `TAG_APPROVAL_ENABLED` unset or leave the protected tag run unapproved. Fetch the same trusted tag on both machines. The tool builds an isolated copy from the tag, including plugins. Local edits are excluded.
 
 On Windows, build Windows x64 with MSVC and Linux x64 in Docker.
 
