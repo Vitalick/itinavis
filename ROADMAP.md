@@ -10,6 +10,23 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 Fix copying in both directions between two file panes. Test with different writable folders, first with just two file panes, then with two or three SSH terminals side by side and a file pane below each terminal. `F5` should find destinations across columns, skip terminals and let the user choose when several folders qualify. Keep the check that prevents copying a file onto itself.
 
+### Copying files through the system clipboard
+
+- **macOS** - fix both `⌘C` and **Copy** in the right-click menu. After copying one or more local files in Itinavis, users should be able to paste the files into another folder in Itinavis or Finder with `⌘V` or **Paste**. Keep **Copy Path** as a separate action.
+- **Windows** - both `Ctrl+C` and **Copy** worked in the reported test. Check that both still allow pasting files into another folder in Itinavis or File Explorer after the menu changes.
+
+### System context menus
+
+### System context menus for local files and folders
+
+**Windows 11.** With **System menu** enabled, the first right-click currently opens a square-cornered popup that Itinavis builds from at most five commands. **Show more options** already opens the classic Windows menu. Keep that behavior.
+
+Replace the initial popup with the modern Windows 11 File Explorer context menu. A single right-click should show the native layout, the row of icons for common actions such as **Cut**, **Copy**, **Paste** and **Delete**, and the commands and shell extensions available for the selection.
+
+**macOS.** Itinavis currently builds a short menu with **Open**, **Show in Finder**, **Copy** and **Copy Path**. Use the full system context menu for the selection, including **Share**, **Open With**, **Quick Actions** and **Services** where available.
+
+**Verify** the first menu shown for the same file, folder and multiple selection in Itinavis and in File Explorer or Finder. Compare the layout and available commands, then check that the actions work on the entire selection.
+
 ### Workspace grid
 
 - Arrange file panes and terminals in a single grid with uniform spacing and aligned dividers. Use [GPUI Kit Grid Layout](https://gpui-kit.com/component/grid-layout/) as a reference. Panes must fill the workspace. Reject drops that would leave a gap and restore the original layout on release.
