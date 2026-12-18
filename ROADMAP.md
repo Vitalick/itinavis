@@ -99,6 +99,7 @@ Check [GitHub Releases](https://github.com/Vitalick/itinavis/releases) in the ba
 
 - Choose one name for the analyzer in each language and use it in menus, tabs, the plugin list, plugin settings and the user guide. For example, the Russian interface currently uses “Анализ места” in the menu and “Использование диска” in the plugin list.
 - Fix double counting when scanning `/` on macOS. On APFS, `/Users` and `/System/Volumes/Data/Users` can lead to the same directory. Track each directory by its device ID and inode (`st_dev`, `st_ino`) across the scan. Skip a directory already visited through another path, while still scanning folders unique to the Data volume.
+- Add **Rescan selected folders** to the context menu in the analysis results. Let users select one or more folders at any depth and rescan only those folders and their contents. Refresh the size map, file and folder counts, and totals for all parent folders up to the scan root. Keep the results for other branches and the user's place in the tree.
 - Test both a full scan and a subtree refresh. Visiting the same directory through both paths must give the same total size and file and folder counts as visiting it once. Distinct directories with the same name must still count separately.
 
 ## Plans without a target version
