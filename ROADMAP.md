@@ -20,6 +20,31 @@ Fix copying in both directions between two file panes. Test with different writa
 
 Keep the focus highlight, caret and recipient indicator visible in the command bar. In direct input mode, send keystrokes only to the selected terminals. Keep the field empty and discard the local copy of each keystroke so it cannot appear in the draft when direct input ends. Preserve normal draft editing.
 
+Let users change the recipients while direct input is on or off. Turning it off should stop forwarding keystrokes and keep the selection for the next time.
+
+- Show a clickable recipient indicator on each terminal tab. Distinguish tabs selected for the next broadcast from those currently receiving input.
+- Clicking the indicator should add or remove that terminal without switching tabs, changing the regular tab selection or starting a broadcast. Keep the indicators and the recipient list in the command bar in sync.
+
+### Server list context menu
+
+Allow users to select several servers by dragging across rows in the sidebar with the right mouse button held down. Open the context menu on release.
+
+Right-clicking a selected server should open the menu for the entire selection. Right-clicking an unselected server should select just that server. Show the number of selected servers in the menu and keep their order in the folder when opening connections.
+
+Put the connection commands first. Each command should apply to all selected servers that support it.
+
+| Command | Where connections open |
+| --- | --- |
+| Connect in tabs | One SSH terminal tab per server in the current pane. |
+| Open SFTP tabs | One SFTP file tab per server in the current pane. |
+| Connect in a new window | All selected sessions as tabs in one new window. |
+| Connect in a new tab group | All selected sessions as tabs in one new pane alongside the current pane. |
+
+Group the remaining actions by purpose and show only those that apply to the selection.
+
+- **Profiles and folders** - new profile, new folder, cut, copy, delete, properties, export selected profiles and create a desktop shortcut where supported.
+- **Search and tree view** - find, find next, expand or collapse all folders, refresh, sort the tree and toggle profile descriptions.
+
 ### In-app updates from GitHub
 
 Check [GitHub Releases](https://github.com/Vitalick/itinavis/releases) in the background and notify the user when a newer version is available. One click on **Update** should start the entire process. Itinavis will detect the operating system, CPU architecture and installation type, download and verify the matching package, then launch the updater. The updater will install the new version and restart Itinavis without requiring the user to select a package, unpack files or launch an installer manually.
