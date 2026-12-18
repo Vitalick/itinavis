@@ -20,6 +20,17 @@ Fix copying in both directions between two file panes. Test with different writa
 
 Keep the focus highlight, caret and recipient indicator visible in the command bar. In direct input mode, send keystrokes only to the selected terminals. Keep the field empty and discard the local copy of each keystroke so it cannot appear in the draft when direct input ends. Preserve normal draft editing.
 
+### In-app updates from GitHub
+
+Check [GitHub Releases](https://github.com/Vitalick/itinavis/releases) in the background and notify the user when a newer version is available. One click on **Update** should start the entire process. Itinavis will detect the operating system, CPU architecture and installation type, download and verify the matching package, then launch the updater. The updater will install the new version and restart Itinavis without requiring the user to select a package, unpack files or launch an installer manually.
+
+| Platform | Update method |
+| --- | --- |
+| macOS | On Apple silicon, download the ARM64 DMG and replace the installed `.app` bundle in place. |
+| Linux | Replace the current AppImage with the build for the detected architecture and preserve execute permissions. |
+| Windows portable | Extract the portable ZIP and update the application files in the same folder, preserving the portable profile and user data. |
+| Windows MSI | Run the MSI installer automatically to upgrade the existing installation, keeping the installation folder and plugin selection. |
+
 ### README
 
 - Add screenshots in light and dark themes showing file transfers, remote terminals and shared input across several sessions.
