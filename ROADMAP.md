@@ -16,6 +16,15 @@ Fix copying in both directions between two file panes. Test with different writa
 - Where four panes meet, dragging a divider should move the whole line and resize all four panes by default. Allow the lower-right pane to grow leftward or upward by dragging its left or top edge.
 - Briefly hold the left mouse button before dragging to highlight and move only the divider segment between two panes. Use the same hold gesture as for the context menu in right-button selection mode. When the segment comes close to the adjoining divider, snap them back into alignment to restore the four-way junction.
 
+### Command bar and recipient picker
+
+- Keep three labeled controls visible in the bottom bar even with one terminal open. Right-clicking the bar should also open a menu with the same settings.
+- **Recipients** - show a dropdown arrow and the server name for one recipient (`Recipients · build-01 ▾`) or the total for several (`Recipients · 3 terminals ▾`). Clicking the button opens the picker. Show all selected names at the top so users can check the destinations before sending.
+- **Direct input** - show whether the mode is on or off. Add the tooltip “While the cursor is in this field, each keystroke goes straight to the selected terminals. You don’t need to press `Enter` to send. Press `Esc` to return to the draft.”
+- **Delivery** - show the current setting on the button. For complete commands, offer **All at once** or **One at a time · 150 ms**. Explain that the delay is between terminals and does not apply to direct input.
+
+Organize the picker into blocks matching the workspace panes. Identify each block by its position, terminal names and pane color where available. Omit internal labels such as “Group 19”. Let users toggle individual terminals or a whole block and show partial selection, for example `2 of 3`. Keep quick actions for the active terminal, visible terminals, all connected terminals and clearing the selection at the top.
+
 ### Direct terminal input
 
 Keep the focus highlight, caret and recipient indicator visible in the command bar. In direct input mode, send keystrokes only to the selected terminals. Keep the field empty and discard the local copy of each keystroke so it cannot appear in the draft when direct input ends. Preserve normal draft editing.
@@ -61,6 +70,13 @@ Check [GitHub Releases](https://github.com/Vitalick/itinavis/releases) in the ba
 - Add screenshots in light and dark themes showing file transfers, remote terminals and shared input across several sessions.
 - Introduce Itinavis as a Commander-style dual-pane file manager (orthodox file manager, OFM) with extended support for remote terminals. Briefly explain how plugins add file viewers and access to new storage systems.
 - Credit the [GPUI Kit](https://gpui-kit.com/) team and explain that the desktop interface is fully native and runs without an embedded browser engine.
+
+## 0.5.0
+
+### Text editor toolbar
+
+- Make the top toolbar more compact. Use familiar icons for common actions such as saving, undoing and searching. Keep short labels where an icon alone could be ambiguous. Show the command name and keyboard shortcut in each tooltip.
+- Group related actions, use consistent icon sizes and spacing, and make active modes easy to spot. In narrow panes, keep frequent actions visible and move secondary commands into a **More** menu.
 
 ## Plans without a target version
 
