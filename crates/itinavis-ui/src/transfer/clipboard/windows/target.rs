@@ -12,7 +12,7 @@ use gpui_kit::{
 use itinavis_files_ui::ExternalHover;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{
-    cell::{Cell, OnceCell, RefCell},
+    cell::{Cell, RefCell},
     ffi::OsString,
     os::windows::ffi::OsStringExt,
     path::PathBuf,
@@ -36,12 +36,12 @@ use windows::Win32::{
 use windows_core::{Ref, Result, implement};
 
 impl Workspace {
-    pub(crate) fn install_file_target(win: &Window, cx: &Context<Self>) -> Result<()> {
+    pub(crate) fn install_file_target(win: &Window, cx: &Context<Self>) -> Result<Option<HWND>> {
         let Ok(handle) = HasWindowHandle::window_handle(win) else {
-            return Ok(());
+            return Ok(None);
         };
         let RawWindowHandle::Win32(handle) = handle.as_raw() else {
-            return Ok(());
+            return Ok(None);
         };
         let hwnd = HWND(handle.hwnd.get() as _);
         let target: IDropTarget = FileTarget::new(hwnd, win.to_async(cx), cx.weak_entity()).into();
@@ -49,8 +49,9 @@ impl Workspace {
         // retains the replacement until GPUI revokes it on window teardown.
         unsafe {
             RevokeDragDrop(hwnd)?;
-            RegisterDragDrop(hwnd, &target)
+            RegisterDragDrop(hwnd, &target)?;
         }
+        Ok(Some(hwnd))
     }
 }
 
@@ -59,7 +60,7 @@ struct FileTarget {
     hwnd: HWND,
     window: AsyncWindowContext,
     owner: WeakEntity<Workspace>,
-    helper: OnceCell<Option<IDropTargetHelper>>,
+    helper: Option<IDropTargetHelper>,
     data: RefCell<Option<IDataObject>>,
     feedback: Cell<Option<DROPEFFECT>>,
 }
@@ -150,23 +151,22 @@ fn describe(data: &IDataObject, effect: Option<DROPEFFECT>) {
 
 impl FileTarget {
     fn new(hwnd: HWND, window: AsyncWindowContext, owner: WeakEntity<Workspace>) -> Self {
+        // Initialize on the UI thread before the first gesture, even if the
+        // first file dragged on this machine comes from this window.
+        // SAFETY: GPUI has initialized OLE on the window's STA.
+        let helper = if hwnd.is_invalid() {
+            None
+        } else {
+            unsafe { CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok() }
+        };
         Self {
             hwnd,
             window,
             owner,
-            helper: OnceCell::new(),
+            helper,
             data: RefCell::default(),
             feedback: Cell::default(),
         }
-    }
-
-    fn helper(&self) -> Option<&IDropTargetHelper> {
-        // SAFETY: OLE initializes this STA before creating the GPUI window.
-        self.helper
-            .get_or_init(|| unsafe {
-                CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok()
-            })
-            .as_ref()
     }
 
     fn dispatch(&self, mut pt: POINT, paths: Option<ExternalPaths>, submit: bool) -> DROPEFFECT {
@@ -239,7 +239,6 @@ impl Workspace {
         // The GPUI test window uses client coordinates and has no HWND.
         // Run all COM callbacks, disabling only the native drag image.
         let receiver = FileTarget::new(HWND::default(), window, owner);
-        receiver.helper.set(None).unwrap();
         let target: IDropTarget = receiver.into();
         let paths = gpui_kit::FileDragPaths::new([(file.to_owned(), file.is_dir())]);
         let expected = if accepted {
@@ -354,7 +353,7 @@ impl IDropTarget_Impl for FileTarget_Impl {
             *effect = self.dispatch(screen(pt), Some(paths), false);
             self.update_feedback(data, *effect);
         }
-        if let Some(helper) = self.helper() {
+        if let Some(helper) = &self.helper {
             // SAFETY: the data and screen point live until the call returns.
             unsafe {
                 let _ = helper.DragEnter(self.hwnd, data, &screen(pt), *effect);
@@ -374,7 +373,7 @@ impl IDropTarget_Impl for FileTarget_Impl {
         } else {
             DROPEFFECT_NONE
         };
-        if let Some(helper) = self.helper() {
+        if let Some(helper) = &self.helper {
             // SAFETY: the screen point lives until the call returns.
             unsafe {
                 let _ = helper.DragOver(&screen(pt), *effect);
@@ -391,7 +390,7 @@ impl IDropTarget_Impl for FileTarget_Impl {
                 win.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Exited), cx);
             });
         }
-        if let Some(helper) = self.helper() {
+        if let Some(helper) = &self.helper {
             // SAFETY: balance the helper's DragEnter on the same STA.
             unsafe {
                 let _ = helper.DragLeave();
@@ -415,7 +414,7 @@ impl IDropTarget_Impl for FileTarget_Impl {
         }
         self.feedback.set(None);
         *effect = self.dispatch(screen(pt), None, true);
-        if let Some(helper) = self.helper() {
+        if let Some(helper) = &self.helper {
             // SAFETY: the data and screen point live until the call returns.
             unsafe {
                 let _ = helper.Drop(data.ok()?, &screen(pt), *effect);

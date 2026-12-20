@@ -173,6 +173,8 @@ struct Workspace {
     after_restart: Option<administrator::Target>,
     #[cfg(windows)]
     drag_origin: Option<std::rc::Rc<itinavis_files_ui::DraggedFiles>>,
+    #[cfg(windows)]
+    file_drop_hwnd: Option<windows::Win32::Foundation::HWND>,
     layout: Layout,
     files: BTreeMap<tabs::TabId, FileSlot>,
     groups: BTreeMap<PaneId, tabs::Group>,
@@ -244,9 +246,10 @@ impl Workspace {
     ) -> Self {
         let settings = Settings::read();
         #[cfg(windows)]
-        if let Err(error) = Self::install_file_target(window, cx) {
+        let file_drop_hwnd = Self::install_file_target(window, cx).unwrap_or_else(|error| {
             eprintln!("Failed to register file drop target: {error}");
-        }
+            None
+        });
         let settings_error = settings.read_error.clone();
         gpui_kit::component::set_locale(settings.language);
         settings.viewers.size_units.apply();
@@ -272,6 +275,8 @@ impl Workspace {
             after_restart: None,
             #[cfg(windows)]
             drag_origin: None,
+            #[cfg(windows)]
+            file_drop_hwnd,
             layout: Layout::Pane(0),
             files: BTreeMap::new(),
             groups: BTreeMap::from([(0, tabs::Group::new(0))]),

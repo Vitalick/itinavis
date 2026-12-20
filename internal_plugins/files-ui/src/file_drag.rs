@@ -176,26 +176,11 @@ impl FileDrag {
         self.0.get().map(Rc::as_ref)
     }
 
-    #[cfg(windows)]
-    pub(super) fn offer_to_shell(&self, win: &Window, cx: &mut App) {
-        if !Bounds::new(Point::default(), win.viewport_size()).contains(&win.mouse_position())
-            && let Some(files) = self.0.get()
-            && (files.folder.source.as_ref() as &dyn std::any::Any)
-                .is::<itinavis_files::LocalFiles>()
-            && let Some(owner) = files.pane.upgrade()
-        {
-            owner.update(cx, |_, cx| {
-                cx.emit(PaneEvent::DragLocalFiles(files.clone()))
-            });
-        }
-    }
-
     pub(super) fn start(
         &self,
         origin: &WeakEntity<FilePane>,
         index: usize,
         path: &Path,
-        _win: &Window,
         cx: &mut App,
     ) -> Entity<DragCaption> {
         let mut name = String::new();
@@ -220,19 +205,24 @@ impl FileDrag {
                     } else {
                         format!("{file} +{}", entries.len() - 1)
                     };
-                    let _ = self.0.set(Rc::new(DraggedFiles {
+                    let files = Rc::new(DraggedFiles {
                         pane: origin.clone(),
                         folder: pane.folder.clone(),
                         entries,
                         target: RefCell::default(),
-                    }));
+                    });
+                    let _ = self.0.set(files.clone());
+                    // Hand off at the drag threshold, while still over the
+                    // source pane. One Shell image follows the whole gesture.
+                    #[cfg(windows)]
+                    if (files.folder.source.as_ref() as &dyn std::any::Any)
+                        .is::<itinavis_files::LocalFiles>()
+                    {
+                        owner.update(cx, |_, cx| cx.emit(PaneEvent::DragLocalFiles(files)));
+                    }
                 }
             }
         }
-        // The first motion can cross both the drag threshold and the window
-        // edge. GPUI starts reporting on_drag_move only on the next motion.
-        #[cfg(windows)]
-        self.offer_to_shell(_win, cx);
         cx.new(|_| DragCaption(name))
     }
 }

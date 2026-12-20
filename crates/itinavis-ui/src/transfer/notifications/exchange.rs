@@ -278,16 +278,16 @@ async fn file_drag_return_distinguishes_explorer_from_the_source_tab(cx: &mut Te
                     }),
                     cx,
                 );
-                for position in [start + point(px(16.), px(0.)), point(px(-10.), start.y)] {
-                    win.dispatch_event(
-                        PlatformInput::MouseMove(MouseMoveEvent {
-                            position,
-                            pressed_button: Some(MouseButton::Left),
-                            ..Default::default()
-                        }),
-                        cx,
-                    );
-                }
+                // Still in the source pane. Windows must already own the
+                // gesture before the pointer ever reaches the window edge.
+                win.dispatch_event(
+                    PlatformInput::MouseMove(MouseMoveEvent {
+                        position: start + point(px(16.), px(0.)),
+                        pressed_button: Some(MouseButton::Left),
+                        ..Default::default()
+                    }),
+                    cx,
+                );
             }
         })
         .unwrap();
@@ -296,6 +296,7 @@ async fn file_drag_return_distinguishes_explorer_from_the_source_tab(cx: &mut Te
             .update_window(window, |_, win, cx| {
                 win.render_frame(cx);
                 assert_eq!(cx.global::<OutgoingFiles>().0.len(), i);
+                assert!(!cx.has_active_drag(), "GPUI caption still active");
                 let end = match i {
                     2 => win.find(("tab", tab)).bounds().center(),
                     3 | 4 => win

@@ -4,7 +4,6 @@ use crate::Workspace;
 use gpui_kit::{Context, FileDragPaths, Window};
 use itinavis::label;
 use itinavis_files_ui::DraggedFiles;
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{io, rc::Rc};
 use windows::Win32::{
     Foundation::{HGLOBAL, HWND},
@@ -14,7 +13,7 @@ use windows::Win32::{
     },
     UI::{
         Input::KeyboardAndMouse::{GetCapture, GetKeyState, ReleaseCapture, VK_LBUTTON},
-        Shell::SHCreateDataObject,
+        Shell::{IDragSourceHelper2, SHCreateDataObject},
     },
 };
 
@@ -28,24 +27,24 @@ impl Workspace {
         let Some(paths) = files.native_paths(cx) else {
             return;
         };
-        if !cx.stop_active_drag(win) {
-            return;
-        }
         #[cfg(test)]
         if cx.has_global::<crate::transfer::notifications::OutgoingFiles>() {
+            if !cx.stop_active_drag(win) {
+                return;
+            }
             self.drag_origin = Some(files.clone());
             cx.global_mut::<crate::transfer::notifications::OutgoingFiles>()
                 .0
                 .push(paths);
             return;
         }
-        let Ok(handle) = HasWindowHandle::window_handle(win) else {
+        // A missing OLE target must not disable GPUI's pane-to-pane drag.
+        let Some(hwnd) = self.file_drop_hwnd else {
             return;
         };
-        let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        if !cx.stop_active_drag(win) {
             return;
-        };
-        let hwnd = HWND(handle.hwnd.get() as _);
+        }
         let origin = files.clone();
         // SHDoDragDrop pumps messages, including drops on our own windows. Run
         // it on the UI thread after GPUI has returned from its input callback.
@@ -80,18 +79,30 @@ impl Workspace {
     }
 }
 
+fn owns_gesture(hwnd: HWND) -> bool {
+    // SAFETY: query this UI thread's mouse capture and button state.
+    unsafe { GetCapture() == hwnd && GetKeyState(VK_LBUTTON.0.into()) < 0 }
+}
+
 fn start_drag(hwnd: HWND, paths: &FileDragPaths) -> io::Result<bool> {
+    if !owns_gesture(hwnd) {
+        return Ok(false);
+    }
     let (data, effects) = match shell_data(paths) {
         Ok(data) => (data, allowed_effects()),
         // Keep simple file drops available for paths the Shell cannot parse.
         Err(_) => (data_object(paths)?, DROPEFFECT_COPY),
     };
-    // SAFETY: GPUI initializes OLE on this thread. Check that the source
-    // still owns the gesture before handing mouse capture to the Shell.
+    // Ask the Shell for its standard selection image and text layout.
+    // SHDoDragDrop can provide a fallback if images are disabled.
+    let _image = prepare_drag_image(&data).ok();
+    // COM calls may pump messages. Never release another window's capture.
+    if !owns_gesture(hwnd) {
+        return Ok(false);
+    }
+    // SAFETY: GPUI initialized OLE on this thread. The data object and
+    // drag helper live until the native drag loop returns.
     unsafe {
-        if GetCapture() != hwnd || GetKeyState(VK_LBUTTON.0.into()) >= 0 {
-            return Ok(false);
-        }
         ReleaseCapture()?;
         // Keep the HRESULT to distinguish cancellation from optimized moves.
         use windows::core::{HRESULT, Interface};
@@ -106,6 +117,22 @@ fn start_drag(hwnd: HWND, paths: &FileDragPaths) -> io::Result<bool> {
         );
         HRESULT(status).ok()?;
         Ok(status != DRAGDROP_S_CANCEL && (effect == 0 || effect == DROPEFFECT_MOVE.0))
+    }
+}
+
+fn prepare_drag_image(data: &IDataObject) -> windows::core::Result<IDragSourceHelper2> {
+    use windows::Win32::{
+        System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+        UI::Shell::{CLSID_DragDropHelper, DSH_ALLOWDROPDESCRIPTIONTEXT},
+    };
+    // SAFETY: the source and its helper stay on the OLE apartment. With no
+    // custom HWND or bitmap the Shell derives the image from the file list.
+    unsafe {
+        let helper: IDragSourceHelper2 =
+            CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER)?;
+        helper.SetFlags(DSH_ALLOWDROPDESCRIPTIONTEXT.0 as u32)?;
+        helper.InitializeFromWindow(None, None, data)?;
+        Ok(helper)
     }
 }
 
@@ -146,6 +173,39 @@ pub(super) fn shell_data(paths: &FileDragPaths) -> io::Result<IDataObject> {
 
 pub(super) fn allowed_effects() -> DROPEFFECT {
     DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK
+}
+
+#[test]
+#[ignore = "Requires Windows Shell drag images"]
+fn first_drag_image_is_ready_before_entering_another_window() {
+    use windows::Win32::System::Ole::{OleInitialize, OleUninitialize, ReleaseStgMedium};
+    use windows_sys::Win32::System::DataExchange::RegisterClipboardFormatW;
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("first.txt");
+    let folder = temp.path().join("folder");
+    std::fs::write(&file, "first").unwrap();
+    std::fs::create_dir(&folder).unwrap();
+    // SAFETY: the test owns all Shell objects on this STA. No window has
+    // received a DragEnter and no actual drag or clipboard write occurs.
+    unsafe {
+        OleInitialize(None).unwrap();
+        for paths in [
+            FileDragPaths::new([(file.clone(), false)]),
+            FileDragPaths::new([(file, false), (folder, true)]),
+        ] {
+            let data = shell_data(&paths).unwrap();
+            let _image = prepare_drag_image(&data).unwrap();
+            let format = FORMATETC {
+                cfFormat: RegisterClipboardFormatW(windows_core::w!("DragImageBits").as_ptr())
+                    as u16,
+                ..file_format()
+            };
+            let mut image = data.GetData(&format).expect("missing Shell drag image");
+            assert!(!image.u.hGlobal.is_invalid());
+            ReleaseStgMedium(&mut image);
+        }
+        OleUninitialize();
+    }
 }
 
 #[test]

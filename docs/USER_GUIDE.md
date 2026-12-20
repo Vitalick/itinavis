@@ -260,7 +260,7 @@ Each search and size map has its own tab. Switch to another tab or press **Esc**
 
 1. Place a writable destination folder in File Explorer on Windows or Finder on macOS beside the Itinavis window.
 2. In a local pane, drag a file or folder out of the window. To drag several items, mark them and drag one of the marked rows. Dragging an unmarked row takes only that item. Copy remote or archive entries to a local folder first.
-3. Check the action shown over the destination. On Windows, File Explorer normally moves items on the same drive and copies them across drives. Hold **Ctrl** to copy, **Shift** to move or **Alt** to create a shortcut. On macOS, Itinavis offers Finder a copy.
+3. Check the action shown over the destination. Windows shows the same system drag image from the start, even if you bring the pointer back into Itinavis. File Explorer normally moves items on the same drive and copies them across drives. Hold **Ctrl** to copy, **Shift** to move or **Alt** to create a shortcut. On macOS, Itinavis offers Finder a copy.
 4. Release to apply the displayed action or press **Esc** to cancel. Check the destination and the originals. A move removes the originals from their previous folder. A copy or shortcut leaves them in place.
 
 On Windows, dragging back onto the original pane or tab and releasing ends the gesture without a copy prompt. A different destination tab or a subfolder still opens the usual copy review. Dragging from File Explorer into Itinavis offers a copy even if both show the same folder.

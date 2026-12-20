@@ -133,22 +133,7 @@ impl FilePane {
                     p.folder_context_items(menu, cx)
                 })
             });
-        let layer = div().flex_1().min_h_0().min_w_0().child(layer);
-        #[cfg(windows)]
-        let layer = {
-            let id = cx.entity_id();
-            layer.on_drag_move(move |event: &DragMoveEvent<FileDrag>, win, cx| {
-                if event.event.pressed_button == Some(MouseButton::Left)
-                    && let Some(drag) = event.dragged_item().downcast_ref::<FileDrag>()
-                    && drag
-                        .files()
-                        .is_some_and(|files| files.pane.entity_id() == id)
-                {
-                    drag.offer_to_shell(win, cx);
-                }
-            })
-        };
-        layer
+        div().flex_1().min_h_0().min_w_0().child(layer)
     }
 
     fn folder_context_items(&self, mut menu: PopupMenu, cx: &Context<Self>) -> PopupMenu {

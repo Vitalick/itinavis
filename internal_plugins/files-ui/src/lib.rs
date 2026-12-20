@@ -1340,8 +1340,8 @@ impl FilePane {
                     && self.rename.is_none()
                     && !self.nested_map_selection(),
                 |row| {
-                    row.on_drag(FileDrag::default(), move |drag, _, win, cx| {
-                        drag.start(&drag_owner, i, &drag_path, win, cx)
+                    row.on_drag(FileDrag::default(), move |drag, _, _, cx| {
+                        drag.start(&drag_owner, i, &drag_path, cx)
                     })
                     .external_drag_payload(|drag: &FileDrag, _, cx| {
                         drag.files()?
