@@ -55,6 +55,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
+windows-core = "0.62.2"
 windows = { version = "0.62.2", features = [
     "Win32_Graphics_Gdi",
     "Win32_System_Com_StructuredStorage",

@@ -4,6 +4,53 @@ use itinavis_files_ui::{DraggedFiles, DropSource, ExternalHover, FileDrag, Folde
 use std::path::Path;
 
 impl Workspace {
+    // OLE reports even our own returning drag as ExternalPaths. Route it back
+    // through the original tab/selection checks while the native loop is live.
+    fn drop_native(
+        &self,
+        id: TabId,
+        directory: Option<PathBuf>,
+        paths: &ExternalPaths,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        #[cfg(windows)]
+        if let Some(files) = &self.drag_origin {
+            if let Some((pane, folder)) = ExternalHover::destination(cx) {
+                files.hover(pane, &folder);
+                self.drop_internal(id, directory, files, win, cx);
+            }
+            return;
+        }
+        self.copy_external(id, directory, paths, win, cx);
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn accepts_native_hover(&self, cx: &App) -> bool {
+        let Some((pane, folder)) = ExternalHover::destination(cx) else {
+            return false;
+        };
+        let Some((&id, _)) = self
+            .files
+            .iter()
+            .find(|(_, slot)| slot.pane.entity_id() == pane)
+        else {
+            return false;
+        };
+        let Some(base) = self.file_target(id, cx) else {
+            return false;
+        };
+        if !Arc::ptr_eq(&base.source, &folder.source)
+            || (base.path != folder.path && folder.path.parent() != Some(&base.path))
+        {
+            return false;
+        }
+        self.drag_origin.as_ref().is_none_or(|files| {
+            files.hover(pane, &folder);
+            self.accepts_file_drop(id, files, Some(&folder.path), cx)
+        })
+    }
+
     fn accepts_file_drop(
         &self,
         id: TabId,
@@ -99,7 +146,7 @@ impl Workspace {
             DropSource::Pane(files) => self.drop_internal(id, target, files, win, cx),
             DropSource::External(paths) => {
                 if ExternalHover::matches(self.files[&id].pane.entity_id(), &drop.folder, cx) {
-                    self.copy_external(id, target, paths, win, cx);
+                    self.drop_native(id, target, paths, win, cx);
                 }
             }
         }
@@ -158,9 +205,10 @@ impl Workspace {
                 }
             })
             .drag_over::<ExternalPaths>(move |style, _, _, cx| {
-                if external
-                    .upgrade()
-                    .is_none_or(|w| w.read(cx).file_target(id, cx).is_none())
+                if !cx.has_global::<ExternalHover>()
+                    || external
+                        .upgrade()
+                        .is_none_or(|w| w.read(cx).file_target(id, cx).is_none())
                 {
                     return style;
                 }
@@ -188,7 +236,7 @@ impl Workspace {
                         cx,
                     )
                 {
-                    w.copy_external(id, None, paths, win, cx);
+                    w.drop_native(id, None, paths, win, cx);
                 }
             }))
     }

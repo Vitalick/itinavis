@@ -171,6 +171,8 @@ struct Workspace {
     handle: AnyWindowHandle,
     #[cfg(windows)]
     after_restart: Option<administrator::Target>,
+    #[cfg(windows)]
+    drag_origin: Option<std::rc::Rc<itinavis_files_ui::DraggedFiles>>,
     layout: Layout,
     files: BTreeMap<tabs::TabId, FileSlot>,
     groups: BTreeMap<PaneId, tabs::Group>,
@@ -241,6 +243,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Self {
         let settings = Settings::read();
+        #[cfg(windows)]
+        if let Err(error) = Self::install_file_target(window, cx) {
+            eprintln!("Failed to register file drop target: {error}");
+        }
         let settings_error = settings.read_error.clone();
         gpui_kit::component::set_locale(settings.language);
         settings.viewers.size_units.apply();
@@ -264,6 +270,8 @@ impl Workspace {
             handle: window.window_handle(),
             #[cfg(windows)]
             after_restart: None,
+            #[cfg(windows)]
+            drag_origin: None,
             layout: Layout::Pane(0),
             files: BTreeMap::new(),
             groups: BTreeMap::from([(0, tabs::Group::new(0))]),
@@ -486,7 +494,7 @@ impl Workspace {
                 PaneEvent::ExpandActivity => workspace.select_tab(id, win, cx),
                 PaneEvent::DropFiles(drop) => workspace.drop_on_folder(id, drop, win, cx),
                 #[cfg(windows)]
-                PaneEvent::DragLocalFiles(paths) => workspace.drag_files_out(paths, win, cx),
+                PaneEvent::DragLocalFiles(files) => workspace.drag_files_out(files, win, cx),
                 PaneEvent::Reveal => {
                     if !win.is_window_active() {
                         win.activate_window();

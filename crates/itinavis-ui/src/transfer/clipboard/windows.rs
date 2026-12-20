@@ -2,6 +2,7 @@
 use std::{io, os::windows::ffi::OsStrExt, path::PathBuf};
 
 mod drag;
+mod target;
 
 // DROPFILES contains five 32-bit fields (offset, x, y, nonclient, wide),
 // followed by absolute UTF-16 paths and an extra terminating NUL.
@@ -26,18 +27,25 @@ struct DropFiles(windows_sys::Win32::Foundation::HGLOBAL);
 
 impl DropFiles {
     fn new<'a>(paths: impl IntoIterator<Item = &'a PathBuf>) -> io::Result<Self> {
+        let words = encode(paths)?;
+        // SAFETY: u16 has no padding and the words are live until copied.
+        Self::from_bytes(unsafe {
+            std::slice::from_raw_parts(words.as_ptr().cast(), words.len() * 2)
+        })
+    }
+
+    fn from_bytes(data: &[u8]) -> io::Result<Self> {
         use windows_sys::Win32::System::Memory::{
             GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock,
         };
-        let data = encode(paths)?;
         // SAFETY: GlobalLock exposes the requested allocation until GlobalUnlock.
         unsafe {
-            let mem = GlobalAlloc(GMEM_MOVEABLE, std::mem::size_of_val(data.as_slice()));
+            let mem = GlobalAlloc(GMEM_MOVEABLE, std::mem::size_of_val(data));
             if mem.is_null() {
                 return Err(io::Error::last_os_error());
             }
             let owner = Self(mem);
-            let dst = GlobalLock(mem).cast::<u16>();
+            let dst = GlobalLock(mem).cast::<u8>();
             if dst.is_null() {
                 return Err(io::Error::last_os_error());
             }

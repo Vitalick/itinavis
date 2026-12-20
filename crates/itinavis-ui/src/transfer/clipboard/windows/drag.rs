@@ -3,36 +3,40 @@ use super::DropFiles;
 use crate::Workspace;
 use gpui_kit::{Context, FileDragPaths, Window};
 use itinavis::label;
+use itinavis_files_ui::DraggedFiles;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use std::{io, sync::Arc};
+use std::{io, rc::Rc};
 use windows::Win32::{
     Foundation::{HGLOBAL, HWND},
     System::{
         Com::{DVASPECT_CONTENT, FORMATETC, IDataObject, STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL},
-        Ole::{CF_HDROP, DROPEFFECT_COPY, IDropSource},
+        Ole::{CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE},
     },
     UI::{
         Input::KeyboardAndMouse::{GetCapture, GetKeyState, ReleaseCapture, VK_LBUTTON},
-        Shell::{SHCreateDataObject, SHDoDragDrop},
+        Shell::SHCreateDataObject,
     },
 };
 
 impl Workspace {
     pub(crate) fn drag_files_out(
         &mut self,
-        paths: &Arc<FileDragPaths>,
+        files: &Rc<DraggedFiles>,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // A return to this window is delivered by OLE as a fresh ExternalPaths drop.
+        let Some(paths) = files.native_paths(cx) else {
+            return;
+        };
         if !cx.stop_active_drag(win) {
             return;
         }
         #[cfg(test)]
         if cx.has_global::<crate::transfer::notifications::OutgoingFiles>() {
+            self.drag_origin = Some(files.clone());
             cx.global_mut::<crate::transfer::notifications::OutgoingFiles>()
                 .0
-                .push(paths.as_ref().clone());
+                .push(paths);
             return;
         }
         let Ok(handle) = HasWindowHandle::window_handle(win) else {
@@ -42,39 +46,184 @@ impl Workspace {
             return;
         };
         let hwnd = HWND(handle.hwnd.get() as _);
-        let paths = paths.clone();
+        let origin = files.clone();
         // SHDoDragDrop pumps messages, including drops on our own windows. Run
         // it on the UI thread after GPUI has returned from its input callback.
         cx.spawn(async move |owner, cx| {
-            if let Err(error) = start_drag(hwnd, &paths) {
-                let _ = owner.update(cx, |w, cx| {
+            // Only a drop during this synchronous OLE loop can be a return.
+            // Never infer its origin from the file names or the destination.
+            if owner
+                .update(cx, |w, _| w.drag_origin = Some(origin))
+                .is_err()
+            {
+                return;
+            }
+            let result = start_drag(hwnd, &paths);
+            let _ = owner.update(cx, |w, cx| {
+                let source = w.drag_origin.take();
+                if let Err(error) = result {
                     w.notice = Some(format!(
                         "{} · {error}",
                         label("transfer.actions.copy_error")
                     ));
                     cx.notify();
-                });
-            }
+                } else if let Some(files) = source
+                    && matches!(result, Ok(true))
+                {
+                    // Shell may optimize a move and return DROPEFFECT_NONE.
+                    // Only refresh. Never delete originals based on an effect.
+                    w.refresh_location(&files.folder, cx);
+                }
+            });
         })
         .detach();
     }
 }
 
-fn start_drag(hwnd: HWND, paths: &FileDragPaths) -> io::Result<()> {
-    let data = data_object(paths)?;
+fn start_drag(hwnd: HWND, paths: &FileDragPaths) -> io::Result<bool> {
+    let (data, effects) = match shell_data(paths) {
+        Ok(data) => (data, allowed_effects()),
+        // Keep simple file drops available for paths the Shell cannot parse.
+        Err(_) => (data_object(paths)?, DROPEFFECT_COPY),
+    };
     // SAFETY: GPUI initializes OLE on this thread. Check that the source
     // still owns the gesture before handing mouse capture to the Shell.
     unsafe {
         if GetCapture() != hwnd || GetKeyState(VK_LBUTTON.0.into()) >= 0 {
-            return Ok(());
+            return Ok(false);
         }
         ReleaseCapture()?;
-        SHDoDragDrop(Some(hwnd), &data, None::<&IDropSource>, DROPEFFECT_COPY)?;
+        // Keep the HRESULT to distinguish cancellation from optimized moves.
+        use windows::core::{HRESULT, Interface};
+        use windows_sys::Win32::{Foundation::DRAGDROP_S_CANCEL, UI::Shell::SHDoDragDrop};
+        let mut effect = 0;
+        let status = SHDoDragDrop(
+            hwnd.0,
+            data.as_raw(),
+            std::ptr::null_mut(),
+            effects.0,
+            &mut effect,
+        );
+        HRESULT(status).ok()?;
+        Ok(status != DRAGDROP_S_CANCEL && (effect == 0 || effect == DROPEFFECT_MOVE.0))
     }
-    Ok(())
 }
 
-fn file_format() -> FORMATETC {
+// Explorer needs the Shell item identities (CIDA) to offer shortcuts. A bare
+// CF_HDROP can carry the paths but does not support all Shell operations.
+pub(super) fn shell_data(paths: &FileDragPaths) -> io::Result<IDataObject> {
+    use windows::{
+        Win32::UI::Shell::{
+            BHID_DataObject, Common::ITEMIDLIST, ILCreateFromPathW, ILFree,
+            SHCreateShellItemArrayFromIDLists,
+        },
+        core::HSTRING,
+    };
+    struct Pidl(*const ITEMIDLIST);
+    impl Drop for Pidl {
+        fn drop(&mut self) {
+            // SAFETY: this is the unique owner of an ILCreateFromPathW result.
+            unsafe { ILFree(Some(self.0)) }
+        }
+    }
+    let mut items = Vec::with_capacity(paths.entries().len());
+    for (path, _) in paths.entries() {
+        // SAFETY: each HSTRING is live for the call. Keep all identifiers
+        // alive until the Shell has built the array, including on failure.
+        let id = unsafe { ILCreateFromPathW(&HSTRING::from(path.as_os_str())) };
+        if id.is_null() {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        items.push(Pidl(id));
+    }
+    let ids: Vec<_> = items.iter().map(|item| item.0).collect();
+    // SAFETY: the PIDLs are absolute. The resulting object owns its data.
+    unsafe {
+        let array = SHCreateShellItemArrayFromIDLists(&ids)?;
+        Ok(array.BindToHandler(None, &BHID_DataObject)?)
+    }
+}
+
+pub(super) fn allowed_effects() -> DROPEFFECT {
+    DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK
+}
+
+#[test]
+#[ignore = "Requires the Windows Shell folder drop handler"]
+fn shell_switches_between_move_copy_and_shortcut() {
+    use std::fs;
+    use windows::{
+        Win32::{
+            Foundation::POINTL,
+            System::{
+                Ole::{
+                    DROPEFFECT_LINK, DROPEFFECT_MOVE, IDropTarget, MK_ALT, OleInitialize,
+                    OleUninitialize,
+                },
+                SystemServices::{MK_CONTROL, MK_LBUTTON, MK_SHIFT, MODIFIERKEYS_FLAGS},
+            },
+            UI::Shell::{BHID_SFUIObject, IShellItem, SHCreateItemFromParsingName},
+        },
+        core::HSTRING,
+    };
+
+    let temp = tempfile::tempdir().unwrap();
+    let src = temp.path().join("файл с пробелами.txt");
+    let dest = temp.path().join("dest");
+    fs::create_dir(&dest).unwrap();
+    fs::write(&src, "file").unwrap();
+    let paths = FileDragPaths::new([(src.clone(), false)]);
+    // SAFETY: this STA only drops temporary files on a sibling Shell folder.
+    unsafe {
+        OleInitialize(None).unwrap();
+        let folder: IShellItem =
+            SHCreateItemFromParsingName(&HSTRING::from(dest.as_os_str()), None).unwrap();
+        let target: IDropTarget = folder.BindToHandler(None, &BHID_SFUIObject).unwrap();
+        let point = POINTL::default();
+        for (i, (keys, expected)) in [
+            (MK_CONTROL, DROPEFFECT_COPY),
+            (MODIFIERKEYS_FLAGS(MK_ALT), DROPEFFECT_LINK),
+            (MK_SHIFT, DROPEFFECT_MOVE),
+            (MODIFIERKEYS_FLAGS(0), DROPEFFECT_MOVE),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let data = shell_data(&paths).unwrap();
+            let mut effect = allowed_effects();
+            target
+                .DragEnter(&data, MK_LBUTTON, point, &mut effect)
+                .unwrap();
+            assert_eq!(effect, DROPEFFECT_MOVE, "same drive");
+            effect = allowed_effects();
+            target
+                .DragOver(MK_LBUTTON | keys, point, &mut effect)
+                .unwrap();
+            assert_eq!(effect, expected, "hover {i}");
+            effect = allowed_effects();
+            target.Drop(&data, keys, point, &mut effect).unwrap();
+            assert_eq!(src.exists(), expected != DROPEFFECT_MOVE, "original {i}");
+            let mut files = fs::read_dir(&dest).unwrap();
+            let path = files.next().unwrap().unwrap().path();
+            assert!(files.next().is_none());
+            if expected == DROPEFFECT_LINK {
+                assert_eq!(path.extension().unwrap(), "lnk");
+            } else {
+                assert_eq!(fs::read(&path).unwrap(), b"file");
+            }
+            if expected == DROPEFFECT_MOVE {
+                fs::rename(path, &src).unwrap();
+            } else {
+                fs::remove_file(path).unwrap();
+            }
+        }
+        drop(target);
+        drop(folder);
+        OleUninitialize();
+    }
+}
+
+pub(super) fn file_format() -> FORMATETC {
     FORMATETC {
         cfFormat: CF_HDROP.0,
         dwAspect: DVASPECT_CONTENT.0,
@@ -84,8 +233,15 @@ fn file_format() -> FORMATETC {
     }
 }
 
-fn data_object(paths: &FileDragPaths) -> io::Result<IDataObject> {
+pub(super) fn data_object(paths: &FileDragPaths) -> io::Result<IDataObject> {
     let files = DropFiles::new(paths.entries().iter().map(|(path, _)| path))?;
+    // SAFETY: GPUI initializes OLE on the UI thread.
+    let data: IDataObject = unsafe { SHCreateDataObject(None, None, None::<&IDataObject>)? };
+    set_data(&data, &file_format(), files)?;
+    Ok(data)
+}
+
+pub(super) fn set_data(data: &IDataObject, format: &FORMATETC, files: DropFiles) -> io::Result<()> {
     let storage = STGMEDIUM {
         tymed: TYMED_HGLOBAL.0 as u32,
         u: STGMEDIUM_0 {
@@ -93,13 +249,12 @@ fn data_object(paths: &FileDragPaths) -> io::Result<IDataObject> {
         },
         ..Default::default()
     };
-    // SAFETY: CF_HDROP owns a movable, double-NUL-terminated UTF-16 list.
+    // SAFETY: the movable HGLOBAL is initialized for this clipboard format.
     // SetData takes ownership only on success. No clipboard access is needed.
     unsafe {
-        let data: IDataObject = SHCreateDataObject(None, None, None::<&IDataObject>)?;
-        data.SetData(&file_format(), &storage, true)?;
+        data.SetData(format, &storage, true)?;
         std::mem::forget(files);
-        Ok(data)
+        Ok(())
     }
 }
 
@@ -197,7 +352,7 @@ fn windows_shell_accepts_file_and_folder_after_cancel() {
             let target: IDropTarget = folder.BindToHandler(None, &BHID_SFUIObject).unwrap();
             let point = POINTL::default();
             for cancel in [true, false] {
-                let data = data_object(&paths).unwrap();
+                let data = shell_data(&paths).unwrap();
                 let mut effect = DROPEFFECT_COPY;
                 target
                     .DragEnter(&data, MK_LBUTTON, point, &mut effect)

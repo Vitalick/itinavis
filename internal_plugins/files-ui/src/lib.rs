@@ -112,7 +112,7 @@ pub enum PaneEvent {
     #[cfg(any(windows, target_os = "macos"))]
     CopyLocalFiles(ExternalPaths),
     #[cfg(windows)]
-    DragLocalFiles(Arc<FileDragPaths>),
+    DragLocalFiles(std::rc::Rc<DraggedFiles>),
     PasteFiles,
     Rename,
     ColumnsChanged,
@@ -1344,7 +1344,9 @@ impl FilePane {
                         drag.start(&drag_owner, i, &drag_path, win, cx)
                     })
                     .external_drag_payload(|drag: &FileDrag, _, cx| {
-                        drag.native_paths(cx).map(ExternalDragPayload::Files)
+                        drag.files()?
+                            .native_paths(cx)
+                            .map(ExternalDragPayload::Files)
                     })
                 },
             )

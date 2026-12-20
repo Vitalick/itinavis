@@ -1,0 +1,426 @@
+//! GPUI's Windows target unconditionally advertises COPY, even on a return to
+//! the source. Keep its file events, but report the pane's actual decision to OLE.
+use super::{
+    DropFiles,
+    drag::{file_format, set_data},
+};
+use crate::Workspace;
+use gpui_kit::{
+    AsyncWindowContext, Context, ExternalPaths, FileDropEvent, PlatformInput, WeakEntity, Window,
+    component::WindowExt, point, px,
+};
+use itinavis_files_ui::ExternalHover;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::{
+    cell::{Cell, OnceCell, RefCell},
+    ffi::OsString,
+    os::windows::ffi::OsStringExt,
+    path::PathBuf,
+};
+use windows::Win32::{
+    Foundation::{E_POINTER, HWND, POINT, POINTL},
+    Graphics::Gdi::ScreenToClient,
+    System::{
+        Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, FORMATETC, IDataObject, TYMED_HGLOBAL},
+        Ole::{
+            DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE, IDropTarget, IDropTarget_Impl,
+            RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop,
+        },
+        SystemServices::MODIFIERKEYS_FLAGS,
+    },
+    UI::Shell::{
+        CFSTR_DROPDESCRIPTION, CLSID_DragDropHelper, DROPDESCRIPTION, DROPIMAGE_COPY,
+        DROPIMAGE_INVALID, DROPIMAGE_NONE, DragQueryFileW, HDROP, IDropTargetHelper,
+    },
+};
+use windows_core::{Ref, Result, implement};
+
+impl Workspace {
+    pub(crate) fn install_file_target(win: &Window, cx: &Context<Self>) -> Result<()> {
+        let Ok(handle) = HasWindowHandle::window_handle(win) else {
+            return Ok(());
+        };
+        let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+            return Ok(());
+        };
+        let hwnd = HWND(handle.hwnd.get() as _);
+        let target: IDropTarget = FileTarget::new(hwnd, win.to_async(cx), cx.weak_entity()).into();
+        // SAFETY: GPUI has registered this HWND on the current STA. OLE
+        // retains the replacement until GPUI revokes it on window teardown.
+        unsafe {
+            RevokeDragDrop(hwnd)?;
+            RegisterDragDrop(hwnd, &target)
+        }
+    }
+}
+
+#[implement(IDropTarget)]
+struct FileTarget {
+    hwnd: HWND,
+    window: AsyncWindowContext,
+    owner: WeakEntity<Workspace>,
+    helper: OnceCell<Option<IDropTargetHelper>>,
+    data: RefCell<Option<IDataObject>>,
+    feedback: Cell<Option<DROPEFFECT>>,
+}
+
+fn read_paths(data: &IDataObject) -> Option<ExternalPaths> {
+    // SAFETY: query only CF_HDROP and release the medium exactly once after
+    // copying the UTF-16 paths, including on malformed or empty data.
+    unsafe {
+        let mut storage = data.GetData(&file_format()).ok()?;
+        let paths = (|| {
+            if storage.tymed != TYMED_HGLOBAL.0 as u32 || storage.u.hGlobal.is_invalid() {
+                return None;
+            }
+            let drop = HDROP(storage.u.hGlobal.0);
+            let count = DragQueryFileW(drop, u32::MAX, None);
+            if count == 0 {
+                return None;
+            }
+            let mut paths = ExternalPaths(Default::default());
+            for i in 0..count {
+                let len = DragQueryFileW(drop, i, None);
+                if len == 0 || len > 32767 {
+                    return None;
+                }
+                let mut buf = vec![0; len as usize + 1];
+                if DragQueryFileW(drop, i, Some(&mut buf)) != len {
+                    return None;
+                }
+                let path = PathBuf::from(OsString::from_wide(&buf[..len as usize]));
+                if !path.is_absolute() {
+                    return None;
+                }
+                paths.0.push(path);
+            }
+            Some(paths)
+        })();
+        ReleaseStgMedium(&mut storage);
+        paths
+    }
+}
+
+// Supply one description to the Shell helper. Windows renders its own icon.
+// Clear our description when leaving so Explorer can show its next action.
+fn describe(data: &IDataObject, effect: Option<DROPEFFECT>) {
+    use windows_sys::Win32::System::DataExchange::RegisterClipboardFormatW;
+    let mut message = [0; 260];
+    let image = match effect {
+        Some(DROPEFFECT_COPY) => {
+            for (dst, ch) in message[..259]
+                .iter_mut()
+                .zip(itinavis::label("transfer.copy.title").encode_utf16())
+            {
+                *dst = ch;
+            }
+            DROPIMAGE_COPY
+        }
+        Some(_) => DROPIMAGE_NONE,
+        None => DROPIMAGE_INVALID,
+    };
+    let description = DROPDESCRIPTION {
+        r#type: image,
+        szMessage: message,
+        ..Default::default()
+    };
+    // SAFETY: DROPDESCRIPTION is packed. Copy its initialized bytes without
+    // assuming u16 alignment, then transfer ownership to the data object.
+    let format = unsafe { RegisterClipboardFormatW(CFSTR_DROPDESCRIPTION.as_ptr()) };
+    if format == 0 {
+        return;
+    }
+    let bytes = unsafe {
+        std::slice::from_raw_parts(
+            std::ptr::from_ref(&description).cast::<u8>(),
+            size_of::<DROPDESCRIPTION>(),
+        )
+    };
+    if let Ok(storage) = DropFiles::from_bytes(bytes) {
+        let _ = set_data(
+            data,
+            &FORMATETC {
+                cfFormat: format as u16,
+                ..file_format()
+            },
+            storage,
+        );
+    }
+}
+
+impl FileTarget {
+    fn new(hwnd: HWND, window: AsyncWindowContext, owner: WeakEntity<Workspace>) -> Self {
+        Self {
+            hwnd,
+            window,
+            owner,
+            helper: OnceCell::new(),
+            data: RefCell::default(),
+            feedback: Cell::default(),
+        }
+    }
+
+    fn helper(&self) -> Option<&IDropTargetHelper> {
+        // SAFETY: OLE initializes this STA before creating the GPUI window.
+        self.helper
+            .get_or_init(|| unsafe {
+                CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok()
+            })
+            .as_ref()
+    }
+
+    fn dispatch(&self, mut pt: POINT, paths: Option<ExternalPaths>, submit: bool) -> DROPEFFECT {
+        // SAFETY: OLE supplies screen coordinates for this live target HWND.
+        if !self.hwnd.is_invalid() && !unsafe { ScreenToClient(self.hwnd, &mut pt) }.as_bool() {
+            return DROPEFFECT_NONE;
+        }
+        self.window
+            .clone()
+            .update(|win, cx| {
+                let scale = win.scale_factor();
+                let position = point(px(pt.x as f32 / scale), px(pt.y as f32 / scale));
+                // OLE may deliver the final point only on Drop. A stationary
+                // cursor must never retarget a tab that closed underneath it.
+                if !submit || position != win.mouse_position() {
+                    if cx.has_global::<ExternalHover>() {
+                        cx.remove_global::<ExternalHover>();
+                    }
+                    let event = match paths {
+                        Some(paths) => FileDropEvent::Entered { position, paths },
+                        None => FileDropEvent::Pending { position },
+                    };
+                    win.dispatch_event(PlatformInput::FileDrop(event), cx);
+                }
+                let allowed = !win.has_active_dialog(cx)
+                    && self
+                        .owner
+                        .upgrade()
+                        .is_some_and(|owner| owner.read(cx).accepts_native_hover(cx));
+                if !allowed && cx.has_global::<ExternalHover>() {
+                    cx.remove_global::<ExternalHover>();
+                }
+                if submit {
+                    let event = if allowed {
+                        FileDropEvent::Submit { position }
+                    } else {
+                        FileDropEvent::Exited
+                    };
+                    win.dispatch_event(PlatformInput::FileDrop(event), cx);
+                }
+                if allowed {
+                    DROPEFFECT_COPY
+                } else {
+                    DROPEFFECT_NONE
+                }
+            })
+            .unwrap_or(DROPEFFECT_NONE)
+    }
+
+    fn update_feedback(&self, data: &IDataObject, effect: DROPEFFECT) {
+        if self.feedback.replace(Some(effect)) != Some(effect) {
+            describe(data, Some(effect));
+        }
+    }
+}
+
+#[cfg(test)]
+impl Workspace {
+    pub(crate) fn test_shell_drop(
+        window: AsyncWindowContext,
+        owner: WeakEntity<Self>,
+        point: POINTL,
+        file: &std::path::Path,
+        accepted: bool,
+    ) {
+        use windows::Win32::System::{
+            Ole::{MK_ALT, OleInitialize, OleUninitialize},
+            SystemServices::{MK_CONTROL, MK_LBUTTON, MK_SHIFT},
+        };
+        // The GPUI test window uses client coordinates and has no HWND.
+        // Run all COM callbacks, disabling only the native drag image.
+        let receiver = FileTarget::new(HWND::default(), window, owner);
+        receiver.helper.set(None).unwrap();
+        let target: IDropTarget = receiver.into();
+        let paths = gpui_kit::FileDragPaths::new([(file.to_owned(), file.is_dir())]);
+        let expected = if accepted {
+            DROPEFFECT_COPY
+        } else {
+            DROPEFFECT_NONE
+        };
+        // SAFETY: this test owns both COM objects on the same thread.
+        unsafe {
+            OleInitialize(None).unwrap();
+            let data = super::drag::shell_data(&paths).unwrap();
+            let allowed = super::drag::allowed_effects();
+            for cancel in [true, false] {
+                let mut effect = allowed;
+                target
+                    .DragEnter(&data, MK_LBUTTON, point, &mut effect)
+                    .unwrap();
+                assert_eq!(effect, expected, "enter");
+                assert_description(
+                    &data,
+                    if accepted {
+                        DROPIMAGE_COPY
+                    } else {
+                        DROPIMAGE_NONE
+                    },
+                );
+                for keys in [
+                    MK_LBUTTON,
+                    MK_LBUTTON | MK_CONTROL,
+                    MK_LBUTTON | MK_SHIFT,
+                    MK_LBUTTON | MODIFIERKEYS_FLAGS(MK_ALT),
+                ] {
+                    effect = allowed;
+                    target.DragOver(keys, point, &mut effect).unwrap();
+                    assert_eq!(effect, expected, "hover {keys:?}");
+                }
+                if cancel {
+                    target.DragLeave().unwrap();
+                    assert_description(&data, DROPIMAGE_INVALID);
+                } else {
+                    if accepted {
+                        // Final pointer motion may arrive with Drop itself.
+                        effect = allowed;
+                        target
+                            .DragOver(MK_LBUTTON, POINTL { x: -10, y: -10 }, &mut effect)
+                            .unwrap();
+                        assert_eq!(effect, DROPEFFECT_NONE);
+                    }
+                    effect = allowed;
+                    target
+                        .Drop(&data, Default::default(), point, &mut effect)
+                        .unwrap();
+                    assert_eq!(effect, expected, "drop");
+                }
+            }
+            drop(data);
+            drop(target);
+            OleUninitialize();
+        }
+    }
+}
+
+#[cfg(test)]
+fn assert_description(data: &IDataObject, expected: windows::Win32::UI::Shell::DROPIMAGETYPE) {
+    use windows_sys::Win32::System::{
+        DataExchange::RegisterClipboardFormatW,
+        Memory::{GlobalLock, GlobalUnlock},
+    };
+    // SAFETY: this test is reading its own DROPDESCRIPTION from the STA.
+    unsafe {
+        let mut storage = data
+            .GetData(&FORMATETC {
+                cfFormat: RegisterClipboardFormatW(CFSTR_DROPDESCRIPTION.as_ptr()) as u16,
+                ..file_format()
+            })
+            .unwrap();
+        let mem = storage.u.hGlobal.0;
+        let src = GlobalLock(mem).cast::<DROPDESCRIPTION>();
+        assert!(!src.is_null());
+        let description = src.read_unaligned();
+        GlobalUnlock(mem);
+        ReleaseStgMedium(&mut storage);
+        let image = description.r#type;
+        let text = description.szMessage;
+        assert_eq!(image, expected);
+        assert_eq!(text[0] != 0, expected == DROPIMAGE_COPY);
+    }
+}
+
+fn screen(pt: &POINTL) -> POINT {
+    POINT { x: pt.x, y: pt.y }
+}
+
+impl IDropTarget_Impl for FileTarget_Impl {
+    fn DragEnter(
+        &self,
+        data: Ref<IDataObject>,
+        _: MODIFIERKEYS_FLAGS,
+        pt: &POINTL,
+        effect: *mut DROPEFFECT,
+    ) -> Result<()> {
+        // SAFETY: OLE supplies a writable effect for the duration of this call.
+        let effect = unsafe { effect.as_mut() }.ok_or(E_POINTER)?;
+        let data = data.ok()?;
+        let paths = effect
+            .contains(DROPEFFECT_COPY)
+            .then(|| read_paths(data))
+            .flatten();
+        *effect = DROPEFFECT_NONE;
+        if let Some(paths) = paths {
+            self.data.replace(Some(data.clone()));
+            *effect = self.dispatch(screen(pt), Some(paths), false);
+            self.update_feedback(data, *effect);
+        }
+        if let Some(helper) = self.helper() {
+            // SAFETY: the data and screen point live until the call returns.
+            unsafe {
+                let _ = helper.DragEnter(self.hwnd, data, &screen(pt), *effect);
+            }
+        }
+        Ok(())
+    }
+
+    fn DragOver(&self, _: MODIFIERKEYS_FLAGS, pt: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
+        // SAFETY: the in/out effect belongs to this OLE callback.
+        let effect = unsafe { effect.as_mut() }.ok_or(E_POINTER)?;
+        let data = self.data.borrow().clone();
+        *effect = if let Some(data) = data {
+            let allowed = self.dispatch(screen(pt), None, false) & *effect;
+            self.update_feedback(&data, allowed);
+            allowed
+        } else {
+            DROPEFFECT_NONE
+        };
+        if let Some(helper) = self.helper() {
+            // SAFETY: the screen point lives until the call returns.
+            unsafe {
+                let _ = helper.DragOver(&screen(pt), *effect);
+            }
+        }
+        Ok(())
+    }
+
+    fn DragLeave(&self) -> Result<()> {
+        if let Some(data) = self.data.take() {
+            self.feedback.set(None);
+            describe(&data, None);
+            let _ = self.window.clone().update(|win, cx| {
+                win.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Exited), cx);
+            });
+        }
+        if let Some(helper) = self.helper() {
+            // SAFETY: balance the helper's DragEnter on the same STA.
+            unsafe {
+                let _ = helper.DragLeave();
+            }
+        }
+        Ok(())
+    }
+
+    fn Drop(
+        &self,
+        data: Ref<IDataObject>,
+        _: MODIFIERKEYS_FLAGS,
+        pt: &POINTL,
+        effect: *mut DROPEFFECT,
+    ) -> Result<()> {
+        // SAFETY: the in/out effect belongs to this OLE callback.
+        let effect = unsafe { effect.as_mut() }.ok_or(E_POINTER)?;
+        if !effect.contains(DROPEFFECT_COPY) || self.data.take().is_none() {
+            *effect = DROPEFFECT_NONE;
+            return self.DragLeave();
+        }
+        self.feedback.set(None);
+        *effect = self.dispatch(screen(pt), None, true);
+        if let Some(helper) = self.helper() {
+            // SAFETY: the data and screen point live until the call returns.
+            unsafe {
+                let _ = helper.Drop(data.ok()?, &screen(pt), *effect);
+            }
+        }
+        Ok(())
+    }
+}

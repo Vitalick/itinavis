@@ -229,6 +229,107 @@ impl FileSource for Remote {
 
 #[cfg(windows)]
 #[gpui_kit::test]
+async fn file_drag_return_distinguishes_explorer_from_the_source_tab(cx: &mut TestAppContext) {
+    use super::OutgoingFiles;
+    use gpui_kit::{point, px};
+    let temp = tempfile::tempdir().unwrap();
+    let source = folder(temp.path(), "source");
+    let child = folder(&source.path, "child");
+    let target = folder(temp.path(), "target");
+    let file = source.path.join("a.txt");
+    fs::write(&file, "file").unwrap();
+    let (window, w) = workspace(cx, &source).await;
+    let tab = cx
+        .update_window(window, |_, win, cx| {
+            cx.set_global(OutgoingFiles::default());
+            w.update(cx, |w, cx| {
+                w.settings.show_tabs = true;
+                w.settings.tab_bar.hide_single = false;
+                w.create_tab(0, Some(target.clone()), win, cx);
+                let tab = w.active;
+                w.select_tab(0, win, cx);
+                tab
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    // Explorer offers the very same path. The destination alone must not reject it.
+    for (i, expected) in [Some(&source), None, Some(&target), Some(&child), None, None]
+        .into_iter()
+        .enumerate()
+    {
+        let picked = if i == 4 { &child.path } else { &file };
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let start = win
+                .find(Arc::<Path>::from(picked.as_path()))
+                .bounds()
+                .center();
+            if i != 0 {
+                use gpui_kit::{MouseButton, MouseDownEvent, MouseMoveEvent};
+                win.simulate_mouse_move(start, cx);
+                win.render_frame(cx);
+                win.dispatch_event(
+                    PlatformInput::MouseDown(MouseDownEvent {
+                        position: start,
+                        button: MouseButton::Left,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                for position in [start + point(px(16.), px(0.)), point(px(-10.), start.y)] {
+                    win.dispatch_event(
+                        PlatformInput::MouseMove(MouseMoveEvent {
+                            position,
+                            pressed_button: Some(MouseButton::Left),
+                            ..Default::default()
+                        }),
+                        cx,
+                    );
+                }
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let (context, pt) = cx
+            .update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                assert_eq!(cx.global::<OutgoingFiles>().0.len(), i);
+                let end = match i {
+                    2 => win.find(("tab", tab)).bounds().center(),
+                    3 | 4 => win
+                        .find(Arc::<Path>::from(child.path.as_path()))
+                        .bounds()
+                        .center(),
+                    5 => win.find(("tab", 0usize)).bounds().center(),
+                    _ => win.find(("body", 0usize)).bounds().center(),
+                };
+                let pt = windows::Win32::Foundation::POINTL {
+                    x: (f32::from(end.x) * win.scale_factor()) as i32,
+                    y: (f32::from(end.y) * win.scale_factor()) as i32,
+                };
+                (win.to_async(cx), pt)
+            })
+            .unwrap();
+        crate::Workspace::test_shell_drop(context, w.downgrade(), pt, picked, expected.is_some());
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert_eq!(win.has_active_dialog(cx), expected.is_some(), "step {i}");
+            if let Some(dest) = expected {
+                assert_eq!(win.find("tx-path").value(), dest.path.to_str());
+                win.press("escape", cx);
+            }
+            assert!(w.read(cx).transfers.jobs.is_empty());
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+}
+
+#[cfg(windows)]
+#[gpui_kit::test]
 async fn file_drag_outside_offers_only_local_paths_once(cx: &mut TestAppContext) {
     use super::OutgoingFiles;
     use gpui_kit::{MouseButton, MouseDownEvent, MouseMoveEvent, point, px};

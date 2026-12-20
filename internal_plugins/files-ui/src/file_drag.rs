@@ -1,10 +1,13 @@
 use super::*;
-use std::cell::{OnceCell, RefCell};
+use std::{
+    cell::{OnceCell, RefCell},
+    rc::Rc,
+};
 
 /// The pointer must cross the drag threshold before we snapshot any entries.
 /// A selection can be large, so never clone it for every rendered row.
 #[derive(Default, Clone)]
-pub struct FileDrag(OnceCell<DraggedFiles>);
+pub struct FileDrag(OnceCell<Rc<DraggedFiles>>);
 
 #[derive(Clone)]
 pub struct DraggedFiles {
@@ -37,6 +40,18 @@ pub struct ExternalHover {
 impl Global for ExternalHover {}
 
 impl ExternalHover {
+    #[cfg(windows)]
+    pub fn destination(cx: &App) -> Option<(EntityId, Location)> {
+        let last = cx.try_global::<Self>()?;
+        Some((
+            last.pane,
+            Location {
+                source: last.source.upgrade()?,
+                path: last.path.clone(),
+            },
+        ))
+    }
+
     pub fn record(pane: EntityId, folder: &Location, cx: &mut App) {
         cx.set_global(Self {
             pane,
@@ -71,7 +86,13 @@ impl FilePane {
         let id = cx.entity_id();
         let tint = cx.theme().list_active;
         row.drag_over::<FileDrag>(move |s, _, _, _| s.bg(tint))
-            .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(tint))
+            .drag_over::<ExternalPaths>(move |s, _, _, cx| {
+                if cx.has_global::<ExternalHover>() {
+                    s.bg(tint)
+                } else {
+                    s
+                }
+            })
             .on_drag_move(move |event: &DragMoveEvent<FileDrag>, _, cx| {
                 if event.bounds.contains(&event.event.position)
                     && let Some(files) = event.drag(cx).files()
@@ -126,24 +147,16 @@ impl DraggedFiles {
                     && previous.path == folder.path
             })
     }
-}
-impl FileDrag {
-    pub fn files(&self) -> Option<&DraggedFiles> {
-        self.0.get()
-    }
-
     /// Only paths in the native filesystem can be opened by another application.
     /// Resolve them from the drag snapshot, even if the marks have since changed.
-    pub(super) fn native_paths(&self, cx: &App) -> Option<FileDragPaths> {
-        let files = self.files()?;
-        let owner = files.pane.upgrade()?;
+    pub fn native_paths(&self, cx: &App) -> Option<FileDragPaths> {
+        let owner = self.pane.upgrade()?;
         let pane = owner.read(cx);
         if !pane.ready()
-            || !Arc::ptr_eq(&pane.folder.source, &files.folder.source)
-            || pane.folder.path != files.folder.path
-            || !(files.folder.source.as_ref() as &dyn std::any::Any)
+            || !pane.folder.same_location(&self.folder)
+            || !(self.folder.source.as_ref() as &dyn std::any::Any)
                 .is::<itinavis_files::LocalFiles>()
-            || files
+            || self
                 .entries
                 .iter()
                 .any(|e| !e.path.is_absolute() || e.kind == Kind::Other)
@@ -151,21 +164,28 @@ impl FileDrag {
             return None;
         }
         Some(FileDragPaths::new(
-            files
-                .entries
+            self.entries
                 .iter()
                 .map(|e| (e.path.clone(), e.kind == Kind::Folder)),
         ))
+    }
+}
+
+impl FileDrag {
+    pub fn files(&self) -> Option<&DraggedFiles> {
+        self.0.get().map(Rc::as_ref)
     }
 
     #[cfg(windows)]
     pub(super) fn offer_to_shell(&self, win: &Window, cx: &mut App) {
         if !Bounds::new(Point::default(), win.viewport_size()).contains(&win.mouse_position())
-            && let Some(paths) = self.native_paths(cx)
-            && let Some(owner) = self.files().and_then(|files| files.pane.upgrade())
+            && let Some(files) = self.0.get()
+            && (files.folder.source.as_ref() as &dyn std::any::Any)
+                .is::<itinavis_files::LocalFiles>()
+            && let Some(owner) = files.pane.upgrade()
         {
             owner.update(cx, |_, cx| {
-                cx.emit(PaneEvent::DragLocalFiles(Arc::new(paths)))
+                cx.emit(PaneEvent::DragLocalFiles(files.clone()))
             });
         }
     }
@@ -200,12 +220,12 @@ impl FileDrag {
                     } else {
                         format!("{file} +{}", entries.len() - 1)
                     };
-                    let _ = self.0.set(DraggedFiles {
+                    let _ = self.0.set(Rc::new(DraggedFiles {
                         pane: origin.clone(),
                         folder: pane.folder.clone(),
                         entries,
                         target: RefCell::default(),
-                    });
+                    }));
                 }
             }
         }
