@@ -119,6 +119,19 @@ Show what readers can do with two short examples. Give each a task heading, one 
 
 ## 0.5.4 - Application installation
 
+### Windows installation scope
+
+The MSI currently installs Itinavis for all users. For a new installation, start the wizard without elevation and offer two options before choosing a folder.
+
+| Option | Administrator rights | Default folder |
+| --- | --- | --- |
+| **Just for me** (default) | Not required | `%LOCALAPPDATA%\Programs\Itinavis` |
+| **For all users** | Required | `%ProgramFiles%\Itinavis` |
+
+Show the rights requirement next to each option. Request elevation through Windows User Account Control (UAC) only when the user selects **For all users** and clicks **Next**. On approval, restart the wizard with administrator rights on the same screen, keeping **For all users** selected. If the user cancels the prompt, leave the original wizard open so they can choose **Just for me**.
+
+**Verification.** On a clean system, complete the default installation without a UAC prompt. Check that only the current user sees the shortcuts. Start again on a clean system, select **For all users** and click **Next**. Cancel the prompt, then retry and approve it. Check that the wizard returns to the same screen with the selection intact and that **Next** proceeds without a second prompt. After installation, launch Itinavis from another account.
+
 ### Windows installer
 
 Give the installer a consistent Itinavis design, from the welcome screen through completion. Use the Itinavis logo, readable headings and consistent spacing. Make the primary action easy to find on each screen. Support light and dark themes and localize the installer in English and Russian.
@@ -126,9 +139,15 @@ Give the installer a consistent Itinavis design, from the welcome screen through
 - Offer a quick installation with recommended settings and a custom installation. Show the proposed folder and components before installation starts.
 - In the custom flow, let users change the folder, choose plugins and add a desktop shortcut. Briefly explain what each plugin does and show which dependencies are selected automatically.
 - If Itinavis is running, let users save their work, close the application and retry. Show the current step and progress during installation. Offer to launch Itinavis on completion.
-- Keep MSI support for upgrades. Reuse the installation folder, plugin selection and user settings so the in-app updater can upgrade an existing installation without repeating the setup steps.
+- Keep MSI support for upgrades. Reuse the installation scope, folder, plugin selection and user settings so the in-app updater can upgrade an existing installation without repeating the setup steps.
 
-**Verification.** Test both installation paths in both languages and themes. Install to a custom folder with a subset of plugins, then upgrade. Check the folder, installed plugins, shortcut choice and profile after launch.
+**Verification.** Test quick and custom installation in both languages and themes. Install to a custom folder with a subset of plugins, then upgrade. Check the installation scope, folder, installed plugins, shortcut choice and profile after launch.
+
+### Signing the Windows installer
+
+The MSI is currently unsigned. Until a publicly trusted code signing certificate is available, sign the finished MSI with a self-signed Itinavis code signing certificate before calculating its SHA-256 checksum.
+
+**Verification.** Build the MSI and open **Properties > Digital Signatures**. Check that the Itinavis signature is present and that Windows validates it on a test PC that trusts the certificate.
 
 ### Applications shortcut in the macOS DMG
 
