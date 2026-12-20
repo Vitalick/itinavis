@@ -53,6 +53,31 @@ fn outside(a: &Range<usize>, b: &Range<usize>) -> impl Iterator<Item = usize> + 
 }
 
 impl FilePane {
+    /// The caller has mapped the destination into this pane's path space.
+    /// F5 availability is checked while rendering, so avoid cloning the selection.
+    pub fn selection_conflicts_with(&self, destination: &Path) -> bool {
+        if self.branch_view() {
+            // A flat listing contains files from multiple real parents.
+            let in_destination = |path: &Path| path.parent() == Some(destination);
+            return if self.marked.is_empty() {
+                self.current()
+                    .is_some_and(|item| in_destination(&item.path))
+            } else {
+                self.marked.iter().any(|path| in_destination(path))
+            };
+        }
+        // Only a selected directory can be an ancestor of a writable folder.
+        if self.marked.is_empty() {
+            self.current().is_some_and(|item| {
+                item.kind == Kind::Folder && destination.starts_with(&item.path)
+            })
+        } else {
+            destination
+                .ancestors()
+                .any(|path| self.marked.contains(path))
+        }
+    }
+
     fn set_mark(&mut self, i: usize, mark: bool) -> bool {
         let Some(entry) = self.entries.get(i) else {
             return false;

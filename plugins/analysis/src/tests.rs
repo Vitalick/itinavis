@@ -561,6 +561,82 @@ fn deep_snapshot_lists_each_folder_once_and_keeps_all_small_files() {
 
 #[cfg(unix)]
 #[test]
+fn cached_folder_replaced_by_its_own_child_is_rescanned() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().join("root"),
+    };
+    let data = root.at(root.path.join("Data"));
+    fs::create_dir_all(data.path.join("child")).unwrap();
+    fs::write(data.path.join("original"), b"abc").unwrap();
+    fs::write(data.path.join("child/file"), b"d").unwrap();
+    let mut snapshots = Snapshots::default();
+    let branch = FolderSize.breakdown(&data, &Scan::default()).unwrap();
+    snapshots.insert(data.clone(), Arc::new(branch));
+
+    let saved = temp.path().join("saved");
+    fs::rename(&data.path, &saved).unwrap();
+    fs::rename(saved.join("child"), &data.path).unwrap();
+    let report = snapshots.scan(&root, &Scan::default(), true).unwrap();
+    assert_eq!(report.progress.bytes, 1);
+    assert_eq!(report.progress.files, 1);
+    assert_eq!(report.progress.folders, 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn local_directory_aliases_and_overlapping_cached_branches() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().into(),
+    };
+    let data = root.at(root.path.join("Data"));
+    let users = data.path.join("Users");
+    let other = root.path.join("Other/Users");
+    fs::create_dir_all(&users).unwrap();
+    fs::create_dir_all(&other).unwrap();
+    fs::write(users.join("file"), b"abc").unwrap();
+    fs::hard_link(users.join("file"), other.join("file")).unwrap();
+    fs::write(data.path.join("only here"), b"d").unwrap();
+    let branch = FolderSize.breakdown(&data, &Scan::default()).unwrap();
+    let mut cached = HashMap::from([(data.path.as_path(), &branch)]);
+    let mut report = Report::default();
+    assert!(report.visit_directory(&users, &mut cached).unwrap());
+    assert!(
+        !report
+            .visit_directory(&users.join("../Users"), &mut cached)
+            .unwrap()
+    );
+    assert!(report.visit_directory(&other, &mut cached).unwrap());
+    assert!(report.visit_directory(&data.path, &mut cached).unwrap());
+    assert!(
+        cached.is_empty(),
+        "a partial overlap must trigger a fresh listing"
+    );
+
+    let mut cached = HashMap::from([(data.path.as_path(), &branch)]);
+    let mut report = Report::default();
+    assert!(report.visit_directory(&data.path, &mut cached).unwrap());
+    assert!(!cached.is_empty());
+    assert!(!report.visit_directory(&users, &mut cached).unwrap());
+
+    // Both names of a hard-linked file contribute to the logical size.
+    let totals = FolderSize
+        .analyze(&root, &Scan::default())
+        .unwrap()
+        .progress;
+    assert_eq!((totals.bytes, totals.files, totals.folders), (7, 3, 5));
+    for threads in [1, 4] {
+        let scan = Scan::with_threads(threads);
+        assert_eq!(FolderSize.breakdown(&root, &scan).unwrap().progress, totals);
+        assert_eq!(scan.progress(), totals);
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn directory_cycles_and_file_links_are_excluded() {
     use std::os::unix::fs::symlink;
     let temp = tempfile::tempdir().unwrap();

@@ -6,29 +6,12 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.4.x | Files and system integration | [0.4.3](#043---file-operation-fixes) · [0.4.4](#044---system-integration) · [0.4.5](#045---editor-and-disk-usage-improvements) |
+| 0.4.x | Files and system integration | [0.4.4](#044---system-integration) · [0.4.5](#045---editor-and-disk-usage-improvements) |
 | 0.5.x | Workspace, connections and installation | [0.5.0](#050---workspace-layout) · [0.5.1](#051---server-management) · [0.5.2](#052---terminal-controls) · [0.5.3](#053---documentation-and-screenshots) · [0.5.4](#054---application-installation) |
 | 0.6.x | Distribution and updates | [0.6.0](#060---in-app-updates) · [0.6.1](#061---signed-builds-and-update-channels) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 
 [Plans without a target version](#plans-without-a-target-version)
-
-## 0.4.3 - File operation fixes
-
-### Copying between file panes
-
-Fix copying in both directions between two file panes. Test with different writable folders, first with just two file panes, then with two or three SSH terminals side by side and a file pane below each terminal. `F5` should find destinations across columns, skip terminals and let the user choose when several folders qualify. Keep the check that prevents copying a file onto itself.
-
-### Copying files through the system clipboard
-
-- **macOS** - fix both `⌘C` and **Copy** in the right-click menu. After copying one or more local files in Itinavis, users should be able to paste the files into another folder in Itinavis or Finder with `⌘V` or **Paste**. Keep **Copy Path** as a separate action.
-- **Windows** - check that `Ctrl+C` and **Copy** still allow pasting the same selection in another Itinavis folder and in File Explorer.
-
-### Accurate disk usage on APFS
-
-Fix double counting when scanning `/` on macOS. On APFS, `/Users` and `/System/Volumes/Data/Users` can lead to the same directory. Track each directory by its device ID and inode (`st_dev`, `st_ino`) across the scan. Skip a directory already visited through another path, while still scanning folders unique to the Data volume.
-
-**Verification.** Scan `/` and compare the totals with a scan that visits each directory once. Sizes and file and folder counts must match. Count distinct directories with the same name separately.
 
 ## 0.4.4 - System integration
 

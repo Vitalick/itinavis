@@ -69,6 +69,8 @@ Open detailed analysis from a folder preview. A new tab beside the folder shows 
 
 The disk usage tab moves the largest items to the top as sizes change. Hover over a row to pause sorting. A yellow pause indicator stays visible until you leave the rows. Counting continues. Map tooltips show a readable size and the exact byte count with grouped digits.
 
+The built-in scanner counts each local directory once per scan on macOS and Linux. For example, when scanning `/` on APFS, `/Users` and `/System/Volumes/Data/Users` can point to the same directory. Folders found only on the Data volume still contribute to the total.
+
 Under **Settings > Plugin settings > Disk usage**, choose the thread count for new local scans and parallel SFTP listings. The default is four. External analyzers and server commands manage their own concurrency.
 
 For an SFTP folder total, Itinavis runs GNU `du` over the existing SSH connection. GNU `find` passes it regular files in batches. A detailed map needs paths and timestamps, so it uses `find` directly. This also supplies totals when `du` fails. Itinavis checks the top level against SFTP to make sure both services see the same folder. If it has to list subfolders over SFTP, the status shows why, for example insufficient permissions, unsupported command options or a mismatch between SSH and SFTP. All methods count logical file sizes and skip symbolic links.
@@ -196,7 +198,7 @@ Click a drive button or use the selector for more drives. The active drive shows
 | F2 / Shift+F6 | Edit a file or folder name in its row, locally or over SFTP. Press Enter to confirm or Esc to cancel. If the name is taken, correct it in place. |
 | F3 / Ctrl+Q | Open the configured viewer or toggle the built-in quick preview. |
 | F4 | Open a document in the built-in editor. |
-| F5 | Review and copy the selection to the neighboring file pane. |
+| F5 | Choose a visible destination folder and review the copy. |
 | F6 | Review and move the selection to the neighboring file pane. |
 | F7 | Create a folder. |
 | F8 / Delete | Review the list and choose recycling or confirm permanent deletion. |
@@ -241,6 +243,21 @@ Each search and size map has its own tab. Switch to another tab or press **Esc**
 
 ## Transfers
 
+### Copy between panes
+
+1. Open different writable folders in two file panes. You can also use file panes below SSH terminals in separate columns.
+2. Select a file or mark several items in the source pane and press **F5**. Itinavis checks every column and skips terminals, read-only destinations and folders that would copy an item onto itself.
+3. If several folders qualify, highlight the destination with the arrow keys and press **Enter**.
+4. Check the destination path and press **Enter** to copy or **Esc** to cancel. Check that the copied files appear in the chosen pane and the originals remain in the source.
+
+### Copy local files through the clipboard
+
+1. Select a local file or mark several files. Press **Ctrl+C** on Windows or **⌘C** on macOS. To use the menu, right-click a selected file and choose **Copy**. If the right button marks files, hold it down or press **Shift+F10** on a marked file. **Copy path** copies text only.
+2. Open another writable folder in Itinavis, File Explorer or Finder. Press **Ctrl+V** on Windows or **⌘V** on macOS. You can also right-click an empty area and choose **Paste** if the menu offers it.
+3. If Itinavis asks for confirmation, check the destination and press **Enter**. Verify that every selected file appears in the destination.
+
+### Other transfer options
+
 Drag a file or folder to another file pane or directly onto a file tab, including a background tab in the same pane. Dragging a marked row copies the marked set. Dragging any other row copies just that item. Release over the intended destination to review it. Press **Enter** once to confirm the copy, even while the list is being prepared. **Esc** cancels the gesture or dismisses the review. A file conflict requires its own decision.
 
 You can also drop files on a folder row in the same pane or drag them in from File Explorer. Pasting into a file list targets its open folder. When files come from several folders, confirm each source folder separately. For remote files, keep the source tab connected until you paste.
@@ -249,7 +266,7 @@ On compatible SSH servers, Itinavis asks the server to copy the data using the S
 
 In **Ctrl+J**, set a job’s priority and move waiting jobs within the same priority. The speed limit in KiB/s applies across windows to transfers that pass through the client. Enter zero for unlimited speed. Server-side copies and renames are exempt. After restarting, review interrupted local copies before resuming them.
 
-**F5** and **F6** skip terminals and read-only destinations. When several visible folders qualify, use the arrows and Enter to choose the highlighted destination. Multiple file transfers show both overall and current file progress. Review the selection, size and final path before confirming. With one pane use **Actions > Copy to folder** or **Move to folder** and choose a tab, a bookmark or an explicit path. For a single item you can specify a new name. After confirmation, switching tabs leaves the destination unchanged. **More options** includes masks to include or exclude (`*`, `?`, separated by `;`), preservation of supported timestamps and attributes, content verification and queuing.
+**F6** uses the same destination picker to move files. Multiple file transfers show both overall and current file progress. Review the selection, size and final path before confirming. With one pane use **Actions > Copy to folder** or **Move to folder** and choose a tab, a bookmark or an explicit path. For a single item you can specify a new name. After confirmation, switching tabs leaves the destination unchanged. **More options** includes masks to include or exclude (`*`, `?`, separated by `;`), preservation of supported timestamps and attributes, content verification and queuing.
 
 **Ctrl+J** opens the queue and per-item logs. Up to two operations run at once. **Settings > Transfers and deletion** controls sequential execution, collision defaults, verification, notifications, duration and sound. Choose separate alerts for connection, loss of connection, file operations, synchronization and errors. A job that needs a decision frees its running slot. Return to the question from the queue. Choose skip, keep both, a different name or path, merge folders, or replace a file as appropriate. Replacing older files requires comparable timestamps. A decision for all similar cases applies only to that job. Saved defaults are limited to asking, skipping or keeping both.
 

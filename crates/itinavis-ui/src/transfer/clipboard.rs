@@ -3,6 +3,8 @@ use super::*;
 use crate::tabs::TabId;
 use ring::rand::{SecureRandom, SystemRandom};
 
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(windows)]
 mod windows;
 
@@ -127,6 +129,28 @@ impl Workspace {
         .detach();
     }
 
+    pub(crate) fn copy_local_paths(&mut self, paths: &ExternalPaths, cx: &mut Context<Self>) {
+        #[cfg(all(windows, not(test)))]
+        let result = windows::write_paths(paths.paths());
+        #[cfg(all(target_os = "macos", not(test)))]
+        let result = macos::write_paths(
+            &objc2_app_kit::NSPasteboard::generalPasteboard(),
+            paths.paths(),
+        );
+        #[cfg(all(any(windows, target_os = "macos"), not(test)))]
+        if let Err(error) = result {
+            self.notice = Some(format!(
+                "{} · {error}",
+                label("transfer.actions.copy_error")
+            ));
+            cx.notify();
+        }
+        #[cfg(any(not(any(windows, target_os = "macos")), test))]
+        cx.write_to_clipboard(ClipboardItem::from(ClipboardEntry::ExternalPaths(
+            paths.clone(),
+        )));
+    }
+
     pub(crate) fn copy_files_to_clipboard(&mut self, win: &mut Window, cx: &mut Context<Self>) {
         if !itinavis_plugins::enabled(itinavis_plugins::Plugin::Transfers)
             || !self.files.contains_key(&self.active)
@@ -156,16 +180,7 @@ impl Workspace {
         let folder = pane.folder().clone();
         if folder.source.local_staging() {
             let paths = ExternalPaths(items.into_iter().map(|item| item.path).collect());
-            #[cfg(all(windows, not(test)))]
-            if let Err(error) = windows::write_paths(paths.paths()) {
-                self.notice = Some(format!(
-                    "{} · {error}",
-                    label("transfer.actions.copy_error")
-                ));
-                cx.notify();
-            }
-            #[cfg(any(not(windows), test))]
-            cx.write_to_clipboard(ClipboardItem::from(ClipboardEntry::ExternalPaths(paths)));
+            self.copy_local_paths(&paths, cx);
             return;
         }
 
@@ -205,6 +220,11 @@ impl Workspace {
         }
         if self.file_target(id, cx).is_none() {
             cx.propagate();
+            return;
+        }
+        #[cfg(all(target_os = "macos", not(test)))]
+        if let Some(paths) = macos::read_paths(&objc2_app_kit::NSPasteboard::generalPasteboard()) {
+            self.copy_external(id, None, &ExternalPaths(paths.into()), win, cx);
             return;
         }
         let Some(item) = cx.read_from_clipboard() else {

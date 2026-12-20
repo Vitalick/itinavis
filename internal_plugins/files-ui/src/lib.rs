@@ -109,6 +109,8 @@ pub enum PaneEvent {
     LocalTerminal(PathBuf),
     Bookmarks,
     CopyToClipboard,
+    #[cfg(any(windows, target_os = "macos"))]
+    CopyLocalFiles(ExternalPaths),
     PasteFiles,
     Rename,
     ColumnsChanged,
@@ -1472,6 +1474,31 @@ impl FilePane {
                         });
                     }),
             );
+        }
+        #[cfg(any(windows, target_os = "macos"))]
+        if self.folder.source.local_staging() && !self.folder.source.is_remote() {
+            let owner = cx.weak_entity();
+            let target = path.clone();
+            let selection = marks.clone();
+            if PaneCommand::Copy.available() {
+                menu = menu.item(menu_item(label("common.copy"), "Ctrl+C", None).on_click(
+                    move |_, _, cx| {
+                        let _ = owner.update(cx, |p, cx| {
+                            if p.marked == *selection {
+                                p.copy_menu_files(&target, cx);
+                            }
+                        });
+                    },
+                ));
+            }
+            let target = path.clone();
+            menu = menu.item(PopupMenuItem::new(label("properties.copy_path")).on_click(
+                move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(
+                        target.to_string_lossy().into_owned(),
+                    ))
+                },
+            ));
         }
         if self.activities.in_tabs() && itinavis_plugins::enabled(itinavis_plugins::Plugin::Files) {
             let owner = cx.weak_entity();

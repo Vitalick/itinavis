@@ -1,5 +1,6 @@
 mod drag;
 mod exchange;
+mod panes;
 
 use super::{
     Collision, CopyProgress, Entry, LocalFiles, Location, Manifest, Options, Status, TaskAction,

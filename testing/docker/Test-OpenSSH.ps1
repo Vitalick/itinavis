@@ -168,6 +168,8 @@ kill -HUP "$pid"
         if ($WithUI) {
             & cargo test --manifest-path $Manifest --locked --offline -p itinavis-ui --bin itinavis-ui remote::attempt::tests::live_ssh_channel_modes_and_folder -- --ignored --exact
             if ($LASTEXITCODE -ne 0) { throw 'The SSH channel and working folder test failed.' }
+            & cargo test --manifest-path $Manifest --locked --offline -p itinavis-ui --bin itinavis-ui transfer::notifications::panes::live_f5_across_sftp_columns -- --ignored --exact
+            if ($LASTEXITCODE -ne 0) { throw 'F5 transfers between SFTP panes failed.' }
         }
         if ($WithSudo) {
             # All policy and file changes are confined to this disposable, unmounted

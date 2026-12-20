@@ -58,13 +58,11 @@ impl FilePane {
         };
         let mut items = Vec::new();
         if path.is_some() {
-            items.extend([
-                "common.open",
-                "files.reveal_finder",
-                "common.copy",
-                "properties.copy_path",
-                "settings.context_menu.app",
-            ]);
+            items.extend(["common.open", "files.reveal_finder"]);
+            if PaneCommand::Copy.available() {
+                items.push("common.copy");
+            }
+            items.extend(["properties.copy_path", "settings.context_menu.app"]);
         } else {
             items.extend(["files.open_finder", "properties.copy_path"]);
             if self.writable() && PaneCommand::Create.available() {
@@ -104,7 +102,11 @@ impl FilePane {
                         NSWorkspace::sharedWorkspace()
                             .activateFileViewerSelectingURLs(&NSArray::from_retained_slice(&urls));
                     }
-                    "common.copy" => cx.emit(PaneEvent::CopyToClipboard),
+                    "common.copy" => {
+                        if let Some(path) = &path {
+                            pane.copy_menu_files(path, cx);
+                        }
+                    }
                     "properties.copy_path" => {
                         let path = path.as_ref().unwrap_or(&folder);
                         cx.write_to_clipboard(ClipboardItem::new_string(

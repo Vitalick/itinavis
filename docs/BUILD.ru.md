@@ -103,14 +103,14 @@ cargo build --locked --release -p itinavis-ui -p itinavis-cli
 
 ## Выпуск по тегу
 
-Тег должен совпадать с версией проекта, например `v0.4.2`. Для описания релиза используйте аннотированный тег с текстом изменений. При отправке нового тега `v*` GitHub запускает [workflow](../.github/workflows/ci.yml) из отмеченного коммита. Отправка ветки и pull request его не запускают.
+Тег должен совпадать с версией проекта, например `v0.4.3`. Для описания релиза используйте аннотированный тег с текстом изменений. При отправке нового тега `v*` GitHub запускает [workflow](../.github/workflows/ci.yml) из отмеченного коммита. Отправка ветки и pull request его не запускают.
 
 ### Ручной запуск сборки на GitHub
 
 Не задавайте переменную `TAG_APPROVAL_ENABLED`. При отправке тега GitHub пропустит все задачи без выделения машины. У пропущенного запуска нет кнопки подтверждения. Когда будете готовы к сборке, создайте отдельный запуск.
 
 1. Откройте [Actions > Build and verify Itinavis](https://github.com/Vitalick/itinavis/actions/workflows/ci.yml) и нажмите **Run workflow** над списком запусков.
-2. Для workflow оставьте основную ветку (`master`). В поле **Existing release tag (e.g. v0.4.2)** введите тег, уже отправленный на GitHub.
+2. Для workflow оставьте основную ветку (`master`). В поле **Existing release tag (e.g. v0.4.3)** введите тег, уже отправленный на GitHub.
 3. В **Build target** выберите `windows`, `linux`, `macos` или `all` (по умолчанию).
 4. Для сборки без публикации оставьте флажок **Publish after all three builds pass** снятым. Для публикации выберите `all` и установите этот флажок. Нажмите **Run workflow**.
 
@@ -138,26 +138,26 @@ cargo build --locked --release -p itinavis-ui -p itinavis-cli
 На Windows соберите Windows x64 через MSVC и Linux x64 через Docker.
 
 ```powershell
-git fetch origin tag v0.4.2
-python packaging/distribute.py build v0.4.2 --platform windows-linux
+git fetch origin tag v0.4.3
+python packaging/distribute.py build v0.4.3 --platform windows-linux
 ```
 
 На Mac с Apple Silicon сначала установите [инструменты для создания DMG](#пакеты-для-установки).
 
 ```sh
-git fetch origin tag v0.4.2
-python3 packaging/distribute.py build v0.4.2 --platform macos
+git fetch origin tag v0.4.3
+python3 packaging/distribute.py build v0.4.3 --platform macos
 ```
 
-Перенесите с Mac файл `target/releases/v0.4.2/v0.4.2-aarch64-apple-darwin.zip` в такую же папку на Windows без распаковки. Для пересборки отдельной платформы выберите `--platform windows`, `linux` или `macos`. На Linux x64 сборка Linux проходит напрямую.
+Перенесите с Mac файл `target/releases/v0.4.3/v0.4.3-aarch64-apple-darwin.zip` в такую же папку на Windows без распаковки. Для пересборки отдельной платформы выберите `--platform windows`, `linux` или `macos`. На Linux x64 сборка Linux проходит напрямую.
 
 ```powershell
-python packaging/distribute.py verify v0.4.2
+python packaging/distribute.py verify v0.4.3
 gh auth login
-python packaging/distribute.py publish v0.4.2
+python packaging/distribute.py publish v0.4.3
 ```
 
-Проверка работает без сети. Для публикации нужны существующий тег на сервере и GitHub CLI с правами на запись. Если архив Mac лежит в другом месте, добавьте к обеим командам скрипта `--macos ПУТЬ`. Скрипт сверяет коммит, форматы пакетов и SHA-256. При публикации он создаёт или обновляет черновик, скачивает четыре пакета и публикует релиз только после сверки. Готовые релизы сохраняются без изменений. Для тега вида `v0.4.2-rc.1` получится предварительный выпуск.
+Проверка работает без сети. Для публикации нужны существующий тег на сервере и GitHub CLI с правами на запись. Если архив Mac лежит в другом месте, добавьте к обеим командам скрипта `--macos ПУТЬ`. Скрипт сверяет коммит, форматы пакетов и SHA-256. При публикации он создаёт или обновляет черновик, скачивает четыре пакета и публикует релиз только после сверки. Готовые релизы сохраняются без изменений. Для тега вида `v0.4.3-rc.1` получится предварительный выпуск.
 
 ## Компоненты и тесты
 
@@ -195,6 +195,8 @@ python3 packaging/build.py plugins
 python3 packaging/check_dependencies.py
 cargo test --locked --workspace --all-features
 ```
+
+Чтобы проверить учёт каталогов на APFS, выполните `cargo build --locked -p itinavis-cli`, затем `python3 testing/check_disk_usage.py /`. Скрипт сравнит итог CLI с независимым обходом, который учитывает каждую пару идентификатора устройства и номера inode каталога один раз. Логический размер в байтах, число файлов и число папок должны совпасть. Проверьте число пропусков и учтите возможные изменения файлов между обходами. В Linux вместо `/` укажите тестовое дерево, в которое одна папка смонтирована дважды через bind mount.
 
 **Windows**
 

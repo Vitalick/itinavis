@@ -148,7 +148,7 @@ impl Drop for Listings<'_> {
 }
 
 // A directory may have been replaced with a link after its parent was read.
-fn check_folder(source: &dyn FileSource, path: &Path) -> io::Result<()> {
+pub(super) fn check_folder(source: &dyn FileSource, path: &Path) -> io::Result<()> {
     if source.is_link(path)? {
         return Err(io::ErrorKind::InvalidInput.into());
     }

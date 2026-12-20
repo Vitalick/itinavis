@@ -514,6 +514,12 @@ impl Workspace {
                     workspace.activate(id, cx);
                     workspace.bookmark_menu(win, cx);
                 }
+                #[cfg(any(windows, target_os = "macos"))]
+                PaneEvent::CopyLocalFiles(paths) => {
+                    workspace.activate(id, cx);
+                    win.focus(&workspace.focus, cx);
+                    workspace.copy_local_paths(paths, cx);
+                }
                 PaneEvent::CopyToClipboard | PaneEvent::PasteFiles => {
                     workspace.activate(id, cx);
                     win.focus(&workspace.focus, cx);

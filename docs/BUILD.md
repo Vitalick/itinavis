@@ -103,14 +103,14 @@ For a local build without optional plugins, add `-CoreOnly` in PowerShell or `--
 
 ## Release a tag
 
-The tag must match the workspace version, for example `v0.4.2`. Use an annotated tag to supply release notes. Pushing a new `v*` tag triggers the [workflow](../.github/workflows/ci.yml) from the tagged commit. Branch pushes and pull requests do not trigger it.
+The tag must match the workspace version, for example `v0.4.3`. Use an annotated tag to supply release notes. Pushing a new `v*` tag triggers the [workflow](../.github/workflows/ci.yml) from the tagged commit. Branch pushes and pull requests do not trigger it.
 
 ### Run a build manually on GitHub
 
 Leave `TAG_APPROVAL_ENABLED` unset. When you push a tag, GitHub skips all jobs without allocating a runner. A skipped run has no approval button. Start a separate run when you are ready.
 
 1. Open [Actions > Build and verify Itinavis](https://github.com/Vitalick/itinavis/actions/workflows/ci.yml) and click **Run workflow** above the run list.
-2. Keep the default branch (`master`) selected for the workflow. Enter the tag already on GitHub in **Existing release tag (e.g. v0.4.2)**.
+2. Keep the default branch (`master`) selected for the workflow. Enter the tag already on GitHub in **Existing release tag (e.g. v0.4.3)**.
 3. Under **Build target**, choose `windows`, `linux`, `macos` or `all` (the default).
 4. For a build only, leave **Publish after all three builds pass** unchecked. To publish a release, select `all` and check that box. Click **Run workflow**.
 
@@ -138,26 +138,26 @@ Use the local prerequisites above, Python 3.11.4+ and Docker Desktop in Linux co
 On Windows, build Windows x64 with MSVC and Linux x64 in Docker.
 
 ```powershell
-git fetch origin tag v0.4.2
-python packaging/distribute.py build v0.4.2 --platform windows-linux
+git fetch origin tag v0.4.3
+python packaging/distribute.py build v0.4.3 --platform windows-linux
 ```
 
 On an Apple silicon Mac, install the [DMG tools](#packaging) first.
 
 ```sh
-git fetch origin tag v0.4.2
-python3 packaging/distribute.py build v0.4.2 --platform macos
+git fetch origin tag v0.4.3
+python3 packaging/distribute.py build v0.4.3 --platform macos
 ```
 
-Copy `target/releases/v0.4.2/v0.4.2-aarch64-apple-darwin.zip` from the Mac into the same folder on Windows. Leave it zipped. For a single rebuild choose `--platform windows`, `linux` or `macos`. Linux also builds natively on Linux x64.
+Copy `target/releases/v0.4.3/v0.4.3-aarch64-apple-darwin.zip` from the Mac into the same folder on Windows. Leave it zipped. For a single rebuild choose `--platform windows`, `linux` or `macos`. Linux also builds natively on Linux x64.
 
 ```powershell
-python packaging/distribute.py verify v0.4.2
+python packaging/distribute.py verify v0.4.3
 gh auth login
-python packaging/distribute.py publish v0.4.2
+python packaging/distribute.py publish v0.4.3
 ```
 
-Verification works offline. Publication requires an existing remote tag and GitHub CLI with write access. Both commands also accept `--macos PATH` for a bundle in another folder. They check the commit, package formats and SHA-256 sums. Publication creates or updates a draft, downloads the four packages for verification and publishes only after a match. Existing published releases are protected. A prerelease tag such as `v0.4.2-rc.1` produces a preview.
+Verification works offline. Publication requires an existing remote tag and GitHub CLI with write access. Both commands also accept `--macos PATH` for a bundle in another folder. They check the commit, package formats and SHA-256 sums. Publication creates or updates a draft, downloads the four packages for verification and publishes only after a match. Existing published releases are protected. A prerelease tag such as `v0.4.3-rc.1` produces a preview.
 
 ## Components and tests
 
@@ -195,6 +195,8 @@ python3 packaging/build.py plugins
 python3 packaging/check_dependencies.py
 cargo test --locked --workspace --all-features
 ```
+
+To check directory aliases on APFS, run `cargo build --locked -p itinavis-cli` and then `python3 testing/check_disk_usage.py /`. The script compares the CLI totals with a separate scan that visits each device and inode pair once per directory. Logical bytes, file counts and folder counts should match. Check the skipped counts and allow for files changing between passes. On Linux, pass a test tree with two bind mounts of the same directory in place of `/`.
 
 **Windows**
 

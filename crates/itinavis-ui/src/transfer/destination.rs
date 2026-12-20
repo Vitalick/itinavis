@@ -49,6 +49,22 @@ fn centers(node: &Layout, rect: [f32; 4], out: &mut Vec<(PaneId, f32, f32)>) {
     }
 }
 
+fn accepts_selection(source: &FilePane, target: &Location) -> bool {
+    let folder = source.folder();
+    if !folder.same_storage(target) {
+        return true;
+    }
+    if same_folder(folder, target) {
+        return source.branch_view() && !source.selection_conflicts_with(&folder.path);
+    }
+    // Two mounts may present the same storage under different roots.
+    let path = target.storage_path();
+    let Ok(relative) = path.strip_prefix(folder.storage_path()) else {
+        return true;
+    };
+    !source.selection_conflicts_with(&folder.path.join(relative))
+}
+
 impl Workspace {
     pub(super) fn transfer_targets(&self, cx: &App) -> Vec<Target> {
         if self.solo || self.expanded || !self.files.contains_key(&self.active) {
@@ -99,13 +115,11 @@ impl Workspace {
                     return None;
                 }
                 let (tab, pane) = visible(id)?;
-                (pane.writable() && !same_folder(source.folder(), pane.folder())).then_some(
-                    Target {
-                        tab,
-                        x: x - x0,
-                        y: y - y0,
-                    },
-                )
+                (pane.writable() && accepts_selection(source, pane.folder())).then_some(Target {
+                    tab,
+                    x: x - x0,
+                    y: y - y0,
+                })
             })
             .collect();
         targets.sort_by(|a, b| a.distance().total_cmp(&b.distance()));

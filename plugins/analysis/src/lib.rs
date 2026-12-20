@@ -124,6 +124,12 @@ pub struct Report {
     pub nodes: Vec<Node>,
     /// Intentional exclusions still appear in a live listing and do not imply a change.
     omitted: HashMap<usize, usize>,
+    /// The directory at the scan root when this snapshot was taken.
+    #[cfg(unix)]
+    directory_root: Option<(u64, u64)>,
+    /// Physical directories in a local tree, including any reused branches.
+    #[cfg(unix)]
+    directories: std::collections::HashSet<(u64, u64)>,
     /// A bounded sample. Check progress.skipped for the full count.
     pub issues: Vec<Issue>,
 }
@@ -314,28 +320,42 @@ impl Analyzer for FolderSize {
                 },
             );
         }
-        walk::<false>(root, scan, &HashMap::new())
+        walk::<false>(root, scan, HashMap::new())
     }
     fn breakdown(&self, root: &Location, scan: &Scan) -> io::Result<Report> {
-        walk::<true>(root, scan, &HashMap::new())
+        walk::<true>(root, scan, HashMap::new())
     }
 }
 
+#[cfg(unix)]
+fn directory_id(path: &Path) -> io::Result<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.is_dir() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    Ok((meta.dev(), meta.ino()))
+}
+
 /// Consume the OS directory iterator in place. Even a directory containing
-/// millions of files only retains queued folder paths and a bounded error sample.
+/// millions of files retains no per-file state.
 fn count_local(root: &Location, scan: &Scan) -> io::Result<Report> {
     let mut report = Report::default();
     let mut pending = vec![root.path.clone()];
+    #[cfg(unix)]
+    let mut visited = std::collections::HashSet::new();
     while let Some(folder) = pending.pop() {
         scan.check()?;
         // A queued directory may have been replaced by a link since listing.
-        let listing = root.source.is_link(&folder).and_then(|link| {
-            if link {
-                Err(io::ErrorKind::InvalidInput.into())
-            } else {
-                std::fs::read_dir(&folder)
-            }
-        });
+        #[cfg(unix)]
+        let visit = directory_id(&folder).map(|id| visited.insert(id));
+        #[cfg(not(unix))]
+        let visit = listings::check_folder(root.source.as_ref(), &folder).map(|()| true);
+        let listing = match visit {
+            Ok(true) => std::fs::read_dir(&folder),
+            Ok(false) => continue,
+            Err(error) => Err(error),
+        };
         let entries = match listing {
             Ok(entries) => entries,
             Err(error) if folder == root.path => return Err(error),
@@ -393,7 +413,7 @@ struct Pending {
 fn walk<const DETAILS: bool>(
     root: &Location,
     scan: &Scan,
-    cached: &HashMap<&Path, &Report>,
+    cached: HashMap<&Path, &Report>,
 ) -> io::Result<Report> {
     scan.check()?;
     let start = Entry::posix(root.path.clone(), Kind::Folder, None);
@@ -408,6 +428,16 @@ fn walk<const DETAILS: bool>(
         notes: scan.notes(),
         ..Default::default()
     };
+    #[cfg(unix)]
+    let mut cached = cached;
+    #[cfg(unix)]
+    let local = (root.source.as_ref() as &dyn std::any::Any).is::<LocalFiles>();
+    #[cfg(unix)]
+    if local {
+        let id = directory_id(&root.path)?;
+        report.directory_root = Some(id);
+        report.directories.insert(id);
+    }
     while let Some((
         Pending {
             directory,
@@ -415,7 +445,7 @@ fn walk<const DETAILS: bool>(
             row,
         },
         listing,
-    )) = listings.next(&mut pending, cached)?
+    )) = listings.next(&mut pending, &cached)?
     {
         let folder = &directory.path;
         scan.check()?;
@@ -449,14 +479,34 @@ fn walk<const DETAILS: bool>(
                 continue;
             }
             match (entry.kind, entry.size) {
-                (Kind::Folder, _) => pending.push(Pending {
-                    directory: Entry {
-                        size: None,
-                        ..entry
-                    },
-                    parent: id,
-                    row,
-                }),
+                (Kind::Folder, _) => {
+                    // Claim before queuing so parallel readers never walk two
+                    // aliases of the same directory (e.g. APFS firmlinks).
+                    #[cfg(unix)]
+                    if local {
+                        match report.visit_directory(&entry.path, &mut cached) {
+                            Ok(true) => {}
+                            Ok(false) => {
+                                if let Some(id) = id {
+                                    *report.omitted.entry(id).or_default() += 1;
+                                }
+                                continue;
+                            }
+                            Err(error) => {
+                                report.skip(entry.path, error);
+                                continue;
+                            }
+                        }
+                    }
+                    pending.push(Pending {
+                        directory: Entry {
+                            size: None,
+                            ..entry
+                        },
+                        parent: id,
+                        row,
+                    });
+                }
                 (Kind::File, Some(bytes)) => {
                     if id.is_some() {
                         report.add_node(id, &entry);

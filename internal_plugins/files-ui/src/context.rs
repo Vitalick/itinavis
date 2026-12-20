@@ -39,6 +39,25 @@ impl FilePane {
         }
     }
 
+    #[cfg(any(windows, target_os = "macos"))]
+    pub(super) fn copy_menu_files(&self, path: &Path, cx: &mut Context<Self>) {
+        if !self.ready()
+            || !self.folder.source.local_staging()
+            || self.folder.source.is_remote()
+            || !PaneCommand::Copy.available()
+            || self.current().is_none_or(|entry| entry.path != path)
+        {
+            return;
+        }
+        // A long right click can target an unmarked row without changing marks.
+        let paths = self
+            .menu_paths(Some(path))
+            .into_iter()
+            .map(Path::to_owned)
+            .collect();
+        cx.emit(PaneEvent::CopyLocalFiles(ExternalPaths(paths)));
+    }
+
     pub(super) fn system_menu(
         &mut self,
         path: Option<&Path>,

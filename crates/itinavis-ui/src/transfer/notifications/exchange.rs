@@ -283,6 +283,44 @@ async fn explorer_toolbar_copies_files_even_with_command_line_focus(cx: &mut Tes
 }
 
 #[gpui_kit::test]
+#[cfg(any(windows, target_os = "macos"))]
+async fn context_copy_uses_all_marked_local_paths(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let from = folder(temp.path(), "from");
+    let paths = ["a.txt", "б с пробелами.txt"].map(|name| from.path.join(name));
+    for path in &paths {
+        fs::write(path, b"example").unwrap();
+    }
+    let (window, _w) = workspace(cx, &from).await;
+    for path in &paths {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click(Arc::<Path>::from(path.as_path()), cx);
+            win.press("space", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    cx.update_window(window, |_, win, cx| win.press("shift-f10", cx))
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.within("popup-menu").click("shortcut-Ctrl+C", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let clip = cx.read_from_clipboard().unwrap();
+        let [ClipboardEntry::ExternalPaths(files)] = clip.entries() else {
+            panic!("expected native files");
+        };
+        assert_eq!(files.paths().len(), paths.len());
+        assert!(paths.iter().all(|p| files.paths().contains(p)));
+    });
+}
+
+#[gpui_kit::test]
 async fn clipboard_local_and_remote_respects_focus_cancel_and_replacement(cx: &mut TestAppContext) {
     let copy = if cfg!(target_os = "macos") {
         "cmd-c"

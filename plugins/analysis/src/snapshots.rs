@@ -169,11 +169,36 @@ impl Snapshots {
         {
             return Ok(report);
         }
-        walk::<true>(location, scan, &cached)
+        walk::<true>(location, scan, cached)
     }
 }
 
 impl Report {
+    #[cfg(unix)]
+    pub(super) fn visit_directory(
+        &mut self,
+        path: &std::path::Path,
+        cached: &mut HashMap<&std::path::Path, &Report>,
+    ) -> io::Result<bool> {
+        let id = super::directory_id(path)?;
+        if self.directories.contains(&id) {
+            return Ok(false);
+        }
+        if let Some(branch) = cached.get(path) {
+            // A cached total is indivisible. If only part overlaps, descend
+            // normally so directories unique to this path are still counted.
+            if branch.directory_root == Some(id)
+                && self.directories.is_disjoint(&branch.directories)
+            {
+                self.directories.extend(&branch.directories);
+                return Ok(true);
+            }
+            cached.remove(path);
+        }
+        self.directories.insert(id);
+        Ok(true)
+    }
+
     // Rebase the indices once when a larger scan absorbs a previously measured directory.
     pub(super) fn attach(
         &mut self,
