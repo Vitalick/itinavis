@@ -4,9 +4,25 @@
 
 - Maintain public documentation for readers in English and Russian. English is the primary version and uses the plain `.md` suffix. The full Russian version uses the same base name and ends in `.ru.md`.
 - Update both versions together. Put `English | Русский` above the title in each version, with the current language as plain text and the other as a relative link.
-- Keep both roadmaps focused on unfinished work. Remove completed items as soon as they are implemented, retaining any open parts under the appropriate milestone or undated plans.
 - Keep one `AGENTS.md` per scope. Use English for the root instructions and Russian for Markdown under `private/`, including its `AGENTS.md`.
 - Keep public files focused on Itinavis. Keep product references, private design notes, and other internal material only under `private/`.
+
+## README and user guide
+
+- Keep `README.md` to a short introduction and two illustrated tasks. Link each example directly to the steps in `docs/USER_GUIDE.md`. Use the corresponding Russian files for Russian readers.
+- Document each new workflow in the guide with prerequisites, numbered steps, exact UI labels and a way to check the result. Update affected steps, captions and screenshots in the same change. Remove obsolete instructions and links.
+- Follow changed instructions in the current build. Check screenshots and labels in each language and verify links from the README and the guide's table of contents.
+
+## Roadmaps
+
+- Start `ROADMAP.md` and `ROADMAP.ru.md` with a table of release series, themes and links to the planned versions. Keep section order, examples and checks in sync. Verify links after moving or renaming sections.
+- Give each release one theme. Use `## X.Y.Z - Theme` in ascending version order and `### Task` for each distinct outcome. Schedule prerequisites before the features that depend on them.
+- During 0.x development, use a new minor series for a major capability or redesign. Patch releases can include fixes and related features. Breaking changes are allowed in either. Prefer a new minor series for incompatible settings, plugin API or SDK changes and describe the impact and migration.
+- Put ideas without an agreed target under the final `Plans without a target version` section, grouped by topic. Leave room for future releases without planning toward 1.0.
+- Describe the user goal, current limitation, steps or controls involved and expected result. Include relevant platforms, selection rules, edge cases and behavior to preserve.
+- End each planned task or group of related tasks with **Verification.** in English and **Проверка.** in Russian. Specify the starting state, action and observable result. Cover failure or cancellation when relevant.
+- Use bullets for independent behaviors and tables for platform or action differences. Mark tentative examples clearly. Preserve details when moving tasks and avoid inventing requirements for open questions.
+- Track only unfinished work. Remove implemented parts immediately, keep remaining work under its milestone or undated topic, and remove empty headings and index entries.
 
 ## Release tags
 
