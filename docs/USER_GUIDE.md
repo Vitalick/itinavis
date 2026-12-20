@@ -256,6 +256,12 @@ Each search and size map has its own tab. Switch to another tab or press **Esc**
 2. Open another writable folder in Itinavis, File Explorer or Finder. Press **Ctrl+V** on Windows or **⌘V** on macOS. You can also right-click an empty area and choose **Paste** if the menu offers it.
 3. If Itinavis asks for confirmation, check the destination and press **Enter**. Verify that every selected file appears in the destination.
 
+### Drag local files out of Itinavis
+
+1. Place a writable destination folder in File Explorer on Windows or Finder on macOS beside the Itinavis window.
+2. In a local pane, drag a file or folder out of the window. To copy several items, mark them and drag one of the marked rows. Dragging an unmarked row copies only that item.
+3. Release over the destination folder or press **Esc** to cancel. Check that the originals remain in Itinavis and that only the requested copies appear in the destination. The receiving application handles the drop. Remote and archive entries must be copied to a local folder first.
+
 ### Other transfer options
 
 Drag a file or folder to another file pane or directly onto a file tab, including a background tab in the same pane. Dragging a marked row copies the marked set. Dragging any other row copies just that item. Release over the intended destination to review it. Press **Enter** once to confirm the copy, even while the list is being prepared. **Esc** cancels the gesture or dismisses the review. A file conflict requires its own decision.

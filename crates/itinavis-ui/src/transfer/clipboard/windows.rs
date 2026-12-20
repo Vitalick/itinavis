@@ -1,19 +1,22 @@
 //! gpui-fast reads CF_HDROP but discards ExternalPaths when writing.
 use std::{io, os::windows::ffi::OsStrExt, path::PathBuf};
 
+mod drag;
+
 // DROPFILES contains five 32-bit fields (offset, x, y, nonclient, wide),
 // followed by absolute UTF-16 paths and an extra terminating NUL.
-fn encode(paths: &[PathBuf]) -> io::Result<Vec<u16>> {
+fn encode<'a>(paths: impl IntoIterator<Item = &'a PathBuf>) -> io::Result<Vec<u16>> {
     let mut data = vec![20, 0, 0, 0, 0, 0, 0, 0, 1, 0];
-    if paths.is_empty() {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
+    let header = data.len();
     for path in paths {
         if !path.is_absolute() || path.as_os_str().encode_wide().any(|w| w == 0) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         data.extend(path.as_os_str().encode_wide());
         data.push(0);
+    }
+    if data.len() == header {
+        return Err(io::ErrorKind::InvalidInput.into());
     }
     data.push(0);
     Ok(data)
@@ -22,7 +25,7 @@ fn encode(paths: &[PathBuf]) -> io::Result<Vec<u16>> {
 struct DropFiles(windows_sys::Win32::Foundation::HGLOBAL);
 
 impl DropFiles {
-    fn new(paths: &[PathBuf]) -> io::Result<Self> {
+    fn new<'a>(paths: impl IntoIterator<Item = &'a PathBuf>) -> io::Result<Self> {
         use windows_sys::Win32::System::Memory::{
             GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock,
         };

@@ -132,11 +132,50 @@ impl FileDrag {
         self.0.get()
     }
 
+    /// Only paths in the native filesystem can be opened by another application.
+    /// Resolve them from the drag snapshot, even if the marks have since changed.
+    pub(super) fn native_paths(&self, cx: &App) -> Option<FileDragPaths> {
+        let files = self.files()?;
+        let owner = files.pane.upgrade()?;
+        let pane = owner.read(cx);
+        if !pane.ready()
+            || !Arc::ptr_eq(&pane.folder.source, &files.folder.source)
+            || pane.folder.path != files.folder.path
+            || !(files.folder.source.as_ref() as &dyn std::any::Any)
+                .is::<itinavis_files::LocalFiles>()
+            || files
+                .entries
+                .iter()
+                .any(|e| !e.path.is_absolute() || e.kind == Kind::Other)
+        {
+            return None;
+        }
+        Some(FileDragPaths::new(
+            files
+                .entries
+                .iter()
+                .map(|e| (e.path.clone(), e.kind == Kind::Folder)),
+        ))
+    }
+
+    #[cfg(windows)]
+    pub(super) fn offer_to_shell(&self, win: &Window, cx: &mut App) {
+        if !Bounds::new(Point::default(), win.viewport_size()).contains(&win.mouse_position())
+            && let Some(paths) = self.native_paths(cx)
+            && let Some(owner) = self.files().and_then(|files| files.pane.upgrade())
+        {
+            owner.update(cx, |_, cx| {
+                cx.emit(PaneEvent::DragLocalFiles(Arc::new(paths)))
+            });
+        }
+    }
+
     pub(super) fn start(
         &self,
         origin: &WeakEntity<FilePane>,
         index: usize,
         path: &Path,
+        _win: &Window,
         cx: &mut App,
     ) -> Entity<DragCaption> {
         let mut name = String::new();
@@ -170,6 +209,10 @@ impl FileDrag {
                 }
             }
         }
+        // The first motion can cross both the drag threshold and the window
+        // edge. GPUI starts reporting on_drag_move only on the next motion.
+        #[cfg(windows)]
+        self.offer_to_shell(_win, cx);
         cx.new(|_| DragCaption(name))
     }
 }

@@ -227,6 +227,97 @@ impl FileSource for Remote {
     }
 }
 
+#[cfg(windows)]
+#[gpui_kit::test]
+async fn file_drag_outside_offers_only_local_paths_once(cx: &mut TestAppContext) {
+    use super::OutgoingFiles;
+    use gpui_kit::{MouseButton, MouseDownEvent, MouseMoveEvent, point, px};
+
+    let temp = tempfile::tempdir().unwrap();
+    let source = folder(temp.path(), "source");
+    let dir = folder(&source.path, "папка").path;
+    let marked = source.path.join("с пробелами.txt");
+    let other = source.path.join("other.txt");
+    fs::write(&marked, "alpha").unwrap();
+    fs::write(&other, "beta").unwrap();
+    let (window, w) = workspace(cx, &source).await;
+    cx.update(|cx| cx.set_global(OutgoingFiles::default()));
+    for path in [&dir, &marked] {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click(Arc::<Path>::from(path.as_path()), cx);
+            win.press("space", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    let drag = |cx: &mut TestAppContext, window, path: &Path, cancel: bool, direct: bool| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let start = win.find(Arc::<Path>::from(path)).bounds().center();
+            win.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    position: start,
+                    button: MouseButton::Left,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            let motion = |x| {
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    position: point(x, start.y),
+                    pressed_button: Some(MouseButton::Left),
+                    ..Default::default()
+                })
+            };
+            if direct {
+                win.dispatch_event(motion(px(-10.)), cx);
+                return;
+            }
+            let count = cx.global::<OutgoingFiles>().0.len();
+            win.dispatch_event(motion(start.x + px(16.)), cx);
+            assert!(cx.has_active_drag());
+            assert_eq!(cx.global::<OutgoingFiles>().0.len(), count);
+            if cancel {
+                win.press("escape", cx);
+                assert!(!cx.has_active_drag());
+            }
+            win.dispatch_event(motion(px(-10.)), cx);
+            win.dispatch_event(motion(px(-20.)), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            if cx.has_active_drag() {
+                win.press("escape", cx);
+            }
+            assert!(!win.has_active_dialog(cx));
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    drag(cx, window, &marked, true, false);
+    drag(cx, window, &other, false, false);
+    drag(cx, window, &marked, false, false);
+    drag(cx, window, &other, false, true);
+    let remote = Location {
+        source: Arc::new(Remote),
+        path: source.path.clone(),
+    };
+    let (remote_window, _) = workspace(cx, &remote).await;
+    drag(cx, remote_window, &other, false, false);
+    cx.update(|cx| {
+        let offered = &cx.global::<OutgoingFiles>().0;
+        assert_eq!(offered.len(), 3);
+        assert_eq!(offered[0], offered[2]);
+        assert_eq!(offered[0].entries(), [(other, false)]);
+        assert_eq!(offered[1].entries(), [(dir, true), (marked, false)]);
+        assert!(w.read(cx).transfers.jobs.is_empty());
+    });
+}
+
 #[gpui_kit::test]
 async fn explorer_toolbar_copies_files_even_with_command_line_focus(cx: &mut TestAppContext) {
     use gpui_kit::{px, size};

@@ -485,6 +485,8 @@ impl Workspace {
                 PaneEvent::CloseActivity => workspace.close_tab(id, win, cx),
                 PaneEvent::ExpandActivity => workspace.select_tab(id, win, cx),
                 PaneEvent::DropFiles(drop) => workspace.drop_on_folder(id, drop, win, cx),
+                #[cfg(windows)]
+                PaneEvent::DragLocalFiles(paths) => workspace.drag_files_out(paths, win, cx),
                 PaneEvent::Reveal => {
                     if !win.is_window_active() {
                         win.activate_window();

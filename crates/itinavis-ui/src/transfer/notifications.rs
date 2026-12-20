@@ -2,6 +2,12 @@ mod drag;
 mod exchange;
 mod panes;
 
+#[cfg(windows)]
+#[derive(Default)]
+pub(super) struct OutgoingFiles(pub Vec<gpui_kit::FileDragPaths>);
+#[cfg(windows)]
+impl gpui_kit::Global for OutgoingFiles {}
+
 use super::{
     Collision, CopyProgress, Entry, LocalFiles, Location, Manifest, Options, Status, TaskAction,
     Transfer, Workspace, bind_keys, format_size, label,
