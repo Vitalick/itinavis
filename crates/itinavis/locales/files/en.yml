@@ -41,7 +41,6 @@ files:
   list: "File list"
   mkdir: "New folder…"
   more_actions: "More actions"
-  more_options: "Show more options"
   name_exists: "This name is already in use. Choose another."
   name_invalid: "Enter a valid name without a path."
   new_name: "New name"

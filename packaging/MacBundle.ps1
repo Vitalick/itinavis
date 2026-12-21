@@ -93,7 +93,7 @@ function New-ItinavisMacBundle([string]$Stage, [string]$Release, [string]$Versio
     <key>CFBundleExecutable</key><string>itinavis-ui</string>
     <key>CFBundleIconFile</key><string>Itinavis.icns</string>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSAppleEventsUsageDescription</key><string>Itinavis asks Finder to open the Trash when you select it in the drive list.</string>
+    <key>NSAppleEventsUsageDescription</key><string>Itinavis asks Finder to open the Trash and uses Finder and System Events to show menus for selected files and drives.</string>
 </dict>
 </plist>
 "@

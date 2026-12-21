@@ -19,15 +19,15 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 ### System context menus for local files and folders
 
-**IN PROGRESS**
+**CHECKING**
 
-**Windows 11.** With **System menu** enabled, the first right-click currently opens a square-cornered popup that Itinavis builds from at most five commands. **Show more options** already opens the classic Windows menu. Keep that behavior.
+**Windows.** With **System menu** enabled, open the full classic File Explorer menu for the selection on the first right-click. Include available shell extensions without a five-command popup or a separate File Explorer window.
 
-Replace the initial popup with the modern Windows 11 File Explorer context menu. A single right-click should show the native layout, the row of icons for common actions such as **Cut**, **Copy**, **Paste** and **Delete**, and the commands and shell extensions available for the selection.
+**macOS.** Open Finder’s selection menu with **Share**, **Open With**, **Quick Actions** and **Services** where available. Keep the basic application menu available if automation is denied.
 
-**macOS.** Itinavis currently builds a short menu with **Open**, **Show in Finder**, **Copy** and **Copy Path**. Use the full system context menu for the selection, including **Share**, **Open With**, **Quick Actions** and **Services** where available.
-
-**Verification.** On Windows 11 and macOS, compare the first menu with File Explorer or Finder for the same file, folder and multiple selection. Copy several files through the new menu and paste them into another folder. All selected files should appear there.
+- [x] Windows 11 - in 0.4.5, opening and dismissing the full menu for a test file, a folder and two files showed 27, 33 and 26 entries respectively. Copy was available in all three menus. Windows Shell copied both selected files and the test verified their contents.
+- [ ] Windows 11 - use **Copy** in the actual menu and **Ctrl+V** in another folder. The test used the same Shell objects without replacing the user’s clipboard.
+- [ ] macOS - grant Accessibility and Automation access to Finder and System Events. Compare the first menu for a file, folder and multiple selection with Finder and copy multiple files using the menu and **⌘V**. Verify the fallback menu without permission.
 
 ### System context menus for drives
 

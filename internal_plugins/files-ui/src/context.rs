@@ -4,7 +4,7 @@ use gpui_kit::component::menu::PopupMenu;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
-mod macos;
+pub(crate) mod macos;
 
 impl FilePane {
     pub(super) fn focus_context(&mut self, i: usize, cx: &mut Context<Self>) {

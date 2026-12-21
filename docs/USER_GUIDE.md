@@ -223,7 +223,11 @@ Click a drive button or use the selector for more drives. The active drive shows
 | F8 / Delete | Review the list and choose recycling or confirm permanent deletion. |
 | Ctrl+Down | Focus the local command line or switch from SFTP to the linked SSH terminal. |
 
-**System menu.** Windows loads menu handlers in the background. Choose **Show more options** in the compact menu for all Shell commands. If the compact menu is unavailable, the full menu opens directly. On macOS, use **Show in Finder** for selected items. On Linux, the desktop file manager handles **Show in file manager** and **Properties** above the Itinavis commands.
+**System menu.** On Windows, the first right-click opens the full classic File Explorer menu with shell extensions. On macOS, for the full Finder menu, allow Itinavis to control Finder and System Events under **System Settings > Privacy & Security > Automation** and grant **Accessibility** access. Basic Itinavis commands remain available without permission.
+
+1. Under mouse settings, select **File and folder context menu > System menu**.
+2. Mark files in a local folder and right-click one of them. In selection mode, hold the button until the menu appears.
+3. Check that the commands apply to the entire selection. On macOS, Finder opens a window with those items selected. On Linux, **Show in file manager** and **Properties** appear above the Itinavis commands.
 
 Search, size maps and batch rename open beside the source folder in the same tab strip. Click a tab to switch back and forth. You can drag each tab independently.
 

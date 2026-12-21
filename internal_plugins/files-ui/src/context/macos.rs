@@ -25,7 +25,7 @@ define_class!(
     }
 );
 
-fn choose(mtm: MainThreadMarker, items: &[&str]) -> Option<usize> {
+pub(crate) fn choose(mtm: MainThreadMarker, items: &[&str]) -> Option<usize> {
     let target = ItinavisFileMenuTarget::alloc(mtm).set_ivars(Cell::new(None));
     // SAFETY: the target has initialized ivars and inherits NSObject's init.
     let target: Retained<ItinavisFileMenuTarget> = unsafe { msg_send![super(target), init] };
@@ -44,6 +44,20 @@ fn choose(mtm: MainThreadMarker, items: &[&str]) -> Option<usize> {
     }
     menu.popUpMenuPositioningItem_atLocation_inView(None, NSEvent::mouseLocation(), None);
     target.ivars().get()
+}
+
+// Finder provides extension actions and Services for the actual selection.
+// Arguments remain separate from the script, including paths with quotes.
+pub(crate) fn show_in_finder(paths: Vec<PathBuf>) -> bool {
+    !paths.is_empty()
+        && paths
+            .iter()
+            .all(|p| p.is_absolute() && p.to_str().is_some())
+        && std::process::Command::new("/usr/bin/osascript")
+            .args(["-l", "JavaScript", "-e", include_str!("finder.js"), "--"])
+            .args(paths)
+            .output()
+            .is_ok_and(|out| out.status.success() && out.stdout.trim_ascii() == b"shown")
 }
 
 impl FilePane {
@@ -74,9 +88,37 @@ impl FilePane {
             items.push("common.refresh");
         }
         let folder = self.folder.path.clone();
+        let selection = self
+            .menu_paths(path)
+            .into_iter()
+            .map(Path::to_owned)
+            .collect();
         let path = path.map(Path::to_owned);
         let marks = self.marked.clone();
         cx.spawn_in(win, async move |owner, cx| {
+            if path.is_some() {
+                if cx
+                    .background_executor()
+                    .spawn(async move { show_in_finder(selection) })
+                    .await
+                {
+                    return;
+                }
+                // Permission may have been denied, or focus may have moved
+                // while the system displayed a consent prompt.
+                if !owner
+                    .update_in(cx, |pane, win, cx| {
+                        win.is_window_active()
+                            && pane.use_system_menu()
+                            && pane.folder.path == folder
+                            && pane.marked == marks
+                            && pane.current().map(|e| &e.path) == path.as_ref()
+                    })
+                    .unwrap_or(false)
+                {
+                    return;
+                }
+            }
             let Some(key) = choose(mtm, &items).and_then(|i| items.get(i).copied()) else {
                 return;
             };
