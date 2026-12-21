@@ -150,6 +150,59 @@ fn cursor(pane: &FilePane) -> &Path {
 }
 
 #[gpui_kit::test]
+fn native_drag_offers_only_local_files_and_folders(cx: &mut TestAppContext) {
+    use std::fs;
+
+    let temp = tempfile::tempdir().unwrap();
+    let local = Location {
+        source: Arc::new(LocalFiles),
+        path: temp.path().to_owned(),
+    };
+    let folder = local.path.join("folder");
+    let file = local.path.join("100% #1.txt");
+    let zip_path = local.path.join("other.zip");
+    fs::create_dir(&folder).unwrap();
+    fs::write(&file, b"copy").unwrap();
+    let mut zip = zip::ZipWriter::new(fs::File::create(&zip_path).unwrap());
+    zip.start_file("member.txt", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    drop(zip.finish().unwrap());
+
+    let mut drag = |location: Location, path: &Path, marked: &[&Path]| {
+        let pane = cx.new(|cx| FilePane::new(location, PaneOptions::default(), cx));
+        cx.run_until_parked();
+        let index = pane.update(cx, |p, _| {
+            for mark in marked {
+                let i = p.entries.iter().position(|e| e.path == *mark).unwrap();
+                p.toggle_mark(i);
+            }
+            p.entries.iter().position(|e| e.path == path).unwrap()
+        });
+        cx.update(|cx| {
+            let drag = super::FileDrag::default();
+            drag.start(&pane.downgrade(), index, path, cx);
+            drag.files().unwrap().native_paths(cx)
+        })
+    };
+    let marks = [folder.as_path(), file.as_path()];
+    assert_eq!(
+        drag(local.clone(), &file, &marks).unwrap().entries(),
+        [(folder.clone(), true), (file.clone(), false)]
+    );
+    assert_eq!(
+        drag(local.clone(), &zip_path, &marks).unwrap().entries(),
+        [(zip_path.clone(), false)]
+    );
+    assert_eq!(
+        drag(local, &folder, &[]).unwrap().entries(),
+        [(folder, true)]
+    );
+    let archive = super::archive::open(&zip_path, None).unwrap();
+    assert!(drag(archive, Path::new("/member.txt"), &[]).is_none());
+    assert!(drag(root(Arc::default()), Path::new("/root/a.log"), &[]).is_none());
+}
+
+#[gpui_kit::test]
 fn archive_visits_restore_nested_sources_cursors_and_history(cx: &mut TestAppContext) {
     use super::archive;
     use std::{fs::File, io::Write};
