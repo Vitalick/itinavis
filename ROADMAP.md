@@ -19,6 +19,8 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 ### System context menus for local files and folders
 
+**IN PROGRESS**
+
 **Windows 11.** With **System menu** enabled, the first right-click currently opens a square-cornered popup that Itinavis builds from at most five commands. **Show more options** already opens the classic Windows menu. Keep that behavior.
 
 Replace the initial popup with the modern Windows 11 File Explorer context menu. A single right-click should show the native layout, the row of icons for common actions such as **Cut**, **Copy**, **Paste** and **Delete**, and the commands and shell extensions available for the selection.
@@ -50,6 +52,8 @@ Show the full set of commands available for that drive in its current state.
 
 ### Eject button for drives and disk images on macOS
 
+**IN PROGRESS**
+
 In the **Finder** and **Places** layouts, show an **Eject** button to the right of each external drive or mounted disk image in the **Locations** section of the sidebar when macOS allows ejection. The button runs the same command as the drive menu without opening the volume.
 
 **Verification.** On a Mac, connect an external drive and mount a DMG. Use the button to eject the image. Only the image volume should disappear from the list. If macOS refuses to eject a busy external drive, show the reason and keep the drive listed.
@@ -66,9 +70,14 @@ Open the current user's **Trash** (**Recycle Bin** on Windows) from the local pa
 
 ### Applications shortcut in the macOS DMG
 
+**CHECKING**
+
 Keep the Itinavis icon and the arrow pointing to the shortcut for `/Applications`. Show the standard Applications folder icon in place of the dotted square. The same DMG should display the folder name exactly as Finder shows it in any macOS interface language. Use the user's system language when the image opens. The path remains `/Applications`.
 
 **Verification.** Open the same DMG in light and dark mode with several macOS languages, for example English, Russian and Japanese. After changing the language, remount the image and compare the shortcut label and icon with the folder in Finder. Open the shortcut and drag Itinavis onto it. The application should appear in `/Applications`.
+
+- [x] Windows - 0.4.5 packaging tests checked the arrow background, the link target and the display name check using a simulated mount.
+- [ ] macOS - build and mount the DMG on a Mac. Check the actual Finder icon, localized name and drag installation as described above. AppKit and Finder were unavailable on Windows.
 
 ## 0.4.6 - Confirmation and terminal settings
 

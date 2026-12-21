@@ -302,6 +302,8 @@ class PackageTests(unittest.TestCase):
         mounted = self.root / "mounted"
 
         def run(command, **kwargs):
+            if command[-2:] == ["background", self.root / "arrow.tiff"]:
+                (self.root / "arrow.tiff").write_bytes(b"arrow only")
             if command[:2] == ["hdiutil", "attach"]:
                 shutil.copytree(volume, mounted, symlinks=True)
 
@@ -309,7 +311,7 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(settings["files"], [str(volume / "Itinavis.app")])
             self.assertEqual(settings["symlinks"], {"Applications": "/Applications"})
             self.assertNotIn("Itinavis.app", settings.get("hide_extensions", []))
-            self.assertEqual(settings["background"], "builtin-arrow")
+            self.assertEqual(Path(settings["background"]).read_bytes(), b"arrow only")
             self.assertEqual(settings["window_rect"][1], (640, 240))
             self.assertEqual(settings["icon_size"], 128)
             self.assertEqual(settings["icon_locations"], {"Itinavis.app": (140, 120), "Applications": (500, 120)})
@@ -327,11 +329,9 @@ class PackageTests(unittest.TestCase):
         with (
             patch("native.subprocess.run", side_effect=run) as commands,
             patch.dict("sys.modules", {"dmgbuild": builder, "ds_store": store}),
-            patch("native.distribution") as metadata,
             patch("native.os.readlink", return_value="/Applications"),
             patch("native.check_cli", side_effect=ValueError("test launch")),
         ):
-            metadata.return_value.read_text.return_value = "background license"
             with self.assertRaisesRegex(ValueError, "test launch"):
                 native.dmg(self.package, self.root / "fixture.dmg", modules)
             view["arrangeBy"] = "name"
@@ -342,7 +342,10 @@ class PackageTests(unittest.TestCase):
         commands.assert_called_with(["hdiutil", "detach", mounted], check=True)
         self.assertEqual({p.name for p in volume.iterdir()}, {"Applications", "Itinavis.app", ".background.tiff"})
         resources = volume / "Itinavis.app/Contents/Resources"
-        self.assertIn("background license", (resources / "ThirdPartyNotices.txt").read_text("utf-8"))
+        commands.assert_any_call(["/usr/bin/osascript", "-l", "JavaScript", native.HERE / "dmg.js",
+                                  "verify", mounted / "Applications"], check=True)
+        self.assertEqual((resources / "ThirdPartyNotices.txt").read_bytes(),
+                         (self.package / "ThirdPartyNotices.txt").read_bytes())
         self.assertEqual({p.name for p in resources.iterdir()}, {*native.NOTICES, "Itinavis.icns"})
 
     def test_public_downloads_are_four_native_files(self):

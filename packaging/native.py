@@ -1,6 +1,5 @@
 """Create native packages from the verified release staging directory."""
 import hashlib
-from importlib.metadata import distribution
 import json
 import os
 from pathlib import Path
@@ -267,6 +266,10 @@ def msi(stage, path, modules, version, wix, extensions):
 DMG_LOCATIONS = {"Itinavis.app": (140, 120), "Applications": (500, 120)}
 
 
+def dmg_artwork(action, path):
+    subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", HERE / "dmg.js", action, path], check=True)
+
+
 def verify_finder_layout(mount):
     from ds_store import DSStore
 
@@ -279,6 +282,7 @@ def verify_finder_layout(mount):
                 or not (mount / ".background.tiff").is_file()
                 or window["ShowSidebar"] or window["ShowToolbar"]):
             raise ValueError("Unexpected Finder layout in DMG")
+    dmg_artwork("verify", mount / "Applications")
 
 
 def dmg(stage, path, modules):
@@ -291,10 +295,8 @@ def dmg(stage, path, modules):
     for name in NOTICES:
         shutil.copyfile(stage / name, app / "Contents/Resources" / name)
     resources = app / "Contents/Resources"
-    # The built-in arrow background ships in the image.
-    with (resources / "ThirdPartyNotices.txt").open("a", encoding="utf-8") as file:
-        file.write("\ndmgbuild (DMG background)\n")
-        file.write(distribution("dmgbuild").read_text("licenses/LICENSE"))
+    background = scratch / "arrow.tiff"
+    dmg_artwork("background", background)
     binaries = volume / MAC_BIN
     for code in [*sorted((binaries / "plugins").glob("*.dylib")), binaries / "itinavis-cli", app]:
         subprocess.run(["codesign", "--force", "--sign", "-", code], check=True)
@@ -302,7 +304,7 @@ def dmg(stage, path, modules):
     build_dmg(str(path), "Itinavis", settings={
         "format": "UDZO", "files": [str(app)], "symlinks": {"Applications": "/Applications"},
         "icon": str(resources / "Itinavis.icns"),
-        "background": "builtin-arrow", "window_rect": ((100, 100), (640, 240)),
+        "background": str(background), "window_rect": ((100, 100), (640, 240)),
         "default_view": "icon-view", "arrange_by": None, "icon_locations": DMG_LOCATIONS,
         "icon_size": 128, "text_size": 14, "show_toolbar": False, "show_sidebar": False,
     })
