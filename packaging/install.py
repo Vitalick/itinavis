@@ -1,4 +1,8 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11.4"
+# dependencies = []
+# ///
 """Per-user installer for staged Unix builds and migration tests."""
 import argparse
 import hashlib

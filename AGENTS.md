@@ -56,6 +56,7 @@ Changes since vA.B.C
 
 ## Local work
 
+- On every OS, run Python scripts with `uv run path/to/script.py`. Declare the Python version and dependencies in each entry point's PEP 723 block. Keep local commands, CI and Docker free of manual virtual environment setup.
 - Use only the workspace's `target/debug` and `target/release` for builds, tests and checks. Reuse these directories to limit SSD writes and disk usage. Never create or use alternate target directories, even for temporary builds or when an executable is locked. Leave all other target directories untouched.
 - Read `private/AGENTS.md` before working with private materials when that file is available.
 - Keep the `/private/` directory ignored by Git and out of distributed artifacts. Preserve required license notices and attribution for any code that is later reused.

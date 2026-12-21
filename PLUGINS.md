@@ -110,7 +110,7 @@ To install a map provider, use `"kind":"content","adapter":"size-map"` with the 
 
 ## Share a service between native plugins
 
-Update the applications and network modules together when switching from an older package. A selective build such as `python3 packaging/build.py plugins --name http` (macOS/Linux) or `./packaging/Build-Plugins.ps1 -Name http` (Windows) stages `network`, `webdav` and `http` in dependency order. Disabling `network` blocks S3, WebDAV and HTTP on the next launch. FTP, FTPS, SSH and SFTP remain independent of it.
+Update the applications and network modules together when switching from an older package. A selective build such as `uv run packaging/build.py plugins --name http` (macOS/Linux) or `./packaging/Build-Plugins.ps1 -Name http` (Windows) stages `network`, `webdav` and `http` in dependency order. Disabling `network` blocks S3, WebDAV and HTTP on the next launch. FTP, FTPS, SSH and SFTP remain independent of it.
 
 The UI and CLI each supply the TLS client for their process through `itinavis-tls-sdk`. The built-in implementation owns Rustls, Ring, certificate validation and TLS sessions. The plugin owns the socket. The HTTP service provides a single runtime, separate connection pools and streaming responses through `itinavis-network-sdk`. The caller controls credentials, request signing and redirects. A network service handles sensitive headers and data, so install only trusted modules. SSH uses its own protocol implementation. Rendering stays in the GUI application.
 
@@ -120,7 +120,7 @@ Declare each directly used provider in `requires` or `optional` in the consumer'
 
 ## Update a native module
 
-On macOS and Linux, run `python3 packaging/build.py plugins` before testing. Use `--release` for release builds, `--offline` to use cached dependencies and `--name ssh` for a single plugin. On Windows, use `./packaging/Build-Plugins.ps1` with `-Release`, `-Offline` or `-Name ssh`. The scripts install libraries in the selected Cargo profile's `plugins/` directory. Restart Itinavis to load the new version.
+On macOS and Linux, run `uv run packaging/build.py plugins` before testing. Use `--release` for release builds, `--offline` to use cached dependencies and `--name ssh` for a single plugin. On Windows, use `./packaging/Build-Plugins.ps1` with `-Release`, `-Offline` or `-Name ssh`. The scripts install libraries in the selected Cargo profile's `plugins/` directory. Restart Itinavis to load the new version.
 
 `crates/` contains the host, CLI, configuration and runtime registry. SDK crates and native contracts live in `sdk/`. Built-in modules keep their metadata with the implementation in `internal_plugins/`. In `plugins/`, related crates share a prefix, for example `ssh`, `ssh-client` and `ssh-plugin`. A native provider includes its `metadata.json` in the library via `register!`. List each supported type in `kinds`. Native code can read its current preferences with `sdk::setting` and `sdk::setting_bool`.
 

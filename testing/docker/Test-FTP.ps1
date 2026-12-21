@@ -23,9 +23,9 @@ export DEBIAN_FRONTEND=noninteractive
 printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d
 chmod +x /usr/sbin/policy-rc.d
 apt-get -qq -o Acquire::Retries=1 update
-apt-get -qq install --no-install-recommends proftpd-core proftpd-mod-crypto openssl python3
+apt-get -qq install --no-install-recommends proftpd-core proftpd-mod-crypto openssl
 mkdir -p /srv/ftp/archive /run/proftpd
-python3 -c 'open("/srv/ftp/archive/probe file.bin", "wb").write(bytes(range(256))*16)'
+LC_ALL=C awk 'BEGIN { for (i = 0; i < 4096; i++) printf "%c", i % 256 }' > '/srv/ftp/archive/probe file.bin'
 umask 077
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=Itinavis-test-CA \
   -keyout /tmp/ca.key -out /tmp/ca.pem 2>/dev/null

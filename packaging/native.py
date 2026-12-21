@@ -76,6 +76,7 @@ def portable(stage, path, modules):
 
 
 WIX = "http://wixtoolset.org/schemas/v4/wxs"
+WIX_VERSION = "5.0.2"
 WIX_EXTENSIONS = ("WixToolset.UI.wixext", "WixToolset.Util.wixext")
 PLUGIN_NAMES = {
     "analysis": "Disk usage analysis", "compat": "Compatibility plugins",
@@ -200,21 +201,60 @@ def wix_source(stage, version, modules):
     return ET.ElementTree(root), files
 
 
-def msi(stage, path, modules, version):
-    scratch = stage.parent
-    local = scratch.parent / "wix/wix.exe"
-    wix = local if local.is_file() else "wix"
-    source, files = wix_source(stage, version, modules)
-    source.write(scratch / "package.wxs", encoding="utf-8", xml_declaration=True)
+def wix_env():
+    # WiX 5 targets .NET 6. Roll forward for this tool only, including on SDKs
+    # that do not support the tool install --allow-roll-forward flag.
+    return dict(os.environ, DOTNET_ROLL_FORWARD="Major")
+
+
+def wix_version(wix):
+    if not wix.is_file():
+        return None
+    try:
+        result = subprocess.run([wix, "--version"], env=wix_env(), capture_output=True, text=True)
+    except OSError:
+        return None
+    return result.stdout.strip().partition("+")[0] if not result.returncode else None
+
+
+def ensure_wix(target):
+    """Keep the MSI tool and both extensions local to the build."""
+    wix = target / "release/wix/wix.exe"
+    previous = target / "wix/wix.exe"
+    if not wix.is_file() and wix_version(previous) == WIX_VERSION:
+        wix = previous
+    if not wix.is_file():
+        dotnet = shutil.which("dotnet")
+        if not dotnet:
+            raise SystemExit("Building an MSI requires the .NET SDK 8 or later. "
+                             "Install the SDK, check dotnet --list-sdks and retry.")
+        command = [dotnet, "tool", "install", "wix", "--version", WIX_VERSION, "--tool-path", wix.parent]
+        if subprocess.run(command).returncode or not wix.is_file():
+            raise SystemExit(f"Could not install WiX {WIX_VERSION}. Check the .NET SDK and NuGet access.")
+    if wix_version(wix) != WIX_VERSION:
+        raise SystemExit(f"Expected WiX {WIX_VERSION} at {wix}. Check the tool and the .NET runtime.")
+
     extensions = []
     for name in WIX_EXTENSIONS:
-        dll = local.parent / ".wix/extensions" / name / "5.0.2/wixext5" / (name + ".dll")
-        extensions.extend(["-ext", dll if dll.is_file() else name])
+        dll = wix.parent / ".wix/extensions" / name / WIX_VERSION / "wixext5" / (name + ".dll")
+        if not dll.is_file():
+            package = f"{name}/{WIX_VERSION}"
+            result = subprocess.run([wix, "extension", "add", package], cwd=wix.parent, env=wix_env())
+            if result.returncode or not dll.is_file():
+                raise SystemExit(f"Could not install WiX extension {package}. Check NuGet access.")
+        extensions.extend(["-ext", dll])
+    return wix, extensions
+
+
+def msi(stage, path, modules, version, wix, extensions):
+    scratch = stage.parent
+    source, files = wix_source(stage, version, modules)
+    source.write(scratch / "package.wxs", encoding="utf-8", xml_declaration=True)
     subprocess.run([wix, "build", "-arch", "x64", *extensions, "-o", path, "-intermediateFolder", "obj",
-                    "package.wxs"], cwd=scratch, check=True)
+                    "package.wxs"], cwd=scratch, env=wix_env(), check=True)
     # Inspect the embedded cabinet without installing on the build host.
     subprocess.run([wix, "msi", "decompile", path, "-x", "payload", "-o", "check.wxs"],
-                   cwd=scratch, check=True)
+                   cwd=scratch, env=wix_env(), check=True)
     extracted = scratch / "payload/File"
     if {p.name for p in extracted.iterdir()} != set(files):
         raise ValueError("Incorrect MSI cabinet contents")

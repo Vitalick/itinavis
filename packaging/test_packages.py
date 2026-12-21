@@ -1,3 +1,7 @@
+# /// script
+# requires-python = ">=3.11.4"
+# dependencies = []
+# ///
 import contextlib
 import hashlib
 import io
@@ -5,6 +9,7 @@ import os
 from pathlib import Path
 import plistlib
 import shutil
+import subprocess
 import tempfile
 import unittest
 import zipfile
@@ -12,6 +17,7 @@ from unittest.mock import MagicMock, patch
 
 import build
 import install
+import legacy
 import native
 import distribute
 import release
@@ -219,34 +225,74 @@ class PackageTests(unittest.TestCase):
             expected.add(".DirIcon")
         self.assertEqual(files, expected)
 
-    def test_macos_packaging_uses_local_environment_if_needed(self):
-        with (
-            patch.object(build, "ROOT", self.root),
-            patch("build.find_spec") as find,
-            patch("build.os.execv") as restart,
-        ):
-            build.require_dmgbuild()
-            restart.assert_not_called()
-            find.return_value = None
-            with self.assertRaisesRegex(SystemExit, "dmgbuild==1.6.7"):
-                build.require_dmgbuild()
-            python = self.root / "target/dmg-venv/bin/python"
-            python.parent.mkdir(parents=True)
-            python.touch()
-            build.require_dmgbuild()
-            restart.assert_called_once_with(python, [str(python), *build.sys.argv])
-            with patch("build.sys.prefix", str(python.parent.parent)), self.assertRaisesRegex(SystemExit, "dmgbuild"):
-                build.require_dmgbuild()
+    def test_wix_setup_reuses_the_tool_and_repairs_a_missing_extension(self):
+        def install_tool(command, **kwargs):
+            if command[0] == "dotnet":
+                self.assertEqual(command[1:6], ["tool", "install", "wix", "--version", native.WIX_VERSION])
+                folder = command[command.index("--tool-path") + 1]
+                folder.mkdir(parents=True)
+                (folder / "wix.exe").touch()
+            else:
+                self.assertEqual(command[0], kwargs["cwd"] / "wix.exe")
+                self.assertEqual(command[1:3], ["extension", "add"])
+                name, version = command[3].split("/")
+                folder = kwargs["cwd"] / ".wix/extensions" / name / version / "wixext5"
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / (name + ".dll")).touch()
+            return subprocess.CompletedProcess(command, 0)
 
-    def test_macos_041_packaging_backport(self):
+        with patch("native.shutil.which", return_value="dotnet"), \
+                patch("native.wix_version", side_effect=lambda path: native.WIX_VERSION if path.exists() else None), \
+                patch("native.subprocess.run", side_effect=install_tool) as run:
+            wix, extensions = native.ensure_wix(self.root)
+            self.assertEqual(wix, self.release / "wix/wix.exe")
+            self.assertEqual(run.call_count, 3)
+            self.assertEqual([dll.stem for dll in extensions[1::2]], list(native.WIX_EXTENSIONS))
+            run.reset_mock()
+            self.assertEqual(native.ensure_wix(self.root), (wix, extensions))
+            run.assert_not_called()
+            extensions[-1].unlink()
+            native.ensure_wix(self.root)
+            self.assertEqual(run.call_count, 1)
+            self.assertTrue(extensions[-1].is_file())
+
+    def test_wix_version_accepts_build_metadata(self):
+        tool = self.root / "wix.exe"
+        tool.touch()
+        with patch("native.subprocess.run", return_value=subprocess.CompletedProcess([], 0, "5.0.2+aa65968c\n")):
+            self.assertEqual(native.wix_version(tool), "5.0.2")
+
+    def test_wix_reports_missing_sdk_and_failed_install(self):
+        with patch("native.shutil.which", return_value=None), self.assertRaisesRegex(SystemExit, ".NET SDK"):
+            native.ensure_wix(self.root)
+        with patch("native.shutil.which", return_value="dotnet"), \
+                patch("native.subprocess.run", return_value=subprocess.CompletedProcess([], 1)), \
+                self.assertRaisesRegex(SystemExit, "NuGet"):
+            native.ensure_wix(self.root)
+
+    @patch("legacy.sys.platform", "darwin")
+    def test_macos_packaging_backport(self):
         script = self.root / "packaging/native.py"
         script.parent.mkdir()
         original = b'        "icon": "test.icns", "hide_extensions": [app.name],\n'
         script.write_bytes(original)
-        distribute.prepare_mac_package(self.root, "0.4.2")
+        old = script.with_name("build.py")
+        old.write_bytes(b"pass\n")
+        legacy.prepare(self.root, self.release, "0.4.2")
+        self.assertIn(b"dmgbuild==1.6.7", old.read_bytes())
         self.assertEqual(script.read_bytes(), original)
-        distribute.prepare_mac_package(self.root, "0.4.1")
+        old.write_bytes(b"pass\n")
+        legacy.prepare(self.root, self.release, "0.4.1")
         self.assertEqual(script.read_bytes(), b'        "icon": "test.icns",\n')
+
+    @patch("legacy.sys.platform", "win32")
+    def test_legacy_windows_uses_the_prepared_wix_directory(self):
+        script = self.root / "packaging/native.py"
+        script.parent.mkdir()
+        script.write_bytes(b'local = scratch.parent / "wix/wix.exe"')
+        with patch("legacy.ensure_wix", return_value=(self.release / "wix/wix.exe", [])):
+            legacy.prepare(self.root, self.root, "0.4.2")
+        self.assertEqual(script.read_bytes(), b'local = scratch.parent / "release/wix/wix.exe"')
 
     def test_dmg_layout_and_detach_on_failed_launch(self):
         modules = self.stage(mac=True)
@@ -349,3 +395,7 @@ class PackageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "already published"):
                 distribute.publish(self.root, "abc", "1.2.3", "stable")
             run.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -9,7 +9,7 @@
 Подготовьте [Windows](#windows), [macOS](#macos) или [Linux](#linux). Один раз соберите отладочные плагины из корня репозитория.
 
 - Windows (PowerShell 7) - `./packaging/Build-Plugins.ps1`
-- macOS и Linux (терминал) - `python3 packaging/build.py plugins`
+- macOS и Linux (терминал) - `uv run packaging/build.py plugins`
 
 Запустите приложение командой `cargo run --locked -p itinavis-ui`.
 
@@ -17,11 +17,12 @@
 
 ## Локальная сборка
 
-Установите [Rust с Cargo](https://rust-lang.org/tools/install/) 1.100 или новее. Выполняйте команды из каталога с корневым `Cargo.toml`. Для скриптов macOS и Linux нужен Python 3.9 или новее.
+Установите [Rust с Cargo](https://rust-lang.org/tools/install/) 1.100 или новее и [uv](https://docs.astral.sh/uv/getting-started/installation/). Выполняйте команды из каталога с корневым `Cargo.toml`. На всех трёх ОС `uv run` подбирает версию Python и зависимости из блока в начале каждого скрипта. Создавать или активировать виртуальное окружение вручную не нужно.
 
 ```sh
 rustc -vV
 cargo --version
+uv --version
 ```
 
 ### Windows
@@ -30,7 +31,7 @@ cargo --version
 
 ### macOS
 
-По [требованиям GPUI Kit](https://gpui-kit.com/docs/installation/) нужна macOS 15 или новее. При необходимости выполните `xcode-select --install`. Проверьте инструменты разработчика командой `xcode-select -p`, версию Python командой `python3 --version`.
+По [требованиям GPUI Kit](https://gpui-kit.com/docs/installation/) нужна macOS 15 или новее. При необходимости выполните `xcode-select --install`. Проверьте инструменты разработчика командой `xcode-select -p`.
 
 В Терминале проверьте строку `host` в выводе `rustc -vV`. На Apple Silicon нужна `aarch64-apple-darwin`. Собирайте приложение и плагины в одной оболочке для одной архитектуры. Скрипт упаковки берёт архитектуру из строки `host`, поэтому при обычной сборке пропустите параметр `--target`. Команды ниже можно выполнять прямо в zsh.
 
@@ -43,7 +44,7 @@ sudo apt-get update
 sudo apt-get install -y build-essential pkg-config libasound2-dev libfontconfig1-dev \
   libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libvulkan-dev libssl-dev \
   libzstd-dev libxcb1-dev libxcb-shape0-dev libxcb-xfixes0-dev libx11-xcb-dev \
-  libclang-dev libudev-dev python3 xdg-utils
+  libclang-dev libudev-dev xdg-utils
 ```
 
 ### Релизная сборка и запуск
@@ -54,7 +55,7 @@ sudo apt-get install -y build-essential pkg-config libasound2-dev libfontconfig1
 
 ```sh
 cargo build --locked --release -p itinavis-ui -p itinavis-cli
-python3 packaging/build.py plugins --release
+uv run packaging/build.py plugins --release
 ./target/release/itinavis-cli plugins
 ./target/release/itinavis-ui
 ```
@@ -76,30 +77,21 @@ cargo build --locked --release -p itinavis-ui -p itinavis-cli
 | --- | --- |
 | Интерфейс или встроенный модуль, включая файлы, терминал и групповое переименование | `cargo build --locked --release -p itinavis-ui` |
 | CLI | `cargo build --locked --release -p itinavis-cli` |
-| Плагин SSH | macOS/Linux - `python3 packaging/build.py plugins --release --name ssh`. Windows - `./packaging/Build-Plugins.ps1 -Release -Name ssh`. |
-| SFTP и необходимый ему плагин SSH | macOS/Linux - `python3 packaging/build.py plugins --release --name sftp`. Windows - `./packaging/Build-Plugins.ps1 -Release -Name sftp`. |
+| Плагин SSH | macOS/Linux - `uv run packaging/build.py plugins --release --name ssh`. Windows - `./packaging/Build-Plugins.ps1 -Release -Name ssh`. |
+| SFTP и необходимый ему плагин SSH | macOS/Linux - `uv run packaging/build.py plugins --release --name sftp`. Windows - `./packaging/Build-Plugins.ps1 -Release -Name sftp`. |
 | Общий SDK плагинов или интерфейс взаимодействия с приложением | Повторите полную релизную сборку выше. |
 
 Для разработки уберите `--release` и `-Release`. Отладочная версия загружает плагины из `target/debug/plugins/`. Соберите их один раз, затем запускайте `itinavis-ui` из IDE или воспользуйтесь [командой запуска](#запуск). После обновления плагинов перезапустите приложение.
 
 ### Пакеты для установки
 
-Для упаковки после релизной сборки нужен Python 3.11 или новее. Скрипты сверяют плагины со сборкой Cargo и сохраняют готовые файлы и суммы SHA-256 в `target/packages/`.
+После релизной сборки выполните `uv run packaging/build.py package`. Скрипт сверит плагины с результатами сборки Cargo и сохранит пакеты и суммы SHA-256 в `target/packages/`. Для проверки скриптов упаковки на любой ОС выполните `uv run packaging/test_packages.py -v`.
 
-- **Windows x64** - установите .NET SDK 8 или новее и выполните `dotnet tool install wix --version 5.0.2 --tool-path target/wix --allow-roll-forward`. Перейдите в `target/wix`, выполните `./wix.exe extension add WixToolset.UI.wixext/5.0.2` и `./wix.exe extension add WixToolset.Util.wixext/5.0.2`, затем вернитесь в корень проекта. Команда `./packaging/Package.ps1` создаёт MSI и переносной ZIP. При проверке скрипт извлекает файлы MSI без установки, запускает CLI из ZIP и проверяет переносной профиль.
-- **macOS ARM64** - один раз установите `dmgbuild` в отдельное окружение проекта, затем запустите упаковку.
+- **Windows x64** - установите .NET SDK 8 или новее и проверьте его командой `dotnet --list-sdks`. При первом запуске скрипт загрузит WiX 5.0.2 и расширения UI и Util из NuGet в `target/release/wix/`. При повторной сборке он использует локальную копию. Команда `./packaging/Package.ps1` запускает ту же упаковку через uv. Скрипт проверяет содержимое MSI без установки и запускает CLI из переносного ZIP для проверки профиля.
+- **macOS ARM64** - uv автоматически подготовит `dmgbuild` и `ds-store` по списку в `packaging/build.py`. Скрипт подписывает приложение локально, создаёт и подключает DMG, проверяет подпись, плагины, расположение значков в Finder и фон со стрелкой. Для публикации с Developer ID потребуется отдельное подписание и нотариальное заверение Apple.
+- **Linux x64** - на Debian или Ubuntu установите `squashfs-tools` и `patchelf`. Выполните `uv run packaging/build.py package`. Скрипт загружает [среду запуска AppImage](https://github.com/AppImage/type2-runtime/releases/tag/20251108), проверяет SHA-256 и запускает готовый образ без FUSE. Для автономной сборки укажите путь к файлу `runtime-x86_64` в переменной `ITINAVIS_APPIMAGE_RUNTIME`.
 
-  ```sh
-  python3 -m venv target/dmg-venv
-  target/dmg-venv/bin/python -m pip install dmgbuild==1.6.7
-  python3 packaging/build.py package
-  ```
-
-  Команды `build.py package` и `distribute.py build` автоматически используют это окружение, если в текущем Python нет `dmgbuild`. Скрипт подписывает приложение локально, создаёт и подключает DMG, проверяет подпись и плагины. Он также проверяет расположение значков в Finder и фон со стрелкой. Для публикации с Developer ID потребуется отдельное подписание и нотариальное заверение Apple.
-
-- **Linux x64** - на Debian или Ubuntu установите `squashfs-tools` и `patchelf`. Выполните `python3 packaging/build.py package`. Скрипт загружает [среду запуска AppImage](https://github.com/AppImage/type2-runtime/releases/tag/20251108), проверяет SHA-256 и запускает готовый образ без FUSE. Для автономной сборки укажите путь к файлу `runtime-x86_64` в переменной `ITINAVIS_APPIMAGE_RUNTIME`.
-
-Чтобы собрать приложение без дополнительных плагинов, добавьте `-CoreOnly` в PowerShell или `--core-only` в Python. В релиз входят полные версии с плагинами.
+Чтобы собрать приложение без дополнительных плагинов, добавьте `-CoreOnly` в PowerShell или `--core-only` при запуске через `uv run`. В релиз входят полные версии с плагинами.
 
 ## Выпуск по тегу
 
@@ -133,28 +125,28 @@ cargo build --locked --release -p itinavis-ui -p itinavis-cli
 
 ### Локальная сборка без расхода минут GitHub
 
-Установите инструменты из разделов выше, Python 3.11.4+ и Docker Desktop в режиме Linux-контейнеров на Windows. Не задавайте `TAG_APPROVAL_ENABLED`. Если уже настроили подтверждение по тегу, оставьте запуск без подтверждения. Получите один и тот же доверенный тег на обоих компьютерах. Скрипт собирает приложение с плагинами из отдельной копии кода по тегу. Локальные правки в неё не попадут.
+Установите инструменты из разделов выше и Docker Desktop в режиме Linux-контейнеров на Windows. Не задавайте `TAG_APPROVAL_ENABLED`. Если уже настроили подтверждение по тегу, оставьте запуск без подтверждения. Получите один и тот же доверенный тег на обоих компьютерах. Скрипт собирает приложение с плагинами из отдельной копии кода по тегу. Локальные правки в неё не попадут.
 
 На Windows соберите Windows x64 через MSVC и Linux x64 через Docker.
 
 ```powershell
 git fetch origin tag v0.4.3
-python packaging/distribute.py build v0.4.3 --platform windows-linux
+uv run packaging/distribute.py build v0.4.3 --platform windows-linux
 ```
 
-На Mac с Apple Silicon сначала установите [инструменты для создания DMG](#пакеты-для-установки).
+На Mac с Apple Silicon выполните сборку для macOS. Зависимости для [упаковки DMG](#пакеты-для-установки) загрузит uv.
 
 ```sh
 git fetch origin tag v0.4.3
-python3 packaging/distribute.py build v0.4.3 --platform macos
+uv run packaging/distribute.py build v0.4.3 --platform macos
 ```
 
 Перенесите с Mac файл `target/releases/v0.4.3/v0.4.3-aarch64-apple-darwin.zip` в такую же папку на Windows без распаковки. Для пересборки отдельной платформы выберите `--platform windows`, `linux` или `macos`. На Linux x64 сборка Linux проходит напрямую.
 
 ```powershell
-python packaging/distribute.py verify v0.4.3
+uv run packaging/distribute.py verify v0.4.3
 gh auth login
-python packaging/distribute.py publish v0.4.3
+uv run packaging/distribute.py publish v0.4.3
 ```
 
 Проверка работает без сети. Для публикации нужны существующий тег на сервере и GitHub CLI с правами на запись. Если архив Mac лежит в другом месте, добавьте к обеим командам скрипта `--macos ПУТЬ`. Скрипт сверяет коммит, форматы пакетов и SHA-256. При публикации он создаёт или обновляет черновик, скачивает четыре пакета и публикует релиз только после сверки. Готовые релизы сохраняются без изменений. Для тега вида `v0.4.3-rc.1` получится предварительный выпуск.
@@ -191,12 +183,12 @@ python packaging/distribute.py publish v0.4.3
 **macOS и Linux**
 
 ```sh
-python3 packaging/build.py plugins
-python3 packaging/check_dependencies.py
+uv run packaging/build.py plugins
+uv run packaging/check_dependencies.py
 cargo test --locked --workspace --all-features
 ```
 
-Чтобы проверить учёт каталогов на APFS, выполните `cargo build --locked -p itinavis-cli`, затем `python3 testing/check_disk_usage.py /`. Скрипт сравнит итог CLI с независимым обходом, который учитывает каждую пару идентификатора устройства и номера inode каталога один раз. Логический размер в байтах, число файлов и число папок должны совпасть. Проверьте число пропусков и учтите возможные изменения файлов между обходами. В Linux вместо `/` укажите тестовое дерево, в которое одна папка смонтирована дважды через bind mount.
+Чтобы проверить учёт каталогов на APFS, выполните `cargo build --locked -p itinavis-cli`, затем `uv run testing/check_disk_usage.py /`. Скрипт сравнит итог CLI с независимым обходом, который учитывает каждую пару идентификатора устройства и номера inode каталога один раз. Логический размер в байтах, число файлов и число папок должны совпасть. Проверьте число пропусков и учтите возможные изменения файлов между обходами. В Linux вместо `/` укажите тестовое дерево, в которое одна папка смонтирована дважды через bind mount.
 
 **Windows**
 

@@ -1,4 +1,9 @@
-"""Check the host and provider dependency boundaries on Unix runners."""
+# /// script
+# requires-python = ">=3.11.4"
+# dependencies = []
+# ///
+"""Check the host and provider dependency boundaries."""
+import argparse
 import re
 from build import catalog, extension, host, output
 
@@ -19,6 +24,12 @@ def check(package, blocked, required, *args):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--target", help="Expected native Rust host triple")
+    args = parser.parse_args()
+    platform = host()
+    if args.target and args.target != platform:
+        parser.error(f"Expected {args.target}, found {platform}")
     engines = {"itinavis-ssh", "russh", "russh-sftp", "ssh-key", "itinavis-s3", "aws-sigv4",
                "aws-credential-types", "rusqlite", "libsqlite3-sys", "itinavis-compat",
                "oxc_codegen", "oxc_parser", "malva"}
@@ -38,7 +49,7 @@ def main():
         "image": {"image"}, "table": {"csv"}, "svg": {"resvg"},
         "web": {"oxc_parser", "oxc_codegen", "malva"}, "compat": {"itinavis-compat"},
     }
-    for key in catalog(extension(host())):
+    for key in catalog(extension(platform)):
         allowed = required.get(key, set())
         blocked = (engines - allowed) | {"itinavis-network-tls", "gpui", "gpui-kit", "gpui-fast", "gpui-component"}
         if key != "network":

@@ -1,7 +1,13 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11.4"
+# dependencies = [
+#     "dmgbuild==1.6.7; sys_platform == 'darwin'",
+#     "ds-store==1.3.3; sys_platform == 'darwin'",
+# ]
+# ///
 """Build registered providers, verify the staging tree and produce native packages."""
 import argparse
-from importlib.util import find_spec
 import json
 import os
 from pathlib import Path
@@ -10,7 +16,6 @@ import re
 import shutil
 import struct
 import subprocess
-import sys
 import tempfile
 
 import native
@@ -40,19 +45,6 @@ def host():
 
 def extension(platform):
     return "dylib" if platform.endswith("-apple-darwin") else "dll" if "-windows-" in platform else "so"
-
-
-def require_dmgbuild():
-    """Run the packaging command in the project's DMG environment when needed."""
-    if find_spec("dmgbuild") is not None:
-        return
-    env = ROOT / "target/dmg-venv"
-    python = env / "bin/python"
-    if not python.is_file() or Path(sys.prefix).resolve() == env.resolve():
-        raise SystemExit("macOS packaging requires dmgbuild. Run these commands from the project root.\n"
-                         "  python3 -m venv target/dmg-venv\n"
-                         "  target/dmg-venv/bin/python -m pip install dmgbuild==1.6.7")
-    os.execv(python, [str(python), *sys.argv])
 
 
 def catalog(ext):
@@ -240,12 +232,12 @@ def smoke(root, modules, scratch, mac):
 def package(args):
     platform = host()
     ext = extension(platform)
-    if ext == "dylib":
-        require_dmgbuild()
     meta = json.loads(output("cargo", "metadata", "--locked", "--offline", "--format-version", "1",
                              "--filter-platform", platform))
     version = next(p["version"] for p in meta["packages"] if p["name"] == "itinavis-ui")
     target = Path(meta["target_directory"])
+    if ext == "dll":
+        wix, extensions = native.ensure_wix(target)
     dest = target / "packages"
     dest.mkdir(exist_ok=True)
     suffix = "-core" if args.core_only else ""
@@ -258,7 +250,7 @@ def package(args):
         stage_package(stage, target / "release", platform, version, meta["packages"], modules)
         if ext == "dll":
             native.portable(stage, scratch / names[1], modules)
-            native.msi(stage, scratch / names[0], modules, version)
+            native.msi(stage, scratch / names[0], modules, version, wix, extensions)
             if args.test_install:
                 subprocess.run(["pwsh", "-NoProfile", "-File", HERE / "Test-Install.ps1",
                                 "-Source", stage], check=True)

@@ -9,7 +9,7 @@ English | [Русский](BUILD.ru.md)
 Prepare [Windows](#windows), [macOS](#macos) or [Linux](#linux). From the repository root, build the debug plugins once for the current platform.
 
 - Windows (PowerShell 7) - `./packaging/Build-Plugins.ps1`
-- macOS and Linux (Terminal) - `python3 packaging/build.py plugins`
+- macOS and Linux (Terminal) - `uv run packaging/build.py plugins`
 
 Start the application with `cargo run --locked -p itinavis-ui`.
 
@@ -17,11 +17,12 @@ Append `-- "path/to/folder"` to the Cargo command to choose a starting directory
 
 ## Local builds
 
-Install [Rust with Cargo](https://rust-lang.org/tools/install/) 1.100 or later. Run the commands from the directory containing the workspace `Cargo.toml`. Use Python 3.9 or later for the macOS and Linux scripts.
+Install [Rust with Cargo](https://rust-lang.org/tools/install/) 1.100 or later and [uv](https://docs.astral.sh/uv/getting-started/installation/). Run the commands from the directory containing the workspace `Cargo.toml`. On all three platforms, `uv run` reads the Python version and dependencies from each script and manages the environment automatically.
 
 ```sh
 rustc -vV
 cargo --version
+uv --version
 ```
 
 ### Windows
@@ -30,7 +31,7 @@ Install [PowerShell 7](https://learn.microsoft.com/en-us/powershell/scripting/in
 
 ### macOS
 
-The [GPUI Kit requirements](https://gpui-kit.com/docs/installation/) specify macOS 15 or later. Run `xcode-select --install` if needed. Check the developer tools with `xcode-select -p` and Python with `python3 --version`.
+The [GPUI Kit requirements](https://gpui-kit.com/docs/installation/) specify macOS 15 or later. Run `xcode-select --install` if needed. Check the developer tools with `xcode-select -p`.
 
 In Terminal, check the `host` line from `rustc -vV`. Use `aarch64-apple-darwin` on Apple silicon. Build the app and plugins in the same shell for the same architecture. The packaging script uses the host architecture, so omit `--target`. The commands below work directly in zsh.
 
@@ -43,7 +44,7 @@ sudo apt-get update
 sudo apt-get install -y build-essential pkg-config libasound2-dev libfontconfig1-dev \
   libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libvulkan-dev libssl-dev \
   libzstd-dev libxcb1-dev libxcb-shape0-dev libxcb-xfixes0-dev libx11-xcb-dev \
-  libclang-dev libudev-dev python3 xdg-utils
+  libclang-dev libudev-dev xdg-utils
 ```
 
 ### Release build and launch
@@ -54,7 +55,7 @@ On all three platforms, close the copy you are rebuilding. Build the UI, CLI and
 
 ```sh
 cargo build --locked --release -p itinavis-ui -p itinavis-cli
-python3 packaging/build.py plugins --release
+uv run packaging/build.py plugins --release
 ./target/release/itinavis-cli plugins
 ./target/release/itinavis-ui
 ```
@@ -76,30 +77,21 @@ The Windows executables have an `.exe` suffix. The script puts `.dll` (Windows),
 | --- | --- |
 | UI or a built-in module, including files, terminal and batch rename | `cargo build --locked --release -p itinavis-ui` |
 | CLI | `cargo build --locked --release -p itinavis-cli` |
-| SSH plugin | macOS/Linux - `python3 packaging/build.py plugins --release --name ssh`. Windows - `./packaging/Build-Plugins.ps1 -Release -Name ssh`. |
-| SFTP and its required SSH plugin | macOS/Linux - `python3 packaging/build.py plugins --release --name sftp`. Windows - `./packaging/Build-Plugins.ps1 -Release -Name sftp`. |
+| SSH plugin | macOS/Linux - `uv run packaging/build.py plugins --release --name ssh`. Windows - `./packaging/Build-Plugins.ps1 -Release -Name ssh`. |
+| SFTP and its required SSH plugin | macOS/Linux - `uv run packaging/build.py plugins --release --name sftp`. Windows - `./packaging/Build-Plugins.ps1 -Release -Name sftp`. |
 | Shared plugin SDK or host interface | Repeat the full release build above. |
 
 For development, omit `--release` and `-Release`. The debug application loads `target/debug/plugins/`. After building those plugins once, run `itinavis-ui` from your IDE or use the [debug launch command](#run). Restart the app after updating plugins.
 
 ### Packaging
 
-After the release build, use Python 3.11 or later to package Itinavis. The scripts compare plugins against Cargo artifacts and write the packages and SHA-256 sums to `target/packages/`.
+After the release build, run `uv run packaging/build.py package`. The script checks the plugins against Cargo artifacts and writes the packages and SHA-256 sums to `target/packages/`. Run `uv run packaging/test_packages.py -v` to test the packaging scripts on any platform.
 
-- **Windows x64** - install .NET SDK 8 or later and run `dotnet tool install wix --version 5.0.2 --tool-path target/wix --allow-roll-forward`. In `target/wix`, run `./wix.exe extension add WixToolset.UI.wixext/5.0.2` and `./wix.exe extension add WixToolset.Util.wixext/5.0.2`, then return to the project root. Run `./packaging/Package.ps1` to create the MSI and portable ZIP. Verification extracts the MSI cabinet without installing it and runs the CLI from the ZIP to test its portable profile.
-- **macOS ARM64** - set up `dmgbuild` once in a project environment, then run the packaging command.
+- **Windows x64** - install .NET SDK 8 or later and check `dotnet --list-sdks`. On the first run, the script downloads WiX 5.0.2 and its UI and Util extensions from NuGet to `target/release/wix/`. Subsequent builds reuse the local tools. The PowerShell wrapper `./packaging/Package.ps1` runs the same command through uv. Verification extracts the MSI without installing it and runs the CLI from the portable ZIP to check its profile.
+- **macOS ARM64** - uv prepares `dmgbuild` and `ds-store` from the metadata in `packaging/build.py`. The script signs the application ad hoc, creates and mounts the DMG and verifies the signature, plugins, Finder icon positions and arrow background. Developer ID signing and Apple notarization require separate steps.
+- **Linux x64** - on Debian or Ubuntu install `squashfs-tools` and `patchelf`. Run `uv run packaging/build.py package`. The script downloads the [AppImage runtime](https://github.com/AppImage/type2-runtime/releases/tag/20251108), verifies SHA-256 and runs the image without FUSE. For offline packaging set `ITINAVIS_APPIMAGE_RUNTIME` to the path of the pinned `runtime-x86_64` file.
 
-  ```sh
-  python3 -m venv target/dmg-venv
-  target/dmg-venv/bin/python -m pip install dmgbuild==1.6.7
-  python3 packaging/build.py package
-  ```
-
-  Both `build.py package` and `distribute.py build` use this environment automatically if the current Python lacks `dmgbuild`. The script signs the application ad hoc, creates and mounts the DMG and verifies the signature and plugins. It also checks the Finder icon positions and arrow background. Developer ID signing and Apple notarization require separate steps.
-
-- **Linux x64** - on Debian or Ubuntu install `squashfs-tools` and `patchelf`. Run `python3 packaging/build.py package`. The script downloads the [AppImage runtime](https://github.com/AppImage/type2-runtime/releases/tag/20251108), verifies SHA-256 and runs the image without FUSE. For offline packaging set `ITINAVIS_APPIMAGE_RUNTIME` to the path of the pinned `runtime-x86_64` file.
-
-For a local build without optional plugins, add `-CoreOnly` in PowerShell or `--core-only` in Python. Releases include all supported plugins.
+For a local build without optional plugins, add `-CoreOnly` in PowerShell or `--core-only` with `uv run`. Releases include all supported plugins.
 
 ## Release a tag
 
@@ -133,28 +125,28 @@ GitHub Free does not offer **Environments** in private repositories. Pro and Tea
 
 ### Build locally without hosted runners
 
-Use the local prerequisites above, Python 3.11.4+ and Docker Desktop in Linux container mode on Windows. Leave `TAG_APPROVAL_ENABLED` unset or leave the protected tag run unapproved. Fetch the same trusted tag on both machines. The tool builds an isolated copy from the tag, including plugins. Local edits are excluded.
+Use the local prerequisites above and Docker Desktop in Linux container mode on Windows. Leave `TAG_APPROVAL_ENABLED` unset or leave the protected tag run unapproved. Fetch the same trusted tag on both machines. The tool builds an isolated copy from the tag, including plugins. Local edits are excluded.
 
 On Windows, build Windows x64 with MSVC and Linux x64 in Docker.
 
 ```powershell
 git fetch origin tag v0.4.3
-python packaging/distribute.py build v0.4.3 --platform windows-linux
+uv run packaging/distribute.py build v0.4.3 --platform windows-linux
 ```
 
-On an Apple silicon Mac, install the [DMG tools](#packaging) first.
+On an Apple silicon Mac, build for macOS. The script uses uv to prepare the [DMG tools](#packaging).
 
 ```sh
 git fetch origin tag v0.4.3
-python3 packaging/distribute.py build v0.4.3 --platform macos
+uv run packaging/distribute.py build v0.4.3 --platform macos
 ```
 
 Copy `target/releases/v0.4.3/v0.4.3-aarch64-apple-darwin.zip` from the Mac into the same folder on Windows. Leave it zipped. For a single rebuild choose `--platform windows`, `linux` or `macos`. Linux also builds natively on Linux x64.
 
 ```powershell
-python packaging/distribute.py verify v0.4.3
+uv run packaging/distribute.py verify v0.4.3
 gh auth login
-python packaging/distribute.py publish v0.4.3
+uv run packaging/distribute.py publish v0.4.3
 ```
 
 Verification works offline. Publication requires an existing remote tag and GitHub CLI with write access. Both commands also accept `--macos PATH` for a bundle in another folder. They check the commit, package formats and SHA-256 sums. Publication creates or updates a draft, downloads the four packages for verification and publishes only after a match. Existing published releases are protected. A prerelease tag such as `v0.4.3-rc.1` produces a preview.
@@ -191,12 +183,12 @@ Implement `FileSource` to add storage, `PreviewHandler` to register a stream for
 **macOS and Linux**
 
 ```sh
-python3 packaging/build.py plugins
-python3 packaging/check_dependencies.py
+uv run packaging/build.py plugins
+uv run packaging/check_dependencies.py
 cargo test --locked --workspace --all-features
 ```
 
-To check directory aliases on APFS, run `cargo build --locked -p itinavis-cli` and then `python3 testing/check_disk_usage.py /`. The script compares the CLI totals with a separate scan that visits each device and inode pair once per directory. Logical bytes, file counts and folder counts should match. Check the skipped counts and allow for files changing between passes. On Linux, pass a test tree with two bind mounts of the same directory in place of `/`.
+To check directory aliases on APFS, run `cargo build --locked -p itinavis-cli` and then `uv run testing/check_disk_usage.py /`. The script compares the CLI totals with a separate scan that visits each device and inode pair once per directory. Logical bytes, file counts and folder counts should match. Check the skipped counts and allow for files changing between passes. On Linux, pass a test tree with two bind mounts of the same directory in place of `/`.
 
 **Windows**
 

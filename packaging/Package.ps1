@@ -9,6 +9,5 @@ $ErrorActionPreference = 'Stop'
 $arguments = @("$PSScriptRoot/build.py", 'package', '--channel', $Channel)
 if ($CoreOnly) { $arguments += '--core-only' }
 if ($TestInstall) { $arguments += '--test-install' }
-$python = if ($IsWindows) { 'python' } else { 'python3' }
-& $python @arguments
+uv run @arguments
 if ($LASTEXITCODE) { throw 'Native packaging failed.' }

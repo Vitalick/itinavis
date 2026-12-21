@@ -1,4 +1,8 @@
-"""GitHub release planning and asset verification. Requires Python 3.11+."""
+# /// script
+# requires-python = ">=3.11.4"
+# dependencies = []
+# ///
+"""GitHub release planning and asset verification."""
 import argparse
 import hashlib
 import os

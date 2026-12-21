@@ -42,14 +42,14 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v7
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          python-version: '3.13'
+          version: '0.11.29'
       - id: version
         env:
           PLATFORM: ${{ inputs.platform || 'all' }}
-        run: python packaging/distribute.py plan "$TAG" --platform "$PLATFORM"
-      - run: python -m unittest discover -s packaging -p 'test_*.py' -v
+        run: uv run packaging/distribute.py plan "$TAG" --platform "$PLATFORM"
+      - run: uv run packaging/test_packages.py -v
 
   verify:
     needs: plan
@@ -64,15 +64,14 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: 0
       RUST_BACKTRACE: 1
       CHANNEL: ${{ needs.plan.outputs.channel }}
-      TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.plan.outputs.commit }}
           persist-credentials: false
-      - uses: actions/setup-python@v7
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          python-version: '3.13'
+          version: '0.11.29'
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: |
@@ -84,16 +83,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
-      - name: Check native target
-        run: python -c "import os, platform, sys; sys.path.insert(0, 'packaging'); import build; assert build.host() == os.environ['TARGET'], platform.platform()"
+      - name: Check native target and dependencies
+        run: uv run packaging/check_dependencies.py --target "${{ matrix.target }}"
       - run: cargo fmt --all -- --check
       - run: cargo check --locked --workspace --no-default-features
-      - run: python packaging/check_dependencies.py
       - if: runner.os == 'Windows'
         run: ./packaging/Test-PluginBoundary.ps1
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - name: Stage native plugins for tests
-        run: python packaging/build.py plugins
+        run: uv run packaging/build.py plugins
       - run: cargo test --locked --workspace --all-features
       - name: Test SDK examples and partial installations
         if: runner.os == 'Windows'
@@ -106,31 +104,37 @@ jobs:
       - run: cargo test --locked -p itinavis-terminal-local --test stream -- --ignored
       - run: cargo tree --locked --duplicates
       - run: cargo build --locked --release -p itinavis-ui -p itinavis-cli
-      - run: python packaging/build.py plugins --release
+      - run: uv run packaging/build.py plugins --release
       - run: ./target/release/itinavis-cli --help
+      - name: Get packaging compatibility fixes for older tags
+        id: legacy
+        if: runner.os != 'Linux' && contains(fromJSON('["0.4.0","0.4.1","0.4.2"]'), needs.plan.outputs.version)
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          sparse-checkout: packaging
+          path: target/release/compat
+          persist-credentials: false
+      - name: Prepare the older packager after building the tagged code
+        if: steps.legacy.outcome == 'success'
+        run: uv run target/release/compat/packaging/legacy.py "${{ needs.plan.outputs.version }}"
       - name: Package and test Windows installation
         if: runner.os == 'Windows'
+        env:
+          DOTNET_ROLL_FORWARD: Major
         shell: pwsh
         run: |
-          dotnet tool install wix --version 5.0.2 --tool-path target/wix --allow-roll-forward
-          Push-Location target/wix
-          ./wix.exe extension add WixToolset.UI.wixext/5.0.2
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./wix.exe extension add WixToolset.Util.wixext/5.0.2
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Pop-Location
           ./packaging/Test-MacBundle.ps1
-          ./packaging/Package.ps1 -Channel $env:CHANNEL -CoreOnly
-          ./packaging/Package.ps1 -Channel $env:CHANNEL -TestInstall
+          uv run packaging/build.py package --channel $env:CHANNEL --core-only
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          uv run packaging/build.py package --channel $env:CHANNEL --test-install
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./packaging/Test-Compat.ps1 -Release
-      - name: Install Finder layout tools
-        if: runner.os == 'macOS'
-        run: python3 -m pip install dmgbuild==1.6.7
       - name: Package and test Unix installation
         if: runner.os != 'Windows'
         run: |
-          python3 packaging/build.py package --channel "$CHANNEL" --core-only
-          python3 packaging/build.py package --channel "$CHANNEL"
+          uv run packaging/build.py package --channel "$CHANNEL" --core-only
+          uv run packaging/build.py package --channel "$CHANNEL"
       - name: Upload native package
         uses: actions/upload-artifact@v7
         with:
@@ -160,9 +164,9 @@ jobs:
           # Keep the annotated tag object alongside the release commit.
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v7
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          python-version: '3.13'
+          version: '0.11.29'
       - uses: actions/download-artifact@v8
         with:
           pattern: Itinavis-*
@@ -173,4 +177,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.plan.outputs.commit }}
-        run: python packaging/distribute.py publish "$TAG" --commit "$COMMIT" --packages target/packages
+        run: uv run packaging/distribute.py publish "$TAG" --commit "$COMMIT" --packages target/packages

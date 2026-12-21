@@ -1,3 +1,7 @@
+# /// script
+# requires-python = ">=3.11.4"
+# dependencies = []
+# ///
 """Compare Itinavis logical totals with an independent walk of a local Unix tree."""
 
 import argparse
