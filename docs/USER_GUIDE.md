@@ -4,7 +4,7 @@ English | [Русский](USER_GUIDE.ru.md)
 
 [Itinavis](../README.md) · [Build from source](BUILD.md) · [Roadmap](../ROADMAP.md)
 
-- [Profiles, portable use and installation](#profiles-portable-use-and-installation) · [Set up the workspace](#set-up-the-workspace) · [Terminals, windows and analysis](#terminals-windows-and-analysis)
+- [Profiles, portable use and installation](#profiles-portable-use-and-installation) · [Set up the workspace](#set-up-the-workspace) · [Terminals, windows and analysis](#terminals-windows-and-analysis) · [Terminal input and scrolling](#terminal-input-and-scrolling)
 - [File panes](#file-panes) · [Editing and comparison](#editing-and-comparison) · [Viewers and analysis](#viewers-and-analysis) · [Transfers](#transfers)
 - [Connect a storage service](#connect-a-storage-service) · [SSH profiles and bookmarks](#ssh-profiles-and-bookmarks) · [Port forwarding](#port-forwarding) · [SSH terminal](#ssh-terminal)
 - [Credentials and migration](#credentials-and-migration) · [Transfer settings](#transfer-settings) · [Import settings](#import-settings)
@@ -78,6 +78,12 @@ For an SFTP folder total, Itinavis runs GNU `du` over the existing SSH connectio
 When you enter a remote folder, its path appears immediately. A spinner replaces the previous listing until the folder opens. Press **Esc** to return to the last folder, or **Retry** if the initial request was cancelled. Continuing to navigate prevents old responses from replacing the new listing.
 
 Install `viewer-table` to filter and sort CSV, TSV and JSON Lines in formatted view. In formatted Markdown, table columns follow the alignment in the source. Wide tables scroll horizontally and repeat their header after filtering or paging. Click a row to jump to the source. Markdown plugin settings can start on the outline and show line numbers.
+
+### Terminal input and scrolling
+
+Click inside a local or SSH terminal to type directly at the shell prompt.
+
+On macOS, type `echo one two three` without pressing **Enter**. Move the cursor inside `two`. In shells with standard line editing, **Option+←** and **Option+→** move to the start and end of the word. **Command+←** and **Command+→** move to the start and end of the command. The text stays intact. Press **Ctrl+C** to cancel.
 
 ## Set up the workspace
 
@@ -364,7 +370,7 @@ With the **import** plugin enabled, open **Settings > Import settings > Open INI
 
 Local and SSH terminals play the system sound when a program sends a bell. If the terminal rings again during playback, the sound restarts immediately. In **Settings > Terminal**, use **Test sound** to listen or clear **Play the system sound for the terminal bell** to turn it off. To mute just one tab, right-click the terminal and choose **Mute sound for this tab**. On Linux, playback uses the desktop sound theme and `canberra-gtk-play`, `paplay` or `pw-play`.
 
-Scroll up to read previous lines. As output arrives, **New output ↓** takes you back to the latest line.
+[Scroll up](#terminal-input-and-scrolling) to read previous lines. As output arrives, **New output ↓** takes you back to the latest line.
 
 Open **Saved commands** on the left, below **Server list**. Open both lists to stack them vertically. Pin either list or both to keep them in view. Enter a name such as `Tools/Location` and a command such as `Get-Location`. Use `{{value}}` for a single literal parameter. **Open TOML** lists commands from a selected copy of `sessions.toml` for individual review. **Save** records the template in plain text in the workspace. Keep secrets out of it. **Insert into draft** does not send anything. Check the expanded command and recipients before sending.
 

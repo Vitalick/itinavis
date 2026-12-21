@@ -5,6 +5,8 @@ use gpui_kit::{AppContext, TestAppContext, px, size, test::TestWindowExt};
 use itinavis_files::{LocalFiles, Location};
 use std::{io, sync::Arc};
 
+#[path = "tests/input.rs"]
+mod input;
 #[path = "tests/paste.rs"]
 mod paste;
 #[path = "tests/throughput.rs"]
@@ -133,6 +135,73 @@ impl Session for Loopback {
     }
     fn resize(&self, _: u16, _: u16) -> io::Result<()> {
         Ok(())
+    }
+}
+
+struct FocusedTerminal {
+    window: gpui_kit::AnyWindowHandle,
+    shell: gpui_kit::Entity<Shell>,
+    received: Receiver<Vec<u8>>,
+    _live: Sender<Vec<u8>>,
+    _dir: tempfile::TempDir,
+}
+
+async fn focused_terminal(
+    cx: &mut TestAppContext,
+    os: gpui_kit::OperatingSystem,
+) -> FocusedTerminal {
+    use gpui_kit::PlatformInfo;
+    cx.set_platform_info(PlatformInfo { os, ..MAC });
+    let dir = tempfile::tempdir().unwrap();
+    let folder = Location {
+        source: Arc::new(LocalFiles),
+        path: dir.path().to_owned(),
+    };
+    let (window, workspace) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            bind_keys(cx);
+            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
+                cx.new(|cx| Workspace::open_workspace(folder, true, win, cx))
+            })
+        })
+        .await
+        .unwrap();
+    let (input, received) = async_channel::bounded(8);
+    let (_live, output) = async_channel::bounded(1);
+    let shell = cx
+        .update_window(window, |_, win, cx| {
+            win.activate_window();
+            workspace.update(cx, |w, cx| {
+                let owner = cx.weak_entity();
+                assert!(
+                    w.tab_hint_text(w.active, cx)
+                        .starts_with(&itinavis::label("tabs.local_files"))
+                );
+                let shell =
+                    cx.new(|cx| Shell::new(Loopback { input, output }, "test".into(), owner, cx));
+                let slot = w.files.get_mut(&w.active).unwrap();
+                slot.terminal_tab = true;
+                slot.shell = Some(shell.clone());
+                assert!(
+                    w.tab_hint_text(w.active, cx)
+                        .starts_with(&itinavis::label("tabs.local_terminal"))
+                );
+                win.focus(&shell.read(cx).focus.clone(), cx);
+                cx.notify();
+                shell
+            })
+        })
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(800.), px(480.)));
+    cx.run_until_parked();
+    FocusedTerminal {
+        window,
+        shell,
+        received,
+        _live,
+        _dir: dir,
     }
 }
 

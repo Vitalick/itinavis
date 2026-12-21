@@ -361,6 +361,21 @@ fn change_dir(path: &Path) -> Option<Vec<u8>> {
     Some(format!("cd '{}'\r", raw.replace('\'', "'\\''")).into_bytes())
 }
 
+// Readline-style word and line movement when typing directly into a Mac terminal.
+fn mac_cursor_key(key: &Keystroke) -> Option<&'static [u8]> {
+    match key.key.as_str() {
+        "left" if key.modifiers == Modifiers::alt() => Some(b"\x1bb"),
+        "right" if key.modifiers == Modifiers::alt() => Some(b"\x1bf"),
+        "left" if key.modifiers == Modifiers::command() => Some(b"\x01"),
+        "right" if key.modifiers == Modifiers::command() => Some(b"\x05"),
+        _ => None,
+    }
+}
+
+fn cursor_key(application: bool, last: u8) -> [u8; 3] {
+    [27, if application { b'O' } else { b'[' }, last]
+}
+
 fn key_bytes(key: &Keystroke, application: bool, emulation: Emulation) -> Option<Vec<u8>> {
     // Platform shortcuts belong to the desktop, even when GPUI also reports a
     // printable key_char. This encoder is shared with multi-session input.
@@ -421,7 +436,7 @@ fn key_bytes(key: &Keystroke, application: bool, emulation: Emulation) -> Option
             if modifier > 1 && matches!(emulation, Emulation::Xterm | Emulation::Xterm256) {
                 return Some(vec![27, b'[', b'1', b';', b'0' + modifier, last]);
             }
-            return Some(vec![27, if application { b'O' } else { b'[' }, last]);
+            return Some(cursor_key(application, last).to_vec());
         }
         "delete" => "\x1b[3~",
         "insert" => "\x1b[2~",
@@ -735,6 +750,11 @@ impl Shell {
             || (mods.shift && !mods.platform && !mods.alt && !mods.control && key.key == "insert")
         {
             self.paste(win, cx);
+        } else if !self.closed
+            && cx.platform_info().is_mac()
+            && let Some(bytes) = mac_cursor_key(key)
+        {
+            self.send(bytes.to_vec(), cx);
         } else if mods.platform {
             return;
         } else if mods.shift && matches!(key.key.as_str(), "pageup" | "pagedown") {

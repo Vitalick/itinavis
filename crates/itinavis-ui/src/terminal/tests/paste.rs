@@ -1,5 +1,5 @@
 use super::*;
-use gpui_kit::{App, ClipboardItem, OperatingSystem, PlatformInfo, Window, component::WindowExt};
+use gpui_kit::{App, ClipboardItem, OperatingSystem, Window, component::WindowExt};
 
 #[gpui_kit::test]
 async fn windows_paste_and_context_menu(cx: &mut TestAppContext) {
@@ -17,53 +17,15 @@ async fn mac_command_paste(cx: &mut TestAppContext) {
 }
 
 async fn check(cx: &mut TestAppContext, os: OperatingSystem) {
-    cx.set_platform_info(PlatformInfo { os, ..MAC });
-    let dir = tempfile::tempdir().unwrap();
-    let folder = Location {
-        source: Arc::new(LocalFiles),
-        path: dir.path().to_owned(),
-    };
-    let (window, workspace) = cx
-        .update(|cx| {
-            gpui_kit::init(cx);
-            cx.set_reduce_motion(true);
-            bind_keys(cx);
-            gpui_kit::open_window(Default::default(), cx, move |win, cx| {
-                cx.new(|cx| Workspace::open_workspace(folder, true, win, cx))
-            })
-        })
-        .await
-        .unwrap();
-    let (input, received) = async_channel::bounded(8);
-    let (_live, output) = async_channel::bounded(1);
-    let shell = cx
-        .update_window(window, |_, win, cx| {
-            win.activate_window();
-            workspace.update(cx, |w, cx| {
-                let owner = cx.weak_entity();
-                assert!(
-                    w.tab_hint_text(w.active, cx)
-                        .starts_with(&itinavis::label("tabs.local_files"))
-                );
-                let shell =
-                    cx.new(|cx| Shell::new(Loopback { input, output }, "test".into(), owner, cx));
-                let slot = w.files.get_mut(&w.active).unwrap();
-                slot.terminal_tab = true;
-                slot.shell = Some(shell.clone());
-                assert!(
-                    w.tab_hint_text(w.active, cx)
-                        .starts_with(&itinavis::label("tabs.local_terminal"))
-                );
-                win.focus(&shell.read(cx).focus.clone(), cx);
-                cx.notify();
-                shell
-            })
-        })
-        .unwrap();
-    cx.simulate_window_resize(window, size(px(800.), px(480.)));
-    cx.run_until_parked();
+    let terminal = focused_terminal(cx, os).await;
+    let FocusedTerminal {
+        window,
+        shell,
+        received,
+        ..
+    } = &terminal;
     let step = |cx: &mut TestAppContext, action: &dyn Fn(&mut Window, &mut App)| {
-        cx.update_window(window, |_, win, cx| {
+        cx.update_window(*window, |_, win, cx| {
             win.render_frame(cx);
             action(win, cx);
         })
