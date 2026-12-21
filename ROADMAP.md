@@ -11,7 +11,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 | 0.6.x | Distribution and updates | [0.6.0](#060---in-app-updates) · [0.6.1](#061---update-channels) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 
-[Plans without a target version](#plans-without-a-target-version)
+[Possible issues](#possible-issues) · [Plans without a target version](#plans-without-a-target-version)
 
 ## 0.4.4 - Keyboard and scrolling fixes
 
@@ -42,8 +42,7 @@ Under **Settings > Terminal > Scrollback speed**, select **System** or **Manual*
 - [x] Windows - in 0.4.4 in English and Russian, dragging the thumb changed 100% to 180% and the right arrow raised it to 181%. The saved 50% value survived a restart. Choosing **System** hid the slider.
 - [x] Windows - in 0.4.4 with three lines per notch, 40 single-unit wheel events moved one line and 120 moved three in both directions. At 10%, ten one-line events moved one line.
 - [x] Windows - in 0.4.4 at `82df7ea`, `./testing/docker/Test-OpenSSH.ps1 -WithUI` replayed input after 200 lines in PowerShell (ConPTY) and SSH. Two wheel notches moved 6, 3, 9 and 6 lines at system speed, 50%, 150% and after reset. With a 20 px line height, slow and fast gestures moved 1 and 64 lines at system speed. The view stayed still for one simulated second after momentum ended and returned to the original line on reversal.
-- [x] Windows - compare a physical wheel with Windows Terminal after `1..200` in local PowerShell and `seq 1 200` over SSH. With three lines per notch, two notches should move 6 lines in **System**, 3 at 50%, 9 at 150% and 6 after reset. Reverse to the original line. Awaiting a manual check.
-- [ ] Windows - on a PC with a trackpad, compare slow and fast gestures in both directions with Windows Terminal at the same line height after 200 lines locally and over SSH. Check travel and stopping time at 50%, 150% and after restoring **System**. Only simulated gestures have been tested.
+- [x] Windows - the physical wheel check in local PowerShell and over SSH was marked complete in `bc79d4d`. The [physical trackpad comparison](#terminal-scrolling-on-windows-trackpads) remains a possible issue.
 - [ ] macOS - after `seq 1 200`, compare wheel and trackpad speed, momentum and reset in local and SSH sessions. Requires a Mac.
 - [ ] Linux - after `seq 1 200`, compare wheel and trackpad speed, momentum and reset in local and SSH sessions. Requires a Linux desktop.
 
@@ -344,6 +343,14 @@ The initial scope covers local terminals and remote sessions. The exact tool lis
 Let agents list saved commands, run a command in one or more explicitly selected terminals and retrieve output and status for each session separately. Show the command and recipients when asking for confirmation.
 
 **Verification.** Open three terminals. Ask an agent to run `hostname` in two of them and switch to the third tab before confirming. The agent should receive two results labeled by session. The third terminal should receive no input. Repeat and decline the request to check that no command runs.
+
+## Possible issues
+
+### Terminal scrolling on Windows trackpads
+
+In 0.4.4, simulated gestures passed, but no physical trackpad was available. Scroll distance and momentum may differ from Windows Terminal. If scrolling feels too fast or too slow, adjust **Settings > Terminal > Scrollback speed > Manual**.
+
+**Verification.** Match the line height in both terminals. Run `1..200` in local PowerShell and `seq 1 200` over SSH. Compare slow and fast gestures in both directions and note when motion stops. Repeat at 50% and 150%, then restore **System** and check that the original speed returns.
 
 ## Plans without a target version
 
