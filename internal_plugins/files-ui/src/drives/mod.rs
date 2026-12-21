@@ -323,13 +323,26 @@ impl FilePane {
         }
         if let Some((catalog, _)) = &self.drives.monitor {
             let catalog = catalog.clone();
-            menu = menu.separator().item(
-                PopupMenuItem::new(label("drives.refresh"))
-                    .icon(IconName::RefreshCw)
+            menu = menu
+                .separator()
+                .item(
+                    PopupMenuItem::new(label(if cfg!(windows) {
+                        "drives.recycle_bin"
+                    } else {
+                        "drives.trash"
+                    }))
+                    .icon(assets::IconName::Trash)
                     .on_click(move |_, _, cx| {
-                        catalog.update(cx, |catalog, cx| catalog.refresh(true, cx));
+                        let _ = owner.update(cx, |_, cx| cx.emit(PaneEvent::OpenTrash));
                     }),
-            );
+                )
+                .item(
+                    PopupMenuItem::new(label("drives.refresh"))
+                        .icon(IconName::RefreshCw)
+                        .on_click(move |_, _, cx| {
+                            catalog.update(cx, |catalog, cx| catalog.refresh(true, cx));
+                        }),
+                );
         }
         menu
     }

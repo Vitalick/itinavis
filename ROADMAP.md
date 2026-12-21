@@ -49,9 +49,13 @@ In the **Finder** and **Places** layouts, show an **Eject** button to the right 
 
 ### Trash in the drive list
 
-**IN PROGRESS**
+**CHECKING**
 
-Add **Trash** (**Recycle Bin** on Windows) as a separate entry directly in the local pane’s **Choose drive** list. On Windows, macOS and Linux, selecting it opens the contents of the current user’s system trash.
+Open the current user's **Trash** (**Recycle Bin** on Windows) from the local pane's **Choose drive** list. The system file manager shows the contents and the pane keeps its current folder.
+
+- [x] Windows - in 0.4.5, the English and Russian menus showed **Recycle Bin** and **Корзина**. Clicking the entry opened the Recycle Bin in File Explorer and kept the folder open. GPUI tests also covered keyboard selection, an empty drive list and the absence of the entry over SFTP.
+- [ ] macOS - in the app bundle, choose **Choose drive > Trash**. Allow access to Finder if prompted. Compare the contents with Trash in the Dock and check that the pane stays in the same folder.
+- [ ] Linux - in a desktop session with a file manager that supports `trash:///`, press **Alt+D** and select **Trash** with the keyboard. Compare the contents with the desktop trash and check that the pane stays in the same folder.
 
 ### Applications shortcut in the macOS DMG
 

@@ -100,6 +100,7 @@ pub enum PaneEvent {
     Reveal,
     Selection,
     OpenFile,
+    OpenTrash,
     Launch {
         file: Location,
         external: bool,

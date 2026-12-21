@@ -1053,6 +1053,81 @@ async fn drive_selector_motion_follows_the_trigger_and_replays_on_open(cx: &mut 
 }
 
 #[gpui_kit::test]
+async fn local_trash_uses_the_desktop_without_switching_drives(cx: &mut TestAppContext) {
+    let (window, pane) = cx
+        .update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            let folder = Location {
+                source: Arc::new(Local),
+                path: "/home".into(),
+            };
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| FilePane::new(folder, PaneOptions::default(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    cx.simulate_window_resize(window, size(px(1024.), px(720.)));
+    let requests = cx.new(|cx| {
+        cx.subscribe(&pane, |count: &mut usize, _, event, _| {
+            if matches!(event, super::PaneEvent::OpenTrash) {
+                *count += 1;
+            }
+        })
+        .detach();
+        0
+    });
+    cx.run_until_parked();
+    for expected in [1, 2] {
+        pane.update(cx, |p, cx| {
+            p.drives.items = if expected == 1 {
+                vec![Drive::new("/", DriveKind::Local)]
+            } else {
+                Vec::new()
+            };
+            cx.notify();
+        });
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click("drive-selector", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            // The menu collapses adjacent separators when discovery is still pending.
+            let trash = if expected == 1 { 4usize } else { 2 };
+            let title = itinavis::label(if cfg!(windows) {
+                "drives.recycle_bin"
+            } else {
+                "drives.trash"
+            });
+            assert_eq!(
+                win.within("popup-menu").find(trash).label(),
+                Some(title.as_str())
+            );
+            if expected == 1 {
+                win.within("popup-menu").click(trash, cx);
+            } else {
+                win.press("up", cx);
+                win.press("up", cx);
+                win.press("enter", cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| {
+            assert_eq!(*requests.read(cx), expected);
+            let p = pane.read(cx);
+            assert_eq!(p.folder.path, Path::new("/home"));
+            assert!(p.drives.popup.is_none());
+            assert_eq!(p.search_roots(cx).len(), p.drives.items.len());
+        });
+    }
+}
+
+#[gpui_kit::test]
 async fn remote_selector_uses_only_server_roots_and_works_without_the_bar(cx: &mut TestAppContext) {
     let (window, pane) = cx
         .update(|cx| {
@@ -1112,6 +1187,7 @@ async fn remote_selector_uses_only_server_roots_and_works_without_the_bar(cx: &m
     pane.update(cx, |p, _| assert!(p.drives.popup.is_some()));
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
+        assert!(win.within("popup-menu").try_find(3usize).is_none());
         win.press("down", cx);
         win.press("enter", cx);
     })

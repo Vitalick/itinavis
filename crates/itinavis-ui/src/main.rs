@@ -602,6 +602,7 @@ impl Workspace {
                     workspace.activate(id, cx);
                     workspace.launch_file(file.clone(), *external, win, cx);
                 }
+                PaneEvent::OpenTrash => workspace.open_trash(cx),
                 PaneEvent::OpenFile => {
                     workspace.activate(id, cx);
                     if workspace

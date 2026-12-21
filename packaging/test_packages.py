@@ -110,7 +110,9 @@ class PackageTests(unittest.TestCase):
         install.install(self.package, self.dest, ["http"])
         contents = self.dest / "Contents"
         self.assert_installed_docs(contents / "Resources")
-        self.assertEqual(plistlib.loads((contents / "Info.plist").read_bytes())["CFBundleExecutable"], "itinavis-ui")
+        info = plistlib.loads((contents / "Info.plist").read_bytes())
+        self.assertEqual(info["CFBundleExecutable"], "itinavis-ui")
+        self.assertIn("Finder", info["NSAppleEventsUsageDescription"])
         self.assertEqual((contents / "Resources/Itinavis.icns").read_bytes()[:4], b"icns")
         plugins = contents / "MacOS/plugins"
         self.assertEqual({p.name for p in plugins.iterdir()},

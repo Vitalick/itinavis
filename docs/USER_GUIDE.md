@@ -5,7 +5,7 @@ English | [Русский](USER_GUIDE.ru.md)
 [Itinavis](../README.md) · [Build from source](BUILD.md) · [Roadmap](../ROADMAP.md)
 
 - [Profiles, portable use and installation](#profiles-portable-use-and-installation) · [Set up the workspace](#set-up-the-workspace) · [Terminals, windows and analysis](#terminals-windows-and-analysis) · [Terminal input and scrolling](#terminal-input-and-scrolling)
-- [File panes](#file-panes) · [Editing and comparison](#editing-and-comparison) · [Viewers and analysis](#viewers-and-analysis) · [Transfers](#transfers)
+- [File panes](#file-panes) · [Open the system trash](#open-the-system-trash) · [Editing and comparison](#editing-and-comparison) · [Viewers and analysis](#viewers-and-analysis) · [Transfers](#transfers)
 - [Connect a storage service](#connect-a-storage-service) · [SSH profiles and bookmarks](#ssh-profiles-and-bookmarks) · [Port forwarding](#port-forwarding) · [SSH terminal](#ssh-terminal)
 - [Credentials and migration](#credentials-and-migration) · [Transfer settings](#transfer-settings) · [Import settings](#import-settings)
 
@@ -258,6 +258,16 @@ Each search and size map has its own tab. Switch to another tab or press **Esc**
 **Name filters** match the full name of a file or folder, ignoring case. Use `*.log` for names ending in `.log` or `part-?.txt` for a single character after the dash. The filter follows the pane across folders. Hiding an item clears its mark. Each pane remembers up to 32 recent filters.
 
 **Local commands** run in the current folder. Each local tab keeps up to 100 commands in memory and separate drafts for the last 100 folders. Up and Down recall history in a single-line draft. In multiline drafts they move the cursor. Down past the newest command restores your draft. Esc returns focus to the files. Use `cd` followed by a path to change folders. Other commands run separately in `cmd.exe` on Windows or `/bin/sh` on Unix. The output area shows up to 16 KiB. Press Ctrl+Down to focus it. Use the clock button to copy the folder path, recall a command without running it or clear this tab’s command history.
+
+### Open the system trash
+
+Use a local file pane. Remote drive lists only show locations on the server.
+
+1. Open **Choose drive** in the pane header or press **Alt+D**.
+2. Select **Recycle Bin** on Windows or **Trash** on macOS and Linux. You can also use the arrow keys and press **Enter**.
+3. Check that the system file manager shows your deleted items or an empty trash. The same folder stays open in Itinavis.
+
+On macOS, Finder may need permission to receive commands from Itinavis. On Linux, the desktop file manager must support `trash:///`.
 
 ## Transfers
 

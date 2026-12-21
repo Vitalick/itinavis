@@ -189,7 +189,8 @@ def stage_package(stage, release, target, version, packages, modules):
         info = dict(CFBundleDevelopmentRegion="en", CFBundleDisplayName="Itinavis", CFBundleName="Itinavis",
                     CFBundleIdentifier="io.github.Vitalick.itinavis", CFBundleInfoDictionaryVersion="6.0",
                     CFBundleVersion=number, CFBundleShortVersionString=number, CFBundlePackageType="APPL",
-                    CFBundleExecutable="itinavis-ui", CFBundleIconFile="Itinavis.icns", NSHighResolutionCapable=True)
+                    CFBundleExecutable="itinavis-ui", CFBundleIconFile="Itinavis.icns", NSHighResolutionCapable=True,
+                    NSAppleEventsUsageDescription="Itinavis asks Finder to open the Trash when you select it in the drive list.")
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
         (contents / "Resources").mkdir()
         (contents / "Resources/Itinavis.icns").write_bytes(mac_icon())

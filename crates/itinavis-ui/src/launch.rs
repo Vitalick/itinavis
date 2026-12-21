@@ -38,7 +38,7 @@ fn system_open(path: &Path) -> io::Result<()> {
     use std::{os::windows::ffi::OsStrExt, ptr};
     use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
     let path: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-    // Hand a single absolute file name to the shell, without a command line.
+    // Hand a single absolute file name or known folder to the shell, without a command line.
     let result = unsafe {
         ShellExecuteW(
             ptr::null_mut(),
@@ -91,6 +91,37 @@ fn system_open(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+// Use the desktop's combined view, including trash on other mounted volumes.
+#[cfg(windows)]
+fn system_trash() -> io::Result<()> {
+    system_open(Path::new("shell:RecycleBinFolder"))
+}
+
+#[cfg(not(windows))]
+fn system_trash() -> io::Result<()> {
+    use std::process::Command;
+    #[cfg(target_os = "macos")]
+    let result = Command::new("/usr/bin/osascript")
+        .args([
+            "-e",
+            r#"tell application "Finder" to open trash"#,
+            "-e",
+            r#"tell application "Finder" to activate"#,
+        ])
+        .output()?;
+    #[cfg(not(target_os = "macos"))]
+    let result = Command::new("xdg-open").arg("trash:///").output()?;
+    if result.status.success() {
+        return Ok(());
+    }
+    let message = String::from_utf8_lossy(&result.stderr);
+    Err(io::Error::other(if message.trim().is_empty() {
+        result.status.to_string()
+    } else {
+        message.trim().to_owned()
+    }))
+}
+
 enum Ready {
     Archive(Location),
     System(PathBuf, Option<TempDir>),
@@ -122,6 +153,24 @@ fn prepare(file: &Location, external: bool, temp: Option<TempDir>) -> io::Result
 }
 
 impl Workspace {
+    pub(super) fn open_trash(&mut self, cx: &mut Context<Self>) {
+        // ShellExecute uses the UI thread's COM apartment. Unix launchers
+        // can wait for desktop services or a permission prompt.
+        #[cfg(windows)]
+        let job = async { system_trash() };
+        #[cfg(not(windows))]
+        let job = cx.background_spawn(async { system_trash() });
+        cx.spawn(async move |owner, cx| {
+            if let Err(error) = job.await {
+                let _ = owner.update(cx, |workspace, cx| {
+                    workspace.notice = Some(format!("{} · {error}", label("drives.trash_error")));
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
     pub(super) fn launch_file(
         &mut self,
         file: Location,
