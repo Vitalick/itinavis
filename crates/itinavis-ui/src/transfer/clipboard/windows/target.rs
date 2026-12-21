@@ -2,7 +2,7 @@
 //! the source. Keep its file events, but report the pane's actual decision to OLE.
 use super::{
     DropFiles,
-    drag::{file_format, set_data},
+    drag::{enable_shell_caption, file_format, set_data},
 };
 use crate::Workspace;
 use gpui_kit::{
@@ -231,6 +231,7 @@ impl Workspace {
         point: POINTL,
         file: &std::path::Path,
         accepted: bool,
+        from_workspace: bool,
     ) {
         use windows::Win32::System::{
             Ole::{MK_ALT, OleInitialize, OleUninitialize},
@@ -250,6 +251,7 @@ impl Workspace {
         unsafe {
             OleInitialize(None).unwrap();
             let data = super::drag::shell_data(&paths).unwrap();
+            let initial_caption = super::drag::caption_flag(&data);
             let allowed = super::drag::allowed_effects();
             for cancel in [true, false] {
                 let mut effect = allowed;
@@ -278,6 +280,14 @@ impl Workspace {
                 if cancel {
                     target.DragLeave().unwrap();
                     assert_description(&data, DROPIMAGE_INVALID);
+                    assert_eq!(
+                        super::drag::caption_flag(&data),
+                        if from_workspace {
+                            Some(1)
+                        } else {
+                            initial_caption
+                        }
+                    );
                 } else {
                     if accepted {
                         // Final pointer motion may arrive with Drop itself.
@@ -383,17 +393,24 @@ impl IDropTarget_Impl for FileTarget_Impl {
     }
 
     fn DragLeave(&self) -> Result<()> {
-        if let Some(data) = self.data.take() {
-            self.feedback.set(None);
-            describe(&data, None);
-            let _ = self.window.clone().update(|win, cx| {
-                win.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Exited), cx);
-            });
-        }
+        let data = self.data.take();
+        self.feedback.set(None);
         if let Some(helper) = &self.helper {
             // SAFETY: balance the helper's DragEnter on the same STA.
             unsafe {
                 let _ = helper.DragLeave();
+            }
+        }
+        if let Some(data) = data {
+            describe(&data, None);
+            let outgoing = self.window.clone().update(|win, cx| {
+                win.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Exited), cx);
+                Workspace::workspaces(cx).any(|w| w.read(cx).drag_origin.is_some())
+            });
+            // DragLeave clears IsShowingText on the shared data object.
+            // A drag from Itinavis may pass through another workspace.
+            if matches!(outgoing, Ok(true)) {
+                enable_shell_caption(&data);
             }
         }
         Ok(())

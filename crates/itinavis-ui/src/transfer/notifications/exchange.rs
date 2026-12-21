@@ -313,7 +313,14 @@ async fn file_drag_return_distinguishes_explorer_from_the_source_tab(cx: &mut Te
                 (win.to_async(cx), pt)
             })
             .unwrap();
-        crate::Workspace::test_shell_drop(context, w.downgrade(), pt, picked, expected.is_some());
+        crate::Workspace::test_shell_drop(
+            context,
+            w.downgrade(),
+            pt,
+            picked,
+            expected.is_some(),
+            i != 0,
+        );
         cx.run_until_parked();
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
@@ -327,6 +334,25 @@ async fn file_drag_return_distinguishes_explorer_from_the_source_tab(cx: &mut Te
         .unwrap();
         cx.run_until_parked();
     }
+
+    // The last simulated outgoing gesture is still active in the first
+    // window. Crossing a second window must preserve Explorer's caption.
+    let (other, receiver) = cx
+        .update(|cx| crate::Workspace::workspace_window(target, cx))
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    let context = cx
+        .update_window(other, |_, win, cx| win.to_async(cx))
+        .unwrap();
+    crate::Workspace::test_shell_drop(
+        context,
+        receiver.downgrade(),
+        windows::Win32::Foundation::POINTL { x: -10, y: -10 },
+        &file,
+        false,
+        true,
+    );
 }
 
 #[cfg(windows)]

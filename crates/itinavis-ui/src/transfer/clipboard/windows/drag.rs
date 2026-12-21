@@ -132,7 +132,28 @@ fn prepare_drag_image(data: &IDataObject) -> windows::core::Result<IDragSourceHe
             CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER)?;
         helper.SetFlags(DSH_ALLOWDROPDESCRIPTIONTEXT.0 as u32)?;
         helper.InitializeFromWindow(None, None, data)?;
+        enable_shell_caption(data);
         Ok(helper)
+    }
+}
+
+fn caption_format() -> Option<FORMATETC> {
+    use windows_sys::Win32::System::DataExchange::RegisterClipboardFormatW;
+    // SAFETY: this registers a format name without opening the clipboard.
+    let id = unsafe { RegisterClipboardFormatW(windows_core::w!("IsShowingText").as_ptr()) };
+    (id != 0).then(|| FORMATETC {
+        cfFormat: id as u16,
+        ..file_format()
+    })
+}
+
+// SetFlags allows descriptions, but the next Shell target also reads
+// IsShowingText (a Win32 BOOL) when laying out its first drag image.
+pub(super) fn enable_shell_caption(data: &IDataObject) {
+    if let Some(format) = caption_format()
+        && let Ok(value) = DropFiles::from_bytes(&1_i32.to_ne_bytes())
+    {
+        let _ = set_data(data, &format, value);
     }
 }
 
@@ -195,6 +216,7 @@ fn first_drag_image_is_ready_before_entering_another_window() {
         ] {
             let data = shell_data(&paths).unwrap();
             let _image = prepare_drag_image(&data).unwrap();
+            assert_eq!(caption_flag(&data), Some(1));
             let format = FORMATETC {
                 cfFormat: RegisterClipboardFormatW(windows_core::w!("DragImageBits").as_ptr())
                     as u16,
@@ -205,6 +227,24 @@ fn first_drag_image_is_ready_before_entering_another_window() {
             ReleaseStgMedium(&mut image);
         }
         OleUninitialize();
+    }
+}
+
+#[cfg(test)]
+pub(super) fn caption_flag(data: &IDataObject) -> Option<i32> {
+    use windows::Win32::System::Ole::ReleaseStgMedium;
+    use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+    // SAFETY: this test reads its own data object on the OLE apartment.
+    unsafe {
+        let mut storage = data.GetData(&caption_format()?).ok()?;
+        let mem = storage.u.hGlobal.0;
+        assert!(GlobalSize(mem) >= size_of::<i32>());
+        let value = GlobalLock(mem).cast::<i32>();
+        assert!(!value.is_null());
+        let flag = value.read_unaligned();
+        GlobalUnlock(mem);
+        ReleaseStgMedium(&mut storage);
+        Some(flag)
     }
 }
 
