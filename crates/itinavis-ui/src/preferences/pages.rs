@@ -8,6 +8,86 @@ use itinavis_files_ui::{Fill, Ink, Navigation, RowStyle, SelectionStyle, Weight}
 use itinavis_terminal::Scheme;
 use itinavis_ui_components::DropdownMenu;
 
+#[derive(IntoElement)]
+struct ScrollSpeedSlider(Entity<SliderState>);
+
+impl RenderOnce for ScrollSpeedSlider {
+    fn render(self, win: &mut Window, cx: &mut App) -> impl IntoElement {
+        use gpui_kit::base::{Slider, SliderIndicator, SliderTrack};
+        use std::cell::Cell;
+
+        // Let the track receive presses on the thumb too, so dragging always
+        // focuses the slider for subsequent arrow keys.
+        let state = win.use_keyed_state(("scroll-speed", self.0.entity_id()), cx, |_, cx| {
+            (cx.focus_handle().tab_stop(true), Cell::new(false))
+        });
+        let focus = state.read(cx).0.clone();
+        let press = state.clone();
+        let slider = self.0.clone();
+        // Fast drags may only deliver the final position on mouse-up.
+        let finish = move |event: &MouseUpEvent, win: &mut Window, cx: &mut App| {
+            if event.button == MouseButton::Left && state.read(cx).1.replace(false) {
+                slider.update(cx, |state, cx| {
+                    state.update_value_by_position(
+                        Axis::Horizontal,
+                        event.position,
+                        false,
+                        win,
+                        cx,
+                    );
+                });
+            }
+        };
+        let value = relative(self.0.read(cx).percentage().end);
+        let color = cx.theme().tokens.slider_bar;
+        let thumb = div()
+            .id("scroll-speed-thumb")
+            .test_support()
+            .absolute()
+            .left(value)
+            .ml(-rems(0.5))
+            .top(-rems(0.3125))
+            .size_4()
+            .rounded_full()
+            .border_1()
+            .border_color(color.opacity(0.5))
+            .bg(cx.theme().tokens.slider_thumb)
+            .when(focus.is_focused(win), |d| {
+                d.border_2().border_color(cx.theme().ring)
+            });
+        Slider::new(&self.0)
+            .track_focus(&focus)
+            .accessibility_label(label("terminal.options.scroll_speed"))
+            .flex_1()
+            .min_w_0()
+            .px_2()
+            .child(
+                SliderTrack::new(&self.0)
+                    .capture_any_mouse_down(move |event, _, cx| {
+                        if event.button == MouseButton::Left {
+                            press.read(cx).1.set(true);
+                        }
+                    })
+                    .capture_any_mouse_up(finish.clone())
+                    .on_mouse_up_out(MouseButton::Left, finish)
+                    .flex()
+                    .items_center()
+                    .h_6()
+                    .w_full()
+                    .child(
+                        SliderIndicator::new(&self.0)
+                            .relative()
+                            .w_full()
+                            .h_1p5()
+                            .rounded_full()
+                            .bg(color.opacity(0.2))
+                            .child(div().h_full().w(value).rounded_full().bg(color))
+                            .child(thumb),
+                    ),
+            )
+    }
+}
+
 /// Keep the search terms with each control, including its alternate values.
 pub(super) struct Field {
     keys: Vec<&'static str>,
@@ -378,6 +458,53 @@ impl Preferences {
             },
             cx,
         )
+    }
+
+    fn scroll_speed_field(&self, cx: &Context<Self>) -> Field {
+        let speed = self.draft.terminal_scroll_speed;
+        let manual = speed != ScrollSpeed::System;
+        let title = "terminal.options.scroll_speed";
+        let modes = ["terminal.options.system", "terminal.options.manual"];
+        let mode = RadioGroup::horizontal(title)
+            .selected_index(Some(usize::from(manual)))
+            .children(modes.map(|key| Radio::new(key).label(label(key))))
+            .on_change(cx.listener(|form, index: &usize, _, cx| {
+                form.draft.terminal_scroll_speed = if *index == 0 {
+                    ScrollSpeed::System
+                } else {
+                    ScrollSpeed::Percent(form.scroll_speed.read(cx).value().end() as u16)
+                };
+                cx.notify();
+            }));
+        let row = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(label(title)),
+            )
+            .child(mode)
+            .when(manual, |row| {
+                row.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .child(ScrollSpeedSlider(self.scroll_speed.clone()))
+                        .child(
+                            div()
+                                .w_12()
+                                .text_right()
+                                .child(format!("{}%", speed.percent())),
+                        ),
+                )
+            });
+        Field {
+            keys: vec![title, modes[0], modes[1]],
+            element: row.into_any_element(),
+        }
     }
 
     pub(super) fn fields(&self, section: Section, cx: &Context<Self>) -> Vec<Field> {
@@ -813,6 +940,7 @@ impl Preferences {
                                     }),
                             ),
                     ),
+                    self.scroll_speed_field(cx),
                     self.check(
                         "terminal.options.alerts",
                         draft.terminal_bell == Bell::Audio,

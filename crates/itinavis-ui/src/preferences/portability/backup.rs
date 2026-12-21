@@ -56,7 +56,12 @@ impl Part {
             ],
             Self::Viewers => &["viewers"],
             Self::Transfers => &["transfer", "serial"],
-            Self::Terminal => &["scheme", "terminal_font", "terminal_bell"],
+            Self::Terminal => &[
+                "scheme",
+                "terminal_font",
+                "terminal_bell",
+                "terminal_scroll_speed",
+            ],
             Self::Plugins | Self::Servers | Self::Keys => &[],
         }
     }
@@ -226,16 +231,18 @@ mod tests {
     }
 
     #[test]
-    fn terminal_backup_includes_alerts_and_font() {
+    fn terminal_backup_includes_alerts_font_and_scroll_speed() {
         let here = Settings::default();
         let mut old = here.clone();
         old.terminal_bell = crate::terminal::Bell::Off;
+        old.terminal_scroll_speed = crate::terminal::ScrollSpeed::Percent(75);
         old.terminal_font = Some("Example Mono".into());
         let parts = [Part::Terminal].into();
         let mut data = Backup::new(&old, &parts, None).unwrap();
         let next = data.adapt(&here, &parts).unwrap();
         assert_eq!(next.terminal_font, old.terminal_font);
         assert!(next.terminal_bell == old.terminal_bell);
+        assert_eq!(next.terminal_scroll_speed, old.terminal_scroll_speed);
     }
 
     #[test]

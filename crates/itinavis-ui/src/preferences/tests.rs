@@ -7,8 +7,12 @@ use itinavis_files_ui::{FileDesign, FileLayout};
 use std::sync::Arc;
 
 #[gpui_kit::test]
-async fn terminal_sound_can_be_tested_disabled_and_reset(cx: &mut TestAppContext) {
-    use crate::{terminal::Bell, transfer::SIGNAL_COUNT};
+async fn terminal_sound_and_scroll_speed_can_be_changed_and_reset(cx: &mut TestAppContext) {
+    use crate::{
+        terminal::{Bell, ScrollSpeed},
+        transfer::SIGNAL_COUNT,
+    };
+    use gpui_kit::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput};
     let temp = tempfile::tempdir().unwrap();
     let folder = Location {
         source: Arc::new(LocalFiles),
@@ -42,14 +46,67 @@ async fn terminal_sound_can_be_tested_disabled_and_reset(cx: &mut TestAppContext
         win.click("terminal.options.alerts", cx);
         win.render_frame(cx);
         assert_eq!(win.find("terminal.options.test").disabled(), Some(true));
+        assert!(win.try_find("scroll-speed-thumb").is_none());
+        win.click("terminal.options.manual", cx);
+        win.render_frame(cx);
+        let thumb = win.find("scroll-speed-thumb").bounds().center();
+        let center = win.find("slider-bar-container").bounds().center();
+        assert!(thumb.x < center.x);
+        win.drag(thumb, center, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let thumb = win.find("scroll-speed-thumb").bounds().center();
+        let slider = win.find("slider-bar-container").bounds();
+        assert!((thumb.x - slider.center().x).abs() < px(1.));
+        // A fast drag can reach mouse-up without an intervening move.
+        win.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position: thumb,
+                click_count: 1,
+                ..Default::default()
+            }),
+            cx,
+        );
+        win.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position: slider.top_right(),
+                click_count: 1,
+                ..Default::default()
+            }),
+            cx,
+        );
+        win.press("left", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
         win.click("apply", cx);
         assert!(workspace.read(cx).settings.terminal_bell == Bell::Off);
         assert!(Settings::read().terminal_bell == Bell::Off);
+        assert_eq!(
+            Settings::read().terminal_scroll_speed,
+            ScrollSpeed::Percent(299)
+        );
+        win.render_frame(cx);
+        win.click("terminal.options.system", cx);
+        win.render_frame(cx);
+        assert!(win.try_find("scroll-speed-thumb").is_none());
+        win.click("apply", cx);
+        assert_eq!(Settings::read().terminal_scroll_speed, ScrollSpeed::System);
+        win.render_frame(cx);
+        win.click("terminal.options.manual", cx);
         win.render_frame(cx);
         win.click("reset-section", cx);
         win.render_frame(cx);
         win.click("ok", cx);
         assert!(Settings::read().terminal_bell == Bell::Audio);
+        assert_eq!(Settings::read().terminal_scroll_speed, ScrollSpeed::System);
     })
     .unwrap();
 }

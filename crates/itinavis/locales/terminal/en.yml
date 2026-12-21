@@ -105,8 +105,11 @@ terminal:
     alerts: "Play the system sound for the terminal bell"
     default: "System monospace"
     font: "Terminal font"
+    manual: "Manual"
     mute: "Mute sound for this tab"
     output: "New output ↓"
+    scroll_speed: "Scrollback speed"
+    system: "System"
     test: "Test sound"
 
   paste:

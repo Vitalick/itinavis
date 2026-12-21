@@ -15,7 +15,9 @@ mod tests;
 use super::*;
 use crate::controls::{Radio, RadioGroup};
 use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::component::slider::{SliderEvent, SliderState};
 use itinavis_files_ui::PaneOptions;
+use terminal::ScrollSpeed;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Section {
@@ -125,6 +127,7 @@ struct Preferences {
     pending_import: portability::Pending,
     owner: WeakEntity<Workspace>,
     draft: Settings,
+    scroll_speed: Entity<SliderState>,
     original: Option<Vec<u8>>,
     patterns: BTreeMap<&'static str, Entity<InputState>>,
     profiles: BTreeMap<u64, String>,
@@ -145,6 +148,13 @@ struct Preferences {
 }
 
 impl Preferences {
+    fn sync_scroll_speed(&self, win: &mut Window, cx: &mut Context<Self>) {
+        let percent = self.draft.terminal_scroll_speed.percent();
+        self.scroll_speed.update(cx, |slider, cx| {
+            slider.set_value(f32::from(percent), win, cx);
+        });
+    }
+
     fn options(&self) -> PaneOptions {
         if self.current {
             self.draft.pane_options(self.pane)
@@ -291,6 +301,8 @@ impl Preferences {
                 self.draft.scheme = defaults.scheme;
                 self.draft.terminal_font = None;
                 self.draft.terminal_bell = defaults.terminal_bell;
+                self.draft.terminal_scroll_speed = defaults.terminal_scroll_speed;
+                self.sync_scroll_speed(win, cx);
                 self.update_session = false;
             }
         }
@@ -810,7 +822,22 @@ impl Workspace {
                 }
             })
             .detach();
+            let scroll_speed = cx.new(|_| {
+                SliderState::new()
+                    .min(f32::from(ScrollSpeed::MIN))
+                    .max(f32::from(ScrollSpeed::MAX))
+                    .step(1.)
+                    .default_value(f32::from(self.settings.terminal_scroll_speed.percent()))
+            });
+            cx.subscribe(&scroll_speed, |form, _, event, cx| {
+                if let SliderEvent::Change(value) = event {
+                    form.draft.terminal_scroll_speed = ScrollSpeed::Percent(value.end() as u16);
+                    cx.notify();
+                }
+            })
+            .detach();
             Preferences {
+                scroll_speed,
                 transfer_notice: None,
                 pending_import: Default::default(),
                 owner,

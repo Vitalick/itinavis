@@ -85,6 +85,12 @@ Click inside a local or SSH terminal to type directly at the shell prompt.
 
 On macOS, type `echo one two three` without pressing **Enter**. Move the cursor inside `two`. In shells with standard line editing, **Option+←** and **Option+→** move to the start and end of the word. **Command+←** and **Command+→** move to the start and end of the command. The text stays intact. Press **Ctrl+C** to cancel.
 
+To adjust how quickly you scroll through previous output, use a terminal with scrollback enabled.
+
+1. Run `seq 1 200` on macOS or Linux, or `1..200` in PowerShell. Wait for the prompt and scroll up with the wheel or trackpad.
+2. Open **Settings > Terminal**. Under **Scrollback speed**, select **Manual**. Drag the slider or focus it and use the arrow keys to adjust the value in steps of 1%. The number beside it shows the speed as a percentage of the system speed, from 10% to 300%.
+3. Set 50% and click **OK**. Repeat the same movement from the same line. In open terminals the view should move half as far, with the same history limit. Select **System** and click **OK** to restore the original speed.
+
 Programs that handle mouse input receive wheel events directly. On the alternate screen, programs with mouse input off receive **↑** or **↓** instead. Back at the prompt, scrolling moves through history without changing the command.
 
 ## Set up the workspace

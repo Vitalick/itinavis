@@ -25,6 +25,7 @@ mod location;
 pub(crate) use location::assert_posix_directories;
 mod lock;
 mod pointer;
+pub(crate) use pointer::ScrollSpeed;
 mod profile;
 pub(crate) use profile::{Face, Keymap, Logging};
 mod stream;

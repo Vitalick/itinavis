@@ -78,6 +78,7 @@ impl Alerts {
 impl Shell {
     pub(crate) fn configure_terminal(&mut self, settings: &Settings, cx: &mut Context<Self>) {
         self.alerts.mode = settings.terminal_bell;
+        self.pointer.set_speed(settings.terminal_scroll_speed);
         if !self.appearance.profile_font {
             self.appearance.family =
                 Appearance::resolve(settings.terminal_font.as_deref(), self.appearance.face, cx);

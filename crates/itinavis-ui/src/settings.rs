@@ -157,6 +157,8 @@ pub struct Settings {
     pub terminal_font: Option<String>,
     #[serde(default)]
     pub terminal_bell: crate::terminal::Bell,
+    #[serde(default)]
+    pub terminal_scroll_speed: crate::terminal::ScrollSpeed,
     pub serial: bool,
     #[serde(default)]
     pub transfer: TransferSettings,
@@ -401,6 +403,7 @@ impl Settings {
             scheme: Scheme::default(),
             terminal_font: None,
             terminal_bell: Default::default(),
+            terminal_scroll_speed: Default::default(),
             buttons: lines.next() != Some("no_buttons"),
             command: lines.next() != Some("no_command"),
             icon_rules: Vec::new(),

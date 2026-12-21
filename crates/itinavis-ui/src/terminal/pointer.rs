@@ -3,18 +3,49 @@ use std::cell::Cell;
 use std::rc::Rc;
 use vt100::{MouseProtocolEncoding as Encoding, MouseProtocolMode as Mode};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ScrollSpeed {
+    #[default]
+    System,
+    Percent(u16),
+}
+
+impl ScrollSpeed {
+    pub(crate) const MIN: u16 = 10;
+    pub(crate) const MAX: u16 = 300;
+
+    pub(crate) fn percent(self) -> u16 {
+        match self {
+            Self::System => 100,
+            Self::Percent(value) => value.clamp(Self::MIN, Self::MAX),
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Pointer {
     pub grid: Rc<Cell<Grid>>,
     pub selected: Option<Selection>,
     anchor: Option<((u16, u16), bool)>,
     previous: Option<(u16, u16)>,
+    speed: ScrollSpeed,
     remainder: f32,
     alternate: bool,
 }
 
 impl Pointer {
-    fn steps(&mut self, lines: f32, alternate: bool) -> isize {
+    pub(super) fn set_speed(&mut self, speed: ScrollSpeed) {
+        if self.speed != speed {
+            self.speed = speed;
+            self.remainder = 0.;
+        }
+    }
+
+    fn steps(&mut self, mut lines: f32, alternate: bool) -> isize {
+        if !alternate {
+            lines = lines * f32::from(self.speed.percent()) / 100.;
+        }
         if self.alternate != alternate || self.remainder * lines < 0. {
             self.remainder = 0.;
         }
@@ -264,8 +295,26 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::{Encoding, Grid, encode};
+    use super::{Encoding, Grid, Pointer, ScrollSpeed, encode};
     use gpui_kit::{ScrollDelta, point};
+
+    #[test]
+    fn scrollback_speed_scales_distance_and_resets_fractional_motion() {
+        let mut pointer = Pointer::default();
+        pointer.set_speed(ScrollSpeed::Percent(75));
+        assert_eq!(pointer.steps(4., false), 3);
+        assert_eq!(pointer.steps(1., false), 0);
+        pointer.set_speed(ScrollSpeed::Percent(175));
+        assert_eq!(pointer.steps(4., false), 7);
+        assert_eq!(pointer.steps(0.25, false), 0);
+        assert_eq!(pointer.steps(0.75, true), 0);
+        assert_eq!(pointer.steps(0.25, true), 1);
+        assert_eq!(pointer.steps(-4., true), -4);
+        pointer.set_speed(ScrollSpeed::System);
+        assert_eq!(pointer.steps(4., false), 4);
+        assert_eq!(pointer.steps(0.5, false), 0);
+        assert_eq!(pointer.steps(-1., false), -1);
+    }
 
     #[test]
     fn page_wheel_setting_uses_viewport_height() {
