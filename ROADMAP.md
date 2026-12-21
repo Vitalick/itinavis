@@ -71,6 +71,18 @@ Route vertical scrolling by terminal mode without checking the name of the runni
 - [ ] macOS - with a physical wheel and trackpad, check both directions in `nano`, single movement in `htop` and unchanged shell input locally and over SSH.
 - [x] Linux - in 0.4.4 on X11 (Xvfb), simulated wheel input in local Bash and over SSH moved the cursor from line 1 to 4 and back in `nano`, changed and restored the selected process in `htop` and preserved a partially typed command. With mouse reporting enabled, each notch produced one report and no arrow keys.
 
+### Powerline separators in terminal prompts
+
+**CHECKING**
+
+When the terminal font lacks Powerline separators (`U+E0B0`–`U+E0B3`), draw each separator in its cell using the prompt's colors. Preserve the command position and the original characters when copying text.
+
+**Verification.** Use a font without Powerline glyphs. In a shell prompt with colored segments, check that each arrow joins the matching background and the command starts in the next cell.
+
+- [x] macOS - in 0.4.4 with Menlo, all three arrows in the zsh prompt joined the colored segments in both light and dark terminals. A sample with all four separators kept the following text in its columns. `history` and the cursor appeared in the expected cells.
+- [ ] Windows - in 0.4.4, check a Powerline prompt with all four separators in PowerShell using a font without these glyphs.
+- [ ] Linux - in 0.4.4, check a Powerline prompt with all four separators in Bash using a font without these glyphs.
+
 ### Repainting the Windows file pane after startup
 
 **DONE**

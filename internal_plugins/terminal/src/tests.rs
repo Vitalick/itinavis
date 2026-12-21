@@ -2,6 +2,32 @@ use super::*;
 use vt100::Parser;
 
 #[test]
+fn powerline_fills_keep_segment_colors_and_copy_as_original_characters() {
+    let mut parser = Parser::new(1, 24, 0);
+    parser.process(
+        "\x1b[40mA\x1b[30;44m\u{e0b0}\x1b[39mB\x1b[34;40m\u{e0b0}\x1b[39mC\x1b[30;49m\u{e0b0}X\u{e0b2}".as_bytes(),
+    );
+    let screen = parser.screen();
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        let palette = scheme.palette(0, 0, false);
+        let style = |col| palette.style(screen.cell(0, col).unwrap(), false);
+        for col in [1, 3, 5] {
+            assert_eq!(style(col).foreground, style(col - 1).background);
+            assert_eq!(style(col).background, style(col + 1).background);
+        }
+        assert_eq!(style(7).foreground, style(0).background);
+        assert_legible(style(6));
+        let selection = Selection::new((0, 0), (0, 7), false);
+        let (text, runs) = palette.render_selected(screen, false, Some(selection));
+        assert_eq!(text, "A\u{e0b0}B\u{e0b0}C\u{e0b0}X\u{e0b2}");
+        assert_eq!(selection.text(screen), text);
+        for (_, style) in runs {
+            assert_legible(style);
+        }
+    }
+}
+
+#[test]
 fn session_colors_override_builtins_and_repair_low_contrast_without_mutating_the_palette() {
     let mut ansi = DARK;
     ansi[1] = 0xffae77;
