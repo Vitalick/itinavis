@@ -1,4 +1,4 @@
-//! GPUI 0.1.22 accepts Windows file drops but has no outgoing Windows drag source.
+//! Start the Shell drag inside the source pane so the same image follows the entire gesture.
 mod image;
 
 use self::image::DragImage;

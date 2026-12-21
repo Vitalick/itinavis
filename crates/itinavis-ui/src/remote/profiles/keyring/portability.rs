@@ -178,7 +178,11 @@ async fn choosing_keys_is_explicit_on_both_sides(cx: &mut gpui_kit::TestAppConte
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
             match id {
-                "ctrl-," | "enter" => win.press(id, cx),
+                "ctrl-," => win.press(id, cx),
+                "confirm-parts" => win.dispatch_action(
+                    Box::new(gpui_kit::component::dialog::Confirm { secondary: false }),
+                    cx,
+                ),
                 _ => win.click(id, cx),
             }
         })
@@ -192,7 +196,7 @@ async fn choosing_keys_is_explicit_on_both_sides(cx: &mut gpui_kit::TestAppConte
             click(cx, "settings.backup.sections.keys");
             click(cx, "settings.backup.sections.plugins");
         }
-        click(cx, "enter");
+        click(cx, "confirm-parts");
         cx.simulate_new_path_selection(|_| Some(archive.clone()));
         cx.run_until_parked();
         let data: serde_json::Value =
@@ -207,7 +211,7 @@ async fn choosing_keys_is_explicit_on_both_sides(cx: &mut gpui_kit::TestAppConte
         if include {
             click(cx, "settings.backup.sections.keys");
         }
-        click(cx, "enter");
+        click(cx, "confirm-parts");
         assert!(!store.exists());
         click(cx, finish);
         if finish != "ok" {

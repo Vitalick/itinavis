@@ -12,7 +12,7 @@ $notices = Get-Content -LiteralPath (Join-Path $source 'ThirdPartyNotices.txt') 
 if (!$notices.Contains([IO.File]::ReadAllText((Join-Path $PSScriptRoot '../LICENSE')).Trim())) {
     throw 'Missing Itinavis license'
 }
-if ($notices -notmatch 'gpui-component 0\.13\.0') {
+if ($notices -notmatch 'gpui-component 1\.1\.0\b') {
     throw 'Missing GPUI component notice'
 }
 if ($notices -notmatch 'russh-sftp 3\.0\.1') {
@@ -21,7 +21,7 @@ if ($notices -notmatch 'russh-sftp 3\.0\.1') {
 if ($notices -notmatch 'Syntax definitions in two-face' -or $notices -notmatch 'bat-developers') {
     throw 'Missing embedded syntax acknowledgements'
 }
-if ($IsWindows -and ($notices -notmatch 'gpui-fast-windows 0\.1\.22\b' -or $notices -notmatch 'Copyright 2026 Longbridge\.')) {
+if ($IsWindows -and ($notices -notmatch 'gpui-fast-windows 0\.1\.24\b' -or $notices -notmatch 'Copyright 2026 Longbridge\.')) {
     throw 'Missing GPUI Windows release or attribution'
 }
 $setup = Join-Path $source 'Install-Itinavis.ps1'

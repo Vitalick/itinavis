@@ -9,8 +9,12 @@ publish = false
 
 [dependencies]
 gpui-kit.workspace = true
-# Keep the runtime used by the GPUI derives on the working Windows release.
-gpui = { package = "gpui-fast", version = "=0.1.22", default-features = false }
+# GPUI derives reference the runtime by its crate name.
+gpui = { package = "gpui-fast", version = "=0.1.24", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+# The desktop and UI tests already embed itinavis.manifest via windows-icon.rs.
+gpui-fast-platform = { version = "=0.1.24", default-features = false, features = ["windows-manifest-provided-by-host"] }
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }

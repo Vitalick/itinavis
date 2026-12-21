@@ -137,11 +137,16 @@ async fn portable_settings_are_staged_and_cancelled_or_applied_with_plugins(
         cx.run_until_parked();
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            if matches!(id, "ctrl-," | "enter") {
-                win.press(id, cx);
-            } else {
-                assert!(win.find(id).visible(), "{id}");
-                win.click(id, cx);
+            match id {
+                "ctrl-," | "enter" => win.press(id, cx),
+                "confirm-parts" => win.dispatch_action(
+                    Box::new(gpui_kit::component::dialog::Confirm { secondary: false }),
+                    cx,
+                ),
+                _ => {
+                    assert!(win.find(id).visible(), "{id}");
+                    win.click(id, cx);
+                }
             }
         })
         .unwrap();
@@ -157,7 +162,7 @@ async fn portable_settings_are_staged_and_cancelled_or_applied_with_plugins(
     });
     std::fs::write(&catalog, serde_json::to_vec(&fixture).unwrap()).unwrap();
     action(cx, "settings-export");
-    action(cx, "enter");
+    action(cx, "confirm-parts");
     assert!(cx.did_prompt_for_new_path());
     cx.simulate_new_path_selection(|_| Some(export.clone()));
     cx.run_until_parked();
@@ -173,9 +178,11 @@ async fn portable_settings_are_staged_and_cancelled_or_applied_with_plugins(
     std::fs::remove_file(&catalog).unwrap();
     let servers_only = temp.path().join("servers.json");
     action(cx, "settings-export");
-    action(cx, "portable-all");
-    action(cx, "settings.backup.sections.servers");
+    // Enter toggles the focused Select all checkbox without exporting anything.
     action(cx, "enter");
+    assert!(!cx.did_prompt_for_new_path());
+    action(cx, "settings.backup.sections.servers");
+    action(cx, "confirm-parts");
     cx.simulate_new_path_selection(|_| Some(servers_only.clone()));
     cx.run_until_parked();
     let subset: serde_json::Value =
@@ -194,7 +201,7 @@ async fn portable_settings_are_staged_and_cancelled_or_applied_with_plugins(
         }
         action(cx, "settings-import");
         cx.simulate_path_prompt_response(|_| Some(vec![export.clone()]));
-        action(cx, "enter");
+        action(cx, "confirm-parts");
         assert!(!catalog.exists());
         cx.run_until_parked();
         cx.update_window(window, |_, win, cx| {

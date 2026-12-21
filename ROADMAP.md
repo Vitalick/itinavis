@@ -47,6 +47,7 @@ Under **Settings > Terminal > Scrollback speed**, select **System** or **Manual*
 - [ ] macOS - after `seq 1 200`, compare wheel and trackpad speed, momentum and reset in local and SSH sessions. Requires a Mac.
 - [x] Linux - in 0.4.4 at `bc79d4d` on X11 (Xvfb), two simulated wheel notches moved local Bash and SSH history by 6 lines at system speed, 3 at 50%, 9 at 150% and 6 after reset. Reversing direction restored the original line. See [the comparison with xterm and the remaining trackpad risk](#terminal-scrolling-on-linux).
 - [x] Linux - in 0.4.4, simulated GPUI gestures with a 20 px line height moved both sessions by 1 line for a slow gesture and 64 for a fast one at system speed. The view stayed still for one simulated second after momentum ended. The reverse gesture restored the original line.
+- [x] Windows and Linux - repeated the local and SSH checks with GPUI Fast 0.1.24. Two wheel notches still moved 6, 3, 9 and 6 lines at system speed, 50%, 150% and after reset. The page scroll test converted a quarter page to 6.25 lines in a 25-row terminal.
 
 ### Mouse wheel and trackpad input in terminal applications
 
@@ -65,6 +66,15 @@ Route vertical scrolling by terminal mode without checking the name of the runni
 - [x] Windows - in 0.4.4, GPUI wheel events through a local PTY and OpenSSH to a test container moved the cursor both ways in `nano`, changed and restored the selected process in `htop` and left the command intact. The mouse protocol test recorded one report and no arrows per event.
 - [ ] macOS - in local and SSH sessions, check both directions with wheel and trackpad in `nano`, single movement in `htop` and unchanged shell input. Requires a Mac.
 - [x] Linux - in 0.4.4 on X11 (Xvfb), simulated wheel input in local Bash and over SSH moved the cursor from line 1 to 4 and back in `nano`, changed and restored the selected process in `htop` and preserved a partially typed command. With mouse reporting enabled, each notch produced one report and no arrow keys.
+
+### Repainting the Windows file pane after startup
+
+**DONE**
+
+GPUI Fast 0.1.23 could lose a redraw request while the window was hidden. With GPUI Kit 1.1.0 and GPUI Fast 0.1.24, the file list and selection changes appear without resizing the window.
+
+- [x] Windows - in 0.4.4 with Kit 1.1.0 and Fast 0.1.24, `visual_check::input::windows_repaints_file_selection_after_idle` showed the initial listing after hidden startup and repainted the selection after idle and after minimizing and restoring the window.
+- [x] Windows and Linux - in 0.4.4 with Kit 1.1.0, pressing `Enter` on **Select all** toggled the checkbox without starting an export. Confirming the selection exported and imported only the chosen sections.
 
 ## 0.4.5 - System integration
 

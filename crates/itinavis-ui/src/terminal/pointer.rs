@@ -75,11 +75,8 @@ impl Grid {
         // GPUI supplies accelerated distances and momentum as successive deltas.
         match delta {
             ScrollDelta::Pixels(p) => f32::from(p.y) / self.height.max(1.),
-            // Windows scales WHEEL_PAGESCROLL by the fraction of a 120-unit notch.
-            ScrollDelta::Lines(p) if p.y.abs() >= u32::MAX as f32 / 120. => {
-                p.y / u32::MAX as f32 * f32::from(rows)
-            }
             ScrollDelta::Lines(p) => p.y,
+            ScrollDelta::Pages(p) => p.y * f32::from(rows),
         }
     }
 
@@ -344,15 +341,10 @@ mod tests {
     #[test]
     fn page_wheel_setting_uses_viewport_height() {
         let grid = Grid::default();
-        let page = u32::MAX as f32;
-        assert_eq!(
-            grid.scroll_lines(ScrollDelta::Lines(point(0., page)), 24),
-            24.
-        );
-        assert_eq!(
-            grid.scroll_lines(ScrollDelta::Lines(point(0., -page / 2.)), 40),
-            -20.
-        );
+        let pages = |count| ScrollDelta::Pages(point(0., count));
+        assert_eq!(grid.scroll_lines(pages(1.), 24), 24.);
+        assert_eq!(grid.scroll_lines(pages(-0.5), 40), -20.);
+        assert_eq!(grid.scroll_lines(pages(0.25), 25), 6.25);
     }
 
     #[test]
