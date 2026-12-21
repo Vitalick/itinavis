@@ -56,15 +56,27 @@ Replace the initial popup with the modern Windows 11 File Explorer context menu.
 
 ### Applications shortcut in the macOS DMG
 
-Keep the Itinavis icon and the arrow pointing to the shortcut for `/Applications`. Show the standard Applications folder icon in place of the dotted square. Match Finder’s display name for the system folder, including **Applications** in English and **Программы** in Russian.
+Keep the Itinavis icon and the arrow pointing to the shortcut for `/Applications`. Show the standard Applications folder icon in place of the dotted square. The same DMG should display the folder name exactly as Finder shows it in any macOS interface language. Use the user's system language when the image opens. The path remains `/Applications`.
 
-**Verification.** Open the same DMG in English and Russian, in both light and dark mode. Compare the icon and label with Finder, open the shortcut and drag Itinavis onto it. Confirm that the application lands in `/Applications`.
+**Verification.** Open the same DMG in light and dark mode with several macOS languages, for example English, Russian and Japanese. After changing the language, remount the image and compare the shortcut label and icon with the folder in Finder. Open the shortcut and drag Itinavis onto it. The application should appear in `/Applications`.
 
 ## 0.4.6 - Confirmation and terminal settings
 
-### Confirmation when closing a tab
+### Confirmations for closing a tab, closing a window and quitting
 
-Clicking the × on a terminal tab currently prompts for confirmation each time. In **Settings > Tabs and shortcuts**, let users turn off the prompt for closing a single tab. Keep confirmation on by default and retain the separate prompt for closing several tabs together. Pinned tabs and locked terminals must stay open.
+Itinavis currently asks for confirmation each time users click × on a terminal tab or close a window with active sessions. In **Settings > Tabs and shortcuts**, let users turn three prompts off and back on independently. Keep all three enabled by default.
+
+| Setting | When it applies |
+| --- | --- |
+| **Confirm closing a tab** | Closing one tab. Keep the separate confirmation for closing several tabs together. |
+| **Confirm closing a window** | Closing one window while other Itinavis windows remain open. |
+| **Confirm quitting the application** | Closing the last window or choosing **Quit Itinavis**. Ask once when quitting, even with multiple windows open. |
+
+Add a **Don't ask again** checkbox to each of the three dialogs. If the user ticks it and confirms the action, disable only that prompt. Keep the choice across restarts. Cancelling leaves the setting unchanged.
+
+Preserve the protections for pinned tabs and locked terminals. Even with window or quit confirmation disabled, warn separately before discarding unsaved edits or cancelling unfinished transfers.
+
+**Verification.** On macOS, open two windows with active SSH sessions. Disable window close confirmation and press `⌘Q`. The quit prompt should appear once. Tick the checkbox and cancel. Both windows should remain open and pressing `⌘Q` again should bring back the prompt.
 
 ### Confirming permanent deletion with the keyboard
 
@@ -224,6 +236,12 @@ Give the installer a consistent Itinavis design, from the welcome screen through
 - Let MSI upgrades reuse the installation scope, folder, plugin selection and user settings without repeating the setup wizard.
 
 **Verification.** Test quick and custom installation in both languages and themes. Install to a custom folder with a subset of plugins, then upgrade. Check the installation scope, folder, installed plugins, shortcut choice and profile after launch.
+
+### Optional Start menu shortcut
+
+The Windows installer currently always adds Itinavis to the Start menu. Add a **Create a Start menu shortcut** checkbox next to the desktop shortcut option. Keep it checked by default and let users choose each shortcut independently. Preserve both choices during MSI upgrades.
+
+**Verification.** For both **Just for me** and **For all users**, install Itinavis with a desktop shortcut only. Upgrading should leave the Start menu shortcut absent. Repeat with only the Start menu shortcut selected.
 
 ### Signing the Windows installer
 
