@@ -73,15 +73,15 @@ Route vertical scrolling by terminal mode without checking the name of the runni
 
 ### Powerline separators in terminal prompts
 
-**CHECKING**
+**DONE**
 
 When the terminal font lacks Powerline separators (`U+E0B0`–`U+E0B3`), draw each separator in its cell using the prompt's colors. Preserve the command position and the original characters when copying text.
 
 **Verification.** Use a font without Powerline glyphs. In a shell prompt with colored segments, check that each arrow joins the matching background and the command starts in the next cell.
 
 - [x] macOS - in 0.4.4 with Menlo, all three arrows in the zsh prompt joined the colored segments in both light and dark terminals. A sample with all four separators kept the following text in its columns. `history` and the cursor appeared in the expected cells.
-- [ ] Windows - in 0.4.4, check a Powerline prompt with all four separators in PowerShell using a font without these glyphs.
-- [ ] Linux - in 0.4.4, check a Powerline prompt with all four separators in Bash using a font without these glyphs.
+- [x] Windows - in 0.4.4 at `9a0a574`, PowerShell with Consolas at 150% scaling showed all four separators in light and dark terminals. The filled arrows joined their segments without gaps. `history` started in the next cell, the cursor moved to both ends of the command, and the selected text retained the original characters.
+- [x] Linux - in 0.4.4 at `9a0a574` under X11 (Xvfb), Bash with the default font and Liberation Mono showed all four separators in light and dark terminals. The filled arrows joined their segments without gaps. `history` started in the next cell, `Ctrl+A` and `Ctrl+E` moved the cursor to both ends of the command, and `Ctrl+Shift+C` copied the original characters.
 
 ### Repainting the Windows file pane after startup
 
