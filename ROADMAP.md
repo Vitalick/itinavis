@@ -15,11 +15,11 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 ## 0.4.4 - Keyboard and scrolling fixes
 
-### Moving by word on macOS
+### Moving the cursor by word in the terminal on macOS
 
-On macOS, `Option+←` and `Option+→` can fail to move the cursor while editing text. Make them move to the start and end of a word respectively. Preserve `Command+←` and `Command+→` for the start and end of the line and keep existing Windows and Linux shortcuts.
+On macOS, `Option+←` and `Option+→` can fail to move the cursor by word when typing a command directly in the terminal. When a local or SSH terminal has focus, send these shortcuts to the shell to move to the start and end of a word respectively. Preserve `Command+←` and `Command+→` for the start and end of the line and keep existing Windows and Linux shortcuts.
 
-**Verification.** On macOS, place the cursor inside `two` in `one two three`, first in a text field and then in the command bar. From that position, `Option+←` and `Option+→` should reach the edges of `two`, and `Command+←` and `Command+→` the ends of the line.
+**Verification.** On a Mac, type `echo one two three` at the shell prompt in a local terminal without pressing `Enter`. Place the cursor inside `two` before trying each shortcut. `Option+←` and `Option+→` should move to the boundaries of `two`, while `Command+←` and `Command+→` should move to the start and end of the entire command. The command text should remain unchanged. Repeat in an SSH session.
 
 ### Terminal scroll speed on macOS, Windows and Linux
 
