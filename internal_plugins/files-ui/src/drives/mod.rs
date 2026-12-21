@@ -213,15 +213,60 @@ impl FilePane {
         self.go_to_host(target, cx);
     }
 
-    fn drive_item(&self, index: usize, drive: &Drive, cx: &App) -> PopupMenuItem {
+    #[cfg(windows)]
+    fn drive_context(row: Div, owner: WeakEntity<Self>, root: PathBuf) -> Div {
+        row.on_mouse_down(MouseButton::Right, move |_, win, cx| {
+            cx.stop_propagation();
+            let _ = owner.update(cx, |pane, cx| pane.show_drive_context(&root, win, cx));
+        })
+    }
+
+    #[cfg(windows)]
+    fn show_drive_context(&mut self, root: &Path, win: &Window, cx: &mut Context<Self>) {
+        let Some((catalog, _)) = &self.drives.monitor else {
+            return;
+        };
+        if !self.drives.items.iter().any(|drive| drive.root == root) {
+            return;
+        }
+        self.drives.popup = None;
+        cx.emit(PaneEvent::FocusList);
+        cx.notify();
+        let Some(show) = shell_menu::prepare_drive(root, win) else {
+            self.error = Some(format!(
+                "{} · {}",
+                label("drives.menu_error"),
+                root.display()
+            ));
+            return;
+        };
+        // Release GPUI borrows before the Shell enters its nested message loop.
+        let catalog = catalog.downgrade();
+        cx.spawn(async move |_, cx| {
+            if show.await {
+                let _ = catalog.update(cx, |catalog, cx| catalog.refresh(true, cx));
+            }
+        })
+        .detach();
+    }
+
+    fn drive_item(
+        &self,
+        index: usize,
+        drive: &Drive,
+        _owner: Option<WeakEntity<Self>>,
+        cx: &App,
+    ) -> PopupMenuItem {
         let title = self.drive_title(drive, cx);
         let image = self.drive_image(drive, cx);
+        #[cfg(windows)]
+        let context = _owner.map(|owner| (owner, drive.root.clone()));
         // Keep the checkmark slot free. Native volume images are raster
         // icons and cannot go through PopupMenuItem's SVG-only icon slot.
         PopupMenuItem::element({
             let title = title.clone();
             move |_, _| {
-                div()
+                let row = div()
                     .flex()
                     .min_w_0()
                     .items_center()
@@ -234,7 +279,16 @@ impl FilePane {
                             .flex_none()
                             .child(image.render()),
                     )
-                    .child(div().min_w_0().truncate().child(title.clone()))
+                    .child(div().min_w_0().truncate().child(title.clone()));
+                #[cfg(windows)]
+                if let Some((owner, root)) = &context {
+                    return Self::drive_context(
+                        row.flex_grow_1().self_stretch(),
+                        owner.clone(),
+                        root.clone(),
+                    );
+                }
+                row
             }
         })
         .accessibility_label(title)
@@ -247,7 +301,7 @@ impl FilePane {
             .enumerate()
             .map(|(index, drive)| {
                 (
-                    self.drive_item(index, drive, cx),
+                    self.drive_item(index, drive, None, cx),
                     self.path_label(&drive.root).to_string(),
                 )
             })
@@ -313,8 +367,9 @@ impl FilePane {
         for (index, drive) in self.drives.items.iter().enumerate() {
             let owner = owner.clone();
             let root = drive.root.clone();
+            let context = self.drives.server.is_none().then(|| owner.clone());
             menu = menu.item(
-                self.drive_item(index, drive, cx)
+                self.drive_item(index, drive, context, cx)
                     .checked(current == Some(drive))
                     .on_click(move |_, _, cx| {
                         let _ = owner.update(cx, |pane, cx| pane.switch_drive(&root, cx));

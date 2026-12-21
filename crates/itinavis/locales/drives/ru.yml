@@ -31,6 +31,7 @@ drives:
   history: "История папок"
   labels: "Кнопки дисков"
   local: "Локальный диск"
+  menu_error: "Не удалось открыть меню диска"
   network: "Сетевой"
   optical: "Оптический"
   recycle_bin: "Корзина"

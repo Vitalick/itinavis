@@ -77,24 +77,49 @@ struct Menu {
     _view: Option<IShellView>,
 }
 
-pub(super) fn prepare(
-    dir: &Path,
-    paths: &[&Path],
-    win: &Window,
-) -> Option<impl Future<Output = bool> + use<>> {
+fn owner_at_cursor(win: &Window) -> Option<(HWND, POINT)> {
     let RawWindowHandle::Win32(handle) = HasWindowHandle::window_handle(win).ok()?.as_raw() else {
         return None;
     };
     let mut at = POINT::default();
     // SAFETY: the screen point is writable for the duration of this call.
     unsafe { GetCursorPos(&mut at).ok()? };
+    Some((HWND(handle.hwnd.get() as _), at))
+}
+
+pub(super) fn prepare(
+    dir: &Path,
+    paths: &[&Path],
+    win: &Window,
+) -> Option<impl Future<Output = bool> + use<>> {
+    let (hwnd, at) = owner_at_cursor(win)?;
     let cursor = win.mouse_position();
     let point = Point {
         X: cursor.x.into(),
         Y: cursor.y.into(),
     };
-    let menu = build(dir, paths, HWND(handle.hwnd.get() as _))?;
-    Some(menu.show(at, point))
+    let menu = build(dir, paths, hwnd)?;
+    Some(menu.show(at, Some(point)))
+}
+
+pub(super) fn prepare_drive(
+    root: &Path,
+    win: &Window,
+) -> Option<impl Future<Output = bool> + use<>> {
+    let (hwnd, at) = owner_at_cursor(win)?;
+    Some(build_drive(root, hwnd)?.show(at, None))
+}
+
+fn build_drive(root: &Path, hwnd: HWND) -> Option<Menu> {
+    // A drive has a Shell parent ("This PC") but no filesystem parent.
+    // Ask for the object itself so drive verbs such as Eject are available.
+    // SAFETY: the UTF-16 name lives through parsing and both interfaces stay on this STA.
+    let handler = unsafe {
+        let item: IShellItem =
+            SHCreateItemFromParsingName(&HSTRING::from(root.as_os_str()), None).ok()?;
+        item.BindToHandler(None, &BHID_SFUIObject).ok()?
+    };
+    populate(hwnd, handler, None)
 }
 
 fn build(dir: &Path, paths: &[&Path], hwnd: HWND) -> Option<Menu> {
@@ -132,6 +157,13 @@ fn build(dir: &Path, paths: &[&Path], hwnd: HWND) -> Option<Menu> {
             let items = ids.iter().map(|id| id.0.cast_const()).collect::<Vec<_>>();
             (folder.GetUIObjectOf(hwnd, &items, None).ok()?, None)
         };
+        populate(hwnd, handler, view)
+    }
+}
+
+fn populate(hwnd: HWND, handler: IContextMenu, view: Option<IShellView>) -> Option<Menu> {
+    // SAFETY: the owned popup outlives QueryContextMenu and is destroyed once on this STA.
+    unsafe {
         let popup = Popup(CreatePopupMenu().ok()?);
         handler
             .QueryContextMenu(popup.0, 0, 1, 0x7fff, CMF_NORMAL)
@@ -283,12 +315,15 @@ impl Menu {
         quick.get(index as usize).map(|(id, _)| *id)
     }
 
-    async fn show(self, at: POINT, point: Point) -> bool {
+    async fn show(self, at: POINT, compact_at: Option<Point>) -> bool {
         // SAFETY: IsWindow accepts a possibly stale handle.
         if !unsafe { IsWindow(Some(self.hwnd)) }.as_bool() {
             return false;
         }
-        let selected = self.compact(point).await;
+        let selected = match compact_at {
+            Some(point) => self.compact(point).await,
+            None => None,
+        };
         // SAFETY: called on the creating thread. Shell command identifiers are
         // one-based, InvokeCommand expects their zero-based MAKEINTRESOURCE offset.
         unsafe {
@@ -364,6 +399,11 @@ fn shell_builds_local_file_selection_and_folder_menus_without_invoking_them() {
         drop(menu);
         assert!(build(dir, &[&a, &b], owner).is_some());
         assert!(build(dir, &[], owner).is_some());
+        let root = dir.ancestors().last().unwrap();
+        let drive = build_drive(root, owner).unwrap();
+        assert!(drive._view.is_none());
+        assert!(GetMenuItemCount(Some(drive.popup.0)) > 0);
+        drop(drive);
         CoUninitialize();
     }
 }

@@ -29,6 +29,8 @@ Replace the initial popup with the modern Windows 11 File Explorer context menu.
 
 ### System context menus for drives
 
+**IN PROGRESS**
+
 In the **Choose drive** list and the sidebar, open the system context menu for a drive on a right-click or a two-finger trackpad click. Target the drive under the pointer even if the pane is showing a different drive. Keep the current folder open.
 
 Show the full set of commands available for that drive in its current state.
@@ -39,7 +41,12 @@ Show the full set of commands available for that drive in its current state.
 | macOS | The Finder volume menu, including **Eject** for external drives and mounted disk images. |
 | Linux | The drive menu from the active desktop environment’s file manager, including the available actions to unmount, eject or safely remove the drive. |
 
-**Verification.** On Windows, macOS and Linux, connect an external drive while a folder on the system drive is open in the pane. Compare the menus for both drives with those in the system file manager. Eject the external drive from its menu. The current folder should stay open.
+**Verification.** Keep a folder on the system drive open while testing a second drive. Try both the **Choose drive** list and the sidebar.
+
+- [x] Windows - in 0.4.5, simulated right-clicks on `C:\` from both locations opened the same 20-entry Windows Shell menu while the test pane showed a folder on `D:\`. Cancelling each menu left the folder unchanged.
+- [ ] Windows - no removable media were ready during the test. Connect an external drive. Compare both drive menus with File Explorer, choose **Eject** on the external drive and check that only that drive disappears and the folder stays open.
+- [ ] macOS - after implementation, compare both menus with Finder using a two-finger click. Eject the external drive and check that the folder stays open.
+- [ ] Linux - after implementation, compare both menus with the desktop file manager. Unmount or eject the external drive and check that the folder stays open.
 
 ### Eject button for drives and disk images on macOS
 

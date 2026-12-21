@@ -31,6 +31,7 @@ drives:
   history: "Folder history"
   labels: "Drive buttons"
   local: "Local disk"
+  menu_error: "Could not open the drive menu"
   network: "Network"
   optical: "Optical"
   recycle_bin: "Recycle Bin"

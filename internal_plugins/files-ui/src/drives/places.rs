@@ -183,6 +183,13 @@ impl FilePane {
             }
         };
         let volume = matches!(place, Place::Volume(_));
+        #[cfg(windows)]
+        let row = match place {
+            Place::Volume(drive) if self.drives.server.is_none() => {
+                Self::drive_context(row, cx.weak_entity(), drive.root.clone())
+            }
+            _ => row,
+        };
         let button = Button::new(place.id())
             .ghost()
             .compact()
@@ -361,6 +368,66 @@ mod tests {
         });
     }
 
+    #[cfg(windows)]
+    #[gpui_kit::test]
+    async fn secondary_click_targets_the_drive_without_navigating(cx: &mut TestAppContext) {
+        let temp = tempfile::tempdir().unwrap();
+        let (window, pane) = open(
+            Location {
+                source: Arc::new(LocalFiles),
+                path: temp.path().to_owned(),
+            },
+            FileDesign::Explorer,
+            cx,
+        )
+        .await;
+        let other = Path::new(r"Z:\");
+        pane.update(cx, |p, cx| {
+            let drives = vec![
+                Drive::new(temp.path().ancestors().last().unwrap(), DriveKind::Local),
+                Drive::new(other, DriveKind::Removable),
+            ];
+            let catalog = &p.drives.monitor.as_ref().unwrap().0;
+            catalog.update(cx, |catalog, _| {
+                catalog.drives.clone_from(&drives);
+                catalog.places.clear();
+                catalog.pinned.clear();
+            });
+            p.drives.items = drives;
+            p.drives.last.insert(other.into(), other.join("remembered"));
+            cx.notify();
+        });
+        for sidebar in [false, true] {
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                if sidebar {
+                    win.right_click(path_id(other, "volume"), cx);
+                } else {
+                    win.click("browser-drive", cx);
+                    win.render_frame(cx);
+                    win.within("popup-menu").right_click(3usize, cx);
+                }
+            })
+            .unwrap();
+            cx.run_until_parked();
+            pane.update(cx, |p, _| {
+                // The headless window has no HWND. Its error identifies exactly
+                // which path would have been handed to the native menu.
+                assert_eq!(
+                    p.error.take(),
+                    Some(format!(
+                        "{} · {}",
+                        itinavis::label("drives.menu_error"),
+                        other.display()
+                    ))
+                );
+                assert!(p.drives.popup.is_none());
+                assert_eq!(p.folder.path, temp.path());
+                assert_eq!(p.drives.destination(other, false), other.join("remembered"));
+            });
+        }
+    }
+
     struct Remote;
 
     impl FileSource for Remote {
@@ -392,6 +459,8 @@ mod tests {
             win.render_frame(cx);
             assert!(win.try_find("places-computer").is_none());
             assert!(win.try_find("places.home").is_none());
+            win.right_click(root(), cx);
+            assert!(pane.read(cx).error.is_none());
             assert_eq!(
                 win.find(path_id(Path::new("/work"), "volume")).checked(),
                 Some(true)
