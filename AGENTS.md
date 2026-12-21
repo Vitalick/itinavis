@@ -1,5 +1,7 @@
 # Project instructions
 
+Before starting any task, read `private/AGENTS.md` if it exists and apply its additional instructions throughout the project.
+
 ## Markdown
 
 - Maintain public documentation for readers in English and Russian. English is the primary version and uses the plain `.md` suffix. The full Russian version uses the same base name and ends in `.ru.md`.
@@ -58,5 +60,4 @@ Changes since vA.B.C
 
 - On every OS, run Python scripts with `uv run path/to/script.py`. Declare the Python version and dependencies in each entry point's PEP 723 block. Keep local commands, CI and Docker free of manual virtual environment setup.
 - Use only the workspace's `target/debug` and `target/release` for builds, tests and checks. Reuse these directories to limit SSD writes and disk usage. Never create or use alternate target directories, even for temporary builds or when an executable is locked. Leave all other target directories untouched.
-- Read `private/AGENTS.md` before working with private materials when that file is available.
 - Keep the `/private/` directory ignored by Git and out of distributed artifacts. Preserve required license notices and attribution for any code that is later reused.
