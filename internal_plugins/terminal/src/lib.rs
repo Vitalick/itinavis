@@ -328,6 +328,11 @@ impl Palette {
         let mut background = self.color(cell.bgcolor(), self.plain.background);
         let mut foreground = match (cell.fgcolor(), cell.bgcolor()) {
             (Color::Default, Color::Default) => self.plain.foreground,
+            // A solid Powerline arrow extends an adjacent background into
+            // this cell. Adjusting its contrast would break that seam.
+            (fg, _) if matches!(cell.contents(), "\u{e0b0}" | "\u{e0b2}") => {
+                self.color(fg, self.plain.foreground)
+            }
             (Color::Idx(i @ 0..=15), Color::Default) => self.ink[usize::from(i)],
             (Color::Default, Color::Idx(i @ 0..=15)) => self.on_fill[usize::from(i)],
             (fg, bg) => {
