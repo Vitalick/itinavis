@@ -2,7 +2,7 @@ use super::*;
 use gpui_kit::component::menu::PopupMenu;
 
 #[cfg(target_os = "linux")]
-mod linux;
+pub(crate) mod linux;
 #[cfg(target_os = "macos")]
 pub(crate) mod macos;
 

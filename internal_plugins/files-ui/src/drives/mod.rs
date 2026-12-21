@@ -7,6 +7,10 @@ use std::collections::HashMap;
 mod catalog;
 mod computer;
 mod header;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 pub use computer::{DriveStyle, system_places};
 #[cfg(windows)]
 mod pinned;
@@ -43,6 +47,10 @@ pub(super) struct Drives {
     server: Option<String>,
     last: HashMap<PathBuf, PathBuf>,
     popup: Option<DriveMenu>,
+    #[cfg(target_os = "linux")]
+    desktop: Option<(Point<Pixels>, Entity<PopupMenu>, Subscription)>,
+    #[cfg(any(target_os = "macos", target_os = "linux", test))]
+    removing: HashSet<PathBuf>,
     actions: Option<(HeaderMenu, Entity<PopupMenu>, Subscription)>,
     place: usize,
     place_scroll: UniformListScrollHandle,
@@ -64,6 +72,10 @@ impl Drives {
             server: remote.then(|| String::from("SFTP")),
             last: HashMap::new(),
             popup: None,
+            #[cfg(target_os = "linux")]
+            desktop: None,
+            #[cfg(any(target_os = "macos", target_os = "linux", test))]
+            removing: HashSet::new(),
             actions: None,
             place: 0,
             place_scroll: UniformListScrollHandle::default(),
@@ -213,12 +225,56 @@ impl FilePane {
         self.go_to_host(target, cx);
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     fn drive_context(row: Div, owner: WeakEntity<Self>, root: PathBuf) -> Div {
         row.on_mouse_down(MouseButton::Right, move |_, win, cx| {
             cx.stop_propagation();
             let _ = owner.update(cx, |pane, cx| pane.show_drive_context(&root, win, cx));
         })
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux", test))]
+    fn remove_volume(
+        &mut self,
+        drive: Drive,
+        action: impl FnOnce(&Drive) -> Result<(), String> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        if self.drives.monitor.is_none()
+            || drive.root.parent().is_none()
+            || !self
+                .drives
+                .items
+                .iter()
+                .any(|d| catalog::same_mount(d, &drive))
+            || !self.drives.removing.insert(drive.root.clone())
+        {
+            return;
+        }
+        let root = drive.root.clone();
+        let job = cx.background_spawn(async move {
+            // An unmounted device may already have been replaced at this path.
+            if !itinavis_files::drives::list()
+                .is_ok_and(|items| items.iter().any(|d| catalog::same_mount(d, &drive)))
+            {
+                return Err(label("drives.disconnected"));
+            }
+            action(&drive)
+        });
+        cx.spawn(async move |owner, cx| {
+            let result = job.await;
+            let _ = owner.update(cx, |pane, cx| {
+                pane.drives.removing.remove(&root);
+                if let Err(reason) = result {
+                    pane.error = Some(format!("{} · {reason}", root.display()));
+                } else {
+                    pane.refresh_computer(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     #[cfg(windows)]
@@ -259,7 +315,7 @@ impl FilePane {
     ) -> PopupMenuItem {
         let title = self.drive_title(drive, cx);
         let image = self.drive_image(drive, cx);
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         let context = _owner.map(|owner| (owner, drive.root.clone()));
         // Keep the checkmark slot free. Native volume images are raster
         // icons and cannot go through PopupMenuItem's SVG-only icon slot.
@@ -280,7 +336,7 @@ impl FilePane {
                             .child(image.render()),
                     )
                     .child(div().min_w_0().truncate().child(title.clone()));
-                #[cfg(windows)]
+                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
                 if let Some((owner, root)) = &context {
                     return Self::drive_context(
                         row.flex_grow_1().self_stretch(),

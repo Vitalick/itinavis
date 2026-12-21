@@ -526,6 +526,7 @@ async fn local_drive_picker_and_search_keep_custom_system_and_fallback_icons(
                     Volume {
                         id: drive.root.display().to_string(),
                         icon,
+                        ejectable: false,
                     },
                 );
             }

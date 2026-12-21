@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.4.x | Input, system integration and file tools | [0.4.5](#045---system-integration) **IN PROGRESS** · [0.4.6](#046---confirmation-and-terminal-settings) · [0.4.7](#047---editor-and-disk-usage-improvements) |
+| 0.4.x | Input, system integration and file tools | [0.4.5](#045---system-integration) **CHECKING** · [0.4.6](#046---confirmation-and-terminal-settings) · [0.4.7](#047---editor-and-disk-usage-improvements) |
 | 0.5.x | Workspace, connections and installation | [0.5.0](#050---workspace-layout) · [0.5.1](#051---server-management) · [0.5.2](#052---terminal-controls) · [0.5.3](#053---documentation-and-screenshots) · [0.5.4](#054---application-installation) |
 | 0.6.x | Distribution and updates | [0.6.0](#060---in-app-updates) · [0.6.1](#061---update-channels) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
@@ -15,7 +15,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 ## 0.4.5 - System integration
 
-**IN PROGRESS**
+**CHECKING**
 
 ### System context menus for local files and folders
 
@@ -31,7 +31,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 ### System context menus for drives
 
-**IN PROGRESS**
+**CHECKING**
 
 In the **Choose drive** list and the sidebar, open the system context menu for a drive on a right-click or a two-finger trackpad click. Target the drive under the pointer even if the pane is showing a different drive. Keep the current folder open.
 
@@ -47,16 +47,20 @@ Show the full set of commands available for that drive in its current state.
 
 - [x] Windows - in 0.4.5, simulated right-clicks on `C:\` from both locations opened the same 20-entry Windows Shell menu while the test pane showed a folder on `D:\`. Cancelling each menu left the folder unchanged.
 - [ ] Windows - no removable media were ready during the test. Connect an external drive. Compare both drive menus with File Explorer, choose **Eject** on the external drive and check that only that drive disappears and the folder stays open.
-- [ ] macOS - after implementation, compare both menus with Finder using a two-finger click. Eject the external drive and check that the folder stays open.
-- [ ] Linux - after implementation, compare both menus with the desktop file manager. Unmount or eject the external drive and check that the folder stays open.
+- [ ] macOS - allow Finder and System Events automation, then compare both menus with Finder using a two-finger click. Eject the external drive and check that the folder stays open.
+- [x] Linux - in a container with GIO 2.74.6, the 0.4.5 test confirmed that the system root and a directory inside an enclosing mount do not offer device removal.
+- [ ] Linux - try both entry points in a desktop session with GIO. Compare commands with the file manager and eject the device. Itinavis builds the menu from GIO and FileManager1 actions. It does not import individual file manager extensions.
 
 ### Eject button for drives and disk images on macOS
 
-**IN PROGRESS**
+**CHECKING**
 
 In the **Finder** and **Places** layouts, show an **Eject** button to the right of each external drive or mounted disk image in the **Locations** section of the sidebar when macOS allows ejection. The button runs the same command as the drive menu without opening the volume.
 
 **Verification.** On a Mac, connect an external drive and mount a DMG. Use the button to eject the image. Only the image volume should disappear from the list. If macOS refuses to eject a busy external drive, show the reason and keep the drive listed.
+
+- [x] Windows - the 0.4.5 GPUI test with simulated volumes checked the button position in both layouts, its absence on a fixed disk and the unchanged folder on failure. Rust checked the Foundation and AppKit call signatures for Apple silicon.
+- [ ] macOS - run the external drive, disk image and busy volume scenario above on a Mac.
 
 ### Trash in the drive list
 

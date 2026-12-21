@@ -183,7 +183,7 @@ impl FilePane {
             }
         };
         let volume = matches!(place, Place::Volume(_));
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         let row = match place {
             Place::Volume(drive) if self.drives.server.is_none() => {
                 Self::drive_context(row, cx.weak_entity(), drive.root.clone())
@@ -251,6 +251,50 @@ impl FilePane {
                     pane.show_computer(cx);
                 }
             }));
+        #[cfg(any(target_os = "macos", test))]
+        let eject = match place {
+            Place::Volume(drive) if self.can_eject_here(drive, cx) => {
+                let drive = drive.clone();
+                let title = format!(
+                    "{} · {}",
+                    label("drives.eject"),
+                    self.drive_name(&drive, cx)
+                );
+                Some(
+                    Button::new(path_id(&drive.root, "eject"))
+                        .ghost()
+                        .compact()
+                        .flex_none()
+                        .icon(assets::IconName::Eject)
+                        .accessibility_label(title.clone())
+                        .tooltip(title)
+                        .disabled(self.drives.removing.contains(&drive.root))
+                        .on_click(cx.listener(move |pane, _, _, cx| {
+                            #[cfg(target_os = "macos")]
+                            pane.remove_volume(drive.clone(), super::macos::eject, cx);
+                            #[cfg(all(test, not(target_os = "macos")))]
+                            pane.remove_volume(
+                                drive.clone(),
+                                |_| panic!("unexpected real mount"),
+                                cx,
+                            );
+                        })),
+                )
+            }
+            _ => None,
+        };
+        #[cfg(any(target_os = "macos", test))]
+        let button = if let Some(eject) = eject {
+            div()
+                .flex()
+                .items_center()
+                .size_full()
+                .child(button.flex_1().min_w_0())
+                .child(eject)
+                .into_any_element()
+        } else {
+            button.into_any_element()
+        };
         row.relative()
             .py_0p5()
             .child(button)
@@ -267,6 +311,18 @@ impl FilePane {
                 )
             })
             .into_any_element()
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    fn can_eject_here(&self, drive: &Drive, cx: &App) -> bool {
+        matches!(self.design(), FileDesign::Finder | FileDesign::Places)
+            && self.drives.server.is_none()
+            && self
+                .drives
+                .monitor
+                .as_ref()
+                .and_then(|(catalog, _)| catalog.read(cx).extras.get(&drive.root))
+                .is_some_and(|volume| volume.ejectable)
     }
 }
 
@@ -366,6 +422,75 @@ mod tests {
             p.history(false, cx);
             assert!(p.is_computer());
         });
+    }
+
+    #[gpui_kit::test]
+    async fn eject_button_is_separate_from_navigation_and_checks_the_mount(
+        cx: &mut TestAppContext,
+    ) {
+        let temp = tempfile::tempdir().unwrap();
+        let (window, pane) = open(
+            Location {
+                source: Arc::new(LocalFiles),
+                path: temp.path().to_owned(),
+            },
+            FileDesign::Finder,
+            cx,
+        )
+        .await;
+        let root = temp.path().join("mock image");
+        let other = temp.path().join("fixed disk");
+        pane.update(cx, |p, cx| {
+            let drives = vec![
+                Drive::new(&root, DriveKind::Removable),
+                Drive::new(&other, DriveKind::Local),
+            ];
+            p.drives
+                .monitor
+                .as_ref()
+                .unwrap()
+                .0
+                .update(cx, |catalog, _| {
+                    catalog.drives.clone_from(&drives);
+                    catalog.places.clear();
+                    catalog.pinned.clear();
+                    catalog.extras.entry(root.clone()).or_default().ejectable = true;
+                });
+            p.drives.items = drives;
+            cx.notify();
+        });
+        for design in [FileDesign::Explorer, FileDesign::Finder, FileDesign::Places] {
+            pane.update(cx, |p, cx| p.set_design(Some(design), cx));
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                assert!(win.try_find(path_id(&other, "eject")).is_none());
+                if design == FileDesign::Explorer {
+                    assert!(win.try_find(path_id(&root, "eject")).is_none());
+                } else {
+                    let id = path_id(&root, "eject");
+                    assert!(
+                        win.find(id.clone()).bounds().left()
+                            >= win.find(path_id(&root, "volume")).bounds().right()
+                    );
+                    win.click(id, cx);
+                }
+            })
+            .unwrap();
+            cx.run_until_parked();
+            pane.update(cx, |p, _| {
+                assert_eq!(p.folder.path, temp.path());
+                assert_eq!(p.drives.items.len(), 2);
+                assert!(p.drives.removing.is_empty());
+                if design != FileDesign::Explorer {
+                    assert!(
+                        p.error
+                            .take()
+                            .unwrap()
+                            .contains(&itinavis::label("drives.disconnected"))
+                    );
+                }
+            });
+        }
     }
 
     #[cfg(windows)]

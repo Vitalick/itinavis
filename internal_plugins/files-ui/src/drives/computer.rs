@@ -20,6 +20,7 @@ fn drive_usage(space: Space) -> Option<(Space, f32)> {
 pub(super) struct Volume {
     pub id: String,
     pub icon: Option<Arc<RenderImage>>,
+    pub ejectable: bool,
 }
 
 #[derive(Clone)]
@@ -43,7 +44,14 @@ impl Volume {
         {
             super::shell::probe(drive)
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        {
+            Self {
+                ejectable: super::macos::ejectable(drive),
+                ..Self::default()
+            }
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             let _ = drive;
             Self::default()
@@ -52,6 +60,7 @@ impl Volume {
 
     pub fn matches(&self, other: &Self) -> bool {
         self.id == other.id
+            && self.ejectable == other.ejectable
             && self.icon.as_ref().and_then(|i| i.as_bytes(0))
                 == other.icon.as_ref().and_then(|i| i.as_bytes(0))
     }

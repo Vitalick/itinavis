@@ -1848,7 +1848,7 @@ impl FilePane {
                         }),
                 )
             });
-        if tall_sidebar && sidebar {
+        let body = if tall_sidebar && sidebar {
             div()
                 .size_full()
                 .flex()
@@ -1858,7 +1858,10 @@ impl FilePane {
                 .child(panel.flex_1())
         } else {
             panel
-        }
+        };
+        #[cfg(target_os = "linux")]
+        let body = self.desktop_drive_popup(body);
+        body
     }
 }
 

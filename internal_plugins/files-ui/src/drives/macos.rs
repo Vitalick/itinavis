@@ -1,0 +1,106 @@
+use super::*;
+use crate::context::macos::{choose, show_in_finder};
+use objc2::{MainThreadMarker, rc::autoreleasepool};
+use objc2_app_kit::NSWorkspace;
+use objc2_foundation::{NSNumber, NSURL, NSURLVolumeIsEjectableKey};
+
+pub(super) fn ejectable(drive: &Drive) -> bool {
+    if drive.root.parent().is_none() || mac_disk_id(drive.device.as_deref()).is_none() {
+        return false;
+    }
+    autoreleasepool(|_| {
+        let url = NSURL::from_directory_path(&drive.root)?;
+        let mut value = None;
+        // SAFETY: this resource key returns an optional NSNumber. Check the
+        // object's class before reading it and keep it inside the pool.
+        unsafe {
+            url.getResourceValue_forKey_error(&mut value, NSURLVolumeIsEjectableKey)
+                .ok()?;
+        }
+        Some(value?.downcast::<NSNumber>().ok()?.boolValue())
+    })
+    .unwrap_or(false)
+}
+
+pub(super) fn eject(drive: &Drive) -> Result<(), String> {
+    if !ejectable(drive) {
+        return Err(label("drives.disconnected"));
+    }
+    autoreleasepool(|_| {
+        let url =
+            NSURL::from_directory_path(&drive.root).ok_or_else(|| label("drives.disconnected"))?;
+        NSWorkspace::sharedWorkspace()
+            .unmountAndEjectDeviceAtURL_error(&url)
+            .map_err(|error| error.localizedDescription().to_string())
+    })
+}
+
+impl FilePane {
+    pub(super) fn show_drive_context(
+        &mut self,
+        root: &Path,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let Some(drive) = self.drives.items.iter().find(|d| d.root == root).cloned() else {
+            return;
+        };
+        if self.drives.monitor.is_none() {
+            return;
+        }
+        self.drives.popup = None;
+        cx.emit(PaneEvent::FocusList);
+        cx.notify();
+        let check = drive.clone();
+        let job = cx.background_spawn(async move {
+            let shown = show_in_finder(vec![check.root.clone()]);
+            (shown, !shown && ejectable(&check))
+        });
+        cx.spawn_in(win, async move |owner, cx| {
+            let (shown, removable) = job.await;
+            if shown
+                || !owner
+                    .update_in(cx, |pane, win, _| {
+                        win.is_window_active()
+                            && pane
+                                .drives
+                                .items
+                                .iter()
+                                .any(|d| catalog::same_mount(d, &drive))
+                    })
+                    .unwrap_or(false)
+            {
+                return;
+            }
+            let mut items = vec!["files.open_finder", "properties.copy_path"];
+            if removable {
+                items.push("drives.eject");
+            }
+            let Some(key) = choose(mtm, &items).and_then(|i| items.get(i).copied()) else {
+                return;
+            };
+            let _ = owner.update(cx, |pane, cx| {
+                if !pane
+                    .drives
+                    .items
+                    .iter()
+                    .any(|d| catalog::same_mount(d, &drive))
+                {
+                    return;
+                }
+                match key {
+                    "files.open_finder" => cx.open_with_system(&drive.root),
+                    "properties.copy_path" => cx.write_to_clipboard(ClipboardItem::new_string(
+                        drive.root.to_string_lossy().into_owned(),
+                    )),
+                    "drives.eject" => pane.remove_volume(drive, eject, cx),
+                    _ => {}
+                }
+            });
+        })
+        .detach();
+    }
+}

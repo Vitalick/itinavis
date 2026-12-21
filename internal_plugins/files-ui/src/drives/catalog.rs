@@ -32,7 +32,7 @@ impl FilePane {
 
 // Drive letters start out as local on Windows. The probe can refine the
 // kind, but a different Unix device at the same path is a new mount.
-fn same_mount(a: &Drive, b: &Drive) -> bool {
+pub(super) fn same_mount(a: &Drive, b: &Drive) -> bool {
     a.root == b.root && a.device == b.device
 }
 

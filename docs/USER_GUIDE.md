@@ -5,7 +5,7 @@ English | [Русский](USER_GUIDE.ru.md)
 [Itinavis](../README.md) · [Build from source](BUILD.md) · [Roadmap](../ROADMAP.md)
 
 - [Profiles, portable use and installation](#profiles-portable-use-and-installation) · [Set up the workspace](#set-up-the-workspace) · [Terminals, windows and analysis](#terminals-windows-and-analysis) · [Terminal input and scrolling](#terminal-input-and-scrolling)
-- [File panes](#file-panes) · [Drive context menu on Windows](#drive-context-menu-on-windows) · [Open the system trash](#open-the-system-trash)
+- [File panes](#file-panes) · [Drive context menu](#drive-context-menu) · [Open the system trash](#open-the-system-trash)
 - [Editing and comparison](#editing-and-comparison) · [Viewers and analysis](#viewers-and-analysis) · [Transfers](#transfers)
 - [Connect a storage service](#connect-a-storage-service) · [SSH profiles and bookmarks](#ssh-profiles-and-bookmarks) · [Port forwarding](#port-forwarding) · [SSH terminal](#ssh-terminal)
 - [Credentials and migration](#credentials-and-migration) · [Transfer settings](#transfer-settings) · [Import settings](#import-settings)
@@ -264,11 +264,19 @@ Each search and size map has its own tab. Switch to another tab or press **Esc**
 
 **Local commands** run in the current folder. Each local tab keeps up to 100 commands in memory and separate drafts for the last 100 folders. Up and Down recall history in a single-line draft. In multiline drafts they move the cursor. Down past the newest command restores your draft. Esc returns focus to the files. Use `cd` followed by a path to change folders. Other commands run separately in `cmd.exe` on Windows or `/bin/sh` on Unix. The output area shows up to 16 KiB. Press Ctrl+Down to focus it. Use the clock button to copy the folder path, recall a command without running it or clear this tab’s command history.
 
-### Drive context menu on Windows
+### Drive context menu
 
-1. In a local file pane, press **Alt+D** to open **Choose drive** or locate the drive in the folders sidebar.
-2. Right-click the drive name. Windows shows the commands for that drive, including **Eject** when available.
-3. Press **Esc** to close the menu. Check that the pane still shows the original folder, even if you opened the menu for another drive.
+In a local pane you can open a drive menu without changing folders. The full Finder menu needs the permissions described under **System menu**. On Linux, device operations require GIO and the `gio` utility.
+
+1. Press **Alt+D** to open **Choose drive** or locate the volume in the sidebar.
+2. Right-click or two-finger click the drive name. Windows opens the classic File Explorer menu. On macOS, Finder shows the selected volume. On Linux, Itinavis offers file manager commands and **Unmount**, **Eject** and **Safely remove drive** when available for that volume.
+3. Press **Esc**. Check that the original folder is still open in Itinavis.
+
+**Eject a drive or disk image on macOS**
+
+1. Connect an external drive or open a DMG. Select the **Finder** or **Places** layout and open a folder on another drive.
+2. Under **Locations**, click **Eject** to the right of the volume name. The button appears only for volumes that macOS allows you to eject.
+3. Check that the volume disappears and the original folder stays open. If macOS reports that the drive is busy, close files that use it and try again.
 
 ### Open the system trash
 

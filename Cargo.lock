@@ -4816,6 +4816,7 @@ dependencies = [
  "itinavis-plugins",
  "itinavis-ui-components",
  "itinavis-viewer-ui",
+ "libloading",
  "mime_guess",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
