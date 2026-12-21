@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.4.x | Input, system integration and file tools | [0.4.4](#044---keyboard-and-scrolling-fixes) · [0.4.5](#045---system-integration) · [0.4.6](#046---confirmation-and-scrolling-settings) · [0.4.7](#047---editor-and-disk-usage-improvements) |
+| 0.4.x | Input, system integration and file tools | [0.4.4](#044---keyboard-and-scrolling-fixes) · [0.4.5](#045---system-integration) · [0.4.6](#046---confirmation-and-terminal-settings) · [0.4.7](#047---editor-and-disk-usage-improvements) |
 | 0.5.x | Workspace, connections and installation | [0.5.0](#050---workspace-layout) · [0.5.1](#051---server-management) · [0.5.2](#052---terminal-controls) · [0.5.3](#053---documentation-and-screenshots) · [0.5.4](#054---application-installation) |
 | 0.6.x | Distribution and updates | [0.6.0](#060---in-app-updates) · [0.6.1](#061---update-channels) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
@@ -25,9 +25,10 @@ On macOS, `Option+←` and `Option+→` can fail to move the cursor while editin
 
 On macOS, a short gesture can scroll past several screens when reviewing the output of a completed command in an SSH terminal. Each scroll event currently moves the view by three lines regardless of the distance scrolled.
 
-Fix excessive scrolling on macOS and check whether the issue also occurs on Windows and Linux. Investigate how to follow each platform's system settings for scroll speed and momentum. With the default Itinavis settings, users should be able to stop on a specific line and still scroll quickly through several screens.
+- Fix excessive scrolling on macOS and check whether it also occurs on Windows and Linux. Investigate how to follow each platform's scroll speed and momentum settings for the trackpad and mouse wheel.
+- If the system settings are insufficient, let users increase or decrease the speed and restore system behavior under **Settings > Terminal**. Keep the scrollback limit unchanged.
 
-**Verification.** On each platform, compare local and SSH terminals in Itinavis with the default terminal at the same line height. Print numbered lines using, for example, `seq 1 200` on Unix or `1..200` in PowerShell and wait for the shell prompt. Test short and long trackpad gestures and the mouse wheel in both directions. A slow trackpad gesture should allow scrolling one line at a time. Similar gestures should cover a similar distance and come to a stop at about the same time.
+**Verification.** On each platform, compare local and SSH terminals in Itinavis with the system terminal at the same line height. Print numbered lines (`seq 1 200` on Unix or `1..200` in PowerShell) and wait for the shell prompt. A slow trackpad gesture should scroll one line at a time and a fast gesture should cover several screens. Compare the distance and stopping time for matching gestures and wheel movements in both directions. If manual adjustment is available, repeat the gesture from the same line at different speeds and after resetting. Reset should restore the original speed.
 
 ### Mouse wheel and trackpad input in terminal applications
 
@@ -59,7 +60,7 @@ Keep the Itinavis icon and the arrow pointing to the shortcut for `/Applications
 
 **Verification.** Open the same DMG in English and Russian, in both light and dark mode. Compare the icon and label with Finder, open the shortcut and drag Itinavis onto it. Confirm that the application lands in `/Applications`.
 
-## 0.4.6 - Confirmation and scrolling settings
+## 0.4.6 - Confirmation and terminal settings
 
 ### Confirmation when closing a tab
 
@@ -76,11 +77,27 @@ After pressing `F8` or `Delete`, users currently have to tick a checkbox to conf
 
 **Verification.** On an SFTP server without trash support, select a disposable test file, press `F8`, tick the checkbox and press `Esc`. The file should remain and the next attempt should still prompt. Tick the checkbox again and confirm with `Enter`. After restarting Itinavis, press `F8` on another test file. It should be deleted without a prompt. Turn confirmation back on in settings and check that the prompt returns.
 
-### Adjustable terminal scroll speed
+### Default terminal font size
 
-If the system settings do not provide a comfortable scroll speed, add a manual adjustment for the trackpad and mouse wheel under **Settings > Terminal**. Let users increase or decrease the speed and restore the default behavior. Keep the scrollback limit unchanged.
+On macOS, large terminal text can leave too few rows and columns visible. **Settings > Terminal** lets users choose a font, but the size control is only available in SSH settings.
 
-**Verification.** On macOS, Windows and Linux, display numbered lines spanning several screens in a local terminal and an SSH terminal. Repeat the same gesture from the same line at the default, lower and higher speeds. The view should move fewer lines at the lower speed and more lines at the higher speed. Restore the default and check that the original speed returns.
+- Add **Font size** next to **Terminal font**. Let users choose a size from 8 to 96 pixels, preview sample text and restore the default. Save the choice across restarts.
+- Apply the size to open and new local and SSH terminals without reconnecting. An explicit size in an SSH profile takes precedence over the server list defaults, which take precedence over the application setting. Show which setting determines the size when an override applies.
+
+### Quick font size changes in a terminal tab
+
+Let users enlarge, reduce or reset text directly in the active terminal. Show these actions, their shortcuts and the current size in the terminal context menu. Changes apply only to that tab. Reset restores the size from the profile or settings.
+
+| Action | macOS (proposed) | Windows and Linux (proposed) |
+| --- | --- | --- |
+| Increase font size | `⌘+` or `⌘=` | `Ctrl++` or `Ctrl+=` |
+| Decrease font size | `⌘-` | `Ctrl+-` |
+| Reset font size | `⌘⇧0` | `Ctrl+0` |
+| Adjust with the mouse wheel or trackpad | Hold `⌘` and scroll | Hold `Ctrl` and scroll |
+
+Keep `⌘0` for tab selection on macOS. Handle zoom gestures locally without sending input to the shell or scrolling terminal history. Recalculate rows and columns so the cursor and selection stay aligned with the text.
+
+**Verification.** On macOS, open a local terminal and an SSH tab with a profile-specific size side by side. Reduce the application font size. More text should fit in the local pane while the SSH tab keeps its size. Zoom the SSH tab and reset it. The profile size should return without interrupting the session or changing the local pane.
 
 ## 0.4.7 - Editor and disk usage improvements
 
