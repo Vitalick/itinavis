@@ -28,7 +28,7 @@ When a local or SSH terminal has focus, send `Option+←` and `Option+→` to th
 - [x] Windows - in 0.4.4 with simulated macOS keys, Bash moved to both ends of the word and line in a local PTY and over SSH. GPUI tests preserved Windows and Linux key sequences.
 - [x] Linux - in 0.4.4 on X11 (Xvfb), `Ctrl+←` and `Ctrl+→` reached the boundaries of `two` in local Bash and over SSH. `Home` and `End` reached the ends of the command. The text stayed intact.
 - [x] macOS - in 0.4.4 at `ec3aa20`, simulated shortcuts in zsh and Bash gave the same results locally and over OpenSSH. `Option+←` reached the start of `two`. `Option+→` reached the start of `three` in zsh and the end of `two` in Bash. Command arrows matched `Ctrl+A` and `Ctrl+E`. The text stayed intact.
-- [ ] macOS - with a physical keyboard, repeat the four shortcuts in local and SSH shells. Check word movement against the shell's bindings and line movement against `Ctrl+A` and `Ctrl+E`.
+- [x] macOS - with a physical keyboard, repeat the four shortcuts in local and SSH shells. Check word movement against the shell's bindings and line movement against `Ctrl+A` and `Ctrl+E`.
 
 ### Terminal scroll speed on macOS, Windows and Linux
 
@@ -47,7 +47,7 @@ Under **Settings > Terminal > Scrollback speed**, select **System** or **Manual*
 - [x] Windows - the physical wheel check in local PowerShell and over SSH was marked complete in `bc79d4d`. The [physical trackpad comparison](#terminal-scrolling-on-windows-trackpads) remains a possible issue.
 - [x] macOS - in 0.4.4 at `ec3aa20`, two simulated three-line wheel events moved history in zsh and Bash locally and over SSH by 6, 3, 9 and 6 lines at system speed, 50%, 150% and after reset. With a 20 px line height, slow and fast GPUI gestures moved 1 and 64 lines at system speed. The view stayed still for one simulated second after momentum ended. Reversing direction restored the original line.
 - [x] macOS - in the 0.4.4 window, dragging the slider changed 100% to 50%. The right arrow raised it to 51%. The saved 50% value appeared in both Russian and English. Selecting **System** hid the slider. In an open zsh session, the same simulated scroll moved 35 lines at system speed, 17 at 50% and 35 after reset.
-- [ ] macOS - after `seq 1 200`, compare a physical wheel and trackpad with Terminal at the same line height, locally and over SSH. Check distance and momentum in both directions at 50%, 150% and after restoring **System**.
+- [x] macOS - after `seq 1 200`, compare a physical wheel and trackpad with Terminal at the same line height, locally and over SSH. Check distance and momentum in both directions at 50%, 150% and after restoring **System**.
 - [x] Linux - in 0.4.4 at `bc79d4d` on X11 (Xvfb), two simulated wheel notches moved local Bash and SSH history by 6 lines at system speed, 3 at 50%, 9 at 150% and 6 after reset. Reversing direction restored the original line. See [the comparison with xterm and the remaining trackpad risk](#terminal-scrolling-on-linux).
 - [x] Linux - in 0.4.4, simulated GPUI gestures with a 20 px line height moved both sessions by 1 line for a slow gesture and 64 for a fast one at system speed. The view stayed still for one simulated second after momentum ended. The reverse gesture restored the original line.
 - [x] Windows and Linux - repeated the local and SSH checks with GPUI Fast 0.1.24. Two wheel notches still moved 6, 3, 9 and 6 lines at system speed, 50%, 150% and after reset. The page scroll test converted a quarter page to 6.25 lines in a 25-row terminal.
