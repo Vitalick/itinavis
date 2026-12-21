@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.4.x | Input, system integration and file tools | [0.4.3](#043---file-operation-fixes) **CHECKING** · [0.4.4](#044---keyboard-and-scrolling-fixes) · [0.4.5](#045---system-integration) · [0.4.6](#046---tab-and-terminal-settings) · [0.4.7](#047---editor-and-disk-usage-improvements) |
+| 0.4.x | Input, system integration and file tools | [0.4.3](#043---file-operation-fixes) **CHECKING** · [0.4.4](#044---keyboard-and-scrolling-fixes) · [0.4.5](#045---system-integration) · [0.4.6](#046---confirmation-and-scrolling-settings) · [0.4.7](#047---editor-and-disk-usage-improvements) |
 | 0.5.x | Workspace, connections and installation | [0.5.0](#050---workspace-layout) · [0.5.1](#051---server-management) · [0.5.2](#052---terminal-controls) · [0.5.3](#053---documentation-and-screenshots) · [0.5.4](#054---application-installation) |
 | 0.6.x | Distribution and updates | [0.6.0](#060---in-app-updates) · [0.6.1](#061---update-channels) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
@@ -114,11 +114,22 @@ Keep the Itinavis icon and the arrow pointing to the shortcut for `/Applications
 
 **Verification.** Open the same DMG in English and Russian, in both light and dark mode. Compare the icon and label with Finder, open the shortcut and drag Itinavis onto it. Confirm that the application lands in `/Applications`.
 
-## 0.4.6 - Tab and terminal settings
+## 0.4.6 - Confirmation and scrolling settings
 
 ### Confirmation when closing a tab
 
 Clicking the × on a terminal tab currently prompts for confirmation each time. In **Settings > Tabs and shortcuts**, let users turn off the prompt for closing a single tab. Keep confirmation on by default and retain the separate prompt for closing several tabs together. Pinned tabs and locked terminals must stay open.
+
+### Confirming permanent deletion with the keyboard
+
+After pressing `F8` or `Delete`, users currently have to tick a checkbox to confirm permanent deletion. Remove that requirement.
+
+- Show the dialog by default and list the affected files and folders. Make the **Confirm** button and the warning that deletion cannot be undone prominent. Once the list is ready, focus **Confirm** so a single press of `Enter` confirms deletion. `Esc` cancels.
+- Add an optional **Don't ask again for permanent deletion** checkbox, initially unchecked. Let users reach it with `Tab` and toggle it with `Space`. Save the choice only when they confirm.
+- Add **Confirm permanent deletion** to **Settings > Transfers and deletion**. Selecting **Don't ask again** turns this setting off. Users can turn it off or back on in settings. Save the choice across restarts.
+- When confirmation is off, skip the dialog for permanent deletion. Keep the current choice of deletion method and the preflight checks. If moving items to the trash fails, stop the operation.
+
+**Verification.** On an SFTP server without trash support, select a disposable test file, press `F8`, tick the checkbox and press `Esc`. The file should remain and the next attempt should still prompt. Tick the checkbox again and confirm with `Enter`. After restarting Itinavis, press `F8` on another test file. It should be deleted without a prompt. Turn confirmation back on in settings and check that the prompt returns.
 
 ### Adjustable terminal scroll speed
 
