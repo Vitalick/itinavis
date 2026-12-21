@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.4.x | Input, system integration and file tools | [0.4.4](#044---keyboard-and-scrolling-fixes) · [0.4.5](#045---system-integration) · [0.4.6](#046---confirmation-and-terminal-settings) · [0.4.7](#047---editor-and-disk-usage-improvements) |
+| 0.4.x | Input, system integration and file tools | [0.4.4](#044---keyboard-and-scrolling-fixes) **CHECKING** · [0.4.5](#045---system-integration) · [0.4.6](#046---confirmation-and-terminal-settings) · [0.4.7](#047---editor-and-disk-usage-improvements) |
 | 0.5.x | Workspace, connections and installation | [0.5.0](#050---workspace-layout) · [0.5.1](#051---server-management) · [0.5.2](#052---terminal-controls) · [0.5.3](#053---documentation-and-screenshots) · [0.5.4](#054---application-installation) |
 | 0.6.x | Distribution and updates | [0.6.0](#060---in-app-updates) · [0.6.1](#061---update-channels) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
@@ -15,24 +15,40 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 ## 0.4.4 - Keyboard and scrolling fixes
 
+**CHECKING**
+
 ### Moving the cursor by word in the terminal on macOS
 
-On macOS, `Option+←` and `Option+→` can fail to move the cursor by word when typing a command directly in the terminal. When a local or SSH terminal has focus, send these shortcuts to the shell to move to the start and end of a word respectively. Preserve `Command+←` and `Command+→` for the start and end of the line and keep existing Windows and Linux shortcuts.
+**CHECKING**
 
-**Verification.** On a Mac, type `echo one two three` at the shell prompt in a local terminal without pressing `Enter`. Place the cursor inside `two` before trying each shortcut. `Option+←` and `Option+→` should move to the boundaries of `two`, while `Command+←` and `Command+→` should move to the start and end of the entire command. The command text should remain unchanged. Repeat in an SSH session.
+When a local or SSH terminal has focus, send `Option+←` and `Option+→` to the shell for word movement and `Command+←` and `Command+→` for line movement. Preserve Windows and Linux shortcuts.
+
+**Verification.** Type `echo one two three` without pressing `Enter`. Start inside `two` for each shortcut. The command text must stay intact.
+
+- [x] Windows - in 0.4.4 with simulated macOS keys, Bash moved to both ends of the word and line in a local PTY and over SSH. GPUI tests preserved Windows and Linux key sequences.
+- [ ] macOS - in local and SSH shells, check that physical Option arrows reach the boundaries of `two` and Command arrows reach the boundaries of the command. Requires a Mac.
 
 ### Terminal scroll speed on macOS, Windows and Linux
 
-On macOS, a short gesture can scroll past several screens when reviewing the output of a completed command in an SSH terminal. Each scroll event currently moves the view by three lines regardless of the distance scrolled.
+**CHECKING**
 
-- Fix excessive scrolling on macOS and check whether it also occurs on Windows and Linux. Investigate how to follow each platform's scroll speed and momentum settings for the trackpad and mouse wheel.
-- If the system settings are insufficient, let users increase or decrease the speed and restore system behavior under **Settings > Terminal**. Keep the scrollback limit unchanged.
+A short trackpad gesture could skip several screens because every event moved three lines. Use the distance and momentum reported by the platform. Convert pixels using the displayed line height and accumulate partial lines separately for each terminal.
 
-**Verification.** On each platform, compare local and SSH terminals in Itinavis with the system terminal at the same line height. Print numbered lines (`seq 1 200` on Unix or `1..200` in PowerShell) and wait for the shell prompt. A slow trackpad gesture should scroll one line at a time and a fast gesture should cover several screens. Compare the distance and stopping time for matching gestures and wheel movements in both directions. If manual adjustment is available, repeat the gesture from the same line at different speeds and after resetting. Reset should restore the original speed.
+Under **Settings > Terminal > Scrollback speed**, select **System** or **Manual**. Show the slider value beside it (10% to 300%, with 100% matching system speed). Apply changes to open and new terminals without changing the history limit.
+
+**Verification.** Compare local and SSH sessions with the system terminal at the same line height. Wait for the prompt after printing 200 numbered lines. Slow gestures should allow single-line movement and fast gestures should cover several screens. Compare the distance and stopping time in both directions. Repeat from the same line at different speeds, then restore **System**.
+
+- [x] Windows - in 0.4.4, a four-line event moved both local and SSH history by 3 lines at 75%, 7 at 175% and 4 after restoring **System**. Two half-line pixel events moved one line.
+- [x] Windows - in 0.4.4 in English and Russian, dragging the thumb changed 100% to 180% and the right arrow raised it to 181%. The saved 50% value survived a restart. Choosing **System** hid the slider.
+- [ ] Windows - after `1..200` in PowerShell, compare wheel and trackpad speed, momentum and reset in local and SSH sessions. Physical input devices are unavailable in automated tests.
+- [ ] macOS - after `seq 1 200`, compare wheel and trackpad speed, momentum and reset in local and SSH sessions. Requires a Mac.
+- [ ] Linux - after `seq 1 200`, compare wheel and trackpad speed, momentum and reset in local and SSH sessions. Requires a Linux desktop.
 
 ### Mouse wheel and trackpad input in terminal applications
 
-Scrolling can have no effect when a full-screen application uses the alternate screen without requesting mouse events. Route vertical scrolling by terminal mode without checking the name of the running program.
+**CHECKING**
+
+Route vertical scrolling by terminal mode without checking the name of the running program.
 
 | Terminal mode | Expected behavior |
 | --- | --- |
@@ -40,7 +56,11 @@ Scrolling can have no effect when a full-screen application uses the alternate s
 | Alternate screen without mouse reporting | Send `↑` or `↓` according to the scroll direction. Leave terminal history in place. |
 | Normal screen without mouse reporting | Scroll terminal history without sending keystrokes to the shell. |
 
-**Verification.** In a local terminal and over SSH, open a multiline file in `nano` on the alternate screen with mouse reporting off. Scroll both ways and check that the cursor moves up and down. In `htop` with mouse reporting on, check that scrolling still works without duplicate movement. Exit to the shell and verify that scrolling through previous output leaves the command line unchanged.
+**Verification.** In local and SSH terminals, scroll both ways in a multiline file in `nano` on the alternate screen with mouse reporting off. In `htop` enable mouse reporting. Return to the shell and scroll with a partially typed command.
+
+- [x] Windows - in 0.4.4, GPUI wheel events through a local PTY and OpenSSH to a test container moved the cursor both ways in `nano`, changed and restored the selected process in `htop` and left the command intact. The mouse protocol test recorded one report and no arrows per event.
+- [ ] macOS - in local and SSH sessions, check both directions with wheel and trackpad in `nano`, single movement in `htop` and unchanged shell input. Requires a Mac.
+- [ ] Linux - in local and SSH sessions, check both directions with wheel and trackpad in `nano`, single movement in `htop` and unchanged shell input. Requires a Linux desktop.
 
 ## 0.4.5 - System integration
 
