@@ -6,93 +6,16 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.4.x | Input, system integration and file tools | [0.4.4](#044---keyboard-and-scrolling-fixes) **CHECKING** · [0.4.5](#045---system-integration) · [0.4.6](#046---confirmation-and-terminal-settings) · [0.4.7](#047---editor-and-disk-usage-improvements) |
+| 0.4.x | Input, system integration and file tools | [0.4.5](#045---system-integration) **IN PROGRESS** · [0.4.6](#046---confirmation-and-terminal-settings) · [0.4.7](#047---editor-and-disk-usage-improvements) |
 | 0.5.x | Workspace, connections and installation | [0.5.0](#050---workspace-layout) · [0.5.1](#051---server-management) · [0.5.2](#052---terminal-controls) · [0.5.3](#053---documentation-and-screenshots) · [0.5.4](#054---application-installation) |
 | 0.6.x | Distribution and updates | [0.6.0](#060---in-app-updates) · [0.6.1](#061---update-channels) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 
 [Possible issues](#possible-issues) · [Plans without a target version](#plans-without-a-target-version)
 
-## 0.4.4 - Keyboard and scrolling fixes
-
-**CHECKING**
-
-### Moving the cursor by word in the terminal on macOS
-
-**CHECKING**
-
-When a local or SSH terminal has focus, send `Option+←` and `Option+→` to the shell for word movement and `Command+←` and `Command+→` for line movement. Preserve Windows and Linux shortcuts.
-
-**Verification.** Type `echo one two three` without pressing `Enter`. Start inside `two` for each shortcut. The shell determines word boundaries. The command text must stay intact.
-
-- [x] Windows - in 0.4.4 with simulated macOS keys, Bash moved to both ends of the word and line in a local PTY and over SSH. GPUI tests preserved Windows and Linux key sequences.
-- [x] Linux - in 0.4.4 on X11 (Xvfb), `Ctrl+←` and `Ctrl+→` reached the boundaries of `two` in local Bash and over SSH. `Home` and `End` reached the ends of the command. The text stayed intact.
-- [x] macOS - in 0.4.4 at `ec3aa20`, simulated shortcuts in zsh and Bash gave the same results locally and over OpenSSH. `Option+←` reached the start of `two`. `Option+→` reached the start of `three` in zsh and the end of `two` in Bash. Command arrows matched `Ctrl+A` and `Ctrl+E`. The text stayed intact.
-- [x] macOS - with a physical keyboard, repeat the four shortcuts in local and SSH shells. Check word movement against the shell's bindings and line movement against `Ctrl+A` and `Ctrl+E`.
-
-### Terminal scroll speed on macOS, Windows and Linux
-
-**CHECKING**
-
-A short trackpad gesture could skip several screens because every event moved three lines. Use the distance and momentum reported by the platform. Convert pixels using the displayed line height and accumulate partial lines separately for each terminal.
-
-Under **Settings > Terminal > Scrollback speed**, select **System** or **Manual**. Show the slider value beside it (10% to 300%, with 100% matching system speed). Apply changes to open and new terminals without changing the history limit.
-
-**Verification.** Compare local and SSH sessions with the system terminal at the same line height. Wait for the prompt after printing 200 numbered lines. Slow gestures should allow single-line movement and fast gestures should cover several screens. Compare the distance and stopping time in both directions. Repeat from the same line at different speeds, then restore **System**.
-
-- [x] Windows - in 0.4.4, a four-line event moved both local and SSH history by 3 lines at 75%, 7 at 175% and 4 after restoring **System**. Two half-line pixel events moved one line.
-- [x] Windows - in 0.4.4 in English and Russian, dragging the thumb changed 100% to 180% and the right arrow raised it to 181%. The saved 50% value survived a restart. Choosing **System** hid the slider.
-- [x] Windows - in 0.4.4 with three lines per notch, 40 single-unit wheel events moved one line and 120 moved three in both directions. At 10%, ten one-line events moved one line.
-- [x] Windows - in 0.4.4 at `82df7ea`, `./testing/docker/Test-OpenSSH.ps1 -WithUI` replayed input after 200 lines in PowerShell (ConPTY) and SSH. Two wheel notches moved 6, 3, 9 and 6 lines at system speed, 50%, 150% and after reset. With a 20 px line height, slow and fast gestures moved 1 and 64 lines at system speed. The view stayed still for one simulated second after momentum ended and returned to the original line on reversal.
-- [x] Windows - the physical wheel check in local PowerShell and over SSH was marked complete in `bc79d4d`. The [physical trackpad comparison](#terminal-scrolling-on-windows-trackpads) remains a possible issue.
-- [x] macOS - in 0.4.4 at `ec3aa20`, two simulated three-line wheel events moved history in zsh and Bash locally and over SSH by 6, 3, 9 and 6 lines at system speed, 50%, 150% and after reset. With a 20 px line height, slow and fast GPUI gestures moved 1 and 64 lines at system speed. The view stayed still for one simulated second after momentum ended. Reversing direction restored the original line.
-- [x] macOS - in the 0.4.4 window, dragging the slider changed 100% to 50%. The right arrow raised it to 51%. The saved 50% value appeared in both Russian and English. Selecting **System** hid the slider. In an open zsh session, the same simulated scroll moved 35 lines at system speed, 17 at 50% and 35 after reset.
-- [x] macOS - after `seq 1 200`, compare a physical wheel and trackpad with Terminal at the same line height, locally and over SSH. Check distance and momentum in both directions at 50%, 150% and after restoring **System**.
-- [x] Linux - in 0.4.4 at `bc79d4d` on X11 (Xvfb), two simulated wheel notches moved local Bash and SSH history by 6 lines at system speed, 3 at 50%, 9 at 150% and 6 after reset. Reversing direction restored the original line. See [the comparison with xterm and the remaining trackpad risk](#terminal-scrolling-on-linux).
-- [x] Linux - in 0.4.4, simulated GPUI gestures with a 20 px line height moved both sessions by 1 line for a slow gesture and 64 for a fast one at system speed. The view stayed still for one simulated second after momentum ended. The reverse gesture restored the original line.
-- [x] Windows and Linux - repeated the local and SSH checks with GPUI Fast 0.1.24. Two wheel notches still moved 6, 3, 9 and 6 lines at system speed, 50%, 150% and after reset. The page scroll test converted a quarter page to 6.25 lines in a 25-row terminal.
-
-### Mouse wheel and trackpad input in terminal applications
-
-**CHECKING**
-
-Route vertical scrolling by terminal mode without checking the name of the running program.
-
-| Terminal mode | Expected behavior |
-| --- | --- |
-| The application has requested mouse events | Forward wheel events to the application without also sending arrow keys. |
-| Alternate screen without mouse reporting | Send `↑` or `↓` according to the scroll direction. Leave terminal history in place. |
-| Normal screen without mouse reporting | Scroll terminal history without sending keystrokes to the shell. |
-
-**Verification.** In local and SSH terminals, scroll both ways in a multiline file in `nano` on the alternate screen with mouse reporting off. In `htop` enable mouse reporting. Return to the shell and scroll with a partially typed command.
-
-- [x] Windows - in 0.4.4, GPUI wheel events through a local PTY and OpenSSH to a test container moved the cursor both ways in `nano`, changed and restored the selected process in `htop` and left the command intact. The mouse protocol test recorded one report and no arrows per event.
-- [x] macOS - in 0.4.4 at `ec3aa20`, simulated wheel and pixel events in local and OpenSSH sessions moved the cursor from line 1 to 4 and back in GNU nano 9.2. In `htop` each movement matched a single mouse report. Back at the prompt, scrolling preserved the unfinished command and cursor position.
-- [ ] macOS - with a physical wheel and trackpad, check both directions in `nano`, single movement in `htop` and unchanged shell input locally and over SSH.
-- [x] Linux - in 0.4.4 on X11 (Xvfb), simulated wheel input in local Bash and over SSH moved the cursor from line 1 to 4 and back in `nano`, changed and restored the selected process in `htop` and preserved a partially typed command. With mouse reporting enabled, each notch produced one report and no arrow keys.
-
-### Powerline separators in terminal prompts
-
-**DONE**
-
-When the terminal font lacks Powerline separators (`U+E0B0`–`U+E0B3`), draw each separator in its cell using the prompt's colors. Preserve the command position and the original characters when copying text.
-
-**Verification.** Use a font without Powerline glyphs. In a shell prompt with colored segments, check that each arrow joins the matching background and the command starts in the next cell.
-
-- [x] macOS - in 0.4.4 with Menlo, all three arrows in the zsh prompt joined the colored segments in both light and dark terminals. A sample with all four separators kept the following text in its columns. `history` and the cursor appeared in the expected cells.
-- [x] Windows - in 0.4.4 at `9a0a574`, PowerShell with Consolas at 150% scaling showed all four separators in light and dark terminals. The filled arrows joined their segments without gaps. `history` started in the next cell, the cursor moved to both ends of the command, and the selected text retained the original characters.
-- [x] Linux - in 0.4.4 at `9a0a574` under X11 (Xvfb), Bash with the default font and Liberation Mono showed all four separators in light and dark terminals. The filled arrows joined their segments without gaps. `history` started in the next cell, `Ctrl+A` and `Ctrl+E` moved the cursor to both ends of the command, and `Ctrl+Shift+C` copied the original characters.
-
-### Repainting the Windows file pane after startup
-
-**DONE**
-
-GPUI Fast 0.1.23 could lose a redraw request while the window was hidden. With GPUI Kit 1.1.0 and GPUI Fast 0.1.24, the file list and selection changes appear without resizing the window.
-
-- [x] Windows - in 0.4.4 with Kit 1.1.0 and Fast 0.1.24, `visual_check::input::windows_repaints_file_selection_after_idle` showed the initial listing after hidden startup and repainted the selection after idle and after minimizing and restoring the window.
-- [x] Windows, Linux and macOS - in 0.4.4 with Kit 1.1.0, pressing `Enter` on **Select all** toggled the checkbox without starting an export. Confirming the selection exported and imported only the chosen sections.
-
 ## 0.4.5 - System integration
+
+**IN PROGRESS**
 
 ### System context menus for local files and folders
 
@@ -125,6 +48,8 @@ In the **Finder** and **Places** layouts, show an **Eject** button to the right 
 **Verification.** On a Mac, connect an external drive and mount a DMG. Use the button to eject the image. Only the image volume should disappear from the list. If macOS refuses to eject a busy external drive, show the reason and keep the drive listed.
 
 ### Trash in the drive list
+
+**IN PROGRESS**
 
 Add **Trash** (**Recycle Bin** on Windows) as a separate entry directly in the local pane’s **Choose drive** list. On Windows, macOS and Linux, selecting it opens the contents of the current user’s system trash.
 
@@ -400,13 +325,13 @@ Let agents list saved commands, run a command in one or more explicitly selected
 
 ### Terminal scrolling on Windows trackpads
 
-In 0.4.4, simulated gestures passed, but no physical trackpad was available. Scroll distance and momentum may differ from Windows Terminal. If scrolling feels too fast or too slow, adjust **Settings > Terminal > Scrollback speed > Manual**.
+Simulated gestures passed, but no physical trackpad was available. Scroll distance and momentum may differ from Windows Terminal. If scrolling feels too fast or too slow, adjust **Settings > Terminal > Scrollback speed > Manual**.
 
 **Verification.** Match the line height in both terminals. Run `1..200` in local PowerShell and `seq 1 200` over SSH. Compare slow and fast gestures in both directions and note when motion stops. Repeat at 50% and 150%, then restore **System** and check that the original speed returns.
 
 ### Terminal scrolling on Linux
 
-On X11, **System** uses the distance reported by the input library. In the 0.4.4 test with 20 px lines, one wheel notch moved 3 lines in Itinavis and 5 in `xterm`. Setting **Settings > Terminal > Scrollback speed > Manual** to 167% matched `xterm` for both one notch and a burst of 20 (100 lines) locally and over SSH. Other terminals may use different defaults.
+On X11, **System** uses the distance reported by the input library. In a test with 20 px lines, one wheel notch moved 3 lines in Itinavis and 5 in `xterm`. Setting **Settings > Terminal > Scrollback speed > Manual** to 167% matched `xterm` for both one notch and a burst of 20 (100 lines) locally and over SSH. Other terminals may use different defaults.
 
 The Linux tests used simulated input. Scroll distance and momentum on a physical trackpad remain unverified.
 
