@@ -17,6 +17,10 @@ async fn horizontal_shortcuts_reach_only_the_focused_shell(cx: &mut TestAppConte
                 ("alt-right", "\x1bf", "\x1b[1;3C"),
                 ("cmd-left", "\x01", ""),
                 ("cmd-right", "\x05", ""),
+                ("alt-b", "\x1bb", "\x1bb"),
+                ("alt-f", "\x1bf", "\x1bf"),
+                ("ctrl-a", "\x01", "\x01"),
+                ("ctrl-e", "\x05", "\x05"),
                 ("ctrl-left", "\x1b[1;5D", "\x1b[1;5D"),
                 ("alt-shift-right", "\x1b[1;4C", "\x1b[1;4C"),
                 ("cmd-shift-left", "", ""),
@@ -77,7 +81,12 @@ async fn scrolling_follows_the_grid_and_the_current_terminal_mode(cx: &mut TestA
         assert_eq!(offset(cx), 0);
 
         output(b"\x1b[?1000h\x1b[?1006h", cx);
-        for (delta, prefix) in [(lines(3.), b"\x1b[<64;"), (lines(-3.), b"\x1b[<65;")] {
+        for (delta, prefix) in [
+            (lines(3.), b"\x1b[<64;"),
+            (lines(-3.), b"\x1b[<65;"),
+            (pixels(0.5), b"\x1b[<64;"),
+            (pixels(-0.5), b"\x1b[<65;"),
+        ] {
             win.scroll("terminal-screen", delta, cx);
             let report = term.received.try_recv().unwrap();
             assert!(report.starts_with(prefix) && report.ends_with(b"M"));

@@ -83,7 +83,11 @@ Install `viewer-table` to filter and sort CSV, TSV and JSON Lines in formatted v
 
 Click inside a local or SSH terminal to type directly at the shell prompt.
 
-On macOS, type `echo one two three` without pressing **Enter**. Move the cursor inside `two`. In shells with standard line editing, **Option+←** and **Option+→** move to the start and end of the word. **Command+←** and **Command+→** move to the start and end of the command. The text stays intact. Press **Ctrl+C** to cancel.
+On macOS, **Option+←** and **Option+→** move by word. The shell decides where each word starts and ends. **Command+←** and **Command+→** send the same commands as **Ctrl+A** and **Ctrl+E**.
+
+1. Type `echo one two three` without pressing **Enter**. Start inside `two` for each shortcut.
+2. Press **Option+←** to move to the start of `two`. With default bindings, **Option+→** moves to the start of `three` in zsh and the end of `two` in Bash.
+3. Use **Command+←** and **Command+→** to move to the start and end of the line. Check that the text stays intact. Press **Ctrl+C** to cancel.
 
 To adjust how quickly you scroll through previous output, use a terminal with scrollback enabled.
 
