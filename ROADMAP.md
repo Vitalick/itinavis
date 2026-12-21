@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.4.x | Input, system integration and file tools | [0.4.3](#043---file-operation-fixes) **CHECKING** · [0.4.4](#044---keyboard-and-scrolling-fixes) · [0.4.5](#045---system-integration) · [0.4.6](#046---confirmation-and-scrolling-settings) · [0.4.7](#047---editor-and-disk-usage-improvements) |
+| 0.4.x | Input, system integration and file tools | [0.4.3](#043---file-operation-fixes) **DONE** · [0.4.4](#044---keyboard-and-scrolling-fixes) · [0.4.5](#045---system-integration) · [0.4.6](#046---confirmation-and-scrolling-settings) · [0.4.7](#047---editor-and-disk-usage-improvements) |
 | 0.5.x | Workspace, connections and installation | [0.5.0](#050---workspace-layout) · [0.5.1](#051---server-management) · [0.5.2](#052---terminal-controls) · [0.5.3](#053---documentation-and-screenshots) · [0.5.4](#054---application-installation) |
 | 0.6.x | Distribution and updates | [0.6.0](#060---in-app-updates) · [0.6.1](#061---update-channels) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
@@ -15,13 +15,13 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 ## 0.4.3 - File operation fixes
 
-**CHECKING**
+**DONE**
 
 Use the 0.4.3 workspace for the checks below. On macOS and Linux, follow [Components and tests](docs/BUILD.md#components-and-tests) to build the plugins and run the workspace tests. Start Itinavis with `cargo run --locked -p itinavis-ui`. Use disposable files in different writable folders.
 
 ### Copying between file panes
 
-**CHECKING**
+**DONE**
 
 `F5` and `F6` find destinations across all columns. Skip terminals, read-only folders and destinations that would copy an item onto itself.
 
@@ -30,34 +30,34 @@ Use the 0.4.3 workspace for the checks below. On macOS and Linux, follow [Compon
 - [x] Windows - `2826e18`. Tests copied files both ways between two panes and excluded the actual parent of a file in branch view.
 - [x] Windows - `2826e18`. With a Linux OpenSSH container, `live_f5_across_sftp_columns` copied files both ways below two and three SSH terminals. The unselected column stayed unchanged.
 - [x] macOS - 0.4.3 development build. GPUI tests copied both ways with `F5` between local panes and between the outer SFTP panes below two and three SSH terminals using a local OpenSSH container. The middle pane stayed unchanged. Cancelling `F6` with `Esc` left the original in place and queued no transfer.
-- [ ] Linux - Test two local panes, then two and three SSH terminals with SFTP panes below them. Copy both ways with `F5`. Only eligible file panes should appear. Choose a destination with the arrow keys and `Enter`. Check the copy and the original. Cancel `F6` with `Esc` and check that nothing moved.
+- [x] Linux - `85c9a7b`. In Itinavis on X11 (Xvfb with software OpenGL), `F5` copied files both ways between local panes. In GPUI tests with OpenSSH in Docker, `F5` copied between the outer SFTP panes below two and three SSH terminals. With three columns, the arrow keys and `Enter` selected the intended pane. Copies matched the originals, the middle pane stayed unchanged and `Esc` cancelled `F6` without moving any files.
 
 ### Copying files through the system clipboard
 
-**CHECKING**
+**DONE**
 
 **Verification.**
 
 - [x] Windows - `2826e18`. The clipboard tests retained both marked paths through **Copy**, including a name with spaces and Cyrillic letters. The Windows file list passed the native path decoding test.
-- [ ] Windows - Mark two local files in Itinavis. Try both `Ctrl+C` and **Copy** in the context menu. After each, paste with `Ctrl+V` into separate folders in Itinavis and File Explorer. Both files should appear in both destinations with their contents intact.
+- [x] Windows - `2826e18`. After both `Ctrl+C` and **Copy** in the context menu, `Ctrl+V` pasted both marked files into separate folders in Itinavis and File Explorer. Names and contents matched the originals in all four folders.
 - [x] macOS - 0.4.3 development build. `finder_file_urls_round_trip` preserved single and multiple file URLs with spaces, Cyrillic letters, `%` and `#` on a separate AppKit pasteboard.
 - [x] macOS - 0.4.3 development build. `⌘C` and **Copy** transferred a single file and a marked pair to Finder. Pasting with `⌘V` worked in Itinavis from both apps, including a folder with a nested file. Names and contents matched, including spaces, Cyrillic letters, `%` and `#`. **Copy path** pasted just the path into the address field.
-- [ ] Linux - In Itinavis, copy marked local files with `Ctrl+C`, switch folders and press `Ctrl+V`. Cancel once with `Esc`, then repeat and confirm. Only the confirmed transfer should create copies.
+- [x] Linux - `85c9a7b`. In Itinavis on X11, `Ctrl+C` copied two marked files. After changing folders, `Ctrl+V` followed by `Esc` left the destination empty. Repeating `Ctrl+V` and pressing `Enter` copied just those two files. Both names and contents matched, including a name with spaces and Cyrillic letters.
 
 ### Dragging local files and folders
 
-**CHECKING**
+**DONE**
 
 **Verification.**
 
 - [x] Windows - `2826e18`. Shell tests verified same-drive moves, `Ctrl` copies, `Shift` moves, `Alt` shortcuts and cancellation. Returning to the source pane or tab did not offer to copy. A different tab, a subfolder and a drag from Explorer into the same folder did.
 - [x] Windows - `2826e18`. At 100%, 150% and 200% scale, the drag image reserved room for the drop tip. In a test window limited to the image bounds, the full caption appeared below the icon for a file and a group.
-- [ ] Windows - The fix was built after the first drag from Explorer in this session. In a fresh session, before dragging anything from Explorer, drag from Itinavis over a folder in Explorer and over the desktop. Check that the first move, copy and shortcut captions are complete, with no overlap or black strip.
+- [x] Windows - `2826e18`. Before any drag from a fresh File Explorer process, a manual drag from Itinavis showed complete move, copy (`Ctrl`) and shortcut (`Alt`) captions over both the Explorer folder and the desktop.
 - [x] macOS - 0.4.3 development build. `native_drag_offers_only_local_files_and_folders` offered both marked items when dragging the marked file, only the unmarked ZIP when dragging it and no native paths for remote files or ZIP contents.
 - [x] macOS - 0.4.3 development build. Dragging between panes and onto an inactive tab showed the correct folder. `Esc` cancelled and `Enter` copied once. The GPUI test also confirmed the destination for an external drop.
 - [x] macOS - `3962feb`. Manual checks in Finder confirmed that dragging a marked row copied the marked file and folder together. Dragging an unmarked row copied only that item. The originals stayed in place, `Esc` left no copies and dragging from ZIP or SFTP started no Finder transfer.
 - [x] macOS - `3962feb`. Dragging files from Finder into Itinavis opened the copy review for the intended folder. `Esc` cancelled the transfer and a single `Enter` on the next attempt copied each file once.
-- [ ] Linux - Drag marked files between panes and onto an inactive file tab in Itinavis. Check that the copy review names the intended folder and that `Esc` leaves it unchanged.
+- [x] Linux - `85c9a7b`. On X11, dragging two marked files to another pane and to an inactive tab showed both names and the intended folder. `Esc` left both folders empty. GPUI tests also checked side-by-side and stacked panes and confirmed that cancellation queued no transfer.
 
 ### Counting directories once on APFS and Linux
 
