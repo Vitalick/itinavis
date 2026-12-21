@@ -55,13 +55,13 @@ Use the 0.4.3 workspace for the checks below. On macOS and Linux, follow [Compon
 - [ ] Windows - The fix was built after the first drag from Explorer in this session. In a fresh session, before dragging anything from Explorer, drag from Itinavis over a folder in Explorer and over the desktop. Check that the first move, copy and shortcut captions are complete, with no overlap or black strip.
 - [x] macOS - 0.4.3 development build. `native_drag_offers_only_local_files_and_folders` offered both marked items when dragging the marked file, only the unmarked ZIP when dragging it and no native paths for remote files or ZIP contents.
 - [x] macOS - 0.4.3 development build. Dragging between panes and onto an inactive tab showed the correct folder. `Esc` cancelled and `Enter` copied once. The GPUI test also confirmed the destination for an external drop.
-- [ ] macOS - Automated drags failed even between items in Finder. Manually drag a local file, a folder and a marked mix from Itinavis to Finder. Dragging a marked row should copy the whole group, an unmarked row just that item. Check that the originals remain and `Esc` leaves no copies. No Finder transfer should start from a remote folder or inside an archive.
-- [ ] macOS - The automated drag from Finder into Itinavis did not open a review. Repeat manually. Check the destination, cancel with `Esc`, then repeat and press `Enter` once. Each file should appear once.
+- [x] macOS - `3962feb`. Manual checks in Finder confirmed that dragging a marked row copied the marked file and folder together. Dragging an unmarked row copied only that item. The originals stayed in place, `Esc` left no copies and dragging from ZIP or SFTP started no Finder transfer.
+- [x] macOS - `3962feb`. Dragging files from Finder into Itinavis opened the copy review for the intended folder. `Esc` cancelled the transfer and a single `Enter` on the next attempt copied each file once.
 - [ ] Linux - Drag marked files between panes and onto an inactive file tab in Itinavis. Check that the copy review names the intended folder and that `Esc` leaves it unchanged.
 
 ### Counting directories once on APFS and Linux
 
-**CHECKING**
+**DONE**
 
 The local analyzer tracks directories by device and inode across a scan. Distinct directories with the same name still count separately.
 
@@ -69,7 +69,7 @@ The local analyzer tracks directories by device and inode across a scan. Distinc
 
 - [x] Linux - 0.4.3 development build. With one directory bind-mounted at two paths, the CLI and `testing/check_disk_usage.py` agreed on 6 bytes, 3 files and 8 directories. The independent walk found one duplicate and skipped nothing.
 - [x] macOS - 0.4.3 development build. An independent APFS walk found 17 duplicate directories, including `/Users` and `/System/Volumes/Data/Users`. CLI totals matched the independent walk for the same stable test tree under `/private/tmp` and `/System/Volumes/Data/private/tmp`, and for a folder visible only on Data.
-- [ ] macOS - Run `cargo build --locked -p itinavis-cli` and `python3 testing/check_disk_usage.py /` on a quiet APFS system. Compare logical bytes, files and folders. Count `/Users` once and include Data-only folders. Both walks skipped 1,322 entries on the live system. The reference walk counted 15,072,370 more bytes, 50 more files and 9 more folders. Timestamps confirmed that files changed during the check.
+- [x] macOS - `3962feb`. With the same access restrictions on frequently changing directories, the CLI and the reference walk in `python3 testing/check_disk_usage.py /` agreed on 329,607,094,821 logical bytes, 3,015,273 files and 745,439 folders. Both skipped 155 entries. The reference walk found 17 aliases.
 
 ## 0.4.4 - Keyboard and scrolling fixes
 
