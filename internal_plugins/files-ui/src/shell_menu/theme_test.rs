@@ -81,7 +81,15 @@ fn shell_popups_follow_theme_changes_on_the_same_window() {
                 ("folder", build(dir, &[&folder], owner)),
                 ("selection", build(dir, &[&file, &folder], owner)),
                 ("background", build(dir, &[], owner)),
-                ("drive", build_drive(dir.ancestors().last().unwrap(), owner)),
+                (
+                    "drive",
+                    build_drive(
+                        &DriveTarget::Volume(dir.ancestors().last().unwrap().into()),
+                        owner,
+                    ),
+                ),
+                ("computer", build_drive(&DriveTarget::Computer, owner)),
+                ("trash", build_drive(&DriveTarget::Trash, owner)),
             ] {
                 let menu = menu.unwrap();
                 BACKGROUND.set(None);

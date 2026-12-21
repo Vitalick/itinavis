@@ -184,6 +184,13 @@ impl FilePane {
                             row.child(
                                 self.drive_dropdown(
                                     drive_button("drive-selector", self.drives.popup.is_some(), cx)
+                                        .when(!remote && current.is_some(), |b| {
+                                            Self::drive_context(
+                                                b,
+                                                cx.weak_entity(),
+                                                DriveTarget::Volume(root.to_owned()),
+                                            )
+                                        })
                                         .w(rems(if cfg!(windows) || remote { 5. } else { 8. }))
                                         .dropdown_caret(true)
                                         .child(
@@ -235,6 +242,13 @@ impl FilePane {
                                                     rems(5.)
                                                 };
                                             drive_button(("drive", i), current == Some(drive), cx)
+                                                .when(self.drives.server.is_none(), |b| {
+                                                    Self::drive_context(
+                                                        b,
+                                                        cx.weak_entity(),
+                                                        DriveTarget::Volume(path.clone()),
+                                                    )
+                                                })
                                                 .child(self.drive_image(drive, cx).render())
                                                 .child(
                                                     div()
@@ -356,6 +370,7 @@ impl FilePane {
             .when(!self.folder.host_entry().source.is_remote(), |d| {
                 d.child(
                     Button::new("this-computer")
+                        .map(|b| Self::drive_context(b, cx.weak_entity(), DriveTarget::Computer))
                         .small()
                         .ghost()
                         .icon(assets::IconName::Monitor)

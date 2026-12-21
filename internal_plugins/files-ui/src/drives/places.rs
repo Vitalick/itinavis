@@ -183,13 +183,6 @@ impl FilePane {
             }
         };
         let volume = matches!(place, Place::Volume(_));
-        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-        let row = match place {
-            Place::Volume(drive) if self.drives.server.is_none() => {
-                Self::drive_context(row, cx.weak_entity(), drive.root.clone())
-            }
-            _ => row,
-        };
         let button = Button::new(place.id())
             .ghost()
             .compact()
@@ -237,6 +230,17 @@ impl FilePane {
                         .xsmall()
                         .text_color(theme.muted_foreground),
                 )
+            })
+            .map(|button| match place {
+                Place::Volume(drive) if self.drives.server.is_none() => Self::drive_context(
+                    button,
+                    cx.weak_entity(),
+                    DriveTarget::Volume(drive.root.clone()),
+                ),
+                Place::Computer => {
+                    Self::drive_context(button, cx.weak_entity(), DriveTarget::Computer)
+                }
+                _ => button,
             })
             .on_click(cx.listener(move |pane, _, _, cx| {
                 if let Some(path) = &target {
@@ -546,11 +550,80 @@ mod tests {
                         other.display()
                     ))
                 );
-                assert!(p.drives.popup.is_none());
+                assert_eq!(p.drives.popup.is_some(), !sidebar);
                 assert_eq!(p.folder.path, temp.path());
                 assert_eq!(p.drives.destination(other, false), other.join("remembered"));
             });
+            if !sidebar {
+                cx.update_window(window, |_, win, cx| {
+                    win.render_frame(cx);
+                    assert!(win.find("popup-menu").visible());
+                    win.press("escape", cx);
+                })
+                .unwrap();
+                cx.run_until_parked();
+            }
         }
+
+        pane.update(cx, |p, cx| {
+            p.set_design(Some(FileDesign::Classic), cx);
+            p.options.drive_bar = true;
+            p.options.drive_selector = true;
+            cx.notify();
+        });
+        let current = temp
+            .path()
+            .ancestors()
+            .last()
+            .unwrap()
+            .display()
+            .to_string();
+        let computer = itinavis::label("drives.all");
+        let trash = super::trash_title();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let check = |title: &str, cx: &mut gpui_kit::App| {
+                pane.update(cx, |p, _| {
+                    assert_eq!(
+                        p.error.take(),
+                        Some(format!(
+                            "{} · {title}",
+                            itinavis::label("drives.menu_error")
+                        ))
+                    );
+                    assert_eq!(p.folder.path, temp.path());
+                });
+            };
+            win.right_click(("drive", 1usize), cx);
+            check(&other.display().to_string(), cx);
+            win.right_click("drive-selector", cx);
+            check(&current, cx);
+            win.right_click("this-computer", cx);
+            check(&computer, cx);
+            assert!(!pane.read(cx).is_computer());
+            win.click("drive-selector", cx);
+            win.render_frame(cx);
+            for (ix, name) in [(0usize, &computer), (2, &current), (5, &trash)] {
+                win.within("popup-menu").right_click(ix, cx);
+                check(name, cx);
+                win.render_frame(cx);
+                assert!(win.find("popup-menu").visible());
+            }
+            win.within("popup-menu").click(0usize, cx);
+            win.render_frame(cx);
+            assert!(pane.read(cx).is_computer());
+            win.right_click(("place", 1usize), cx);
+            check(&other.display().to_string(), cx);
+            win.right_click(("place", 2usize), cx);
+            check(&trash, cx);
+            pane.update(cx, |p, cx| {
+                p.step(1, cx);
+                p.open_context(win, cx);
+            });
+            check(&other.display().to_string(), cx);
+            assert!(pane.read(cx).is_computer());
+        })
+        .unwrap();
     }
 
     struct Remote;

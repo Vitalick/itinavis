@@ -81,6 +81,23 @@ const ICONS: [(&str, &str, assets::IconName); 5] = [
     ("drive_optical", "drives.optical", assets::IconName::Disc),
 ];
 
+enum ComputerItem<'a> {
+    Volume(&'a Drive),
+    Trash,
+    Directory(&'static str, &'a Path),
+    Pinned(&'a Path),
+}
+
+impl ComputerItem<'_> {
+    fn menu_target(&self) -> Option<DriveTarget> {
+        match self {
+            Self::Volume(drive) => Some(DriveTarget::Volume(drive.root.clone())),
+            Self::Trash => Some(DriveTarget::Trash),
+            _ => None,
+        }
+    }
+}
+
 /// Native folder shortcuts. Run this lookup on a background executor.
 pub fn system_places() -> Vec<(&'static str, PathBuf)> {
     let mut seen = HashSet::new();
@@ -183,7 +200,38 @@ impl FilePane {
     }
 
     fn place_count(&self, cx: &App) -> usize {
-        self.drives.items.len() + self.system_places(cx).len() + self.pinned_places(cx).len()
+        self.drives.items.len()
+            + usize::from(self.drives.monitor.is_some())
+            + self.system_places(cx).len()
+            + self.pinned_places(cx).len()
+    }
+
+    fn computer_item<'a>(&'a self, ix: usize, cx: &'a App) -> Option<ComputerItem<'a>> {
+        if let Some(drive) = self.drives.items.get(ix) {
+            return Some(ComputerItem::Volume(drive));
+        }
+        let mut ix = ix - self.drives.items.len();
+        if self.drives.monitor.is_some() {
+            if ix == 0 {
+                return Some(ComputerItem::Trash);
+            }
+            ix -= 1;
+        }
+        if let Some((key, path)) = self.system_places(cx).get(ix) {
+            return Some(ComputerItem::Directory(key, path));
+        }
+        self.pinned_places(cx)
+            .get(ix - self.system_places(cx).len())
+            .map(|path| ComputerItem::Pinned(path))
+    }
+
+    pub(crate) fn computer_context(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if let Some(target) = self
+            .computer_item(self.drives.place, cx)
+            .and_then(|item| item.menu_target())
+        {
+            self.open_drive_menu(&target, win, cx);
+        }
     }
 
     pub(crate) fn step_computer(&mut self, delta: isize, cx: &mut Context<Self>) {
@@ -199,16 +247,13 @@ impl FilePane {
     }
 
     pub(crate) fn open_place(&mut self, cx: &mut Context<Self>) {
-        let ix = self.drives.place;
-        if let Some(drive) = self.drives.items.get(ix) {
-            self.go_to(drive.root.clone(), cx);
-        } else if let Some((_, path)) = self.system_places(cx).get(ix - self.drives.items.len()) {
-            self.go_to(path.clone(), cx);
-        } else if let Some(path) = self
-            .pinned_places(cx)
-            .get(ix - self.drives.items.len() - self.system_places(cx).len())
-        {
-            self.go_to(path.clone(), cx);
+        match self.computer_item(self.drives.place, cx) {
+            Some(ComputerItem::Volume(drive)) => self.go_to(drive.root.clone(), cx),
+            Some(ComputerItem::Trash) => cx.emit(PaneEvent::OpenTrash),
+            Some(ComputerItem::Directory(_, path) | ComputerItem::Pinned(path)) => {
+                self.go_to(path.to_owned(), cx)
+            }
+            None => {}
         }
     }
 
@@ -390,52 +435,51 @@ impl FilePane {
     }
 
     fn place_row(&self, ix: usize, cx: &Context<Self>) -> AnyElement {
+        let Some(item) = self.computer_item(ix, cx) else {
+            return div().into_any_element();
+        };
+        let target = item.menu_target();
         let drive = self.drives.items.get(ix);
         let usage = drive.and_then(|d| d.space).and_then(drive_usage);
-        let (icon, name, subtitle, path) = if let Some(d) = drive {
-            let description = usage.map_or_else(
-                || label("drives.unavailable"),
-                |(s, _)| {
-                    format!(
-                        "{} {} / {}",
-                        label("drives.free"),
-                        format_size(s.available, false),
-                        format_size(s.total, false)
-                    )
-                },
-            );
-            let caption = self.drive_caption(d, cx);
-            let name = if d.label.is_empty() || caption.contains(d.label.as_str()) {
-                caption.to_string()
-            } else {
-                format!("{caption} · {}", d.label)
-            };
-            let description = format!("{} · {description}", self.path_label(&d.root));
-            (
-                self.drive_image(d, cx).render(),
-                name,
-                description,
-                d.root.clone(),
-            )
-        } else if let Some((key, path)) = self.system_places(cx).get(ix - self.drives.items.len()) {
-            (
+        let (icon, name, subtitle) = match item {
+            ComputerItem::Volume(d) => {
+                let description = usage.map_or_else(
+                    || label("drives.unavailable"),
+                    |(s, _)| {
+                        format!(
+                            "{} {} / {}",
+                            label("drives.free"),
+                            format_size(s.available, false),
+                            format_size(s.total, false)
+                        )
+                    },
+                );
+                let caption = self.drive_caption(d, cx);
+                let name = if d.label.is_empty() || caption.contains(d.label.as_str()) {
+                    caption.to_string()
+                } else {
+                    format!("{caption} · {}", d.label)
+                };
+                let description = format!("{} · {description}", self.path_label(&d.root));
+                (self.drive_image(d, cx).render(), name, description)
+            }
+            ComputerItem::Trash => (
+                Icon::new(assets::IconName::Trash)
+                    .small()
+                    .into_any_element(),
+                trash_title(),
+                label("files.open_desktop"),
+            ),
+            ComputerItem::Directory(key, path) => (
                 FileIcon::local_folder(path).into_any_element(),
                 label(key),
                 self.path_label(path).to_string(),
-                path.clone(),
-            )
-        } else if let Some(path) = self
-            .pinned_places(cx)
-            .get(ix - self.drives.items.len() - self.system_places(cx).len())
-        {
-            (
+            ),
+            ComputerItem::Pinned(path) => (
                 FileIcon::local_folder(path).into_any_element(),
                 format!("{} · {}", label("places.explorer"), self.short_root(path)),
                 self.path_label(path).to_string(),
-                path.clone(),
-            )
-        } else {
-            return div().into_any_element();
+            ),
         };
         let progress = usage.map(|(_, percent)| {
             Progress::new(("drive-usage", ix))
@@ -478,13 +522,16 @@ impl FilePane {
                     ),
             )
             .when_some(drive, |d, drive| d.child(self.edit_drive_button(drive, cx)))
+            .when_some(target, |row, target| {
+                Self::drive_context(row, cx.weak_entity(), target)
+            })
             .on_click(cx.listener(move |pane, event: &ClickEvent, _, cx| {
                 if !pane.is_computer() {
                     return;
                 }
                 pane.drives.place = ix;
                 if event.click_count() == 2 {
-                    pane.go_to(path.clone(), cx);
+                    pane.open_place(cx);
                 }
                 cx.notify();
             }))

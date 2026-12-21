@@ -24,6 +24,21 @@ mod tests;
 use catalog::Catalog;
 pub(super) use status::MarkedSize;
 
+fn trash_title() -> String {
+    label(if cfg!(windows) {
+        "drives.recycle_bin"
+    } else {
+        "drives.trash"
+    })
+}
+
+#[derive(Clone)]
+pub(super) enum DriveTarget {
+    Volume(PathBuf),
+    Computer,
+    Trash,
+}
+
 // macOS exposes a short BSD identifier even for the startup volume, whose
 // mount point is just "/". Keep the mount path for all file operations.
 fn mac_disk_id(device: Option<&Path>) -> Option<&str> {
@@ -225,12 +240,38 @@ impl FilePane {
         self.go_to_host(target, cx);
     }
 
-    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-    fn drive_context(row: Div, owner: WeakEntity<Self>, root: PathBuf) -> Div {
-        row.on_mouse_down(MouseButton::Right, move |_, win, cx| {
+    fn drive_context<T: InteractiveElement>(
+        mut row: T,
+        owner: WeakEntity<Self>,
+        target: DriveTarget,
+    ) -> T {
+        if !cfg!(windows) && !matches!(target, DriveTarget::Volume(_)) {
+            return row;
+        }
+        // Wait for a complete secondary click on the same element. Opening
+        // a native menu on press lets the triggering release dismiss it.
+        row.interactivity().on_aux_click(move |event, win, cx| {
+            if !matches!(event, ClickEvent::Mouse(click) if click.up.button == MouseButton::Right) {
+                return;
+            }
             cx.stop_propagation();
-            let _ = owner.update(cx, |pane, cx| pane.show_drive_context(&root, win, cx));
-        })
+            let _ = owner.update(cx, |pane, cx| pane.open_drive_menu(&target, win, cx));
+        });
+        row
+    }
+
+    fn open_drive_menu(&mut self, target: &DriveTarget, win: &mut Window, cx: &mut Context<Self>) {
+        if self.drives.monitor.is_none()
+            || matches!(target, DriveTarget::Volume(root) if !self.drives.items.iter().any(|d| d.root == *root))
+        {
+            return;
+        }
+        #[cfg(windows)]
+        self.show_drive_context(target, win, cx);
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let DriveTarget::Volume(root) = target {
+            self.show_drive_context(root, win, cx);
+        }
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux", test))]
@@ -278,29 +319,39 @@ impl FilePane {
     }
 
     #[cfg(windows)]
-    fn show_drive_context(&mut self, root: &Path, win: &Window, cx: &mut Context<Self>) {
+    fn show_drive_context(&mut self, target: &DriveTarget, win: &Window, cx: &mut Context<Self>) {
         let Some((catalog, _)) = &self.drives.monitor else {
             return;
         };
-        if !self.drives.items.iter().any(|drive| drive.root == root) {
-            return;
-        }
-        self.drives.popup = None;
-        cx.emit(PaneEvent::FocusList);
-        cx.notify();
-        let Some(show) = shell_menu::prepare_drive(root, win, cx.theme().is_dark()) else {
-            self.error = Some(format!(
-                "{} · {}",
-                label("drives.menu_error"),
-                root.display()
-            ));
+        let Some(show) = shell_menu::prepare_drive(target, win, cx.theme().is_dark()) else {
+            let title = match target {
+                DriveTarget::Volume(root) => root.display().to_string(),
+                DriveTarget::Computer => label("drives.all"),
+                DriveTarget::Trash => trash_title(),
+            };
+            self.error = Some(format!("{} · {title}", label("drives.menu_error")));
+            cx.notify();
             return;
         };
-        // Release GPUI borrows before the Shell enters its nested message loop.
+        // Keep the picker and its focus alive underneath the Shell. Esc only
+        // cancels the native menu. A command closes the originating picker.
+        let picker = self.drives.popup.as_ref().map(|p| p.menu.entity_id());
         let catalog = catalog.downgrade();
-        cx.spawn(async move |_, cx| {
+        cx.spawn(async move |owner, cx| {
             if show.await {
                 let _ = catalog.update(cx, |catalog, cx| catalog.refresh(true, cx));
+                let _ = owner.update(cx, |pane, cx| {
+                    if pane
+                        .drives
+                        .popup
+                        .as_ref()
+                        .is_some_and(|p| Some(p.menu.entity_id()) == picker)
+                    {
+                        pane.drives.popup = None;
+                        cx.emit(PaneEvent::FocusList);
+                        cx.notify();
+                    }
+                });
             }
         })
         .detach();
@@ -310,19 +361,19 @@ impl FilePane {
         &self,
         index: usize,
         drive: &Drive,
-        _owner: Option<WeakEntity<Self>>,
+        owner: Option<WeakEntity<Self>>,
         cx: &App,
     ) -> PopupMenuItem {
         let title = self.drive_title(drive, cx);
         let image = self.drive_image(drive, cx);
-        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-        let context = _owner.map(|owner| (owner, drive.root.clone()));
+        let context = owner.map(|owner| (owner, DriveTarget::Volume(drive.root.clone())));
         // Keep the checkmark slot free. Native volume images are raster
         // icons and cannot go through PopupMenuItem's SVG-only icon slot.
         PopupMenuItem::element({
             let title = title.clone();
             move |_, _| {
                 let row = div()
+                    .id(("drive-menu-entry", index))
                     .flex()
                     .min_w_0()
                     .items_center()
@@ -336,16 +387,38 @@ impl FilePane {
                             .child(image.render()),
                     )
                     .child(div().min_w_0().truncate().child(title.clone()));
-                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-                if let Some((owner, root)) = &context {
+                if let Some((owner, target)) = &context {
                     return Self::drive_context(
                         row.flex_grow_1().self_stretch(),
                         owner.clone(),
-                        root.clone(),
+                        target.clone(),
                     );
                 }
                 row
             }
+        })
+        .accessibility_label(title)
+    }
+
+    fn special_drive_item(
+        title: String,
+        icon: assets::IconName,
+        owner: WeakEntity<Self>,
+        target: DriveTarget,
+    ) -> PopupMenuItem {
+        let caption = title.clone();
+        PopupMenuItem::element(move |_, _| {
+            let row = div()
+                .id("special-drive-entry")
+                .flex()
+                .flex_grow_1()
+                .self_stretch()
+                .min_w_0()
+                .items_center()
+                .gap_2()
+                .child(Icon::new(icon).small())
+                .child(caption.clone());
+            Self::drive_context(row, owner.clone(), target.clone())
         })
         .accessibility_label(title)
     }
@@ -411,12 +484,16 @@ impl FilePane {
             let owner = owner.clone();
             menu = menu
                 .item(
-                    PopupMenuItem::new(label("drives.all"))
-                        .icon(assets::IconName::Monitor)
-                        .checked(self.is_computer())
-                        .on_click(move |_, _, cx| {
-                            let _ = owner.update(cx, FilePane::show_computer);
-                        }),
+                    Self::special_drive_item(
+                        label("drives.all"),
+                        assets::IconName::Monitor,
+                        owner.clone(),
+                        DriveTarget::Computer,
+                    )
+                    .checked(self.is_computer())
+                    .on_click(move |_, _, cx| {
+                        let _ = owner.update(cx, FilePane::show_computer);
+                    }),
                 )
                 .separator();
         }
@@ -437,12 +514,12 @@ impl FilePane {
             menu = menu
                 .separator()
                 .item(
-                    PopupMenuItem::new(label(if cfg!(windows) {
-                        "drives.recycle_bin"
-                    } else {
-                        "drives.trash"
-                    }))
-                    .icon(assets::IconName::Trash)
+                    Self::special_drive_item(
+                        trash_title(),
+                        assets::IconName::Trash,
+                        owner.clone(),
+                        DriveTarget::Trash,
+                    )
                     .on_click(move |_, _, cx| {
                         let _ = owner.update(cx, |_, cx| cx.emit(PaneEvent::OpenTrash));
                     }),

@@ -1126,6 +1126,61 @@ async fn local_trash_uses_the_desktop_without_switching_drives(cx: &mut TestAppC
             assert_eq!(p.search_roots(cx).len(), p.drives.items.len());
         });
     }
+
+    // The computer overview inserts trash between the volumes and folders.
+    // Mouse and keyboard must resolve the same row, even with no volumes.
+    for (count, expected) in [(0usize, 3), (2, 4)] {
+        pane.update(cx, |p, cx| {
+            let drives = (0..count)
+                .map(|i| Drive::new(format!("/disk{i}"), DriveKind::Local))
+                .collect::<Vec<_>>();
+            p.drives
+                .monitor
+                .as_ref()
+                .unwrap()
+                .0
+                .update(cx, |catalog, _| {
+                    catalog.drives.clone_from(&drives);
+                    catalog.places = vec![("places.home", "/home".into())];
+                    catalog.pinned = vec!["/pinned".into()];
+                });
+            p.drives.items = drives;
+            p.show_computer(cx);
+            p.step(isize::MIN, cx);
+        });
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let row = win.find(("place", count));
+            assert!(row.label().unwrap().starts_with(&super::trash_title()));
+            assert!(
+                win.find(("place", count + 1))
+                    .label()
+                    .unwrap()
+                    .contains("/home")
+            );
+            assert!(
+                win.find(("place", count + 2))
+                    .label()
+                    .unwrap()
+                    .contains("/pinned")
+            );
+            if count == 0 {
+                win.double_click(("place", count), cx);
+            } else {
+                pane.update(cx, |p, cx| {
+                    p.step(count as isize, cx);
+                    p.open(cx);
+                });
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| {
+            assert_eq!(*requests.read(cx), expected);
+            assert!(pane.read(cx).is_computer());
+            assert_eq!(pane.read(cx).folder.path, Path::new("/home"));
+        });
+    }
 }
 
 #[gpui_kit::test]

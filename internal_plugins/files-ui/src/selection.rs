@@ -205,6 +205,10 @@ impl FilePane {
     }
 
     pub fn open_context(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if self.is_computer() {
+            self.computer_context(win, cx);
+            return;
+        }
         self.interrupt_navigation(cx);
         if self.ready() && self.current().is_some() && !self.nested_map_selection() {
             self.gestures.reset_range();

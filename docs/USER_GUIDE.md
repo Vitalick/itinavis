@@ -139,7 +139,7 @@ Under **Settings > Navigation**, choose status fields for all panes or the curre
 
 **Window > Change now** (Ctrl+Shift+L) changes the workspace and the active tab's navigation. Switching to one pane hides the others and keeps their sessions open. **Tab** still reaches them. **Also use this layout at startup** saves the same choices for next time. **Window > Startup** (Ctrl+Alt+L) changes the defaults for future launches without changing the open window.
 
-SSH terminals and SFTP files have separate tabs. Use **+** to open a compact menu by the button. The new tab opens in the same pane. **File > New tab** opens the same choices as a submenu for the last active pane. **My computer** shows usage bars when the total and free space are known. Drag it to an edge to split the pane. From SFTP, Ctrl+Down focuses the linked shell or opens one if needed.
+SSH terminals and SFTP files have separate tabs. Use **+** to open a compact menu by the button. The new tab opens in the same pane. **File > New tab** opens the same choices as a submenu for the last active pane. **This computer** shows usage bars when the total and free space are known. Drag a tab to an edge to split the pane. From SFTP, Ctrl+Down focuses the linked shell or opens one if needed.
 
 Open **Settings** with `Ctrl+,` or the gear button. Search for a setting, choose **Current pane** or **All panes** where available and preview the result. **Apply** saves without closing, **OK** saves and closes, and **Cancel** discards changes made since the last save. The hidden file and folder bracket switches in **View** affect just the active tab. **Use pane settings** returns it to the saved settings.
 
@@ -181,7 +181,7 @@ The **Administrator** label stays in the title bar of every elevated window, inc
 
 Click a drive button or use the selector for more drives. The active drive shows free and total space when available. Use **Settings > Drives** to show either control or always open the root. Otherwise, each tab remembers its last folder on each drive. Click a path segment to go up to that folder.
 
-**This computer** opens all drives, user folders and available pinned locations in the current local pane. Select a label style under **Settings > Drives**. Personal names and icons in the drive overview leave the system volume label intact. To edit the address in place, click the last path segment or press Ctrl+L. Enter opens the path and Esc cancels.
+**This computer** shows all drives, the **Recycle Bin** on Windows or **Trash** on macOS and Linux, user folders and available pinned locations in the current local pane. Select a label style under **Settings > Drives**. Personal names and icons in the drive overview leave the system volume label intact. To edit the address in place, click the last path segment or press Ctrl+L. Enter opens the path and Esc cancels.
 
 **File columns.** The detailed list distributes spare space among columns that still have their default widths. The name gets the largest share. Setting a different width fixes that column in pixels. Restoring its default width lets it adjust again. Click a heading to sort, then click again to reverse. Name sorting uses the entire filename, including its extension. Equal values in other columns are ordered by ascending filename after all explicit keys. Shift+click adds a secondary sort key, reverses it or removes it. Drag a heading to move it. Drag its right edge to resize it, or double-click the edge to fit a sample of the list. Right-click a heading or use the column button to choose fields, pin the name, switch formats and edit named sets. Local and SFTP lists have separate layouts. Permissions are octal, owner and group are numeric IDs where available. Missing values are distinct from zero.
 
@@ -268,9 +268,12 @@ Each search and size map has its own tab. Switch to another tab or press **Esc**
 
 In a local pane you can open a drive menu without changing folders. The full Finder menu needs the permissions described under **System menu**. On Linux, device operations require GIO and the `gio` utility.
 
-1. Press **Alt+D** to open **Choose drive** or locate the volume in the sidebar.
-2. Right-click or two-finger click the drive name. Windows opens the classic File Explorer menu. On macOS, Finder shows the selected volume. On Linux, Itinavis offers file manager commands and **Unmount**, **Eject** and **Safely remove drive** when available for that volume.
-3. Press **Esc**. Check that the original folder is still open in Itinavis.
+1. Locate the drive on the tile strip, in the sidebar, in **Choose drive** (**Alt+D**) or in **This computer**.
+2. Right-click or two-finger click the drive. In **This computer**, you can also select a drive with the arrow keys and press **Shift+F10**. The gear on the right opens the Itinavis settings for the drive name and icon.
+3. Windows opens the classic File Explorer menu with **Eject** when available. On macOS, Finder shows the selected volume. On Linux, Itinavis offers file manager commands and **Unmount**, **Eject** and **Safely remove drive** when available for that volume.
+4. Press **Esc**. Check that the original folder is still open in Itinavis. On Windows, the first press closes the system menu. Press **Esc** again to close **Choose drive**.
+
+On Windows, right-click the drive selector to open the current drive’s menu. **This computer** and **Recycle Bin** have their own system menus, including in the **Choose drive** list.
 
 **Eject a drive or disk image on macOS**
 
@@ -282,9 +285,9 @@ In a local pane you can open a drive menu without changing folders. The full Fin
 
 Use a local file pane. Remote drive lists only show locations on the server.
 
-1. Open **Choose drive** in the pane header or press **Alt+D**.
-2. Select **Recycle Bin** on Windows or **Trash** on macOS and Linux. You can also use the arrow keys and press **Enter**.
-3. Check that the system file manager shows your deleted items or an empty trash. The same folder stays open in Itinavis.
+1. Open **Choose drive** (**Alt+D**) or go to **This computer**.
+2. Find **Recycle Bin** on Windows or **Trash** on macOS and Linux. Click it once in the drop-down list or double-click it below the drives in **This computer**. In either view, you can select the item with the arrow keys and press **Enter**.
+3. Check that the system file manager shows your deleted items or an empty trash. The original folder or drive overview stays open in Itinavis.
 
 On macOS, Finder may need permission to receive commands from Itinavis. On Linux, the desktop file manager must support `trash:///`.
 

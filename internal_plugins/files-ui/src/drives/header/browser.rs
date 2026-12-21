@@ -215,6 +215,19 @@ impl FilePane {
             |name| format!("{name} · {}", label("drives.choose")),
         );
         let button = Button::new("browser-drive")
+            .when(!remote, |button| {
+                let target = if self.is_computer() {
+                    DriveTarget::Computer
+                } else if let Some(drive) = self
+                    .drives
+                    .current(&self.displayed_folder().host_entry().path)
+                {
+                    DriveTarget::Volume(drive.root.clone())
+                } else {
+                    return button;
+                };
+                Self::drive_context(button, cx.weak_entity(), target)
+            })
             .small()
             .ghost()
             .compact()

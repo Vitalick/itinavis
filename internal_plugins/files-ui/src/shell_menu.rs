@@ -1,5 +1,6 @@
 //! Explorer's context menu for real local shell items and folder backgrounds.
 //! Each COM object stays in the apartment that created it.
+use super::drives::DriveTarget;
 use gpui_kit::Window;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::path::Path;
@@ -115,22 +116,32 @@ fn child(folder: &IShellFolder, dir: &Path, path: &Path, hwnd: HWND) -> Option<C
 }
 
 pub(super) fn prepare_drive(
-    root: &Path,
+    target: &DriveTarget,
     win: &Window,
     dark: bool,
 ) -> Option<impl Future<Output = bool> + use<>> {
     let (hwnd, at) = owner_at_cursor(win)?;
-    let menu = build_drive(root, hwnd)?;
+    let menu = build_drive(target, hwnd)?;
     Some(async move { menu.show(at, dark) })
 }
 
-fn build_drive(root: &Path, hwnd: HWND) -> Option<Menu> {
+fn build_drive(target: &DriveTarget, hwnd: HWND) -> Option<Menu> {
     // A drive has a Shell parent ("This PC") but no filesystem parent.
     // Ask for the object itself so drive verbs such as Eject are available.
     // SAFETY: the UTF-16 name lives through parsing and both interfaces stay on this STA.
     let handler = unsafe {
-        let item: IShellItem =
-            SHCreateItemFromParsingName(&HSTRING::from(root.as_os_str()), None).ok()?;
+        let item: IShellItem = match target {
+            DriveTarget::Volume(root) => {
+                SHCreateItemFromParsingName(&HSTRING::from(root.as_os_str()), None)
+            }
+            DriveTarget::Computer => {
+                SHGetKnownFolderItem(&FOLDERID_ComputerFolder, KF_FLAG_DEFAULT, None)
+            }
+            DriveTarget::Trash => {
+                SHGetKnownFolderItem(&FOLDERID_RecycleBinFolder, KF_FLAG_DEFAULT, None)
+            }
+        }
+        .ok()?;
         item.BindToHandler(None, &BHID_SFUIObject).ok()?
     };
     populate(hwnd, handler, None)
@@ -282,10 +293,15 @@ fn shell_builds_local_file_selection_and_folder_menus_without_invoking_them() {
         assert!(build(dir, &[&a, &b], owner).is_some());
         assert!(build(dir, &[], owner).is_some());
         let root = dir.ancestors().last().unwrap();
-        let drive = build_drive(root, owner).unwrap();
-        assert!(drive._view.is_none());
-        assert!(GetMenuItemCount(Some(drive.popup.0)) > 0);
-        drop(drive);
+        for target in [
+            DriveTarget::Volume(root.into()),
+            DriveTarget::Computer,
+            DriveTarget::Trash,
+        ] {
+            let menu = build_drive(&target, owner).unwrap();
+            assert!(menu._view.is_none());
+            assert!(GetMenuItemCount(Some(menu.popup.0)) > 0);
+        }
         CoUninitialize();
     }
 }

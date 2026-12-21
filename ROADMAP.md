@@ -34,7 +34,9 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 **CHECKING**
 
-In the **Choose drive** list and the sidebar, open the system context menu for a drive on a right-click or a two-finger trackpad click. Target the drive under the pointer even if the pane is showing a different drive. Keep the current folder open.
+Open the system menu with a right-click or a two-finger click on a drive tile, the current drive selector, a drive in **Choose drive**, the sidebar or **This computer**. Target the drive under the pointer and keep the current folder open. In **This computer**, **Shift+F10** opens the selected drive's menu. The gear still edits the name and icon in Itinavis.
+
+On Windows, **This computer** and **Recycle Bin** have their own Shell menus. When a system menu opens over **Choose drive**, pressing **Esc** dismisses only the system menu. The list stays open for the next action.
 
 Show the full set of commands available for that drive in its current state.
 
@@ -44,14 +46,14 @@ Show the full set of commands available for that drive in its current state.
 | macOS | The Finder volume menu, including **Eject** for external drives and mounted disk images. |
 | Linux | The drive menu from the active desktop environment’s file manager, including the available actions to unmount, eject or safely remove the drive. |
 
-**Verification.** Keep a folder on the system drive open while testing a second drive. Try both the **Choose drive** list and the sidebar.
+**Verification.** With a folder open on one drive, try the other drive's tile, list entry and sidebar entry. Check the current drive selector and the rows in **This computer** separately.
 
-- [x] Windows - in 0.4.5, simulated right-clicks on `C:\` from both locations opened the same 20-entry Windows Shell menu while the test pane showed a folder on `D:\`. Cancelling each menu left the folder unchanged.
-- [x] Windows 11 - in 0.4.5, opening the Shell drive menu in dark, light and then dark mode without restarting showed the selected background each time.
+- [x] Windows 11 - in 0.4.5, seven simulated right-clicks opened native menus that stayed visible until dismissed. The tile, list, sidebar and **This computer** each showed 20 entries for `C:\`. **This computer** had 16 entries and **Recycle Bin** had 8 in both views. Cancelling preserved the list and the folder on `D:\`. GPUI also checked the closed selector and the keyboard action.
+- [x] Windows 11 - in 0.4.5, the drive, **This computer** and **Recycle Bin** menus followed the switch from dark to light and back without restarting.
 - [ ] Windows - no removable media were ready during the test. Connect an external drive. Compare both drive menus with File Explorer, choose **Eject** on the external drive and check that only that drive disappears and the folder stays open.
-- [ ] macOS - allow Finder and System Events automation, then compare both menus with Finder using a two-finger click. Eject the external drive and check that the folder stays open.
+- [ ] macOS - allow Finder and System Events automation, then compare the menu at each location with Finder using a two-finger click. Eject the external drive and check that the folder stays open.
 - [x] Linux - in a container with GIO 2.74.6, the 0.4.5 test confirmed that the system root and a directory inside an enclosing mount do not offer device removal.
-- [ ] Linux - try both entry points in a desktop session with GIO. Compare commands with the file manager and eject the device. Itinavis builds the menu from GIO and FileManager1 actions. It does not import individual file manager extensions.
+- [ ] Linux - try each location in a desktop session with GIO. Compare commands with the file manager and eject the device. Itinavis builds the menu from GIO and FileManager1 actions. It does not import individual file manager extensions.
 
 ### Eject button for drives and disk images on macOS
 
@@ -68,11 +70,12 @@ In the **Finder** and **Places** layouts, show an **Eject** button to the right 
 
 **CHECKING**
 
-Open the current user's **Trash** (**Recycle Bin** on Windows) from the local pane's **Choose drive** list. The system file manager shows the contents and the pane keeps its current folder.
+Open the current user's **Trash** (**Recycle Bin** on Windows) from the local pane's **Choose drive** list or the row below the drives in **This computer**. The system file manager shows the contents and the pane keeps its current folder or drive overview.
 
 - [x] Windows - in 0.4.5, the English and Russian menus showed **Recycle Bin** and **Корзина**. Clicking the entry opened the Recycle Bin in File Explorer and kept the folder open. GPUI tests also covered keyboard selection, an empty drive list and the absence of the entry over SFTP.
-- [ ] macOS - in the app bundle, choose **Choose drive > Trash**. Allow access to Finder if prompted. Compare the contents with Trash in the Dock and check that the pane stays in the same folder.
-- [ ] Linux - in a desktop session with a file manager that supports `trash:///`, press **Alt+D** and select **Trash** with the keyboard. Compare the contents with the desktop trash and check that the pane stays in the same folder.
+- [x] Windows 11 - in 0.4.5, **This computer** showed the bin in English and Russian. GPUI tests with zero and two drives verified that double-click and **Enter** request the system bin and preserve the overview.
+- [ ] macOS - in the app bundle, choose **Choose drive > Trash** and repeat from **This computer**. Allow access to Finder if prompted. Compare the contents with Trash in the Dock and check that the pane stays in its original view.
+- [ ] Linux - in a desktop session with a file manager that supports `trash:///`, press **Alt+D** and select **Trash** with the keyboard. Repeat from **This computer**. Compare the contents with the desktop trash and check that the pane stays in its original view.
 
 ### Applications shortcut in the macOS DMG
 
