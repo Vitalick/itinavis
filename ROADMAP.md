@@ -26,6 +26,7 @@ When a local or SSH terminal has focus, send `Option+←` and `Option+→` to th
 **Verification.** Type `echo one two three` without pressing `Enter`. Start inside `two` for each shortcut. The command text must stay intact.
 
 - [x] Windows - in 0.4.4 with simulated macOS keys, Bash moved to both ends of the word and line in a local PTY and over SSH. GPUI tests preserved Windows and Linux key sequences.
+- [x] Linux - in 0.4.4 on X11 (Xvfb), `Ctrl+←` and `Ctrl+→` reached the boundaries of `two` in local Bash and over SSH. `Home` and `End` reached the ends of the command. The text stayed intact.
 - [ ] macOS - in local and SSH shells, check that physical Option arrows reach the boundaries of `two` and Command arrows reach the boundaries of the command. Requires a Mac.
 
 ### Terminal scroll speed on macOS, Windows and Linux
@@ -44,7 +45,8 @@ Under **Settings > Terminal > Scrollback speed**, select **System** or **Manual*
 - [x] Windows - in 0.4.4 at `82df7ea`, `./testing/docker/Test-OpenSSH.ps1 -WithUI` replayed input after 200 lines in PowerShell (ConPTY) and SSH. Two wheel notches moved 6, 3, 9 and 6 lines at system speed, 50%, 150% and after reset. With a 20 px line height, slow and fast gestures moved 1 and 64 lines at system speed. The view stayed still for one simulated second after momentum ended and returned to the original line on reversal.
 - [x] Windows - the physical wheel check in local PowerShell and over SSH was marked complete in `bc79d4d`. The [physical trackpad comparison](#terminal-scrolling-on-windows-trackpads) remains a possible issue.
 - [ ] macOS - after `seq 1 200`, compare wheel and trackpad speed, momentum and reset in local and SSH sessions. Requires a Mac.
-- [ ] Linux - after `seq 1 200`, compare wheel and trackpad speed, momentum and reset in local and SSH sessions. Requires a Linux desktop.
+- [x] Linux - in 0.4.4 at `bc79d4d` on X11 (Xvfb), two simulated wheel notches moved local Bash and SSH history by 6 lines at system speed, 3 at 50%, 9 at 150% and 6 after reset. Reversing direction restored the original line. See [the comparison with xterm and the remaining trackpad risk](#terminal-scrolling-on-linux).
+- [x] Linux - in 0.4.4, simulated GPUI gestures with a 20 px line height moved both sessions by 1 line for a slow gesture and 64 for a fast one at system speed. The view stayed still for one simulated second after momentum ended. The reverse gesture restored the original line.
 
 ### Mouse wheel and trackpad input in terminal applications
 
@@ -62,7 +64,7 @@ Route vertical scrolling by terminal mode without checking the name of the runni
 
 - [x] Windows - in 0.4.4, GPUI wheel events through a local PTY and OpenSSH to a test container moved the cursor both ways in `nano`, changed and restored the selected process in `htop` and left the command intact. The mouse protocol test recorded one report and no arrows per event.
 - [ ] macOS - in local and SSH sessions, check both directions with wheel and trackpad in `nano`, single movement in `htop` and unchanged shell input. Requires a Mac.
-- [ ] Linux - in local and SSH sessions, check both directions with wheel and trackpad in `nano`, single movement in `htop` and unchanged shell input. Requires a Linux desktop.
+- [x] Linux - in 0.4.4 on X11 (Xvfb), simulated wheel input in local Bash and over SSH moved the cursor from line 1 to 4 and back in `nano`, changed and restored the selected process in `htop` and preserved a partially typed command. With mouse reporting enabled, each notch produced one report and no arrow keys.
 
 ## 0.4.5 - System integration
 
@@ -351,6 +353,14 @@ Let agents list saved commands, run a command in one or more explicitly selected
 In 0.4.4, simulated gestures passed, but no physical trackpad was available. Scroll distance and momentum may differ from Windows Terminal. If scrolling feels too fast or too slow, adjust **Settings > Terminal > Scrollback speed > Manual**.
 
 **Verification.** Match the line height in both terminals. Run `1..200` in local PowerShell and `seq 1 200` over SSH. Compare slow and fast gestures in both directions and note when motion stops. Repeat at 50% and 150%, then restore **System** and check that the original speed returns.
+
+### Terminal scrolling on Linux
+
+On X11, **System** uses the distance reported by the input library. In the 0.4.4 test with 20 px lines, one wheel notch moved 3 lines in Itinavis and 5 in `xterm`. Setting **Settings > Terminal > Scrollback speed > Manual** to 167% matched `xterm` for both one notch and a burst of 20 (100 lines) locally and over SSH. Other terminals may use different defaults.
+
+The Linux tests used simulated input. Scroll distance and momentum on a physical trackpad remain unverified.
+
+**Verification.** Match the line height in Itinavis and the desktop terminal. Run `seq 1 200` locally and over SSH. Compare slow and fast gestures in both directions, including when motion stops. Repeat at 50% and 150%, then restore **System** and check that the original speed returns.
 
 ## Plans without a target version
 
