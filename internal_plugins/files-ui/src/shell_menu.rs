@@ -15,6 +15,10 @@ use windows::{
     core::{HSTRING, Interface, PCSTR},
 };
 
+mod theme;
+#[cfg(test)]
+mod theme_test;
+
 // Warm shared shell extensions once, without touching the user's selection or
 // passing any COM objects or window handles between threads.
 #[cfg(not(any(test, feature = "test-support")))]
@@ -82,10 +86,11 @@ pub(super) fn prepare(
     dir: &Path,
     paths: &[&Path],
     win: &Window,
+    dark: bool,
 ) -> Option<impl Future<Output = bool> + use<>> {
     let (hwnd, at) = owner_at_cursor(win)?;
     let menu = build(dir, paths, hwnd)?;
-    Some(async move { menu.show(at) })
+    Some(async move { menu.show(at, dark) })
 }
 
 fn child(folder: &IShellFolder, dir: &Path, path: &Path, hwnd: HWND) -> Option<Child> {
@@ -112,10 +117,11 @@ fn child(folder: &IShellFolder, dir: &Path, path: &Path, hwnd: HWND) -> Option<C
 pub(super) fn prepare_drive(
     root: &Path,
     win: &Window,
+    dark: bool,
 ) -> Option<impl Future<Output = bool> + use<>> {
     let (hwnd, at) = owner_at_cursor(win)?;
     let menu = build_drive(root, hwnd)?;
-    Some(async move { menu.show(at) })
+    Some(async move { menu.show(at, dark) })
 }
 
 fn build_drive(root: &Path, hwnd: HWND) -> Option<Menu> {
@@ -206,31 +212,37 @@ unsafe extern "system" fn forward(
 }
 
 impl Menu {
-    fn show(self, at: POINT) -> bool {
-        // SAFETY: called on the creating thread. Shell command identifiers are
-        // one-based, InvokeCommand expects their zero-based MAKEINTRESOURCE offset.
+    fn track(&self, at: POINT, dark: bool) -> u32 {
+        // SAFETY: tracking and subclassing are synchronous on the owning STA.
         unsafe {
             if !IsWindow(Some(self.hwnd)).as_bool() {
-                return false;
+                return 0;
             }
-            let command = {
-                let id = std::ptr::from_ref(&self.handler) as usize;
-                let hooked = SetWindowSubclass(self.hwnd, Some(forward), id, id).as_bool();
-                let command = TrackPopupMenu(
-                    self.popup.0,
-                    TPM_RETURNCMD | TPM_RIGHTBUTTON,
-                    at.x,
-                    at.y,
-                    None,
-                    self.hwnd,
-                    None,
-                )
-                .0;
-                if hooked {
-                    let _ = RemoveWindowSubclass(self.hwnd, Some(forward), id);
-                }
-                command as u32
-            };
+            let _theme = theme::MenuTheme::apply(dark);
+            let id = std::ptr::from_ref(&self.handler) as usize;
+            let hooked = SetWindowSubclass(self.hwnd, Some(forward), id, id).as_bool();
+            let command = TrackPopupMenu(
+                self.popup.0,
+                TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                at.x,
+                at.y,
+                None,
+                self.hwnd,
+                None,
+            )
+            .0;
+            if hooked {
+                let _ = RemoveWindowSubclass(self.hwnd, Some(forward), id);
+            }
+            command as u32
+        }
+    }
+
+    fn show(self, at: POINT, dark: bool) -> bool {
+        let command = self.track(at, dark);
+        // SAFETY: Shell command identifiers are one-based, InvokeCommand
+        // expects their zero-based MAKEINTRESOURCE offset on the same STA.
+        unsafe {
             if !(1..=0x7fff).contains(&command) {
                 return false;
             }
@@ -372,7 +384,7 @@ fn full_shell_menu_for_file_folder_and_multiple_selection() {
                 )
                 .as_bool()
             );
-            assert!(!menu.show(POINT { x: 32, y: 32 }));
+            assert!(!menu.show(POINT { x: 32, y: 32 }, false));
             assert!(RemoveWindowSubclass(hwnd, Some(dismiss), 1).as_bool());
             assert!(shown > 5);
             eprintln!("{} selected, {shown} Shell entries", paths.len());

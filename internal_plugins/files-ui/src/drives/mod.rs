@@ -288,7 +288,7 @@ impl FilePane {
         self.drives.popup = None;
         cx.emit(PaneEvent::FocusList);
         cx.notify();
-        let Some(show) = shell_menu::prepare_drive(root, win) else {
+        let Some(show) = shell_menu::prepare_drive(root, win, cx.theme().is_dark()) else {
             self.error = Some(format!(
                 "{} · {}",
                 label("drives.menu_error"),

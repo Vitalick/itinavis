@@ -80,7 +80,7 @@ impl FilePane {
             }
             let paths = self.menu_paths(path);
             let folder = self.folder.path.clone();
-            let Some(show) = shell_menu::prepare(&folder, &paths, win) else {
+            let Some(show) = shell_menu::prepare(&folder, &paths, win, cx.theme().is_dark()) else {
                 return false;
             };
             // TrackPopupMenu spins a native message loop. Release all GPUI window

@@ -223,7 +223,7 @@ Click a drive button or use the selector for more drives. The active drive shows
 | F8 / Delete | Review the list and choose recycling or confirm permanent deletion. |
 | Ctrl+Down | Focus the local command line or switch from SFTP to the linked SSH terminal. |
 
-**System menu.** On Windows, the first right-click opens the full classic File Explorer menu with shell extensions. On macOS, for the full Finder menu, allow Itinavis to control Finder and System Events under **System Settings > Privacy & Security > Automation** and grant **Accessibility** access. Basic Itinavis commands remain available without permission.
+**System menu.** On Windows, the first right-click opens the full classic File Explorer menu with shell extensions. File, folder and drive menus follow the light or dark theme in Itinavis. On macOS, for the full Finder menu, allow Itinavis to control Finder and System Events under **System Settings > Privacy & Security > Automation** and grant **Accessibility** access. Basic Itinavis commands remain available without permission.
 
 1. Under mouse settings, select **File and folder context menu > System menu**.
 2. Mark files in a local folder and right-click one of them. In selection mode, hold the button until the menu appears.

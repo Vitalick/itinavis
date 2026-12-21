@@ -21,11 +21,12 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 **CHECKING**
 
-**Windows.** With **System menu** enabled, open the full classic File Explorer menu for the selection on the first right-click. Include available shell extensions without a five-command popup or a separate File Explorer window.
+**Windows.** With **System menu** enabled, open the full classic File Explorer menu for the selection on the first right-click. Include available shell extensions without a five-command popup or a separate File Explorer window. File, folder and background menus should follow the current light or dark Itinavis theme.
 
 **macOS.** Open Finder’s selection menu with **Share**, **Open With**, **Quick Actions** and **Services** where available. Keep the basic application menu available if automation is denied.
 
 - [x] Windows 11 - in 0.4.5, opening and dismissing the full menu for a test file, a folder and two files showed 27, 33 and 26 entries respectively. Copy was available in all three menus. Windows Shell copied both selected files and the test verified their contents.
+- [x] Windows 11 - in 0.4.5, switching from dark to light and back in one window changed the measured Shell menu background from `#2C2C2C` to `#F9F9F9` and back for a file, folder, mixed selection and pane background.
 - [ ] Windows 11 - use **Copy** in the actual menu and **Ctrl+V** in another folder. The test used the same Shell objects without replacing the user’s clipboard.
 - [ ] macOS - grant Accessibility and Automation access to Finder and System Events. Compare the first menu for a file, folder and multiple selection with Finder and copy multiple files using the menu and **⌘V**. Verify the fallback menu without permission.
 
@@ -39,13 +40,14 @@ Show the full set of commands available for that drive in its current state.
 
 | System | Menu to open |
 | --- | --- |
-| Windows | The File Explorer drive menu, including **Eject** when available. |
+| Windows | The File Explorer drive menu, including **Eject** when available. Use the current Itinavis theme. |
 | macOS | The Finder volume menu, including **Eject** for external drives and mounted disk images. |
 | Linux | The drive menu from the active desktop environment’s file manager, including the available actions to unmount, eject or safely remove the drive. |
 
 **Verification.** Keep a folder on the system drive open while testing a second drive. Try both the **Choose drive** list and the sidebar.
 
 - [x] Windows - in 0.4.5, simulated right-clicks on `C:\` from both locations opened the same 20-entry Windows Shell menu while the test pane showed a folder on `D:\`. Cancelling each menu left the folder unchanged.
+- [x] Windows 11 - in 0.4.5, opening the Shell drive menu in dark, light and then dark mode without restarting showed the selected background each time.
 - [ ] Windows - no removable media were ready during the test. Connect an external drive. Compare both drive menus with File Explorer, choose **Eject** on the external drive and check that only that drive disappears and the folder stays open.
 - [ ] macOS - allow Finder and System Events automation, then compare both menus with Finder using a two-finger click. Eject the external drive and check that the folder stays open.
 - [x] Linux - in a container with GIO 2.74.6, the 0.4.5 test confirmed that the system root and a directory inside an enclosing mount do not offer device removal.
