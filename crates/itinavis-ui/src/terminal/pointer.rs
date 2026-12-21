@@ -30,7 +30,7 @@ pub(super) struct Pointer {
     anchor: Option<((u16, u16), bool)>,
     previous: Option<(u16, u16)>,
     speed: ScrollSpeed,
-    remainder: f32,
+    remainder: f64,
     alternate: bool,
 }
 
@@ -42,17 +42,24 @@ impl Pointer {
         }
     }
 
-    fn steps(&mut self, mut lines: f32, alternate: bool) -> isize {
-        if !alternate {
-            lines = lines * f32::from(self.speed.percent()) / 100.;
-        }
+    fn steps(&mut self, lines: f32, alternate: bool) -> isize {
+        let percent = if alternate { 100 } else { self.speed.percent() };
+        let lines = f64::from(lines) * f64::from(percent) / 100.;
         if self.alternate != alternate || self.remainder * lines < 0. {
             self.remainder = 0.;
         }
         self.alternate = alternate;
         let total = self.remainder + lines;
-        self.remainder = total.fract();
-        total as isize
+        // GPUI deltas are f32. Keep sub-line motion in higher precision and
+        // snap a nearly complete line within the input's rounding error.
+        let nearest = total.round();
+        if (total - nearest).abs() <= f64::from(f32::EPSILON) {
+            self.remainder = 0.;
+            nearest as isize
+        } else {
+            self.remainder = total.fract();
+            total as isize
+        }
     }
 }
 
@@ -314,6 +321,24 @@ mod tests {
         assert_eq!(pointer.steps(4., false), 4);
         assert_eq!(pointer.steps(0.5, false), 0);
         assert_eq!(pointer.steps(-1., false), -1);
+    }
+
+    #[test]
+    fn precision_wheel_matches_a_full_notch_in_both_directions() {
+        let mut pointer = Pointer::default();
+        // Windows delivers 120 units per notch, here at three lines per notch.
+        for direction in [1., -1.] {
+            let unit = direction / 120. * 3.;
+            for _ in 0..3 {
+                let moved: isize = (0..40).map(|_| pointer.steps(unit, false)).sum();
+                assert_eq!(moved, direction as isize);
+            }
+        }
+        pointer.set_speed(ScrollSpeed::Percent(10));
+        for _ in 0..9 {
+            assert_eq!(pointer.steps(1., false), 0);
+        }
+        assert_eq!(pointer.steps(1., false), 1);
     }
 
     #[test]

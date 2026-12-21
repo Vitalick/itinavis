@@ -40,6 +40,7 @@ Under **Settings > Terminal > Scrollback speed**, select **System** or **Manual*
 
 - [x] Windows - in 0.4.4, a four-line event moved both local and SSH history by 3 lines at 75%, 7 at 175% and 4 after restoring **System**. Two half-line pixel events moved one line.
 - [x] Windows - in 0.4.4 in English and Russian, dragging the thumb changed 100% to 180% and the right arrow raised it to 181%. The saved 50% value survived a restart. Choosing **System** hid the slider.
+- [x] Windows - in 0.4.4 with three lines per notch, 40 single-unit wheel events moved one line and 120 moved three in both directions. At 10%, ten one-line events moved one line.
 - [ ] Windows - after `1..200` in PowerShell, compare wheel and trackpad speed, momentum and reset in local and SSH sessions. Physical input devices are unavailable in automated tests.
 - [ ] macOS - after `seq 1 200`, compare wheel and trackpad speed, momentum and reset in local and SSH sessions. Requires a Mac.
 - [ ] Linux - after `seq 1 200`, compare wheel and trackpad speed, momentum and reset in local and SSH sessions. Requires a Linux desktop.
