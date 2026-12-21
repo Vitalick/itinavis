@@ -100,23 +100,42 @@ async fn file_drag_targets_inactive_tabs_and_both_pane_axes(cx: &mut TestAppCont
         }
         let selected = cx.update(|cx| w.read(cx).active_pane(cx).selected_items());
         assert_eq!(selected.len(), 2);
-        for (name, count) in [("c.txt", 1), ("a.txt", 2)] {
+        let jobs = cx.update(|cx| w.read(cx).transfers.jobs.len());
+        for (name, dest, key) in [
+            ("c.txt", &hidden, ("tab", same)),
+            ("a.txt", &visible, ("body", peer)),
+            ("a.txt", &hidden, ("tab", same)),
+            ("a.txt", &other, ("tab", across)),
+        ] {
             cx.update_window(window, |_, win, cx| {
                 win.render_frame(cx);
                 let start = win.find(row(name)).bounds().center();
-                let end = win.find(("tab", same)).bounds().center();
+                let end = win.find(key).bounds().center();
                 win.drag(start, end, cx);
             })
             .unwrap();
             cx.run_until_parked();
             cx.update_window(window, |_, win, cx| {
                 win.render_frame(cx);
+                assert_eq!(win.find("tx-path").value(), dest.path.to_str());
                 assert_eq!(win.find(("tx-entry", 0usize)).label(), Some(name));
-                assert_eq!(win.try_find(("tx-entry", 1usize)).is_some(), count == 2);
+                if name == "a.txt" {
+                    assert_eq!(win.find(("tx-entry", 1usize)).label(), Some("b.txt"));
+                    assert!(win.try_find(("tx-entry", 2usize)).is_none());
+                } else {
+                    assert!(win.try_find(("tx-entry", 1usize)).is_none());
+                }
                 win.press("escape", cx);
             })
             .unwrap();
             cx.run_until_parked();
+            cx.update_window(window, |_, win, cx| {
+                assert!(!win.has_active_dialog(cx));
+                assert_eq!(w.read(cx).transfers.jobs.len(), jobs);
+            })
+            .unwrap();
+            assert_eq!(fs::read_dir(&dest.path).unwrap().count(), 1);
+            assert_eq!(fs::read(dest.path.join("a.txt")).unwrap(), b"a.txt");
         }
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);

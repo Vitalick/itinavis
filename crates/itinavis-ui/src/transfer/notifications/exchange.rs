@@ -601,16 +601,18 @@ async fn clipboard_local_and_remote_respects_focus_cancel_and_replacement(cx: &m
             })
             .unwrap();
         cx.run_until_parked();
-        for step in 0..3 {
+        let text = ClipboardItem::new_string(source.path.display().to_string());
+        // After restoring the file list, retry Paste without copying again.
+        for (replacement, decision) in [
+            (None, Some("escape")),
+            (Some(text), None),
+            (Some(clip), Some("escape")),
+            (None, Some("enter")),
+        ] {
             cx.update_window(window, |_, win, cx| {
                 win.render_frame(cx);
-                if step == 1 {
-                    cx.write_to_clipboard(ClipboardItem::new_string(
-                        source.path.display().to_string(),
-                    ));
-                }
-                if step == 2 {
-                    cx.write_to_clipboard(clip.clone());
+                if let Some(item) = replacement {
+                    cx.write_to_clipboard(item);
                 }
                 win.press(paste, cx);
             })
@@ -619,15 +621,23 @@ async fn clipboard_local_and_remote_respects_focus_cancel_and_replacement(cx: &m
             cx.update_window(window, |_, win, cx| {
                 win.render_frame(cx);
                 assert!(w.read(cx).transfers.jobs.is_empty());
-                if step == 1 {
+                let Some(key) = decision else {
                     assert!(!win.has_active_dialog(cx));
                     return;
-                }
+                };
                 assert_eq!(win.find("tx-path").value(), target.path.to_str());
-                win.press(if step == 0 { "escape" } else { "enter" }, cx);
+                win.press(key, cx);
             })
             .unwrap();
             cx.run_until_parked();
+            if decision == Some("escape") {
+                cx.update_window(window, |_, win, cx| {
+                    assert!(!win.has_active_dialog(cx));
+                    assert!(w.read(cx).transfers.jobs.is_empty());
+                })
+                .unwrap();
+                assert!(fs::read_dir(&target.path).unwrap().next().is_none());
+            }
         }
         wait_for(cx, &w, |w| {
             w.transfers.jobs.len() == 1 && matches!(w.transfers.jobs[0].state, Status::Done)
