@@ -6,12 +6,67 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.4.x | Input, system integration and file tools | [0.4.4](#044---keyboard-and-scrolling-fixes) · [0.4.5](#045---system-integration) · [0.4.6](#046---tab-and-terminal-settings) · [0.4.7](#047---editor-and-disk-usage-improvements) |
+| 0.4.x | Input, system integration and file tools | [0.4.3](#043---file-operation-fixes) **CHECKING** · [0.4.4](#044---keyboard-and-scrolling-fixes) · [0.4.5](#045---system-integration) · [0.4.6](#046---tab-and-terminal-settings) · [0.4.7](#047---editor-and-disk-usage-improvements) |
 | 0.5.x | Workspace, connections and installation | [0.5.0](#050---workspace-layout) · [0.5.1](#051---server-management) · [0.5.2](#052---terminal-controls) · [0.5.3](#053---documentation-and-screenshots) · [0.5.4](#054---application-installation) |
 | 0.6.x | Distribution and updates | [0.6.0](#060---in-app-updates) · [0.6.1](#061---update-channels) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 
 [Plans without a target version](#plans-without-a-target-version)
+
+## 0.4.3 - File operation fixes
+
+**CHECKING**
+
+Use the 0.4.3 workspace for the checks below. On macOS and Linux, follow [Components and tests](docs/BUILD.md#components-and-tests) to build the plugins and run the workspace tests. Start Itinavis with `cargo run --locked -p itinavis-ui`. Use disposable files in different writable folders.
+
+### Copying between file panes
+
+**CHECKING**
+
+`F5` and `F6` find destinations across all columns. Skip terminals, read-only folders and destinations that would copy an item onto itself.
+
+**Verification.**
+
+- [x] Windows - `2826e18`. Tests copied files both ways between two panes and excluded the actual parent of a file in branch view.
+- [x] Windows - `2826e18`. With a Linux OpenSSH container, `live_f5_across_sftp_columns` copied files both ways below two and three SSH terminals. The unselected column stayed unchanged.
+- [ ] macOS - Open two local panes, then two and three SSH columns with an SFTP pane below each terminal. Copy both ways with `F5`. With three columns, copy between the leftmost and rightmost panes. Only the chosen folder should receive a copy. Cancel `F6` with `Esc` and check that the source is unchanged.
+- [ ] Linux - Test two local panes, then two and three SSH terminals with SFTP panes below them. Copy both ways with `F5`. Only eligible file panes should appear. Choose a destination with the arrow keys and `Enter`. Check the copy and the original. Cancel `F6` with `Esc` and check that nothing moved.
+
+### Copying files through the system clipboard
+
+**CHECKING**
+
+**Verification.**
+
+- [x] Windows - `2826e18`. The clipboard tests retained both marked paths through **Copy**, including a name with spaces and Cyrillic letters. The Windows file list passed the native path decoding test.
+- [ ] Windows - Mark two local files in Itinavis. Try both `Ctrl+C` and **Copy** in the context menu. After each, paste with `Ctrl+V` into separate folders in Itinavis and File Explorer. Both files should appear in both destinations with their contents intact.
+- [ ] macOS - Run `cargo test --locked -p itinavis-ui finder_file_urls_round_trip`. Both single and multiple file URLs should round-trip, including names with spaces, `%` and `#`.
+- [ ] macOS - Copy one file, then a marked group with `⌘C` and the context menu’s **Copy**. Paste into separate folders in Finder and Itinavis with `⌘V` or **Paste**. Repeat from Finder to Itinavis. Verify names and contents, then check that **Copy path** pastes only text into a text field.
+- [ ] Linux - In Itinavis, copy marked local files with `Ctrl+C`, switch folders and press `Ctrl+V`. Cancel once with `Esc`, then repeat and confirm. Only the confirmed transfer should create copies.
+
+### Dragging local files and folders
+
+**CHECKING**
+
+**Verification.**
+
+- [x] Windows - `2826e18`. Shell tests verified same-drive moves, `Ctrl` copies, `Shift` moves, `Alt` shortcuts and cancellation. Returning to the source pane or tab did not offer to copy. A different tab, a subfolder and a drag from Explorer into the same folder did.
+- [x] Windows - `2826e18`. At 100%, 150% and 200% scale, the drag image reserved room for the drop tip. In a test window limited to the image bounds, the full caption appeared below the icon for a file and a group.
+- [ ] Windows - The fix was built after the first drag from Explorer in this session. In a fresh session, before dragging anything from Explorer, drag from Itinavis over a folder in Explorer and over the desktop. Check that the first move, copy and shortcut captions are complete, with no overlap or black strip.
+- [ ] macOS - Drag a local file, a folder and a marked mix from Itinavis into Finder. Dragging a marked row should copy the whole selection. Dragging an unmarked row should copy just that item. Verify that originals remain and `Esc` creates no copies. Remote and archive entries should not start a Finder transfer.
+- [ ] macOS - Drag from Finder into Itinavis, then between panes and onto an inactive file tab. Check the destination in the copy review. `Esc` should cancel and `Enter` should copy once.
+- [ ] Linux - Drag marked files between panes and onto an inactive file tab in Itinavis. Check that the copy review names the intended folder and that `Esc` leaves it unchanged.
+
+### Counting directories once on APFS and Linux
+
+**CHECKING**
+
+The local analyzer tracks directories by device and inode across a scan. Distinct directories with the same name still count separately.
+
+**Verification.**
+
+- [x] Linux - 0.4.3 development build. With one directory bind-mounted at two paths, the CLI and `testing/check_disk_usage.py` agreed on 6 bytes, 3 files and 8 directories. The independent walk found one duplicate and skipped nothing.
+- [ ] macOS - On APFS, run `cargo build --locked -p itinavis-cli` and `python3 testing/check_disk_usage.py /`. Logical bytes and file and folder counts should match the independent walk. Count `/Users` and `/System/Volumes/Data/Users` once when they refer to the same directory. Include directories found only on the Data volume. Check skipped entries and changes between scans if the totals differ.
 
 ## 0.4.4 - Keyboard and scrolling fixes
 
