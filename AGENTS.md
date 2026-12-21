@@ -18,9 +18,10 @@
 - Start `ROADMAP.md` and `ROADMAP.ru.md` with a table of release series, themes and links to the planned versions. Keep section order, examples and checks in sync. Verify links after moving or renaming sections.
 - Give each release one theme. Use `## X.Y.Z - Theme` in ascending version order and `### Task` for each distinct outcome. Schedule prerequisites before the features that depend on them.
 - During 0.x development, use a new minor series for a major capability or redesign. Patch releases can include fixes and related features. Breaking changes are allowed in either. Prefer a new minor series for incompatible settings, plugin API or SDK changes and describe the impact and migration.
-- Put ideas without an agreed target under the final `Plans without a target version` section, grouped by topic. Leave room for future releases without planning toward 1.0.
+- Assign new tasks to releases by default. Schedule bug fixes in the earliest suitable releases, quality-of-life improvements shortly afterward and small, straightforward new features a little further out.
+- Keep fundamentally new capabilities in the final `Plans without a target version` section, grouped by topic, until a target is explicitly agreed. Leave room for future releases without planning toward 1.0.
 - Describe the user goal, current limitation, steps or controls involved and expected result. Include relevant platforms, selection rules, edge cases and behavior to preserve.
-- End each planned task or group of related tasks with **Verification.** in English and **Проверка.** in Russian. Specify the starting state, action and observable result. Cover failure or cancellation when relevant.
+- Add **Verification.** in English and **Проверка.** in Russian only when a task or group needs specific test conditions, such as a particular OS, permission level, session state or failure scenario. State the condition, action and observable result. Omit checks that only repeat the task.
 - Use bullets for independent behaviors and tables for platform or action differences. Mark tentative examples clearly. Preserve details when moving tasks and avoid inventing requirements for open questions.
 - Track only unfinished work. Remove implemented parts immediately, keep remaining work under its milestone or undated topic, and remove empty headings and index entries.
 

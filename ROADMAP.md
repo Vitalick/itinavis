@@ -6,14 +6,42 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.4.x | Files and system integration | [0.4.4](#044---system-integration) · [0.4.5](#045---editor-and-disk-usage-improvements) |
+| 0.4.x | Input, system integration and file tools | [0.4.4](#044---keyboard-and-scrolling-fixes) · [0.4.5](#045---system-integration) · [0.4.6](#046---tab-and-terminal-settings) · [0.4.7](#047---editor-and-disk-usage-improvements) |
 | 0.5.x | Workspace, connections and installation | [0.5.0](#050---workspace-layout) · [0.5.1](#051---server-management) · [0.5.2](#052---terminal-controls) · [0.5.3](#053---documentation-and-screenshots) · [0.5.4](#054---application-installation) |
-| 0.6.x | Distribution and updates | [0.6.0](#060---in-app-updates) · [0.6.1](#061---signed-builds-and-update-channels) |
+| 0.6.x | Distribution and updates | [0.6.0](#060---in-app-updates) · [0.6.1](#061---update-channels) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 
 [Plans without a target version](#plans-without-a-target-version)
 
-## 0.4.4 - System integration
+## 0.4.4 - Keyboard and scrolling fixes
+
+### Moving by word on macOS
+
+On macOS, `Option+←` and `Option+→` can fail to move the cursor while editing text. Make them move to the start and end of a word respectively. Preserve `Command+←` and `Command+→` for the start and end of the line and keep existing Windows and Linux shortcuts.
+
+**Verification.** On macOS, place the cursor inside `two` in `one two three`, first in a text field and then in the command bar. From that position, `Option+←` and `Option+→` should reach the edges of `two`, and `Command+←` and `Command+→` the ends of the line.
+
+### Terminal scroll speed on macOS, Windows and Linux
+
+On macOS, a short gesture can scroll past several screens when reviewing the output of a completed command in an SSH terminal. Each scroll event currently moves the view by three lines regardless of the distance scrolled.
+
+Fix excessive scrolling on macOS and check whether the issue also occurs on Windows and Linux. Investigate how to follow each platform's system settings for scroll speed and momentum. With the default Itinavis settings, users should be able to stop on a specific line and still scroll quickly through several screens.
+
+**Verification.** On each platform, compare local and SSH terminals in Itinavis with the default terminal at the same line height. Print numbered lines using, for example, `seq 1 200` on Unix or `1..200` in PowerShell and wait for the shell prompt. Test short and long trackpad gestures and the mouse wheel in both directions. A slow trackpad gesture should allow scrolling one line at a time. Similar gestures should cover a similar distance and come to a stop at about the same time.
+
+### Mouse wheel and trackpad input in terminal applications
+
+Scrolling can have no effect when a full-screen application uses the alternate screen without requesting mouse events. Route vertical scrolling by terminal mode without checking the name of the running program.
+
+| Terminal mode | Expected behavior |
+| --- | --- |
+| The application has requested mouse events | Forward wheel events to the application without also sending arrow keys. |
+| Alternate screen without mouse reporting | Send `↑` or `↓` according to the scroll direction. Leave terminal history in place. |
+| Normal screen without mouse reporting | Scroll terminal history without sending keystrokes to the shell. |
+
+**Verification.** In a local terminal and over SSH, open a multiline file in `nano` on the alternate screen with mouse reporting off. Scroll both ways and check that the cursor moves up and down. In `htop` with mouse reporting on, check that scrolling still works without duplicate movement. Exit to the shell and verify that scrolling through previous output leaves the command line unchanged.
+
+## 0.4.5 - System integration
 
 ### System context menus for local files and folders
 
@@ -23,16 +51,32 @@ Replace the initial popup with the modern Windows 11 File Explorer context menu.
 
 **macOS.** Itinavis currently builds a short menu with **Open**, **Show in Finder**, **Copy** and **Copy Path**. Use the full system context menu for the selection, including **Share**, **Open With**, **Quick Actions** and **Services** where available.
 
-**Verification.** Open the first menu for the same selection in Itinavis and in File Explorer or Finder. Try a file, a folder and multiple items. Compare the layout and available commands, then check that the actions work on the entire selection. Repeat the clipboard checks with the new menus, including copying several files at once.
+**Verification.** On Windows 11 and macOS, compare the first menu with File Explorer or Finder for the same file, folder and multiple selection. Copy several files through the new menu and paste them into another folder. All selected files should appear there.
 
-## 0.4.5 - Editor and disk usage improvements
+### Applications shortcut in the macOS DMG
+
+Keep the Itinavis icon and the arrow pointing to the shortcut for `/Applications`. Show the standard Applications folder icon in place of the dotted square. Match Finder’s display name for the system folder, including **Applications** in English and **Программы** in Russian.
+
+**Verification.** Open the same DMG in English and Russian, in both light and dark mode. Compare the icon and label with Finder, open the shortcut and drag Itinavis onto it. Confirm that the application lands in `/Applications`.
+
+## 0.4.6 - Tab and terminal settings
+
+### Confirmation when closing a tab
+
+Clicking the × on a terminal tab currently prompts for confirmation each time. In **Settings > Tabs and shortcuts**, let users turn off the prompt for closing a single tab. Keep confirmation on by default and retain the separate prompt for closing several tabs together. Pinned tabs and locked terminals must stay open.
+
+### Adjustable terminal scroll speed
+
+If the system settings do not provide a comfortable scroll speed, add a manual adjustment for the trackpad and mouse wheel under **Settings > Terminal**. Let users increase or decrease the speed and restore the default behavior. Keep the scrollback limit unchanged.
+
+**Verification.** On macOS, Windows and Linux, display numbered lines spanning several screens in a local terminal and an SSH terminal. Repeat the same gesture from the same line at the default, lower and higher speeds. The view should move fewer lines at the lower speed and more lines at the higher speed. Restore the default and check that the original speed returns.
+
+## 0.4.7 - Editor and disk usage improvements
 
 ### Text editor toolbar
 
 - Make the top toolbar more compact. Use familiar icons for common actions such as saving, undoing and searching. Keep short labels where an icon alone could be ambiguous. Show the command name and keyboard shortcut in each tooltip.
-- Group related actions, use consistent icon sizes and spacing, and make active modes easy to spot. In narrow panes, keep frequent actions visible and move secondary commands into a **More** menu.
-
-**Verification.** Narrow the pane until secondary actions move into **More**. Check that saving, undoing and searching remain accessible and that widening the pane restores the toolbar without duplicating commands.
+- Group related actions, use consistent icon sizes and spacing, and make active modes easy to spot. In narrow panes, keep frequent actions visible and move secondary commands into a **More** menu. Restore them without duplicates when the pane widens.
 
 ### Disk usage analyzer
 
@@ -49,9 +93,17 @@ Replace the initial popup with the modern Windows 11 File Explorer context menu.
 - Where four panes meet, dragging a divider should move the whole line and resize all four panes by default. Allow the lower-right pane to grow leftward or upward by dragging its left or top edge.
 - Briefly hold the left mouse button before dragging to highlight and move only the divider segment between two panes. Use the same hold gesture as for the context menu in right-button selection mode. When the segment comes close to the adjoining divider, snap them back into alignment to restore the four-way junction.
 
-**Verification.** In a two-by-two layout, try both gestures on the same divider. Realign the segments, then try a drop that would leave a gap. All four panes should return to their previous positions and sizes.
-
 ## 0.5.1 - Server management
+
+### Default username and SSH key for new servers
+
+Let users set a default username and SSH key in the application settings. When they choose **Add server** in **Server list**, prefill the new SSH profile with those values. An override in one profile should apply only to that server. Changing the defaults must leave saved profiles untouched.
+
+### Adding a key to the SSH agent after sign-in
+
+On Linux and Windows, offer to add a key to the local SSH agent after a successful sign-in with that key if the agent is already running. This lets users reuse it for later connections. Declining should leave the current session and the agent's keys unchanged.
+
+**Verification.** On Linux and Windows, sign in with a key while the agent is running with no keys loaded. Decline the offer and check that the agent stays empty. Accept on the next sign-in and check that the key appears. With the agent stopped, no offer should appear.
 
 ### Server list context menu
 
@@ -70,32 +122,34 @@ Put the connection commands first. Each command should apply to all selected ser
 
 Group the remaining actions by purpose and show only those that apply to the selection.
 
-- **Profiles and folders** - new profile, new folder, cut, copy, delete, properties, export selected profiles and create a desktop shortcut where supported.
+- **Profiles and folders** - cut, copy, export selected profiles and create a desktop shortcut where supported.
 - **Search and tree view** - find, find next, expand or collapse all folders, refresh, sort the tree and toggle profile descriptions.
-
-**Verification.** Select three servers and open them in a new window. Check that all supported sessions open together in folder order. Right-click a fourth server outside the selection and check that the next command affects only that server.
 
 ## 0.5.2 - Terminal controls
 
 ### Command bar and recipient picker
 
 - Keep three labeled controls visible in the bottom bar even with one terminal open. Right-clicking the bar should also open a menu with the same settings.
-- **Recipients** - show a dropdown arrow and the server name for one recipient (`Recipients · build-01 ▾`) or the total for several (`Recipients · 3 terminals ▾`). Clicking the button opens the picker. Show all selected names at the top so users can check the destinations before sending.
-- **Direct input** - show whether the mode is on or off. Add the tooltip “While the cursor is in this field, each keystroke goes straight to the selected terminals. You don’t need to press `Enter` to send. Press `Esc` to return to the draft.”
-- **Delivery** - show the current setting on the button. For complete commands, offer **All at once** or **One at a time · 150 ms**. Explain that the delay is between terminals and does not apply to direct input.
+- **Recipients** - add a dropdown arrow and label the button with the server name for one recipient (`Recipients · build-01 ▾`) or the number of terminals for several (`Recipients · 3 terminals ▾`). List all selected names at the top of the picker.
+- **Direct input** - show the current mode in the button label. Add the tooltip “While the cursor is in this field, each keystroke goes straight to the selected terminals. You don’t need to press `Enter` to send. Press `Esc` to return to the draft.”
+- **Delivery** - replace the symbols on the button with **All at once** or **One at a time · 150 ms**. Apply the delay only between deliveries of a complete command to different terminals. Explain that direct input has no delay.
 
-Organize the picker into blocks matching the workspace panes. Identify each block by its position, terminal names and pane color where available. Omit internal labels such as “Group 19”. Let users toggle individual terminals or a whole block and show partial selection, for example `2 of 3`. Keep quick actions for the active terminal, visible terminals, all connected terminals and clearing the selection at the top.
+Arrange recipient groups by pane position in the workspace. Replace internal labels such as “Group 19” with the pane location and show the pane color if set. For a partial selection, show the count, for example `2 of 3`.
 
-### Direct terminal input
+### Changing recipients during direct input
 
-Keep the focus highlight, caret and recipient indicator visible in the command bar. In direct input mode, send keystrokes only to the selected terminals. Keep the field empty and discard the local copy of each keystroke so it cannot appear in the draft when direct input ends. Preserve normal draft editing.
+Let users change recipients without leaving direct input mode. Keep the selection when the mode is turned off.
 
-Let users change the recipients while direct input is on or off. Turning it off should stop forwarding keystrokes and keep the selection for the next time.
+Remove the preview of recent keystrokes from the command bar. Keep the field empty, with the focus highlight, caret and recipient indicator visible. Do not retain typed characters or copy them into the draft on exit.
 
 - Show a clickable recipient indicator on each terminal tab. Distinguish tabs selected for the next broadcast from those currently receiving input.
 - Clicking the indicator should add or remove that terminal without switching tabs, changing the regular tab selection or starting a broadcast. Keep the indicators and the recipient list in the command bar in sync.
 
-**Verification.** Select two of three terminals and type `hostname` in direct input mode. Only the two selected terminals should receive the keystrokes. Press `Esc`, change the selection and check that the indicators update without sending anything or adding `hostname` to the draft.
+**Verification.** With three terminals open and sequential delivery selected, enable direct input for the first two. Use the tab indicators to replace the second recipient with the third. Type `hostname` without pressing `Enter`. Only the first and third terminals should receive the keystrokes, with no delay between them. Press `Esc` and check that the draft contains no typed characters.
+
+### Prompts for saved command parameters
+
+Let users add a prompt to a saved command explaining what to enter before inserting it into the draft. For example, a command that changes directories could ask for a folder path. Keep existing templates without prompts working.
 
 ## 0.5.3 - Documentation and screenshots
 
@@ -137,9 +191,9 @@ Show the rights requirement next to each option. Request elevation through Windo
 Give the installer a consistent Itinavis design, from the welcome screen through completion. Use the Itinavis logo, readable headings and consistent spacing. Make the primary action easy to find on each screen. Support light and dark themes and localize the installer in English and Russian.
 
 - Offer a quick installation with recommended settings and a custom installation. Show the proposed folder and components before installation starts.
-- In the custom flow, let users change the folder, choose plugins and add a desktop shortcut. Briefly explain what each plugin does and show which dependencies are selected automatically.
-- If Itinavis is running, let users save their work, close the application and retry. Show the current step and progress during installation. Offer to launch Itinavis on completion.
-- Keep MSI support for upgrades. Reuse the installation scope, folder, plugin selection and user settings so the in-app updater can upgrade an existing installation without repeating the setup steps.
+- In the custom installer, briefly describe each plugin and identify dependencies selected automatically.
+- Show the current step and progress during installation.
+- Let MSI upgrades reuse the installation scope, folder, plugin selection and user settings without repeating the setup wizard.
 
 **Verification.** Test quick and custom installation in both languages and themes. Install to a custom folder with a subset of plugins, then upgrade. Check the installation scope, folder, installed plugins, shortcut choice and profile after launch.
 
@@ -149,13 +203,11 @@ The MSI is currently unsigned. Until a publicly trusted code signing certificate
 
 **Verification.** Build the MSI and open **Properties > Digital Signatures**. Check that the Itinavis signature is present and that Windows validates it on a test PC that trusts the certificate.
 
-### Applications shortcut in the macOS DMG
-
-Keep the Itinavis icon and the arrow pointing to the shortcut for `/Applications`. Show the standard Applications folder icon in place of the dotted square. Match Finder’s display name for the system folder, including **Applications** in English and **Программы** in Russian.
-
-**Verification.** Open the same DMG in English and Russian, in both light and dark mode. Compare the icon and label with Finder, open the shortcut and drag Itinavis onto it. Confirm that the application lands in `/Applications`.
-
 ## 0.6.0 - In-app updates
+
+### Signed builds
+
+Sign release builds and check the signature before installing an update. If the signature is missing or invalid for a package that requires one, keep the current installation and explain why the update stopped.
 
 ### Checking GitHub releases and installing an update in one click
 
@@ -168,19 +220,13 @@ Check [GitHub Releases](https://github.com/Vitalick/itinavis/releases) in the ba
 | Windows portable | Extract the portable ZIP and update the application files in the same folder, preserving the portable profile and user data. |
 | Windows MSI | Run the MSI installer automatically to upgrade the existing installation, keeping the installation folder and plugin selection. |
 
-**Verification.** Test an upgrade from the previous release for each package type. Check the version after restart and confirm that the profile and plugin selection are intact. If package verification fails, stop before replacing files and leave the installed version usable.
+**Verification.** Upgrade from the previous release for each package type. After restart, check the version, profile and plugin selection. Repeat with a missing required signature and with an invalid signature. In both cases the updater must stop before replacing files and the installed version must still start.
 
-## 0.6.1 - Signed builds and update channels
-
-### Signed builds
-
-Sign release builds and check the signature before installing an update. If the signature is missing or invalid for a package that requires one, keep the current installation and explain why the update stopped.
+## 0.6.1 - Update channels
 
 ### Stable and preview updates
 
 Let users choose an update channel in settings. The stable channel should offer only stable releases. The preview channel should also offer newer prereleases. Show the version and channel before the user starts an update.
-
-**Verification.** Test with a stable release and a newer preview available at the same time. Switch channels and check which update appears. Try a package with an invalid signature and confirm that the installed application still starts.
 
 ## 0.7.0 - AI agent integration
 
@@ -260,9 +306,8 @@ Play videos and animated images automatically when you open a preview or select 
 ### Terminals and automation
 
 - Explore opening a terminal inside a running Docker container or a container managed by another runtime.
-- On Linux and Windows, offer to add a key to the local SSH agent after a successful sign-in with that key, if the agent is running.
 - Connect through multiple SSH jump hosts and manage active tunnels. Open an SFTP command tab even when the server does not provide a shell.
-- Add parameters and prompts to saved commands, and let scripts work with windows, tabs and session events.
+- Let scripts control windows and tabs and react to session events.
 - Open remote desktops in RDP tabs on Windows.
 
 ### Document and table previews
