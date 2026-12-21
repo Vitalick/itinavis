@@ -9,6 +9,20 @@ pub(super) struct Pointer {
     pub selected: Option<Selection>,
     anchor: Option<((u16, u16), bool)>,
     previous: Option<(u16, u16)>,
+    remainder: f32,
+    alternate: bool,
+}
+
+impl Pointer {
+    fn steps(&mut self, lines: f32, alternate: bool) -> isize {
+        if self.alternate != alternate || self.remainder * lines < 0. {
+            self.remainder = 0.;
+        }
+        self.alternate = alternate;
+        let total = self.remainder + lines;
+        self.remainder = total.fract();
+        total as isize
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -19,6 +33,18 @@ pub(super) struct Grid {
 }
 
 impl Grid {
+    fn scroll_lines(self, delta: ScrollDelta, rows: u16) -> f32 {
+        // GPUI supplies accelerated distances and momentum as successive deltas.
+        match delta {
+            ScrollDelta::Pixels(p) => f32::from(p.y) / self.height.max(1.),
+            // Windows scales WHEEL_PAGESCROLL by the fraction of a 120-unit notch.
+            ScrollDelta::Lines(p) if p.y.abs() >= u32::MAX as f32 / 120. => {
+                p.y / u32::MAX as f32 * f32::from(rows)
+            }
+            ScrollDelta::Lines(p) => p.y,
+        }
+    }
+
     fn locate(self, point: Point<Pixels>, (rows, cols): (u16, u16)) -> (u16, u16) {
         let local = point - self.origin;
         let y = f32::from(local.y) / self.height.max(1.);
@@ -184,35 +210,76 @@ impl Shell {
     }
 
     pub(super) fn scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let delta = event.delta.pixel_delta(px(20.)).y;
-        if delta == px(0.) {
+        if event.touch_phase == TouchPhase::Started {
+            self.pointer.remainder = 0.;
+        }
+        if self.locked() || event.touch_phase == TouchPhase::Cancelled {
+            self.pointer.remainder = 0.;
             return;
         }
-        let up = delta > px(0.);
+        let screen = self.parser.screen();
+        let rows = screen.size().0;
+        let grid = self.pointer.grid.get();
+        let delta = grid.scroll_lines(event.delta, rows);
+        if delta == 0. || !delta.is_finite() {
+            return;
+        }
         if self.captures(event.modifiers) {
-            let at = self
-                .pointer
-                .grid
-                .get()
-                .locate(event.position, self.parser.screen().size());
-            self.track(if up { 64 } else { 65 }, false, at, event.modifiers, cx);
+            // Mouse protocols report wheel buttons. Let the program choose the distance.
+            self.pointer.remainder = 0.;
+            let at = grid.locate(event.position, screen.size());
+            let code = if delta > 0. { 64 } else { 65 };
+            self.track(code, false, at, event.modifiers, cx);
             return;
         }
-        self.pointer.selected = None;
+        cx.stop_propagation();
+        let alternate = screen.alternate_screen();
+        let lines = self.pointer.steps(delta, alternate);
+        if lines == 0 {
+            return;
+        }
+        if alternate {
+            if !self.closed && !event.modifiers.shift {
+                let arrow = cursor_key(
+                    screen.application_cursor(),
+                    if lines > 0 { b'A' } else { b'B' },
+                );
+                // Bound input from a single event and enqueue it as one write.
+                self.report(
+                    arrow.repeat(lines.unsigned_abs().min(usize::from(rows))),
+                    cx,
+                );
+            }
+            return;
+        }
         let screen = self.parser.screen_mut();
         let offset = screen.scrollback();
-        screen.set_scrollback(if up {
-            offset + 3
-        } else {
-            offset.saturating_sub(3)
-        });
-        cx.notify();
+        screen.set_scrollback(offset.saturating_add_signed(lines));
+        if screen.scrollback() != offset {
+            self.pointer.selected = None;
+            cx.notify();
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Encoding, encode};
+    use super::{Encoding, Grid, encode};
+    use gpui_kit::{ScrollDelta, point};
+
+    #[test]
+    fn page_wheel_setting_uses_viewport_height() {
+        let grid = Grid::default();
+        let page = u32::MAX as f32;
+        assert_eq!(
+            grid.scroll_lines(ScrollDelta::Lines(point(0., page)), 24),
+            24.
+        );
+        assert_eq!(
+            grid.scroll_lines(ScrollDelta::Lines(point(0., -page / 2.)), 40),
+            -20.
+        );
+    }
 
     #[test]
     fn encodes_release_large_coordinates_and_motion() {

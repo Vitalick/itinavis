@@ -85,6 +85,8 @@ Click inside a local or SSH terminal to type directly at the shell prompt.
 
 On macOS, type `echo one two three` without pressing **Enter**. Move the cursor inside `two`. In shells with standard line editing, **Option+←** and **Option+→** move to the start and end of the word. **Command+←** and **Command+→** move to the start and end of the command. The text stays intact. Press **Ctrl+C** to cancel.
 
+Programs that handle mouse input receive wheel events directly. On the alternate screen, programs with mouse input off receive **↑** or **↓** instead. Back at the prompt, scrolling moves through history without changing the command.
+
 ## Set up the workspace
 
 Itinavis generates a subtle gradient for the entire window at startup. The pattern adapts to window size and display scale and stays in place during navigation and pane resizing. You can override the file list background. The selected tab rises and brightens. A thin violet line marks the current tab in the focused pane. By default, tabs share the available width equally. Unavailable commands on the bottom bar have muted labels. Hover to see what the command needs.

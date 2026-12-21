@@ -1,5 +1,5 @@
 use super::*;
-use gpui_kit::{OperatingSystem, PlatformInfo};
+use gpui_kit::{OperatingSystem, PlatformInfo, ScrollDelta, point};
 
 #[gpui_kit::test]
 async fn horizontal_shortcuts_reach_only_the_focused_shell(cx: &mut TestAppContext) {
@@ -38,4 +38,56 @@ async fn horizontal_shortcuts_reach_only_the_focused_shell(cx: &mut TestAppConte
         })
         .unwrap();
     }
+}
+
+#[gpui_kit::test]
+async fn scrolling_follows_the_grid_and_the_current_terminal_mode(cx: &mut TestAppContext) {
+    let term = focused_terminal(cx, OperatingSystem::Windows).await;
+    cx.update_window(term.window, |_, win, cx| {
+        win.render_frame(cx);
+        let height = term.shell.read(cx).pointer.grid.get().height;
+        assert!(height > 0.);
+        let pixels = |rows| ScrollDelta::Pixels(point(px(0.), px(height * rows)));
+        let lines = |rows| ScrollDelta::Lines(point(0., rows));
+        let offset = |cx: &gpui_kit::App| term.shell.read(cx).parser.screen().scrollback();
+        let output = |data: &[u8], cx: &mut gpui_kit::App| {
+            term.shell.update(cx, |s, _| s.parser.process(data));
+        };
+        output(&b"line\r\n".repeat(200), cx);
+        for (delta, expected) in [
+            (pixels(0.5), 0),
+            (pixels(0.5), 1),
+            (pixels(60.), 61),
+            (lines(-5.), 56),
+            (lines(-0.75), 56),
+            (lines(-0.25), 55),
+            (pixels(-100.), 0),
+        ] {
+            win.scroll("terminal-screen", delta, cx);
+            assert_eq!(offset(cx), expected);
+            assert!(term.received.is_empty());
+        }
+
+        output(b"\x1b[?1049h", cx);
+        win.scroll("terminal-screen", lines(2.), cx);
+        assert_eq!(term.received.try_recv().unwrap(), b"\x1b[A\x1b[A");
+        output(b"\x1b[?1h", cx);
+        win.scroll("terminal-screen", pixels(-1.), cx);
+        assert_eq!(term.received.try_recv().unwrap(), b"\x1bOB");
+        assert_eq!(offset(cx), 0);
+
+        output(b"\x1b[?1000h\x1b[?1006h", cx);
+        for (delta, prefix) in [(lines(3.), b"\x1b[<64;"), (lines(-3.), b"\x1b[<65;")] {
+            win.scroll("terminal-screen", delta, cx);
+            let report = term.received.try_recv().unwrap();
+            assert!(report.starts_with(prefix) && report.ends_with(b"M"));
+            assert_eq!(report.iter().filter(|&&b| b == 27).count(), 1);
+            assert!(term.received.is_empty());
+        }
+        output(b"\x1b[?1000l\x1b[?1049l", cx);
+        win.scroll("terminal-screen", lines(1.), cx);
+        assert_eq!(offset(cx), 1);
+        assert!(term.received.is_empty());
+    })
+    .unwrap();
 }
