@@ -1,0 +1,175 @@
+//! Exercise the real ConPTY and SSH output paths with the same Windows input.
+use super::*;
+use crate::terminal::ScrollSpeed;
+use gpui_kit::{PlatformInput, ScrollDelta, ScrollEvent, TouchPhase, WeakEntity, point};
+use itinavis_ssh::{Connection, Options};
+use std::{
+    env,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+
+#[gpui_kit::test]
+#[ignore = "Use testing/docker/Test-OpenSSH.ps1 -WithUI on Windows"]
+async fn live_windows_scrollback(cx: &mut TestAppContext) {
+    // Both live readers wake GPUI from their own worker threads.
+    cx.background_executor.allow_parking();
+    let root = PathBuf::from(env::var_os("ITINAVIS_WORKSPACE").unwrap());
+    assert!(root.join("known_hosts").is_file());
+    itinavis_config::set_workspace(root.clone()).unwrap();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        bind_keys(cx);
+    });
+    let powershell = PathBuf::from(env::var_os("SystemRoot").unwrap())
+        .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+    let command = itinavis_local::Command::new(powershell).args([
+        "-NoLogo",
+        "-NoProfile",
+        "-NoExit",
+        "-Command",
+        "function prompt { 'ready> ' }; 1..200",
+    ]);
+    let local = itinavis_local::Terminal::open(&command, &root, Emulation::default()).unwrap();
+    check_scrollback(cx, local, "PowerShell").await;
+
+    assert_eq!(env::var("ITINAVIS_TEST_SSH_HOST").unwrap(), "127.0.0.1");
+    let ssh = Connection::open(Options {
+        host: "127.0.0.1".into(),
+        port: env::var("ITINAVIS_TEST_SSH_PORT").unwrap().parse().unwrap(),
+        user: env::var("ITINAVIS_TEST_SSH_USER").unwrap(),
+        password: env::var("ITINAVIS_TEST_SSH_PASSWORD").unwrap(),
+        agent: None,
+        private_key: None,
+        trusted_fingerprint: None,
+        challenges: None,
+    })
+    .unwrap();
+    let remote = ssh.terminal_with_size(Default::default(), 80, 24).unwrap();
+    remote.send(b"PS1='ready> '; seq 1 200\r".to_vec()).unwrap();
+    check_scrollback(cx, remote, "SSH").await;
+}
+
+async fn check_scrollback(cx: &mut TestAppContext, session: impl Session, title: &'static str) {
+    let (window, shell) = cx
+        .update(|cx| {
+            gpui_kit::open_window(Default::default(), cx, move |_, cx| {
+                cx.new(|cx| Shell::new(session, title.into(), WeakEntity::new_invalid(), cx))
+            })
+        })
+        .await
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        cx.run_until_parked();
+        let ready = cx.update(|cx| {
+            let view = shell.read(cx);
+            let text = view.parser.screen().contents();
+            assert!(
+                !view.closed && Instant::now() < deadline,
+                "{title} did not reach the prompt"
+            );
+            text.trim_end().ends_with("200\nready>")
+        });
+        if ready {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+        cx.background_executor
+            .advance_clock(Duration::from_millis(10));
+    }
+    let (height, initial) = cx
+        .update_window(window, |_, win, cx| {
+            win.activate_window();
+            win.render_frame(cx);
+            let view = shell.read(cx);
+            (view.pointer.grid.get().height, first_line(view))
+        })
+        .unwrap();
+    assert!(height > 0.);
+    let offset = |cx: &gpui_kit::App| {
+        let view = shell.read(cx);
+        let offset = view.parser.screen().scrollback();
+        assert_eq!(first_line(view) + offset, initial, "{title} visible line");
+        offset
+    };
+    let mut settings = Settings::default();
+    let slow = [0.25; 4];
+    let fast = [32., 16., 8., 4., 2., 1., 0.75, 0.25];
+    for (speed, wheel_rows, slow_rows, fast_rows) in [
+        (ScrollSpeed::System, 6, 1, 64),
+        (ScrollSpeed::Percent(50), 3, 0, 32),
+        (ScrollSpeed::Percent(150), 9, 1, 96),
+        (ScrollSpeed::System, 6, 1, 64),
+    ] {
+        settings.terminal_scroll_speed = speed;
+        cx.update_window(window, |_, win, cx| {
+            shell.update(cx, |s, cx| s.configure_terminal(&settings, cx));
+            // Windows' three-line setting, two notches in each direction.
+            for (delta, expected) in [
+                (3., wheel_rows / 2),
+                (3., wheel_rows),
+                (-3., wheel_rows - wheel_rows / 2),
+                (-3., 0),
+            ] {
+                win.scroll("terminal-screen", ScrollDelta::Lines(point(0., delta)), cx);
+                assert_eq!(offset(cx), expected, "{title} wheel {speed:?}");
+            }
+            gesture(win, cx, height, &slow);
+            assert_eq!(offset(cx), slow_rows, "{title} slow {speed:?}");
+            gesture(win, cx, -height, &slow);
+            assert_eq!(offset(cx), 0);
+            gesture(win, cx, height, &fast);
+            assert_eq!(offset(cx), fast_rows, "{title} fast {speed:?}");
+        })
+        .unwrap();
+        // Wait away from either scrollback boundary so extra motion is detectable.
+        cx.background_executor.advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            assert_eq!(offset(cx), fast_rows, "{title} after stop {speed:?}");
+            gesture(win, cx, -height, &fast);
+            assert_eq!(offset(cx), 0);
+            let view = shell.read(cx);
+            assert!(
+                view.parser
+                    .screen()
+                    .contents()
+                    .trim_end()
+                    .ends_with("200\nready>")
+            );
+        })
+        .unwrap();
+        eprintln!(
+            "{title} {speed:?} row={height}px wheel={wheel_rows} slow={slow_rows} fast={fast_rows} returned to {initial}"
+        );
+    }
+    cx.update(|cx| shell.read(cx).terminal.send(b"exit\r".to_vec()).unwrap());
+}
+
+fn first_line(view: &Shell) -> usize {
+    let text = view.parser.screen().contents();
+    text.lines().next().unwrap().trim().parse().unwrap()
+}
+
+// Direct Manipulation supplies pixels until momentum ends.
+fn gesture(win: &mut gpui_kit::Window, cx: &mut gpui_kit::App, height: f32, rows: &[f32]) {
+    let position = win.find("terminal-screen").bounds().center();
+    let mut dispatch = |touch_phase, delta| {
+        win.dispatch_event(
+            PlatformInput::Scroll(ScrollEvent {
+                position,
+                touch_phase,
+                delta: ScrollDelta::Pixels(point(px(0.), px(height * delta))),
+                ..Default::default()
+            }),
+            cx,
+        );
+    };
+    dispatch(TouchPhase::Started, rows[0]);
+    for &delta in &rows[1..] {
+        dispatch(TouchPhase::Moved, delta);
+    }
+    dispatch(TouchPhase::Ended, 0.);
+    win.render_frame(cx);
+}

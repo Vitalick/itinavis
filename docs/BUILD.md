@@ -206,4 +206,6 @@ On Windows, run local protocol checks from the repository with PowerShell 7.3 or
 ./testing/docker/Test-OpenSSH.ps1 -WithUI
 ```
 
+On Windows, `-WithUI` also tests scrollback in local Windows PowerShell through ConPTY and in an SSH session. The test waits for the prompt after 200 numbered lines, replays wheel and trackpad events in both directions and checks the visible lines at system speed, 50%, 150% and after reset. Compare physical gestures with Windows Terminal separately.
+
 The S3 check includes a disk to S3 to SFTP round trip with SHA-256 verification. Local emulators cover protocol behavior. Production IAM policies, external certificates and network routes need separate verification.

@@ -41,7 +41,8 @@ Under **Settings > Terminal > Scrollback speed**, select **System** or **Manual*
 - [x] Windows - in 0.4.4, a four-line event moved both local and SSH history by 3 lines at 75%, 7 at 175% and 4 after restoring **System**. Two half-line pixel events moved one line.
 - [x] Windows - in 0.4.4 in English and Russian, dragging the thumb changed 100% to 180% and the right arrow raised it to 181%. The saved 50% value survived a restart. Choosing **System** hid the slider.
 - [x] Windows - in 0.4.4 with three lines per notch, 40 single-unit wheel events moved one line and 120 moved three in both directions. At 10%, ten one-line events moved one line.
-- [ ] Windows - after `1..200` in PowerShell, compare wheel and trackpad speed, momentum and reset in local and SSH sessions. Physical input devices are unavailable in automated tests.
+- [x] Windows - in 0.4.4 at `82df7ea`, `./testing/docker/Test-OpenSSH.ps1 -WithUI` replayed input after 200 lines in PowerShell (ConPTY) and SSH. Two wheel notches moved 6, 3, 9 and 6 lines at system speed, 50%, 150% and after reset. With a 20 px line height, slow and fast gestures moved 1 and 64 lines at system speed. The view stayed still for one simulated second after momentum ended and returned to the original line on reversal.
+- [ ] Windows - compare the physical wheel and trackpad with Windows Terminal at the same line height after `1..200` in local PowerShell and `seq 1 200` over SSH. Check both directions, stopping time, 50%, 150% and **System**. Automated input cannot measure physical gestures.
 - [ ] macOS - after `seq 1 200`, compare wheel and trackpad speed, momentum and reset in local and SSH sessions. Requires a Mac.
 - [ ] Linux - after `seq 1 200`, compare wheel and trackpad speed, momentum and reset in local and SSH sessions. Requires a Linux desktop.
 

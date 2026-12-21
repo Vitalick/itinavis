@@ -11,6 +11,9 @@ mod input;
 mod paste;
 #[path = "tests/throughput.rs"]
 mod throughput;
+#[cfg(windows)]
+#[path = "tests/windows.rs"]
+mod windows;
 
 const MAC: gpui_kit::PlatformInfo = gpui_kit::PlatformInfo {
     os: gpui_kit::OperatingSystem::Mac,

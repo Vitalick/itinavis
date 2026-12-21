@@ -170,6 +170,10 @@ kill -HUP "$pid"
             if ($LASTEXITCODE -ne 0) { throw 'The SSH channel and working folder test failed.' }
             & cargo test --manifest-path $Manifest --locked --offline -p itinavis-ui --bin itinavis-ui transfer::notifications::panes::live_f5_across_sftp_columns -- --ignored --exact
             if ($LASTEXITCODE -ne 0) { throw 'F5 transfers between SFTP panes failed.' }
+            if ($IsWindows) {
+                & cargo test --manifest-path $Manifest --locked --offline -p itinavis-ui --bin itinavis-ui terminal::interaction_tests::windows::live_windows_scrollback -- --ignored --exact --nocapture
+                if ($LASTEXITCODE -ne 0) { throw 'PowerShell and SSH scrollback failed.' }
+            }
         }
         if ($WithSudo) {
             # All policy and file changes are confined to this disposable, unmounted
