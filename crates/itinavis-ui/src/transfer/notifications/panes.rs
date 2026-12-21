@@ -1,6 +1,6 @@
 use super::{Location, Status, wait_for, workspace};
 use crate::remote::Live;
-use gpui_kit::{AppContext, TestAppContext, px, size, test::TestWindowExt};
+use gpui_kit::{AppContext, TestAppContext, component::WindowExt, px, size, test::TestWindowExt};
 use itinavis::Axis;
 use itinavis_ssh::{Connection, Options, Terminal};
 use std::{
@@ -159,29 +159,48 @@ async fn copy_both_ways(cx: &mut TestAppContext, folders: &[Location], terminals
         let path = child(i, &name);
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            win.click(Arc::<Path>::from(path), cx);
+            win.click(Arc::<Path>::from(path.as_path()), cx);
         })
         .unwrap();
         cx.run_until_parked();
-        let job = cx
-            .update_window(window, |_, win, cx| {
-                win.render_frame(cx);
-                assert_eq!(w.read(cx).active, tabs[i]);
-                win.press("f5", cx);
-                win.render_frame(cx);
-                if folders.len() == 3 {
-                    assert!(win.find("transfer-target-picker").visible());
-                    win.press(if j == 0 { "left" } else { "right" }, cx);
-                    assert_eq!(w.read(cx).transfers.highlight, Some(tabs[j]));
-                    win.press("enter", cx);
+        let review = |cx: &mut TestAppContext, action, decision| {
+            let job = cx
+                .update_window(window, |_, win, cx| {
                     win.render_frame(cx);
-                }
-                assert_eq!(win.find("tx-path").value(), folders[j].path.to_str());
-                let job = w.read(cx).transfers.jobs.len();
-                win.press("enter", cx);
-                job
-            })
-            .unwrap();
+                    assert_eq!(w.read(cx).active, tabs[i]);
+                    win.press(action, cx);
+                    win.render_frame(cx);
+                    if folders.len() == 3 {
+                        assert!(win.find("transfer-target-picker").visible());
+                        win.press(if j == 0 { "left" } else { "right" }, cx);
+                        assert_eq!(w.read(cx).transfers.highlight, Some(tabs[j]));
+                        win.press("enter", cx);
+                        win.render_frame(cx);
+                    }
+                    assert_eq!(win.find("tx-path").value(), folders[j].path.to_str());
+                    let job = w.read(cx).transfers.jobs.len();
+                    win.press(decision, cx);
+                    job
+                })
+                .unwrap();
+            cx.run_until_parked();
+            job
+        };
+        let job = review(cx, "f6", "escape");
+        cx.update_window(window, |_, win, cx| {
+            assert!(!win.has_active_dialog(cx));
+            assert_eq!(w.read(cx).transfers.jobs.len(), job);
+        })
+        .unwrap();
+        assert!(folders[i].source.transfer_info(&path).unwrap().is_some());
+        assert!(
+            folders[j]
+                .source
+                .transfer_info(&child(j, &name))
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(review(cx, "f5", "enter"), job);
         wait_for(cx, &w, |w| {
             w.transfers
                 .jobs

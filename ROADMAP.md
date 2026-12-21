@@ -29,7 +29,7 @@ Use the 0.4.3 workspace for the checks below. On macOS and Linux, follow [Compon
 
 - [x] Windows - `2826e18`. Tests copied files both ways between two panes and excluded the actual parent of a file in branch view.
 - [x] Windows - `2826e18`. With a Linux OpenSSH container, `live_f5_across_sftp_columns` copied files both ways below two and three SSH terminals. The unselected column stayed unchanged.
-- [ ] macOS - Open two local panes, then two and three SSH columns with an SFTP pane below each terminal. Copy both ways with `F5`. With three columns, copy between the leftmost and rightmost panes. Only the chosen folder should receive a copy. Cancel `F6` with `Esc` and check that the source is unchanged.
+- [x] macOS - 0.4.3 development build. GPUI tests copied both ways with `F5` between local panes and between the outer SFTP panes below two and three SSH terminals using a local OpenSSH container. The middle pane stayed unchanged. Cancelling `F6` with `Esc` left the original in place and queued no transfer.
 - [ ] Linux - Test two local panes, then two and three SSH terminals with SFTP panes below them. Copy both ways with `F5`. Only eligible file panes should appear. Choose a destination with the arrow keys and `Enter`. Check the copy and the original. Cancel `F6` with `Esc` and check that nothing moved.
 
 ### Copying files through the system clipboard
@@ -40,8 +40,8 @@ Use the 0.4.3 workspace for the checks below. On macOS and Linux, follow [Compon
 
 - [x] Windows - `2826e18`. The clipboard tests retained both marked paths through **Copy**, including a name with spaces and Cyrillic letters. The Windows file list passed the native path decoding test.
 - [ ] Windows - Mark two local files in Itinavis. Try both `Ctrl+C` and **Copy** in the context menu. After each, paste with `Ctrl+V` into separate folders in Itinavis and File Explorer. Both files should appear in both destinations with their contents intact.
-- [ ] macOS - Run `cargo test --locked -p itinavis-ui finder_file_urls_round_trip`. Both single and multiple file URLs should round-trip, including names with spaces, `%` and `#`.
-- [ ] macOS - Copy one file, then a marked group with `⌘C` and the context menu’s **Copy**. Paste into separate folders in Finder and Itinavis with `⌘V` or **Paste**. Repeat from Finder to Itinavis. Verify names and contents, then check that **Copy path** pastes only text into a text field.
+- [x] macOS - 0.4.3 development build. `finder_file_urls_round_trip` preserved single and multiple file URLs with spaces, Cyrillic letters, `%` and `#` on a separate AppKit pasteboard.
+- [x] macOS - 0.4.3 development build. `⌘C` and **Copy** transferred a single file and a marked pair to Finder. Pasting with `⌘V` worked in Itinavis from both apps, including a folder with a nested file. Names and contents matched, including spaces, Cyrillic letters, `%` and `#`. **Copy path** pasted just the path into the address field.
 - [ ] Linux - In Itinavis, copy marked local files with `Ctrl+C`, switch folders and press `Ctrl+V`. Cancel once with `Esc`, then repeat and confirm. Only the confirmed transfer should create copies.
 
 ### Dragging local files and folders
@@ -53,8 +53,10 @@ Use the 0.4.3 workspace for the checks below. On macOS and Linux, follow [Compon
 - [x] Windows - `2826e18`. Shell tests verified same-drive moves, `Ctrl` copies, `Shift` moves, `Alt` shortcuts and cancellation. Returning to the source pane or tab did not offer to copy. A different tab, a subfolder and a drag from Explorer into the same folder did.
 - [x] Windows - `2826e18`. At 100%, 150% and 200% scale, the drag image reserved room for the drop tip. In a test window limited to the image bounds, the full caption appeared below the icon for a file and a group.
 - [ ] Windows - The fix was built after the first drag from Explorer in this session. In a fresh session, before dragging anything from Explorer, drag from Itinavis over a folder in Explorer and over the desktop. Check that the first move, copy and shortcut captions are complete, with no overlap or black strip.
-- [ ] macOS - Drag a local file, a folder and a marked mix from Itinavis into Finder. Dragging a marked row should copy the whole selection. Dragging an unmarked row should copy just that item. Verify that originals remain and `Esc` creates no copies. Remote and archive entries should not start a Finder transfer.
-- [ ] macOS - Drag from Finder into Itinavis, then between panes and onto an inactive file tab. Check the destination in the copy review. `Esc` should cancel and `Enter` should copy once.
+- [x] macOS - 0.4.3 development build. `native_drag_offers_only_local_files_and_folders` offered both marked items when dragging the marked file, only the unmarked ZIP when dragging it and no native paths for remote files or ZIP contents.
+- [x] macOS - 0.4.3 development build. Dragging between panes and onto an inactive tab showed the correct folder. `Esc` cancelled and `Enter` copied once. The GPUI test also confirmed the destination for an external drop.
+- [ ] macOS - Automated drags failed even between items in Finder. Manually drag a local file, a folder and a marked mix from Itinavis to Finder. Dragging a marked row should copy the whole group, an unmarked row just that item. Check that the originals remain and `Esc` leaves no copies. No Finder transfer should start from a remote folder or inside an archive.
+- [ ] macOS - The automated drag from Finder into Itinavis did not open a review. Repeat manually. Check the destination, cancel with `Esc`, then repeat and press `Enter` once. Each file should appear once.
 - [ ] Linux - Drag marked files between panes and onto an inactive file tab in Itinavis. Check that the copy review names the intended folder and that `Esc` leaves it unchanged.
 
 ### Counting directories once on APFS and Linux
@@ -66,7 +68,8 @@ The local analyzer tracks directories by device and inode across a scan. Distinc
 **Verification.**
 
 - [x] Linux - 0.4.3 development build. With one directory bind-mounted at two paths, the CLI and `testing/check_disk_usage.py` agreed on 6 bytes, 3 files and 8 directories. The independent walk found one duplicate and skipped nothing.
-- [ ] macOS - On APFS, run `cargo build --locked -p itinavis-cli` and `python3 testing/check_disk_usage.py /`. Logical bytes and file and folder counts should match the independent walk. Count `/Users` and `/System/Volumes/Data/Users` once when they refer to the same directory. Include directories found only on the Data volume. Check skipped entries and changes between scans if the totals differ.
+- [x] macOS - 0.4.3 development build. An independent APFS walk found 17 duplicate directories, including `/Users` and `/System/Volumes/Data/Users`. CLI totals matched the independent walk for the same stable test tree under `/private/tmp` and `/System/Volumes/Data/private/tmp`, and for a folder visible only on Data.
+- [ ] macOS - Run `cargo build --locked -p itinavis-cli` and `python3 testing/check_disk_usage.py /` on a quiet APFS system. Compare logical bytes, files and folders. Count `/Users` once and include Data-only folders. Both walks skipped 1,322 entries on the live system. The reference walk counted 15,072,370 more bytes, 50 more files and 9 more folders. Timestamps confirmed that files changed during the check.
 
 ## 0.4.4 - Keyboard and scrolling fixes
 
