@@ -92,6 +92,30 @@ Replace the initial popup with the modern Windows 11 File Explorer context menu.
 
 **Verification.** On Windows 11 and macOS, compare the first menu with File Explorer or Finder for the same file, folder and multiple selection. Copy several files through the new menu and paste them into another folder. All selected files should appear there.
 
+### System context menus for drives
+
+In the **Choose drive** list and the sidebar, open the system context menu for a drive on a right-click or a two-finger trackpad click. Target the drive under the pointer even if the pane is showing a different drive. Keep the current folder open.
+
+Show the full set of commands available for that drive in its current state.
+
+| System | Menu to open |
+| --- | --- |
+| Windows | The File Explorer drive menu, including **Eject** when available. |
+| macOS | The Finder volume menu, including **Eject** for external drives and mounted disk images. |
+| Linux | The drive menu from the active desktop environment’s file manager, including the available actions to unmount, eject or safely remove the drive. |
+
+**Verification.** On Windows, macOS and Linux, connect an external drive while a folder on the system drive is open in the pane. Compare the menus for both drives with those in the system file manager. Eject the external drive from its menu. The current folder should stay open.
+
+### Eject button for drives and disk images on macOS
+
+In the **Finder** and **Places** layouts, show an **Eject** button to the right of each external drive or mounted disk image in the **Locations** section of the sidebar when macOS allows ejection. The button runs the same command as the drive menu without opening the volume.
+
+**Verification.** On a Mac, connect an external drive and mount a DMG. Use the button to eject the image. Only the image volume should disappear from the list. If macOS refuses to eject a busy external drive, show the reason and keep the drive listed.
+
+### Trash in the drive list
+
+Add **Trash** (**Recycle Bin** on Windows) as a separate entry directly in the local pane’s **Choose drive** list. On Windows, macOS and Linux, selecting it opens the contents of the current user’s system trash.
+
 ### Applications shortcut in the macOS DMG
 
 Keep the Itinavis icon and the arrow pointing to the shortcut for `/Applications`. Show the standard Applications folder icon in place of the dotted square. The same DMG should display the folder name exactly as Finder shows it in any macOS interface language. Use the user's system language when the image opens. The path remains `/Applications`.
