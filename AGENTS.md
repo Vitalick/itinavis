@@ -23,7 +23,15 @@
 - Describe the user goal, current limitation, steps or controls involved and expected result. Include relevant platforms, selection rules, edge cases and behavior to preserve.
 - Add **Verification.** in English and **Проверка.** in Russian only when a task or group needs specific test conditions, such as a particular OS, permission level, session state or failure scenario. State the condition, action and observable result. Omit checks that only repeat the task.
 - Use bullets for independent behaviors and tables for platform or action differences. Mark tentative examples clearly. Preserve details when moving tasks and avoid inventing requirements for open questions.
-- Track only unfinished work. Remove implemented parts immediately, keep remaining work under its milestone or undated topic, and remove empty headings and index entries.
+
+## Roadmap status and cross-platform checks
+
+- Update both roadmaps when work starts or changes state. Put `**IN PROGRESS**`, `**CHECKING**` or `**DONE**` on its own line below the release and task headings. Use the same labels in both languages and repeat the release status beside its index link. Leave unstarted work unmarked.
+- Mark a task `IN PROGRESS` during implementation or fixes, `CHECKING` once implemented while any required check is pending, running or blocked, and `DONE` only after all required checks pass on every applicable platform.
+- Mark the release `IN PROGRESS` from the first task until all tasks are implemented. Use `CHECKING` when only verification remains and `DONE` when every task is `DONE` and all release checks pass.
+- When checks span platforms or sessions, list them under the task in both roadmaps before handing off. Make each line usable without chat history, for example `- [x] Windows - <build or commit>, <action and observed result>` and `- [ ] macOS - <setup, action and expected result>`. Leave failed or blocked checks open with the reason.
+- When resuming verification, start with unchecked items for the current OS even if the release is still `IN PROGRESS`. Update the checklist and task and release statuses after each result. Reopen affected checks after relevant code changes.
+- Keep `DONE` items visible until release. Then remove shipped work, empty headings and index entries. Carry unfinished tasks forward with their status and checks.
 
 ## Release tags
 
