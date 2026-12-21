@@ -83,6 +83,32 @@ fn windows_separates_path_specific_icons_from_shared_associations() {
 
 #[cfg(windows)]
 #[test]
+fn drag_icon_skips_stale_entries_and_keeps_transparent_edges_bright() {
+    use gpui_kit::RenderImage;
+    use image::{Frame, Rgba, RgbaImage};
+    use std::sync::Arc;
+
+    let mut icons = super::State::default();
+    let key = IconKey::Folder;
+    let mut pixels = RgbaImage::new(16, 16);
+    pixels.put_pixel(8, 8, Rgba([255; 4]));
+    let icon = Arc::new(RenderImage::new(vec![Frame::new(pixels)]));
+    let mut stale = Cached::new(Some(icon.clone()));
+    stale.stale = true;
+    icons.ready.insert((key.clone(), 96), stale);
+    icons
+        .ready
+        .insert((key.clone(), 16), Cached::new(Some(icon)));
+    let (cached, size) = icons.drag_icon(key).unwrap();
+    assert_eq!(size, 16);
+    let large = drives::shell::resize_icon(cached, size, 64).unwrap();
+    let rgba = large.as_bytes(0).unwrap().as_chunks::<4>().0;
+    assert!(rgba.iter().any(|p| p[3] > 0 && p[3] < 255));
+    assert!(rgba.iter().filter(|p| p[3] > 0).all(|p| p[..3] == [255; 3]));
+}
+
+#[cfg(windows)]
+#[test]
 fn shell_returns_visible_folder_document_and_program_images_at_each_scale() {
     let _apartment = drives::shell::Apartment::new();
     let directory = tempfile::tempdir().unwrap();

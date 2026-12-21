@@ -1,4 +1,7 @@
 //! GPUI 0.1.22 accepts Windows file drops but has no outgoing Windows drag source.
+mod image;
+
+use self::image::DragImage;
 use super::DropFiles;
 use crate::Workspace;
 use gpui_kit::{Context, FileDragPaths, Window};
@@ -46,6 +49,7 @@ impl Workspace {
             return;
         }
         let origin = files.clone();
+        let image = DragImage::new(&paths, win.scale_factor(), cx);
         // SHDoDragDrop pumps messages, including drops on our own windows. Run
         // it on the UI thread after GPUI has returned from its input callback.
         cx.spawn(async move |owner, cx| {
@@ -57,7 +61,7 @@ impl Workspace {
             {
                 return;
             }
-            let result = start_drag(hwnd, &paths);
+            let result = start_drag(hwnd, &paths, image.as_ref());
             let _ = owner.update(cx, |w, cx| {
                 let source = w.drag_origin.take();
                 if let Err(error) = result {
@@ -84,7 +88,7 @@ fn owns_gesture(hwnd: HWND) -> bool {
     unsafe { GetCapture() == hwnd && GetKeyState(VK_LBUTTON.0.into()) < 0 }
 }
 
-fn start_drag(hwnd: HWND, paths: &FileDragPaths) -> io::Result<bool> {
+fn start_drag(hwnd: HWND, paths: &FileDragPaths, image: Option<&DragImage>) -> io::Result<bool> {
     if !owns_gesture(hwnd) {
         return Ok(false);
     }
@@ -93,9 +97,8 @@ fn start_drag(hwnd: HWND, paths: &FileDragPaths) -> io::Result<bool> {
         // Keep simple file drops available for paths the Shell cannot parse.
         Err(_) => (data_object(paths)?, DROPEFFECT_COPY),
     };
-    // Ask the Shell for its standard selection image and text layout.
-    // SHDoDragDrop can provide a fallback if images are disabled.
-    let _image = prepare_drag_image(&data).ok();
+    // SHDoDragDrop can provide a fallback if image creation failed.
+    let _image = image.and_then(|image| prepare_drag_image(&data, image).ok());
     // COM calls may pump messages. Never release another window's capture.
     if !owns_gesture(hwnd) {
         return Ok(false);
@@ -120,18 +123,20 @@ fn start_drag(hwnd: HWND, paths: &FileDragPaths) -> io::Result<bool> {
     }
 }
 
-fn prepare_drag_image(data: &IDataObject) -> windows::core::Result<IDragSourceHelper2> {
+fn prepare_drag_image(
+    data: &IDataObject,
+    image: &DragImage,
+) -> windows::core::Result<IDragSourceHelper2> {
     use windows::Win32::{
         System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
         UI::Shell::{CLSID_DragDropHelper, DSH_ALLOWDROPDESCRIPTIONTEXT},
     };
-    // SAFETY: the source and its helper stay on the OLE apartment. With no
-    // custom HWND or bitmap the Shell derives the image from the file list.
+    // SAFETY: the source and its helper stay on the window's OLE apartment.
     unsafe {
         let helper: IDragSourceHelper2 =
             CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER)?;
         helper.SetFlags(DSH_ALLOWDROPDESCRIPTIONTEXT.0 as u32)?;
-        helper.InitializeFromWindow(None, None, data)?;
+        image.attach(&helper, data)?;
         enable_shell_caption(data);
         Ok(helper)
     }
@@ -200,7 +205,10 @@ pub(super) fn allowed_effects() -> DROPEFFECT {
 #[ignore = "Requires Windows Shell drag images"]
 fn first_drag_image_is_ready_before_entering_another_window() {
     use windows::Win32::System::Ole::{OleInitialize, OleUninitialize, ReleaseStgMedium};
-    use windows_sys::Win32::System::DataExchange::RegisterClipboardFormatW;
+    use windows_sys::Win32::System::{
+        DataExchange::RegisterClipboardFormatW,
+        Memory::{GlobalLock, GlobalSize, GlobalUnlock},
+    };
     let temp = tempfile::tempdir().unwrap();
     let file = temp.path().join("first.txt");
     let folder = temp.path().join("folder");
@@ -210,12 +218,14 @@ fn first_drag_image_is_ready_before_entering_another_window() {
     // received a DragEnter and no actual drag or clipboard write occurs.
     unsafe {
         OleInitialize(None).unwrap();
-        for paths in [
-            FileDragPaths::new([(file.clone(), false)]),
-            FileDragPaths::new([(file, false), (folder, true)]),
+        for (edge, paths) in [
+            (64, FileDragPaths::new([(folder.clone(), true)])),
+            (96, FileDragPaths::new([(file.clone(), false)])),
+            (128, FileDragPaths::new([(file, false), (folder, true)])),
         ] {
             let data = shell_data(&paths).unwrap();
-            let _image = prepare_drag_image(&data).unwrap();
+            let preview = DragImage::stock(&paths, edge).unwrap();
+            let _image = prepare_drag_image(&data, &preview).unwrap();
             assert_eq!(caption_flag(&data), Some(1));
             let format = FORMATETC {
                 cfFormat: RegisterClipboardFormatW(windows_core::w!("DragImageBits").as_ptr())
@@ -223,8 +233,24 @@ fn first_drag_image_is_ready_before_entering_another_window() {
                 ..file_format()
             };
             let mut image = data.GetData(&format).expect("missing Shell drag image");
-            assert!(!image.u.hGlobal.is_invalid());
+            // A cold Explorer can size SysDragImage to the bitmap alone.
+            // Check the actual dimensions and hotspot published by the Shell.
+            let mem = image.u.hGlobal.0;
+            assert!(GlobalSize(mem) >= size_of::<[i32; 4]>());
+            let bits = GlobalLock(mem).cast::<[i32; 4]>();
+            assert!(!bits.is_null());
+            let [width, height, x, y] = bits.read_unaligned();
+            GlobalUnlock(mem);
             ReleaseStgMedium(&mut image);
+            assert_eq!(x, edge / 2);
+            assert!(y > edge, "caption overlaps the icon at {y}");
+            // After its first drag Explorer provided another 436 x 56 px
+            // at 150% scaling. The image must fit that tip without help.
+            assert!((width - x) * 96 >= 436 * edge, "caption clipped at {width}");
+            assert!(
+                (height - y) * 96 >= 56 * edge,
+                "caption clipped at {height}"
+            );
         }
         OleUninitialize();
     }

@@ -168,6 +168,32 @@ pub(crate) fn load(key: &IconKey, edge: u32) -> Option<Arc<RenderImage>> {
     }
 }
 
+pub(crate) fn stock_icon(paths: &gpui_kit::FileDragPaths, edge: u32) -> Option<Arc<RenderImage>> {
+    use windows_sys::Win32::UI::Shell::{
+        SHGSI_ICON, SHGetStockIconInfo, SHSTOCKICONINFO, SIID_DOCNOASSOC, SIID_FOLDER, SIID_STACK,
+    };
+    let id = match paths.entries() {
+        [] => return None,
+        [(_, true)] => SIID_FOLDER,
+        [(_, false)] => SIID_DOCNOASSOC,
+        _ => SIID_STACK,
+    };
+    let mut info = SHSTOCKICONINFO {
+        cbSize: size_of::<SHSTOCKICONINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: SHGSI_ICON gives us one owned HICON. Copy its pixels before
+    // releasing it. No path or third-party icon handler is involved.
+    unsafe {
+        if SHGetStockIconInfo(id, SHGSI_ICON, &mut info) < 0 || info.hIcon.is_null() {
+            return None;
+        }
+        let pixels = render(info.hIcon, edge);
+        DestroyIcon(info.hIcon);
+        pixels
+    }
+}
+
 pub(super) fn probe(drive: &Drive) -> Volume {
     let mut path: Vec<u16> = drive.root.as_os_str().encode_wide().collect();
     if path.last() != Some(&u16::from(b'\\')) {
@@ -201,6 +227,43 @@ pub(super) fn probe(drive: &Drive) -> Volume {
         }
     }
     volume
+}
+
+fn unpremultiply(pixel: &mut [u8; 4]) {
+    let alpha = pixel[3];
+    if alpha > 0 && alpha < 255 {
+        for c in &mut pixel[..3] {
+            *c = ((u16::from(*c) * 255) / u16::from(alpha)).min(255) as u8;
+        }
+    }
+}
+
+pub(crate) fn resize_icon(
+    icon: &Arc<RenderImage>,
+    size: u32,
+    edge: u32,
+) -> Option<Arc<RenderImage>> {
+    if size == edge {
+        return Some(icon.clone());
+    }
+    if !(1..=256).contains(&edge) {
+        return None;
+    }
+    // Interpolate premultiplied colours so transparent pixels do not leave
+    // dark fringes. The Shell then needs straight-alpha BGRA again.
+    let mut pixels = RgbaImage::from_raw(size, size, icon.as_bytes(0)?.to_vec())?;
+    for pixel in pixels.pixels_mut() {
+        let alpha = u16::from(pixel[3]);
+        for c in &mut pixel.0[..3] {
+            *c = ((u16::from(*c) * alpha + 127) / 255) as u8;
+        }
+    }
+    let mut resized =
+        image::imageops::resize(&pixels, edge, edge, image::imageops::FilterType::Triangle);
+    for pixel in resized.pixels_mut() {
+        unpremultiply(&mut pixel.0);
+    }
+    Some(Arc::new(RenderImage::new(vec![Frame::new(resized)])))
 }
 
 fn render(icon: HICON, size: u32) -> Option<Arc<RenderImage>> {
@@ -249,13 +312,8 @@ fn render(icon: HICON, size: u32) -> Option<Arc<RenderImage>> {
                             .iter_mut()
                             .zip(white.as_chunks::<4>().0)
                         {
-                            let alpha = 255 - light[0].saturating_sub(pixel[0]);
-                            pixel[3] = alpha;
-                            if alpha > 0 && alpha < 255 {
-                                for c in &mut pixel[..3] {
-                                    *c = ((u16::from(*c) * 255) / u16::from(alpha)).min(255) as u8;
-                                }
-                            }
+                            pixel[3] = 255 - light[0].saturating_sub(pixel[0]);
+                            unpremultiply(pixel);
                         }
                     }
                 }

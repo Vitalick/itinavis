@@ -138,6 +138,31 @@ pub struct FileIcon {
 }
 
 impl FileIcon {
+    /// Use a visible row's Windows image without starting a Shell lookup.
+    #[cfg(windows)]
+    pub fn cached_drag_image(
+        paths: &gpui_kit::FileDragPaths,
+        edge: u32,
+        cx: &App,
+    ) -> Option<Arc<RenderImage>> {
+        let [(path, folder)] = paths.entries() else {
+            return None;
+        };
+        let icons = cx.try_global::<Icons>()?.state.borrow();
+        let key = IconKey::from_path(path, *folder, true);
+        let (icon, size) = icons.drag_icon(key)?;
+        drives::shell::resize_icon(icon, size, edge)
+    }
+
+    /// Windows provides stock images for uncached files, folders and stacks.
+    #[cfg(windows)]
+    pub fn stock_drag_image(
+        paths: &gpui_kit::FileDragPaths,
+        edge: u32,
+    ) -> Option<Arc<RenderImage>> {
+        drives::shell::stock_icon(paths, edge)
+    }
+
     pub(crate) fn sized(mut self, size: f32) -> Self {
         self.size = size;
         self
@@ -401,6 +426,21 @@ impl Icons {
 const REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 
 impl State {
+    #[cfg(windows)]
+    fn drag_icon(&self, mut key: IconKey) -> Option<(&Arc<RenderImage>, u32)> {
+        loop {
+            for size in [96, 48, 32, 16] {
+                if let Some(entry) = self.ready.get(&(key.clone(), size))
+                    && !entry.stale
+                    && let Some(icon) = &entry.icon
+                {
+                    return Some((icon, size));
+                }
+            }
+            key = key.fallback()?;
+        }
+    }
+
     fn invalidate(&mut self, folder: Option<&Path>) {
         #[cfg(target_os = "linux")]
         linux::invalidate();
