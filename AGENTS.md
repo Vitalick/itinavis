@@ -4,7 +4,10 @@ Before starting any task, read `private/AGENTS.md` if it exists and apply its ad
 
 ## Cross-platform code
 
-- Keep all operating system implementations of a feature in the same crate and feature module. Before adding support for another OS, find the existing implementation and add a sibling module alongside it. Keep shared behavior, entry points and tests in their common parent. For example, file dragging belongs under `transfer/clipboard` with `windows/drag.rs` and `macos/drag.rs`.
+- Apply these rules to every feature with OS-specific behavior throughout the project, including changes to existing implementations.
+- Keep the implementations in the same crate under one feature module. Before adding an OS, find the existing implementation and add a sibling module alongside it. Put shared logic and contract tests in the common parent.
+- Define one platform-independent Rust trait for functionality used by other modules, crates or projects. Give each platform its own implementation of that trait. Keep the same methods, types and semantics across platforms, including how unsupported capabilities are reported.
+- Select the implementation inside the owning module. Keep OS-specific types, dependencies and conditional compilation out of the public interface and its callers.
 
 ## Markdown
 
