@@ -6,12 +6,136 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.4.x | Editor and disk usage | [0.4.7](#047---editor-and-disk-usage-improvements) |
+| 0.4.x | Confirmations, terminal, editor and disk usage | [0.4.6](#046---confirmation-and-terminal-settings) **CHECKING** · [0.4.7](#047---editor-and-disk-usage-improvements) |
 | 0.5.x | Workspace, connections and installation | [0.5.0](#050---workspace-layout) · [0.5.1](#051---server-management) · [0.5.2](#052---terminal-controls) · [0.5.3](#053---documentation-and-screenshots) · [0.5.4](#054---application-installation) |
 | 0.6.x | Distribution, updates and refactoring | [0.6.0](#060---in-app-updates) · [0.6.1](#061---update-channels) · [0.6.2](#062---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 
 [Possible issues](#possible-issues) · [Plans without a target version](#plans-without-a-target-version)
+
+## 0.4.6 - Confirmation and terminal settings
+
+**CHECKING**
+
+- [x] Windows 11 - 0.4.6 passed 963 workspace tests and 21 packaging tests. All 20 external plugins were ready.
+- [x] Linux - 0.4.6 on Debian 12 under X11 in Docker passed 935 workspace tests and 21 packaging tests. All 18 external plugins were ready.
+- [ ] macOS - follow the [build instructions](docs/BUILD.md#macos). Run `uv run packaging/build.py plugins`, `cargo test --locked --workspace --all-features` and `uv run packaging/test_packages.py -v`, including the Foundation and AppKit test. Launch with `cargo run --locked -p itinavis-ui`. In **Settings > Plugins**, verify that 18 external modules load, including SSH and SFTP.
+
+### Dim inline suggestions from command history
+
+**CHECKING**
+
+In PowerShell, the suggested suffix from command history blends into the typed text in the light theme and looks even brighter than the input in the dark theme. Honor reduced intensity (`SGR 2`) and its reset (`SGR 22`) when rendering text from any shell. PowerShell suggestions should appear muted gray and remain readable. Preserve colors that shells set explicitly. Once accepted, the text should use normal command highlighting.
+
+**Verification.** In both light and dark themes, run `echo itinavis-history`, then type only `echo itin`. Compare the suggested `avis-history` suffix with another terminal using the same shell settings. Accept the suggestion, then repeat and dismiss it. In both cases, subsequent input should appear at normal intensity.
+
+| Shell | Test setup | Rendering before the fix |
+| --- | --- | --- |
+| PowerShell on Windows | PSReadLine 2.4.5 with inline history predictions (`History`, `InlineView`) | The terminal receives the dim attribute but drops it when rendering. |
+| Bash on Linux | History suggestions via `ble.sh` | The suggestion has distinct text and background colors. |
+| Zsh on Linux | History suggestions via `zsh-autosuggestions` | The suggestion appears gray in both themes. |
+
+- [x] Windows 11 - 0.4.6 received the PSReadLine 2.4.5 inline history sequence through ConPTY. Rendering tests verified dim text and the return to normal intensity in both themes.
+- [x] Linux - on Debian 12 with `ble.sh` in Bash and `zsh-autosuggestions` in Zsh, the suggested suffix stayed distinct from typed text in both themes. The 0.4.6 tests covered SGR 2 and 22.
+- [ ] macOS - in a shell with history suggestions, accept and dismiss the suffix of `echo itinavis-history` in both themes. Check that the suffix is readable and subsequent input uses normal intensity.
+
+### Reason a terminal session ended
+
+**CHECKING**
+
+An unexpected disconnect can leave the user with only “Shell disconnected”. Keep an explanation of why the session ended in the terminal tab alongside its last output.
+
+- When the shell exits, show the exit code and distinguish a normal exit from an error. If a signal terminated the process, name it when known.
+- When a connection drops, show the reported reason, such as a timeout or a disconnect initiated by the server. If the cause is unknown, identify what closed and which details are missing, for example “SSH channel closed. The server provided no reason or exit code.”
+
+**Verification.** Run `exit 0` and `exit 7` in separate local sessions. The first should indicate a normal exit and the second an error with code `7`. In a test SSH session, compare a shell exit with a connection loss that provides no exit status. After the disconnect, keep the last output visible and show the available details about the connection loss.
+
+- [x] Windows 11 - 0.4.6 showed the exit code for local shells. On loopback OpenSSH, `exit 23` reported code 23. After a connection loss, the last output remained visible and the exit code was unknown.
+- [x] Linux - 0.4.6 distinguished normal exit, error and signal. The OpenSSH test preserved the final line when the connection dropped.
+- [ ] macOS - print `echo final-output` in two tabs, then run `exit 0` and `exit 7` respectively. Compare the last line and reason with termination by a known signal, a normal SSH exit and an interrupted test connection.
+
+### Confirmations for closing a tab, closing a window and quitting
+
+**CHECKING**
+
+Itinavis currently asks for confirmation each time users click × on a terminal tab or close a window with active sessions. In **Settings > Tabs and shortcuts**, let users turn three prompts off and back on independently. Keep all three enabled by default.
+
+| Setting | When it applies |
+| --- | --- |
+| **Confirm closing a tab** | Closing one tab. Keep the separate confirmation for closing several tabs together. |
+| **Confirm closing a window** | Closing one window while other Itinavis windows remain open. |
+| **Confirm quitting the application** | Closing the last window or choosing **Quit Itinavis**. Ask once when quitting, even with multiple windows open. |
+
+Add a **Don't ask again** checkbox to each of the three dialogs. If the user ticks it and confirms the action, disable only that prompt. Keep the choice across restarts. Cancelling leaves the setting unchanged.
+
+Preserve the protections for pinned tabs and locked terminals. Even with window or quit confirmation disabled, warn separately before discarding unsaved edits or cancelling unfinished transfers.
+
+**Verification.** On macOS, open two windows with active SSH sessions. Disable window close confirmation and press `⌘Q`. The quit prompt should appear once. Tick the checkbox and cancel. Both windows should remain open and pressing `⌘Q` again should bring back the prompt.
+
+- [x] Windows 11 and Linux - 0.4.6 GPUI tests verified independent prompts, cancellation, persistence, the separate multiple-tab prompt and protections for pinned tabs, locked terminals, unsaved edits and active transfers.
+- [ ] macOS - with two SSH windows and window confirmation off, press **⌘Q**, tick **Don't ask again** and cancel. Check that both sessions remain open and only one prompt appears on retry.
+- [ ] macOS - confirm each [close action](docs/USER_GUIDE.md#close-confirmations) separately with the checkbox ticked. Restart and check that only the chosen prompts are disabled. Re-enable them in settings. Check the protections for multiple tabs, pinned tabs, locked terminals, edits and transfers.
+
+### Focus the close confirmation in an inactive window
+
+**CHECKING**
+
+Clicking the red close button in an inactive macOS window can show the confirmation while another app still has keyboard focus. When a user clicks the window's close button and confirmation is required, activate that Itinavis window and focus the dialog immediately. Keep the existing confirmation settings and return focus to the previous control on cancellation.
+
+**Verification.** On macOS, leave a session open, switch to another application and click the red close button without first activating Itinavis. Press `Esc` immediately. The dialog should close and the session should remain open. Repeat with two Itinavis windows and check that only the targeted window receives focus. Check the equivalent title bar action on Windows and Linux.
+
+- [x] Windows 11 - in 0.4.6 with two CMD windows, `WM_CLOSE` activated the requested window and its dialog. **Esc** dismissed the dialog and kept both sessions open.
+- [x] Linux - on Debian 12 under X11, closing an inactive window focused its dialog. After **Esc** the terminal accepted input again. The 0.4.6 GPUI tests also verified focus restoration.
+- [ ] macOS - switch to another application, click the inactive Itinavis window's red close button and press **Esc** immediately. Check that the session stays open and the previous control accepts input. Repeat with two Itinavis windows.
+
+### Confirming permanent deletion with the keyboard
+
+**CHECKING**
+
+After pressing `F8` or `Delete`, users currently have to tick a checkbox to confirm permanent deletion. Remove that requirement.
+
+- Show the dialog by default and list the affected files and folders. Make the **Confirm** button and the warning that deletion cannot be undone prominent. Once the list is ready, focus **Confirm** so a single press of `Enter` confirms deletion. `Esc` cancels.
+- Add an optional **Don't ask again for permanent deletion** checkbox, initially unchecked. Let users reach it with `Tab` and toggle it with `Space`. Save the choice only when they confirm.
+- Add **Confirm permanent deletion** to **Settings > Transfers and deletion**. Selecting **Don't ask again** turns this setting off. Users can turn it off or back on in settings. Save the choice across restarts.
+- When confirmation is off, skip the dialog for permanent deletion. Keep the current choice of deletion method and the preflight checks. If moving items to the trash fails, stop the operation.
+
+**Verification.** On an SFTP server without trash support, select a disposable test file, press `F8`, tick the checkbox and press `Esc`. The file should remain and the next attempt should still prompt. Tick the checkbox again and confirm with `Enter`. After restarting Itinavis, press `F8` on another test file. It should be deleted without a prompt. Turn confirmation back on in settings and check that the prompt returns.
+
+- [x] Windows 11 and Linux - 0.4.6 with loopback OpenSSH verified **Tab**, **Space**, **Esc**, **Enter**, persistence and restoring the SFTP prompt. Preflight still ran with confirmation off.
+- [ ] macOS - use disposable SFTP files. Tick the checkbox with **Tab** and **Space** and press **Esc**. Retry and confirm with **Enter**. After a restart, **F8** should delete the next test file without prompting. Re-enable confirmation and check that the prompt returns.
+- [ ] macOS - check that local deletion still offers the trash and a trash failure stops the operation without deleting the file permanently.
+
+### Default terminal font size
+
+**CHECKING**
+
+On macOS, large terminal text can leave too few rows and columns visible. **Settings > Terminal** lets users choose a font, but the size control is only available in SSH settings.
+
+- Add **Font size** next to **Terminal font**. Let users choose a size from 8 to 96 pixels, preview sample text and restore the default. Save the choice across restarts.
+- Apply the size to open and new local and SSH terminals without reconnecting. An explicit size in an SSH profile takes precedence over the server list defaults, which take precedence over the application setting. Show which setting determines the size when an override applies.
+
+- [x] Windows 11 and Linux - 0.4.6 tests checked the 8 to 96 pixel limits, persistence, reset to 14 pixels and the precedence of profile, server list and application settings.
+- [ ] macOS - in **Settings > Terminal**, check the preview, limits, reset and persistence after a restart. Change the application, list and profile sizes. Compare the size and source in the menus of existing and new tabs. SSH sessions should stay connected.
+
+### Quick font size changes in a terminal tab
+
+**CHECKING**
+
+Let users enlarge, reduce or reset text directly in the active terminal. Show these actions, their shortcuts and the current size in the terminal context menu. Changes apply only to that tab. Reset restores the size from the profile or settings.
+
+| Action | macOS | Windows and Linux |
+| --- | --- | --- |
+| Increase font size | `⌘+` or `⌘=` | `Ctrl++` or `Ctrl+=` |
+| Decrease font size | `⌘-` | `Ctrl+-` |
+| Reset font size | `⇧⌘0` | `Ctrl+0` |
+| Adjust with the mouse wheel or trackpad | Hold `⌘` and scroll | Hold `Ctrl` and scroll |
+
+Keep `⌘0` for tab selection on macOS. Handle zoom gestures locally without sending input to the shell or scrolling terminal history. Recalculate rows and columns so the cursor and selection stay aligned with the text.
+
+**Verification.** On macOS, open a local terminal and an SSH tab with a profile-specific size side by side. Reduce the application font size. More text should fit in the local pane while the SSH tab keeps its size. Zoom the SSH tab and reset it. The profile size should return without interrupting the session or changing the local pane.
+
+- [x] Windows 11 and Linux - 0.4.6 tests verified shortcuts, scrolling with a modifier, grid size, selection, cursor position and reset. In a Linux terminal, `stty size` changed from 10 × 112 to 9 × 98 after zooming in and returned to 10 × 112 after reset.
+- [ ] macOS - test the menu, **⌘+**, **⌘=**, **⌘-** and trackpad scrolling with **⌘** in an SSH tab. Check the grid with `stty size`, the selection and cursor. Only that tab should resize. Check that the shell receives no input and history stays in place. **⇧⌘0** should restore the profile size and **⌘0** should select a tab.
 
 ## 0.4.7 - Editor and disk usage improvements
 
