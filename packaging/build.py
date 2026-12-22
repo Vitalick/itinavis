@@ -191,7 +191,7 @@ def stage_package(stage, release, target, version, packages, modules):
                     CFBundleIdentifier="io.github.Vitalick.itinavis", CFBundleInfoDictionaryVersion="6.0",
                     CFBundleVersion=number, CFBundleShortVersionString=number, CFBundlePackageType="APPL",
                     CFBundleExecutable="itinavis-ui", CFBundleIconFile="Itinavis.icns", NSHighResolutionCapable=True,
-                    NSAppleEventsUsageDescription="Itinavis asks Finder to open the Trash and uses Finder and System Events to show menus for selected files and drives.")
+                    NSAppleEventsUsageDescription="Itinavis asks Finder to open the Trash or show Get Info when you choose those commands.")
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
         (contents / "Resources").mkdir()
         (contents / "Resources/Itinavis.icns").write_bytes(mac_icon())

@@ -232,11 +232,10 @@ Click a drive button or use the selector for more drives. The active drive shows
 **Context menus on macOS**
 
 1. Open **Settings > File panes > Mouse and keys > File, folder and drive context menu**. The default **Itinavis menu** needs no additional permissions. This choice is independent of the file pane layout.
-2. Right-click a local file. **Properties** opens the Itinavis dialog. To request Finder’s menu once for the selected files, folder or drive, choose **Open System Menu**. This leaves your preference unchanged.
-3. To always use Finder for those items, select **Original Finder menu**. Click **Request Access…** and allow Itinavis to control **Finder** and **System Events**. If you previously denied access, click **Automation…**, expand Itinavis and enable both permissions. If Itinavis is missing from this list, request access from the app first.
-4. Click **Accessibility…** and enable Itinavis in System Settings. If the app is missing from this list, click **+** and select the installed app. Return to Itinavis, click **OK** and right-click a file.
-5. Check that Finder selects the items and opens their menu in its window. In **List** and **Columns** views, Itinavis uses **⌃Return**. In **Icons** and **Gallery** views, Itinavis right-clicks a selected icon. If the selection changes or Finder loses focus, try again from Itinavis.
-6. macOS handles **Get Info** and **Quick Look** in this menu. To return to the app’s commands, choose **Itinavis menu** and click **OK**.
+2. Right-click a local file. In the Itinavis menu, **Properties** opens the Itinavis dialog. To use the macOS menu once for the selected files, folder or drive, choose **Open System Menu**.
+3. To show it directly on a right-click or two-finger click, select **macOS menu** and click **OK**. Earlier builds called this option **Original Finder menu**. Your choice carries over when you update.
+4. Check that the menu appears at the pointer in Itinavis. Displaying it requires neither Accessibility nor Automation access. Press **Esc** to close it and keep the selection.
+5. For a single file, choose **Open With** to see compatible apps. **Quick Look** uses the system preview. If you choose **Get Info**, macOS may ask for permission to control Finder. To use extensions available only inside Finder, choose **Show in Finder**.
 
 Search, size maps and batch rename open beside the source folder in the same tab strip. Click a tab to switch back and forth. You can drag each tab independently.
 
@@ -275,14 +274,14 @@ Each search and size map has its own tab. Switch to another tab or press **Esc**
 
 ### Drive context menu
 
-In a local pane you can open a drive menu without changing folders. The full Finder menu needs the permissions described under **Context menus on macOS**. On Linux, device operations require GIO and the `gio` utility.
+In a local pane you can open a drive menu without changing folders. On Linux, device operations require GIO and the `gio` utility.
 
 1. Press **Alt+D** to open **Choose drive**. In **Places** and **File Explorer**, the button to the left of the path opens the same list. You can also find the drive on the tile strip, in the sidebar or in **This computer**.
 2. Right-click or two-finger click the drive. In **This computer**, you can also select a drive with the arrow keys and press **Shift+F10**. The gear on the right opens the Itinavis settings for the drive name and icon.
-3. Windows opens the classic File Explorer menu with **Eject** when available. On macOS, the Itinavis menu offers **Open in New Tab**, **Properties** and **Open System Menu**. With **Original Finder menu** selected, Itinavis requests the volume menu in Finder directly. Check the volume name next to **Eject** before ejecting. On Linux, Itinavis offers file manager commands and **Unmount**, **Eject** and **Safely remove drive** when available for that volume.
-4. Press **Esc** to close the context menu. If you started in **Choose drive**, the list stays open on Windows and Linux and with the Itinavis menu on macOS. Use the arrow keys to select another drive or press **Esc** again to close the list. Check that the original folder is still open.
+3. Windows opens the classic File Explorer menu with **Eject** when available. On macOS, the Itinavis menu offers **Open in New Tab**, **Properties** and **Open System Menu**. With **macOS menu** selected, the native volume menu appears over Itinavis. Check the volume name next to **Eject** before ejecting. On Linux, Itinavis offers file manager commands and **Unmount**, **Eject** and **Safely remove drive** when available for that volume.
+4. Press **Esc** to close the context menu. If you started in **Choose drive**, the list stays open. Use the arrow keys to select another drive or press **Esc** again to close the list. Check that the original folder is still open.
 
-On Windows and Linux, right-click the drive selector to open the current drive’s menu. On Windows, **This computer** and **Recycle Bin** have their own system menus, including in the **Choose drive** list.
+Right-click the drive selector to open the current drive’s menu. On Windows, **This computer** and **Recycle Bin** have their own system menus, including in the **Choose drive** list.
 
 On Linux, **Open in file manager** opens the selected volume, **Copy path** copies its mount point and **Properties** requires a file manager that supports FileManager1. If the system refuses to unmount a volume, Itinavis shows the reason and keeps the volume in the list.
 

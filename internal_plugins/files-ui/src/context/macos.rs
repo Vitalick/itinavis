@@ -1,73 +1,229 @@
-//! Itinavis renders its own commands. Only Finder can present a Finder menu.
+//! The AppKit menu opens in Itinavis. Finder is only addressed by explicit
+//! commands such as Show in Finder and Get Info.
 use super::*;
-use gpui_kit::component::WindowExt;
-use objc2_app_kit::NSWorkspace;
-use objc2_foundation::{NSArray, NSURL};
+use block2::RcBlock;
+use objc2::{MainThreadMarker, rc::Retained};
+use objc2_app_kit::{NSEvent, NSWorkspace, NSWorkspaceOpenConfiguration};
+use objc2_foundation::{NSArray, NSDictionary, NSError, NSURL};
+use std::{process::Command, ptr::NonNull};
 
-mod access;
-pub use access::finder_access_buttons;
+pub(crate) mod native;
+use native::{Action, Target};
 
-fn show_in_finder(paths: &[PathBuf]) -> bool {
-    // Never interpolate a path into JavaScript. Finder must confirm the same
-    // selection before requesting the context menu, including for a single volume.
-    !paths.is_empty()
-        && paths
-            .iter()
-            .all(|p| p.is_absolute() && p.to_str().is_some())
-        && std::process::Command::new("/usr/bin/osascript")
-            .args(["-l", "JavaScript", "-e", include_str!("finder.js"), "--"])
+fn file_urls(paths: &[PathBuf]) -> Option<Retained<NSArray<NSURL>>> {
+    if paths.is_empty() || paths.iter().any(|p| !p.is_absolute()) {
+        return None;
+    }
+    let urls = paths
+        .iter()
+        .map(NSURL::from_file_path)
+        .collect::<Option<Vec<_>>>()?;
+    Some(NSArray::from_retained_slice(&urls))
+}
+
+fn failed() -> String {
+    label("settings.context_menu.failed")
+}
+
+// Pass file names as arguments, never as AppleScript source. Get Info opens
+// the system inspector without changing Finder's selection.
+const GET_INFO: &str = r#"on run paths
+    repeat with p in paths
+        set f to (POSIX file (contents of p)) as alias
+        tell application "Finder" to open information window of f
+    end repeat
+end run"#;
+
+fn inspect(paths: &[PathBuf], info: bool) -> Result<(), String> {
+    let output = if info {
+        Command::new("/usr/bin/osascript")
+            .args(["-e", GET_INFO, "--"])
             .args(paths)
             .output()
-            .is_ok_and(|out| out.status.success() && out.stdout.trim_ascii() == b"shown")
+    } else {
+        Command::new("/usr/bin/qlmanage")
+            .arg("-p")
+            .args(paths)
+            .output()
+    }
+    .map_err(|e| e.to_string())?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let detail = String::from_utf8_lossy(&output.stderr);
+    if info && detail.contains("(-1743)") {
+        return Err(label("settings.context_menu.info_denied"));
+    }
+    Err(format!("{} {}", failed(), detail.trim()))
 }
 
 impl FilePane {
-    pub(crate) fn request_finder_menu(
-        &self,
-        paths: Vec<PathBuf>,
-        win: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let job = cx.background_spawn(async move { show_in_finder(&paths) });
-        cx.spawn_in(win, async move |owner, cx| {
-            if job.await {
-                return;
-            }
-            let _ = owner.update_in(cx, |_, win, cx| {
-                win.open_dialog(cx, |dialog, _, _| {
-                    let message = label("settings.context_menu.failed");
-                    dialog
-                        .title(label("settings.context_menu.finder"))
-                        .child(
-                            div()
-                                .id("finder-menu-error")
-                                .role(Role::Status)
-                                .aria_label(message.clone())
-                                .child(message),
-                        )
-                        .child(finder_access_buttons())
-                });
-            });
-        })
-        .detach();
-    }
-
-    pub(super) fn finder_menu(
+    pub(super) fn macos_file_menu(
         &self,
         path: Option<&Path>,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        // A click on blank space has no selected Finder item. Never target
-        // the enclosing directory with file operations in its place.
-        let Some(path) = path else { return false };
-        let paths = self
+        let (Some(path), Some(mtm)) = (path, MainThreadMarker::new()) else {
+            return false;
+        };
+        let paths: Vec<_> = self
             .menu_paths(Some(path))
             .into_iter()
             .map(Path::to_owned)
             .collect();
-        self.request_finder_menu(paths, win, cx);
+        if paths.is_empty() || paths.iter().any(|p| !p.is_absolute()) {
+            return false;
+        }
+        let folder = self.folder.path.clone();
+        let marks = self.marked.clone();
+        let path = path.to_owned();
+        let writable = self.writable();
+        let at = NSEvent::mouseLocation();
+        // Tracking a menu and running a native alert both enter AppKit's event
+        // loop. Don't hold a GPUI window or pane borrow across either call.
+        cx.spawn_in(win, async move |owner, cx| {
+            let Some(action) = native::choose(mtm, at, &paths, Target::Files { writable }) else {
+                return;
+            };
+            let valid = |pane: &FilePane, path: &Path, paths: &[PathBuf]| {
+                pane.ready()
+                    && pane.folder.source.local_staging()
+                    && !pane.folder.source.is_remote()
+                    && pane.folder.path == folder
+                    && pane.marked == marks
+                    && !pane.nested_map_selection()
+                    && pane.current().is_some_and(|e| e.path == path)
+                    && pane
+                        .menu_paths(Some(path))
+                        .iter()
+                        .copied()
+                        .eq(paths.iter().map(PathBuf::as_path))
+            };
+            if action == Action::Rename {
+                if !owner
+                    .update(cx, |p, _| valid(p, &path, &paths) && p.writable())
+                    .unwrap_or(false)
+                {
+                    return;
+                }
+                let Some(destination) = native::rename_destination(mtm, &path) else {
+                    return;
+                };
+                let _ = owner.update(cx, |p, cx| {
+                    if valid(p, &path, &paths) && p.writable() {
+                        let job =
+                            cx.background_spawn(async move { native::rename(&path, &destination) });
+                        p.watch_mac_action(job, true, cx);
+                    }
+                });
+                return;
+            }
+            let _ = owner.update(cx, |p, cx| {
+                if valid(p, &path, &paths) {
+                    p.run_mac_action(action, paths, cx);
+                }
+            });
+        })
+        .detach();
         true
+    }
+
+    fn watch_mac_action(
+        &self,
+        job: Task<Result<(), String>>,
+        reload: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let folder = self.folder.path.clone();
+        cx.spawn(async move |owner, cx| {
+            let result = job.await;
+            let _ = owner.update(cx, |p, cx| {
+                if p.folder.path != folder {
+                    return;
+                }
+                if reload && p.ready() {
+                    p.reload(cx);
+                }
+                if let Err(message) = result {
+                    p.error = Some(message);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn run_mac_action(
+        &mut self,
+        action: Action,
+        paths: Vec<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(urls) = file_urls(&paths) else {
+            return;
+        };
+        let ws = NSWorkspace::sharedWorkspace();
+        match action {
+            Action::Open => {
+                for url in &*urls {
+                    if !ws.openURL(&url) {
+                        self.error = Some(failed());
+                        cx.notify();
+                        break;
+                    }
+                }
+            }
+            Action::OpenWith(app) => {
+                if let Some(app) = NSURL::from_directory_path(app) {
+                    ws.openURLs_withApplicationAtURL_configuration_completionHandler(
+                        &urls,
+                        &app,
+                        &NSWorkspaceOpenConfiguration::configuration(),
+                        None,
+                    );
+                }
+            }
+            Action::Reveal => ws.activateFileViewerSelectingURLs(&urls),
+            Action::Info | Action::QuickLook => {
+                let job =
+                    cx.background_spawn(async move { inspect(&paths, action == Action::Info) });
+                self.watch_mac_action(job, false, cx);
+            }
+            Action::Copy => cx.emit(PaneEvent::CopyLocalFiles(ExternalPaths(paths.into()))),
+            Action::CopyPath => {
+                let text = paths
+                    .iter()
+                    .map(|p| p.to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+            }
+            Action::Trash | Action::Duplicate if self.writable() => {
+                let (send, recv) = async_channel::bounded(1);
+                let done = RcBlock::new(
+                    move |_: NonNull<NSDictionary<NSURL, NSURL>>, error: *mut NSError| {
+                        // SAFETY: AppKit supplies nil or a borrowed NSError valid for the callback.
+                        let result = match unsafe { error.as_ref() } {
+                            Some(e) => Err(e.localizedDescription().to_string()),
+                            None => Ok(()),
+                        };
+                        let _ = send.try_send(result);
+                    },
+                );
+                if action == Action::Trash {
+                    ws.recycleURLs_completionHandler(&urls, Some(&done));
+                } else {
+                    ws.duplicateURLs_completionHandler(&urls, Some(&done));
+                }
+                let job = cx.background_spawn(async move {
+                    recv.recv().await.unwrap_or_else(|_| Err(failed()))
+                });
+                self.watch_mac_action(job, true, cx);
+            }
+            // The picker owns Share. The caller handles Rename and Eject.
+            Action::Rename | Action::Share | Action::Eject | Action::Trash | Action::Duplicate => {}
+        }
     }
 
     pub(crate) fn mac_file_actions(
@@ -123,7 +279,7 @@ impl FilePane {
                             }
                         }
                         _ => {
-                            pane.finder_menu(Some(&target), win, cx);
+                            pane.macos_file_menu(Some(&target), win, cx);
                         }
                     }
                 });
@@ -135,37 +291,26 @@ impl FilePane {
 
 #[cfg(test)]
 mod tests {
-    use super::{PaneOptions, PathBuf, show_in_finder};
+    use super::{PaneOptions, PathBuf, file_urls};
 
     #[test]
-    fn finder_menu_requires_an_explicit_choice() {
+    fn native_menu_is_opt_in_and_preserves_every_url() {
         let options: PaneOptions = serde_json::from_str("{}").unwrap();
         assert!(!options.system_context_menu);
         let options: PaneOptions = serde_json::from_str(r#"{"system_context_menu":true}"#).unwrap();
         assert!(options.system_context_menu);
-        assert!(!show_in_finder(&[]));
-        assert!(!show_in_finder(&[PathBuf::from("relative")]));
-    }
-
-    #[test]
-    fn finder_menu_targets_only_the_confirmed_selection_in_each_view() {
-        // Run the shipping script with local doubles for both applications.
-        // No real Finder windows, keystrokes or permission requests.
-        let script = concat!(
-            "function withFinder(Application, $, delay, Ref) {\n",
-            include_str!("finder.js"),
-            "\nreturn run;\n}\n",
-            include_str!("macos/finder_test.js")
+        assert!(file_urls(&[]).is_none());
+        assert!(file_urls(&[PathBuf::from("/tmp/foo"), PathBuf::from("relative")]).is_none());
+        let paths = [
+            PathBuf::from("/tmp/a #1.txt"),
+            PathBuf::from("/tmp/путь 50%.txt"),
+        ];
+        let urls = file_urls(&paths).unwrap();
+        assert_eq!(
+            urls.iter()
+                .map(|url| url.to_file_path().unwrap())
+                .collect::<Vec<_>>(),
+            paths
         );
-        let out = std::process::Command::new("/usr/bin/osascript")
-            .args(["-l", "JavaScript", "-e", script])
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        assert_eq!(out.stdout.trim_ascii(), b"ok");
     }
 }

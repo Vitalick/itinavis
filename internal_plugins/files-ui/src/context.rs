@@ -71,7 +71,7 @@ impl FilePane {
         }
         #[cfg(target_os = "macos")]
         {
-            self.use_system_menu() && self.finder_menu(path, win, cx)
+            self.use_system_menu() && self.macos_file_menu(path, win, cx)
         }
         #[cfg(windows)]
         {

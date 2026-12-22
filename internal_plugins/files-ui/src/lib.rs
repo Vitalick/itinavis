@@ -57,8 +57,6 @@ mod filter;
 pub use file_drag::{DraggedFiles, DropSource, ExternalHover, FileDrag, FolderDrop};
 pub use filter::FilterMode;
 mod context;
-#[cfg(target_os = "macos")]
-pub use context::macos::finder_access_buttons;
 mod navigation;
 mod selection;
 #[cfg(windows)]

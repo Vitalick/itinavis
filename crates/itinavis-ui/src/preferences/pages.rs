@@ -318,34 +318,17 @@ impl Preferences {
 
     #[cfg(target_os = "macos")]
     fn mac_context_menu(&self, cx: &Context<Self>) -> Field {
-        let finder = self.options().system_context_menu;
-        let field = self.choice(
+        self.choice(
             "settings.context_menu.mac_title",
             [
                 ("settings.context_menu.app", false),
-                ("settings.context_menu.finder", true),
+                ("settings.context_menu.macos", true),
             ],
-            finder,
+            self.options().system_context_menu,
             |p, v| p.edit(|o| o.system_context_menu = v),
             cx,
-        );
-        if !finder {
-            return field.hint("settings.context_menu.mac_hint", cx);
-        }
-        let mut field = field.hint("settings.context_menu.finder_hint", cx);
-        field.keys.extend([
-            "settings.context_menu.request",
-            "settings.context_menu.accessibility",
-            "settings.context_menu.automation",
-        ]);
-        field.element = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(field.element)
-            .child(itinavis_files_ui::finder_access_buttons())
-            .into_any_element();
-        field
+        )
+        .hint("settings.context_menu.mac_hint", cx)
     }
 
     pub(super) fn check(

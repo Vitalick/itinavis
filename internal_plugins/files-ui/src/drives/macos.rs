@@ -1,6 +1,9 @@
 use super::*;
+use crate::context::macos::native::{self, Action, Target};
 use gpui_kit::component::WindowExt;
+use objc2::MainThreadMarker;
 use objc2::rc::autoreleasepool;
+use objc2_app_kit::NSEvent;
 use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{NSNumber, NSURL, NSURLVolumeIsEjectableKey};
 
@@ -119,6 +122,54 @@ fn volume_info(drive: &Drive, win: &mut Window, cx: &mut App) {
 }
 
 impl FilePane {
+    fn macos_drive_menu(&self, drive: Drive, win: &mut Window, cx: &mut Context<Self>) {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let at = NSEvent::mouseLocation();
+        let picker = self.drives.picker_id();
+        let check = drive.clone();
+        let job = cx.background_spawn(async move { ejectable(&check) });
+        cx.spawn_in(win, async move |owner, cx| {
+            let removable = job.await;
+            let current = |pane: &FilePane| {
+                pane.drives.picker_id() == picker
+                    && pane
+                        .drives
+                        .items
+                        .iter()
+                        .any(|d| catalog::same_mount(d, &drive))
+            };
+            if !owner
+                .update_in(cx, |pane, win, _| win.is_window_active() && current(pane))
+                .unwrap_or(false)
+            {
+                return;
+            }
+            // Escape dismisses only the native popup and leaves the picker in place.
+            let Some(action) = native::choose(
+                mtm,
+                at,
+                std::slice::from_ref(&drive.root),
+                Target::Volume { removable },
+            ) else {
+                return;
+            };
+            let _ = owner.update(cx, |pane, cx| {
+                if !current(pane) {
+                    return;
+                }
+                pane.close_drive_picker(picker, cx);
+                if action == Action::Eject {
+                    pane.remove_volume(drive.clone(), eject, cx);
+                } else {
+                    pane.run_mac_action(action, vec![drive.root.clone()], cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn show_drive_context(
         &mut self,
         root: &Path,
@@ -131,8 +182,7 @@ impl FilePane {
         let picker = self.drives.picker_id();
         self.drives.desktop = None;
         if self.options.system_context_menu {
-            self.close_drive_picker(picker, cx);
-            self.request_finder_menu(vec![drive.root], win, cx);
+            self.macos_drive_menu(drive, win, cx);
             return;
         }
         let at = win.mouse_position();
@@ -207,11 +257,9 @@ impl FilePane {
                                                 });
                                             }
                                             Eject => pane.remove_volume(drive.clone(), eject, cx),
-                                            SystemMenu => pane.request_finder_menu(
-                                                vec![drive.root.clone()],
-                                                win,
-                                                cx,
-                                            ),
+                                            SystemMenu => {
+                                                pane.macos_drive_menu(drive.clone(), win, cx)
+                                            }
                                         }
                                     });
                                 }));

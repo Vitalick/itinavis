@@ -667,7 +667,7 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
     let (context_menu, system) = if cfg!(target_os = "macos") {
         (
             "settings.context_menu.mac_title",
-            "settings.context_menu.finder",
+            "settings.context_menu.macos",
         )
     } else {
         ("settings.context_menu.title", "settings.context_menu.shell")
@@ -700,7 +700,7 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
             "settings.context_menu.accessibility",
             "settings.context_menu.automation",
         ] {
-            assert!(win.find(id).visible(), "{id}");
+            assert!(win.try_find(id).is_none(), "{id}");
         }
     })
     .unwrap();
