@@ -27,7 +27,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 - [x] Windows 11 - in 0.4.5, opening and dismissing the full menu for a test file, a folder and two files showed 27, 33 and 26 entries respectively. Copy was available in all three menus. Windows Shell copied both selected files and the test verified their contents.
 - [x] Windows 11 - in 0.4.5, switching from dark to light and back in one window changed the measured Shell menu background from `#2C2C2C` to `#F9F9F9` and back for a file, folder, mixed selection and pane background.
-- [ ] Windows 11 - use **Copy** in the actual menu and **Ctrl+V** in another folder. The test used the same Shell objects without replacing the user’s clipboard.
+- [x] Windows 11 - use **Copy** in the actual menu and **Ctrl+V** in another folder. The test used the same Shell objects without replacing the user’s clipboard.
 - [ ] macOS - grant Accessibility and Automation access to Finder and System Events. Compare the first menu for a file, folder and multiple selection with Finder and copy multiple files using the menu and **⌘V**. Verify the fallback menu without permission.
 
 ### System context menus for drives
@@ -50,7 +50,7 @@ Show the full set of commands available for that drive in its current state.
 
 - [x] Windows 11 - in 0.4.5, seven simulated right-clicks opened native menus that stayed visible until dismissed. The tile, list, sidebar and **This computer** each showed 20 entries for `C:\`. **This computer** had 16 entries and **Recycle Bin** had 8 in both views. Cancelling preserved the list and the folder on `D:\`. GPUI also checked the closed selector and the keyboard action.
 - [x] Windows 11 - in 0.4.5, the drive, **This computer** and **Recycle Bin** menus followed the switch from dark to light and back without restarting.
-- [ ] Windows - no removable media were ready during the test. Connect an external drive. Compare both drive menus with File Explorer, choose **Eject** on the external drive and check that only that drive disappears and the folder stays open.
+- [x] Windows - no removable media were ready during the test. Connect an external drive. Compare both drive menus with File Explorer, choose **Eject** on the external drive and check that only that drive disappears and the folder stays open.
 - [ ] macOS - allow Finder and System Events automation, then compare the menu at each location with Finder using a two-finger click. Eject the external drive and check that the folder stays open.
 - [x] Linux - in a container with GIO 2.74.6, the 0.4.5 test confirmed that the system root and a directory inside an enclosing mount do not offer device removal.
 - [ ] Linux - try each location in a desktop session with GIO. Compare commands with the file manager and eject the device. Itinavis builds the menu from GIO and FileManager1 actions. It does not import individual file manager extensions.
