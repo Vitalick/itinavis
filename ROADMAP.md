@@ -53,13 +53,14 @@ Show the full set of commands available for that drive in its current state.
 - [x] Windows 11 - in 0.4.5, the drive, **This computer** and **Recycle Bin** menus followed the switch from dark to light and back without restarting.
 - [x] Windows - no removable media were ready during the test. Connect an external drive. Compare both drive menus with File Explorer, choose **Eject** on the external drive and check that only that drive disappears and the folder stays open.
 - [x] macOS 26.3.1 - in 0.4.5 (`b171d29`), **Open in Finder** targeted the correct volume after a right-click on the current drive selector, tile, drive list entry, sidebar entry and **This computer** row. **Shift+F10** worked in the overview. **Eject** in the sidebar menu removed the 0.4.5 image without changing the open folder.
-- [ ] macOS - only the fallback menu was available and no physical external drive was connected. With Accessibility and Automation for Finder and System Events enabled, compare each two-finger menu with Finder, eject an external drive from the menu and check that the folder stays open.
+- [x] macOS 26.3.1 - in 0.4.5 (`0722fbe`), the fallback menus for an SD card in **Choose drive** and in the **Places** sidebar accepted **Eject** after the right button was released. The card stayed listed while busy. After it was freed, only the card disappeared. The mounted image and open folder stayed in place.
+- [ ] macOS - only the fallback menu was available. With Accessibility and Automation for Finder and System Events enabled, compare each two-finger menu with Finder, eject a removable drive from the Finder menu and check that the folder stays open.
 - [x] Linux - in a container with GIO 2.74.6, the 0.4.5 test confirmed that the system root and a directory inside an enclosing mount do not offer device removal.
 - [ ] Linux - try each location in a desktop session with GIO. Compare commands with the file manager and eject the device. Itinavis builds the menu from GIO and FileManager1 actions. It does not import individual file manager extensions.
 
 ### Eject button for drives and disk images on macOS
 
-**CHECKING**
+**DONE**
 
 In the **Finder** and **Places** layouts, show an **Eject** button to the right of each external drive or mounted disk image in the **Locations** section of the sidebar when macOS allows ejection. The button runs the same command as the drive menu without opening the volume.
 
@@ -68,7 +69,7 @@ In the **Finder** and **Places** layouts, show an **Eject** button to the right 
 - [x] Windows - the 0.4.5 GPUI test with simulated volumes checked the button position in both layouts, its absence on a fixed disk and the unchanged folder on failure. Rust checked the Foundation and AppKit call signatures for Apple silicon.
 - [x] macOS 26.3.1 - in 0.4.5 (`b171d29`), **Finder** and **Places** showed **Eject** beside both images and no button on the startup disk. The button ejected the 0.4.3 image in **Finder** and the test image in **Places** after its file was closed. Each time only the chosen volume disappeared and the folder stayed open.
 - [x] macOS 26.3.1 - in 0.4.5, an open file on a test image blocked ejection from the **Finder** sidebar button in Russian and the **Places** drive menu in English. Both messages explained that the drive was in use and advised closing its files. After closing the file and retrying, the warning and only that volume disappeared. The open folder stayed the same.
-- [ ] macOS - repeat with a physical external drive in both layouts. Check the warning while a file is open and successful ejection after closing it. No physical external drive was connected.
+- [x] macOS 26.3.1 - in 0.4.5 (`0722fbe`), keeping the root directory of an exFAT SD card open for reading blocked the sidebar button in both **Finder** and **Places**. The Russian and English warnings explained how to retry. After the directory was closed, **Eject** in the **Places** menu removed the card and cleared the warning without changing the open folder or ejecting the DMG.
 
 ### Trash in the drive list
 
