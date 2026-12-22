@@ -273,7 +273,9 @@ In a local pane you can open a drive menu without changing folders. The full Fin
 3. Windows opens the classic File Explorer menu with **Eject** when available. On macOS, Finder shows the selected volume. On Linux, Itinavis offers file manager commands and **Unmount**, **Eject** and **Safely remove drive** when available for that volume.
 4. Press **Esc** to close the context menu. If you started in **Choose drive**, the list stays open on Windows and Linux and with the basic Itinavis menu on macOS. Use the arrow keys to select another drive or press **Esc** again to close the list. Check that the original folder is still open.
 
-On Windows, right-click the drive selector to open the current drive’s menu. **This computer** and **Recycle Bin** have their own system menus, including in the **Choose drive** list.
+On Windows and Linux, right-click the drive selector to open the current drive’s menu. On Windows, **This computer** and **Recycle Bin** have their own system menus, including in the **Choose drive** list.
+
+On Linux, **Open in file manager** opens the selected volume, **Copy path** copies its mount point and **Properties** requires a file manager that supports FileManager1. If the system refuses to unmount a volume, Itinavis shows the reason and keeps the volume in the list.
 
 **Eject a drive or disk image on macOS**
 
