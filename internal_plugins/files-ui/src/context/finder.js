@@ -42,6 +42,9 @@ function run(argv) {
     const finder = Application("Finder")
     const process = Application("System Events").processes.byName("Finder")
     if (!process.exists()) return "unavailable"
+    // Ask both automation targets before changing the frontmost window.
+    // A denied Finder request must leave Itinavis in front to explain access.
+    finder.version()
     const paths = argv.map(normalized).sort()
     const urls = argv.map(path => $.NSURL.fileURLWithPath(path))
     $.NSWorkspace.sharedWorkspace.activateFileViewerSelectingURLs($(urls))

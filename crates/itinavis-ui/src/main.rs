@@ -603,6 +603,15 @@ impl Workspace {
                     workspace.launch_file(file.clone(), *external, win, cx);
                 }
                 PaneEvent::OpenTrash => workspace.open_trash(cx),
+                #[cfg(target_os = "macos")]
+                PaneEvent::OpenLocalTab(root) => {
+                    workspace.create_tab(id, Some(workspace.local.at(root.clone())), win, cx);
+                }
+                #[cfg(target_os = "macos")]
+                PaneEvent::Properties => {
+                    workspace.activate(id, cx);
+                    workspace.perform(menus::Item::Properties, win, cx);
+                }
                 PaneEvent::OpenFile => {
                     workspace.activate(id, cx);
                     if workspace

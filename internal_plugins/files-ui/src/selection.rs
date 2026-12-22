@@ -212,6 +212,13 @@ impl FilePane {
         self.interrupt_navigation(cx);
         if self.ready() && self.current().is_some() && !self.nested_map_selection() {
             self.gestures.reset_range();
+            #[cfg(target_os = "macos")]
+            if self.use_system_menu() {
+                let path = self.current().map(|e| e.path.clone());
+                if self.system_menu(path.as_deref(), win, cx) {
+                    return;
+                }
+            }
             self.cursor_menu.dispatch_action(&ShowContextMenu, win, cx);
         }
     }

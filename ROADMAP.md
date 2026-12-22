@@ -23,12 +23,13 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 **Windows.** With **System menu** enabled, open the full classic File Explorer menu for the selection on the first right-click. Include available shell extensions without a five-command popup or a separate File Explorer window. File, folder and background menus should follow the current light or dark Itinavis theme.
 
-**macOS.** Open Finder’s selection menu with **Share**, **Open With**, **Quick Actions** and **Services** where available. Keep the basic application menu available if automation is denied.
+**macOS.** Use the Itinavis menu by default. **Open System Menu** requests Finder’s own selection menu once. In **Mouse and keys**, allow switching to **Original Finder menu** for every right-click on local files, folders and volumes, independently of the pane layout. Only Finder supplies its menu and runs its actions, including Get Info, Quick Look, Quick Actions and Services. Explain how to grant access if the menu cannot open.
 
 - [x] Windows 11 - in 0.4.5, opening and dismissing the full menu for a test file, a folder and two files showed 27, 33 and 26 entries respectively. Copy was available in all three menus. Windows Shell copied both selected files and the test verified their contents.
 - [x] Windows 11 - in 0.4.5, switching from dark to light and back in one window changed the measured Shell menu background from `#2C2C2C` to `#F9F9F9` and back for a file, folder, mixed selection and pane background.
 - [x] Windows 11 - use **Copy** in the actual menu and **Ctrl+V** in another folder. The test used the same Shell objects without replacing the user’s clipboard.
 - [x] macOS 26.3.1 - in 0.4.5 (`b171d29`) with **System menu** enabled, the first right-click opened the fallback menu. **Show in Finder** selected the correct file and folder. **Copy** on two marked files and **⌘V** in another folder preserved both names (including a space, `#` and `%`) and all bytes.
+- [x] macOS 26.3.1 - in 0.4.5, the English **Finder** layout and Russian **File Explorer** layout both defaulted to the Itinavis menu. **Properties** opened the selected file in Itinavis. Without permissions, **Open System Menu** and **Original Finder menu** showed access instructions. Both shortcuts opened the correct privacy settings. The two marked files stayed marked and changing the menu preserved the layout.
 - [ ] macOS - full Finder menus were unavailable with the current permissions. With Accessibility and Automation for Finder and System Events enabled, compare the first file, folder and multiple-selection menus with Finder and repeat the two-file copy from Finder’s menu.
 
 ### System context menus for drives
@@ -44,7 +45,7 @@ Show the full set of commands available for that drive in its current state.
 | System | Menu to open |
 | --- | --- |
 | Windows | The File Explorer drive menu, including **Eject** when available. Use the current Itinavis theme. |
-| macOS | The Finder volume menu, including **Eject** for external drives and mounted disk images. |
+| macOS | Open the Itinavis drive menu by default. Offer a new tab, volume properties, **Eject** for removable volumes and **Open System Menu**. The Finder menu setting requests the original menu in Finder directly. |
 | Linux | The drive menu from the active desktop environment’s file manager, including the available actions to unmount, eject or safely remove the drive. |
 
 **Verification.** With a folder open on one drive, try the other drive's tile, list entry and sidebar entry. Check the current drive selector and the rows in **This computer** separately.
@@ -56,7 +57,8 @@ Show the full set of commands available for that drive in its current state.
 - [x] macOS 26.3.1 - in 0.4.5 (`b171d29`), **Open in Finder** targeted the correct volume after a right-click on the current drive selector, tile, drive list entry, sidebar entry and **This computer** row. **Shift+F10** worked in the overview. **Eject** in the sidebar menu removed the 0.4.5 image without changing the open folder.
 - [x] macOS 26.3.1 - in 0.4.5 (`0722fbe`), the fallback menus for an SD card in **Choose drive** and in the **Places** sidebar accepted **Eject** after the right button was released. The card stayed listed while busy. After it was freed, only the card disappeared. The mounted image and open folder stayed in place.
 - [x] macOS 26.3.1 - in 0.4.5, the drive button sat beside the path in dark **Places** and light **File Explorer**. After a simulated right-click on the mounted DMG, **Choose drive** stayed open behind the fallback menu. **Esc** returned to the list, the up arrow moved the selection and a second **Esc** closed the list. **Open in Finder** closed both menus and opened the DMG without changing the folder in Itinavis.
-- [ ] macOS - only the fallback menu was available. With Accessibility and Automation for Finder and System Events enabled, compare each two-finger menu with Finder, eject a removable drive from the Finder menu and check that the folder stays open.
+- [x] macOS 26.3.1 - in 0.4.5 the Itinavis menu stayed over **Choose drive** until dismissed with **Esc**. The test image opened in a new tab. **Properties** showed its mount point, device and capacity. The named **Eject** command removed only that image. Both the one-time and default Finder menu requests showed access instructions without permissions.
+- [ ] macOS - with Accessibility and Automation for Finder and System Events enabled, select **Original Finder menu**, compare the two-finger menus with Finder and eject a removable drive. Check that the Itinavis folder stays open.
 - [x] Linux - in a container with GIO 2.74.6, the 0.4.5 test confirmed that the system root and a directory inside an enclosing mount do not offer device removal.
 - [ ] Linux - the GPUI test on macOS covered focus and dismissal for the Linux menu. In a Linux desktop session with GIO, open **Choose drive** beside the path and right-click a drive. Check that releasing the button keeps both menus visible, **Esc** returns to the list and selecting a command dismisses both.
 - [ ] Linux - try each location in a desktop session with GIO. Compare commands with the file manager and eject the device. Itinavis builds the menu from GIO and FileManager1 actions. It does not import individual file manager extensions.

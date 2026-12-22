@@ -22,6 +22,9 @@ bookmarks:
   write_error: "Could not save bookmarks. Reopen the list and try again."
 
 drives:
+  capacity: "Capacity"
+  new_tab: "Open in New Tab"
+  eject_named: "Eject “{name}”"
   actions: "Pane actions and history"
   all: "This computer"
   ancestors: "Parent folders"

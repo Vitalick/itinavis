@@ -188,7 +188,10 @@ impl Preferences {
                     "settings.groups.input"
                 }
                 (Section::Tabs, _) => "settings.groups.display",
-                (Section::Marking, "selection.right_button" | "settings.context_menu.title") => {
+                (Section::Marking, key)
+                    if key == "selection.right_button"
+                        || key.starts_with("settings.context_menu.") =>
+                {
                     "settings.groups.mouse"
                 }
                 (Section::Marking, _) => "settings.groups.keys",
@@ -311,6 +314,37 @@ impl Preferences {
                         }),
                 ),
         )
+    }
+
+    #[cfg(target_os = "macos")]
+    fn mac_context_menu(&self, cx: &Context<Self>) -> Field {
+        let finder = self.options().system_context_menu;
+        let field = self.choice(
+            "settings.context_menu.mac_title",
+            [
+                ("settings.context_menu.app", false),
+                ("settings.context_menu.finder", true),
+            ],
+            finder,
+            |p, v| p.edit(|o| o.system_context_menu = v),
+            cx,
+        );
+        if !finder {
+            return field.hint("settings.context_menu.mac_hint", cx);
+        }
+        let mut field = field.hint("settings.context_menu.finder_hint", cx);
+        field.keys.extend([
+            "settings.context_menu.accessibility",
+            "settings.context_menu.automation",
+        ]);
+        field.element = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(field.element)
+            .child(itinavis_files_ui::finder_access_buttons())
+            .into_any_element();
+        field
     }
 
     pub(super) fn check(
@@ -751,7 +785,9 @@ impl Preferences {
                     cx,
                 )
                 .hint("selection.right_marks_hint", cx),
-                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+                #[cfg(target_os = "macos")]
+                self.mac_context_menu(cx),
+                #[cfg(any(windows, target_os = "linux"))]
                 self.choice(
                     "settings.context_menu.title",
                     [

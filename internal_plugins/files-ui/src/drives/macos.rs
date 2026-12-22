@@ -1,6 +1,6 @@
 use super::*;
-use crate::context::macos::{choose, show_in_finder};
-use objc2::{MainThreadMarker, rc::autoreleasepool};
+use gpui_kit::component::WindowExt;
+use objc2::rc::autoreleasepool;
 use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{NSNumber, NSURL, NSURLVolumeIsEjectableKey};
 
@@ -55,6 +55,69 @@ pub(super) fn eject(drive: &Drive) -> Result<(), String> {
     })
 }
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum VolumeAction {
+    Open,
+    NewTab,
+    OpenFinder,
+    CopyPath,
+    Info,
+    Eject,
+    SystemMenu,
+}
+
+fn volume_actions(drive: &Drive, removable: bool) -> Vec<VolumeAction> {
+    use VolumeAction::*;
+    let mut actions = vec![Open, NewTab, OpenFinder, CopyPath, Info];
+    if removable && drive.root.parent().is_some() {
+        actions.push(Eject);
+    }
+    actions.push(SystemMenu);
+    actions
+}
+
+fn volume_info(drive: &Drive, win: &mut Window, cx: &mut App) {
+    let mut lines = vec![(label("properties.path"), drive.root.display().to_string())];
+    if let Some(device) = &drive.device {
+        lines.push((label("drives.format.id"), device.display().to_string()));
+    }
+    if let Some(space) = drive.space {
+        lines.extend([
+            (label("drives.capacity"), format_size(space.total, false)),
+            (
+                label("drives.used"),
+                format_size(space.total.saturating_sub(space.available), false),
+            ),
+            (label("drives.free"), format_size(space.available, false)),
+        ]);
+    } else {
+        lines.push((label("drives.capacity"), label("drives.unavailable")));
+    }
+    let details = lines
+        .iter()
+        .map(|(key, value)| format!("{key} {value}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    win.open_dialog(cx, move |dialog, _, _| {
+        dialog.title(label("properties.title")).child(
+            div()
+                .id("volume-properties")
+                .role(Role::Status)
+                .aria_label(details.clone())
+                .flex()
+                .flex_col()
+                .gap_2()
+                .children(lines.iter().map(|(key, value)| {
+                    div()
+                        .flex()
+                        .gap_3()
+                        .child(div().w_32().flex_none().child(key.clone()))
+                        .child(div().min_w_0().child(value.clone()))
+                })),
+        )
+    });
+}
+
 impl FilePane {
     pub(super) fn show_drive_context(
         &mut self,
@@ -62,66 +125,102 @@ impl FilePane {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(mtm) = MainThreadMarker::new() else {
-            return;
-        };
         let Some(drive) = self.drives.items.iter().find(|d| d.root == root).cloned() else {
             return;
         };
-        if self.drives.monitor.is_none() {
+        let picker = self.drives.picker_id();
+        self.drives.desktop = None;
+        if self.options.system_context_menu {
+            self.close_drive_picker(picker, cx);
+            self.request_finder_menu(vec![drive.root], win, cx);
             return;
         }
-        let picker = self.drives.picker_id();
-        if picker.is_none() {
-            cx.emit(PaneEvent::FocusList);
-        }
+        let at = win.mouse_position();
         let check = drive.clone();
-        let job = cx.background_spawn(async move {
-            let shown = show_in_finder(vec![check.root.clone()]);
-            (shown, !shown && ejectable(&check))
-        });
+        let job = cx.background_spawn(async move { ejectable(&check) });
         cx.spawn_in(win, async move |owner, cx| {
-            let (shown, removable) = job.await;
-            if shown
-                || !owner
-                    .update_in(cx, |pane, win, _| {
-                        win.is_window_active()
-                            && pane.drives.picker_id() == picker
-                            && pane
-                                .drives
-                                .items
-                                .iter()
-                                .any(|d| catalog::same_mount(d, &drive))
-                    })
-                    .unwrap_or(false)
-            {
-                return;
-            }
-            let mut items = vec!["files.open_finder", "properties.copy_path"];
-            if removable {
-                items.push("drives.eject");
-            }
-            let Some(key) = choose(mtm, &items).and_then(|i| items.get(i).copied()) else {
-                return;
-            };
-            let _ = owner.update(cx, |pane, cx| {
-                if !pane
-                    .drives
-                    .items
-                    .iter()
-                    .any(|d| catalog::same_mount(d, &drive))
+            let removable = job.await;
+            let _ = owner.update_in(cx, |pane, win, cx| {
+                if !win.is_window_active()
+                    || pane.options.system_context_menu
+                    || pane.drives.picker_id() != picker
+                    || !pane
+                        .drives
+                        .items
+                        .iter()
+                        .any(|d| catalog::same_mount(d, &drive))
                 {
                     return;
                 }
-                pane.close_drive_picker(picker, cx);
-                match key {
-                    "files.open_finder" => cx.open_with_system(&drive.root),
-                    "properties.copy_path" => cx.write_to_clipboard(ClipboardItem::new_string(
-                        drive.root.to_string_lossy().into_owned(),
-                    )),
-                    "drives.eject" => pane.remove_volume(drive, eject, cx),
-                    _ => {}
-                }
+                pane.show_desktop_menu(
+                    at,
+                    |mut menu| {
+                        use VolumeAction::*;
+                        for action in volume_actions(&drive, removable) {
+                            let title = match action {
+                                Open => label("common.open"),
+                                NewTab => label("drives.new_tab"),
+                                OpenFinder => label("files.open_finder"),
+                                CopyPath => label("properties.copy_path"),
+                                Info => label("properties.title"),
+                                Eject => label("drives.eject_named").replace(
+                                    "{name}",
+                                    &drive.root.file_name().unwrap_or_default().to_string_lossy(),
+                                ),
+                                SystemMenu => label("settings.context_menu.open"),
+                            };
+                            if matches!(action, Info | SystemMenu) {
+                                menu = menu.separator();
+                            }
+                            let owner = owner.clone();
+                            let drive = drive.clone();
+                            menu =
+                                menu.item(PopupMenuItem::new(title).on_click(move |_, win, cx| {
+                                    let _ = owner.update(cx, |pane, cx| {
+                                        if pane.drives.picker_id() != picker
+                                            || !pane
+                                                .drives
+                                                .items
+                                                .iter()
+                                                .any(|d| catalog::same_mount(d, &drive))
+                                        {
+                                            return;
+                                        }
+                                        pane.close_drive_picker(picker, cx);
+                                        match action {
+                                            Open => pane.switch_drive(&drive.root, cx),
+                                            NewTab => {
+                                                cx.emit(PaneEvent::OpenLocalTab(drive.root.clone()))
+                                            }
+                                            OpenFinder => cx.open_with_system(&drive.root),
+                                            CopyPath => {
+                                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                                    drive.root.to_string_lossy().into_owned(),
+                                                ))
+                                            }
+                                            Info => {
+                                                // Closing a picker queues FocusList. Let it run before
+                                                // the dialog claims keyboard focus for Escape.
+                                                let drive = drive.clone();
+                                                win.defer(cx, move |win, cx| {
+                                                    volume_info(&drive, win, cx)
+                                                });
+                                            }
+                                            Eject => pane.remove_volume(drive.clone(), eject, cx),
+                                            SystemMenu => pane.request_finder_menu(
+                                                vec![drive.root.clone()],
+                                                win,
+                                                cx,
+                                            ),
+                                        }
+                                    });
+                                }));
+                        }
+                        menu
+                    },
+                    win,
+                    cx,
+                );
             });
         })
         .detach();
@@ -130,7 +229,26 @@ impl FilePane {
 
 #[cfg(test)]
 mod tests {
-    use super::busy;
+    use super::{Drive, DriveKind, VolumeAction, busy, volume_actions};
+
+    #[test]
+    fn volume_commands_depend_on_the_actual_mount() {
+        use VolumeAction::*;
+        let root = Drive::new("/", DriveKind::Local);
+        let external = Drive::new("/Volumes/SD", DriveKind::Removable);
+        assert_eq!(
+            volume_actions(&root, true),
+            [Open, NewTab, OpenFinder, CopyPath, Info, SystemMenu]
+        );
+        assert_eq!(
+            volume_actions(&external, false),
+            [Open, NewTab, OpenFinder, CopyPath, Info, SystemMenu]
+        );
+        assert_eq!(
+            volume_actions(&external, true),
+            [Open, NewTab, OpenFinder, CopyPath, Info, Eject, SystemMenu]
+        );
+    }
 
     #[test]
     fn busy_ejection_codes_are_specific_to_their_error_domain() {

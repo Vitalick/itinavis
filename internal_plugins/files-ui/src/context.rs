@@ -18,7 +18,7 @@ impl FilePane {
         cx.emit(PaneEvent::FocusList);
     }
 
-    fn use_system_menu(&self) -> bool {
+    pub(super) fn use_system_menu(&self) -> bool {
         self.options.system_context_menu
             && self.ready()
             && self.folder.source.local_staging()

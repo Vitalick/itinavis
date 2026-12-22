@@ -664,6 +664,14 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
     assert_eq!(saved.columns_for(1).local.layout, FileLayout::Gallery);
     assert!(saved.pane_options(0).show_hidden && saved.pane_options(0).selection.cursor.mono);
     assert!(!saved.pane_options(1).selection.cursor.mono);
+    let (context_menu, system) = if cfg!(target_os = "macos") {
+        (
+            "settings.context_menu.mac_title",
+            "settings.context_menu.finder",
+        )
+    } else {
+        ("settings.context_menu.title", "settings.context_menu.shell")
+    };
     actions(
         cx,
         &[
@@ -673,10 +681,10 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
             "settings.sections.drives",
             "settings.drives.always_root",
             "settings.sections.marking",
-            "settings.context_menu.title",
+            context_menu,
             "settings.context_menu.app",
-            "settings.context_menu.title",
-            "settings.context_menu.shell",
+            context_menu,
+            system,
             "settings.sections.tabs",
             "settings.tabs.show",
             "settings.tabs.legacy",

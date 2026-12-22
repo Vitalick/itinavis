@@ -57,6 +57,8 @@ mod filter;
 pub use file_drag::{DraggedFiles, DropSource, ExternalHover, FileDrag, FolderDrop};
 pub use filter::FilterMode;
 mod context;
+#[cfg(target_os = "macos")]
+pub use context::macos::finder_access_buttons;
 mod navigation;
 mod selection;
 #[cfg(windows)]
@@ -101,6 +103,10 @@ pub enum PaneEvent {
     Selection,
     OpenFile,
     OpenTrash,
+    #[cfg(target_os = "macos")]
+    OpenLocalTab(PathBuf),
+    #[cfg(target_os = "macos")]
+    Properties,
     Launch {
         file: Location,
         external: bool,
@@ -1508,6 +1514,10 @@ impl FilePane {
                 },
             ));
         }
+        #[cfg(target_os = "macos")]
+        {
+            menu = self.mac_file_actions(menu, &path, &marks, cx);
+        }
         if self.activities.in_tabs() && itinavis_plugins::enabled(itinavis_plugins::Plugin::Files) {
             let owner = cx.weak_entity();
             let target = path.clone();
@@ -1872,7 +1882,7 @@ impl FilePane {
         } else {
             panel
         };
-        #[cfg(any(target_os = "linux", test))]
+        #[cfg(any(target_os = "linux", target_os = "macos", test))]
         let body = self.desktop_drive_popup(body);
         body
     }

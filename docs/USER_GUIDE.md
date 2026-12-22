@@ -207,7 +207,7 @@ Click a drive button or use the selector for more drives. The active drive shows
 | Insert / Ctrl+click / Ctrl+A | Mark items or toggle all marks. Insert advances the cursor. |
 | Shift+click / Shift+arrows / Shift+Space | Select a range. Shift+Space marks from the anchor to the cursor. |
 | ⌘⇧. (macOS) / Ctrl+Shift+. (Windows) | Show or hide hidden files and folders in the active file tab. The default for other tabs stays the same. |
-| Space | Toggle a mark. With **Mark and calculate size**, marking a local folder with Space or the right mouse button starts a scan. Dragging starts the scans on release. Remote scans require a separate opt-in. Under **Settings > File panes > Mouse and keys**, choose what Space does and whether right-click opens a menu or marks items. Set **Right mouse button** to **Selection** and drag over rows to mark them. Start on a marked row to clear marks. Hold still until the circle fills to open the menu. In menu mode, right-click directly. Right-click empty space for the current folder's menu. For local paths, **File and folder context menu** lets you choose **System menu** or **Itinavis menu** on Windows, Linux and macOS. Remote folders always use the Itinavis menu. Shift+F10 opens the menu for the current item. |
+| Space | Toggle a mark. With **Mark and calculate size**, marking a local folder with Space or the right mouse button starts a scan. Dragging starts the scans on release. Remote scans require a separate opt-in. Under **Settings > File panes > Mouse and keys**, choose what Space does and whether right-click opens a menu or marks items. Set **Right mouse button** to **Selection** and drag over rows to mark them. Start on a marked row to clear marks. Hold still until the circle fills to open the menu. In menu mode, right-click directly. Right-click empty space for the current folder's menu. On Windows and Linux, **File and folder context menu** lets you choose **System menu** or **Itinavis menu**. On macOS, use **File, folder and drive context menu**. Remote folders always use the Itinavis menu. Shift+F10 opens the menu for the current item. |
 | Ctrl+Shift+S | Analyze the current or selected folder, or return to an existing size map. |
 | Ctrl+Shift+E | Inspect skipped paths and errors after a partial scan. |
 | Ctrl+F / Alt+F7 | Open a new file search. Enter starts it. Select a result with Up or Down, then press F3 to preview or Enter to reveal it. |
@@ -223,11 +223,19 @@ Click a drive button or use the selector for more drives. The active drive shows
 | F8 / Delete | Review the list and choose recycling or confirm permanent deletion. |
 | Ctrl+Down | Focus the local command line or switch from SFTP to the linked SSH terminal. |
 
-**System menu.** On Windows, the first right-click opens the full classic File Explorer menu with shell extensions. File, folder and drive menus follow the light or dark theme in Itinavis. On macOS, for the full Finder menu, allow Itinavis to control Finder and System Events under **System Settings > Privacy & Security > Automation** and grant **Accessibility** access. Basic Itinavis commands remain available without permission.
+**System menu.** On Windows, the first right-click opens the full classic File Explorer menu with shell extensions. File, folder and drive menus follow the light or dark theme in Itinavis.
 
-1. Under mouse settings, select **File and folder context menu > System menu**.
+1. On Windows or Linux, under mouse settings, select **File and folder context menu > System menu**.
 2. Mark files in a local folder and right-click one of them. In selection mode, hold the button until the menu appears.
-3. Check that the commands apply to the entire selection. On macOS, Finder opens a window with those items selected. On Linux, **Show in file manager** and **Properties** appear above the Itinavis commands.
+3. Check that the commands apply to the entire selection. On Linux, **Show in file manager** and **Properties** appear above the Itinavis commands.
+
+**Context menus on macOS**
+
+1. Open **Settings > File panes > Mouse and keys > File, folder and drive context menu**. The default **Itinavis menu** needs no additional permissions. This choice is independent of the file pane layout.
+2. Right-click a local file. **Properties** opens the Itinavis dialog. To request Finder’s menu once for the selected files, folder or drive, choose **Open System Menu**. This leaves your preference unchanged.
+3. To always use Finder for those items, select **Original Finder menu**. Click **Grant Access…** to open **Privacy & Security > Accessibility** in System Settings. Enable Itinavis. If it is missing, click **+** and select the installed app.
+4. Return to Itinavis, click **OK** and right-click a file. If prompted, allow Itinavis to control **Finder** and **System Events**. To review those permissions after the first request, return to the same setting and click **Open Automation…**.
+5. Check that Finder selects the items and opens its menu in a Finder window. macOS handles **Get Info** and **Quick Look** there. If the menu cannot open, Itinavis shows where to check permissions. To switch back, choose **Itinavis menu** and click **OK**.
 
 Search, size maps and batch rename open beside the source folder in the same tab strip. Click a tab to switch back and forth. You can drag each tab independently.
 
@@ -266,12 +274,12 @@ Each search and size map has its own tab. Switch to another tab or press **Esc**
 
 ### Drive context menu
 
-In a local pane you can open a drive menu without changing folders. The full Finder menu needs the permissions described under **System menu**. On Linux, device operations require GIO and the `gio` utility.
+In a local pane you can open a drive menu without changing folders. The full Finder menu needs the permissions described under **Context menus on macOS**. On Linux, device operations require GIO and the `gio` utility.
 
 1. Press **Alt+D** to open **Choose drive**. In **Places** and **File Explorer**, the button to the left of the path opens the same list. You can also find the drive on the tile strip, in the sidebar or in **This computer**.
 2. Right-click or two-finger click the drive. In **This computer**, you can also select a drive with the arrow keys and press **Shift+F10**. The gear on the right opens the Itinavis settings for the drive name and icon.
-3. Windows opens the classic File Explorer menu with **Eject** when available. On macOS, Finder shows the selected volume. On Linux, Itinavis offers file manager commands and **Unmount**, **Eject** and **Safely remove drive** when available for that volume.
-4. Press **Esc** to close the context menu. If you started in **Choose drive**, the list stays open on Windows and Linux and with the basic Itinavis menu on macOS. Use the arrow keys to select another drive or press **Esc** again to close the list. Check that the original folder is still open.
+3. Windows opens the classic File Explorer menu with **Eject** when available. On macOS, the Itinavis menu offers **Open in New Tab**, **Properties** and **Open System Menu**. With **Original Finder menu** selected, Itinavis requests the volume menu in Finder directly. Check the volume name next to **Eject** before ejecting. On Linux, Itinavis offers file manager commands and **Unmount**, **Eject** and **Safely remove drive** when available for that volume.
+4. Press **Esc** to close the context menu. If you started in **Choose drive**, the list stays open on Windows and Linux and with the Itinavis menu on macOS. Use the arrow keys to select another drive or press **Esc** again to close the list. Check that the original folder is still open.
 
 On Windows, right-click the drive selector to open the current drive’s menu. **This computer** and **Recycle Bin** have their own system menus, including in the **Choose drive** list.
 

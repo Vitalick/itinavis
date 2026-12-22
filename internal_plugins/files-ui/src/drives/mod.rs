@@ -7,10 +7,12 @@ use std::collections::HashMap;
 mod catalog;
 mod computer;
 mod header;
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+mod popup;
 pub use computer::{DriveStyle, system_places};
 #[cfg(windows)]
 mod pinned;
@@ -62,7 +64,7 @@ pub(super) struct Drives {
     server: Option<String>,
     last: HashMap<PathBuf, PathBuf>,
     popup: Option<DriveMenu>,
-    #[cfg(any(target_os = "linux", test))]
+    #[cfg(any(target_os = "linux", target_os = "macos", test))]
     desktop: Option<(Point<Pixels>, Entity<PopupMenu>, Subscription)>,
     #[cfg(any(target_os = "macos", target_os = "linux", test))]
     removing: HashSet<PathBuf>,
@@ -92,7 +94,7 @@ impl Drives {
             server: remote.then(|| String::from("SFTP")),
             last: HashMap::new(),
             popup: None,
-            #[cfg(any(target_os = "linux", test))]
+            #[cfg(any(target_os = "linux", target_os = "macos", test))]
             desktop: None,
             #[cfg(any(target_os = "macos", target_os = "linux", test))]
             removing: HashSet::new(),
