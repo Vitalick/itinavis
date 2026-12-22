@@ -100,6 +100,27 @@ Use one DMG for all macOS languages. Keep the Itinavis icon and the arrow pointi
 
 ## 0.4.6 - Confirmation and terminal settings
 
+### Dim inline suggestions from command history
+
+In PowerShell, the suggested suffix from command history blends into the typed text in the light theme and looks even brighter than the input in the dark theme. Honor reduced intensity (`SGR 2`) and its reset (`SGR 22`) when rendering text from any shell. PowerShell suggestions should appear muted gray and remain readable. Preserve colors that shells set explicitly. Once accepted, the text should use normal command highlighting.
+
+**Verification.** In both light and dark themes, run `echo itinavis-history`, then type only `echo itin`. Compare the suggested `avis-history` suffix with another terminal using the same shell settings. Accept the suggestion, then repeat and dismiss it. In both cases, subsequent input should appear at normal intensity.
+
+| Shell | Test setup | Rendering observed in 0.4.5 |
+| --- | --- | --- |
+| PowerShell on Windows | PSReadLine 2.4.5 with inline history predictions (`History`, `InlineView`) | The terminal receives the dim attribute but drops it when rendering. |
+| Bash on Linux | History suggestions via `ble.sh` | The suggestion has distinct text and background colors. |
+| Zsh on Linux | History suggestions via `zsh-autosuggestions` | The suggestion appears gray in both themes. |
+
+### Reason a terminal session ended
+
+An unexpected disconnect can leave the user with only “Shell disconnected”. Keep an explanation of why the session ended in the terminal tab alongside its last output.
+
+- When the shell exits, show the exit code and distinguish a normal exit from an error. If a signal terminated the process, name it when known.
+- When a connection drops, show the reported reason, such as a timeout or a disconnect initiated by the server. If the cause is unknown, identify what closed and which details are missing, for example “SSH channel closed. The server provided no reason or exit code.”
+
+**Verification.** Run `exit 0` and `exit 7` in separate local sessions. The first should indicate a normal exit and the second an error with code `7`. In a test SSH session, compare a shell exit with a connection loss that provides no exit status. After the disconnect, keep the last output visible and show the available details about the connection loss.
+
 ### Confirmations for closing a tab, closing a window and quitting
 
 Itinavis currently asks for confirmation each time users click × on a terminal tab or close a window with active sessions. In **Settings > Tabs and shortcuts**, let users turn three prompts off and back on independently. Keep all three enabled by default.
