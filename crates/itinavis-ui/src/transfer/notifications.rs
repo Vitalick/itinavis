@@ -894,9 +894,7 @@ async fn copy_keeps_the_chosen_connection_when_another_tab_has_the_same_path(
 }
 
 #[gpui_kit::test]
-async fn one_pane_move_renames_and_permanent_group_delete_needs_explicit_confirmation(
-    cx: &mut TestAppContext,
-) {
+async fn one_pane_move_renames_and_permanent_group_delete_accepts_enter(cx: &mut TestAppContext) {
     let from = tempfile::tempdir().unwrap();
     let to = tempfile::tempdir().unwrap();
     fs::write(from.path().join("alpha"), b"contents").unwrap();
@@ -908,10 +906,7 @@ async fn one_pane_move_renames_and_permanent_group_delete_needs_explicit_confirm
     let press = |cx: &mut TestAppContext, key: &'static str| {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
-            if matches!(
-                key,
-                "ok" | "transfer.delete.confirm_permanent" | "transfer.delete.recycle"
-            ) {
+            if matches!(key, "ok" | "transfer.delete.recycle") {
                 win.click(key, cx);
             } else {
                 win.press(key, cx);
@@ -959,11 +954,9 @@ async fn one_pane_move_renames_and_permanent_group_delete_needs_explicit_confirm
     if source.source.can_recycle() {
         press(cx, "transfer.delete.recycle");
     }
-    press(cx, "ok");
     assert!(from.path().join("other").exists());
     assert!(from.path().join("tree/item").exists());
-    press(cx, "transfer.delete.confirm_permanent");
-    press(cx, "ok");
+    press(cx, "enter");
     finish(cx, &w);
     cx.update(|cx| {
         let jobs = &w.read(cx).transfers.jobs;
@@ -976,6 +969,102 @@ async fn one_pane_move_renames_and_permanent_group_delete_needs_explicit_confirm
     });
     assert_eq!(fs::read_dir(from.path()).unwrap().count(), 0);
     assert_eq!(fs::read(to.path().join("beta")).unwrap(), b"contents");
+}
+
+#[gpui_kit::test]
+async fn permanent_delete_remembers_only_confirmed_keyboard_opt_out(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (permit, gate) = mpsc::channel();
+    for _ in 0..3 {
+        permit.send(()).unwrap();
+    }
+    let source = Location {
+        source: Arc::new(GatedDestination(Mutex::new(gate))),
+        path: dir.path().into(),
+    };
+    check_permanent_delete(cx, source).await;
+}
+
+async fn check_permanent_delete(cx: &mut TestAppContext, source: Location) {
+    let path = source
+        .source
+        .child(&source.path, "disposable".as_ref())
+        .unwrap();
+    let create = || {
+        source
+            .source
+            .write_new(&path, &mut b"delete me".as_slice())
+            .unwrap()
+    };
+    let exists = || source.source.transfer_info(&path).unwrap().is_some();
+    create();
+    assert!(!source.source.can_recycle());
+    let (window, w) = workspace(cx, &source).await;
+    let press = |cx: &mut TestAppContext, key| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.press(key, cx);
+        })
+        .unwrap();
+        cx.background_executor
+            .advance_clock(Duration::from_millis(300));
+        cx.run_until_parked();
+    };
+    press(cx, "down");
+    for key in ["escape", "enter"] {
+        press(cx, "f8");
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert!(win.find("transfer.delete.skip_confirmation").visible());
+            assert_eq!(win.find("ok").focused(), Some(true));
+        })
+        .unwrap();
+        press(cx, "tab");
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert_eq!(
+                win.find("transfer.delete.skip_confirmation").focused(),
+                Some(true)
+            );
+        })
+        .unwrap();
+        press(cx, "space");
+        press(cx, key);
+        finish(cx, &w);
+        assert_eq!(exists(), key == "escape");
+        assert_eq!(
+            crate::settings::Settings::read()
+                .transfer
+                .confirm_permanent_delete,
+            key == "escape"
+        );
+    }
+
+    create();
+    press(cx, "ctrl-r");
+    press(cx, "ctrl-a");
+    press(cx, "delete");
+    finish(cx, &w);
+    assert!(!exists());
+    cx.update_window(window, |_, win, cx| {
+        assert!(!win.has_active_dialog(cx));
+        assert_eq!(w.read(cx).transfers.jobs.len(), 2);
+        w.update(cx, |w, cx| {
+            let mut next = w.settings.clone();
+            next.transfer.confirm_permanent_delete = true;
+            next.save().unwrap();
+            w.publish_settings(next, cx);
+        });
+    })
+    .unwrap();
+    create();
+    press(cx, "ctrl-r");
+    press(cx, "ctrl-a");
+    press(cx, "f8");
+    cx.update_window(window, |_, win, cx| assert!(win.has_active_dialog(cx)))
+        .unwrap();
+    press(cx, "escape");
+    assert!(exists());
 }
 
 #[gpui_kit::test]

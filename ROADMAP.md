@@ -182,7 +182,10 @@ Clicking the red close button in an inactive macOS window can show the confirmat
 
 ### Confirming permanent deletion with the keyboard
 
-**IN PROGRESS**
+**CHECKING**
+
+- [x] Windows and Linux - tests on patched 0.4.5 with loopback OpenSSH verified Tab, Space, Esc, Enter, persistence and restoring the SFTP prompt.
+- [ ] macOS - repeat the SFTP scenario above with an application restart.
 
 After pressing `F8` or `Delete`, users currently have to tick a checkbox to confirm permanent deletion. Remove that requirement.
 

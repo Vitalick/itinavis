@@ -2,7 +2,6 @@ use super::*;
 use crate::controls::{Checkbox, Radio, RadioGroup};
 use gpui_kit::base::actions::{Cancel, Confirm};
 use gpui_kit::component::{
-    button::ButtonVariant,
     dialog::{DialogFooter, DialogId},
     menu::PopupMenuItem,
     tooltip::Tooltip,
@@ -39,7 +38,8 @@ struct Form {
     queue: bool,
     remember: bool,
     recycle: bool,
-    permanent: bool,
+    skip_permanent_confirmation: bool,
+    delete_focus: Option<FocusHandle>,
     error: Option<String>,
 }
 
@@ -89,6 +89,10 @@ impl Form {
                 match result {
                     Ok(plan) => {
                         form.plan = Some(Arc::new(plan));
+                        if let Some(handle) = &form.delete_focus {
+                            handle.focus(win, cx);
+                            win.refresh();
+                        }
                         if pending
                             && let Some(id) = form.dialog
                             && form.submit(win, cx)
@@ -154,10 +158,6 @@ impl Form {
         let target = if self.action == TaskAction::Delete {
             if self.recycle {
                 action = TaskAction::Recycle;
-            } else if !self.permanent {
-                self.error = Some(label("transfer.delete.confirm_permanent"));
-                cx.notify();
-                return false;
             }
             None
         } else {
@@ -198,15 +198,22 @@ impl Form {
         let submitted = self
             .owner
             .update(cx, |w, cx| {
-                if self.remember {
+                let skip_prompt = action == TaskAction::Delete && self.skip_permanent_confirmation;
+                if self.remember || skip_prompt {
                     let mut settings = w.settings.clone();
-                    settings.transfer = self.options.clone();
-                    settings.transfer.rate_kib = w.settings.transfer.rate_kib;
+                    if skip_prompt {
+                        settings.transfer.confirm_permanent_delete = false;
+                    } else {
+                        settings.transfer = self.options.clone();
+                        settings.transfer.rate_kib = w.settings.transfer.rate_kib;
+                        settings.transfer.confirm_permanent_delete =
+                            w.settings.transfer.confirm_permanent_delete;
+                    }
                     if let Err(e) = settings.save() {
                         self.error = Some(format!("{} · {e}", label("settings.error")));
                         return false;
                     }
-                    w.settings = settings;
+                    w.publish_settings(settings, cx);
                 }
                 w.enqueue(
                     Transfer {
@@ -257,7 +264,7 @@ impl Form {
             .on_change(cx.listener(move |form, checked, _, cx| {
                 *field(form) = *checked;
                 if key == "transfer.delete.recycle" {
-                    form.permanent = false;
+                    form.skip_permanent_confirmation = false;
                 }
                 if form.plan.is_some() {
                     form.error = None;
@@ -593,7 +600,21 @@ impl Render for Form {
             })
             .when(self.action == TaskAction::Delete, |d| {
                 let warning = |key| div().text_color(cx.theme().warning).child(label(key));
-                d.when(self.items.len() > 1, |d| {
+                // Checkboxes normally claim Enter as a toggle. In this form
+                // Space toggles them and Enter confirms the reviewed list.
+                let focus = self.delete_focus.clone();
+                d.capture_key_down(move |event: &KeyDownEvent, win, cx| {
+                    if event.keystroke.key == "enter"
+                        && event.keystroke.modifiers == Default::default()
+                    {
+                        win.prevent_default();
+                        cx.stop_propagation();
+                        if let Some(handle) = &focus {
+                            handle.dispatch_action(&Confirm { secondary: false }, win, cx);
+                        }
+                    }
+                })
+                .when(self.items.len() > 1, |d| {
                     d.child(warning("transfer.delete.mass"))
                 })
                 .when(entries.len() > self.items.len(), |d| {
@@ -617,14 +638,17 @@ impl Render for Form {
                     d.child(
                         div()
                             .text_color(cx.theme().danger)
-                            .child(label("files.permanent")),
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(label("transfer.delete.warning")),
                     )
-                    .child(self.check(
-                        "transfer.delete.confirm_permanent",
-                        |s| &mut s.permanent,
-                        self.permanent,
-                        cx,
-                    ))
+                    .when(self.options.confirm_permanent_delete, |d| {
+                        d.child(self.check(
+                            "transfer.delete.skip_confirmation",
+                            |s| &mut s.skip_permanent_confirmation,
+                            self.skip_permanent_confirmation,
+                            cx,
+                        ))
+                    })
                 })
             })
     }
@@ -769,6 +793,28 @@ impl Workspace {
         } else {
             (source, source_name, items)
         };
+        // The recycle dialog also selects the deletion method. Never bypass
+        // it or turn a failed recycle operation into a permanent deletion.
+        if action == TaskAction::Delete
+            && !source.source.can_recycle()
+            && !self.settings.transfer.confirm_permanent_delete
+        {
+            if let Some(target) = target_tab {
+                groups.extend(target.more);
+            }
+            let owner = cx.weak_entity();
+            win.defer(cx, move |win, cx| {
+                let _ = owner.update(cx, |w, cx| {
+                    let rest = groups
+                        .into_iter()
+                        .map(|(path, entries)| (source.at(path), entries));
+                    for (folder, entries) in std::iter::once((source.clone(), items)).chain(rest) {
+                        w.enqueue_files(Work::PermanentDelete(folder, entries), None, win, cx);
+                    }
+                });
+            });
+            return;
+        }
         let mut selected = None;
         let mut destinations = Vec::new();
         if action != TaskAction::Delete {
@@ -881,6 +927,8 @@ impl Workspace {
         let include = cx.new(|cx| InputState::new(win, cx).placeholder(label("transfer.include")));
         let exclude = cx.new(|cx| InputState::new(win, cx).placeholder(label("transfer.exclude")));
         let owner = cx.weak_entity();
+        let confirm_focus = matches!(action, TaskAction::Copy | TaskAction::Delete)
+            .then(|| cx.focus_handle().tab_stop(true));
         let form = cx.new(|cx: &mut Context<Form>| {
             for input in [&path, &name] {
                 cx.subscribe(input, |form, _, event, cx| {
@@ -920,7 +968,10 @@ impl Workspace {
                 advanced: false,
                 queue: false,
                 remember: false,
-                permanent: false,
+                skip_permanent_confirmation: false,
+                delete_focus: confirm_focus
+                    .clone()
+                    .filter(|_| action == TaskAction::Delete),
                 error: None,
             }
         });
@@ -929,16 +980,10 @@ impl Workspace {
             TaskAction::Move => "common.move",
             _ => "common.delete",
         };
-        let copy_focus = (action == TaskAction::Copy).then(|| cx.focus_handle().tab_stop(true));
-        let focus = copy_focus.clone();
+        let focus = confirm_focus.clone();
         let view = form.clone();
         let id = win.open_alert_dialog(cx, move |dialog, win, cx| {
             let form = view.clone();
-            let props = if action == TaskAction::Delete {
-                commands::buttons(key).ok_variant(ButtonVariant::Danger)
-            } else {
-                commands::buttons(key)
-            };
             dialog
                 .confirm()
                 .width(win.rem_size() * 52.)
@@ -947,7 +992,7 @@ impl Workspace {
                 } else {
                     key
                 }))
-                .footer(props)
+                .footer(commands::buttons(key))
                 .when_some(focus.clone(), |dialog, handle| {
                     let cancel = handle.clone();
                     dialog.footer(
@@ -961,10 +1006,17 @@ impl Workspace {
                             )
                             .child(
                                 Button::new("ok")
-                                    .primary()
-                                    .label(label("common.copy"))
+                                    .when(action == TaskAction::Delete, |b| {
+                                        b.danger()
+                                            .label(label("transfer.delete.confirm"))
+                                            .disabled(form.read(cx).plan.is_none())
+                                    })
+                                    .when(action == TaskAction::Copy, |b| {
+                                        b.primary()
+                                            .label(label("common.copy"))
+                                            .disabled(form.read(cx).pending)
+                                    })
                                     .track_focus(&handle)
-                                    .disabled(form.read(cx).pending)
                                     .on_click(move |_, win, cx| {
                                         handle.dispatch_action(
                                             &Confirm { secondary: false },
@@ -986,7 +1038,9 @@ impl Workspace {
             form.dialog = Some(id);
             form.scan(win, cx);
         });
-        if let Some(handle) = copy_focus {
+        if action == TaskAction::Copy
+            && let Some(handle) = confirm_focus
+        {
             handle.focus(win, cx);
         }
     }

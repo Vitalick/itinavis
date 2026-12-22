@@ -6,6 +6,12 @@ impl Preferences {
         let options = &self.draft.transfer;
         vec![
             self.check(
+                "transfer.delete.confirm_permanent",
+                options.confirm_permanent_delete,
+                |p, v| p.draft.transfer.confirm_permanent_delete = v,
+                cx,
+            ),
+            self.check(
                 "transfer.serial",
                 self.draft.serial,
                 |p, v| p.draft.serial = v,

@@ -191,6 +191,7 @@ pub enum Collision {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct TransferSettings {
+    pub confirm_permanent_delete: bool,
     pub rate_kib: u32,
     pub collision: Collision,
     pub preserve_time: bool,
@@ -209,6 +210,7 @@ pub struct TransferSettings {
 impl Default for TransferSettings {
     fn default() -> Self {
         Self {
+            confirm_permanent_delete: true,
             rate_kib: 0,
             collision: Collision::Ask,
             preserve_time: false,

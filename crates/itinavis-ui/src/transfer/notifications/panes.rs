@@ -79,28 +79,46 @@ async fn f5_checks_the_selected_folder_and_real_parents_in_branch_view(cx: &mut 
     assert_eq!(fs::read(root.path.join("sample.txt")).unwrap(), b"keep");
 }
 
-#[gpui_kit::test]
-#[ignore = "Use testing/docker/Test-OpenSSH.ps1 -WithUI"]
-async fn live_f5_across_sftp_columns(cx: &mut TestAppContext) {
+fn configure_ssh_fixture() {
     let root = PathBuf::from(env::var_os("ITINAVIS_WORKSPACE").unwrap());
     assert!(root.join("known_hosts").is_file());
     itinavis_config::set_workspace(root).unwrap();
     assert_eq!(env::var("ITINAVIS_TEST_SSH_HOST").unwrap(), "127.0.0.1");
+}
+
+fn test_connection() -> Connection {
+    Connection::open(Options {
+        host: "127.0.0.1".into(),
+        port: env::var("ITINAVIS_TEST_SSH_PORT").unwrap().parse().unwrap(),
+        user: env::var("ITINAVIS_TEST_SSH_USER").unwrap(),
+        password: env::var("ITINAVIS_TEST_SSH_PASSWORD").unwrap(),
+        agent: None,
+        private_key: None,
+        trusted_fingerprint: None,
+        challenges: None,
+    })
+    .unwrap()
+}
+
+#[gpui_kit::test]
+#[ignore = "Use testing/docker/Test-OpenSSH.ps1 -WithUI"]
+async fn live_permanent_delete_on_sftp(cx: &mut TestAppContext) {
+    configure_ssh_fixture();
+    let ssh = test_connection();
+    let folder = ssh.files().unwrap().at("/tmp/delete-test".into());
+    folder.source.create_dir(&folder.path).unwrap();
+    super::check_permanent_delete(cx, folder).await;
+}
+
+#[gpui_kit::test]
+#[ignore = "Use testing/docker/Test-OpenSSH.ps1 -WithUI"]
+async fn live_f5_across_sftp_columns(cx: &mut TestAppContext) {
+    configure_ssh_fixture();
     for columns in [2, 3] {
         let mut folders = Vec::new();
         let mut terminals = Vec::new();
         for i in 0..columns {
-            let ssh = Connection::open(Options {
-                host: "127.0.0.1".into(),
-                port: env::var("ITINAVIS_TEST_SSH_PORT").unwrap().parse().unwrap(),
-                user: env::var("ITINAVIS_TEST_SSH_USER").unwrap(),
-                password: env::var("ITINAVIS_TEST_SSH_PASSWORD").unwrap(),
-                agent: None,
-                private_key: None,
-                trusted_fingerprint: None,
-                challenges: None,
-            })
-            .unwrap();
+            let ssh = test_connection();
             let dir = ssh
                 .files()
                 .unwrap()

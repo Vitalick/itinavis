@@ -95,6 +95,8 @@ struct Transfer {
 
 enum Work {
     Files(Transfer),
+    // Without a review dialog, the queue owns the scan as well as deletion.
+    PermanentDelete(Location, Vec<Entry>),
     Sync(Arc<itinavis_cli::Plan>),
 }
 
@@ -105,6 +107,7 @@ impl Work {
                 work.target.clone(),
                 (work.action != TaskAction::Copy).then(|| work.manifest.source.clone()),
             ),
+            Self::PermanentDelete(source, _) => (None, Some(source.clone())),
             Self::Sync(plan) => (Some(plan.roots()[0].clone()), Some(plan.roots()[1].clone())),
         }
     }
@@ -114,6 +117,11 @@ impl Work {
             Self::Files(work) => {
                 work.manifest
                     .execute(work.action, work.target.as_ref(), &work.options, progress)
+            }
+            Self::PermanentDelete(source, items) => {
+                let plan = Manifest::scan(source, items, progress)?;
+                plan.prepare(progress);
+                plan.execute(TaskAction::Delete, None, &Options::default(), progress)
             }
             Self::Sync(plan) => plan.apply(progress).map(|_| ()),
         }
@@ -478,6 +486,7 @@ impl Transfers {
                 !j.progress.paused()
                     && match &j.state {
                         Status::Queued(Work::Files(work)) => !work.queued || running == 0,
+                        Status::Queued(Work::PermanentDelete(..)) => true,
                         Status::Queued(Work::Sync(_)) => idle,
                         _ => false,
                     }
@@ -529,10 +538,28 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.enqueue_files(Work::Files(work), ticket, window, cx);
+    }
+
+    fn enqueue_files(
+        &mut self,
+        work: Work,
+        ticket: Option<Arc<recovery::Ticket>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.transfers.exit.stopping() {
             return;
         }
-        let items = work.manifest.entries();
+        let (source, items, target) = match &work {
+            Work::Files(files) => (
+                &files.manifest.source,
+                files.manifest.entries(),
+                files.target.as_ref().map(|t| (t, files.action)),
+            ),
+            Work::PermanentDelete(source, items) => (source, items.as_slice(), None),
+            Work::Sync(_) => unreachable!("sync plans have a separate queue entry"),
+        };
         let name = match items {
             [item] => item
                 .path
@@ -542,12 +569,11 @@ impl Workspace {
                 .into_owned(),
             _ => format!("{} · {}", label("status.items"), items.len()),
         };
-        let source = &work.manifest.source;
         let mut endpoints = vec![Arc::downgrade(&source.source)];
-        let action = if let Some(target) = &work.target {
+        let action = if let Some((target, task)) = target {
             endpoints.push(Arc::downgrade(&target.source));
             let path = self.describe(target, cx);
-            if work.action == TaskAction::Move {
+            if task == TaskAction::Move {
                 Action::Move(path)
             } else {
                 Action::Copy(path)
@@ -558,8 +584,10 @@ impl Workspace {
         let id = self.transfers.next_id;
         self.transfers.next_id += 1;
         let progress = self.transfer_progress(cx);
-        work.manifest.prepare(&progress);
-        self.prepare_recovery(id, &work, &progress, ticket, window, cx);
+        if let Work::Files(files) = &work {
+            files.manifest.prepare(&progress);
+            self.prepare_recovery(id, files, &progress, ticket, window, cx);
+        }
         self.transfers.jobs.push(Operation {
             id,
             priority: Priority::Normal,
@@ -568,7 +596,7 @@ impl Workspace {
             source: self.describe(source, cx),
             action,
             progress,
-            state: Status::Queued(Work::Files(work)),
+            state: Status::Queued(work),
             endpoints,
             started: None,
             last_question: None,

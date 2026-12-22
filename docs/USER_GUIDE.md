@@ -6,7 +6,7 @@ English | [Русский](USER_GUIDE.ru.md)
 
 - [Profiles, portable use and installation](#profiles-portable-use-and-installation) · [Set up the workspace](#set-up-the-workspace) · [Terminals, windows and analysis](#terminals-windows-and-analysis) · [Terminal input and scrolling](#terminal-input-and-scrolling)
 - [File panes](#file-panes) · [Drive context menu](#drive-context-menu) · [Open the system trash](#open-the-system-trash)
-- [Editing and comparison](#editing-and-comparison) · [Viewers and analysis](#viewers-and-analysis) · [Transfers](#transfers)
+- [Editing and comparison](#editing-and-comparison) · [Viewers and analysis](#viewers-and-analysis) · [Transfers](#transfers) · [Permanent deletion](#permanent-deletion)
 - [Connect a storage service](#connect-a-storage-service) · [SSH profiles and bookmarks](#ssh-profiles-and-bookmarks) · [Port forwarding](#port-forwarding) · [SSH terminal](#ssh-terminal)
 - [Credentials and migration](#credentials-and-migration) · [Transfer settings](#transfer-settings) · [Import settings](#import-settings)
 
@@ -226,7 +226,7 @@ Click a drive button or use the selector for more drives. The active drive shows
 | F5 | Choose a visible destination folder and review the copy. |
 | F6 | Review and move the selection to the neighboring file pane. |
 | F7 | Create a folder. |
-| F8 / Delete | Review the list and choose recycling or confirm permanent deletion. |
+| F8 / Delete | Delete selected items. [Check how confirmation works](#permanent-deletion). |
 | Ctrl+Down | Focus the local command line or switch from SFTP to the linked SSH terminal. |
 
 **System menu.** On Windows, the first right-click opens the full classic File Explorer menu with shell extensions. File, folder and drive menus follow the light or dark theme in Itinavis.
@@ -349,7 +349,20 @@ In **Ctrl+J**, set a job’s priority and move waiting jobs within the same prio
 
 Local and SFTP files use temporary names. S3 uses conditional requests. A move can rename a file on the same filesystem or copy and verify it before removing the source. Skipped files remain in place. If source removal fails, retry that step or keep both copies. On SFTP, replacement uses a temporary backup name and is not atomic. A lost connection can leave a `.itinavis-*.bak` file on the server. Interrupted local copies can resume after checking the partial file. Other transfers restart the interrupted file.
 
-**F8 / Delete** lists the selected items and nested contents. Choose the local recycle bin where supported, or explicitly confirm permanent deletion. SFTP has no recycle bin. A recycle failure never switches to permanent deletion. Unsupported links stop the preflight check. Cancelling leaves completed changes in place. After an interruption Ctrl+J offers eligible local copies for review. Moves and deletes are never replayed automatically. Confirming exit with unfinished operations cancels them and waits for file activity to stop.
+Cancelling leaves completed changes in place. After an interruption **Ctrl+J** offers eligible local copies for review. Moves and deletes are never replayed automatically. Confirming exit with unfinished operations cancels them and waits for file activity to stop.
+
+### Permanent deletion
+
+Use a disposable file in a writable folder. SFTP has no recycle bin. **Permanent deletion cannot be undone.**
+
+1. In **Settings > Transfers and deletion**, check that **Confirm permanent deletion** is on. This is the default. Click **OK**.
+2. Select the file and press **F8** or **Delete**. Review the list, including any nested items. Where available, **Move to the Recycle Bin** is selected by default. Clear it only for permanent deletion.
+3. Press **Esc** to cancel and check that the file remains. Repeat the steps and press **Enter** once **Confirm** is ready. Check the result in **Ctrl+J**.
+4. To skip future prompts, use **Tab** to reach **Don't ask again for permanent deletion** and **Space** to tick it before confirming. Cancelling leaves the setting unchanged.
+
+![Permanent deletion of Example.txt with Confirm focused and future prompts enabled](images/delete-en.png)
+
+With confirmation off, **F8** or **Delete** on SFTP starts deletion after preflight, even after a restart. Unsupported links still stop preflight. The local recycle option remains available and a recycle failure stops the operation. Turn **Confirm permanent deletion** back on to restore the prompt.
 
 ## SSH profiles and bookmarks
 

@@ -69,11 +69,14 @@ transfer:
     verify: "Verify each copy against the original before publishing"
 
   delete:
-    confirm_permanent: "I understand these items will be permanently deleted"
+    confirm_permanent: "Confirm permanent deletion"
+    skip_confirmation: "Don't ask again for permanent deletion"
+    confirm: "Confirm"
+    warning: "These items will be permanently deleted. This cannot be undone."
     mass: "Several items are selected."
     protected: "The selection includes protected or read-only items."
     recycle: "Move to the Recycle Bin"
-    recycle_hint: "If recycling fails, the operation stops. Permanent deletion requires separate confirmation."
+    recycle_hint: "If recycling fails, the operation stops without deleting the items permanently."
     tree: "Nonempty folders contain the additional items listed above."
 
   exit:
