@@ -46,14 +46,16 @@ Before starting any task, read `private/AGENTS.md` if it exists and apply its ad
 - Mark the release `IN PROGRESS` from the first task until all tasks are implemented. Use `CHECKING` when only verification remains and `DONE` when every task is `DONE` and all release checks pass.
 - When checks span platforms or sessions, list them under the task in both roadmaps before handing off. Make each line usable without chat history, for example `- [x] Windows - <build or commit>, <action and observed result>` and `- [ ] macOS - <setup, action and expected result>`. Leave failed or blocked checks open with the reason.
 - When resuming verification, start with unchecked items for the current OS even if the release is still `IN PROGRESS`. Update the checklist and task and release statuses after each result. Reopen affected checks after relevant code changes.
-- Keep `DONE` items visible until release. Then remove shipped work, empty headings and index entries. Carry unfinished tasks forward with their status and checks.
+- Keep completed tasks and checks visible until release unless the user explicitly requests pre-tag cleanup. Use the same cleanup steps below in either case.
 
 ## Release tags
 
 - Use annotated tags named `vX.Y.Z`, matching the workspace version in `Cargo.toml`. The release script uses the annotation as the GitHub release notes.
 - Read the previous release tag's annotation and compare its commit with the release commit. In the template below, replace `vX.Y.Z` with the new tag and `vA.B.C` with the previous release tag.
 - Describe only user-visible changes since that release. Write concise English bullets followed by a full Russian translation in the same order. Use backticks for file names, commands and shortcuts. Keep the blank lines and match each underline to its heading.
-- When asked for tag text, return the complete annotation in one copyable block. Create or push a tag only when requested.
+- When asked to finalize a tag or draft its text, return the complete annotation in one copyable block. Leave both roadmaps unchanged unless the user also requests cleanup, either now or later.
+- For cleanup, carry unfinished work and pending checks forward with their current status. Remove the target release section and its index link and status from both `ROADMAP.md` and `ROADMAP.ru.md`. Update the series summary or remove the row if empty. Verify the remaining links in both files.
+- The user creates the tag manually from the annotation. Neither finalization nor cleanup authorizes creating or pushing a tag.
 
 ```text
 Itinavis vX.Y.Z
