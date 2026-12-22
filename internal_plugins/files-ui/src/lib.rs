@@ -1883,7 +1883,7 @@ impl FilePane {
             panel
         };
         #[cfg(any(target_os = "linux", target_os = "macos", test))]
-        let body = self.desktop_drive_popup(body);
+        let body = self.desktop_drive_popup(body, cx);
         body
     }
 }

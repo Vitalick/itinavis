@@ -2,20 +2,25 @@
 use super::*;
 
 impl FilePane {
-    pub(crate) fn desktop_drive_popup(&self, body: Div) -> Div {
+    pub(crate) fn desktop_drive_popup(&self, body: Div, cx: &App) -> Div {
         body.when_some(self.drives.desktop.as_ref(), |body, (at, menu, _)| {
-            body.child(
-                deferred(
-                    anchored()
-                        .position(*at)
-                        .anchor(Anchor::TopLeft)
-                        .snap_to_window_with_margin(px(8.))
-                        .child(menu_panel(menu, Anchor::TopLeft, false)),
-                )
-                .with_priority(gpui_kit::base::layer_priority(
-                    gpui_kit::base::POPUP_PRIORITY + 1,
-                )),
+            let popup = deferred(
+                anchored()
+                    .position(*at)
+                    .anchor(Anchor::TopLeft)
+                    .snap_to_window_with_margin(px(8.))
+                    .child(menu_panel(menu, Anchor::TopLeft, false)),
             )
+            .with_priority(gpui_kit::base::layer_priority(
+                gpui_kit::base::POPUP_PRIORITY + 1,
+            ));
+            // X11 gives the picker its own surface. Paint its child above
+            // that surface, even when the pointer lies outside the window.
+            if self.drives.popup.is_some() && gpui_kit::base::popups_beyond_window(cx) {
+                body.child(popup.beyond_window())
+            } else {
+                body.child(popup)
+            }
         })
     }
 

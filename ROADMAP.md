@@ -60,8 +60,10 @@ Show the full set of commands available for that drive in its current state.
 - [x] macOS 26.3.1 - in 0.4.5 the Itinavis menu stayed over **Choose drive** until dismissed with **Esc**. The test image opened in a new tab. **Properties** showed its mount point, device and capacity. The named **Eject** command removed only that image. Both the one-time and default Finder menu requests showed access instructions without permissions.
 - [ ] macOS - with Accessibility and Automation for Finder and System Events enabled, select **Original Finder menu**, compare the two-finger menus with Finder and eject a removable drive. Check that the Itinavis folder stays open.
 - [x] Linux - in a container with GIO 2.74.6, the 0.4.5 test confirmed that the system root and a directory inside an enclosing mount do not offer device removal.
-- [ ] Linux - the GPUI test on macOS covered focus and dismissal for the Linux menu. In a Linux desktop session with GIO, open **Choose drive** beside the path and right-click a drive. Check that releasing the button keeps both menus visible, **Esc** returns to the list and selecting a command dismisses both.
-- [ ] Linux - try each location in a desktop session with GIO. Compare commands with the file manager and eject the device. Itinavis builds the menu from GIO and FileManager1 actions. It does not import individual file manager extensions.
+- [x] Linux - in 0.4.5 on X11 in Docker, the context menu appeared above **Choose drive** after the right mouse button was released. In **Places** and **File Explorer**, **Esc** returned focus to the list, arrow keys changed the selection and a second **Esc** closed the list. **Copy path** closed both menus and copied `/media/ItinavisTest`. Debian 13 with Mesa 25.0.7 rendered the window by default. In Xvfb on Debian 12 with Mesa 22.3.6 the default renderer showed a blank window, so the test used software OpenGL with `VK_ICD_FILENAMES=/dev/null`.
+- [x] Linux - in 0.4.5 on Debian 12, tested the tile, current drive button, sidebar, list, **This computer** and **Shift+F10**. Thunar 4.18.4 opened the right volume and its properties. Both menus offered **Unmount** for the test volume. After a permission error the volume stayed listed. The list excluded individual files mounted by Docker and kept directory mounts.
+- [x] Linux - in 0.4.5, GIO 2.74.6 and a simulated USB drive on a private D-Bus session received **Eject** for the selected drive without force. A busy response kept the drive visible. A successful retry cleared the error and preserved the folder.
+- [ ] Linux - connect a physical removable drive to a desktop session. Compare device actions with the file manager, eject the drive and check that only its mount disappears. Docker exposed no physical device. Itinavis uses GIO and FileManager1 and does not import file manager extensions.
 
 ### Eject button for drives and disk images on macOS
 
@@ -78,14 +80,14 @@ In the **Finder** and **Places** layouts, show an **Eject** button to the right 
 
 ### Trash in the drive list
 
-**CHECKING**
+**DONE**
 
 Open the current user's **Trash** (**Recycle Bin** on Windows) from the local pane's **Choose drive** list or the row below the drives in **This computer**. The system file manager shows the contents and the pane keeps its current folder or drive overview.
 
 - [x] Windows - in 0.4.5, the English and Russian menus showed **Recycle Bin** and **Корзина**. Clicking the entry opened the Recycle Bin in File Explorer and kept the folder open. GPUI tests also covered keyboard selection, an empty drive list and the absence of the entry over SFTP.
 - [x] Windows 11 - in 0.4.5, **This computer** showed the bin in English and Russian. GPUI tests with zero and two drives verified that double-click and **Enter** request the system bin and preserve the overview.
 - [x] macOS 26.3.1 - in the 0.4.5 app bundle (`b171d29`), **Choose drive > Trash** kept the folder open. Double-clicking **Trash** or pressing **Enter** in **This computer** preserved the overview. The English and Russian interfaces opened Finder’s Trash. All 14 item paths matched Trash opened from the Dock.
-- [ ] Linux - in a desktop session with a file manager that supports `trash:///`, press **Alt+D** and select **Trash** with the keyboard. Repeat from **This computer**. Compare the contents with the desktop trash and check that the pane stays in its original view.
+- [x] Linux - in 0.4.5 in Docker (Debian 12, X11, Thunar 4.18.4), choosing **Trash** with the keyboard after **Alt+D** kept the folder open. **Enter** and double-click in **This computer** preserved the overview. All three opened Thunar with the same two names, including Cyrillic, spaces, `#` and `%`, as `gio list trash:///`.
 
 ### Applications shortcut in the macOS DMG
 

@@ -509,7 +509,10 @@ mod tests {
 
     #[gpui_kit::test]
     async fn drive_context_cancel_returns_focus_to_the_same_picker(cx: &mut TestAppContext) {
-        use gpui_kit::{Focusable, component::menu::PopupMenuItem};
+        use gpui_kit::{
+            Bounds, Focusable, InteractiveElement, ParentElement, TestSupportExt,
+            component::menu::PopupMenuItem, div, point,
+        };
 
         let temp = tempfile::tempdir().unwrap();
         let (window, pane) = open(
@@ -526,6 +529,10 @@ mod tests {
             cx.notify();
         });
         cx.update_window(window, |_, win, cx| {
+            win.simulate_popup_room(Some(Bounds::new(
+                point(px(0.), px(0.)),
+                size(px(1800.), px(1100.)),
+            )));
             win.render_frame(cx);
             win.click("browser-drive", cx);
         })
@@ -535,17 +542,24 @@ mod tests {
         for cancel in [true, false] {
             cx.update_window(window, |_, win, cx| {
                 win.render_frame(cx);
-                let icon = win.find(("drive-menu-icon", 0usize)).bounds();
+                // A picker can extend past the window on X11. A child drawn
+                // inside the window would be clipped or hidden by the picker.
+                let at = point(win.viewport_size().width + px(20.), px(100.));
                 pane.update(cx, |p, cx| {
                     let owner = cx.weak_entity();
                     p.show_desktop_menu(
-                        icon.center(),
+                        at,
                         |menu| {
-                            menu.item(PopupMenuItem::new("Test").on_click(move |_, _, cx| {
-                                owner
-                                    .update(cx, |p, cx| p.close_drive_picker(Some(picker), cx))
-                                    .unwrap();
-                            }))
+                            menu.item(
+                                PopupMenuItem::element(|_, _| {
+                                    div().id("drive-action").test_support().child("Test")
+                                })
+                                .on_click(move |_, _, cx| {
+                                    owner
+                                        .update(cx, |p, cx| p.close_drive_picker(Some(picker), cx))
+                                        .unwrap();
+                                }),
+                            )
                         },
                         win,
                         cx,
@@ -558,6 +572,7 @@ mod tests {
                 win.render_frame(cx);
                 assert!(win.find(("drive-menu-icon", 0usize)).visible());
                 assert!(pane.read(cx).drives.desktop.is_some());
+                assert!(win.find("drive-action").bounds().left() > win.viewport_size().width);
                 if cancel {
                     win.press("escape", cx);
                 } else {

@@ -189,7 +189,8 @@ mod linux {
     pub(super) fn mount(line: &[u8]) -> Option<Drive> {
         let mut fields = line.split(|&c| c == b' ');
         let dev = std::str::from_utf8(fields.nth(2)?).ok()?;
-        let root = path(fields.nth(1)?);
+        let mount_root = fields.next()?;
+        let root = path(fields.next()?);
         fields.find(|f| *f == b"-")?;
         let fs = fields.next()?;
         let source = path(fields.next()?);
@@ -209,6 +210,12 @@ mod linux {
                     || root.starts_with("/run/media")
                     || root.starts_with("/mnt")))
         {
+            return None;
+        }
+        // A bind mount can expose a single file (e.g. /etc/hosts in Docker).
+        // Only check local subpaths. Do not probe a network share or hide a
+        // volume just because its metadata is unavailable.
+        if !network && mount_root != b"/" && source.starts_with("/dev") && root.is_file() {
             return None;
         }
         let kind = if network {
@@ -236,6 +243,21 @@ mod linux {
             let _ = dev;
             false
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn file_bind_mounts_are_not_drives() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("hosts");
+        std::fs::write(&file, "localhost").unwrap();
+        let bind = |path: &Path| {
+            let path = path.to_string_lossy().replace(' ', r"\040");
+            let line = format!("7 1 8:64 /data/item {path} rw - ext4 /dev/sde rw");
+            mount(line.as_bytes())
+        };
+        assert!(bind(&file).is_none());
+        assert_eq!(bind(dir.path()).unwrap().root, dir.path());
     }
 
     #[test]
