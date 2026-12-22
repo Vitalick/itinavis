@@ -485,8 +485,7 @@ With the **import** plugin enabled, open **Settings > Import settings > Open INI
 
 Local and SSH terminals play the system sound when a program sends a bell. If the terminal rings again during playback, the sound restarts immediately. In **Settings > Terminal**, use **Test sound** to listen or clear **Play the system sound for the terminal bell** to turn it off. To mute just one tab, right-click the terminal and choose **Mute sound for this tab**. On Linux, playback uses the desktop sound theme and `canberra-gtk-play`, `paplay` or `pw-play`.
 
-[Scroll up](#terminal-input-and-scrolling)
-- [Terminal font size](#terminal-font-size) · [Why a terminal ended](#why-a-terminal-ended) · [Close confirmations](#close-confirmations) to read previous lines. As output arrives, **New output ↓** takes you back to the latest line.
+[Scroll up](#terminal-input-and-scrolling) to read previous lines. As output arrives, **New output ↓** takes you back to the latest line.
 
 Open **Saved commands** on the left, below **Server list**. Open both lists to stack them vertically. Pin either list or both to keep them in view. Enter a name such as `Tools/Location` and a command such as `Get-Location`. Use `{{value}}` for a single literal parameter. **Open TOML** lists commands from a selected copy of `sessions.toml` for individual review. **Save** records the template in plain text in the workspace. Keep secrets out of it. **Insert into draft** does not send anything. Check the expanded command and recipients before sending.
 

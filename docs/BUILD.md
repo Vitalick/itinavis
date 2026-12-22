@@ -95,14 +95,14 @@ For a local build without optional plugins, add `-CoreOnly` in PowerShell or `--
 
 ## Release a tag
 
-The tag must match the workspace version, for example `v0.4.5`. Use an annotated tag to supply release notes. Pushing a new `v*` tag triggers the [workflow](../.github/workflows/ci.yml) from the tagged commit. Branch pushes and pull requests do not trigger it.
+The tag must match the workspace version, for example `v0.4.6`. Use an annotated tag to supply release notes. Pushing a new `v*` tag triggers the [workflow](../.github/workflows/ci.yml) from the tagged commit. Branch pushes and pull requests do not trigger it.
 
 ### Run a build manually on GitHub
 
 Leave `TAG_APPROVAL_ENABLED` unset. When you push a tag, GitHub skips all jobs without allocating a runner. A skipped run has no approval button. Start a separate run when you are ready.
 
 1. Open [Actions > Build and verify Itinavis](https://github.com/Vitalick/itinavis/actions/workflows/ci.yml) and click **Run workflow** above the run list.
-2. Keep the default branch (`master`) selected for the workflow. Enter the tag already on GitHub in **Existing release tag (e.g. v0.4.5)**.
+2. Keep the default branch (`master`) selected for the workflow. Enter the tag already on GitHub in **Existing release tag (e.g. v0.4.6)**.
 3. Under **Build target**, choose `windows`, `linux`, `macos` or `all` (the default).
 4. For a build only, leave **Publish after all three builds pass** unchecked. To publish a release, select `all` and check that box. Click **Run workflow**.
 
@@ -130,26 +130,26 @@ Use the local prerequisites above and Docker Desktop in Linux container mode on 
 On Windows, build Windows x64 with MSVC and Linux x64 in Docker.
 
 ```powershell
-git fetch origin tag v0.4.5
-uv run packaging/distribute.py build v0.4.5 --platform windows-linux
+git fetch origin tag v0.4.6
+uv run packaging/distribute.py build v0.4.6 --platform windows-linux
 ```
 
 On an Apple silicon Mac, build for macOS. The script uses uv to prepare the [DMG tools](#packaging).
 
 ```sh
-git fetch origin tag v0.4.5
-uv run packaging/distribute.py build v0.4.5 --platform macos
+git fetch origin tag v0.4.6
+uv run packaging/distribute.py build v0.4.6 --platform macos
 ```
 
-Copy `target/releases/v0.4.5/v0.4.5-aarch64-apple-darwin.zip` from the Mac into the same folder on Windows. Leave it zipped. For a single rebuild choose `--platform windows`, `linux` or `macos`. Linux also builds natively on Linux x64.
+Copy `target/releases/v0.4.6/v0.4.6-aarch64-apple-darwin.zip` from the Mac into the same folder on Windows. Leave it zipped. For a single rebuild choose `--platform windows`, `linux` or `macos`. Linux also builds natively on Linux x64.
 
 ```powershell
-uv run packaging/distribute.py verify v0.4.5
+uv run packaging/distribute.py verify v0.4.6
 gh auth login
-uv run packaging/distribute.py publish v0.4.5
+uv run packaging/distribute.py publish v0.4.6
 ```
 
-Verification works offline. Publication requires an existing remote tag and GitHub CLI with write access. Both commands also accept `--macos PATH` for a bundle in another folder. They check the commit, package formats and SHA-256 sums. Publication creates or updates a draft, downloads the four packages for verification and publishes only after a match. Existing published releases are protected. A prerelease tag such as `v0.4.5-rc.1` produces a preview.
+Verification works offline. Publication requires an existing remote tag and GitHub CLI with write access. Both commands also accept `--macos PATH` for a bundle in another folder. They check the commit, package formats and SHA-256 sums. Publication creates or updates a draft, downloads the four packages for verification and publishes only after a match. Existing published releases are protected. A prerelease tag such as `v0.4.6-rc.1` produces a preview.
 
 ## Components and tests
 

@@ -34,10 +34,10 @@ tar = { version = "0.4", default-features = false }
 zip = { version = "6", default-features = false, features = ["deflate"] }
 serde = { version = "1", features = ["derive"] }
 itinavis-analysis = { path = "../../plugins/analysis" }
-itinavis-files = { version = "0.4.5", path = "../files" }
-itinavis-viewer-ui = { version = "0.4.5", path = "../viewer-ui" }
+itinavis-files = { version = "0.4.6", path = "../files" }
+itinavis-viewer-ui = { version = "0.4.6", path = "../viewer-ui" }
 gpui-kit.workspace = true
-itinavis = { version = "0.4.5", path = "../../crates/itinavis" }
+itinavis = { version = "0.4.6", path = "../../crates/itinavis" }
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"

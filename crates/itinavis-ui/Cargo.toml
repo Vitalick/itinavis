@@ -26,7 +26,7 @@ ring = "0.17"
 regex = "1"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 gpui-kit.workspace = true
-itinavis-config = { version = "0.4.5", path = "../itinavis-config" }
+itinavis-config = { version = "0.4.6", path = "../itinavis-config" }
 itinavis-cli = { path = "../itinavis-cli" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -39,11 +39,11 @@ itinavis-rclone = { path = "../../internal_plugins/rclone" }
 itinavis-terminal = { path = "../../internal_plugins/terminal" }
 itinavis-local = { package = "itinavis-terminal-local", path = "../../internal_plugins/terminal-local" }
 sys-locale = "0.3"
-itinavis = { version = "0.4.5", path = "../itinavis" }
-itinavis-files = { version = "0.4.5", path = "../../internal_plugins/files" }
-itinavis-files-ui = { version = "0.4.5", path = "../../internal_plugins/files-ui" }
-itinavis-viewer = { version = "0.4.5", path = "../../internal_plugins/viewer" }
-itinavis-viewer-ui = { version = "0.4.5", path = "../../internal_plugins/viewer-ui" }
+itinavis = { version = "0.4.6", path = "../itinavis" }
+itinavis-files = { version = "0.4.6", path = "../../internal_plugins/files" }
+itinavis-files-ui = { version = "0.4.6", path = "../../internal_plugins/files-ui" }
+itinavis-viewer = { version = "0.4.6", path = "../../internal_plugins/viewer" }
+itinavis-viewer-ui = { version = "0.4.6", path = "../../internal_plugins/viewer-ui" }
 
 [target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
 async-process = "2"
