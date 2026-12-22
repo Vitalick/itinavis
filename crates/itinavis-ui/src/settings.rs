@@ -171,6 +171,12 @@ pub struct Settings {
     #[serde(default)]
     pub tab_bar: TabBar,
     #[serde(default = "enabled")]
+    pub confirm_close_tab: bool,
+    #[serde(default = "enabled")]
+    pub confirm_close_window: bool,
+    #[serde(default = "enabled")]
+    pub confirm_quit: bool,
+    #[serde(default = "enabled")]
     pub restore_layout: bool,
     #[serde(deserialize_with = "read_language")]
     pub language: Language,
@@ -395,6 +401,9 @@ impl Settings {
             legacy_pane_keys: false,
             show_tabs: true,
             tab_bar: TabBar::default(),
+            confirm_close_tab: true,
+            confirm_close_window: true,
+            confirm_quit: true,
             restore_layout: true,
             startup: Environment::default(),
             startup_folders: Default::default(),
@@ -560,7 +569,14 @@ mod tests {
             preferences: old,
         })
         .unwrap();
-        for key in ["legacy_pane_keys", "show_tabs", "restore_layout"] {
+        for key in [
+            "legacy_pane_keys",
+            "show_tabs",
+            "restore_layout",
+            "confirm_close_tab",
+            "confirm_close_window",
+            "confirm_quit",
+        ] {
             json.as_object_mut().unwrap().remove(key);
         }
         write_json(&config_file("appearance").unwrap(), &json).unwrap();
@@ -568,6 +584,9 @@ mod tests {
         assert!(restored.read_error.is_none());
         assert!(restored.configured && restored.startup.dual);
         assert!(restored.restore_layout && restored.show_tabs && !restored.legacy_pane_keys);
+        assert!(
+            restored.confirm_close_tab && restored.confirm_close_window && restored.confirm_quit
+        );
     }
 
     #[test]

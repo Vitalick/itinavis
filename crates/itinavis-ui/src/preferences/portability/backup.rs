@@ -39,6 +39,9 @@ impl Part {
                 "legacy_pane_keys",
                 "show_tabs",
                 "tab_bar",
+                "confirm_close_tab",
+                "confirm_close_window",
+                "confirm_quit",
             ],
             Self::Startup => &[
                 "startup",

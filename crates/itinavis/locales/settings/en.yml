@@ -182,6 +182,11 @@ settings:
     title: "File list font and colors"
 
   tabs:
+    confirm_close_tab: "Confirm closing a tab"
+    confirm_close_window: "Confirm closing a window"
+    confirm_quit: "Confirm quitting the application"
+    confirmations: "Confirmations"
+    dont_ask_again: "Don't ask again"
     legacy: "Use Ctrl+T and Ctrl+W for panes"
     pane_keys: "Open and close panes"
     show: "Show the tab bar"

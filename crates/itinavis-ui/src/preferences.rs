@@ -213,6 +213,9 @@ impl Preferences {
                 self.draft.show_tabs = defaults.show_tabs;
                 self.draft.tab_bar = defaults.tab_bar;
                 self.draft.legacy_pane_keys = defaults.legacy_pane_keys;
+                self.draft.confirm_close_tab = defaults.confirm_close_tab;
+                self.draft.confirm_close_window = defaults.confirm_close_window;
+                self.draft.confirm_quit = defaults.confirm_quit;
             }
             Section::Listing => {
                 self.set_listing(defaults.columns.local.layout, defaults.columns.local.brief);

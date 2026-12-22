@@ -187,6 +187,9 @@ impl Preferences {
                 (Section::Tabs, "tabs.options.double_click" | "settings.tabs.legacy") => {
                     "settings.groups.input"
                 }
+                (Section::Tabs, key) if key.starts_with("settings.tabs.confirm_") => {
+                    "settings.tabs.confirmations"
+                }
                 (Section::Tabs, _) => "settings.groups.display",
                 (Section::Marking, key)
                     if key == "selection.right_button"
@@ -659,6 +662,24 @@ impl Preferences {
                     "settings.tabs.legacy",
                     draft.legacy_pane_keys,
                     |p, v| p.draft.legacy_pane_keys = v,
+                    cx,
+                ),
+                self.check(
+                    "settings.tabs.confirm_close_tab",
+                    draft.confirm_close_tab,
+                    |p, v| p.draft.confirm_close_tab = v,
+                    cx,
+                ),
+                self.check(
+                    "settings.tabs.confirm_close_window",
+                    draft.confirm_close_window,
+                    |p, v| p.draft.confirm_close_window = v,
+                    cx,
+                ),
+                self.check(
+                    "settings.tabs.confirm_quit",
+                    draft.confirm_quit,
+                    |p, v| p.draft.confirm_quit = v,
                     cx,
                 ),
             ],

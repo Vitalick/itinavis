@@ -4,7 +4,7 @@ English | [Русский](USER_GUIDE.ru.md)
 
 [Itinavis](../README.md) · [Build from source](BUILD.md) · [Roadmap](../ROADMAP.md)
 
-- [Profiles, portable use and installation](#profiles-portable-use-and-installation) · [Set up the workspace](#set-up-the-workspace) · [Terminals, windows and analysis](#terminals-windows-and-analysis) · [Terminal input and scrolling](#terminal-input-and-scrolling)
+- [Profiles, portable use and installation](#profiles-portable-use-and-installation) · [Set up the workspace](#set-up-the-workspace) · [Terminals, windows and analysis](#terminals-windows-and-analysis) · [Terminal input and scrolling](#terminal-input-and-scrolling) · [Close confirmations](#close-confirmations)
 - [File panes](#file-panes) · [Drive context menu](#drive-context-menu) · [Open the system trash](#open-the-system-trash)
 - [Editing and comparison](#editing-and-comparison) · [Viewers and analysis](#viewers-and-analysis) · [Transfers](#transfers) · [Permanent deletion](#permanent-deletion)
 - [Connect a storage service](#connect-a-storage-service) · [SSH profiles and bookmarks](#ssh-profiles-and-bookmarks) · [Port forwarding](#port-forwarding) · [SSH terminal](#ssh-terminal)
@@ -79,6 +79,18 @@ For an SFTP folder total, Itinavis runs GNU `du` over the existing SSH connectio
 When you enter a remote folder, its path appears immediately. A spinner replaces the previous listing until the folder opens. Press **Esc** to return to the last folder, or **Retry** if the initial request was cancelled. Continuing to navigate prevents old responses from replacing the new listing.
 
 Install `viewer-table` to filter and sort CSV, TSV and JSON Lines in formatted view. In formatted Markdown, table columns follow the alignment in the source. Wide tables scroll horizontally and repeat their header after filtering or paging. Click a row to jump to the source. Markdown plugin settings can start on the outline and show line numbers.
+
+### Close confirmations
+
+Open two Itinavis windows with active sessions to check the difference between closing a window and quitting.
+
+1. Open **Settings > Tabs and shortcuts**. In **Confirmations**, choose **Confirm closing a tab**, **Confirm closing a window** and **Confirm quitting the application** independently. All three are on by default.
+2. Clear **Confirm closing a window** and click **OK**. Closing one of the two windows no longer prompts about sessions. Closing the last window or choosing **Quit Itinavis** still prompts once for the application.
+3. Tick **Don't ask again** and press **Esc**. The session stays open and focus returns to the previous control. Repeat to see the same prompt. Confirming with the box ticked saves just that choice across restarts. Turn the option back on in settings to restore the prompt.
+
+![The three independent close confirmations in Tabs and shortcuts](images/confirm-en.png)
+
+Closing several tabs has its own confirmation. Pinned tabs and locked terminals retain their protections. Itinavis still warns about unsaved edits and unfinished transfers.
 
 ### Terminal input and scrolling
 
@@ -445,7 +457,7 @@ With the **import** plugin enabled, open **Settings > Import settings > Open INI
 
 Local and SSH terminals play the system sound when a program sends a bell. If the terminal rings again during playback, the sound restarts immediately. In **Settings > Terminal**, use **Test sound** to listen or clear **Play the system sound for the terminal bell** to turn it off. To mute just one tab, right-click the terminal and choose **Mute sound for this tab**. On Linux, playback uses the desktop sound theme and `canberra-gtk-play`, `paplay` or `pw-play`.
 
-[Scroll up](#terminal-input-and-scrolling) to read previous lines. As output arrives, **New output ↓** takes you back to the latest line.
+[Scroll up](#terminal-input-and-scrolling) · [Close confirmations](#close-confirmations) to read previous lines. As output arrives, **New output ↓** takes you back to the latest line.
 
 Open **Saved commands** on the left, below **Server list**. Open both lists to stack them vertically. Pin either list or both to keep them in view. Enter a name such as `Tools/Location` and a command such as `Get-Location`. Use `{{value}}` for a single literal parameter. **Open TOML** lists commands from a selected copy of `sessions.toml` for individual review. **Save** records the template in plain text in the workspace. Keep secrets out of it. **Insert into draft** does not send anything. Check the expanded command and recipients before sending.
 

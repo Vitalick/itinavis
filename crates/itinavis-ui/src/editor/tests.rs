@@ -292,7 +292,10 @@ async fn document_window_reuses_tabs_and_guards_drafts(cx: &mut TestAppContext) 
                 .update(cx, |i, cx| i.set_value("unfinished", win, cx));
         })
         .unwrap();
-        owner.update(cx, |w, _| w.dismiss_preview());
+        owner.update(cx, |w, _| {
+            w.settings.confirm_quit = false;
+            w.dismiss_preview();
+        });
     })
     .unwrap();
     let (other, _) = cx

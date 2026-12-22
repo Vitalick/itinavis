@@ -375,6 +375,17 @@ pub(super) fn buttons(action: &str) -> itinavis_ui_components::DialogButtons {
     itinavis_ui_components::DialogButtons::new(label(action), label("common.cancel"))
 }
 
+pub(super) fn dont_ask_again(choice: &Entity<bool>, cx: &App) -> controls::Checkbox {
+    let choice = choice.clone();
+    controls::Checkbox::new("dont-ask-again")
+        .label(label("settings.tabs.dont_ask_again"))
+        .checked(*choice.read(cx))
+        .on_change(move |checked, win, cx| {
+            choice.update(cx, |value, _| *value = *checked);
+            win.refresh();
+        })
+}
+
 pub(super) fn edit(path: &Path) -> io::Result<()> {
     #[cfg(windows)]
     let mut command = Command::new("notepad.exe");

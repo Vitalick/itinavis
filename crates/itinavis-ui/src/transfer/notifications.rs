@@ -1,5 +1,6 @@
 mod drag;
 mod exchange;
+mod exit;
 mod panes;
 
 #[derive(Default)]
@@ -1137,6 +1138,7 @@ async fn exit_keeps_question_on_cancel_and_waits_for_workers(cx: &mut TestAppCon
     cx.update_window(window, |_, win, cx| {
         w.update(cx, |w, cx| {
             w.settings.restore_layout = false;
+            w.settings.confirm_quit = false;
             w.settings.serial = false;
             enqueue(w, win, cx);
             enqueue(w, win, cx);

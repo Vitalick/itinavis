@@ -82,6 +82,10 @@ transfer:
   exit:
     confirm: "Close window"
     jobs: "Unfinished operations in this window will be cancelled. Changes already made will remain."
+    quit: "Quit Itinavis?"
+    quit_jobs: "Unfinished operations in all windows will be cancelled. Changes already made will remain."
+    quit_sessions: "Quitting will end the following sessions."
+    quit_stop: "Cancel operations and quit"
     review: "Show transfers"
     sessions: "Closing this window will end the following sessions."
     stop: "Cancel operations and close window"

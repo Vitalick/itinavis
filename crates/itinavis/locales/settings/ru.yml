@@ -182,6 +182,11 @@ settings:
     title: "Шрифт и цвета списка"
 
   tabs:
+    confirm_close_tab: "Подтверждать закрытие вкладки"
+    confirm_close_window: "Подтверждать закрытие окна"
+    confirm_quit: "Подтверждать выход из приложения"
+    confirmations: "Подтверждения"
+    dont_ask_again: "Больше не спрашивать"
     legacy: "Использовать Ctrl+T и Ctrl+W для панелей"
     pane_keys: "Открыть и закрыть панель"
     show: "Показывать строку вкладок"

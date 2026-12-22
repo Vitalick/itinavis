@@ -156,7 +156,10 @@ An unexpected disconnect can leave the user with only “Shell disconnected”. 
 
 ### Confirmations for closing a tab, closing a window and quitting
 
-**IN PROGRESS**
+**CHECKING**
+
+- [x] Windows and Linux - GPUI verified independent prompts, cancellation, persistence, unsaved edits and pending transfers.
+- [ ] macOS - with two SSH windows and window confirmation off, press ⌘Q, tick the checkbox and cancel. Expect a single prompt on retry.
 
 Itinavis currently asks for confirmation each time users click × on a terminal tab or close a window with active sessions. In **Settings > Tabs and shortcuts**, let users turn three prompts off and back on independently. Keep all three enabled by default.
 
@@ -174,7 +177,10 @@ Preserve the protections for pinned tabs and locked terminals. Even with window 
 
 ### Focus the close confirmation in an inactive window
 
-**IN PROGRESS**
+**CHECKING**
+
+- [x] Windows and Linux - in GPUI the inactive window received focus on close and Esc restored focus.
+- [ ] macOS - click the red button on an inactive window and immediately press Esc. Repeat with two windows.
 
 Clicking the red close button in an inactive macOS window can show the confirmation while another app still has keyboard focus. When a user clicks the window's close button and confirmation is required, activate that Itinavis window and focus the dialog immediately. Keep the existing confirmation settings and return focus to the previous control on cancellation.
 

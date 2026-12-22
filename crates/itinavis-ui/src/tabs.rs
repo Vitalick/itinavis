@@ -496,43 +496,68 @@ impl Workspace {
             self.close_active(win, cx);
             return;
         }
-        if self.files[&id].terminal_tab
-            || self.files[&id]
-                .session
-                .as_ref()
-                .is_some_and(|live| self.files.values().filter(|s| s.belongs_to(live)).count() == 1)
+        let closes_session = self.files[&id].terminal_tab
+            || self.files[&id].session.as_ref().is_some_and(|live| {
+                self.files.values().filter(|s| s.belongs_to(live)).count() == 1
+            })
             || self.files[&id].shell.as_ref().is_some_and(|shell| {
                 self.files
                     .values()
                     .filter(|s| s.shell.as_ref() == Some(shell))
                     .count()
                     == 1
-            })
-        {
-            let owner = cx.weak_entity();
-            let text = self.closing_details(&[id], cx);
-            win.open_alert_dialog(cx, move |dialog, _, _| {
-                let owner = owner.clone();
-                dialog
-                    .confirm()
-                    .title(label("tabs.close"))
-                    .description(text.clone())
-                    .footer(commands::buttons("tabs.close"))
-                    .on_ok(move |_, win, cx| {
-                        let _ = owner.update(cx, |w, cx| {
-                            if w.groups
-                                .get(&group)
-                                .is_some_and(|g| g.tabs.len() > 1 && g.tabs.contains(&id))
-                            {
-                                w.remove_tab(group, id, win, cx);
-                            }
-                        });
-                        true
-                    })
             });
-            return;
+        if closes_session && self.settings.confirm_close_tab {
+            self.confirm_close_tab(group, id, win, cx);
+        } else {
+            self.remove_tab(group, id, win, cx);
         }
-        self.remove_tab(group, id, win, cx);
+    }
+
+    fn confirm_close_tab(
+        &self,
+        group: PaneId,
+        id: TabId,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let owner = cx.weak_entity();
+        let pane = self.files[&id].pane.entity_id();
+        let text = self.closing_details(&[id], cx);
+        let dont_ask = cx.new(|_| false);
+        win.open_alert_dialog(cx, move |dialog, _, cx| {
+            let owner = owner.clone();
+            let dont_ask = dont_ask.clone();
+            dialog
+                .confirm()
+                .title(label("tabs.close"))
+                .description(text.clone())
+                .child(commands::dont_ask_again(&dont_ask, cx))
+                .footer(commands::buttons("tabs.close"))
+                .on_ok(move |_, win, cx| {
+                    let _ = owner.update(cx, |w, cx| {
+                        let Some(tabs) = w.groups.get(&group) else {
+                            return;
+                        };
+                        if !tabs.tabs.contains(&id)
+                            || w.files[&id].pane.entity_id() != pane
+                            || !w.can_close_selected(id, cx)
+                        {
+                            return;
+                        }
+                        if tabs.tabs.len() == 1 {
+                            w.close_group(group, win, cx);
+                        } else {
+                            w.remove_tab(group, id, win, cx);
+                        }
+                        if *dont_ask.read(cx) {
+                            w.settings.confirm_close_tab = false;
+                            w.save_settings(cx);
+                        }
+                    });
+                    true
+                })
+        });
     }
 
     fn close_siblings(
@@ -654,11 +679,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        if tabs.len() > 1
-            || tabs
-                .iter()
-                .any(|id| self.files[id].session.is_some() || self.files[id].shell.is_some())
-        {
+        if tabs.len() > 1 {
             let owner = cx.weak_entity();
             let ids = tabs.clone();
             let names = self.closing_details(&ids, cx);
@@ -672,13 +693,20 @@ impl Workspace {
                     .footer(commands::buttons("pane.close"))
                     .on_ok(move |_, win, cx| {
                         let _ = owner.update(cx, |w, cx| {
-                            if w.groups.get(&group).is_some_and(|g| g.tabs == ids) {
+                            if w.groups.get(&group).is_some_and(|g| g.tabs == ids)
+                                && ids.iter().all(|&id| w.can_close_selected(id, cx))
+                            {
                                 w.close_group(group, win, cx);
                             }
                         });
                         true
                     })
             });
+        } else if self.settings.confirm_close_tab
+            && (self.files[&self.active].session.is_some()
+                || self.files[&self.active].shell.is_some())
+        {
+            self.confirm_close_tab(group, self.active, win, cx);
         } else {
             self.close_group(group, win, cx);
         }
