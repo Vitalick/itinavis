@@ -67,7 +67,8 @@ In the **Finder** and **Places** layouts, show an **Eject** button to the right 
 
 - [x] Windows - the 0.4.5 GPUI test with simulated volumes checked the button position in both layouts, its absence on a fixed disk and the unchanged folder on failure. Rust checked the Foundation and AppKit call signatures for Apple silicon.
 - [x] macOS 26.3.1 - in 0.4.5 (`b171d29`), **Finder** and **Places** showed **Eject** beside both images and no button on the startup disk. The button ejected the 0.4.3 image in **Finder** and the test image in **Places** after its file was closed. Each time only the chosen volume disappeared and the folder stayed open.
-- [ ] macOS 26.3.1 - with a file open on a test image, both the button and the menu kept the volume listed and the folder open. The error incorrectly described an open failure and showed `OSStatus error -47`. Check that it explains why ejection failed and how to retry. Repeat with a physical external drive in both layouts.
+- [x] macOS 26.3.1 - in 0.4.5, an open file on a test image blocked ejection from the **Finder** sidebar button in Russian and the **Places** drive menu in English. Both messages explained that the drive was in use and advised closing its files. After closing the file and retrying, the warning and only that volume disappeared. The open folder stayed the same.
+- [ ] macOS - repeat with a physical external drive in both layouts. Check the warning while a file is open and successful ejection after closing it. No physical external drive was connected.
 
 ### Trash in the drive list
 

@@ -1637,8 +1637,10 @@ impl FilePane {
         // A horizontal split may leave little more than two file rows. Keep
         // access to mounted volumes and the address on one line when possible.
         let progress = self.scan.is_some() || self.partial.is_some() || self.report.is_some();
+        let removal = self.drives.removal_message();
         let alerts = usize::from(self.branch_view())
             + usize::from(self.error.is_some())
+            + usize::from(removal.is_some())
             + usize::from(self.filter_bar.is_some() && !self.is_computer())
             + usize::from(progress);
         let panel_height = self.result_panel_height(size.height, window);
@@ -1735,11 +1737,22 @@ impl FilePane {
                     )
                 },
             )
-            .when_some(self.error.as_ref(), |d, error| {
-                let message = format!("{} · {error}", label("status.failed"));
-                d.child(
+            .children(
+                [
+                    removal.map(|msg| ("removal-error", msg, false)),
+                    self.error.as_ref().map(|error| {
+                        (
+                            "listing-error",
+                            format!("{} · {error}", label("status.failed")),
+                            self.retry.is_some(),
+                        )
+                    }),
+                ]
+                .into_iter()
+                .flatten()
+                .map(|(id, message, retry)| {
                     div()
-                        .id("listing-error")
+                        .id(id)
                         .test_support()
                         .role(Role::Alert)
                         .aria_label(message.clone())
@@ -1750,7 +1763,7 @@ impl FilePane {
                         .items_center()
                         .gap_1()
                         .child(div().flex_1().min_w_0().truncate().child(message.clone()))
-                        .when(self.retry.is_some(), |d| {
+                        .when(retry, |d| {
                             d.child(
                                 Button::new("retry-listing")
                                     .small()
@@ -1766,9 +1779,9 @@ impl FilePane {
                         .tooltip(move |win, cx| {
                             gpui_kit::component::tooltip::Tooltip::new(message.clone())
                                 .build(win, cx)
-                        }),
-                )
-            })
+                        })
+                }),
+            )
             .children(self.activities.embedded_picker())
             .when_some(
                 self.filter_row(width - if sidebar && tall_sidebar { 12.5 } else { 0. }, cx),

@@ -22,6 +22,16 @@ pub(super) fn ejectable(drive: &Drive) -> bool {
     .unwrap_or(false)
 }
 
+fn busy(domain: &str, code: isize) -> bool {
+    match domain {
+        "NSOSStatusErrorDomain" => code == -47, // fBsyErr
+        "NSPOSIXErrorDomain" => i32::try_from(code).is_ok_and(|n| {
+            std::io::Error::from_raw_os_error(n).kind() == std::io::ErrorKind::ResourceBusy
+        }),
+        _ => false,
+    }
+}
+
 pub(super) fn eject(drive: &Drive) -> Result<(), String> {
     if !ejectable(drive) {
         return Err(label("drives.disconnected"));
@@ -31,7 +41,17 @@ pub(super) fn eject(drive: &Drive) -> Result<(), String> {
             NSURL::from_directory_path(&drive.root).ok_or_else(|| label("drives.disconnected"))?;
         NSWorkspace::sharedWorkspace()
             .unmountAndEjectDeviceAtURL_error(&url)
-            .map_err(|error| error.localizedDescription().to_string())
+            .map_err(|error| {
+                if busy(&error.domain().to_string(), error.code()) {
+                    label("drives.eject_busy")
+                } else {
+                    format!(
+                        "{} · {}",
+                        label("drives.eject_failed"),
+                        error.localizedDescription()
+                    )
+                }
+            })
     })
 }
 
@@ -102,5 +122,19 @@ impl FilePane {
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::busy;
+
+    #[test]
+    fn busy_ejection_codes_are_specific_to_their_error_domain() {
+        assert!(busy("NSOSStatusErrorDomain", -47));
+        assert!(busy("NSPOSIXErrorDomain", 16)); // EBUSY
+        assert!(!busy("NSOSStatusErrorDomain", 16));
+        assert!(!busy("NSCocoaErrorDomain", -47));
+        assert!(!busy("NSPOSIXErrorDomain", 13));
     }
 }

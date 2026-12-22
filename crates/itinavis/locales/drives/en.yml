@@ -27,6 +27,8 @@ drives:
   ancestors: "Parent folders"
   choose: "Choose drive"
   eject: "Eject"
+  eject_busy: "Drive in use. Close its files and try ejecting again."
+  eject_failed: "Could not eject the drive"
   unmount: "Unmount"
   stop: "Safely remove drive"
   disconnected: "The drive is no longer available"

@@ -486,12 +486,22 @@ mod tests {
                 assert_eq!(p.drives.items.len(), 2);
                 assert!(p.drives.removing.is_empty());
                 if design != FileDesign::Explorer {
+                    assert!(p.error.is_none());
                     assert!(
-                        p.error
-                            .take()
+                        p.drives
+                            .removal_message()
                             .unwrap()
                             .contains(&itinavis::label("drives.disconnected"))
                     );
+                    let drive = p.drives.items[0].clone();
+                    p.drives
+                        .finish_removal(drive.clone(), Err(itinavis::label("drives.eject_busy")));
+                    p.drives.finish_removal(p.drives.items[1].clone(), Ok(()));
+                    let message = p.drives.removal_message().unwrap();
+                    assert!(message.contains(&itinavis::label("drives.eject_busy")));
+                    assert!(message.contains("mock image"));
+                    p.drives.finish_removal(drive, Ok(()));
+                    assert!(p.drives.removal_message().is_none());
                 }
             });
         }

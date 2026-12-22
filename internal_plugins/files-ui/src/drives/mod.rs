@@ -66,6 +66,7 @@ pub(super) struct Drives {
     desktop: Option<(Point<Pixels>, Entity<PopupMenu>, Subscription)>,
     #[cfg(any(target_os = "macos", target_os = "linux", test))]
     removing: HashSet<PathBuf>,
+    removal_error: Option<(Drive, String)>,
     actions: Option<(HeaderMenu, Entity<PopupMenu>, Subscription)>,
     place: usize,
     place_scroll: UniformListScrollHandle,
@@ -91,6 +92,7 @@ impl Drives {
             desktop: None,
             #[cfg(any(target_os = "macos", target_os = "linux", test))]
             removing: HashSet::new(),
+            removal_error: None,
             actions: None,
             place: 0,
             place_scroll: UniformListScrollHandle::default(),
@@ -119,6 +121,11 @@ impl Drives {
     }
 
     fn update(&mut self, items: &[Drive], path: Option<&Path>) {
+        if let Some((drive, _)) = &self.removal_error
+            && !items.iter().any(|d| catalog::same_mount(d, drive))
+        {
+            self.removal_error = None;
+        }
         // A vanished mount must not overwrite the enclosing drive's saved folder.
         let previous = path
             .and_then(|path| self.current(path))
@@ -129,6 +136,23 @@ impl Drives {
             && previous.is_none_or(|old| drive.root != old && drive.root.starts_with(old))
         {
             self.remember(path);
+        }
+    }
+
+    pub(super) fn removal_message(&self) -> Option<String> {
+        let (drive, message) = self.removal_error.as_ref()?;
+        Some(format!("{message} · {}", drive.root.display()))
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux", test))]
+    fn finish_removal(&mut self, drive: Drive, result: Result<(), String>) {
+        self.removing.remove(&drive.root);
+        if let Err(message) = result {
+            self.removal_error = Some((drive, message));
+        } else if let Some((failed, _)) = &self.removal_error
+            && catalog::same_mount(failed, &drive)
+        {
+            self.removal_error = None;
         }
     }
 
@@ -292,23 +316,23 @@ impl FilePane {
         {
             return;
         }
-        let root = drive.root.clone();
         let job = cx.background_spawn(async move {
             // An unmounted device may already have been replaced at this path.
-            if !itinavis_files::drives::list()
+            let result = if itinavis_files::drives::list()
                 .is_ok_and(|items| items.iter().any(|d| catalog::same_mount(d, &drive)))
             {
-                return Err(label("drives.disconnected"));
-            }
-            action(&drive)
+                action(&drive)
+            } else {
+                Err(label("drives.disconnected"))
+            };
+            (drive, result)
         });
         cx.spawn(async move |owner, cx| {
-            let result = job.await;
+            let (drive, result) = job.await;
             let _ = owner.update(cx, |pane, cx| {
-                pane.drives.removing.remove(&root);
-                if let Err(reason) = result {
-                    pane.error = Some(format!("{} · {reason}", root.display()));
-                } else {
+                let removed = result.is_ok();
+                pane.drives.finish_removal(drive, result);
+                if removed {
                     pane.refresh_computer(cx);
                 }
                 cx.notify();
