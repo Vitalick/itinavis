@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.4.x | Input, system integration and file tools | [0.4.5](#045---system-integration) **CHECKING** · [0.4.6](#046---confirmation-and-terminal-settings) · [0.4.7](#047---editor-and-disk-usage-improvements) |
+| 0.4.x | Input, system integration and file tools | [0.4.5](#045---system-integration) **CHECKING** · [0.4.6](#046---confirmation-and-terminal-settings) **IN PROGRESS** · [0.4.7](#047---editor-and-disk-usage-improvements) |
 | 0.5.x | Workspace, connections and installation | [0.5.0](#050---workspace-layout) · [0.5.1](#051---server-management) · [0.5.2](#052---terminal-controls) · [0.5.3](#053---documentation-and-screenshots) · [0.5.4](#054---application-installation) |
 | 0.6.x | Distribution, updates and refactoring | [0.6.0](#060---in-app-updates) · [0.6.1](#061---update-channels) · [0.6.2](#062---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
@@ -124,7 +124,11 @@ Follow the Windows behavior. Show the native macOS file icons from the start of 
 
 ## 0.4.6 - Confirmation and terminal settings
 
+**IN PROGRESS**
+
 ### Dim inline suggestions from command history
+
+**CHECKING**
 
 In PowerShell, the suggested suffix from command history blends into the typed text in the light theme and looks even brighter than the input in the dark theme. Honor reduced intensity (`SGR 2`) and its reset (`SGR 22`) when rendering text from any shell. PowerShell suggestions should appear muted gray and remain readable. Preserve colors that shells set explicitly. Once accepted, the text should use normal command highlighting.
 
@@ -136,7 +140,12 @@ In PowerShell, the suggested suffix from command history blends into the typed t
 | Bash on Linux | History suggestions via `ble.sh` | The suggestion has distinct text and background colors. |
 | Zsh on Linux | History suggestions via `zsh-autosuggestions` | The suggestion appears gray in both themes. |
 
+- [x] Windows and Linux (Debian 12) - tests on patched 0.4.5 verified the PSReadLine 2.4.5 sequence, SGR 2 and 22, contrast in both themes and subsequent input.
+- [ ] macOS - accept and dismiss an inline suggestion in both themes.
+
 ### Reason a terminal session ended
+
+**IN PROGRESS**
 
 An unexpected disconnect can leave the user with only “Shell disconnected”. Keep an explanation of why the session ended in the terminal tab alongside its last output.
 
@@ -146,6 +155,8 @@ An unexpected disconnect can leave the user with only “Shell disconnected”. 
 **Verification.** Run `exit 0` and `exit 7` in separate local sessions. The first should indicate a normal exit and the second an error with code `7`. In a test SSH session, compare a shell exit with a connection loss that provides no exit status. After the disconnect, keep the last output visible and show the available details about the connection loss.
 
 ### Confirmations for closing a tab, closing a window and quitting
+
+**IN PROGRESS**
 
 Itinavis currently asks for confirmation each time users click × on a terminal tab or close a window with active sessions. In **Settings > Tabs and shortcuts**, let users turn three prompts off and back on independently. Keep all three enabled by default.
 
@@ -163,11 +174,15 @@ Preserve the protections for pinned tabs and locked terminals. Even with window 
 
 ### Focus the close confirmation in an inactive window
 
+**IN PROGRESS**
+
 Clicking the red close button in an inactive macOS window can show the confirmation while another app still has keyboard focus. When a user clicks the window's close button and confirmation is required, activate that Itinavis window and focus the dialog immediately. Keep the existing confirmation settings and return focus to the previous control on cancellation.
 
 **Verification.** On macOS, leave a session open, switch to another application and click the red close button without first activating Itinavis. Press `Esc` immediately. The dialog should close and the session should remain open. Repeat with two Itinavis windows and check that only the targeted window receives focus. Check the equivalent title bar action on Windows and Linux.
 
 ### Confirming permanent deletion with the keyboard
+
+**IN PROGRESS**
 
 After pressing `F8` or `Delete`, users currently have to tick a checkbox to confirm permanent deletion. Remove that requirement.
 
@@ -180,12 +195,16 @@ After pressing `F8` or `Delete`, users currently have to tick a checkbox to conf
 
 ### Default terminal font size
 
+**IN PROGRESS**
+
 On macOS, large terminal text can leave too few rows and columns visible. **Settings > Terminal** lets users choose a font, but the size control is only available in SSH settings.
 
 - Add **Font size** next to **Terminal font**. Let users choose a size from 8 to 96 pixels, preview sample text and restore the default. Save the choice across restarts.
 - Apply the size to open and new local and SSH terminals without reconnecting. An explicit size in an SSH profile takes precedence over the server list defaults, which take precedence over the application setting. Show which setting determines the size when an override applies.
 
 ### Quick font size changes in a terminal tab
+
+**IN PROGRESS**
 
 Let users enlarge, reduce or reset text directly in the active terminal. Show these actions, their shortcuts and the current size in the terminal context menu. Changes apply only to that tab. Reset restores the size from the profile or settings.
 

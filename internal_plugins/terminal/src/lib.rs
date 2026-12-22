@@ -347,6 +347,20 @@ impl Palette {
                 }
             }
         };
+        // SGR 2 reduces intensity independently of the chosen ink. Blend
+        // toward the cell fill, keeping the same contrast floor as normal
+        // text. Leave concealed text and solid Powerline joins untouched.
+        if cell.dim()
+            && foreground != background
+            && !matches!(cell.contents(), "\u{e0b0}" | "\u{e0b2}")
+        {
+            let ink = foreground.to_be_bytes();
+            let fill = background.to_be_bytes();
+            let muted = std::array::from_fn(|i| {
+                ((u16::from(ink[i]) * 3 + u16::from(fill[i]) * 2) / 5) as u8
+            });
+            foreground = adjusted(u32::from_be_bytes(muted), luminance(background), MIN_TEXT);
+        }
         if cell.inverse() {
             std::mem::swap(&mut foreground, &mut background);
         }

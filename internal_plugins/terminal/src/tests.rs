@@ -2,6 +2,57 @@ use super::*;
 use vt100::Parser;
 
 #[test]
+fn history_prediction_is_dim_until_reset_or_repainted() {
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        let palette = scheme.palette(0, 0, false);
+        let mut parser = Parser::new(1, 80, 0);
+        // PSReadLine 2.4.5 InlineView uses bright white, dim, italic.
+        parser.process(b"echo itin\x1b[97;2;3mavis-history\x1b[22;23mX");
+        let (text, runs) = palette.render(parser.screen(), false);
+        assert_eq!(text, "echo itinavis-historyX");
+        let (range, suffix) = &runs[0];
+        assert_eq!(&text[range.clone()], "avis-history");
+        assert!(suffix.is_italic());
+        assert_legible(*suffix);
+        let fill = luminance(suffix.background);
+        assert!(
+            contrast(luminance(suffix.foreground), fill)
+                < contrast(luminance(palette.plain.foreground), fill)
+        );
+        let [_, r, g, b] = suffix.foreground.to_be_bytes();
+        assert!(r.abs_diff(g) <= 8 && g.abs_diff(b) <= 8);
+        let normal = palette.style(parser.screen().cell(0, 21).unwrap(), false);
+        assert_eq!(normal.foreground, palette.ink[15]);
+        assert!(!normal.is_italic());
+
+        for line in ["echo itinavis-history", "echo other"] {
+            parser.process(format!("\r\x1b[0m\x1b[K{line}").as_bytes());
+            assert_eq!(
+                palette.render(parser.screen(), false),
+                (line.into(), vec![])
+            );
+        }
+    }
+}
+
+#[test]
+fn dim_tracks_sgr_intensity_without_overriding_explicit_colors_or_concealment() {
+    let mut parser = Parser::new(1, 80, 0);
+    parser.process(b"\x1b[2mD\x1b[22mN\x1b[38;2;255;64;32mA\x1b[2mB\x1b[22mC\x1b[0;2;31;41mH");
+    for scheme in [Scheme::Light, Scheme::Dark] {
+        let palette = scheme.palette(0, 0, false);
+        let style = |col| palette.style(parser.screen().cell(0, col).unwrap(), false);
+        assert_ne!(style(0), palette.plain);
+        assert_legible(style(0));
+        assert_eq!(style(1), palette.plain);
+        assert_eq!(style(2), style(4));
+        assert!(style(3).foreground >> 16 > style(3).foreground & 255);
+        assert_legible(style(3));
+        assert_eq!(style(5).foreground, style(5).background);
+    }
+}
+
+#[test]
 fn powerline_fills_keep_segment_colors_and_copy_as_original_characters() {
     let mut parser = Parser::new(1, 24, 0);
     parser.process(

@@ -84,6 +84,12 @@ Install `viewer-table` to filter and sort CSV, TSV and JSON Lines in formatted v
 
 Click inside a local or SSH terminal to type directly at the shell prompt.
 
+If your shell offers inline history suggestions, try the following in either terminal theme.
+
+1. Run `echo itinavis-history`, then type just `echo itin`.
+2. With PowerShell and PSReadLine in **InlineView**, look for a muted gray `avis-history`. Other shells can choose their own suggestion colors.
+3. Press **Right** at the end of the line to accept the suggestion or **Ctrl+C** to cancel. Check that the next command uses normal highlighting.
+
 On macOS, **Option+←** and **Option+→** move by word. The shell decides where each word starts and ends. **Command+←** and **Command+→** send the same commands as **Ctrl+A** and **Ctrl+E**.
 
 1. Type `echo one two three` without pressing **Enter**. Start inside `two` for each shortcut.
