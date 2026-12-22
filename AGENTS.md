@@ -2,6 +2,10 @@
 
 Before starting any task, read `private/AGENTS.md` if it exists and apply its additional instructions throughout the project.
 
+## Cross-platform code
+
+- Keep all operating system implementations of a feature in the same crate and feature module. Before adding support for another OS, find the existing implementation and add a sibling module alongside it. Keep shared behavior, entry points and tests in their common parent. For example, file dragging belongs under `transfer/clipboard` with `windows/drag.rs` and `macos/drag.rs`.
+
 ## Markdown
 
 - Maintain public documentation for readers in English and Russian. English is the primary version and uses the plain `.md` suffix. The full Russian version uses the same base name and ends in `.ru.md`.
