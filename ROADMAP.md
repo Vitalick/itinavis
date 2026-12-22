@@ -208,6 +208,12 @@ Keep `⌘0` for tab selection on macOS. Handle zoom gestures locally without sen
 - Where four panes meet, dragging a divider should move the whole line and resize all four panes by default. Allow the lower-right pane to grow leftward or upward by dragging its left or top edge.
 - Briefly hold the left mouse button before dragging to highlight and move only the divider segment between two panes. Use the same hold gesture as for the context menu in right-button selection mode. When the segment comes close to the adjoining divider, snap them back into alignment to restore the four-way junction.
 
+### Smooth scrolling for tabs and drive tiles
+
+- Scroll the tab strip continuously with the wheel or trackpad, like the drive strip. Avoid jumping by whole tabs. Keep selection, reordering and drop targets aligned with the visible tabs.
+- Give both strips the same thin overlay scrollbar. It should grow slightly on hover without taking up layout space.
+- Show a subtle shadow at each edge with more items beyond it. Hide the corresponding shadow at the start or end and both shadows when everything fits.
+
 ### Rectangle selection in every file view
 
 Allow selecting a group of files and folders by dragging from empty space in a file pane. Support all views, including lists and tiles, on Windows, macOS and Linux.
