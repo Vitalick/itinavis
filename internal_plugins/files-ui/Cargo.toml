@@ -76,7 +76,8 @@ mime_guess = "2.0.5"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
 block2 = "0.6.2"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSGeometry", "NSURL", "NSError", "NSValue", "NSArray", "NSEnumerator", "NSFileManager", "NSDictionary", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSGeometry", "NSURL", "NSError", "NSValue", "NSArray", "NSEnumerator", "NSFileManager", "NSDictionary", "NSRunLoop", "block2", "objc2-core-foundation"] }
+objc2-quick-look-ui = { version = "0.3.2", default-features = false, features = ["std", "QLPreviewItem", "QLPreviewPanel", "objc2-app-kit"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSWorkspace", "NSImage", "NSImageRep", "NSGraphicsContext", "NSEvent", "NSMenu", "NSMenuItem", "NSResponder", "NSView", "NSAlert", "NSApplication", "NSButton", "NSControl", "NSTextField", "NSWindow", "NSRunningApplication", "NSSharingService", "NSPasteboard", "objc2-core-graphics", "block2"] }
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGImage", "CGColorSpace", "CGContext", "CGBitmapContext"] }
 

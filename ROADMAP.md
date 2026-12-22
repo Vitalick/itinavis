@@ -31,7 +31,9 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 - [x] macOS 26.3.1 - in 0.4.5 (`b171d29`) with **System menu** enabled, the first right-click opened the fallback menu. **Show in Finder** selected the correct file and folder. **Copy** on two marked files and **⌘V** in another folder preserved both names (including a space, `#` and `%`) and all bytes.
 - [x] macOS 26.3.1 - the English **Finder** layout and Russian **File Explorer** layout defaulted to the Itinavis menu. **Properties** showed item details in Itinavis. The two marked files stayed marked and changing the menu preserved the layout.
 - [x] macOS 26.3.1 - in 0.4.5, **Open System Menu** in the English Finder layout and **macOS menu** in the Russian File Explorer layout worked on a file, folder and two marked files. No Finder window or access prompt appeared. **Esc** preserved both marks. **Duplicate** copied `Тест #50%.txt` byte for byte and **Rename** accepted `Renamed #50%.txt`.
-- [ ] macOS - **Quick Look** started `qlmanage` for the selected file, but inspecting the preview timed out. Check the preview and **Open With** visually. Check **Get Info** with and without Finder automation access, cancel **Share** and paste two files copied from the macOS menu into another folder. Verify names containing spaces, `#` and `%` and compare the contents.
+- [x] macOS 26.3.1 - in 0.4.5, **Quick Look** showed the disk image without the diagnostic toolbar or `[DEBUG]`. **Right Arrow** switched between two marked text files and **Esc** preserved both marks. **Share** opened the system picker on the first attempt for each of the three files.
+- [ ] macOS - minimize and restore the window, then open **Share** near opposite edges. Check that the picker stays beside the original click and **Esc** dismisses it without sending anything.
+- [ ] macOS - check **Open With** and **Get Info** with and without Finder automation access. Paste two files copied from the macOS menu into another folder. Verify names containing spaces, `#` and `%` and compare the contents.
 
 ### System context menus for drives
 

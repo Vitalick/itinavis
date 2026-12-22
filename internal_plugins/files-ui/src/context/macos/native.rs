@@ -2,10 +2,9 @@
 //! target local and return the user's choice before touching the GPUI pane.
 use itinavis::label;
 use objc2::{
-    AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
-    rc::Retained, sel,
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained, sel,
 };
-use objc2_app_kit::{NSImage, NSMenu, NSMenuItem, NSSharingServicePicker, NSWorkspace};
+use objc2_app_kit::{NSImage, NSMenu, NSMenuItem, NSWorkspace};
 use objc2_foundation::{NSFileManager, NSObject, NSPoint, NSSize, NSString, NSURL};
 use std::{
     cell::Cell,
@@ -185,28 +184,12 @@ pub(crate) fn choose(
     let target: Retained<ItinavisFileMenuTarget> = unsafe { msg_send![super(target), init] };
     let menu = NSMenu::new(mtm);
     let mut commands = Vec::new();
-    let mut sharing = None;
     for action in actions(kind, paths.len()) {
         if matches!(
             action,
             Action::Info | Action::Copy | Action::Trash | Action::Eject
         ) {
             menu.addItem(&NSMenuItem::separatorItem(mtm));
-        }
-        if action == Action::Share {
-            let urls = super::file_urls(paths)?;
-            // SAFETY: every element of this immutable NSArray is a shareable NSURL.
-            let picker = unsafe {
-                NSSharingServicePicker::initWithItems(
-                    NSSharingServicePicker::alloc(),
-                    urls.cast_unchecked(),
-                )
-            };
-            let item = picker.standardShareMenuItem(mtm);
-            item.setTitle(&NSString::from_str(&label("settings.context_menu.share")));
-            menu.addItem(&item);
-            sharing = Some(picker);
-            continue;
         }
         let open = action == Action::Open;
         add(&menu, &target, &mut commands, action, path);
@@ -232,12 +215,8 @@ pub(crate) fn choose(
             }
         }
     }
-    let chosen = menu.popUpMenuPositioningItem_atLocation_inView(None, at, None);
-    if let Some(index) = target.ivars().get() {
-        return commands.into_iter().nth(index);
-    }
-    // The standard Share item is handled directly by its picker.
-    (chosen && sharing.is_some()).then_some(Action::Share)
+    menu.popUpMenuPositioningItem_atLocation_inView(None, at, None);
+    commands.into_iter().nth(target.ivars().get()?)
 }
 
 pub(super) fn rename_destination(mtm: MainThreadMarker, path: &Path) -> Option<PathBuf> {

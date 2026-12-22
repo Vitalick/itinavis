@@ -8,6 +8,7 @@ use objc2_foundation::{NSArray, NSDictionary, NSError, NSURL};
 use std::{process::Command, ptr::NonNull};
 
 pub(crate) mod native;
+mod panels;
 use native::{Action, Target};
 
 fn file_urls(paths: &[PathBuf]) -> Option<Retained<NSArray<NSURL>>> {
@@ -34,24 +35,17 @@ const GET_INFO: &str = r#"on run paths
     end repeat
 end run"#;
 
-fn inspect(paths: &[PathBuf], info: bool) -> Result<(), String> {
-    let output = if info {
-        Command::new("/usr/bin/osascript")
-            .args(["-e", GET_INFO, "--"])
-            .args(paths)
-            .output()
-    } else {
-        Command::new("/usr/bin/qlmanage")
-            .arg("-p")
-            .args(paths)
-            .output()
-    }
-    .map_err(|e| e.to_string())?;
+fn inspect(paths: &[PathBuf]) -> Result<(), String> {
+    let output = Command::new("/usr/bin/osascript")
+        .args(["-e", GET_INFO, "--"])
+        .args(paths)
+        .output()
+        .map_err(|e| e.to_string())?;
     if output.status.success() {
         return Ok(());
     }
     let detail = String::from_utf8_lossy(&output.stderr);
-    if info && detail.contains("(-1743)") {
+    if detail.contains("(-1743)") {
         return Err(label("settings.context_menu.info_denied"));
     }
     Err(format!("{} {}", failed(), detail.trim()))
@@ -80,6 +74,7 @@ impl FilePane {
         let path = path.to_owned();
         let writable = self.writable();
         let at = NSEvent::mouseLocation();
+        let host = panels::Host::capture(mtm, at);
         // Tracking a menu and running a native alert both enter AppKit's event
         // loop. Don't hold a GPUI window or pane borrow across either call.
         cx.spawn_in(win, async move |owner, cx| {
@@ -100,6 +95,16 @@ impl FilePane {
                         .copied()
                         .eq(paths.iter().map(PathBuf::as_path))
             };
+            if matches!(action, Action::QuickLook | Action::Share) {
+                if owner
+                    .update(cx, |p, _| valid(p, &path, &paths))
+                    .unwrap_or(false)
+                    && let (Some(host), Some(urls)) = (host, file_urls(&paths))
+                {
+                    host.present(urls, action == Action::Share);
+                }
+                return;
+            }
             if action == Action::Rename {
                 if !owner
                     .update(cx, |p, _| valid(p, &path, &paths) && p.writable())
@@ -185,9 +190,8 @@ impl FilePane {
                 }
             }
             Action::Reveal => ws.activateFileViewerSelectingURLs(&urls),
-            Action::Info | Action::QuickLook => {
-                let job =
-                    cx.background_spawn(async move { inspect(&paths, action == Action::Info) });
+            Action::Info => {
+                let job = cx.background_spawn(async move { inspect(&paths) });
                 self.watch_mac_action(job, false, cx);
             }
             Action::Copy => cx.emit(PaneEvent::CopyLocalFiles(ExternalPaths(paths.into()))),
@@ -221,8 +225,13 @@ impl FilePane {
                 });
                 self.watch_mac_action(job, true, cx);
             }
-            // The picker owns Share. The caller handles Rename and Eject.
-            Action::Rename | Action::Share | Action::Eject | Action::Trash | Action::Duplicate => {}
+            // The caller handles window-bound actions and volume removal.
+            Action::Rename
+            | Action::Share
+            | Action::QuickLook
+            | Action::Eject
+            | Action::Trash
+            | Action::Duplicate => {}
         }
     }
 

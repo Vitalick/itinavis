@@ -235,7 +235,9 @@ Click a drive button or use the selector for more drives. The active drive shows
 2. Right-click a local file. In the Itinavis menu, **Properties** opens the Itinavis dialog. To use the macOS menu once for the selected files, folder or drive, choose **Open System Menu**.
 3. To show it directly on a right-click or two-finger click, select **macOS menu** and click **OK**. Earlier builds called this option **Original Finder menu**. Your choice carries over when you update.
 4. Check that the menu appears at the pointer in Itinavis. Displaying it requires neither Accessibility nor Automation access. Press **Esc** to close it and keep the selection.
-5. For a single file, choose **Open With** to see compatible apps. **Quick Look** uses the system preview. If you choose **Get Info**, macOS may ask for permission to control Finder. To use extensions available only inside Finder, choose **Show in Finder**.
+5. Choose **Quick Look** to preview a selection. Use the arrow keys to switch files and **Esc** to return to the list with the same items marked.
+6. Choose **Share…** to see services near the point where you opened the menu. Press **Esc** to cancel without sending.
+7. For one file, **Open With** lists compatible apps. **Get Info** can prompt for permission to control Finder. Choose **Show in Finder** to use Finder-only extensions.
 
 Search, size maps and batch rename open beside the source folder in the same tab strip. Click a tab to switch back and forth. You can drag each tab independently.
 
