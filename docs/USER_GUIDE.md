@@ -322,10 +322,10 @@ On macOS, Finder may need permission to receive commands from Itinavis. On Linux
 
 1. Place a writable destination folder in File Explorer on Windows or Finder on macOS beside the Itinavis window.
 2. In a local pane, drag a file or folder out of the window. To drag several items, mark them and drag one of the marked rows. Dragging an unmarked row takes only that item. Copy remote or archive entries to a local folder first.
-3. Check the action shown over the destination. Windows shows the same system drag image from the start, even if you bring the pointer back into Itinavis. File Explorer normally moves items on the same drive and copies them across drives. Hold **Ctrl** to copy, **Shift** to move or **Alt** to create a shortcut. On macOS, Itinavis offers Finder a copy.
+3. Check the action shown over the destination. Windows and macOS show one system preview from the start, including when you return to Itinavis. File Explorer normally moves items on the same drive and copies them across drives. Hold **Ctrl** to copy, **Shift** to move or **Alt** to create a shortcut. On macOS, look for the file icons and the count for a group. Hold **Option** over a writable folder in Finder to copy.
 4. Release to apply the displayed action or press **Esc** to cancel. Check the destination and the originals. A move removes the originals from their previous folder. A copy or shortcut leaves them in place.
 
-On Windows, dragging back onto the original pane or tab and releasing ends the gesture without a copy prompt. A different destination tab or a subfolder still opens the usual copy review. Dragging from File Explorer into Itinavis offers a copy even if both show the same folder.
+On Windows and macOS, dragging back onto the original pane or tab and releasing ends the gesture without a copy prompt. A different destination tab or a subfolder still opens the usual copy review. Dragging from File Explorer or Finder into Itinavis offers a copy even if both show the same folder.
 
 ### Other transfer options
 

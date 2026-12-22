@@ -4,6 +4,23 @@ use std::{
     rc::Rc,
 };
 
+/// Which layer owns a local file drag. A standalone pane uses GPUI.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum FileDragMode {
+    #[default]
+    Gpui,
+    Native,
+    NativeWithFallback,
+}
+
+impl Global for FileDragMode {}
+
+impl FileDragMode {
+    fn current(cx: &App) -> Self {
+        cx.try_global::<Self>().copied().unwrap_or_default()
+    }
+}
+
 /// The pointer must cross the drag threshold before we snapshot any entries.
 /// A selection can be large, so never clone it for every rendered row.
 #[derive(Default, Clone)]
@@ -40,7 +57,6 @@ pub struct ExternalHover {
 impl Global for ExternalHover {}
 
 impl ExternalHover {
-    #[cfg(windows)]
     pub fn destination(cx: &App) -> Option<(EntityId, Location)> {
         let last = cx.try_global::<Self>()?;
         Some((
@@ -176,6 +192,17 @@ impl FileDrag {
         self.0.get().map(Rc::as_ref)
     }
 
+    pub(super) fn external_payload(&self, cx: &App) -> Option<ExternalDragPayload> {
+        // The native session already owns the drag at the threshold. A
+        // second handoff on window exit would duplicate the drag.
+        if FileDragMode::current(cx) == FileDragMode::Native {
+            return None;
+        }
+        self.files()?
+            .native_paths(cx)
+            .map(ExternalDragPayload::Files)
+    }
+
     pub(super) fn start(
         &self,
         origin: &WeakEntity<FilePane>,
@@ -213,24 +240,31 @@ impl FileDrag {
                     });
                     let _ = self.0.set(files.clone());
                     // Hand off at the drag threshold, while still over the
-                    // source pane. One Shell image follows the whole gesture.
-                    #[cfg(windows)]
-                    if (files.folder.source.as_ref() as &dyn std::any::Any)
-                        .is::<itinavis_files::LocalFiles>()
+                    // source pane. One system image follows the whole gesture.
+                    let mode = FileDragMode::current(cx);
+                    if mode != FileDragMode::Gpui
+                        && (files.folder.source.as_ref() as &dyn std::any::Any)
+                            .is::<itinavis_files::LocalFiles>()
                     {
                         owner.update(cx, |_, cx| cx.emit(PaneEvent::DragLocalFiles(files)));
+                        if mode == FileDragMode::Native {
+                            return cx.new(|_| DragCaption(None));
+                        }
                     }
                 }
             }
         }
-        cx.new(|_| DragCaption(name))
+        cx.new(|_| DragCaption(Some(name)))
     }
 }
 
-pub(super) struct DragCaption(String);
+pub(super) struct DragCaption(Option<String>);
 
 impl Render for DragCaption {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(name) = &self.0 else {
+            return Empty.into_any_element();
+        };
         div()
             .flex()
             .items_center()
@@ -245,6 +279,7 @@ impl Render for DragCaption {
             .border_color(cx.theme().list_active_border)
             .text_sm()
             .child(Icon::new(IconName::Copy).small())
-            .child(div().max_w(rems(22.)).truncate().child(self.0.clone()))
+            .child(div().max_w(rems(22.)).truncate().child(name.clone()))
+            .into_any_element()
     }
 }

@@ -54,7 +54,7 @@ pub use appearance::{
 pub use drives::{DriveStyle, system_places};
 mod file_drag;
 mod filter;
-pub use file_drag::{DraggedFiles, DropSource, ExternalHover, FileDrag, FolderDrop};
+pub use file_drag::{DraggedFiles, DropSource, ExternalHover, FileDrag, FileDragMode, FolderDrop};
 pub use filter::FilterMode;
 mod context;
 mod navigation;
@@ -116,7 +116,6 @@ pub enum PaneEvent {
     CopyToClipboard,
     #[cfg(any(windows, target_os = "macos"))]
     CopyLocalFiles(ExternalPaths),
-    #[cfg(windows)]
     DragLocalFiles(std::rc::Rc<DraggedFiles>),
     PasteFiles,
     Rename,
@@ -1348,11 +1347,7 @@ impl FilePane {
                     row.on_drag(FileDrag::default(), move |drag, _, _, cx| {
                         drag.start(&drag_owner, i, &drag_path, cx)
                     })
-                    .external_drag_payload(|drag: &FileDrag, _, cx| {
-                        drag.files()?
-                            .native_paths(cx)
-                            .map(ExternalDragPayload::Files)
-                    })
+                    .external_drag_payload(|drag: &FileDrag, _, cx| drag.external_payload(cx))
                 },
             )
             .on_mouse_down(

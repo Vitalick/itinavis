@@ -4,7 +4,7 @@ use itinavis_files_ui::{DraggedFiles, DropSource, ExternalHover, FileDrag, Folde
 use std::path::Path;
 
 impl Workspace {
-    // OLE reports even our own returning drag as ExternalPaths. Route it back
+    // OLE and AppKit report our own returning drag as ExternalPaths. Route it back
     // through the original tab/selection checks while the native loop is live.
     fn drop_native(
         &self,
@@ -14,7 +14,6 @@ impl Workspace {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        #[cfg(windows)]
         if let Some(files) = &self.drag_origin {
             if let Some((pane, folder)) = ExternalHover::destination(cx) {
                 files.hover(pane, &folder);

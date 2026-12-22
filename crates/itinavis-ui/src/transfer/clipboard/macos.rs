@@ -1,5 +1,7 @@
 //! GPUI ignores ExternalPaths on write and only reads the legacy filename list.
 //! Finder exchanges one file URL per pasteboard item.
+mod drag;
+
 use objc2::runtime::ProtocolObject;
 use objc2_app_kit::{NSPasteboard, NSPasteboardTypeFileURL, NSPasteboardWriting};
 use objc2_foundation::{NSArray, NSURL};

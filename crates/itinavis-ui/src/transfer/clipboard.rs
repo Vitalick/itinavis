@@ -1,12 +1,42 @@
 //! Both Explorer drops and Paste enter the normal reviewed transfer queue.
 use super::*;
 use crate::tabs::TabId;
+use itinavis_files_ui::{DraggedFiles, FileDragMode};
 use ring::rand::{SecureRandom, SystemRandom};
+use std::rc::Rc;
 
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]
 mod windows;
+
+/// Backends that take over the gesture at the drag threshold. The GPUI
+/// backend keeps ownership and exports its payload on window exit.
+trait FileDragPlatform: Sized + 'static {
+    const DRAG_MODE: FileDragMode;
+
+    fn start_native_drag(
+        &mut self,
+        files: &Rc<DraggedFiles>,
+        paths: FileDragPaths,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    );
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+impl FileDragPlatform for Workspace {
+    const DRAG_MODE: FileDragMode = FileDragMode::Gpui;
+    fn start_native_drag(
+        &mut self,
+        _: &Rc<DraggedFiles>,
+        _: FileDragPaths,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) {
+        // GPUI handles both the preview and the handoff on these platforms.
+    }
+}
 
 struct RemoteSelection {
     token: String,
@@ -40,6 +70,33 @@ fn local_entries(paths: &[PathBuf]) -> io::Result<BTreeMap<PathBuf, Vec<Entry>>>
 }
 
 impl Workspace {
+    pub(crate) fn configure_file_drag(cx: &mut App) {
+        cx.set_global(Self::DRAG_MODE);
+    }
+
+    pub(crate) fn drag_files_out(
+        &mut self,
+        files: &Rc<DraggedFiles>,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(paths) = files.native_paths(cx) else {
+            return;
+        };
+        #[cfg(test)]
+        if cx.has_global::<crate::transfer::notifications::OutgoingFiles>() {
+            if !cx.stop_active_drag(win) {
+                return;
+            }
+            self.drag_origin = Some(files.clone());
+            cx.global_mut::<crate::transfer::notifications::OutgoingFiles>()
+                .0
+                .push(paths);
+            return;
+        }
+        self.start_native_drag(files, paths, win, cx);
+    }
+
     pub(crate) fn file_target(&self, id: TabId, cx: &App) -> Option<Location> {
         if !itinavis_plugins::enabled(itinavis_plugins::Plugin::Transfers) {
             return None;

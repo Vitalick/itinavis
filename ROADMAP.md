@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.4.x | Input, system integration and file tools | [0.4.5](#045---system-integration) **IN PROGRESS** · [0.4.6](#046---confirmation-and-terminal-settings) · [0.4.7](#047---editor-and-disk-usage-improvements) |
+| 0.4.x | Input, system integration and file tools | [0.4.5](#045---system-integration) **CHECKING** · [0.4.6](#046---confirmation-and-terminal-settings) · [0.4.7](#047---editor-and-disk-usage-improvements) |
 | 0.5.x | Workspace, connections and installation | [0.5.0](#050---workspace-layout) · [0.5.1](#051---server-management) · [0.5.2](#052---terminal-controls) · [0.5.3](#053---documentation-and-screenshots) · [0.5.4](#054---application-installation) |
 | 0.6.x | Distribution, updates and refactoring | [0.6.0](#060---in-app-updates) · [0.6.1](#061---update-channels) · [0.6.2](#062---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
@@ -15,7 +15,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 ## 0.4.5 - System integration
 
-**IN PROGRESS**
+**CHECKING**
 
 ### System context menus for local files and folders
 
@@ -32,7 +32,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 - [x] macOS 26.3.1 - the English **Finder** layout and Russian **File Explorer** layout defaulted to the Itinavis menu. **Properties** showed item details in Itinavis. The two marked files stayed marked and changing the menu preserved the layout.
 - [x] macOS 26.3.1 - in 0.4.5, **Open System Menu** in the English Finder layout and **macOS menu** in the Russian File Explorer layout worked on a file, folder and two marked files. No Finder window or access prompt appeared. **Esc** preserved both marks. **Duplicate** copied `Тест #50%.txt` byte for byte and **Rename** accepted `Renamed #50%.txt`.
 - [x] macOS 26.3.1 - in 0.4.5, **Quick Look** showed the disk image without the diagnostic toolbar or `[DEBUG]`. **Right Arrow** switched between two marked text files and **Esc** preserved both marks. **Share** opened the system picker on the first attempt for each of the three files.
-- [ ] macOS - minimize and restore the window, then open **Share** near opposite edges. Check that the picker stays beside the original click and **Esc** dismisses it without sending anything.
+- [ ] macOS - minimize and restore the window, then open **Share** near opposite edges. Check that the picker stays beside the original click and **Esc** dismisses it without sending anything. After restoring the test window, the automation tool could not target the window edges.
 - [ ] macOS - check **Open With** and **Get Info** with and without Finder automation access. Paste two files copied from the macOS menu into another folder. Verify names containing spaces, `#` and `%` and compare the contents.
 
 ### System context menus for drives
@@ -108,11 +108,19 @@ Use one DMG for all macOS languages. Keep the Itinavis icon and the arrow pointi
 
 ### One system drag preview for files on macOS
 
+**CHECKING**
+
 Dragging files currently shows an Itinavis caption until the pointer leaves the window. macOS then shows its own preview. Moving back into Itinavis can leave both visible.
 
-Follow the Windows behavior. Show the native macOS file icons from the start of the drag, with the system count badge for multiple items. Keep a single preview inside the window, outside it and on return. Preserve the existing drop targets and file operations.
+Follow the Windows behavior. Show the native macOS file icons from the start of the drag, with the system count badge for multiple items. Keep a single preview inside the window, outside it and on return. Preserve the existing drop targets and file operations. Let macOS and the destination handle modifier keys, including Option to copy. Never remove originals on cancellation.
 
 **Verification.** On macOS, drag one file and then several marked files over Finder and back to Itinavis without releasing the button. Cross the window boundary several times. Check that the count stays correct, the caption never appears and the preview disappears after a drop or cancellation.
+
+- [x] macOS 26.3.1 - in a 0.4.5 test build, dragging within the pane started one AppKit session for a single file and one for two marked files. The system requested one and two icons respectively. Both files remained in place after cancellation.
+- [x] macOS 26.3.1 - 0.4.5 automated tests confirmed that the native handoff clears the GPUI preview before the pointer leaves the pane. Simulated drops skipped the original tab and opened one copy confirmation on another tab or a subfolder.
+- [ ] macOS - a simulated gesture did not confirm delivery on release. Use a mouse or trackpad to check the count badge, return from Finder, drops on the original tab, another tab and a subfolder, and drops in Finder with and without **Option**.
+- [ ] Windows - after moving the shared drag handler, rerun the file drag tests and check the Shell image when moving to Explorer and back.
+- [ ] Linux - check that dragging into another pane still uses the existing copy review and that remote paths stay in Itinavis.
 
 ## 0.4.6 - Confirmation and terminal settings
 

@@ -6,7 +6,7 @@ use super::DropFiles;
 use crate::Workspace;
 use gpui_kit::{Context, FileDragPaths, Window};
 use itinavis::label;
-use itinavis_files_ui::DraggedFiles;
+use itinavis_files_ui::{DraggedFiles, FileDragMode};
 use std::{io, rc::Rc};
 use windows::Win32::{
     Foundation::{HGLOBAL, HWND},
@@ -20,27 +20,16 @@ use windows::Win32::{
     },
 };
 
-impl Workspace {
-    pub(crate) fn drag_files_out(
+impl super::super::FileDragPlatform for Workspace {
+    const DRAG_MODE: FileDragMode = FileDragMode::NativeWithFallback;
+
+    fn start_native_drag(
         &mut self,
         files: &Rc<DraggedFiles>,
+        paths: FileDragPaths,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(paths) = files.native_paths(cx) else {
-            return;
-        };
-        #[cfg(test)]
-        if cx.has_global::<crate::transfer::notifications::OutgoingFiles>() {
-            if !cx.stop_active_drag(win) {
-                return;
-            }
-            self.drag_origin = Some(files.clone());
-            cx.global_mut::<crate::transfer::notifications::OutgoingFiles>()
-                .0
-                .push(paths);
-            return;
-        }
         // A missing OLE target must not disable GPUI's pane-to-pane drag.
         let Some(hwnd) = self.file_drop_hwnd else {
             return;

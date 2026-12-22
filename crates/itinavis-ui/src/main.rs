@@ -171,7 +171,6 @@ struct Workspace {
     handle: AnyWindowHandle,
     #[cfg(windows)]
     after_restart: Option<administrator::Target>,
-    #[cfg(windows)]
     drag_origin: Option<std::rc::Rc<itinavis_files_ui::DraggedFiles>>,
     #[cfg(windows)]
     file_drop_hwnd: Option<windows::Win32::Foundation::HWND>,
@@ -245,6 +244,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Self {
         let settings = Settings::read();
+        Self::configure_file_drag(cx);
         #[cfg(windows)]
         let file_drop_hwnd = Self::install_file_target(window, cx).unwrap_or_else(|error| {
             eprintln!("Failed to register file drop target: {error}");
@@ -273,7 +273,6 @@ impl Workspace {
             handle: window.window_handle(),
             #[cfg(windows)]
             after_restart: None,
-            #[cfg(windows)]
             drag_origin: None,
             #[cfg(windows)]
             file_drop_hwnd,
@@ -498,7 +497,6 @@ impl Workspace {
                 PaneEvent::CloseActivity => workspace.close_tab(id, win, cx),
                 PaneEvent::ExpandActivity => workspace.select_tab(id, win, cx),
                 PaneEvent::DropFiles(drop) => workspace.drop_on_folder(id, drop, win, cx),
-                #[cfg(windows)]
                 PaneEvent::DragLocalFiles(files) => workspace.drag_files_out(files, win, cx),
                 PaneEvent::Reveal => {
                     if !win.is_window_active() {

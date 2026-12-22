@@ -227,9 +227,11 @@ impl FileSource for Remote {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[gpui_kit::test]
-async fn file_drag_return_distinguishes_explorer_from_the_source_tab(cx: &mut TestAppContext) {
+async fn file_drag_return_distinguishes_external_files_from_the_source_tab(
+    cx: &mut TestAppContext,
+) {
     use super::OutgoingFiles;
     use gpui_kit::{point, px};
     let temp = tempfile::tempdir().unwrap();
@@ -253,7 +255,7 @@ async fn file_drag_return_distinguishes_explorer_from_the_source_tab(cx: &mut Te
         })
         .unwrap();
     cx.run_until_parked();
-    // Explorer offers the very same path. The destination alone must not reject it.
+    // Finder or Explorer offers the very same path. The destination alone must not reject it.
     for (i, expected) in [Some(&source), None, Some(&target), Some(&child), None, None]
         .into_iter()
         .enumerate()
@@ -278,7 +280,7 @@ async fn file_drag_return_distinguishes_explorer_from_the_source_tab(cx: &mut Te
                     }),
                     cx,
                 );
-                // Still in the source pane. Windows must already own the
+                // Still in the source pane. The OS must already own the
                 // gesture before the pointer ever reaches the window edge.
                 win.dispatch_event(
                     PlatformInput::MouseMove(MouseMoveEvent {
@@ -292,12 +294,12 @@ async fn file_drag_return_distinguishes_explorer_from_the_source_tab(cx: &mut Te
         })
         .unwrap();
         cx.run_until_parked();
-        let (context, pt) = cx
+        let end = cx
             .update_window(window, |_, win, cx| {
                 win.render_frame(cx);
                 assert_eq!(cx.global::<OutgoingFiles>().0.len(), i);
                 assert!(!cx.has_active_drag(), "GPUI caption still active");
-                let end = match i {
+                match i {
                     2 => win.find(("tab", tab)).bounds().center(),
                     3 | 4 => win
                         .find(Arc::<Path>::from(child.path.as_path()))
@@ -305,22 +307,34 @@ async fn file_drag_return_distinguishes_explorer_from_the_source_tab(cx: &mut Te
                         .center(),
                     5 => win.find(("tab", 0usize)).bounds().center(),
                     _ => win.find(("body", 0usize)).bounds().center(),
-                };
-                let pt = windows::Win32::Foundation::POINTL {
-                    x: (f32::from(end.x) * win.scale_factor()) as i32,
-                    y: (f32::from(end.y) * win.scale_factor()) as i32,
-                };
-                (win.to_async(cx), pt)
+                }
             })
             .unwrap();
-        crate::Workspace::test_shell_drop(
-            context,
-            w.downgrade(),
-            pt,
-            picked,
-            expected.is_some(),
-            i != 0,
-        );
+        #[cfg(target_os = "macos")]
+        cx.update_window(window, |_, win, cx| {
+            external(win, cx, end, std::slice::from_ref(picked), false);
+        })
+        .unwrap();
+        #[cfg(windows)]
+        {
+            let (context, pt) = cx
+                .update_window(window, |_, win, cx| {
+                    let pt = windows::Win32::Foundation::POINTL {
+                        x: (f32::from(end.x) * win.scale_factor()) as i32,
+                        y: (f32::from(end.y) * win.scale_factor()) as i32,
+                    };
+                    (win.to_async(cx), pt)
+                })
+                .unwrap();
+            crate::Workspace::test_shell_drop(
+                context,
+                w.downgrade(),
+                pt,
+                picked,
+                expected.is_some(),
+                i != 0,
+            );
+        }
         cx.run_until_parked();
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
@@ -335,27 +349,30 @@ async fn file_drag_return_distinguishes_explorer_from_the_source_tab(cx: &mut Te
         cx.run_until_parked();
     }
 
-    // The last simulated outgoing gesture is still active in the first
-    // window. Crossing a second window must preserve Explorer's caption.
-    let (other, receiver) = cx
-        .update(|cx| crate::Workspace::workspace_window(target, cx))
-        .await
-        .unwrap();
-    cx.run_until_parked();
-    let context = cx
-        .update_window(other, |_, win, cx| win.to_async(cx))
-        .unwrap();
-    crate::Workspace::test_shell_drop(
-        context,
-        receiver.downgrade(),
-        windows::Win32::Foundation::POINTL { x: -10, y: -10 },
-        &file,
-        false,
-        true,
-    );
+    #[cfg(windows)]
+    {
+        // The last simulated outgoing gesture is still active in the first
+        // window. Crossing a second window must preserve Explorer's caption.
+        let (other, receiver) = cx
+            .update(|cx| crate::Workspace::workspace_window(target, cx))
+            .await
+            .unwrap();
+        cx.run_until_parked();
+        let context = cx
+            .update_window(other, |_, win, cx| win.to_async(cx))
+            .unwrap();
+        crate::Workspace::test_shell_drop(
+            context,
+            receiver.downgrade(),
+            windows::Win32::Foundation::POINTL { x: -10, y: -10 },
+            &file,
+            false,
+            true,
+        );
+    }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[gpui_kit::test]
 async fn file_drag_outside_offers_only_local_paths_once(cx: &mut TestAppContext) {
     use super::OutgoingFiles;

@@ -5224,6 +5224,7 @@ version = "0.4.5"
 dependencies = [
  "async-channel",
  "async-process",
+ "block2 0.6.2",
  "chrono",
  "embed-resource",
  "gpui-kit",
