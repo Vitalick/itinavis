@@ -19,7 +19,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 - [x] Windows 11 - 0.4.6 passed 963 workspace tests and 21 packaging tests. All 20 external plugins were ready.
 - [x] Linux - 0.4.6 on Debian 12 under X11 in Docker passed 935 workspace tests and 21 packaging tests. All 18 external plugins were ready.
-- [ ] macOS - follow the [build instructions](docs/BUILD.md#macos). Run `uv run packaging/build.py plugins`, `cargo test --locked --workspace --all-features` and `uv run packaging/test_packages.py -v`, including the Foundation and AppKit test. Launch with `cargo run --locked -p itinavis-ui`. In **Settings > Plugins**, verify that 18 external modules load, including SSH and SFTP.
+- [ ] macOS 26.3.1 (Apple silicon) - built the 18 external plugins for 0.4.6. All 22 packaging tests passed, including Foundation and AppKit. Finish `cargo test --locked --workspace --all-features`, run `cargo run --locked -p itinavis-ui` and verify all 18 modules in **Settings > Plugins**, including SSH and SFTP.
 
 ### Dim inline suggestions from command history
 
@@ -52,7 +52,7 @@ An unexpected disconnect can leave the user with only “Shell disconnected”. 
 
 - [x] Windows 11 - 0.4.6 showed the exit code for local shells. On loopback OpenSSH, `exit 23` reported code 23. After a connection loss, the last output remained visible and the exit code was unknown.
 - [x] Linux - 0.4.6 distinguished normal exit, error and signal. The OpenSSH test preserved the final line when the connection dropped.
-- [ ] macOS - print `echo final-output` in two tabs, then run `exit 0` and `exit 7` respectively. Compare the last line and reason with termination by a known signal, a normal SSH exit and an interrupted test connection.
+- [ ] macOS - in 0.4.6 OpenSSH returned 23 on exit. Cutting the test connection preserved `last-output` without an exit code. Check `echo final-output` followed by `exit 0`, `exit 7` and a known signal in separate local tabs.
 
 ### Confirmations for closing a tab, closing a window and quitting
 
@@ -102,7 +102,7 @@ After pressing `F8` or `Delete`, users currently have to tick a checkbox to conf
 **Verification.** On an SFTP server without trash support, select a disposable test file, press `F8`, tick the checkbox and press `Esc`. The file should remain and the next attempt should still prompt. Tick the checkbox again and confirm with `Enter`. After restarting Itinavis, press `F8` on another test file. It should be deleted without a prompt. Turn confirmation back on in settings and check that the prompt returns.
 
 - [x] Windows 11 and Linux - 0.4.6 with loopback OpenSSH verified **Tab**, **Space**, **Esc**, **Enter**, persistence and restoring the SFTP prompt. Preflight still ran with confirmation off.
-- [ ] macOS - use disposable SFTP files. Tick the checkbox with **Tab** and **Space** and press **Esc**. Retry and confirm with **Enter**. After a restart, **F8** should delete the next test file without prompting. Re-enable confirmation and check that the prompt returns.
+- [ ] macOS - the 0.4.6 OpenSSH test verified **F8**, **Tab**, **Space**, **Esc**, **Enter** and re-enabling confirmation. Restart the app after opting out and verify that **F8** deletes the next disposable SFTP file without prompting.
 - [ ] macOS - check that local deletion still offers the trash and a trash failure stops the operation without deleting the file permanently.
 
 ### Default terminal font size
@@ -115,7 +115,7 @@ On macOS, large terminal text can leave too few rows and columns visible. **Sett
 - Apply the size to open and new local and SSH terminals without reconnecting. An explicit size in an SSH profile takes precedence over the server list defaults, which take precedence over the application setting. Show which setting determines the size when an override applies.
 
 - [x] Windows 11 and Linux - 0.4.6 tests checked the 8 to 96 pixel limits, persistence, reset to 14 pixels and the precedence of profile, server list and application settings.
-- [ ] macOS - in **Settings > Terminal**, check the preview, limits, reset and persistence after a restart. Change the application, list and profile sizes. Compare the size and source in the menus of existing and new tabs. SSH sessions should stay connected.
+- [ ] macOS - the 0.4.6 settings test replaced the value with **⌘A**, saved 24 pixels and reset to 14. Check the preview, limits and persistence after restarting. Compare application, list and profile sizes and their sources in open and new tabs without reconnecting.
 
 ### Quick font size changes in a terminal tab
 

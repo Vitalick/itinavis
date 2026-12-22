@@ -39,7 +39,7 @@ async fn terminal_sound_and_scroll_speed_can_be_changed_and_reset(cx: &mut TestA
         win.click("settings.sections.terminal", cx);
         win.render_frame(cx);
         win.click("terminal.font_size.title", cx);
-        win.press("ctrl-a", cx);
+        win.press(crate::tests::SELECT_ALL_TEXT, cx);
         win.input("23", cx);
         win.press("up", cx);
         win.render_frame(cx);
