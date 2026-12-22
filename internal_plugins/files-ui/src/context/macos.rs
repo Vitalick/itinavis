@@ -4,28 +4,8 @@ use gpui_kit::component::WindowExt;
 use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{NSArray, NSURL};
 
-/// Opening either page leaves the permission decision to the user.
-pub fn finder_access_buttons() -> Div {
-    let mut row = div().flex().flex_wrap().gap_2();
-    for (key, url) in [
-        (
-            "settings.context_menu.accessibility",
-            "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
-        ),
-        (
-            "settings.context_menu.automation",
-            "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation",
-        ),
-    ] {
-        row = row.child(
-            Button::new(key)
-                .small()
-                .label(label(key))
-                .on_click(move |_, _, cx| cx.open_url(url)),
-        );
-    }
-    row
-}
+mod access;
+pub use access::finder_access_buttons;
 
 fn show_in_finder(paths: &[PathBuf]) -> bool {
     // Never interpolate a path into JavaScript. Finder must confirm the same

@@ -334,6 +334,7 @@ impl Preferences {
         }
         let mut field = field.hint("settings.context_menu.finder_hint", cx);
         field.keys.extend([
+            "settings.context_menu.request",
             "settings.context_menu.accessibility",
             "settings.context_menu.automation",
         ]);

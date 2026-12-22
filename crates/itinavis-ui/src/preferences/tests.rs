@@ -683,8 +683,30 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
             "settings.sections.marking",
             context_menu,
             "settings.context_menu.app",
-            context_menu,
-            system,
+        ],
+    );
+    #[cfg(target_os = "macos")]
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("settings.context_menu.request").is_none());
+    })
+    .unwrap();
+    actions(cx, &[context_menu, system]);
+    #[cfg(target_os = "macos")]
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        for id in [
+            "settings.context_menu.request",
+            "settings.context_menu.accessibility",
+            "settings.context_menu.automation",
+        ] {
+            assert!(win.find(id).visible(), "{id}");
+        }
+    })
+    .unwrap();
+    actions(
+        cx,
+        &[
             "settings.sections.tabs",
             "settings.tabs.show",
             "settings.tabs.legacy",
