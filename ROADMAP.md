@@ -67,7 +67,7 @@ Show the full set of commands available for that drive in its current state.
 - [x] Linux - in 0.4.5 on X11 in Docker, the context menu appeared above **Choose drive** after the right mouse button was released. In **Places** and **File Explorer**, **Esc** returned focus to the list, arrow keys changed the selection and a second **Esc** closed the list. **Copy path** closed both menus and copied `/media/ItinavisTest`. Debian 13 with Mesa 25.0.7 rendered the window by default. In Xvfb on Debian 12 with Mesa 22.3.6 the default renderer showed a blank window, so the test used software OpenGL with `VK_ICD_FILENAMES=/dev/null`.
 - [x] Linux - in 0.4.5 on Debian 12, tested the tile, current drive button, sidebar, list, **This computer** and **Shift+F10**. Thunar 4.18.4 opened the right volume and its properties. Both menus offered **Unmount** for the test volume. After a permission error the volume stayed listed. The list excluded individual files mounted by Docker and kept directory mounts.
 - [x] Linux - in 0.4.5, GIO 2.74.6 and a simulated USB drive on a private D-Bus session received **Eject** for the selected drive without force. A busy response kept the drive visible. A successful retry cleared the error and preserved the folder.
-- [ ] Linux - connect a physical removable drive to a desktop session. Compare device actions with the file manager, eject the drive and check that only its mount disappears. Docker exposed no physical device. Itinavis uses GIO and FileManager1 and does not import file manager extensions.
+- [ ] Linux - connect a physical removable drive to a desktop session. Compare device actions with the file manager, eject the drive and check that only its mount disappears. In Docker (`1071865`), GIO listed only the test mount with `can_eject=0`. No physical drive was available. Itinavis uses GIO and FileManager1 and does not import file manager extensions.
 
 ### Eject button for drives and disk images on macOS
 
@@ -119,8 +119,8 @@ Follow the Windows behavior. Show the native macOS file icons from the start of 
 - [x] macOS 26.3.1 - in a 0.4.5 test build, dragging within the pane started one AppKit session for a single file and one for two marked files. The system requested one and two icons respectively. Both files remained in place after cancellation.
 - [x] macOS 26.3.1 - 0.4.5 automated tests confirmed that the native handoff clears the GPUI preview before the pointer leaves the pane. Simulated drops skipped the original tab and opened one copy confirmation on another tab or a subfolder.
 - [ ] macOS - a simulated gesture did not confirm delivery on release. Use a mouse or trackpad to check the count badge, return from Finder, drops on the original tab, another tab and a subfolder, and drops in Finder with and without **Option**.
-- [ ] Windows - after moving the shared drag handler, rerun the file drag tests and check the Shell image when moving to Explorer and back.
-- [ ] Linux - check that dragging into another pane still uses the existing copy review and that remote paths stay in Itinavis.
+- [x] Windows 11 - in 0.4.5 (`1071865`), the drag tests passed, including Windows Shell integration. With one file and then two marked files, the pointer crossed into File Explorer and back twice per drag with the mouse button held down. Windows showed one icon or a stack without a numeric badge. No Itinavis label appeared. **Esc** cleared the icon, preserved the originals and left the destination empty.
+- [x] Linux - in 0.4.5 (`1071865`, Debian 12, X11 in Docker), dragging a file into the other pane opened the copy review. **Esc** left the destination empty. After confirmation the copy matched the source byte for byte. In the automated test, GPUI offered no remote path to the OS even when a local file existed at the same path.
 
 ## 0.4.6 - Confirmation and terminal settings
 

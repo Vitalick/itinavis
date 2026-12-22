@@ -181,7 +181,12 @@ fn native_drag_offers_only_local_files_and_folders(cx: &mut TestAppContext) {
         cx.update(|cx| {
             let drag = super::FileDrag::default();
             drag.start(&pane.downgrade(), index, path, cx);
-            drag.files().unwrap().native_paths(cx)
+            let paths = drag.files().unwrap().native_paths(cx);
+            assert_eq!(
+                drag.external_payload(cx),
+                paths.clone().map(gpui_kit::ExternalDragPayload::Files)
+            );
+            paths
         })
     };
     let marks = [folder.as_path(), file.as_path()];
@@ -199,7 +204,14 @@ fn native_drag_offers_only_local_files_and_folders(cx: &mut TestAppContext) {
     );
     let archive = super::archive::open(&zip_path, None).unwrap();
     assert!(drag(archive, Path::new("/member.txt"), &[]).is_none());
-    assert!(drag(root(Arc::default()), Path::new("/root/a.log"), &[]).is_none());
+    // Even an absolute remote path that exists locally must stay in the app.
+    let remote = Location {
+        source: Arc::new(Source::default()),
+        path: temp.path().to_owned(),
+    };
+    let shadow = remote.path.join("a.log");
+    fs::write(&shadow, b"local").unwrap();
+    assert!(drag(remote, &shadow, &[]).is_none());
 }
 
 #[gpui_kit::test]
