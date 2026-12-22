@@ -28,7 +28,8 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 - [x] Windows 11 - in 0.4.5, opening and dismissing the full menu for a test file, a folder and two files showed 27, 33 and 26 entries respectively. Copy was available in all three menus. Windows Shell copied both selected files and the test verified their contents.
 - [x] Windows 11 - in 0.4.5, switching from dark to light and back in one window changed the measured Shell menu background from `#2C2C2C` to `#F9F9F9` and back for a file, folder, mixed selection and pane background.
 - [x] Windows 11 - use **Copy** in the actual menu and **Ctrl+V** in another folder. The test used the same Shell objects without replacing the user’s clipboard.
-- [ ] macOS - grant Accessibility and Automation access to Finder and System Events. Compare the first menu for a file, folder and multiple selection with Finder and copy multiple files using the menu and **⌘V**. Verify the fallback menu without permission.
+- [x] macOS 26.3.1 - in 0.4.5 (`b171d29`) with **System menu** enabled, the first right-click opened the fallback menu. **Show in Finder** selected the correct file and folder. **Copy** on two marked files and **⌘V** in another folder preserved both names (including a space, `#` and `%`) and all bytes.
+- [ ] macOS - full Finder menus were unavailable with the current permissions. With Accessibility and Automation for Finder and System Events enabled, compare the first file, folder and multiple-selection menus with Finder and repeat the two-file copy from Finder’s menu.
 
 ### System context menus for drives
 
@@ -51,7 +52,8 @@ Show the full set of commands available for that drive in its current state.
 - [x] Windows 11 - in 0.4.5, seven simulated right-clicks opened native menus that stayed visible until dismissed. The tile, list, sidebar and **This computer** each showed 20 entries for `C:\`. **This computer** had 16 entries and **Recycle Bin** had 8 in both views. Cancelling preserved the list and the folder on `D:\`. GPUI also checked the closed selector and the keyboard action.
 - [x] Windows 11 - in 0.4.5, the drive, **This computer** and **Recycle Bin** menus followed the switch from dark to light and back without restarting.
 - [x] Windows - no removable media were ready during the test. Connect an external drive. Compare both drive menus with File Explorer, choose **Eject** on the external drive and check that only that drive disappears and the folder stays open.
-- [ ] macOS - allow Finder and System Events automation, then compare the menu at each location with Finder using a two-finger click. Eject the external drive and check that the folder stays open.
+- [x] macOS 26.3.1 - in 0.4.5 (`b171d29`), **Open in Finder** targeted the correct volume after a right-click on the current drive selector, tile, drive list entry, sidebar entry and **This computer** row. **Shift+F10** worked in the overview. **Eject** in the sidebar menu removed the 0.4.5 image without changing the open folder.
+- [ ] macOS - only the fallback menu was available and no physical external drive was connected. With Accessibility and Automation for Finder and System Events enabled, compare each two-finger menu with Finder, eject an external drive from the menu and check that the folder stays open.
 - [x] Linux - in a container with GIO 2.74.6, the 0.4.5 test confirmed that the system root and a directory inside an enclosing mount do not offer device removal.
 - [ ] Linux - try each location in a desktop session with GIO. Compare commands with the file manager and eject the device. Itinavis builds the menu from GIO and FileManager1 actions. It does not import individual file manager extensions.
 
@@ -64,7 +66,8 @@ In the **Finder** and **Places** layouts, show an **Eject** button to the right 
 **Verification.** On a Mac, connect an external drive and mount a DMG. Use the button to eject the image. Only the image volume should disappear from the list. If macOS refuses to eject a busy external drive, show the reason and keep the drive listed.
 
 - [x] Windows - the 0.4.5 GPUI test with simulated volumes checked the button position in both layouts, its absence on a fixed disk and the unchanged folder on failure. Rust checked the Foundation and AppKit call signatures for Apple silicon.
-- [ ] macOS - run the external drive, disk image and busy volume scenario above on a Mac.
+- [x] macOS 26.3.1 - in 0.4.5 (`b171d29`), **Finder** and **Places** showed **Eject** beside both images and no button on the startup disk. The button ejected the 0.4.3 image in **Finder** and the test image in **Places** after its file was closed. Each time only the chosen volume disappeared and the folder stayed open.
+- [ ] macOS 26.3.1 - with a file open on a test image, both the button and the menu kept the volume listed and the folder open. The error incorrectly described an open failure and showed `OSStatus error -47`. Check that it explains why ejection failed and how to retry. Repeat with a physical external drive in both layouts.
 
 ### Trash in the drive list
 
@@ -74,7 +77,7 @@ Open the current user's **Trash** (**Recycle Bin** on Windows) from the local pa
 
 - [x] Windows - in 0.4.5, the English and Russian menus showed **Recycle Bin** and **Корзина**. Clicking the entry opened the Recycle Bin in File Explorer and kept the folder open. GPUI tests also covered keyboard selection, an empty drive list and the absence of the entry over SFTP.
 - [x] Windows 11 - in 0.4.5, **This computer** showed the bin in English and Russian. GPUI tests with zero and two drives verified that double-click and **Enter** request the system bin and preserve the overview.
-- [ ] macOS - in the app bundle, choose **Choose drive > Trash** and repeat from **This computer**. Allow access to Finder if prompted. Compare the contents with Trash in the Dock and check that the pane stays in its original view.
+- [x] macOS 26.3.1 - in the 0.4.5 app bundle (`b171d29`), **Choose drive > Trash** kept the folder open. Double-clicking **Trash** or pressing **Enter** in **This computer** preserved the overview. The English and Russian interfaces opened Finder’s Trash. All 14 item paths matched Trash opened from the Dock.
 - [ ] Linux - in a desktop session with a file manager that supports `trash:///`, press **Alt+D** and select **Trash** with the keyboard. Repeat from **This computer**. Compare the contents with the desktop trash and check that the pane stays in its original view.
 
 ### Applications shortcut in the macOS DMG
@@ -86,7 +89,9 @@ Keep the Itinavis icon and the arrow pointing to the shortcut for `/Applications
 **Verification.** Open the same DMG in light and dark mode with several macOS languages, for example English, Russian and Japanese. After changing the language, remount the image and compare the shortcut label and icon with the folder in Finder. Open the shortcut and drag Itinavis onto it. The application should appear in `/Applications`.
 
 - [x] Windows - 0.4.5 packaging tests checked the arrow background, the link target and the display name check using a simulated mount.
-- [ ] macOS - build and mount the DMG on a Mac. Check the actual Finder icon, localized name and drag installation as described above. AppKit and Finder were unavailable on Windows.
+- [x] macOS 26.3.1 (Apple silicon) - built and mounted the temporary 0.4.5 DMG from `b171d29`. Verified the image checksum, strict code signature and 18 plug-ins. The shortcut opened `/Applications`. Dragging the app onto it reached Finder’s replacement prompt.
+- [ ] macOS 26.3.1 - packaging failed twice in `packaging/dmg.js`. Foundation returned `Applications` for the shortcut in Russian, English and Japanese. The folder names were `Программы`, `Applications` and `アプリケーション` respectively. After fixing the shortcut, rerun packaging and check the names in Finder in all three languages.
+- [ ] macOS 26.3.1 - in Russian Finder, remounting the same image in light and dark mode showed the arrow and a dotted square labelled `Applications`. The path and status bars obscured both labels until the window was enlarged. Check the folder icon and both labels at the initial window size in both themes. Complete the drag installation without overwriting an existing copy.
 
 ## 0.4.6 - Confirmation and terminal settings
 
