@@ -148,11 +148,11 @@ mod tests {
     }
 
     #[test]
-    fn finder_menu_targets_only_the_confirmed_selection_in_column_view() {
+    fn finder_menu_targets_only_the_confirmed_selection_in_each_view() {
         // Run the shipping script with local doubles for both applications.
         // No real Finder windows, keystrokes or permission requests.
         let script = concat!(
-            "function withFinder(Application, $, delay) {\n",
+            "function withFinder(Application, $, delay, Ref) {\n",
             include_str!("finder.js"),
             "\nreturn run;\n}\n",
             include_str!("macos/finder_test.js")
