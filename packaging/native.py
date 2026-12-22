@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 from urllib.request import urlopen
 import xml.etree.ElementTree as ET
@@ -264,10 +265,29 @@ def msi(stage, path, modules, version, wix, extensions):
 
 
 DMG_LOCATIONS = {"Itinavis.app": (140, 120), "Applications": (500, 120)}
+DMG_WINDOW = ((100, 100), (640, 320))
 
 
 def dmg_artwork(action, path):
     subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", HERE / "dmg.js", action, path], check=True)
+
+
+def applications_bookmark():
+    from mac_alias import bookmark
+
+    def properties(flag):
+        # Core Foundation property flags, mask of known flags and reserved field.
+        return bookmark.Data(struct.pack("<QQQ", flag, flag, 0))
+
+    # Resolve from the user's startup disk. A bookmark made from the build
+    # machine's folder also records its volume UUID and file IDs.
+    return bookmark.Bookmark([(1, {
+        bookmark.kBookmarkPath: ["Applications"],
+        bookmark.kBookmarkVolumeIsRoot: True,
+        bookmark.kBookmarkCreationOptions: 1 << 10,  # NSURLBookmarkCreationSuitableForBookmarkFile
+        bookmark.kBookmarkFileProperties: properties(bookmark.kCFURLResourceIsDirectory),
+        bookmark.kBookmarkVolumeProperties: properties(bookmark.kCFURLVolumeIsLocal),
+    })]).to_bytes()
 
 
 def verify_finder_layout(mount):
@@ -280,6 +300,7 @@ def verify_finder_layout(mount):
         if (locations != DMG_LOCATIONS or view["iconSize"] != 128 or view["arrangeBy"] != "none"
                 or view["backgroundType"] != 2 or not view["backgroundImageAlias"]
                 or not (mount / ".background.tiff").is_file()
+                or window["WindowBounds"] != "{{%d, %d}, {%d, %d}}" % (*DMG_WINDOW[0], *DMG_WINDOW[1])
                 or window["ShowSidebar"] or window["ShowToolbar"]):
             raise ValueError("Unexpected Finder layout in DMG")
     dmg_artwork("verify", mount / "Applications")
@@ -297,14 +318,17 @@ def dmg(stage, path, modules):
     resources = app / "Contents/Resources"
     background = scratch / "arrow.tiff"
     dmg_artwork("background", background)
+    shortcut = volume / "Applications"
+    shortcut.write_bytes(applications_bookmark())
+    dmg_artwork("shortcut", shortcut)
     binaries = volume / MAC_BIN
     for code in [*sorted((binaries / "plugins").glob("*.dylib")), binaries / "itinavis-cli", app]:
         subprocess.run(["codesign", "--force", "--sign", "-", code], check=True)
     # Hiding the .app extension adds FinderInfo after signing and fails strict verification.
     build_dmg(str(path), "Itinavis", settings={
-        "format": "UDZO", "files": [str(app)], "symlinks": {"Applications": "/Applications"},
+        "format": "UDZO", "files": [str(app), str(shortcut)],
         "icon": str(resources / "Itinavis.icns"),
-        "background": str(background), "window_rect": ((100, 100), (640, 240)),
+        "background": str(background), "window_rect": DMG_WINDOW,
         "default_view": "icon-view", "arrange_by": None, "icon_locations": DMG_LOCATIONS,
         "icon_size": 128, "text_size": 14, "show_toolbar": False, "show_sidebar": False,
     })
@@ -312,8 +336,7 @@ def dmg(stage, path, modules):
     mount = scratch / "mounted"
     subprocess.run(["hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, path], check=True)
     try:
-        if {p.name for p in mount.iterdir() if not p.name.startswith(".")} != {"Itinavis.app", "Applications"} \
-                or os.readlink(mount / "Applications") != "/Applications":
+        if {p.name for p in mount.iterdir() if not p.name.startswith(".")} != set(DMG_LOCATIONS):
             raise ValueError("Unexpected DMG layout")
         verify_finder_layout(mount)
         subprocess.run(["codesign", "--verify", "--deep", "--strict", mount / app.name], check=True)

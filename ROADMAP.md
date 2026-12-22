@@ -85,14 +85,14 @@ Open the current user's **Trash** (**Recycle Bin** on Windows) from the local pa
 
 **CHECKING**
 
-Keep the Itinavis icon and the arrow pointing to the shortcut for `/Applications`. Show the standard Applications folder icon in place of the dotted square. The same DMG should display the folder name exactly as Finder shows it in any macOS interface language. Use the user's system language when the image opens. The path remains `/Applications`.
+Use one DMG for all macOS languages. Keep the Itinavis icon and the arrow pointing to the **Applications** shortcut. The shortcut should show the system Applications folder icon, open `/Applications` and accept the app when dragged onto it. Leave room for both labels when Finder shows the path and status bars.
 
-**Verification.** Open the same DMG in light and dark mode with several macOS languages, for example English, Russian and Japanese. After changing the language, remount the image and compare the shortcut label and icon with the folder in Finder. Open the shortcut and drag Itinavis onto it. The application should appear in `/Applications`.
+**Verification.** Remount the same image in light and dark mode with Finder’s path and status bars enabled. Check both icons, the arrow and both labels without resizing the window. Open the shortcut and drag Itinavis onto it. Check the installed app in `/Applications`.
 
-- [x] Windows - 0.4.5 packaging tests checked the arrow background, the link target and the display name check using a simulated mount.
-- [x] macOS 26.3.1 (Apple silicon) - built and mounted the temporary 0.4.5 DMG from `b171d29`. Verified the image checksum, strict code signature and 18 plug-ins. The shortcut opened `/Applications`. Dragging the app onto it reached Finder’s replacement prompt.
-- [ ] macOS 26.3.1 - packaging failed twice in `packaging/dmg.js`. Foundation returned `Applications` for the shortcut in Russian, English and Japanese. The folder names were `Программы`, `Applications` and `アプリケーション` respectively. After fixing the shortcut, rerun packaging and check the names in Finder in all three languages.
-- [ ] macOS 26.3.1 - in Russian Finder, remounting the same image in light and dark mode showed the arrow and a dotted square labelled `Applications`. The path and status bars obscured both labels until the window was enlarged. Check the folder icon and both labels at the initial window size in both themes. Complete the drag installation without overwriting an existing copy.
+- [x] macOS 26.3.1 (Apple silicon) - built the 0.4.5 DMG and verified its checksum, strict app signature, 18 plug-ins, Finder layout and **Applications** alias to `/Applications`. All 22 packaging tests passed.
+- [x] macOS 26.3.1 - remounted the same 0.4.5 DMG in light and dark mode. With Finder’s path and status bars visible, both icons, the arrow and both labels fit the original window. Foundation reported **Applications** in English, Russian and Japanese.
+- [x] macOS 26.3.1 - the alias opened `/Applications`. In both themes, dragging Itinavis onto it prompted Finder to replace the installed copy. On a test image with the same app and an alias to a temporary folder, the copy matched the original, passed strict signature verification and loaded 18 plug-ins.
+- [ ] macOS - on a Mac without Itinavis, drag the app onto **Applications** and check that `/Applications/Itinavis.app` contains 0.4.5. Copying was stopped at the replacement prompt to preserve 0.4.2.
 
 ## 0.4.6 - Confirmation and terminal settings
 

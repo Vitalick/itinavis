@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11.4"
-# dependencies = []
+# dependencies = ["mac-alias==2.2.4; sys_platform == 'darwin'"]
 # ///
 import contextlib
 import hashlib
@@ -10,6 +10,7 @@ from pathlib import Path
 import plistlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -296,6 +297,38 @@ class PackageTests(unittest.TestCase):
             legacy.prepare(self.root, self.root, "0.4.2")
         self.assertEqual(script.read_bytes(), b'local = scratch.parent / "release/wix/wix.exe"')
 
+    @unittest.skipUnless(sys.platform == "darwin", "requires Foundation and AppKit")
+    def test_applications_alias_is_portable_and_has_an_icon(self):
+        from mac_alias import bookmark
+
+        link = self.root / "Applications"
+
+        def verify_failure(message):
+            result = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", native.HERE / "dmg.js",
+                                     "verify", link], capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(message, result.stderr)
+
+        raw = native.applications_bookmark()
+        alias = bookmark.Bookmark.from_bytes(raw)
+        data = alias.tocs[0][1]
+        self.assertEqual(data[bookmark.kBookmarkPath], ["Applications"])
+        self.assertTrue(data[bookmark.kBookmarkVolumeIsRoot])
+        self.assertNotIn(bookmark.kBookmarkVolumeUUID, data)
+        self.assertNotIn(bookmark.kBookmarkCNIDPath, data)
+        link.write_bytes(raw)
+        native.dmg_artwork("shortcut", link)
+        native.dmg_artwork("verify", link)
+        subprocess.run(["xattr", "-s", "-d", "com.apple.ResourceFork", link], check=True)
+        verify_failure(b"Missing Applications alias icon")
+        original = link.rename(self.root / "original")
+        link.write_bytes(original.read_bytes())
+        verify_failure(b"Expected a Finder alias")
+        data[bookmark.kBookmarkPath] = ["Users"]
+        link.write_bytes(alias.to_bytes())
+        native.dmg_artwork("shortcut", link)
+        verify_failure(b"does not open /Applications")
+
     def test_dmg_layout_and_detach_on_failed_launch(self):
         modules = self.stage(mac=True)
         volume = self.root / "volume"
@@ -308,32 +341,38 @@ class PackageTests(unittest.TestCase):
                 shutil.copytree(volume, mounted, symlinks=True)
 
         def create(path, title, *, settings):
-            self.assertEqual(settings["files"], [str(volume / "Itinavis.app")])
-            self.assertEqual(settings["symlinks"], {"Applications": "/Applications"})
+            self.assertEqual(settings["files"], [str(volume / "Itinavis.app"), str(volume / "Applications")])
+            self.assertNotIn("symlinks", settings)
             self.assertNotIn("Itinavis.app", settings.get("hide_extensions", []))
             self.assertEqual(Path(settings["background"]).read_bytes(), b"arrow only")
-            self.assertEqual(settings["window_rect"][1], (640, 240))
+            self.assertEqual(settings["window_rect"][1], (640, 320))
             self.assertEqual(settings["icon_size"], 128)
             self.assertEqual(settings["icon_locations"], {"Itinavis.app": (140, 120), "Applications": (500, 120)})
-            (volume / "Applications").touch()
             (volume / ".background.tiff").touch()
 
         builder = MagicMock(build_dmg=create)
         store = MagicMock()
         view = {"iconSize": 128, "arrangeBy": "none", "backgroundType": 2, "backgroundImageAlias": b"alias"}
+        window = {"ShowToolbar": False, "ShowSidebar": False, "WindowBounds": "{{100, 100}, {640, 320}}"}
         store.DSStore.open.return_value.__enter__.return_value = {
-            ".": {"icvp": view, "bwsp": {"ShowToolbar": False, "ShowSidebar": False}},
+            ".": {"icvp": view, "bwsp": window},
             "Itinavis.app": {"Iloc": (140, 120)}, "Applications": {"Iloc": (500, 120)},
         }
 
         with (
             patch("native.subprocess.run", side_effect=run) as commands,
             patch.dict("sys.modules", {"dmgbuild": builder, "ds_store": store}),
-            patch("native.os.readlink", return_value="/Applications"),
+            patch("native.applications_bookmark", return_value=b"bookmark"),
             patch("native.check_cli", side_effect=ValueError("test launch")),
         ):
             with self.assertRaisesRegex(ValueError, "test launch"):
                 native.dmg(self.package, self.root / "fixture.dmg", modules)
+            commands.assert_any_call(["/usr/bin/osascript", "-l", "JavaScript", native.HERE / "dmg.js",
+                                      "shortcut", volume / "Applications"], check=True)
+            window["WindowBounds"] = "{{100, 100}, {640, 240}}"
+            with self.assertRaisesRegex(ValueError, "Finder layout"):
+                native.verify_finder_layout(mounted)
+            window["WindowBounds"] = "{{100, 100}, {640, 320}}"
             view["arrangeBy"] = "name"
             with self.assertRaisesRegex(ValueError, "Finder layout"):
                 native.verify_finder_layout(mounted)

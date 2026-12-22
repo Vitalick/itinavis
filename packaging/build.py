@@ -4,6 +4,7 @@
 # dependencies = [
 #     "dmgbuild==1.6.7; sys_platform == 'darwin'",
 #     "ds-store==1.3.3; sys_platform == 'darwin'",
+#     "mac-alias==2.2.4; sys_platform == 'darwin'",
 # ]
 # ///
 """Build registered providers, verify the staging tree and produce native packages."""
