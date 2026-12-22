@@ -163,6 +163,8 @@ kill -HUP "$pid"
         }
         & cargo test --manifest-path $Manifest --locked --offline -p itinavis-ssh --lib openssh::live_openssh -- --ignored --exact --nocapture
         if ($LASTEXITCODE -ne 0) { throw 'The Itinavis OpenSSH test failed.' }
+        & cargo test --manifest-path $Manifest --locked --offline -p itinavis-ssh --lib openssh::live_pty_interruption -- --ignored --exact
+        if ($LASTEXITCODE -ne 0) { throw 'The SSH terminal lost its final output or reported an incorrect exit reason.' }
         & cargo test --manifest-path $Manifest --locked --offline -p itinavis-ssh-client --lib live::roundtrip -- --ignored --exact
         if ($LASTEXITCODE -ne 0) { throw 'SSH/SFTP plugin roundtrip failed.' }
         if ($WithUI) {
