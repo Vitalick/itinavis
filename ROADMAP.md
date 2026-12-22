@@ -8,7 +8,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 | --- | --- | --- |
 | 0.4.x | Input, system integration and file tools | [0.4.5](#045---system-integration) **IN PROGRESS** · [0.4.6](#046---confirmation-and-terminal-settings) · [0.4.7](#047---editor-and-disk-usage-improvements) |
 | 0.5.x | Workspace, connections and installation | [0.5.0](#050---workspace-layout) · [0.5.1](#051---server-management) · [0.5.2](#052---terminal-controls) · [0.5.3](#053---documentation-and-screenshots) · [0.5.4](#054---application-installation) |
-| 0.6.x | Distribution and updates | [0.6.0](#060---in-app-updates) · [0.6.1](#061---update-channels) |
+| 0.6.x | Distribution, updates and refactoring | [0.6.0](#060---in-app-updates) · [0.6.1](#061---update-channels) · [0.6.2](#062---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 
 [Possible issues](#possible-issues) · [Plans without a target version](#plans-without-a-target-version)
@@ -153,6 +153,12 @@ Preserve the protections for pinned tabs and locked terminals. Even with window 
 
 **Verification.** On macOS, open two windows with active SSH sessions. Disable window close confirmation and press `⌘Q`. The quit prompt should appear once. Tick the checkbox and cancel. Both windows should remain open and pressing `⌘Q` again should bring back the prompt.
 
+### Focus the close confirmation in an inactive window
+
+Clicking the red close button in an inactive macOS window can show the confirmation while another app still has keyboard focus. When a user clicks the window's close button and confirmation is required, activate that Itinavis window and focus the dialog immediately. Keep the existing confirmation settings and return focus to the previous control on cancellation.
+
+**Verification.** On macOS, leave a session open, switch to another application and click the red close button without first activating Itinavis. Press `Esc` immediately. The dialog should close and the session should remain open. Repeat with two Itinavis windows and check that only the targeted window receives focus. Check the equivalent title bar action on Windows and Linux.
+
 ### Confirming permanent deletion with the keyboard
 
 After pressing `F8` or `Delete`, users currently have to tick a checkbox to confirm permanent deletion. Remove that requirement.
@@ -213,6 +219,18 @@ Keep `⌘0` for tab selection on macOS. Handle zoom gestures locally without sen
 - Scroll the tab strip continuously with the wheel or trackpad, like the drive strip. Avoid jumping by whole tabs. Keep selection, reordering and drop targets aligned with the visible tabs.
 - Give both strips the same thin overlay scrollbar. It should grow slightly on hover without taking up layout space.
 - Show a subtle shadow at each edge with more items beyond it. Hide the corresponding shadow at the start or end and both shadows when everything fits.
+
+### System attention requests for background windows
+
+When an event needs the user's attention while they work in another app, ask the OS to signal the relevant Itinavis window without taking keyboard focus. A file conflict waiting for a decision is one possible trigger. Respect system preferences, avoid repeated signals for the same pending event and clear the request when the window becomes active or the event is resolved.
+
+| Platform | Expected signal |
+| --- | --- |
+| Windows | Flash the window's taskbar button. |
+| macOS | Request a bounce of the Itinavis icon in the Dock. |
+| Linux | Request attention through the desktop environment or window manager where supported. |
+
+**Verification.** On each platform, trigger the event with Itinavis in the background. Typing should continue in the foreground app. Return to the affected window and check that the signal stops. Repeat with that window active and check that no signal is requested.
 
 ### Rectangle selection in every file view
 
@@ -361,6 +379,16 @@ Check [GitHub Releases](https://github.com/Vitalick/itinavis/releases) in the ba
 ### Stable and preview updates
 
 Let users choose an update channel in settings. The stable channel should offer only stable releases. The preview channel should also offer newer prereleases. Show the version and channel before the user starts an update.
+
+## 0.6.2 - Project refactoring
+
+### Review existing code against the project rules
+
+Before starting AI agent integration in 0.7.0, review the entire workspace against [the project rules](AGENTS.md). Refactor existing code in small, testable changes that preserve behavior, settings and public contracts.
+
+- Group each feature's OS implementations in sibling modules behind one shared Rust trait. Keep platform selection inside the feature and test the shared contract on Windows, macOS and Linux.
+- Make the implementation of each UI element easy to find by name. Check that a search for the tab view leads to its renderer and that the close button's visibility flag is clearly distinct from the close action.
+- Run the affected tests and compare behavior before and after each change. Record any platform checks that still need to run.
 
 ## 0.7.0 - AI agent integration
 

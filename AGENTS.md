@@ -9,6 +9,12 @@ Before starting any task, read `private/AGENTS.md` if it exists and apply its ad
 - Define one platform-independent Rust trait for functionality used by other modules, crates or projects. Give each platform its own implementation of that trait. Keep the same methods, types and semantics across platforms, including how unsupported capabilities are reported.
 - Select the implementation inside the owning module. Keep OS-specific types, dependencies and conditional compilation out of the public interface and its callers.
 
+## Naming and code navigation
+
+- Name files, modules, types and functions after the feature or UI element they implement. Keep the rendering entry point under the feature's module and use the same search term in its name. For example, a search for `TabView` or `render_tab` should lead to the tab's rendering code under `tabs/`.
+- Name booleans for the precise state or decision they represent. Use `show_close_button` for visibility, `can_close_tab` for permission and `close_tab` for the action. Avoid ambiguous names such as `close` for a visibility flag.
+- When moving or extending existing code, check that searching by the feature's name leads to its implementation and that callers can tell what each option controls.
+
 ## Markdown
 
 - Maintain public documentation for readers in English and Russian. English is the primary version and uses the plain `.md` suffix. The full Russian version uses the same base name and ends in `.ru.md`.
