@@ -1,6 +1,22 @@
 use async_channel::Receiver;
 use std::io;
 
+/// Published before the output queue closes. A channel can also close without
+/// the peer supplying any of these details.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SessionEnd {
+    Exited(u32),
+    Signaled {
+        signal: String,
+        message: String,
+        code: Option<u32>,
+    },
+    ServerDisconnected(String),
+    ConnectionClosed,
+    TimedOut,
+    Failed(String),
+}
+
 /// A session has a single reader. Callers must never block the UI to send input.
 pub trait Session: Send + Sync + 'static {
     fn output(&self) -> Receiver<Vec<u8>>;
@@ -8,12 +24,25 @@ pub trait Session: Send + Sync + 'static {
     fn resize(&self, cols: u16, rows: u16) -> io::Result<()>;
     fn can_send(&self) -> bool;
     fn emulation(&self) -> Emulation;
-    fn exit_code(&self) -> Option<u32>;
+    fn end_reason(&self) -> Option<&SessionEnd> {
+        None
+    }
+    fn exit_code(&self) -> Option<u32> {
+        match self.end_reason()? {
+            SessionEnd::Exited(code) => Some(*code),
+            SessionEnd::Signaled { code, .. } => *code,
+            _ => None,
+        }
+    }
     fn send_break(&self) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
     }
     fn error(&self) -> Option<String> {
-        None
+        match self.end_reason()? {
+            SessionEnd::Failed(message) => Some(message.clone()),
+            SessionEnd::TimedOut => Some(io::Error::from(io::ErrorKind::TimedOut).to_string()),
+            _ => None,
+        }
     }
 }
 

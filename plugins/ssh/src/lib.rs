@@ -43,6 +43,7 @@ use files::Session as SftpSession;
 use host::{Plugin, require};
 #[cfg(test)]
 use itinavis_files::Location;
+use itinavis_terminal::SessionEnd;
 use russh::{
     Channel, ChannelMsg, client,
     keys::{self, HashAlg, PrivateKeyWithHashAlg, PublicKey, known_hosts},
@@ -79,6 +80,7 @@ pub struct Connection {
     endpoint: (String, u16),
     login: String,
     verified_host: Option<String>,
+    disconnect: Arc<OnceLock<SessionEnd>>,
     ssh: Arc<client::Handle<HostKey>>,
     runtime: Arc<tokio::runtime::Runtime>,
     via: Option<Arc<Self>>,
@@ -133,6 +135,7 @@ pub enum ConnectError {
 
 struct HostKey {
     verified_host: Arc<OnceLock<String>>,
+    disconnect: Arc<OnceLock<SessionEnd>>,
     host: String,
     port: u16,
     path: PathBuf,
@@ -182,6 +185,28 @@ impl HostKey {
 
 impl client::Handler for HostKey {
     type Error = ConnectError;
+
+    async fn disconnected(
+        &mut self,
+        reason: client::DisconnectReason<Self::Error>,
+    ) -> Result<(), Self::Error> {
+        // russh calls this before dropping the readers for any open channels.
+        match reason {
+            client::DisconnectReason::ReceivedDisconnect(info) => {
+                let message = if info.message.trim().is_empty() {
+                    format!("{:?}", info.reason_code)
+                } else {
+                    info.message
+                };
+                let _ = self.disconnect.set(SessionEnd::ServerDisconnected(message));
+                Ok(())
+            }
+            client::DisconnectReason::Error(error) => {
+                let _ = self.disconnect.set(terminal::disconnect_reason(&error));
+                Err(error)
+            }
+        }
+    }
 
     async fn server_channel_open_forwarded_tcpip(
         &mut self,
@@ -583,6 +608,7 @@ impl Connection {
             shell,
             emulation,
             self.via.clone(),
+            self.disconnect.clone(),
             policy,
         ))
     }
@@ -637,8 +663,10 @@ where
     let endpoint = (host.clone(), options.port);
     let (forwarding, listeners) = forward::prepare(transport.forwards);
     let verified_host = Arc::new(OnceLock::new());
+    let disconnect = Arc::new(OnceLock::new());
     let handler = HostKey {
         verified_host: verified_host.clone(),
+        disconnect: disconnect.clone(),
         host,
         port: options.port,
         path,
@@ -715,6 +743,7 @@ where
         endpoint,
         login: std::mem::take(&mut options.user),
         verified_host: verified_host.get().cloned(),
+        disconnect,
         ssh,
         runtime,
     })

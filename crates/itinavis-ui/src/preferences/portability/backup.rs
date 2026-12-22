@@ -62,6 +62,7 @@ impl Part {
             Self::Terminal => &[
                 "scheme",
                 "terminal_font",
+                "terminal_font_size",
                 "terminal_bell",
                 "terminal_scroll_speed",
             ],
@@ -240,10 +241,12 @@ mod tests {
         old.terminal_bell = crate::terminal::Bell::Off;
         old.terminal_scroll_speed = crate::terminal::ScrollSpeed::Percent(75);
         old.terminal_font = Some("Example Mono".into());
+        old.terminal_font_size = 23;
         let parts = [Part::Terminal].into();
         let mut data = Backup::new(&old, &parts, None).unwrap();
         let next = data.adapt(&here, &parts).unwrap();
         assert_eq!(next.terminal_font, old.terminal_font);
+        assert_eq!(next.terminal_font_size, old.terminal_font_size);
         assert!(next.terminal_bell == old.terminal_bell);
         assert_eq!(next.terminal_scroll_speed, old.terminal_scroll_speed);
     }

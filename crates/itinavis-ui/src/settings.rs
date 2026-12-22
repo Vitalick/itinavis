@@ -155,6 +155,11 @@ pub struct Settings {
     pub scheme: Scheme,
     #[serde(default)]
     pub terminal_font: Option<String>,
+    #[serde(
+        default = "default_terminal_font_size",
+        deserialize_with = "read_terminal_font_size"
+    )]
+    pub terminal_font_size: u16,
     #[serde(default)]
     pub terminal_bell: crate::terminal::Bell,
     #[serde(default)]
@@ -236,6 +241,19 @@ impl Default for TransferSettings {
 
 fn enabled() -> bool {
     true
+}
+
+fn default_terminal_font_size() -> u16 {
+    crate::terminal::FontSize::DEFAULT
+}
+
+fn read_terminal_font_size<'de, D: Deserializer<'de>>(input: D) -> Result<u16, D::Error> {
+    let size = u16::deserialize(input)?;
+    if crate::terminal::FontSize::RANGE.contains(&size) {
+        Ok(size)
+    } else {
+        Err(serde::de::Error::custom("invalid terminal font size"))
+    }
 }
 
 impl Default for Settings {
@@ -413,6 +431,7 @@ impl Settings {
             viewers: Default::default(),
             scheme: Scheme::default(),
             terminal_font: None,
+            terminal_font_size: default_terminal_font_size(),
             terminal_bell: Default::default(),
             terminal_scroll_speed: Default::default(),
             buttons: lines.next() != Some("no_buttons"),

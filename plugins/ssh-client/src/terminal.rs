@@ -2,14 +2,31 @@
 //! Keyboard input and resize never wait for the output pump.
 use super::*;
 use async_channel::Receiver;
-use itinavis_terminal::Session;
-use wire::{CLOSE, READ, RESIZE, SEND, STATUS, WRITABLE};
+use itinavis_terminal::{Session, SessionEnd};
+use std::sync::OnceLock;
+use wire::{CLOSE, READ, RESIZE, SEND, SESSION_END, STATUS, WRITABLE};
 
 struct Channel {
     handle: Arc<Handle>,
     client: Client,
     output: Receiver<Vec<u8>>,
     emulation: Emulation,
+    status: Arc<OnceLock<SessionEnd>>,
+}
+
+fn session_end(client: Client, handle: &Handle) -> io::Result<Option<SessionEnd>> {
+    match client.exchange(Some(handle), &[SESSION_END]) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        // A provider predating SESSION_END still reports numeric exit codes.
+        Err(_) => {
+            let bytes = client.exchange(Some(handle), &[STATUS])?;
+            if bytes.is_empty() {
+                return Ok(None);
+            }
+            let code = bytes.try_into().map_err(|_| io::ErrorKind::InvalidData)?;
+            Ok(Some(SessionEnd::Exited(u32::from_le_bytes(code))))
+        }
+    }
 }
 impl Channel {
     fn packet(&self, bytes: &[u8]) -> io::Result<Vec<u8>> {
@@ -31,13 +48,27 @@ impl Terminal {
         let handle = Arc::new(client.handle(id)?);
         let (tx, output) = async_channel::bounded(8);
         let reader = handle.clone();
+        let status = Arc::new(OnceLock::new());
+        let result = status.clone();
         std::thread::Builder::new()
             .name("ssh-pty".into())
             .spawn(move || {
-                while let Ok(bytes) = client.exchange(Some(&reader), &[READ]) {
-                    if bytes.is_empty() || tx.send_blocking(bytes).is_err() {
-                        break;
+                let reason = loop {
+                    match client.exchange(Some(&reader), &[READ]) {
+                        Ok(bytes) if bytes.is_empty() => break session_end(client, &reader),
+                        Ok(bytes) => {
+                            if tx.send_blocking(bytes).is_err() {
+                                return;
+                            }
+                        }
+                        Err(error) => break Err(error),
                     }
+                };
+                // Publish the cause before dropping the last output sender.
+                if let Some(reason) =
+                    reason.unwrap_or_else(|e| Some(SessionEnd::Failed(e.to_string())))
+                {
+                    let _ = result.set(reason);
                 }
             })?;
         Ok(Self(Arc::new(Channel {
@@ -45,6 +76,7 @@ impl Terminal {
             client,
             output,
             emulation,
+            status,
         })))
     }
     pub async fn recv(&self) -> Option<Vec<u8>> {
@@ -79,9 +111,7 @@ impl Session for Terminal {
     fn emulation(&self) -> Emulation {
         self.0.emulation
     }
-    fn exit_code(&self) -> Option<u32> {
-        Some(u32::from_le_bytes(
-            self.0.packet(&[STATUS]).ok()?.try_into().ok()?,
-        ))
+    fn end_reason(&self) -> Option<&SessionEnd> {
+        self.0.status.get()
     }
 }

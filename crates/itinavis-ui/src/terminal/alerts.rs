@@ -79,6 +79,10 @@ impl Shell {
     pub(crate) fn configure_terminal(&mut self, settings: &Settings, cx: &mut Context<Self>) {
         self.alerts.mode = settings.terminal_bell;
         self.pointer.set_speed(settings.terminal_scroll_speed);
+        self.appearance.size = self
+            .appearance
+            .size
+            .with_application(settings.terminal_font_size);
         if !self.appearance.profile_font {
             self.appearance.family =
                 Appearance::resolve(settings.terminal_font.as_deref(), self.appearance.face, cx);

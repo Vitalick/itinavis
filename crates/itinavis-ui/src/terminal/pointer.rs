@@ -31,10 +31,32 @@ pub(super) struct Pointer {
     previous: Option<(u16, u16)>,
     speed: ScrollSpeed,
     remainder: f64,
+    zoom_remainder: f32,
     alternate: bool,
 }
 
 impl Pointer {
+    fn zoom_steps(&mut self, delta: ScrollDelta) -> i16 {
+        match delta {
+            // A wheel notch can be configured to scroll several lines.
+            ScrollDelta::Lines(p) | ScrollDelta::Pages(p) => {
+                self.zoom_remainder = 0.;
+                if p.y == 0. { 0 } else { p.y.signum() as i16 }
+            }
+            ScrollDelta::Pixels(p) => {
+                // Accumulate small trackpad events independently of scrollback
+                // speed and of the changing terminal cell height.
+                let delta = f32::from(p.y) / 40.;
+                if self.zoom_remainder * delta < 0. {
+                    self.zoom_remainder = 0.;
+                }
+                let total = self.zoom_remainder + delta;
+                self.zoom_remainder = total.fract();
+                total as i16
+            }
+        }
+    }
+
     pub(super) fn set_speed(&mut self, speed: ScrollSpeed) {
         if self.speed != speed {
             self.speed = speed;
@@ -244,14 +266,27 @@ impl Shell {
         }
     }
 
-    pub(super) fn scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn scroll(&mut self, event: &ScrollEvent, win: &mut Window, cx: &mut Context<Self>) {
         if event.touch_phase == TouchPhase::Started {
             self.pointer.remainder = 0.;
+            self.pointer.zoom_remainder = 0.;
         }
         if self.locked() || event.touch_phase == TouchPhase::Cancelled {
             self.pointer.remainder = 0.;
+            self.pointer.zoom_remainder = 0.;
             return;
         }
+        if Zoom::modifier(event.modifiers, cx.platform_info().is_mac()) && !event.modifiers.shift {
+            win.prevent_default();
+            cx.stop_propagation();
+            self.pointer.remainder = 0.;
+            let delta = self.pointer.zoom_steps(event.delta);
+            if delta != 0 {
+                self.zoom(Zoom::Step(delta), cx);
+            }
+            return;
+        }
+        self.pointer.zoom_remainder = 0.;
         let screen = self.parser.screen();
         let rows = screen.size().0;
         let grid = self.pointer.grid.get();

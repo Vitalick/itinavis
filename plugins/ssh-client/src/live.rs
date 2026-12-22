@@ -1,5 +1,6 @@
 //! Run only against the disposable loopback fixture in Test-OpenSSH.ps1.
 use super::*;
+use itinavis_terminal::{Session, SessionEnd};
 use std::{env, io::Read};
 
 fn fixture() -> Options {
@@ -53,6 +54,11 @@ fn roundtrip() {
         .unwrap();
     assert_eq!(result.stdout, b"Itinavis");
     assert_eq!(result.status, 0);
+    assert_eq!(terminal_exit(&ssh, "exit 7"), SessionEnd::Exited(7));
+    assert!(matches!(
+        terminal_exit(&ssh, "kill -KILL $$"),
+        SessionEnd::Signaled { signal, .. } if signal == "KILL"
+    ));
     let src = ssh.files().unwrap();
     let dst = ssh.files().unwrap();
     drop(ssh);
@@ -88,6 +94,29 @@ fn roundtrip() {
     src.source
         .remove(&name, itinavis_files::Kind::File)
         .unwrap();
+}
+
+// Exercise the installed provider and the host's blocking READ pump together.
+fn terminal_exit(ssh: &Connection, finish: &str) -> SessionEnd {
+    let terminal = ssh
+        .terminal_with_size(Emulation::default(), 80, 24)
+        .unwrap();
+    terminal
+        .send(format!("printf 'final-%s' output; {finish}\r").into_bytes())
+        .unwrap();
+    let output = terminal.output();
+    let start = std::time::Instant::now();
+    let mut bytes = Vec::new();
+    loop {
+        assert!(start.elapsed() < Duration::from_secs(10));
+        match output.try_recv() {
+            Ok(data) => bytes.extend(data),
+            Err(async_channel::TryRecvError::Closed) => break,
+            Err(async_channel::TryRecvError::Empty) => std::thread::sleep(Duration::from_millis(5)),
+        }
+    }
+    assert!(String::from_utf8_lossy(&bytes).contains("final-output"));
+    terminal.end_reason().unwrap().clone()
 }
 
 // Exercise the exact editor flow through both SDK handles and the installed

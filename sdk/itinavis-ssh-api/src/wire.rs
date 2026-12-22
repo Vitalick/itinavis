@@ -160,3 +160,5 @@ pub const CLOSE: u8 = 6;
 pub const KEY_FINGERPRINT: u8 = 7;
 pub const UNLOCK_KEY: u8 = 8;
 pub const UNLOCK_FAILED: u8 = 9;
+/// Optional JSON session outcome. Older providers only support STATUS.
+pub const SESSION_END: u8 = 10;

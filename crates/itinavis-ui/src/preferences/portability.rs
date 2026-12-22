@@ -171,6 +171,7 @@ impl Preferences {
             0
         };
         self.draft = draft;
+        self.set_terminal_font_size(self.draft.terminal_font_size, win, cx);
         self.sync_scroll_speed(win, cx);
         if parts.contains(&Part::Terminal)
             && !terminal::Appearance::preferred(&self.draft, cx).uses_custom_font()

@@ -17,7 +17,7 @@ use crate::controls::{Radio, RadioGroup};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use itinavis_files_ui::PaneOptions;
-use terminal::ScrollSpeed;
+use terminal::{FontSize, ScrollSpeed};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Section {
@@ -127,6 +127,7 @@ struct Preferences {
     pending_import: portability::Pending,
     owner: WeakEntity<Workspace>,
     draft: Settings,
+    terminal_font_size: Entity<InputState>,
     scroll_speed: Entity<SliderState>,
     original: Option<Vec<u8>>,
     patterns: BTreeMap<&'static str, Entity<InputState>>,
@@ -148,6 +149,14 @@ struct Preferences {
 }
 
 impl Preferences {
+    fn set_terminal_font_size(&mut self, size: u16, win: &mut Window, cx: &mut Context<Self>) {
+        self.draft.terminal_font_size = size;
+        self.terminal_font_size.update(cx, |input, cx| {
+            input.set_value(size.to_string(), win, cx);
+        });
+        cx.notify();
+    }
+
     fn sync_scroll_speed(&self, win: &mut Window, cx: &mut Context<Self>) {
         let percent = self.draft.terminal_scroll_speed.percent();
         self.scroll_speed.update(cx, |slider, cx| {
@@ -303,6 +312,7 @@ impl Preferences {
             Section::Terminal => {
                 self.draft.scheme = defaults.scheme;
                 self.draft.terminal_font = None;
+                self.set_terminal_font_size(defaults.terminal_font_size, win, cx);
                 self.draft.terminal_bell = defaults.terminal_bell;
                 self.draft.terminal_scroll_speed = defaults.terminal_scroll_speed;
                 self.sync_scroll_speed(win, cx);
@@ -825,6 +835,22 @@ impl Workspace {
                 }
             })
             .detach();
+            let terminal_font_size = cx.new(|cx| {
+                InputState::new(window, cx)
+                    .default_value(self.settings.terminal_font_size.to_string())
+                    .validate(|s, _| s.len() <= 2 && s.bytes().all(|c| c.is_ascii_digit()))
+                    .min(f64::from(*FontSize::RANGE.start()))
+                    .max(f64::from(*FontSize::RANGE.end()))
+                    .step(1.)
+            });
+            cx.subscribe(&terminal_font_size, |form, input, event, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let value = input.read(cx).value().parse().unwrap_or(FontSize::DEFAULT);
+                    form.draft.terminal_font_size = FontSize::bounded(value);
+                    cx.notify();
+                }
+            })
+            .detach();
             let scroll_speed = cx.new(|_| {
                 SliderState::new()
                     .min(f32::from(ScrollSpeed::MIN))
@@ -840,6 +866,7 @@ impl Workspace {
             })
             .detach();
             Preferences {
+                terminal_font_size,
                 scroll_speed,
                 transfer_notice: None,
                 pending_import: Default::default(),

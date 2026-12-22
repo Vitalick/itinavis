@@ -31,6 +31,20 @@ fn host_patterns_cannot_be_recorded() {
 }
 
 #[test]
+fn terminal_disconnects_preserve_timeout_and_network_errors() {
+    let timeout = ConnectError::Ssh(russh::Error::KeepaliveTimeout);
+    assert_eq!(terminal::disconnect_reason(&timeout), SessionEnd::TimedOut);
+    let reset = ConnectError::Ssh(russh::Error::IO(io::Error::new(
+        io::ErrorKind::ConnectionReset,
+        "reset by peer",
+    )));
+    assert_eq!(
+        terminal::disconnect_reason(&reset),
+        SessionEnd::Failed("reset by peer".into())
+    );
+}
+
+#[test]
 fn ssh_sftp_and_pty_share_one_connection() {
     let runtime = Builder::new_current_thread().enable_all().build().unwrap();
     let mut options = Options {
@@ -207,6 +221,10 @@ fn ssh_sftp_and_pty_share_one_connection() {
     });
     assert!(end.is_none());
     assert_eq!(itinavis_terminal::Session::exit_code(&another), Some(23));
+    assert_eq!(
+        itinavis_terminal::Session::end_reason(&another),
+        Some(&SessionEnd::Exited(23))
+    );
 
     assert_eq!(folder.path, Path::new("/home/test"));
     check_size_map(&folder.at("/map".into()));
@@ -291,6 +309,18 @@ fn ssh_sftp_and_pty_share_one_connection() {
     assert!(folder.source.list(&folder.path).unwrap().is_empty());
     terminal.send(b"ls\r".to_vec()).unwrap();
     assert_eq!(receive(), b"ls\r");
+    terminal.send(b"drop-transport\r".to_vec()).unwrap();
+    runtime.block_on(async {
+        let last = tokio::time::timeout(Duration::from_secs(5), terminal.recv())
+            .await
+            .unwrap();
+        assert!(last.is_none());
+    });
+    assert_eq!(
+        itinavis_terminal::Session::end_reason(&terminal),
+        Some(&SessionEnd::ConnectionClosed)
+    );
+    assert_eq!(itinavis_terminal::Session::exit_code(&another), Some(23));
 }
 
 fn verified_replacement(
@@ -540,6 +570,34 @@ fn each_service_can_be_used_when_the_other_is_disabled() {
                     .unwrap();
             });
             assert_eq!(itinavis_terminal::Session::exit_code(&terminal), Some(137));
+            assert!(matches!(
+                itinavis_terminal::Session::end_reason(&terminal),
+                Some(SessionEnd::Signaled { signal, .. }) if signal == "KILL"
+            ));
+
+            let closed = connection.terminal().unwrap();
+            let disconnected = connection.terminal().unwrap();
+            for (term, command) in [(&closed, "close\r"), (&disconnected, "disconnect\r")] {
+                term.send(command.as_bytes().to_vec()).unwrap();
+                connection.runtime.block_on(async {
+                    tokio::time::timeout(Duration::from_secs(5), async {
+                        assert_eq!(
+                            term.recv().await.as_deref(),
+                            Some(b"last output".as_slice())
+                        );
+                        assert!(term.recv().await.is_none());
+                    })
+                    .await
+                    .unwrap();
+                });
+                assert_eq!(itinavis_terminal::Session::exit_code(term), None);
+            }
+            // A later transport failure must not change an earlier channel result.
+            assert_eq!(itinavis_terminal::Session::end_reason(&closed), None);
+            assert_eq!(
+                itinavis_terminal::Session::end_reason(&disconnected),
+                Some(&SessionEnd::ServerDisconnected("maintenance".into()))
+            );
         }
     }
 }
@@ -789,6 +847,17 @@ impl server::Handler for Echo {
                 session.eof(id)?;
                 session.exit_signal_request(id, russh::Sig::KILL, false, "", "")?;
                 return session.close(id);
+            }
+            if bytes == b"close\r" {
+                session.data(id, "last output")?;
+                return session.close(id);
+            }
+            if bytes == b"disconnect\r" {
+                session.data(id, "last output")?;
+                return session.disconnect(russh::Disconnect::ByApplication, "maintenance", "en");
+            }
+            if bytes == b"drop-transport\r" {
+                return Err(russh::Error::Disconnect);
             }
             session.data(id, bytes.to_vec())?;
         }

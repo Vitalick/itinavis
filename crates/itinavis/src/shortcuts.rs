@@ -30,6 +30,12 @@ fn mac_caption(keys: &str) -> String {
     keys.split('/')
         .map(|key| {
             let key = key.trim();
+            // The final plus or minus is a key, not another separator.
+            match key {
+                "Ctrl++" => return "⌘+".to_owned(),
+                "Ctrl+-" => return "⌘-".to_owned(),
+                _ => {}
+            }
             let lower = key.to_ascii_lowercase().replace('+', "-");
             let mapped = mac_binding(&lower);
             let mut parts = mapped.split('-').collect::<Vec<_>>();
@@ -93,6 +99,8 @@ mod tests {
             assert_eq!(mac_caption(caption), symbols);
         }
         assert_eq!(mac_caption("Alt+F1 / Alt+F2"), "⌥F1 / ⌥F2");
+        assert_eq!(mac_caption("Ctrl++ / Ctrl+="), "⌘+ / ⌘=");
+        assert_eq!(mac_caption("Ctrl+-"), "⌘-");
         assert_eq!(mac_caption("F2"), "F2");
         assert_eq!(mac_caption(""), "");
     }

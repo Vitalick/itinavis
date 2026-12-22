@@ -209,6 +209,43 @@ async fn focused_terminal(
 }
 
 #[gpui_kit::test]
+async fn terminal_session_end_keeps_last_row_visible_above_the_reason(cx: &mut TestAppContext) {
+    let terminal = focused_terminal(cx, MAC.os).await;
+    let rows = cx.update(|cx| terminal.shell.read(cx).parser.screen().size().0);
+    terminal
+        ._live
+        .try_send(format!("\x1b[{rows};1Hlast output").into_bytes())
+        .unwrap();
+    terminal._live.close();
+    cx.run_until_parked();
+    for _ in 0..2 {
+        cx.update_window(terminal.window, |_, win, cx| win.render_frame(cx))
+            .unwrap();
+        cx.run_until_parked();
+    }
+    cx.update_window(terminal.window, |_, win, cx| {
+        let shell = terminal.shell.read(cx);
+        assert!(shell.closed);
+        assert!(shell.parser.screen().contents().contains("last output"));
+        assert_eq!(
+            shell.session_end_message(),
+            itinavis::label("terminal.end.ssh_channel")
+        );
+        let footer = win.find("terminal-session-end");
+        assert!(footer.visible());
+        let viewport = win.find("terminal-final-output").bounds();
+        let grid = shell.pointer.grid.get();
+        let bottom = grid.origin.y + px(f32::from(rows) * grid.height);
+        assert!(
+            bottom <= viewport.bottom() + px(1.),
+            "{bottom:?} / {viewport:?}"
+        );
+        assert!(bottom > viewport.top() && bottom <= footer.bounds().top() + px(1.));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn parser_obeys_initial_grid_and_scrollback_after_resize_and_clear(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let folder = Location {
@@ -342,7 +379,7 @@ async fn ssh_pair_reuses_each_tab_and_confirms_each_directory_query(cx: &mut Tes
         let workspace = workspace.read(cx);
         let entity = workspace.shell().unwrap();
         let shell = entity.read(cx);
-        assert_eq!(shell.appearance.size, Some(17));
+        assert_eq!(shell.appearance.size.pixels(), 17);
         assert_eq!(shell.appearance.font().weight, super::FontWeight(700.));
         assert_eq!(shell.appearance.font().style, super::FontStyle::Italic);
         assert!(shell.appearance.face.strike && shell.appearance.face.underline);

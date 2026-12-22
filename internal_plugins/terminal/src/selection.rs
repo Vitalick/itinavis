@@ -18,6 +18,11 @@ impl Selection {
         }
     }
 
+    /// True if both ends are still visible after resizing the terminal.
+    pub fn fits(self, rows: u16, cols: u16) -> bool {
+        self.end.0 < rows && self.start.1.max(self.end.1) < cols
+    }
+
     /// Select the run of non-blank characters under the pointer.
     pub fn word(screen: &Screen, (row, col): (u16, u16)) -> Self {
         let nonblank = |c| {

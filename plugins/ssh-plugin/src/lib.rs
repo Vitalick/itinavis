@@ -81,6 +81,7 @@ fn request(id: u64, bytes: &[u8]) -> io::Result<Reply> {
                 Vec::new()
             }
             [wire::WRITABLE] => vec![u8::from(term.can_send())],
+            [wire::SESSION_END] => return Reply::json(term.end_reason()),
             [wire::STATUS] => term
                 .exit_code()
                 .map(|n| n.to_le_bytes().to_vec())

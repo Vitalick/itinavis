@@ -1,4 +1,4 @@
-use itinavis_terminal::{Emulation, Session};
+use itinavis_terminal::{Emulation, Session, SessionEnd};
 use itinavis_terminal_local::{Command, Terminal};
 use std::time::{Duration, Instant};
 
@@ -61,6 +61,103 @@ fn shell() -> Command {
     {
         Command::new("/bin/sh").args(["-i"])
     }
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "Set ITINAVIS_TEST_PWSH to pwsh.exe with PSReadLine 2.4.5"]
+fn live_psreadline_inline_history() {
+    use itinavis_terminal::Scheme;
+    let tmp = tempfile::tempdir().unwrap();
+    let command = Command::new(std::env::var_os("ITINAVIS_TEST_PWSH").unwrap()).args([
+        "-NoLogo",
+        "-NoProfile",
+        "-NoExit",
+        "-Command",
+        "Import-Module PSReadLine -RequiredVersion 2.4.5; \
+         Set-PSReadLineOption -HistorySavePath (Join-Path $PWD 'history.txt') \
+         -PredictionSource History -PredictionViewStyle InlineView; \
+         Set-PSReadLineKeyHandler -Key RightArrow -Function ForwardChar; \
+         function prompt { 'ready> ' }",
+    ]);
+    let session = Terminal::open(&command, tmp.path(), Emulation::Xterm256).unwrap();
+    let output = session.output();
+    let mut parser = vt100::Parser::new_with_callbacks(24, 80, 20, Replies::default());
+    let mut wait = |input: &[u8], line: &str, dim: bool| {
+        if !input.is_empty() {
+            session.send(input.to_vec()).unwrap();
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            assert!(Instant::now() < deadline, "waiting for {line:?}, dim={dim}");
+            let Ok(data) = output.try_recv() else {
+                std::thread::sleep(Duration::from_millis(10));
+                continue;
+            };
+            parser.process(&data);
+            let replies = std::mem::take(&mut parser.callbacks_mut().0);
+            if !replies.is_empty() {
+                session.send(replies).unwrap();
+            }
+            let screen = parser.screen();
+            let (row, _) = screen.cursor_position();
+            if screen.contents().trim_end().ends_with(line)
+                && screen.cell(row, 16).unwrap().dim() == dim
+            {
+                for scheme in [Scheme::Light, Scheme::Dark] {
+                    let palette = scheme.palette(0, 0, false);
+                    let (text, runs) = palette.render(screen, false);
+                    if dim {
+                        let start = text.rfind("avis-history").unwrap();
+                        let (_, style) = runs
+                            .iter()
+                            .find(|(range, _)| range.contains(&start))
+                            .unwrap();
+                        assert_ne!(style.foreground(), palette.plain().foreground());
+                        assert_eq!(style.background(), palette.plain().background());
+                    }
+                }
+                break;
+            }
+        }
+    };
+    wait(b"", "ready>", false);
+    wait(
+        b"echo itinavis-history\r",
+        "itinavis-history\nready>",
+        false,
+    );
+    wait(b"echo itin", "ready> echo itinavis-history", true);
+    wait(b"\x1b[C", "ready> echo itinavis-history", false);
+    wait(b"\r", "itinavis-history\nready>", false);
+    wait(b"echo itin", "ready> echo itinavis-history", true);
+    wait(b"\x03", "ready>", false);
+    wait(b"echo next-command", "ready> echo next-command", false);
+}
+
+#[test]
+fn shell_exit_status_is_ready_after_the_last_output() {
+    let tmp = tempfile::tempdir().unwrap();
+    for code in [0, 7] {
+        let session = Terminal::open(&shell(), tmp.path(), Emulation::default()).unwrap();
+        let command = format!("echo final-output\rexit {code}\r");
+        session.send(command.into_bytes()).unwrap();
+        assert!(receive_until(&session, None).contains("final-output"));
+        assert_eq!(session.end_reason(), Some(&SessionEnd::Exited(code)));
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn signal_termination_does_not_invent_an_exit_code() {
+    let tmp = tempfile::tempdir().unwrap();
+    let session = Terminal::open(&shell(), tmp.path(), Emulation::default()).unwrap();
+    session.send(b"kill -KILL $$\n".to_vec()).unwrap();
+    receive_until(&session, None);
+    assert!(matches!(
+        session.end_reason(),
+        Some(SessionEnd::Signaled { signal, code: None, .. }) if !signal.is_empty()
+    ));
 }
 
 #[test]

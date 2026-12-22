@@ -481,6 +481,41 @@ impl Preferences {
         )
     }
 
+    fn terminal_font_size_field(&self, cx: &Context<Self>) -> Field {
+        use gpui_kit::component::input::NumberInput;
+
+        let title = "terminal.font_size.title";
+        let reset = "terminal.font_size.restore";
+        let row = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(label(title))
+            .child(
+                div().id(title).test_support().w(rems(7.)).child(
+                    NumberInput::new(&self.terminal_font_size)
+                        .small()
+                        .accessibility_label(label(title))
+                        .placeholder(FontSize::DEFAULT.to_string()),
+                ),
+            )
+            .child(label("terminal.font_size.unit"))
+            .child(
+                Button::new(reset)
+                    .small()
+                    .ghost()
+                    .label(label(reset))
+                    .on_click(cx.listener(|form, _, win, cx| {
+                        form.set_terminal_font_size(FontSize::DEFAULT, win, cx);
+                    })),
+            );
+        Field {
+            keys: vec![title, reset],
+            element: row.into_any_element(),
+        }
+    }
+
     fn scroll_speed_field(&self, cx: &Context<Self>) -> Field {
         let speed = self.draft.terminal_scroll_speed;
         let manual = speed != ScrollSpeed::System;
@@ -981,6 +1016,7 @@ impl Preferences {
                                     }),
                             ),
                     ),
+                    self.terminal_font_size_field(cx),
                     self.scroll_speed_field(cx),
                     self.check(
                         "terminal.options.alerts",

@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.4.x | Input, system integration and file tools | [0.4.5](#045---system-integration) **CHECKING** · [0.4.6](#046---confirmation-and-terminal-settings) **IN PROGRESS** · [0.4.7](#047---editor-and-disk-usage-improvements) |
+| 0.4.x | Input, system integration and file tools | [0.4.5](#045---system-integration) **CHECKING** · [0.4.6](#046---confirmation-and-terminal-settings) **CHECKING** · [0.4.7](#047---editor-and-disk-usage-improvements) |
 | 0.5.x | Workspace, connections and installation | [0.5.0](#050---workspace-layout) · [0.5.1](#051---server-management) · [0.5.2](#052---terminal-controls) · [0.5.3](#053---documentation-and-screenshots) · [0.5.4](#054---application-installation) |
 | 0.6.x | Distribution, updates and refactoring | [0.6.0](#060---in-app-updates) · [0.6.1](#061---update-channels) · [0.6.2](#062---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
@@ -124,7 +124,7 @@ Follow the Windows behavior. Show the native macOS file icons from the start of 
 
 ## 0.4.6 - Confirmation and terminal settings
 
-**IN PROGRESS**
+**CHECKING**
 
 ### Dim inline suggestions from command history
 
@@ -145,7 +145,10 @@ In PowerShell, the suggested suffix from command history blends into the typed t
 
 ### Reason a terminal session ended
 
-**IN PROGRESS**
+**CHECKING**
+
+- [x] Windows and Linux - verified exit codes and explanations in the open tab, including SSH.
+- [ ] macOS - run exit 0 and exit 7 in separate tabs and interrupt a test SSH connection. Check the last line and the explanation.
 
 An unexpected disconnect can leave the user with only “Shell disconnected”. Keep an explanation of why the session ended in the terminal tab alongside its last output.
 
@@ -204,7 +207,10 @@ After pressing `F8` or `Delete`, users currently have to tick a checkbox to conf
 
 ### Default terminal font size
 
-**IN PROGRESS**
+**CHECKING**
+
+- [x] Windows and Linux - verified font size, persistence and setting precedence.
+- [ ] macOS - compare new and open terminals while changing application, server list and profile sizes.
 
 On macOS, large terminal text can leave too few rows and columns visible. **Settings > Terminal** lets users choose a font, but the size control is only available in SSH settings.
 
@@ -213,7 +219,10 @@ On macOS, large terminal text can leave too few rows and columns visible. **Sett
 
 ### Quick font size changes in a terminal tab
 
-**IN PROGRESS**
+**CHECKING**
+
+- [x] Windows and Linux - verified shortcuts, grid size and reset.
+- [ ] macOS - check active tab zoom, trackpad, reset and ⌘0 tab selection.
 
 Let users enlarge, reduce or reset text directly in the active terminal. Show these actions, their shortcuts and the current size in the terminal context menu. Changes apply only to that tab. Reset restores the size from the profile or settings.
 

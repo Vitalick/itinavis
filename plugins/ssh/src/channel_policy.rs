@@ -49,8 +49,8 @@ pub(super) fn exec() -> io::Result<Extended> {
     }
 }
 
-pub(super) fn signal_status(signal: &Sig) -> Option<u32> {
-    let name = match signal {
+pub(super) fn signal_name(signal: &Sig) -> &str {
+    match signal {
         Sig::ABRT => "ABRT",
         Sig::ALRM => "ALRM",
         Sig::FPE => "FPE",
@@ -64,7 +64,11 @@ pub(super) fn signal_status(signal: &Sig) -> Option<u32> {
         Sig::TERM => "TERM",
         Sig::USR1 => "USR1",
         Sig::Custom(name) => name.as_str(),
-    };
+    }
+}
+
+pub(super) fn signal_status(signal: &Sig) -> Option<u32> {
+    let name = signal_name(signal);
     let status = dispatch_bytes(Plugin::Ssh, abi::SIGNAL_STATUS, name.as_bytes()).ok()?;
     (129..=255).contains(&status).then_some(status as u32)
 }

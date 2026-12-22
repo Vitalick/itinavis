@@ -38,6 +38,11 @@ async fn terminal_sound_and_scroll_speed_can_be_changed_and_reset(cx: &mut TestA
         win.render_frame(cx);
         win.click("settings.sections.terminal", cx);
         win.render_frame(cx);
+        win.click("terminal.font_size.title", cx);
+        win.press("ctrl-a", cx);
+        win.input("23", cx);
+        win.press("up", cx);
+        win.render_frame(cx);
         let before = SIGNAL_COUNT.get();
         win.click("terminal.options.test", cx);
         assert_eq!(SIGNAL_COUNT.get(), before + 1);
@@ -89,23 +94,35 @@ async fn terminal_sound_and_scroll_speed_can_be_changed_and_reset(cx: &mut TestA
         win.click("apply", cx);
         assert!(workspace.read(cx).settings.terminal_bell == Bell::Off);
         assert!(Settings::read().terminal_bell == Bell::Off);
+        assert_eq!(Settings::read().terminal_font_size, 24);
         assert_eq!(
             Settings::read().terminal_scroll_speed,
             ScrollSpeed::Percent(299)
         );
         win.render_frame(cx);
         win.click("terminal.options.system", cx);
+        win.click("terminal.font_size.restore", cx);
         win.render_frame(cx);
         assert!(win.try_find("scroll-speed-thumb").is_none());
         win.click("apply", cx);
         assert_eq!(Settings::read().terminal_scroll_speed, ScrollSpeed::System);
+        assert_eq!(
+            Settings::read().terminal_font_size,
+            Settings::default().terminal_font_size
+        );
         win.render_frame(cx);
         win.click("terminal.options.manual", cx);
+        win.click("terminal.font_size.title", cx);
+        win.press("down", cx);
         win.render_frame(cx);
         win.click("reset-section", cx);
         win.render_frame(cx);
         win.click("ok", cx);
         assert!(Settings::read().terminal_bell == Bell::Audio);
+        assert_eq!(
+            Settings::read().terminal_font_size,
+            Settings::default().terminal_font_size
+        );
         assert_eq!(Settings::read().terminal_scroll_speed, ScrollSpeed::System);
     })
     .unwrap();

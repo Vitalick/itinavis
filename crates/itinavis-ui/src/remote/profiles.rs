@@ -1100,6 +1100,7 @@ impl Manager {
                             s.checked_groups.clear();
                         }
                         s.can_undo_import = importing;
+                        data.publish_terminal_font_sizes(&s.data, cx);
                         s.replace_data(data, cx);
                     }
                     Err(error) => s.error = Some(error),

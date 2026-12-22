@@ -20,6 +20,7 @@ fn stale_confirmation_cannot_supersede_another_tabs_host_key() {
     let (events, rx) = async_channel::bounded(2);
     let mut handler = HostKey {
         verified_host: Default::default(),
+        disconnect: Default::default(),
         host: "test.invalid".into(),
         port: 22,
         path: path.clone(),

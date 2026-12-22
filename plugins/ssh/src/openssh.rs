@@ -3,7 +3,7 @@ use super::{
     Answer, AuthMethod, Connection, Guide, LoginEvent, Options, Prompt, Stage, client, connect_with,
 };
 use itinavis_files::{Kind, Location};
-use itinavis_terminal::{Emulation, Session};
+use itinavis_terminal::{Emulation, Session, SessionEnd};
 use std::io::{self, Read};
 use std::net::{Ipv4Addr, Shutdown, TcpStream};
 use std::path::{Path, PathBuf};
@@ -854,5 +854,38 @@ fn check_pty(connection: &Connection) {
         "PTY TERM or size mismatch"
     );
     assert_eq!(pty.exit_code(), Some(23));
+    assert_eq!(pty.end_reason(), Some(&SessionEnd::Exited(23)));
     eprintln!("OpenSSH PTY TERM, 117x37 resize, shell input and exit status verified");
+}
+
+#[test]
+#[ignore = "Use testing/docker/Test-OpenSSH.ps1 with a disposable loopback server"]
+fn live_pty_interruption() {
+    let (workspace, options) = fixture();
+    let (connection, control) = interruptible(options, &workspace.join("known_hosts"));
+    check_pty(&connection);
+    let pty = connection.terminal().unwrap();
+    pty.send(b"printf 'last-%s' output\r".to_vec()).unwrap();
+    connection.runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            let mut output = Vec::new();
+            let mut interrupted = false;
+            while let Some(bytes) = pty.recv().await {
+                output.extend(bytes);
+                assert!(output.len() < 64 * 1024);
+                if !interrupted && String::from_utf8_lossy(&output).contains("last-output") {
+                    control.shutdown(Shutdown::Both).unwrap();
+                    interrupted = true;
+                }
+            }
+            assert!(interrupted);
+            assert_eq!(pty.exit_code(), None);
+            assert!(matches!(
+                pty.end_reason(),
+                Some(SessionEnd::ConnectionClosed | SessionEnd::Failed(_))
+            ));
+        })
+        .await
+        .unwrap()
+    });
 }

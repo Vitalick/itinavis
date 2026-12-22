@@ -28,6 +28,9 @@ BINARIES = ("itinavis-ui", "itinavis-cli")
 DOCUMENTS = (
     "LICENSE", "README.md", "README.ru.md", "ROADMAP.md", "ROADMAP.ru.md", "PLUGINS.md", "PLUGINS.ru.md",
     "docs/USER_GUIDE.md", "docs/USER_GUIDE.ru.md", "docs/BUILD.md", "docs/BUILD.ru.md",
+    "docs/images/confirm-en.png", "docs/images/confirm-ru.png",
+    "docs/images/delete-en.png", "docs/images/delete-ru.png",
+    "docs/images/font-en.png", "docs/images/font-ru.png",
     "crates/itinavis-cli/README.md", "crates/itinavis-cli/README.ru.md",
     "sdk/itinavis-viewer-sdk/README.md", "sdk/itinavis-viewer-sdk/README.ru.md",
     "sdk/itinavis-viewer-sdk/src/languages.rs",

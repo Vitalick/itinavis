@@ -60,6 +60,9 @@ pub(super) struct Preferences {
     pub font_family: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_size: Option<u16>,
+    /// Connection-only fallback. Keep its origin for the terminal's size menu.
+    #[serde(skip)]
+    pub server_font_size: Option<u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub face: Option<terminal::Face>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -126,6 +129,7 @@ impl Preferences {
                 .clone()
                 .or_else(|| defaults.font_family.clone()),
             font_size: self.font_size.or(defaults.font_size),
+            server_font_size: None,
             face: self.face.or(defaults.face),
             keymap: self.keymap.clone().or_else(|| defaults.keymap.clone()),
             logging: self.logging.or(defaults.logging),
@@ -189,7 +193,10 @@ impl Preferences {
         {
             return Err("server.font.error");
         }
-        if self.font_size.is_some_and(|n| !(8..=96).contains(&n)) {
+        if self
+            .font_size
+            .is_some_and(|n| !terminal::FontSize::RANGE.contains(&n))
+        {
             return Err("server.font.size_error");
         }
         if self
@@ -293,6 +300,8 @@ impl Profile {
 
     pub fn connection_prefs(&self, defaults: &Preferences) -> Preferences {
         let mut prefs = self.prefs.resolved(defaults);
+        prefs.font_size = self.prefs.font_size;
+        prefs.server_font_size = defaults.font_size;
         if self.storage.is_some() {
             prefs.mode = Some(Mode::Files);
         }

@@ -4,7 +4,8 @@ English | [Русский](USER_GUIDE.ru.md)
 
 [Itinavis](../README.md) · [Build from source](BUILD.md) · [Roadmap](../ROADMAP.md)
 
-- [Profiles, portable use and installation](#profiles-portable-use-and-installation) · [Set up the workspace](#set-up-the-workspace) · [Terminals, windows and analysis](#terminals-windows-and-analysis) · [Terminal input and scrolling](#terminal-input-and-scrolling) · [Close confirmations](#close-confirmations)
+- [Profiles, portable use and installation](#profiles-portable-use-and-installation) · [Set up the workspace](#set-up-the-workspace) · [Terminals, windows and analysis](#terminals-windows-and-analysis) · [Terminal input and scrolling](#terminal-input-and-scrolling)
+- [Terminal font size](#terminal-font-size) · [Why a terminal ended](#why-a-terminal-ended) · [Close confirmations](#close-confirmations)
 - [File panes](#file-panes) · [Drive context menu](#drive-context-menu) · [Open the system trash](#open-the-system-trash)
 - [Editing and comparison](#editing-and-comparison) · [Viewers and analysis](#viewers-and-analysis) · [Transfers](#transfers) · [Permanent deletion](#permanent-deletion)
 - [Connect a storage service](#connect-a-storage-service) · [SSH profiles and bookmarks](#ssh-profiles-and-bookmarks) · [Port forwarding](#port-forwarding) · [SSH terminal](#ssh-terminal)
@@ -79,6 +80,33 @@ For an SFTP folder total, Itinavis runs GNU `du` over the existing SSH connectio
 When you enter a remote folder, its path appears immediately. A spinner replaces the previous listing until the folder opens. Press **Esc** to return to the last folder, or **Retry** if the initial request was cancelled. Continuing to navigate prevents old responses from replacing the new listing.
 
 Install `viewer-table` to filter and sort CSV, TSV and JSON Lines in formatted view. In formatted Markdown, table columns follow the alignment in the source. Wide tables scroll horizontally and repeat their header after filtering or paging. Click a row to jump to the source. Markdown plugin settings can start on the outline and show line numbers.
+
+### Terminal font size
+
+Start a local terminal and, if available, open an SSH terminal alongside it.
+
+1. In **Settings > Terminal**, choose **Font size** under **Terminal font**. Enter 8 to 96 pixels or use the plus and minus buttons. Check the preview and click **OK**. **Restore default** returns the size to 14 pixels.
+2. Compare the open terminals. The size changes without reconnecting and persists across restarts. An explicit size in the SSH profile takes priority over the server list defaults. Both take priority over the application setting.
+3. Right-click the terminal to see the current size and its source. Use **Increase font size** or **Decrease font size**. Only this tab changes. **Reset font size** restores the latest configured size.
+
+![Terminal font size set to 16 pixels and the Restore default button](images/font-en.png)
+
+| Action | Windows and Linux | macOS |
+| --- | --- | --- |
+| Increase | `Ctrl++` or `Ctrl+=` | `⌘+` or `⌘=` |
+| Decrease | `Ctrl+-` | `⌘-` |
+| Reset | `Ctrl+0` | `⌘⇧0` |
+| Wheel or trackpad | Hold **Ctrl** and scroll | Hold **⌘** and scroll |
+
+These shortcuts adjust the terminal grid without typing into the shell or scrolling history. On macOS **⌘0** still selects a tab.
+
+### Why a terminal ended
+
+Use a spare shell with no work in progress.
+
+1. Run `echo final-output` and then `exit 0`. Check that the last output and **Shell exited normally · Exit code 0** remain in the tab.
+2. In another terminal run `exit 7`. Check for **Shell exited with an error · Exit code 7**. If the shell was stopped by a signal, the terminal shows the signal name when available.
+3. If an SSH connection drops, look below the last output for a timeout or server message. When the server supplies no details, the message identifies the closed channel or connection and the missing information.
 
 ### Close confirmations
 
@@ -457,7 +485,8 @@ With the **import** plugin enabled, open **Settings > Import settings > Open INI
 
 Local and SSH terminals play the system sound when a program sends a bell. If the terminal rings again during playback, the sound restarts immediately. In **Settings > Terminal**, use **Test sound** to listen or clear **Play the system sound for the terminal bell** to turn it off. To mute just one tab, right-click the terminal and choose **Mute sound for this tab**. On Linux, playback uses the desktop sound theme and `canberra-gtk-play`, `paplay` or `pw-play`.
 
-[Scroll up](#terminal-input-and-scrolling) · [Close confirmations](#close-confirmations) to read previous lines. As output arrives, **New output ↓** takes you back to the latest line.
+[Scroll up](#terminal-input-and-scrolling)
+- [Terminal font size](#terminal-font-size) · [Why a terminal ended](#why-a-terminal-ended) · [Close confirmations](#close-confirmations) to read previous lines. As output arrives, **New output ↓** takes you back to the latest line.
 
 Open **Saved commands** on the left, below **Server list**. Open both lists to stack them vertically. Pin either list or both to keep them in view. Enter a name such as `Tools/Location` and a command such as `Get-Location`. Use `{{value}}` for a single literal parameter. **Open TOML** lists commands from a selected copy of `sessions.toml` for individual review. **Save** records the template in plain text in the workspace. Keep secrets out of it. **Insert into draft** does not send anything. Check the expanded command and recipients before sending.
 

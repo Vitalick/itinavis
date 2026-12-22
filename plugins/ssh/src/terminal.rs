@@ -1,4 +1,4 @@
-use itinavis_terminal::{Emulation, Session};
+use itinavis_terminal::{Emulation, Session, SessionEnd};
 use std::{
     io,
     sync::{Arc, OnceLock},
@@ -8,7 +8,23 @@ use async_channel::{Receiver, Sender, TrySendError};
 use russh::ChannelMsg;
 use tokio::runtime::Runtime;
 
-use super::{ChannelHandle, channel_policy};
+use super::{ChannelHandle, ConnectError, channel_policy};
+
+pub(super) fn disconnect_reason(error: &ConnectError) -> SessionEnd {
+    use russh::Error;
+    match error {
+        ConnectError::Ssh(
+            Error::KeepaliveTimeout | Error::ConnectionTimeout | Error::InactivityTimeout,
+        ) => SessionEnd::TimedOut,
+        ConnectError::Ssh(Error::HUP | Error::Disconnect) => SessionEnd::ConnectionClosed,
+        ConnectError::Io(e) | ConnectError::Ssh(Error::IO(e)) => match e.kind() {
+            io::ErrorKind::TimedOut => SessionEnd::TimedOut,
+            io::ErrorKind::UnexpectedEof => SessionEnd::ConnectionClosed,
+            _ => SessionEnd::Failed(e.to_string()),
+        },
+        _ => SessionEnd::Failed(error.to_string()),
+    }
+}
 
 enum Request {
     Data(Vec<u8>),
@@ -21,7 +37,7 @@ pub struct Terminal {
     input: Sender<Request>,
     output: Receiver<Vec<u8>>,
     emulation: Emulation,
-    status: Arc<OnceLock<u32>>,
+    status: Arc<OnceLock<SessionEnd>>,
     _runtime: Arc<Runtime>,
     _via: Option<Arc<super::Connection>>,
 }
@@ -32,6 +48,7 @@ impl Terminal {
         channel: ChannelHandle,
         emulation: Emulation,
         via: Option<Arc<super::Connection>>,
+        disconnect: Arc<OnceLock<SessionEnd>>,
         policy: channel_policy::Pty,
     ) -> Self {
         let (input, requests) = async_channel::bounded(policy.input);
@@ -41,7 +58,7 @@ impl Terminal {
         runtime.spawn(async move {
             let (mut reader, writer) = channel.split();
             let read = async {
-                let mut signal = None;
+                let mut reason = None;
                 while let Some(message) = reader.wait().await {
                     match message {
                         ChannelMsg::ExtendedData { .. } if !policy.merge_extended => {}
@@ -51,20 +68,30 @@ impl Terminal {
                             }
                         }
                         ChannelMsg::ExitStatus { exit_status } => {
-                            let _ = result.set(exit_status);
+                            reason = Some(SessionEnd::Exited(exit_status));
                         }
-                        ChannelMsg::ExitSignal { signal_name, .. } => {
-                            signal = channel_policy::signal_status(&signal_name);
+                        ChannelMsg::ExitSignal {
+                            signal_name,
+                            error_message,
+                            ..
+                        } => {
+                            reason = Some(SessionEnd::Signaled {
+                                signal: channel_policy::signal_name(&signal_name).to_owned(),
+                                message: error_message,
+                                code: channel_policy::signal_status(&signal_name),
+                            });
                         }
                         // SSH EOF ends the data stream only. OpenSSH can deliver
                         // exit-status between EOF and channel close.
-                        ChannelMsg::Close => break,
+                        ChannelMsg::Close => return reason,
                         _ => {}
                     }
                 }
-                if let Some(status) = signal {
-                    let _ = result.set(status);
-                }
+                // A transport failure drops the reader without CHANNEL_CLOSE.
+                // Never overwrite an exit reported by this particular shell.
+                reason
+                    .or_else(|| disconnect.get().cloned())
+                    .or(Some(SessionEnd::ConnectionClosed))
             };
             let write = async {
                 while let Ok(request) = requests.recv().await {
@@ -74,15 +101,24 @@ impl Terminal {
                             writer.window_change(cols.into(), rows.into(), 0, 0).await
                         }
                     };
-                    if sent.is_err() {
-                        break;
-                    }
+                    sent?;
                 }
+                Ok::<_, russh::Error>(())
             };
             // A blocked paste must not stop the receive window from advancing.
-            tokio::select! {
-                () = read => {},
-                () = write => {},
+            tokio::pin!(read);
+            let reason = tokio::select! {
+                reason = &mut read => reason,
+                result = write => match result {
+                    // The writer can observe a dead connection before the
+                    // reader drains the final output and disconnect reason.
+                    Err(russh::Error::SendError) => read.await,
+                    Err(error) => Some(SessionEnd::Failed(error.to_string())),
+                    Ok(()) => None,
+                },
+            };
+            if let Some(reason) = reason {
+                let _ = result.set(reason);
             }
             responses.close();
             requests.close();
@@ -142,7 +178,7 @@ impl Session for Terminal {
         self.emulation
     }
 
-    fn exit_code(&self) -> Option<u32> {
-        self.status.get().copied()
+    fn end_reason(&self) -> Option<&SessionEnd> {
+        self.status.get()
     }
 }

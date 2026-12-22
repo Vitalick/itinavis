@@ -4,7 +4,7 @@ pub mod history;
 mod selection;
 mod session;
 pub use selection::Selection;
-pub use session::{Emulation, Session};
+pub use session::{Emulation, Session, SessionEnd};
 
 use std::{ops::Range, sync::LazyLock};
 use vt100::{Color, Screen};

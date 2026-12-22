@@ -4,7 +4,7 @@ mod telnet;
 pub mod transport;
 
 use async_channel::{Receiver, Sender, TrySendError};
-use itinavis_terminal::{Emulation, Session};
+use itinavis_terminal::{Emulation, Session, SessionEnd};
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use std::{
     ffi::OsString,
@@ -101,7 +101,7 @@ pub struct Terminal {
     sizes: mpsc::SyncSender<PtySize>,
     pid: Option<u32>,
     emulation: Emulation,
-    status: Arc<OnceLock<u32>>,
+    status: Arc<OnceLock<SessionEnd>>,
 }
 
 impl Terminal {
@@ -200,9 +200,18 @@ impl Terminal {
                         }
                     }
                 };
-                if let Ok(exit) = exited {
-                    let _ = result.set(exit.exit_code());
-                }
+                let _ = result.set(match exited {
+                    Ok(exit) => match exit.signal() {
+                        Some(signal) => SessionEnd::Signaled {
+                            signal: signal.to_owned(),
+                            message: String::new(),
+                            // portable-pty supplies a placeholder 1 for a signal.
+                            code: None,
+                        },
+                        None => SessionEnd::Exited(exit.exit_code()),
+                    },
+                    Err(error) => SessionEnd::Failed(error.to_string()),
+                });
                 writes.close();
                 drop(master);
                 drop(finished);
@@ -258,8 +267,8 @@ impl Session for Terminal {
         })
     }
 
-    fn exit_code(&self) -> Option<u32> {
-        self.status.get().copied()
+    fn end_reason(&self) -> Option<&SessionEnd> {
+        self.status.get()
     }
 
     fn emulation(&self) -> Emulation {

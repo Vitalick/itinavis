@@ -97,7 +97,7 @@ class PackageTests(unittest.TestCase):
 
     def assert_installed_docs(self, root):
         for doc in build.DOCUMENTS:
-            if doc.endswith(".md"):
+            if doc.endswith((".md", ".png")):
                 self.assertEqual((root / doc).read_bytes(), (build.ROOT / doc).read_bytes(), doc)
 
     def test_core_archive(self):

@@ -1,5 +1,5 @@
 terminal:
-  disconnected: "Shell disconnected"
+  disconnected: "Terminal session ended"
   emulation: "Emulation"
   exit_code: "Exit code"
   maximize: "Expand terminal"
@@ -8,6 +8,20 @@ terminal:
   restore: "Show both"
   unavailable: "Nothing sent. Terminal busy or disconnected"
   unsupported_key: "Unsupported key"
+
+  end:
+    normal: "Shell exited normally"
+    error: "Shell exited with an error"
+    signal: "Shell terminated by signal"
+    local: "Local shell closed. No reason or exit code is available."
+    local_error: "Could not read the shell exit status"
+    ssh_channel: "SSH channel closed. The server provided no reason or exit code."
+    ssh_connection: "SSH connection closed. The server provided no reason or exit code."
+    ssh_server: "The server closed the SSH connection"
+    ssh_error: "SSH connection closed"
+    timeout: "Connection timed out"
+    stream: "Connection closed. No reason was reported."
+    stream_error: "Connection closed"
 
   colors:
     amber: "Amber on black"
@@ -34,6 +48,19 @@ terminal:
     initial_dir: "The shell has not reported its folder. Only the starting folder is available."
     network_dir: "Open the network folder reported by the terminal?"
     unknown_dir: "Current folder unknown. Switch to a file system folder in the terminal."
+
+  font_size:
+    application: "Application settings"
+    decrease: "Decrease font size"
+    increase: "Increase font size"
+    profile: "SSH profile"
+    reset: "Reset font size"
+    restore: "Restore default"
+    servers: "Server list defaults"
+    tab: "This tab"
+    title: "Font size"
+    unit: "px"
+    wheel: "Ctrl+scroll to change font size"
 
   hex:
     clear: "Clear buffer"

@@ -9,7 +9,10 @@ pub(crate) use alerts::Bell;
 mod colors;
 mod dispatch;
 pub(crate) use dispatch::{Dispatch, Library};
+mod font_size;
 mod frame;
+pub(crate) use font_size::FontSize;
+use font_size::Zoom;
 mod output;
 mod paste;
 pub(super) use colors::{custom_button, scheme_label};
@@ -28,6 +31,7 @@ mod pointer;
 pub(crate) use pointer::ScrollSpeed;
 mod profile;
 pub(crate) use profile::{Face, Keymap, Logging};
+mod session_end;
 mod stream;
 use local::Launch;
 pub(crate) use local::network_path;
@@ -72,7 +76,7 @@ pub(crate) struct Appearance {
     family: Option<SharedString>,
     profile_font: bool,
     face: Face,
-    size: Option<u16>,
+    size: FontSize,
     colors: PaletteOverrides,
 }
 
@@ -88,7 +92,7 @@ impl Appearance {
 
     pub(crate) fn new(
         family: Option<&str>,
-        size: Option<u16>,
+        size: FontSize,
         face: Option<Face>,
         colors: PaletteOverrides,
         cx: &App,
@@ -99,7 +103,7 @@ impl Appearance {
         Self {
             profile_font: family.is_some(),
             family: Self::resolve(family, face, cx),
-            size: size.filter(|n| (8..=96).contains(n)),
+            size,
             face,
             colors,
         }
@@ -140,7 +144,7 @@ impl Appearance {
     pub(crate) fn preferred(settings: &Settings, cx: &App) -> Self {
         Self::new(
             settings.terminal_font.as_deref(),
-            None,
+            FontSize::default().with_application(settings.terminal_font_size),
             None,
             PaletteOverrides::default(),
             cx,
@@ -160,13 +164,8 @@ impl Appearance {
 
     // Both text drawing and pointer/PTY geometry must use the same cell size.
     fn metrics(&self) -> (AbsoluteLength, AbsoluteLength) {
-        match self.size {
-            Some(size) => (
-                px(f32::from(size)).into(),
-                px((f32::from(size) * 1.4).ceil()).into(),
-            ),
-            None => (rems(0.875).into(), rems(1.25).into()),
-        }
+        let size = f32::from(self.size.pixels());
+        (px(size).into(), px((size * 1.4).ceil()).into())
     }
 
     pub(crate) fn palette(&self, scheme: Scheme, cx: &App) -> Palette {
@@ -498,6 +497,7 @@ pub(super) struct Shell {
     auto_files: bool,
     error: Option<String>,
     closed: bool,
+    final_scroll: ScrollHandle,
     pub(crate) unread: bool,
     alerts: alerts::Alerts,
     pointer: pointer::Pointer,
@@ -553,6 +553,9 @@ impl Shell {
             }
             let _ = shell.update(cx, |s, cx| {
                 s.closed = true;
+                if s.parser.screen().scrollback() == 0 {
+                    s.final_scroll.scroll_to_bottom();
+                }
                 s.recording = None;
                 if let Some(hex) = &s.hex {
                     hex.update(cx, |view, cx| view.disconnect(cx));
@@ -560,14 +563,11 @@ impl Shell {
                 let _ = s.owner.update(cx, |w, cx| {
                     // SSH disconnects are handled once per transport. A raw
                     // stream owns its transport and reports its own failure.
-                    if s.stream.is_some() && s.terminal.error().is_some() {
+                    if s.stream.is_some() && s.terminal.end_reason().is_some() {
                         transfer::signal(w.settings.transfer.sound_disconnect);
                     }
                     cx.notify();
                 });
-                if let Some(error) = s.terminal.error() {
-                    s.error = Some(error);
-                }
                 cx.notify();
             });
         });
@@ -605,6 +605,7 @@ impl Shell {
             auto_files: false,
             error: None,
             closed: false,
+            final_scroll: ScrollHandle::new(),
             unread: false,
             alerts: Default::default(),
             pointer: pointer::Pointer::default(),
@@ -739,7 +740,9 @@ impl Shell {
         let control = mods.control && !mods.platform && !mods.alt;
         let shortcut = command || control;
         let clipboard = command || (control && mods.shift);
-        if shortcut && mods.shift && key.key == "h" {
+        if let Some(zoom) = Zoom::key(key, cx.platform_info().is_mac()) {
+            self.zoom(zoom, cx);
+        } else if shortcut && mods.shift && key.key == "h" {
             self.find_dialog(win, cx);
         } else if shortcut && key.key == "f3" {
             self.find_again(mods.shift, cx);
@@ -928,6 +931,8 @@ impl Render for Shell {
         let palette = self.appearance.palette(self.scheme, cx);
         let view = cx.weak_entity();
         let menu_owner = view.clone();
+        let menu_size = self.appearance.size;
+        let mac = cx.platform_info().is_mac();
         let muted = self.alerts.muted;
         if screen.scrollback() == 0 {
             self.alerts.new_output = false;
@@ -963,6 +968,9 @@ impl Render for Shell {
                     width,
                     height,
                 });
+                if closed {
+                    return;
+                }
                 let viewport = Dimensions::new(
                     (f32::from(bounds.size.width) / width) as u32,
                     (f32::from(bounds.size.height) / height) as u32,
@@ -972,15 +980,19 @@ impl Render for Shell {
                 if (lines, columns) != (rows, cols) {
                     window.on_next_frame(move |_, cx| {
                         let _ = view.update(cx, |s, cx| {
-                            if s.epoch != epoch || s.parser.screen().size() == (lines, columns) {
+                            if s.closed
+                                || s.epoch != epoch
+                                || s.parser.screen().size() == (lines, columns)
+                            {
                                 return;
                             }
                             s.parser.screen_mut().set_size(lines, columns);
                             s.display.invalidate();
-                            s.pointer.selected = None;
-                            if !s.closed
-                                && let Err(e) = s.terminal.resize(columns, lines)
-                            {
+                            s.pointer.selected = s
+                                .pointer
+                                .selected
+                                .filter(|selection| selection.fits(lines, columns));
+                            if let Err(e) = s.terminal.resize(columns, lines) {
                                 s.error = Some(e.to_string());
                             }
                             cx.notify();
@@ -992,6 +1004,18 @@ impl Render for Shell {
         )
         .absolute()
         .size_full();
+        let output = self
+            .display
+            .view(
+                screen,
+                !closed,
+                &palette,
+                self.pointer.selected,
+                &self.appearance,
+                window,
+            )
+            .relative()
+            .child(measure);
         div()
             .id("terminal-screen")
             .relative()
@@ -1021,21 +1045,11 @@ impl Render for Shell {
             .on_mouse_move(cx.listener(Self::motion))
             .on_key_down(cx.listener(Self::key))
             .on_scroll(cx.listener(Self::scroll))
-            .child(
-                self.display
-                    .view(
-                        screen,
-                        !self.closed,
-                        &palette,
-                        self.pointer.selected,
-                        &self.appearance,
-                        window,
-                    )
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .child(measure),
-            )
+            .child(if closed {
+                self.final_output(output, line_height).into_any_element()
+            } else {
+                output.flex_1().min_h_0().into_any_element()
+            })
             .when_some(
                 self.log_offer.filter(|_| !recording && !self.closed),
                 |d, mode| d.child(self.logging_offer(mode, cx)),
@@ -1052,10 +1066,14 @@ impl Render for Shell {
                 )
             })
             .when(self.closed, |d| {
-                d.child(self.terminal.exit_code().map_or_else(
-                    || label("terminal.disconnected"),
-                    |code| format!("{} · {code}", label("terminal.exit_code")),
-                ))
+                d.child(
+                    div()
+                        .id("terminal-session-end")
+                        .test_support()
+                        .max_h(rems(4.))
+                        .overflow_y_scroll()
+                        .child(self.session_end_message()),
+                )
             })
             .when_some(self.error.clone(), |d, e| d.child(e))
             .when(self.alerts.new_output, |d| {
@@ -1074,7 +1092,7 @@ impl Render for Shell {
                     ),
                 )
             })
-            .context_menu(move |menu, _, _| {
+            .context_menu(move |menu, win, _| {
                 let copy = menu_owner.clone();
                 let block = menu_owner.clone();
                 let rows = menu_owner.clone();
@@ -1083,6 +1101,9 @@ impl Render for Shell {
                 let follow = menu_owner.clone();
                 let mute = menu_owner.clone();
                 let menu = menu
+                    .scrollable(true)
+                    .min_w((win.rem_size() * 23.).min(win.viewport_size().width - win.rem_size()))
+                    .max_h((win.viewport_size().height - win.rem_size() * 2.75).max(px(64.)))
                     .item(
                         PopupMenuItem::new(label("terminal.options.mute"))
                             .checked(muted)
@@ -1162,6 +1183,7 @@ impl Render for Shell {
                             });
                         }),
                     );
+                let menu = Self::font_size_menu(menu, &menu_owner, menu_size, mac);
                 let menu = Self::history_menu(menu, &menu_owner, alternate);
                 Self::log_menu(menu, &menu_owner, closed, recording, selected)
             })

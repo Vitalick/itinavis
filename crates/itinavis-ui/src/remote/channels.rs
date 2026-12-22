@@ -726,7 +726,13 @@ impl Workspace {
                         } else {
                             w.create_tab(id, Some(folder), win, cx);
                         }
-                        let shell = shell.map(|t| w.session_shell(t, &live, cx));
+                        let shell = shell.map(|t| {
+                            let shell = w.session_shell(t, &live, cx);
+                            if let Some(size) = w.server_store.terminal_font_size(&live, cx) {
+                                shell.update(cx, |s, cx| s.set_ssh_font_size(size, cx));
+                            }
+                            shell
+                        });
                         w.bind_session(w.active, live, bookmarks, shell, cx);
                         if terminal {
                             if !w.files[&id].terminal_tab

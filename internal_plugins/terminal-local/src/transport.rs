@@ -1,7 +1,7 @@
 //! Byte-stream terminals without file channels or inherited login credentials.
 use crate::telnet::Telnet;
 use async_channel::{Receiver, Sender};
-use itinavis_terminal::{Emulation, Session};
+use itinavis_terminal::{Emulation, Session, SessionEnd};
 use serial2::SerialPort;
 pub use serial2::{CharSize, FlowControl, Parity, StopBits};
 use std::{
@@ -120,7 +120,7 @@ pub struct Terminal {
     input: Sender<Input>,
     output: Receiver<Vec<u8>>,
     emulation: Emulation,
-    error: Arc<OnceLock<String>>,
+    status: Arc<OnceLock<SessionEnd>>,
     serial: bool,
 }
 
@@ -275,8 +275,8 @@ impl Terminal {
     pub fn open(profile: Profile) -> io::Result<Self> {
         let (input, rx) = async_channel::bounded(256);
         let (tx, output) = async_channel::bounded(64);
-        let error = Arc::new(OnceLock::new());
-        let status = error.clone();
+        let status = Arc::new(OnceLock::new());
+        let result = status.clone();
         let emulation = profile.emulation;
         let serial = matches!(profile.endpoint, Endpoint::Serial(_));
         let worker = Worker {
@@ -305,13 +305,17 @@ impl Terminal {
             .name("terminal-stream".into())
             .spawn(move || {
                 if let Err(e) = run(&worker) {
-                    let _ = status.set(e.to_string());
+                    let _ = result.set(if e.kind() == io::ErrorKind::TimedOut {
+                        SessionEnd::TimedOut
+                    } else {
+                        SessionEnd::Failed(e.to_string())
+                    });
                 }
             })?;
         Ok(Self {
             input,
             output,
-            error,
+            status,
             emulation,
             serial,
         })
@@ -340,11 +344,8 @@ impl Session for Terminal {
     fn emulation(&self) -> Emulation {
         self.emulation
     }
-    fn exit_code(&self) -> Option<u32> {
-        None
-    }
-    fn error(&self) -> Option<String> {
-        self.error.get().cloned()
+    fn end_reason(&self) -> Option<&SessionEnd> {
+        self.status.get()
     }
     fn can_send(&self) -> bool {
         !self.input.is_closed() && !self.input.is_full()

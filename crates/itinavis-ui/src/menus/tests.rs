@@ -1115,8 +1115,7 @@ async fn keyboard_menus_restore_focus_and_temporary_settings_follow_one_tab(
             let preview = mode.preview(win);
             assert_eq!(cx.theme().background, preview.background);
             assert_eq!(cx.theme().button, preview.button);
-            let terminal =
-                crate::terminal::Appearance::new(None, None, None, Default::default(), cx);
+            let terminal = crate::terminal::Appearance::default();
             let style = terminal.palette(settings.scheme, cx).plain();
             assert_eq!(
                 Some((style.foreground(), style.background())),

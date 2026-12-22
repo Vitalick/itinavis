@@ -13,11 +13,61 @@ mod library;
 
 type Color = Entity<ColorPickerState>;
 
+impl Catalog {
+    fn terminal_font_size(&self, session: &Live) -> Option<terminal::FontSize> {
+        let profile = match session.profile {
+            Some(id) => self.profile(id)?.prefs.font_size,
+            None => session.prefs.font_size,
+        };
+        Some(terminal::FontSize::ssh(profile, self.defaults.font_size))
+    }
+
+    pub(super) fn publish_terminal_font_sizes(&self, previous: &Self, cx: &mut App) {
+        let windows = Workspace::workspaces(cx).collect::<Vec<_>>();
+        for window in windows {
+            let updates = window
+                .read(cx)
+                .files
+                .values()
+                .filter_map(|slot| {
+                    let shell = slot.shell.as_ref()?;
+                    let session = slot.session.as_ref()?;
+                    let size = self.terminal_font_size(session)?;
+                    (previous.terminal_font_size(session) != Some(size))
+                        .then(|| (shell.clone(), size))
+                })
+                .collect::<Vec<_>>();
+            for (shell, size) in updates {
+                shell.update(cx, |s, cx| s.set_ssh_font_size(size, cx));
+            }
+        }
+    }
+}
+
+impl ServerStore {
+    /// An additional channel can reuse a connection that predates a profile edit.
+    pub(in crate::remote) fn terminal_font_size(
+        &self,
+        session: &Live,
+        cx: &App,
+    ) -> Option<terminal::FontSize> {
+        self.0.get()?.read(cx).data.terminal_font_size(session)
+    }
+}
+
 impl Preferences {
+    fn terminal_font_size(&self) -> terminal::FontSize {
+        terminal::FontSize::ssh(self.font_size, self.server_font_size)
+    }
+
     pub(in crate::remote) fn appearance(&self, cx: &App) -> terminal::Appearance {
+        self.appearance_for_size(self.terminal_font_size(), cx)
+    }
+
+    fn appearance_for_size(&self, size: terminal::FontSize, cx: &App) -> terminal::Appearance {
         terminal::Appearance::new(
             self.font_family.as_deref(),
-            self.font_size,
+            size,
             self.face,
             PaletteOverrides {
                 foreground: self.foreground,
@@ -249,18 +299,29 @@ impl Manager {
     ) -> Div {
         let form = &self.appearance;
         let draft = form.draft(value(&self.scheme, cx), cx);
-        let prefs = if self.page == Page::Defaults {
-            draft
+        let defaults = &self.store.read(cx).data.defaults;
+        let (mut prefs, size) = if self.page == Page::Defaults {
+            let size = terminal::FontSize::ssh(None, draft.font_size);
+            (draft, size)
         } else {
-            draft.resolved(&self.store.read(cx).data.defaults)
+            (
+                draft.resolved(defaults),
+                terminal::FontSize::ssh(draft.font_size, defaults.font_size),
+            )
         };
-        let scheme = prefs.scheme().unwrap_or_else(|| {
-            self.owner
-                .upgrade()
-                .map(|w| w.read(cx).settings.scheme)
-                .unwrap_or_default()
-        });
-        let appearance = prefs.appearance(cx);
+        let owner = self.owner.upgrade();
+        let settings = owner.as_ref().map(|w| &w.read(cx).settings);
+        let scheme = prefs
+            .scheme()
+            .or_else(|| settings.map(|s| s.scheme))
+            .unwrap_or_default();
+        let size = size.with_application(
+            settings.map_or(terminal::FontSize::DEFAULT, |s| s.terminal_font_size),
+        );
+        if prefs.font_family.is_none() {
+            prefs.font_family = settings.and_then(|s| s.terminal_font.clone());
+        }
+        let appearance = prefs.appearance_for_size(size, cx);
         let palette = appearance.palette(scheme, cx);
         let colors = palette.ansi_colors();
         let mut rows = div().flex().flex_col().flex_shrink_0().gap_1();
@@ -278,6 +339,12 @@ impl Manager {
                     .into_any_element(),
             ));
         }
+        rows = rows.child(
+            div()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(size.description()),
+        );
         rows = rows.child(row("server.font.style", self.face_editor(busy, cx)));
         if let Err(key) = prefs.validate() {
             rows = rows.child(
@@ -439,6 +506,42 @@ mod tests {
             ansi_colors: Some(std::array::from_fn(|i| (i as u32) * 0x110102)),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn terminal_font_size_keeps_the_profile_and_server_list_sources_distinct() {
+        use crate::terminal::FontSize;
+        let defaults = custom();
+        let mut profile: super::Profile = serde_json::from_value(serde_json::json!({
+            "id": 1, "name": "SSH", "group": "", "favorite": false,
+            "host": "host.test", "port": 22, "user": "test", "private_key": "", "prefs": {}
+        }))
+        .unwrap();
+        let inherited = profile.connection_prefs(&defaults);
+        assert_eq!(
+            inherited.terminal_font_size(),
+            FontSize::ssh(None, Some(19))
+        );
+        assert!(
+            serde_json::to_value(&inherited)
+                .unwrap()
+                .get("server_font_size")
+                .is_none()
+        );
+        profile.prefs.font_size = Some(19);
+        let explicit = profile.connection_prefs(&defaults);
+        assert_eq!(explicit.terminal_font_size(), FontSize::ssh(Some(19), None));
+        assert_ne!(
+            explicit.terminal_font_size(),
+            inherited.terminal_font_size()
+        );
+        profile.prefs.font_size = None;
+        assert_eq!(
+            profile
+                .connection_prefs(&Preferences::default())
+                .terminal_font_size(),
+            FontSize::default()
+        );
     }
 
     #[test]
