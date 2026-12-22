@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.4.x | Input, system integration and file tools | [0.4.5](#045---system-integration) **CHECKING** · [0.4.6](#046---confirmation-and-terminal-settings) · [0.4.7](#047---editor-and-disk-usage-improvements) |
+| 0.4.x | Input, system integration and file tools | [0.4.5](#045---system-integration) **IN PROGRESS** · [0.4.6](#046---confirmation-and-terminal-settings) · [0.4.7](#047---editor-and-disk-usage-improvements) |
 | 0.5.x | Workspace, connections and installation | [0.5.0](#050---workspace-layout) · [0.5.1](#051---server-management) · [0.5.2](#052---terminal-controls) · [0.5.3](#053---documentation-and-screenshots) · [0.5.4](#054---application-installation) |
 | 0.6.x | Distribution and updates | [0.6.0](#060---in-app-updates) · [0.6.1](#061---update-channels) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
@@ -15,7 +15,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 ## 0.4.5 - System integration
 
-**CHECKING**
+**IN PROGRESS**
 
 ### System context menus for local files and folders
 
@@ -99,6 +99,14 @@ Use one DMG for all macOS languages. Keep the Itinavis icon and the arrow pointi
 - [x] macOS 26.3.1 - remounted the same 0.4.5 DMG in light and dark mode. With Finder’s path and status bars visible, both icons, the arrow and both labels fit the original window. Foundation reported **Applications** in English, Russian and Japanese.
 - [x] macOS 26.3.1 - the alias opened `/Applications`. In both themes, dragging Itinavis onto it prompted Finder to replace the installed copy. On a test image with the same app and an alias to a temporary folder, the copy matched the original, passed strict signature verification and loaded 18 plug-ins.
 - [ ] macOS - on a Mac without Itinavis, drag the app onto **Applications** and check that `/Applications/Itinavis.app` contains 0.4.5. Copying was stopped at the replacement prompt to preserve 0.4.2.
+
+### One system drag preview for files on macOS
+
+Dragging files currently shows an Itinavis caption until the pointer leaves the window. macOS then shows its own preview. Moving back into Itinavis can leave both visible.
+
+Follow the Windows behavior. Show the native macOS file icons from the start of the drag, with the system count badge for multiple items. Keep a single preview inside the window, outside it and on return. Preserve the existing drop targets and file operations.
+
+**Verification.** On macOS, drag one file and then several marked files over Finder and back to Itinavis without releasing the button. Cross the window boundary several times. Check that the count stays correct, the caption never appears and the preview disappears after a drop or cancellation.
 
 ## 0.4.6 - Confirmation and terminal settings
 
@@ -193,6 +201,13 @@ Keep `⌘0` for tab selection on macOS. Handle zoom gestures locally without sen
 - Arrange file panes and terminals in a single grid with uniform spacing and aligned dividers. Use [GPUI Kit Grid Layout](https://gpui-kit.com/component/grid-layout/) as a reference. Panes must fill the workspace. Reject drops that would leave a gap and restore the original layout on release.
 - Where four panes meet, dragging a divider should move the whole line and resize all four panes by default. Allow the lower-right pane to grow leftward or upward by dragging its left or top edge.
 - Briefly hold the left mouse button before dragging to highlight and move only the divider segment between two panes. Use the same hold gesture as for the context menu in right-button selection mode. When the segment comes close to the adjoining divider, snap them back into alignment to restore the four-way junction.
+
+### Rectangle selection in every file view
+
+Allow selecting a group of files and folders by dragging from empty space in a file pane. Support all views, including lists and tiles, on Windows, macOS and Linux.
+
+- Start the rectangle only with the left mouse button on empty space. Update the selection as the rectangle grows or shrinks. On release, hide the rectangle and keep the selected items marked.
+- Keep dragging files from an item and preserve the configured right-button behavior for context menus and marking.
 
 ## 0.5.1 - Server management
 
