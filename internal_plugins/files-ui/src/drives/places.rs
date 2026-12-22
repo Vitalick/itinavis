@@ -507,6 +507,80 @@ mod tests {
         }
     }
 
+    #[gpui_kit::test]
+    async fn drive_context_cancel_returns_focus_to_the_same_picker(cx: &mut TestAppContext) {
+        use gpui_kit::{Focusable, component::menu::PopupMenuItem};
+
+        let temp = tempfile::tempdir().unwrap();
+        let (window, pane) = open(
+            Location {
+                source: Arc::new(LocalFiles),
+                path: temp.path().to_owned(),
+            },
+            FileDesign::Places,
+            cx,
+        )
+        .await;
+        pane.update(cx, |p, cx| {
+            p.drives.items = vec![Drive::new(temp.path(), DriveKind::Local)];
+            cx.notify();
+        });
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            win.click("browser-drive", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let picker = pane.read_with(cx, |p, _| p.drives.picker_id().unwrap());
+        for cancel in [true, false] {
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                let icon = win.find(("drive-menu-icon", 0usize)).bounds();
+                pane.update(cx, |p, cx| {
+                    let owner = cx.weak_entity();
+                    p.show_desktop_menu(
+                        icon.center(),
+                        |menu| {
+                            menu.item(PopupMenuItem::new("Test").on_click(move |_, _, cx| {
+                                owner
+                                    .update(cx, |p, cx| p.close_drive_picker(Some(picker), cx))
+                                    .unwrap();
+                            }))
+                        },
+                        win,
+                        cx,
+                    );
+                });
+            })
+            .unwrap();
+            cx.run_until_parked();
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                assert!(win.find(("drive-menu-icon", 0usize)).visible());
+                assert!(pane.read(cx).drives.desktop.is_some());
+                if cancel {
+                    win.press("escape", cx);
+                } else {
+                    win.press("down", cx);
+                    win.press("enter", cx);
+                }
+            })
+            .unwrap();
+            cx.run_until_parked();
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                let p = pane.read(cx);
+                assert!(p.drives.desktop.is_none());
+                assert_eq!(p.drives.picker_id(), cancel.then_some(picker));
+                if let Some(popup) = &p.drives.popup {
+                    assert!(popup.menu.focus_handle(cx).is_focused(win));
+                }
+                assert_eq!(p.folder.path, temp.path());
+            })
+            .unwrap();
+        }
+    }
+
     #[cfg(windows)]
     #[gpui_kit::test]
     async fn secondary_click_targets_the_drive_without_navigating(cx: &mut TestAppContext) {

@@ -1872,7 +1872,7 @@ impl FilePane {
         } else {
             panel
         };
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", test))]
         let body = self.desktop_drive_popup(body);
         body
     }

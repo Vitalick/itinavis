@@ -268,10 +268,10 @@ Each search and size map has its own tab. Switch to another tab or press **Esc**
 
 In a local pane you can open a drive menu without changing folders. The full Finder menu needs the permissions described under **System menu**. On Linux, device operations require GIO and the `gio` utility.
 
-1. Locate the drive on the tile strip, in the sidebar, in **Choose drive** (**Alt+D**) or in **This computer**.
+1. Press **Alt+D** to open **Choose drive**. In **Places** and **File Explorer**, the button to the left of the path opens the same list. You can also find the drive on the tile strip, in the sidebar or in **This computer**.
 2. Right-click or two-finger click the drive. In **This computer**, you can also select a drive with the arrow keys and press **Shift+F10**. The gear on the right opens the Itinavis settings for the drive name and icon.
 3. Windows opens the classic File Explorer menu with **Eject** when available. On macOS, Finder shows the selected volume. On Linux, Itinavis offers file manager commands and **Unmount**, **Eject** and **Safely remove drive** when available for that volume.
-4. Press **Esc**. Check that the original folder is still open in Itinavis. On Windows, the first press closes the system menu. Press **Esc** again to close **Choose drive**.
+4. Press **Esc** to close the context menu. If you started in **Choose drive**, the list stays open on Windows and Linux and with the basic Itinavis menu on macOS. Use the arrow keys to select another drive or press **Esc** again to close the list. Check that the original folder is still open.
 
 On Windows, right-click the drive selector to open the current drive’s menu. **This computer** and **Recycle Bin** have their own system menus, including in the **Choose drive** list.
 

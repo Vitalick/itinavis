@@ -983,6 +983,13 @@ async fn drive_selector_toggles_at_its_button_and_closes_without_navigating(
             cx.update_window(window, |_, win, cx| {
                 win.render_frame(cx);
                 let trigger = win.find(id).bounds();
+                if matches!(
+                    design,
+                    crate::FileDesign::Places | crate::FileDesign::Explorer
+                ) {
+                    let address = win.find("browser-address").bounds();
+                    assert!(trigger.right() < address.left(), "{design:?}");
+                }
                 let menu = win.try_find("popup-menu");
                 assert_eq!(menu.is_some(), expected, "{design:?}");
                 if let Some(menu) = menu {

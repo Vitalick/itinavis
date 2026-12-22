@@ -37,7 +37,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 Open the system menu with a right-click or a two-finger click on a drive tile, the current drive selector, a drive in **Choose drive**, the sidebar or **This computer**. Target the drive under the pointer and keep the current folder open. In **This computer**, **Shift+F10** opens the selected drive's menu. The gear still edits the name and icon in Itinavis.
 
-On Windows, **This computer** and **Recycle Bin** have their own Shell menus. When a system menu opens over **Choose drive**, pressing **Esc** dismisses only the system menu. The list stays open for the next action.
+In **Places** and **File Explorer**, keep the drive icon and arrow together on a separate button to the left of the path. When you right-click or two-finger click a drive in **Choose drive**, the list stays visible behind its context menu after you release the button. **Esc** returns to the list. A second **Esc** closes it. Choosing a command closes both menus. On Windows, **This computer** and **Recycle Bin** have their own Shell menus.
 
 Show the full set of commands available for that drive in its current state.
 
@@ -52,10 +52,13 @@ Show the full set of commands available for that drive in its current state.
 - [x] Windows 11 - in 0.4.5, seven simulated right-clicks opened native menus that stayed visible until dismissed. The tile, list, sidebar and **This computer** each showed 20 entries for `C:\`. **This computer** had 16 entries and **Recycle Bin** had 8 in both views. Cancelling preserved the list and the folder on `D:\`. GPUI also checked the closed selector and the keyboard action.
 - [x] Windows 11 - in 0.4.5, the drive, **This computer** and **Recycle Bin** menus followed the switch from dark to light and back without restarting.
 - [x] Windows - no removable media were ready during the test. Connect an external drive. Compare both drive menus with File Explorer, choose **Eject** on the external drive and check that only that drive disappears and the folder stays open.
+- [ ] Windows - in **File Explorer** and **Places**, open **Choose drive** from the button beside the path. Right-click a drive and press **Esc**. Check that the list stays open and the arrow keys move the selection.
 - [x] macOS 26.3.1 - in 0.4.5 (`b171d29`), **Open in Finder** targeted the correct volume after a right-click on the current drive selector, tile, drive list entry, sidebar entry and **This computer** row. **Shift+F10** worked in the overview. **Eject** in the sidebar menu removed the 0.4.5 image without changing the open folder.
 - [x] macOS 26.3.1 - in 0.4.5 (`0722fbe`), the fallback menus for an SD card in **Choose drive** and in the **Places** sidebar accepted **Eject** after the right button was released. The card stayed listed while busy. After it was freed, only the card disappeared. The mounted image and open folder stayed in place.
+- [x] macOS 26.3.1 - in 0.4.5, the drive button sat beside the path in dark **Places** and light **File Explorer**. After a simulated right-click on the mounted DMG, **Choose drive** stayed open behind the fallback menu. **Esc** returned to the list, the up arrow moved the selection and a second **Esc** closed the list. **Open in Finder** closed both menus and opened the DMG without changing the folder in Itinavis.
 - [ ] macOS - only the fallback menu was available. With Accessibility and Automation for Finder and System Events enabled, compare each two-finger menu with Finder, eject a removable drive from the Finder menu and check that the folder stays open.
 - [x] Linux - in a container with GIO 2.74.6, the 0.4.5 test confirmed that the system root and a directory inside an enclosing mount do not offer device removal.
+- [ ] Linux - the GPUI test on macOS covered focus and dismissal for the Linux menu. In a Linux desktop session with GIO, open **Choose drive** beside the path and right-click a drive. Check that releasing the button keeps both menus visible, **Esc** returns to the list and selecting a command dismisses both.
 - [ ] Linux - try each location in a desktop session with GIO. Compare commands with the file manager and eject the device. Itinavis builds the menu from GIO and FileManager1 actions. It does not import individual file manager extensions.
 
 ### Eject button for drives and disk images on macOS

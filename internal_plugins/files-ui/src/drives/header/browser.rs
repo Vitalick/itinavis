@@ -112,8 +112,11 @@ impl FilePane {
                             .gap_1()
                             .items_center()
                             .child(nav)
+                            .child(self.drive_picker(cx))
                             .child(
                                 div()
+                                    .id("browser-address")
+                                    .test_support()
                                     .h_8()
                                     .min_w_0()
                                     .flex_1()
@@ -124,7 +127,6 @@ impl FilePane {
                                     .flex()
                                     .items_center()
                                     .px_1()
-                                    .child(self.drive_picker(cx))
                                     .child(self.path_crumbs(cx)),
                             )
                             .when(width >= 34. && Command::Search.available(), |d| {
@@ -148,8 +150,11 @@ impl FilePane {
                         line()
                             .h_11()
                             .child(nav)
+                            .child(self.drive_picker(cx))
                             .child(
                                 div()
+                                    .id("browser-address")
+                                    .test_support()
                                     .min_w_0()
                                     .flex_1()
                                     .h_8()
@@ -159,7 +164,6 @@ impl FilePane {
                                     .items_center()
                                     .px_1()
                                     .bg(theme.background.opacity(0.88))
-                                    .child(self.drive_picker(cx))
                                     .child(self.path_crumbs(cx)),
                             )
                             .child(commands),
@@ -231,13 +235,14 @@ impl FilePane {
             .small()
             .ghost()
             .compact()
-            .w_11()
+            .w_10()
+            .px_1()
             .icon(if remote {
                 Asset::Server
             } else {
                 Asset::Monitor
             })
-            .dropdown_caret(true)
+            .child(Icon::new(Asset::ChevronDown).size_3())
             .accessibility_label(title.clone())
             .tooltip(format!("{title}  {}", itinavis::shortcut("Alt+D")));
         let anchor = if self.design() == FileDesign::Finder {

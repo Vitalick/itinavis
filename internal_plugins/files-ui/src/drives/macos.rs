@@ -71,9 +71,10 @@ impl FilePane {
         if self.drives.monitor.is_none() {
             return;
         }
-        self.drives.popup = None;
-        cx.emit(PaneEvent::FocusList);
-        cx.notify();
+        let picker = self.drives.picker_id();
+        if picker.is_none() {
+            cx.emit(PaneEvent::FocusList);
+        }
         let check = drive.clone();
         let job = cx.background_spawn(async move {
             let shown = show_in_finder(vec![check.root.clone()]);
@@ -85,6 +86,7 @@ impl FilePane {
                 || !owner
                     .update_in(cx, |pane, win, _| {
                         win.is_window_active()
+                            && pane.drives.picker_id() == picker
                             && pane
                                 .drives
                                 .items
@@ -111,6 +113,7 @@ impl FilePane {
                 {
                     return;
                 }
+                pane.close_drive_picker(picker, cx);
                 match key {
                     "files.open_finder" => cx.open_with_system(&drive.root),
                     "properties.copy_path" => cx.write_to_clipboard(ClipboardItem::new_string(

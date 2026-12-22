@@ -1,21 +1,62 @@
 use super::*;
+#[cfg(target_os = "linux")]
 use url::Url;
 
+#[cfg(target_os = "linux")]
 mod gio;
 
 impl FilePane {
     pub(crate) fn desktop_drive_popup(&self, body: Div) -> Div {
         body.when_some(self.drives.desktop.as_ref(), |body, (at, menu, _)| {
-            body.child(deferred(
-                anchored()
-                    .position(*at)
-                    .anchor(Anchor::TopLeft)
-                    .snap_to_window_with_margin(px(8.))
-                    .child(menu_panel(menu, Anchor::TopLeft, false)),
-            ))
+            body.child(
+                deferred(
+                    anchored()
+                        .position(*at)
+                        .anchor(Anchor::TopLeft)
+                        .snap_to_window_with_margin(px(8.))
+                        .child(menu_panel(menu, Anchor::TopLeft, false)),
+                )
+                .with_priority(gpui_kit::base::layer_priority(
+                    gpui_kit::base::POPUP_PRIORITY + 1,
+                )),
+            )
         })
     }
 
+    pub(super) fn show_desktop_menu(
+        &mut self,
+        at: Point<Pixels>,
+        items: impl FnOnce(PopupMenu) -> PopupMenu,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let menu = PopupMenu::build(win, cx, |mut menu, _, cx| {
+            if let Some(origin) = &self.drives.popup {
+                menu = menu.action_context(origin.menu.focus_handle(cx));
+            }
+            items(menu)
+        });
+        let dismiss = cx.subscribe(&menu, |p, menu, _: &DismissEvent, cx| {
+            if p.drives
+                .desktop
+                .as_ref()
+                .is_some_and(|(_, shown, _)| shown == &menu)
+            {
+                p.drives.desktop = None;
+                if p.drives.popup.is_none() {
+                    cx.emit(PaneEvent::FocusList);
+                }
+                cx.notify();
+            }
+        });
+        menu.focus_handle(cx).focus(win, cx);
+        self.drives.desktop = Some((at, menu, dismiss));
+        cx.notify();
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl FilePane {
     pub(super) fn show_drive_context(
         &mut self,
         root: &Path,
@@ -28,7 +69,7 @@ impl FilePane {
         if self.drives.monitor.is_none() {
             return;
         }
-        self.drives.popup = None;
+        let picker = self.drives.picker_id();
         self.drives.desktop = None;
         let at = win.mouse_position();
         let root = root.to_owned();
@@ -38,6 +79,7 @@ impl FilePane {
             let actions = job.await;
             let _ = owner.update_in(cx, |pane, win, cx| {
                 if !win.is_window_active()
+                    || pane.drives.picker_id() != picker
                     || !pane
                         .drives
                         .items
@@ -46,42 +88,34 @@ impl FilePane {
                 {
                     return;
                 }
-                let menu = PopupMenu::build(win, cx, |mut menu, _, _| {
-                    menu = menu.label(drive.root.to_string_lossy().into_owned());
-                    for action in [
-                        gio::Action::Open,
-                        gio::Action::CopyPath,
-                        gio::Action::Properties,
-                    ]
-                    .into_iter()
-                    .chain(actions)
-                    {
-                        let drive = drive.clone();
-                        let owner = owner.clone();
-                        menu = menu.item(PopupMenuItem::new(label(action.key())).on_click(
-                            move |_, _, cx| {
-                                let _ = owner.update(cx, |pane, cx| {
-                                    pane.run_drive_action(&drive, action.clone(), cx)
-                                });
-                            },
-                        ));
-                    }
-                    menu
-                });
-                let dismiss = cx.subscribe(&menu, |p, menu, _: &DismissEvent, cx| {
-                    if p.drives
-                        .desktop
-                        .as_ref()
-                        .is_some_and(|(_, shown, _)| shown == &menu)
-                    {
-                        p.drives.desktop = None;
-                        cx.emit(PaneEvent::FocusList);
-                        cx.notify();
-                    }
-                });
-                menu.focus_handle(cx).focus(win, cx);
-                pane.drives.desktop = Some((at, menu, dismiss));
-                cx.notify();
+                pane.show_desktop_menu(
+                    at,
+                    |mut menu| {
+                        menu = menu.label(drive.root.to_string_lossy().into_owned());
+                        for action in [
+                            gio::Action::Open,
+                            gio::Action::CopyPath,
+                            gio::Action::Properties,
+                        ]
+                        .into_iter()
+                        .chain(actions)
+                        {
+                            let drive = drive.clone();
+                            let owner = owner.clone();
+                            menu = menu.item(PopupMenuItem::new(label(action.key())).on_click(
+                                move |_, _, cx| {
+                                    let _ = owner.update(cx, |pane, cx| {
+                                        pane.close_drive_picker(picker, cx);
+                                        pane.run_drive_action(&drive, action.clone(), cx)
+                                    });
+                                },
+                            ));
+                        }
+                        menu
+                    },
+                    win,
+                    cx,
+                );
             });
         })
         .detach();

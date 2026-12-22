@@ -7,7 +7,7 @@ use std::collections::HashMap;
 mod catalog;
 mod computer;
 mod header;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", test))]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -62,7 +62,7 @@ pub(super) struct Drives {
     server: Option<String>,
     last: HashMap<PathBuf, PathBuf>,
     popup: Option<DriveMenu>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", test))]
     desktop: Option<(Point<Pixels>, Entity<PopupMenu>, Subscription)>,
     #[cfg(any(target_os = "macos", target_os = "linux", test))]
     removing: HashSet<PathBuf>,
@@ -80,6 +80,10 @@ struct DriveMenu {
 }
 
 impl Drives {
+    fn picker_id(&self) -> Option<EntityId> {
+        self.popup.as_ref().map(|picker| picker.menu.entity_id())
+    }
+
     pub fn new(location: &Location, cx: &mut Context<FilePane>) -> Self {
         let remote = location.source.is_remote();
         let mut state = Self {
@@ -88,7 +92,7 @@ impl Drives {
             server: remote.then(|| String::from("SFTP")),
             last: HashMap::new(),
             popup: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", test))]
             desktop: None,
             #[cfg(any(target_os = "macos", target_os = "linux", test))]
             removing: HashSet::new(),
@@ -298,6 +302,15 @@ impl FilePane {
         }
     }
 
+    // A native command may finish after another picker has opened.
+    fn close_drive_picker(&mut self, picker: Option<EntityId>, cx: &mut Context<Self>) {
+        if picker.is_some() && self.drives.picker_id() == picker {
+            self.drives.popup = None;
+            cx.emit(PaneEvent::FocusList);
+            cx.notify();
+        }
+    }
+
     #[cfg(any(target_os = "macos", target_os = "linux", test))]
     fn remove_volume(
         &mut self,
@@ -359,22 +372,13 @@ impl FilePane {
         };
         // Keep the picker and its focus alive underneath the Shell. Esc only
         // cancels the native menu. A command closes the originating picker.
-        let picker = self.drives.popup.as_ref().map(|p| p.menu.entity_id());
+        let picker = self.drives.picker_id();
         let catalog = catalog.downgrade();
         cx.spawn(async move |owner, cx| {
             if show.await {
                 let _ = catalog.update(cx, |catalog, cx| catalog.refresh(true, cx));
                 let _ = owner.update(cx, |pane, cx| {
-                    if pane
-                        .drives
-                        .popup
-                        .as_ref()
-                        .is_some_and(|p| Some(p.menu.entity_id()) == picker)
-                    {
-                        pane.drives.popup = None;
-                        cx.emit(PaneEvent::FocusList);
-                        cx.notify();
-                    }
+                    pane.close_drive_picker(picker, cx);
                 });
             }
         })
