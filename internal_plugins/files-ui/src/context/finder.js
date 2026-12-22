@@ -8,39 +8,18 @@ function normalized(path) {
 }
 
 function selectionMatches(finder, paths) {
-    const selected = finder.selection().map(item =>
+    const items = finder.selection()
+    if (items.length !== paths.length) return false
+    const selected = items.map(item =>
         normalized(ObjC.unwrap($.NSURL.URLWithString(item.url()).path)))
     return JSON.stringify(selected.sort()) === JSON.stringify(paths)
-}
-
-function attribute(element, name) {
-    try { return element.attributes.byName(name).value() } catch (_) { return null }
-}
-
-function menuTarget(element, paths, depth) {
-    if (!element || depth > 8) return null
-    const url = attribute(element, "AXURL")
-    if (url && paths.indexOf(normalized(ObjC.unwrap($.NSURL.URLWithString(url).path))) >= 0
-        && element.actions.byName("AXShowMenu").exists()) return element
-    // Reach only selected rows, cells and their descendants, including the
-    // focused column in column view. Do not enumerate an entire directory.
-    for (const key of ["AXSelectedRows", "AXSelectedChildren", "AXFocusedUIElement"]) {
-        const value = attribute(element, key)
-        if (!value) continue
-        for (const selected of Array.isArray(value) ? value : [value]) {
-            if (selected.actions.byName("AXShowMenu").exists()
-                && attribute(selected, "AXSelected") === true) return selected
-            const target = menuTarget(selected, paths, depth + 1)
-            if (target) return target
-        }
-    }
-    return null
 }
 
 function run(argv) {
     if (!argv.length || !$.AXIsProcessTrusted()) return "unavailable"
     const finder = Application("Finder")
-    const process = Application("System Events").processes.byName("Finder")
+    const events = Application("System Events")
+    const process = events.processes.byName("Finder")
     if (!process.exists()) return "unavailable"
     // Ask both automation targets before changing the frontmost window.
     // A denied Finder request must leave Itinavis in front to explain access.
@@ -51,11 +30,11 @@ function run(argv) {
     for (let attempt = 0; attempt < 30; attempt++) {
         delay(0.08)
         if (!process.frontmost() || !selectionMatches(finder, paths)) continue
-        const focused = attribute(process, "AXFocusedUIElement")
-        const target = menuTarget(focused, paths, 0)
-        if (!target) continue
-        if (!process.frontmost() || !selectionMatches(finder, paths)) break
-        target.actions.byName("AXShowMenu").perform()
+        // Column view can focus a list whose rows lack AXShowMenu. Ask Finder
+        // for its selection menu with Control-Return (macOS 15+). System Events
+        // sends keys to the frontmost app, so check focus last and never retry.
+        if (!selectionMatches(finder, paths) || !process.frontmost()) break
+        events.keyCode(36, {using: "control down"})
         return "shown"
     }
     return "unavailable"

@@ -9,7 +9,7 @@ pub use access::finder_access_buttons;
 
 fn show_in_finder(paths: &[PathBuf]) -> bool {
     // Never interpolate a path into JavaScript. Finder must confirm the same
-    // selection before it performs AXShowMenu, including for a single volume.
+    // selection before requesting the context menu, including for a single volume.
     !paths.is_empty()
         && paths
             .iter()
@@ -145,5 +145,27 @@ mod tests {
         assert!(options.system_context_menu);
         assert!(!show_in_finder(&[]));
         assert!(!show_in_finder(&[PathBuf::from("relative")]));
+    }
+
+    #[test]
+    fn finder_menu_targets_only_the_confirmed_selection_in_column_view() {
+        // Run the shipping script with local doubles for both applications.
+        // No real Finder windows, keystrokes or permission requests.
+        let script = concat!(
+            "function withFinder(Application, $, delay) {\n",
+            include_str!("finder.js"),
+            "\nreturn run;\n}\n",
+            include_str!("macos/finder_test.js")
+        );
+        let out = std::process::Command::new("/usr/bin/osascript")
+            .args(["-l", "JavaScript", "-e", script])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(out.stdout.trim_ascii(), b"ok");
     }
 }

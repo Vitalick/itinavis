@@ -235,7 +235,7 @@ Click a drive button or use the selector for more drives. The active drive shows
 2. Right-click a local file. **Properties** opens the Itinavis dialog. To request Finder’s menu once for the selected files, folder or drive, choose **Open System Menu**. This leaves your preference unchanged.
 3. To always use Finder for those items, select **Original Finder menu**. Click **Request Access…** and allow Itinavis to control **Finder** and **System Events**. If you previously denied access, click **Automation…**, expand Itinavis and enable both permissions. If Itinavis is missing from this list, request access from the app first.
 4. Click **Accessibility…** and enable Itinavis in System Settings. If the app is missing from this list, click **+** and select the installed app. Return to Itinavis, click **OK** and right-click a file.
-5. Check that Finder selects the items and opens its menu in a Finder window. macOS handles **Get Info** and **Quick Look** there. If the menu cannot open, Itinavis shows where to check permissions. To switch back, choose **Itinavis menu** and click **OK**.
+5. Check that Finder selects the items and opens its menu in a Finder window. macOS handles **Get Info** and **Quick Look** there. If Finder only selects the items, press **⌃Return** in its window. Itinavis uses this shortcut to open the menu and cancels the request if the selection changes or Finder loses focus before the shortcut is sent. To switch back, choose **Itinavis menu** and click **OK**.
 
 Search, size maps and batch rename open beside the source folder in the same tab strip. Click a tab to switch back and forth. You can drag each tab independently.
 
