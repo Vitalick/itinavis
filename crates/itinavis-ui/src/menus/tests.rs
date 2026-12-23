@@ -17,7 +17,12 @@ fn module_menu_policy_keeps_core_actions_and_independent_connectors() {
     ] {
         assert!(!item.available_with(files), "{item:?}");
     }
-    for item in [Item::Settings, Item::Plugins, Item::About] {
+    for item in [
+        Item::Settings,
+        Item::Plugins,
+        Item::About,
+        Item::CheckUpdates,
+    ] {
         assert!(item.available_with(|_| false), "{item:?}");
     }
     assert!(!Item::New.available_with(|_| false));

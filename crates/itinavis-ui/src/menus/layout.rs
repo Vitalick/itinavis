@@ -144,7 +144,8 @@ pub(crate) const MENUS: &[Menu] = &[
         id: "help-menu",
         sections: &[
             Section(None, &[Handbook, Shortcuts]),
-            Section(None, &[Diagnostics, Plugins, About]),
+            Section(None, &[Diagnostics, Plugins]),
+            Section(None, &[CheckUpdates, About]),
         ],
     },
 ];

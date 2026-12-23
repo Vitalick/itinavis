@@ -1,3 +1,20 @@
+update:
+  available: "Itinavis {version} is available. The app will restart after updating."
+  install: "Update to {version}"
+  check: "Check for updates"
+  checking: "Checking for updates…"
+  updating: "Updating…"
+  current: "No updates available."
+  unsupported: "Automatic updates are unavailable for this installation."
+  check_error: "Could not check for updates. Check your connection and try again."
+  dismiss: "Dismiss"
+  downloading: "Downloading and verifying the update…"
+  unsigned: "The update signature is missing. Your installation is unchanged."
+  invalid: "The update signature is invalid. Your installation is unchanged."
+  download_error: "Could not download the update. Check your connection and free disk space."
+  install_error: "Could not install the update. Check folder permissions and close other instances of Itinavis."
+  busy: "Save edits, finish transfers and close active sessions before updating."
+
 admin:
   busy: "Wait for pending operations to finish, then open the item again to restart as administrator."
   cancelled: "Request cancelled. The application is still running with standard rights."

@@ -77,6 +77,15 @@ impl ExitSummary {
 }
 
 impl Workspace {
+    pub(crate) fn ready_for_update(cx: &App) -> bool {
+        Self::open_workspaces(cx).iter().all(|owner| {
+            let workspace = owner.read(cx);
+            workspace.transfers.exit == Exit::Idle
+                && workspace.exit_blocker(cx).is_none()
+                && !workspace.needs_confirmation(Scope::Quit, cx)
+        })
+    }
+
     fn open_workspaces(cx: &App) -> Vec<Entity<Self>> {
         let open = cx.windows();
         Self::workspaces(cx)

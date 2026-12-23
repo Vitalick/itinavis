@@ -131,6 +131,7 @@ items! {
     Diagnostics => ("menu.diagnostics", ""),
     Plugins => ("plugins.status", ""),
     About => ("menu.about", ""),
+    CheckUpdates => ("update.check", ""),
 }
 impl From<PaneCommand> for Item {
     fn from(cmd: PaneCommand) -> Self {
@@ -205,7 +206,9 @@ impl Item {
             | ResetTab | Reopen | Launch | Manage => has(Plugin::Files),
             Workspace | Remember | Startup | NewWindow | SaveWorkspace | OpenWorkspace | Detach
             | CloseTab | CloseWindow | Swap | Close | Settings | Bars | Theme | Appearance
-            | Language | Shortcuts | Handbook | Diagnostics | Plugins | About => true,
+            | Language | Shortcuts | Handbook | Diagnostics | Plugins | About | CheckUpdates => {
+                true
+            }
         }
     }
 
@@ -434,6 +437,7 @@ impl Workspace {
                     | Theme
                     | Transfers
                     | About
+                    | CheckUpdates
                     | Shortcuts
                     | Handbook
                     | Diagnostics
@@ -678,6 +682,10 @@ impl Workspace {
             Language => self.preferences(win, cx),
             Launch | Manage => self.launch_dialog((cmd == Manage).then_some(0), win, cx),
             Plugins => self.show_plugins(win, cx),
+            CheckUpdates => {
+                updates::check_now(cx);
+                self.help_dialog(About, win, cx);
+            }
             Shortcuts | About | Handbook | Diagnostics => self.help_dialog(cmd, win, cx),
         }
     }
@@ -1049,6 +1057,7 @@ impl Workspace {
             .items_center()
             .flex_shrink_0()
             .gap_1()
+            .children(updates::render_update_action(cx))
             .when(!self.files.is_empty() && Item::Search.available(), |d| {
                 let reason = self.reason(Item::Search, cx);
                 let mut tip = format!(
@@ -1199,8 +1208,24 @@ impl Workspace {
                         ))
                     })
             }))
-            .child(div().flex_1().min_w_1())
-            .child(self.window_actions(narrow, cx));
+            .child(div().flex_1().min_w_1());
+        if width < win.rem_size() * 64. && updates::has_update_action(cx) {
+            let actions = div()
+                .flex()
+                .justify_end()
+                .items_center()
+                .pr_1()
+                .child(self.window_actions(true, cx));
+            return div()
+                .flex()
+                .flex_col()
+                .flex_shrink_0()
+                .w_full()
+                .child(self.title_row(actions, win, cx))
+                .child(row.w_full())
+                .into_any_element();
+        }
+        let row = row.child(self.window_actions(narrow, cx));
         // Keep the full menu and its actions together when the elevation
         // badge and native window controls leave too little caption space.
         #[cfg(windows)]

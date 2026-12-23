@@ -24,6 +24,7 @@ mod terminal;
 #[cfg(test)]
 mod tests;
 mod transfer;
+mod updates;
 mod versions;
 mod view;
 #[cfg(all(test, target_os = "windows"))]
@@ -1223,6 +1224,7 @@ impl Render for Workspace {
                 }))
             })
             .child(self.menu_bar(window, cx))
+            .children(updates::render_error(cx))
             .when(
                 !self.expanded && self.settings.bars.top && self.has_toolbar(menus::Bar::Top),
                 |d| d.child(self.toolbar(menus::Bar::Top, window, cx)),
@@ -1513,6 +1515,7 @@ fn workspace_options(bounds: WindowBounds, display_id: Option<DisplayId>) -> Win
 }
 
 fn main() {
+    updates::run_helper();
     itinavis_network_tls::install();
     itinavis_viewer::run_plugin_host();
     #[cfg(windows)]
@@ -1564,6 +1567,7 @@ fn main() {
             if let Some(error) = initial_error {
                 workspace.update(cx, |w, _| w.settings_error = Some(error));
             }
+            updates::check_at_startup(cx);
             let closing = workspace.downgrade();
             window.on_window_should_close(cx, move |win, cx| {
                 closing

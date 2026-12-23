@@ -5256,7 +5256,9 @@ dependencies = [
  "rand 0.10.4",
  "raw-window-handle",
  "regex",
+ "reqwest",
  "ring",
+ "semver",
  "serde",
  "serde_json",
  "ssh-key",
@@ -5273,6 +5275,7 @@ dependencies = [
  "windows-registry",
  "windows-sys 0.61.2",
  "zeroize",
+ "zip",
 ]
 
 [[package]]
@@ -8249,6 +8252,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "encoding_rs",
+ "futures-channel",
  "futures-core",
  "futures-util",
  "h2",

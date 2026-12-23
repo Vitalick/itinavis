@@ -113,7 +113,8 @@ impl Workspace {
             if cmd == Item::About {
                 return dialog
                     .child(format!("Itinavis {}", env!("CARGO_PKG_VERSION")))
-                    .child(label("menu.about_text"));
+                    .child(label("menu.about_text"))
+                    .child(updates::render_about_updates(cx));
             }
             let mut rows = div()
                 .max_h(win.viewport_size().height * 0.60)
