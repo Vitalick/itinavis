@@ -752,6 +752,33 @@ mod tests {
         );
     }
 
+    #[test]
+    fn ssh_design_keeps_its_own_encoding_image_and_ansi_palette_after_reload() {
+        use crate::terminal::encoding::Encoding;
+
+        let settings = Settings::default();
+        let defaults = Preferences::default();
+        let mut profile = Preferences::default();
+        let inherited = profile.design(&settings);
+        let mut edited = inherited.clone();
+        edited.family = Some("Liberation Mono".into());
+        edited.size = 18;
+        edited.style.options.image = Some(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../docs/images/confirm-en.png"),
+        );
+        edited.style.options.cursor = design::Cursor::Bar;
+        edited.style.options.encoding = Encoding::ShiftJis;
+        edited.style.colors.ansi = Some(std::array::from_fn(|i| 0x112200 + i as u32));
+        profile.set_design(&inherited, edited.clone());
+        let saved = serde_json::to_vec(&profile).unwrap();
+        let restored: Preferences = serde_json::from_slice(&saved).unwrap();
+        restored.validate().unwrap();
+        assert_eq!(restored.resolved(&defaults).design(&settings), edited);
+        assert_eq!(defaults.design(&settings), inherited);
+        assert_eq!(design::Design::application(&settings), inherited);
+    }
+
     fn custom() -> Preferences {
         Preferences {
             font_family: Some("Consolas".into()),

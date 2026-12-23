@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.4.x | Confirmation and terminal settings | [0.4.6](#046---confirmation-and-terminal-settings) **CHECKING** |
+| 0.4.x | Confirmation and terminal settings | [0.4.6](#046---confirmation-and-terminal-settings) **IN PROGRESS** |
 | 0.5.x | Installation, updates, workspace, connections, editor and disk usage | [0.5.0](#050---installation-and-updates) · [0.5.1](#051---workspace-layout) · [0.5.2](#052---server-management) · [0.5.3](#053---terminal-controls) · [0.5.4](#054---editor-and-disk-usage-improvements) · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
@@ -15,10 +15,10 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 ## 0.4.6 - Confirmation and terminal settings
 
-**CHECKING**
+**IN PROGRESS**
 
 - [x] Windows 11 - 0.4.6 passed 983 workspace tests. All 20 external plugins were ready.
-- [x] Linux - 0.4.6 on Debian 12 under X11 in Docker passed 955 workspace tests. All 18 external plugins were ready.
+- [x] Linux - 0.4.6 on Debian 12 under X11 in Docker passed 959 workspace tests and six loopback OpenSSH tests. All 18 external plugins were ready.
 - [x] Windows 11 and Linux - 0.4.6 passed 22 packaging tests, including a check for every local screenshot linked from both installed guides.
 - [ ] macOS - rerun `uv run packaging/test_packages.py -v` after adding the profile and encoding screenshots. Check all 23 tests, including the native AppKit test.
 - [x] macOS 26.3.1 (Apple silicon) - 0.4.6 passed 966 workspace tests and 23 packaging tests, including Foundation and AppKit. **Settings > Plugins** showed all 18 external modules loaded, including SSH and SFTP.
@@ -122,7 +122,7 @@ On macOS, large terminal text can leave too few rows and columns visible. Users 
 
 ### Quick font size changes in a terminal tab
 
-**CHECKING**
+**IN PROGRESS**
 
 Let users enlarge, reduce or reset text directly in the active terminal. Show these actions, their shortcuts and the current size in the terminal context menu. Changes apply only to that tab. Reset restores the size from the profile or settings.
 
@@ -142,7 +142,7 @@ Keep `⌘0` for tab selection on macOS. Handle zoom gestures locally without sen
 
 - [x] Windows 11 and Linux - 0.4.6 tests verified shortcuts, scrolling with a modifier, grid size, selection, cursor position and reset. In a Linux terminal, `stty size` changed from 10 × 112 to 9 × 98 after zooming in and returned to 10 × 112 after reset.
 - [x] macOS - `fed6ee6`, scrolling with **⌘** on the trackpad resized only the current terminal. GPUI tested pixel and wheel events in 0.4.6. In the app **⌘=**, **⌘+**, **⌘-** and **⇧⌘0** changed `stty size` from 22 × 46 to 21 × 43, 21 × 41, 21 × 43 and back to 22 × 46. The selection, cursor and local pane stayed intact. **⌘0** selected the tenth tab without resetting its size.
-- [ ] Windows 11 - zoom in and out after long output, then reset. Check the last line, wrapping, selection and return from a full-screen application.
+- [ ] Windows 11 - zoom in and out after long output, then reset. Check the last line, wrapping, selection and return from a full-screen application. In 0.4.6 CMD left blank rows below the prompt after **Ctrl+-**.
 - [x] Linux - 0.4.6 on Debian 12 under X11 kept the selection on `1234` in a wrapped line after zooming from 14 to 12 to 21 pixels and resetting. Earlier lines filled the extra space. The last line and prompt returned after resizing in `htop` and pressing **q**.
 - [x] macOS - in 0.4.6, after `history 1` in Zsh, reducing the font from 14 to 12 pixels filled the available rows with earlier commands. Long lines wrapped at 24 pixels. Reset kept entry 100 and the prompt at the bottom without further input. After resizing in `htop`, pressing `q` restored the shell history.
 - [x] macOS - in 0.4.6 a GPUI test with pinch events for macOS and Windows verified small movements, cancellation, reset, the visible history line and no input in a full-screen application with mouse capture.
@@ -151,25 +151,25 @@ Keep `⌘0` for tab selection on macOS. Handle zoom gestures locally without sen
 
 ### Terminal appearance profiles
 
-**CHECKING**
+**DONE**
 
 Pick a preset or save a custom design for the application and individual SSH connections. Preview the background, image, font, spacing, text, selection, normal and bright ANSI colors and cursor together. On macOS use the system terminal font size at first launch and on reset. Keep explicit values and fall back to 14 if unavailable.
 
 Group controls under **Colors**, **Font** and **Cursor**. Users can edit or remove built-in profiles. **Default profiles** restores the original list and clears custom profiles. Users can cancel before applying changes.
 
 - [x] macOS - in 0.4.6 the system font panel changed Fira Code 16 to Menlo 18. Reset restored the deleted Solid Colors profile and the system size of 11. Zoom changed the Zsh grid. The SSH editor test verified applying and cancelling changes in a single dialog.
-- [ ] Windows - check the default size of 14, font, image, ANSI, cursor and independent SSH appearance.
-- [ ] Linux - check the default size of 14, font, image, ANSI, cursor and independent SSH appearance.
+- [x] Windows 11 - 0.4.6 used the default size of 14 px. CMD displayed Consolas, the selected image, a bar cursor and normal and bright ANSI red. A profile test restored a separate SSH font, image, cursor and ANSI palette without changing the defaults.
+- [x] Linux - 0.4.6 on X11 started at 14 px. Applying Liberation Mono at 15 px, a background image and a bar cursor updated the active terminal. Both ANSI reds were visible. The SSH profile kept its own appearance after reload.
 
 ### Terminal encodings
 
-**CHECKING**
+**DONE**
 
 Choose which encodings appear in the terminal profile menu. Decode output and encode input for local and SSH sessions. Keep UTF-8 as the default and preserve control sequences and raw recording bytes.
 
 - [x] macOS - in 0.4.6 checked Windows-1251 selection, menu reset and round-trip Cyrillic text with ANSI in a loopback test session.
-- [ ] Windows - switch between UTF-8 and IBM866 in the terminal and check menu persistence.
-- [ ] Linux - check the saved SSH choice and multibyte output split across reads.
+- [x] Windows 11 - in 0.4.6 the settings test saved IBM866, kept UTF-8 available and restored the default list. A terminal test switched encodings in both directions and preserved the Cyrillic text.
+- [x] Linux - in 0.4.6 the SSH profile retained Shift JIS after reload. The terminal test received UTF-8, IBM866 and Shift JIS one byte at a time and preserved the earlier text.
 
 ## 0.5.0 - Installation and updates
 

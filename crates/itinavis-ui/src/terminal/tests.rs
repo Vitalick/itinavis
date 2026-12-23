@@ -57,6 +57,43 @@ async fn session_encoding_converts_cyrillic_in_both_directions_and_keeps_ansi(
 }
 
 #[gpui_kit::test]
+async fn terminal_encoding_switch_preserves_previous_text_and_split_output(
+    cx: &mut TestAppContext,
+) {
+    use super::encoding::Encoding;
+    let term = focused_terminal(cx, gpui_kit::OperatingSystem::Windows).await;
+    for (encoding, text, bytes, expected) in [
+        (Encoding::Utf8, "А", "А".as_bytes(), "А"),
+        (
+            Encoding::Dos866,
+            "Привет",
+            b"\x8f\xe0\xa8\xa2\xa5\xe2",
+            "АПривет",
+        ),
+        (
+            Encoding::ShiftJis,
+            "日本",
+            b"\x93\xfa\x96\x7b",
+            "АПривет日本",
+        ),
+        (Encoding::Utf8, "Я", "Я".as_bytes(), "АПривет日本Я"),
+    ] {
+        cx.update(|cx| {
+            term.shell.update(cx, |s, cx| {
+                s.tab_encoding = Some(encoding);
+                s.send(text.as_bytes().to_vec(), cx);
+            });
+        });
+        assert_eq!(term.received.try_recv().unwrap(), bytes);
+        for &byte in bytes {
+            term._live.try_send(vec![byte]).unwrap();
+            cx.run_until_parked();
+        }
+        cx.update(|cx| assert_eq!(term.shell.read(cx).parser.screen().contents(), expected));
+    }
+}
+
+#[gpui_kit::test]
 async fn hidden_terminal_marks_new_output_and_shows_reconnect_after_loss(cx: &mut TestAppContext) {
     use crate::remote::{Live, channels::terminal_location};
     use std::sync::atomic::{AtomicBool, Ordering};

@@ -6,17 +6,13 @@ use itinavis_files::{LocalFiles, Location};
 use itinavis_files_ui::{FileDesign, FileLayout};
 use std::sync::Arc;
 
-#[gpui_kit::test]
-async fn terminal_sound_and_scroll_speed_can_be_changed_and_reset(cx: &mut TestAppContext) {
-    use crate::{
-        terminal::{Bell, ScrollSpeed},
-        transfer::SIGNAL_COUNT,
-    };
-    use gpui_kit::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput};
-    let temp = tempfile::tempdir().unwrap();
+async fn open_terminal_settings(
+    cx: &mut TestAppContext,
+    path: &std::path::Path,
+) -> (gpui_kit::AnyWindowHandle, gpui_kit::Entity<Workspace>) {
     let folder = Location {
         source: Arc::new(LocalFiles),
-        path: temp.path().into(),
+        path: path.into(),
     };
     let (window, workspace) = cx
         .update(|cx| {
@@ -38,6 +34,51 @@ async fn terminal_sound_and_scroll_speed_can_be_changed_and_reset(cx: &mut TestA
         win.render_frame(cx);
         win.click("settings.sections.terminal", cx);
         win.render_frame(cx);
+    })
+    .unwrap();
+    (window, workspace)
+}
+
+#[gpui_kit::test]
+async fn terminal_encoding_menu_saves_ibm866_and_restores_defaults(cx: &mut TestAppContext) {
+    use crate::terminal::encoding::{self, Encoding};
+    let temp = tempfile::tempdir().unwrap();
+    let (window, workspace) = open_terminal_settings(cx, temp.path()).await;
+    cx.update_window(window, |_, win, cx| {
+        for id in [
+            "terminal.encoding.title",
+            "terminal.encoding.none",
+            Encoding::Dos866.name(),
+            "apply",
+        ] {
+            win.click(id, cx);
+            win.render_frame(cx);
+        }
+        let saved = Settings::read().terminal_encodings;
+        assert_eq!(saved, [Encoding::Dos866].into());
+        assert_eq!(workspace.read(cx).settings.terminal_encodings, saved);
+        assert_eq!(
+            Encoding::Utf8.choices(&saved).collect::<Vec<_>>(),
+            [Encoding::Utf8, Encoding::Dos866]
+        );
+        win.click("terminal.encoding.reset", cx);
+        win.render_frame(cx);
+        win.click("ok", cx);
+        assert_eq!(Settings::read().terminal_encodings, encoding::defaults());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn terminal_sound_and_scroll_speed_can_be_changed_and_reset(cx: &mut TestAppContext) {
+    use crate::{
+        terminal::{Bell, ScrollSpeed},
+        transfer::SIGNAL_COUNT,
+    };
+    use gpui_kit::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput};
+    let temp = tempfile::tempdir().unwrap();
+    let (window, workspace) = open_terminal_settings(cx, temp.path()).await;
+    cx.update_window(window, |_, win, cx| {
         win.click("terminal.design.font", cx);
         win.render_frame(cx);
         win.click("terminal.font_size.title", cx);

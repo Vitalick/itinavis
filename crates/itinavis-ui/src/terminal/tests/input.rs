@@ -100,6 +100,50 @@ async fn terminal_font_size_shortcuts_use_the_current_tab_and_resize_the_grid(
 }
 
 #[gpui_kit::test]
+async fn terminal_zoom_preserves_wrapped_selection_and_restores_the_hidden_prompt(
+    cx: &mut TestAppContext,
+) {
+    use itinavis_terminal::Selection;
+    let term = focused_terminal(cx, OperatingSystem::Windows).await;
+    cx.update_window(term.window, |_, win, cx| {
+        win.render_frame(cx);
+        win.simulate_next_frame(cx);
+        let (rows, cols) = term.shell.read(cx).parser.screen().size();
+        let line = format!("{}marker", "x".repeat(usize::from(cols)));
+        term.shell.update(cx, |s, _| {
+            s.parser.process(&b"history\r\n".repeat(200));
+            s.parser.process(format!("{line}\r\nready> ").as_bytes());
+            s.pointer.selected = Some(Selection::new((rows - 2, 0), (rows - 2, 5), false));
+        });
+        let zoom = |win: &mut gpui_kit::Window, cx: &mut gpui_kit::App, key: &str| {
+            win.press(key, cx);
+            win.render_frame(cx);
+            win.simulate_next_frame(cx);
+        };
+        for key in ["ctrl--", "ctrl--", "ctrl-0", "ctrl-=", "ctrl-=", "ctrl-0"] {
+            zoom(win, cx, key);
+            let s = term.shell.read(cx);
+            let screen = s.parser.screen();
+            assert_eq!(s.pointer.selected.unwrap().text(screen), "marker");
+            assert_eq!(screen.cursor_position(), (screen.size().0 - 1, 7));
+            assert!(screen.contents().ends_with(&format!("{line}\nready> ")));
+        }
+        term.shell
+            .update(cx, |s, _| s.parser.process(b"\x1b[?1049hfull screen"));
+        zoom(win, cx, "ctrl-=");
+        assert!(term.shell.read(cx).parser.screen().alternate_screen());
+        term.shell
+            .update(cx, |s, _| s.parser.process(b"\x1b[?1049l"));
+        zoom(win, cx, "ctrl-0");
+        let screen = term.shell.read(cx).parser.screen();
+        assert_eq!(screen.size(), (rows, cols));
+        assert!(screen.contents().ends_with(&format!("{line}\nready> ")));
+        assert!(term.received.is_empty());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn terminal_font_size_wheel_stays_local_with_scrollback_and_mouse_capture(
     cx: &mut TestAppContext,
 ) {
