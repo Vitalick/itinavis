@@ -398,7 +398,7 @@ class PackageTests(unittest.TestCase):
                          (self.package / "ThirdPartyNotices.txt").read_bytes())
         self.assertEqual({p.name for p in resources.iterdir()}, {*native.NOTICES, "Itinavis.icns"})
 
-    def test_draft_requires_all_four_signatures_bound_to_the_asset_names(self):
+    def release_packages(self):
         self.enterContext(patch("signing.PUBLIC", self.root / "update.pub"))
         self.enterContext(patch("signing.PRIVATE", self.root / "update.key"))
         self.enterContext(patch.dict(os.environ, ITINAVIS_UPDATE_KEY=""))
@@ -416,32 +416,133 @@ class PackageTests(unittest.TestCase):
         image, = native.filenames(linux, "1.2.3", "stable")
         runtime = bytes(native.RUNTIME_SIZE)
         (out / image).write_bytes(runtime + b"hsqs")
+        self.enterContext(patch("release.RUNTIME_SHA256", hashlib.sha256(runtime).hexdigest()))
+        return out
+
+    def run_verify(self, *args):
+        with (
+            patch("distribute.ROOT", self.root),
+            patch("distribute.tag_info", return_value=("abc", "1.2.3", "stable")),
+            patch.object(sys, "argv", ["distribute.py", "verify", "v1.2.3", *args]),
+            patch("distribute.subprocess.run", side_effect=AssertionError("verify must stay offline")),
+        ):
+            distribute.main()
+
+    def test_verify_signs_and_checks_all_four_packages_offline(self):
+        packages = self.release_packages()
+        names = {path.name for path in packages.iterdir()}
+        for name in names:
+            (packages / (name + ".sha256")).write_text(f"{install.digest(packages / name)}  {name}\n")
+        out = self.root / "target/releases/v1.2.3"
+        out.mkdir(parents=True)
+        for target in release.TARGETS:
+            distribute.bundle(out / f"v1.2.3-{target}.zip", packages, "abc", "1.2.3", "stable", target)
+        before = {path.name: install.digest(path) for path in out.iterdir()}
+        with patch("signing.verify_signature", wraps=signing.verify_signature) as verify:
+            self.run_verify()
+            self.assertEqual({call.args[0].name for call in verify.call_args_list}, names)
+        self.assertEqual({path.name: install.digest(path) for path in out.iterdir()}, before)
+        signing.PUBLIC.write_bytes(bytes(32))
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            self.run_verify()
+        signing.PRIVATE.unlink()
+        with self.assertRaisesRegex(ValueError, "ITINAVIS_UPDATE_KEY"):
+            self.run_verify()
+
+    def test_verify_accepts_the_release_secret_without_a_private_key_file(self):
+        packages = self.release_packages()
+        paths = list(packages.iterdir())
+        os.environ["ITINAVIS_UPDATE_KEY"] = signing.PRIVATE.read_text("ascii")
+        signing.PRIVATE.unlink()
+        with patch("signing.verify_signature", wraps=signing.verify_signature) as verify:
+            self.run_verify("--packages", str(packages))
+            self.assertEqual({call.args[0] for call in verify.call_args_list}, set(paths))
+        self.assertEqual(set(packages.iterdir()), set(paths))
+
+    def test_verify_checks_existing_signatures_without_replacing_them(self):
+        packages = self.release_packages()
+        paths = list(packages.iterdir())
+        with self.assertRaisesRegex(ValueError, "Missing"):
+            self.run_verify("--signed-packages", str(packages))
+        signing.sign_packages(paths)
+        signing.PRIVATE.unlink()
+        self.run_verify("--signed-packages", str(packages))
+        sig = next(packages.glob("*.sig"))
+        sig.write_bytes(bytes(64))
+        with self.assertRaisesRegex(ValueError, "Invalid update signature"):
+            self.run_verify("--signed-packages", str(packages))
+        self.assertEqual(sig.read_bytes(), bytes(64))
+        sig.unlink()
+        with self.assertRaisesRegex(ValueError, "Missing"):
+            self.run_verify("--signed-packages", str(packages))
+
+    def test_publish_checks_the_downloaded_draft_before_making_it_public(self):
+        packages = self.release_packages()
+        actions = []
+        uploaded = {}
+
+        def output(*args):
+            return "true" if args[:3] == ("gh", "release", "view") else "tag"
+
+        def gh(command, **kwargs):
+            self.assertEqual(command[:2], ["gh", "release"])
+            actions.append(command[2])
+            if command[2] == "upload":
+                for path in command[command.index("--clobber") + 1:]:
+                    uploaded[path.name] = path.read_bytes()
+            elif command[2] == "download":
+                dest = Path(command[-1])
+                for name, data in uploaded.items():
+                    (dest / name).write_bytes(data)
+                if corrupt:
+                    next(dest.glob("*.dmg.sig")).write_bytes(bytes(64))
+            elif command[2] == "edit":
+                self.assertIn("--draft=false", command)
+
+        with (
+            patch("distribute.output", side_effect=output),
+            patch("distribute.tag_info", return_value=("abc", "1.2.3", "stable")),
+            patch("distribute.subprocess.run", side_effect=gh),
+        ):
+            corrupt = True
+            with self.assertRaisesRegex(ValueError, "Invalid update signature"):
+                distribute.publish(packages, "abc", "1.2.3", "stable")
+            self.assertEqual(actions, ["upload", "download"])
+            actions.clear()
+            corrupt = False
+            distribute.publish(packages, "abc", "1.2.3", "stable")
+            self.assertEqual(actions, ["upload", "download", "edit"])
+
+    def test_draft_requires_all_four_signatures_bound_to_the_asset_names(self):
+        out = self.release_packages()
+        names = [path.name for path in out.iterdir()]
         signing.sign_packages(list(out.iterdir()))
         reference = self.root / "original"
         shutil.copytree(out, reference)
-        with patch("release.RUNTIME_SHA256", hashlib.sha256(runtime).hexdigest()):
-            def verify():
-                release.verify_assets(out, "1.2.3", "stable", reference=reference, checksums=False, signed=True)
 
-            verify()
-            for name in [msi, portable, dmg, image]:
-                sig = out / (name + ".sig")
-                original = sig.read_bytes()
-                sig.unlink()
-                with self.assertRaisesRegex(ValueError, "Missing"):
-                    verify()
-                sig.write_bytes(bytes(64))
-                with self.assertRaisesRegex(ValueError, "Invalid update signature"):
-                    verify()
-                sig.write_bytes(original)
-            renamed = self.root / msi.replace("1.2.3", "1.2.4")
-            shutil.copy(out / msi, renamed)
-            shutil.copy(out / (msi + ".sig"), str(renamed) + ".sig")
-            with self.assertRaisesRegex(ValueError, "Invalid update signature"):
-                signing.verify_signature(renamed)
-            (reference / msi).write_bytes(b"changed")
-            with self.assertRaisesRegex(ValueError, "differs"):
+        def verify():
+            release.verify_assets(out, "1.2.3", "stable", reference=reference, checksums=False, signed=True)
+
+        verify()
+        for name in names:
+            sig = out / (name + ".sig")
+            original = sig.read_bytes()
+            sig.unlink()
+            with self.assertRaisesRegex(ValueError, "Missing"):
                 verify()
+            sig.write_bytes(bytes(64))
+            with self.assertRaisesRegex(ValueError, "Invalid update signature"):
+                verify()
+            sig.write_bytes(original)
+        msi = next(out.glob("*.msi")).name
+        renamed = self.root / msi.replace("1.2.3", "1.2.4")
+        shutil.copy(out / msi, renamed)
+        shutil.copy(out / (msi + ".sig"), str(renamed) + ".sig")
+        with self.assertRaisesRegex(ValueError, "Invalid update signature"):
+            signing.verify_signature(renamed)
+        (reference / msi).write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "differs"):
+            verify()
 
     def test_release_matrix(self):
         rows = distribute.matrix("all")["include"]

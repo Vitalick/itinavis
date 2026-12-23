@@ -82,10 +82,11 @@ Add a Windows code signature to the MSI. Until a publicly trusted code signing c
 
 Publish a signature for each update package (DMG, AppImage, portable ZIP and MSI) on GitHub Releases. Before installation, verify the signature against a trusted Itinavis key. If the signature is missing or invalid, keep the current installation and explain why the update stopped.
 
-Verify the signatures of all four packages in the GitHub release draft before publication. For MSI, verify the update signature independently of whether Windows trusts the installer certificate.
+On the publishing computer, `verify` signs all four packages in temporary storage and checks the signatures offline. Before publishing, `publish` automatically downloads the GitHub draft, verifies each signature and compares all eight files with the local copies. For MSI, verify the update signature independently of whether Windows trusts the installer certificate.
 
 - [x] Windows, Linux and macOS - 0.5.0 packaging tests rejected missing or incorrect signatures for all four draft packages and a renamed signed MSI.
-- [ ] Release host - before publication, download the real GitHub draft and verify all four assets and their signatures. Requires the tag and release authorization.
+- [x] macOS - 0.5.0 packaging tests verified all four temporary signatures, rejected a missing or mismatched key and checked existing signatures with the public key alone. A corrupted DMG signature in the simulated GitHub download blocked publication.
+- [ ] Release host - once the 0.5.0 tag and builds are ready, run `uv run packaging/distribute.py verify v0.5.0` and look for `4 update signatures`. During the release, confirm that `publish` verifies the GitHub draft automatically before making it public.
 
 ### Checking GitHub releases and installing an update in one click
 
