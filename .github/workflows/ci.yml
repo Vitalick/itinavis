@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag (e.g. v0.4.6)
+        description: Existing release tag (e.g. v0.5.0)
         required: true
         type: string
       platform:
@@ -176,5 +176,6 @@ jobs:
       - name: Verify the three builds and the draft before publishing
         env:
           GH_TOKEN: ${{ github.token }}
+          ITINAVIS_UPDATE_KEY: ${{ secrets.ITINAVIS_UPDATE_KEY }}
           COMMIT: ${{ needs.plan.outputs.commit }}
         run: uv run packaging/distribute.py publish "$TAG" --commit "$COMMIT" --packages target/packages

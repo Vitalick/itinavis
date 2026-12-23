@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11.4"
-# dependencies = ["mac-alias==2.2.4; sys_platform == 'darwin'"]
+# dependencies = ["mac-alias==2.2.4; sys_platform == 'darwin'", "cryptography>=45,<50"]
 # ///
 import contextlib
 import hashlib
@@ -23,6 +23,7 @@ import legacy
 import native
 import distribute
 import release
+import signing
 
 
 class PackageTests(unittest.TestCase):
@@ -398,7 +399,11 @@ class PackageTests(unittest.TestCase):
                          (self.package / "ThirdPartyNotices.txt").read_bytes())
         self.assertEqual({p.name for p in resources.iterdir()}, {*native.NOTICES, "Itinavis.icns"})
 
-    def test_public_downloads_are_four_native_files(self):
+    def test_draft_requires_all_four_signatures_bound_to_the_asset_names(self):
+        self.enterContext(patch("signing.PUBLIC", self.root / "update.pub"))
+        self.enterContext(patch("signing.PRIVATE", self.root / "update.key"))
+        self.enterContext(patch.dict(os.environ, ITINAVIS_UPDATE_KEY=""))
+        signing.initialize()
         out = self.root / "downloads"
         out.mkdir()
         windows, linux, mac = release.TARGETS
@@ -412,13 +417,32 @@ class PackageTests(unittest.TestCase):
         image, = native.filenames(linux, "1.2.3", "stable")
         runtime = bytes(native.RUNTIME_SIZE)
         (out / image).write_bytes(runtime + b"hsqs")
+        signing.sign_packages(list(out.iterdir()))
         reference = self.root / "original"
         shutil.copytree(out, reference)
         with patch("release.RUNTIME_SHA256", hashlib.sha256(runtime).hexdigest()):
-            release.verify_assets(out, "1.2.3", "stable", reference=reference, checksums=False)
+            def verify():
+                release.verify_assets(out, "1.2.3", "stable", reference=reference, checksums=False, signed=True)
+
+            verify()
+            for name in [msi, portable, dmg, image]:
+                sig = out / (name + ".sig")
+                original = sig.read_bytes()
+                sig.unlink()
+                with self.assertRaisesRegex(ValueError, "Missing"):
+                    verify()
+                sig.write_bytes(bytes(64))
+                with self.assertRaisesRegex(ValueError, "Invalid update signature"):
+                    verify()
+                sig.write_bytes(original)
+            renamed = self.root / msi.replace("1.2.3", "1.2.4")
+            shutil.copy(out / msi, renamed)
+            shutil.copy(out / (msi + ".sig"), str(renamed) + ".sig")
+            with self.assertRaisesRegex(ValueError, "Invalid update signature"):
+                signing.verify_signature(renamed)
             (reference / msi).write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError, "differs"):
-                release.verify_assets(out, "1.2.3", "stable", reference=reference, checksums=False)
+                verify()
 
     def test_release_matrix(self):
         rows = distribute.matrix("all")["include"]

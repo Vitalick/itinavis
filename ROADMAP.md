@@ -56,11 +56,14 @@ The Windows installer currently always adds Itinavis to the Start menu. Add a **
 
 ### Signing the Windows installer
 
-**IN PROGRESS**
+**CHECKING**
 
 Add a Windows code signature to the MSI. Until a publicly trusted code signing certificate is available, use a self-signed Itinavis code signing certificate. Sign the MSI before calculating its SHA-256 checksum and generating the update signature. Both must cover the final file.
 
 **Verification.** Build the MSI and open **Properties > Digital Signatures**. Check that the Itinavis signature is present and that Windows validates it on a test PC that trusts the certificate.
+
+- [x] Windows - 0.5.0 signing script on a copy of the 0.4.6 MSI. Windows reported CN=Itinavis and Windows Installer validated the signed hash.
+- [ ] Windows - check the 0.5.0 MSI in Properties > Digital Signatures on a test PC that trusts its certificate. This host has no such trust.
 
 ### Signed builds
 
@@ -69,6 +72,9 @@ Add a Windows code signature to the MSI. Until a publicly trusted code signing c
 Publish a signature for each update package (DMG, AppImage, portable ZIP and MSI) on GitHub Releases. Before installation, verify the signature against a trusted Itinavis key. If the signature is missing or invalid, keep the current installation and explain why the update stopped.
 
 Verify the signatures of all four packages in the GitHub release draft before publication. For MSI, verify the update signature independently of whether Windows trusts the installer certificate.
+
+- [x] Windows - 0.5.0 packaging tests rejected a missing or invalid signature for each of the four draft assets and a renamed signed MSI.
+- [ ] Release host - before publishing, download the real GitHub draft and verify all four packages and signatures. Requires the release tag and permission to publish.
 
 ### Checking GitHub releases and installing an update in one click
 

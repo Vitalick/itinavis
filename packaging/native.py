@@ -252,6 +252,7 @@ def msi(stage, path, modules, version, wix, extensions):
     source.write(scratch / "package.wxs", encoding="utf-8", xml_declaration=True)
     subprocess.run([wix, "build", "-arch", "x64", *extensions, "-o", path, "-intermediateFolder", "obj",
                     "package.wxs"], cwd=scratch, env=wix_env(), check=True)
+    subprocess.run(["pwsh", "-NoProfile", "-File", HERE / "Sign-Installer.ps1", "-Path", path], check=True)
     # Inspect the embedded cabinet without installing on the build host.
     subprocess.run([wix, "msi", "decompile", path, "-x", "payload", "-o", "check.wxs"],
                    cwd=scratch, env=wix_env(), check=True)

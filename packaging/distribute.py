@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11.4"
-# dependencies = []
+# dependencies = ["cryptography>=45,<50"]
 # ///
 """Build, transfer, verify and publish one tagged Itinavis release."""
 import argparse
@@ -16,6 +16,7 @@ import tomllib
 import zipfile
 
 import legacy
+import signing
 from build import ROOT, host, output
 from native import ensure_wix, filenames
 from release import TARGETS, plan, verify_assets
@@ -117,20 +118,25 @@ def publish(directory, commit, version, channel):
         subprocess.run(["gh", "release", *args], check=True, cwd=ROOT)
 
     check_remote()
-    files = sorted(path for path in directory.iterdir() if path.suffix != ".sha256")
+    packages = sorted(directory / name for target in TARGETS for name in filenames(target, version, channel))
     try:
         draft = output("gh", "release", "view", tag, "--json", "isDraft", "--jq", ".isDraft").strip()
     except subprocess.CalledProcessError:
         annotated = output("git", "cat-file", "-t", f"refs/tags/{tag}").strip() == "tag"
-        release("create", tag, "--verify-tag", "--draft", "--title", f"Itinavis {version}",
-                "--notes-from-tag" if annotated else "--generate-notes", *files)
+        draft = None
     else:
         if draft != "true":
             raise ValueError(f"{tag} is already published")
+    signing.sign_packages(packages)
+    files = [file for path in packages for file in (path, path.with_name(path.name + ".sig"))]
+    if draft:
         release("upload", tag, "--clobber", *files)
+    else:
+        release("create", tag, "--verify-tag", "--draft", "--title", f"Itinavis {version}",
+                "--notes-from-tag" if annotated else "--generate-notes", *files)
     with tempfile.TemporaryDirectory() as tmp:
         release("download", tag, "--dir", tmp)
-        verify_assets(Path(tmp), version, channel, reference=directory, checksums=False)
+        verify_assets(Path(tmp), version, channel, reference=directory, checksums=False, signed=True)
     check_remote()
     flags = ["--prerelease", "--latest=false"] if channel == "preview" else ["--prerelease=false", "--latest"]
     release("edit", tag, "--draft=false", *flags)
