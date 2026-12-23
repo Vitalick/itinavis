@@ -1,4 +1,10 @@
 update:
+  notes: "What’s new in {version}"
+  confirm: "Update Itinavis to {version}?"
+  restart: "Itinavis will download and verify the update, then restart automatically."
+  no_notes: "No changes were listed for this release."
+  proceed: "Install and restart"
+  installed: "Itinavis was updated to {version}."
   available: "Itinavis {version} is available. The app will restart after updating."
   install: "Update to {version}"
   check: "Check for updates"

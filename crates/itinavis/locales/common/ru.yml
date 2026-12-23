@@ -1,4 +1,10 @@
 update:
+  notes: "Что нового в {version}"
+  confirm: "Обновить Itinavis до версии {version}?"
+  restart: "Itinavis скачает и проверит обновление, затем автоматически перезапустится."
+  no_notes: "Для этого выпуска нет описания изменений."
+  proceed: "Установить и перезапустить"
+  installed: "Itinavis обновлён до версии {version}."
   available: "Доступна версия Itinavis {version}. После обновления приложение перезапустится."
   install: "Обновить до {version}"
   check: "Проверить обновления"

@@ -7,6 +7,7 @@ const MAX_PAGE_BYTES: u64 = 8 * 1024 * 1024;
 pub(super) struct Release {
     tag_name: String,
     name: Option<String>,
+    body: Option<String>,
     draft: bool,
     prerelease: bool,
     // A changed asset schema must not hide a newer stable release.
@@ -113,7 +114,12 @@ pub(super) fn latest(
         if !more {
             let (version, release) = best.ok_or(CHECK_ERROR)?;
             let package = target.and_then(|t| release.package(&version, t));
-            return Ok(Candidate { version, package });
+            let notes = ReleaseNotes::GitHub(release.body.unwrap_or_default());
+            return Ok(Candidate {
+                version,
+                package,
+                notes,
+            });
         }
     }
     Err(CHECK_ERROR)

@@ -117,7 +117,7 @@ impl Workspace {
                             .id("about-version"),
                     )
                     .child(Label::new(label("menu.about_text")))
-                    .child(updates::render_about_updates(cx));
+                    .child(updates::render_about_updates(win, cx));
             }
             let mut rows = div()
                 .max_h(win.viewport_size().height * 0.60)

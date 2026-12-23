@@ -1,22 +1,27 @@
 use super::*;
 use gpui_kit::{
     component::{
-        ActiveTheme, Disableable, Sizable, button::ButtonVariants, live_region::LiveRegion,
+        ActiveTheme, Disableable, Sizable, WindowExt,
+        button::ButtonVariants,
+        input::{Textarea, TextareaState},
+        live_region::LiveRegion,
     },
     prelude::FluentBuilder,
     *,
 };
 use itinavis::label;
 use itinavis_ui_components::Button;
+use std::sync::Arc;
 
 // All windows, including an open About dialog, share a single download.
 pub(super) enum UpdateState {
     Checking,
     Current,
+    Installed,
     Unavailable(&'static str),
-    Available(Update),
+    Available(Arc<Update>),
     Downloading,
-    Manual(Version),
+    Manual(Version, ReleaseNotes),
     Failed {
         version: Option<Version>,
         has_github_release: bool,
@@ -29,7 +34,7 @@ impl Global for UpdateState {}
 impl UpdateState {
     pub(super) fn github_version(&self) -> Option<&Version> {
         match self {
-            Self::Manual(version)
+            Self::Manual(version, _)
             | Self::Failed {
                 version: Some(version),
                 has_github_release: true,
@@ -45,7 +50,19 @@ fn set(state: UpdateState, cx: &mut App) {
     cx.refresh_windows();
 }
 
-pub(crate) fn check_at_startup(cx: &mut App) {
+fn restart_result(expected: Version) -> UpdateState {
+    if expected.to_string() == env!("CARGO_PKG_VERSION") {
+        UpdateState::Installed
+    } else {
+        UpdateState::Failed {
+            version: None,
+            has_github_release: false,
+            message: "update.install_error",
+        }
+    }
+}
+
+pub(crate) fn check_at_startup(expected: Option<Version>, cx: &mut App) {
     if let Ok(version) = std::env::var(FAILURE) {
         set(
             UpdateState::Failed {
@@ -55,6 +72,8 @@ pub(crate) fn check_at_startup(cx: &mut App) {
             },
             cx,
         );
+    } else if let Some(version) = expected {
+        set(restart_result(version), cx);
     } else {
         check_releases(true, cx);
     }
@@ -75,8 +94,8 @@ fn check_releases(at_startup: bool, cx: &mut App) {
     let task = cx.background_spawn(async move { check(at_startup) });
     cx.spawn(async move |cx| {
         let state = match task.await {
-            Ok(Some(Offer::Automatic(update))) => UpdateState::Available(update),
-            Ok(Some(Offer::Manual(version))) => UpdateState::Manual(version),
+            Ok(Some(Offer::Automatic(update))) => UpdateState::Available(Arc::new(update)),
+            Ok(Some(Offer::Manual(version, notes))) => UpdateState::Manual(version, notes),
             Ok(None) => UpdateState::Current,
             Err(message) => UpdateState::Unavailable(message),
         };
@@ -85,11 +104,54 @@ fn check_releases(at_startup: bool, cx: &mut App) {
     .detach();
 }
 
-fn start_update(cx: &mut App) {
+fn confirm_update(win: &mut Window, cx: &mut App) {
     let Some(UpdateState::Available(update)) = cx.try_global::<UpdateState>() else {
         return;
     };
     let update = update.clone();
+    let text = update.notes.text(&gpui_kit::component::locale());
+    let body = (!text.trim().is_empty()).then(|| {
+        cx.new(|cx| {
+            TextareaState::new(win, cx)
+                .rows(9)
+                .default_value(text.to_owned())
+        })
+    });
+    win.open_alert_dialog(cx, move |dialog, win, _| {
+        let update = update.clone();
+        let title = label("update.confirm").replace("{version}", &update.version.to_string());
+        let notes = match &body {
+            Some(body) => notes_field(
+                "confirm-update-notes",
+                &update.version,
+                body,
+                (win.viewport_size().height * 0.35).min(win.rem_size() * 15.),
+            ),
+            None => div().text_sm().child(label("update.no_notes")),
+        };
+        dialog
+            .confirm()
+            .width((win.viewport_size().width - px(32.)).min(win.rem_size() * 40.))
+            .title(title)
+            .child(notes)
+            .child(div().mt_3().text_sm().child(label("update.restart")))
+            .footer(crate::commands::buttons("update.proceed"))
+            .on_ok(move |_, _, cx| {
+                start_update(&update, cx);
+                true
+            })
+    });
+}
+
+fn start_update(confirmed: &Arc<Update>, cx: &mut App) {
+    // A check in another window may have replaced the offer while the dialog was open.
+    let Some(UpdateState::Available(current)) = cx.try_global::<UpdateState>() else {
+        return;
+    };
+    if !Arc::ptr_eq(confirmed, current) {
+        return;
+    }
+    let update = confirmed.clone();
     let version = update.version.clone();
     let has_github_release = update.source == Source::GitHub || update.mirror;
     set(UpdateState::Downloading, cx);
@@ -127,14 +189,43 @@ fn update_button(id: &'static str, version: &Version) -> Button {
 
 fn install_button(id: &'static str, update: &Update) -> Button {
     update_button(id, &update.version)
-        .tooltip(label("update.available").replace("{version}", &update.version.to_string()))
-        .on_click(|_, _, cx| start_update(cx))
+        .tooltip(update_tooltip(
+            label("update.available").replace("{version}", &update.version.to_string()),
+            &update.notes,
+        ))
+        .on_click(|_, win, cx| confirm_update(win, cx))
+}
+
+fn update_tooltip(message: String, notes: &ReleaseNotes) -> String {
+    let text = notes.text(&gpui_kit::component::locale()).trim();
+    if text.is_empty() {
+        return message;
+    }
+    let text = if text.starts_with("Itinavis v") || text.starts_with("Changes since v") {
+        text.find("\n- ").map_or(text, |start| &text[start + 1..])
+    } else {
+        text
+    };
+    let preview: String = text
+        .lines()
+        .take(4)
+        .collect::<Vec<_>>()
+        .join("\n")
+        .chars()
+        .take(180)
+        .collect();
+    let more = if preview.len() < text.len() {
+        "…"
+    } else {
+        ""
+    };
+    format!("{message}\n\n{preview}{more}")
 }
 
 pub(crate) fn has_update_action(cx: &App) -> bool {
     matches!(
         cx.try_global::<UpdateState>(),
-        Some(UpdateState::Available(_) | UpdateState::Manual(_) | UpdateState::Downloading)
+        Some(UpdateState::Available(_) | UpdateState::Manual(..) | UpdateState::Downloading)
     )
 }
 
@@ -147,12 +238,12 @@ pub(crate) fn render_update_action(cx: &Context<Workspace>) -> Option<AnyElement
                 .occlude()
                 .into_any_element(),
         ),
-        UpdateState::Manual(version) => Some(
+        UpdateState::Manual(version, notes) => Some(
             update_button("manual-update", version)
                 .small()
                 .compact()
                 .occlude()
-                .tooltip(manual_message(version))
+                .tooltip(update_tooltip(manual_message(version), notes))
                 .on_click(
                     cx.listener(|w, _, win, cx| w.perform(crate::menus::Item::About, win, cx)),
                 )
@@ -195,8 +286,63 @@ fn release_button(id: &'static str, version: Option<&Version>) -> Button {
         .on_click(move |_, _, cx| cx.open_url(&url))
 }
 
-pub(crate) fn render_about_updates(cx: &App) -> Div {
+fn release_notes(win: &mut Window, cx: &mut App) -> Option<Div> {
+    let (version, notes) = match cx.try_global::<UpdateState>()? {
+        UpdateState::Available(update) => (&update.version, &update.notes),
+        UpdateState::Manual(version, notes) => (version, notes),
+        _ => return None,
+    };
+    let locale = gpui_kit::component::locale();
+    let text = notes.text(&locale);
+    if text.trim().is_empty() {
+        return None;
+    }
+    let version = version.clone();
+    let key = format!(
+        "release-notes-{version}-{}-{}",
+        &*locale,
+        matches!(notes, ReleaseNotes::GitHub(_))
+    );
+    let height = (win.viewport_size().height * 0.25).min(win.rem_size() * 11.);
+    let text = text.to_owned();
+    let body = win.use_keyed_state(key, cx, move |win, cx| {
+        TextareaState::new(win, cx).rows(6).default_value(text)
+    });
+    Some(notes_field("update-notes", &version, &body, height))
+}
+
+fn notes_field(
+    id: &'static str,
+    version: &Version,
+    body: &Entity<TextareaState>,
+    height: Pixels,
+) -> Div {
+    let title = label("update.notes").replace("{version}", &version.to_string());
+    div().child(
+        div()
+            .id(id)
+            .test_support()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .text_sm()
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(title.clone()))
+            .child(
+                Textarea::new(body)
+                    .aria_label(title)
+                    .readonly(true)
+                    .h(height),
+            ),
+    )
+}
+
+fn installed_message() -> String {
+    label("update.installed").replace("{version}", env!("CARGO_PKG_VERSION"))
+}
+
+pub(crate) fn render_about_updates(win: &mut Window, cx: &mut App) -> Div {
     // TODO: Add a public website link next to the repository once the site is ready.
+    let notes = release_notes(win, cx);
     let state = cx.try_global::<UpdateState>();
     let message = match state {
         Some(UpdateState::Available(update)) => {
@@ -204,9 +350,10 @@ pub(crate) fn render_about_updates(cx: &App) -> Div {
         }
         Some(UpdateState::Checking) => label("update.checking"),
         Some(UpdateState::Current) => label("update.current"),
+        Some(UpdateState::Installed) => installed_message(),
         Some(UpdateState::Downloading) => label("update.downloading"),
         Some(UpdateState::Unavailable(key)) => label(key),
-        Some(UpdateState::Manual(version)) => manual_message(version),
+        Some(UpdateState::Manual(version, _)) => manual_message(version),
         Some(UpdateState::Failed {
             version, message, ..
         }) => failed_message(version.as_ref(), message),
@@ -234,6 +381,7 @@ pub(crate) fn render_about_updates(cx: &App) -> Div {
                 ),
         )
         .child(LiveRegion::new("about-update-status", message).text_sm())
+        .children(notes)
         .child(
             div()
                 .flex()
@@ -254,7 +402,7 @@ pub(crate) fn render_about_updates(cx: &App) -> Div {
                     }
                     // Replacing the app manually would erase the profile too.
                     UpdateState::Unavailable("update.profile_in_bundle") => d,
-                    UpdateState::Manual(_)
+                    UpdateState::Manual(..)
                     | UpdateState::Failed { .. }
                     | UpdateState::Unavailable(_) => {
                         d.child(release_button("about-release", state.github_version()))
@@ -264,8 +412,32 @@ pub(crate) fn render_about_updates(cx: &App) -> Div {
         )
 }
 
-pub(crate) fn render_error(cx: &App) -> Option<Div> {
+pub(crate) fn render_update_result(cx: &App) -> Option<Div> {
     let state = cx.try_global::<UpdateState>()?;
+    if matches!(state, UpdateState::Installed) {
+        return Some(
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .px_3()
+                .py_2()
+                .bg(cx.theme().muted)
+                .child(
+                    LiveRegion::new("update-installed", installed_message())
+                        .min_w_0()
+                        .flex_1()
+                        .text_sm(),
+                )
+                .child(
+                    Button::new("dismiss-installed")
+                        .small()
+                        .ghost()
+                        .label(label("update.dismiss"))
+                        .on_click(|_, _, cx| check_releases(true, cx)),
+                ),
+        );
+    }
     let UpdateState::Failed {
         version, message, ..
     } = state
@@ -303,7 +475,10 @@ pub(crate) fn render_error(cx: &App) -> Option<Div> {
                     .on_click(move |_, _, cx| {
                         set(
                             match github_version.clone() {
-                                Some(version) => UpdateState::Manual(version),
+                                Some(version) => UpdateState::Manual(
+                                    version,
+                                    ReleaseNotes::GitHub(String::new()),
+                                ),
                                 None => UpdateState::Unavailable(message),
                             },
                             cx,

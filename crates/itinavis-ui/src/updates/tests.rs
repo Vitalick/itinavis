@@ -28,7 +28,7 @@ async fn title_bar_and_about_share_the_available_release(cx: &mut gpui_kit::Test
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert!(win.try_find("install-update").is_none());
-        cx.set_global(UpdateState::Available(update(MSI)));
+        cx.set_global(UpdateState::Available(update(MSI).into()));
         cx.refresh_windows();
     })
     .unwrap();
@@ -47,7 +47,27 @@ async fn title_bar_and_about_share_the_available_release(cx: &mut gpui_kit::Test
         })
         .unwrap();
     }
+    cx.update_window(window, |_, win, cx| win.click("install-update", cx))
+        .unwrap();
+    cx.run_until_parked();
     cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find("confirm-update-notes").visible());
+        assert!(matches!(
+            cx.global::<UpdateState>(),
+            UpdateState::Available(_)
+        ));
+        win.click("cancel", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("confirm-update-notes").is_none());
+        assert!(matches!(
+            cx.global::<UpdateState>(),
+            UpdateState::Available(_)
+        ));
         workspace.update(cx, |w, cx| w.perform(Item::About, win, cx));
         win.render_frame(cx);
         let version = win.find("about-version");
@@ -60,7 +80,26 @@ async fn title_bar_and_about_share_the_available_release(cx: &mut gpui_kit::Test
         assert!(win.find("about-update").visible());
         assert!(win.find("update-repository").visible());
         assert!(win.try_find("about-release").is_none());
-        cx.set_global(UpdateState::Manual(Version::new(42, 10, 0)));
+        assert!(win.find("update-notes").visible());
+        win.click("about-update", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find("confirm-update-notes").visible());
+        // Simulate a fresh offer from another window before pressing Install.
+        let replacement = std::sync::Arc::new(update(MSI));
+        cx.set_global(UpdateState::Available(replacement.clone()));
+        win.click("ok", cx);
+        assert!(
+            matches!(cx.global::<UpdateState>(), UpdateState::Available(offer)
+            if std::sync::Arc::ptr_eq(offer, &replacement))
+        );
+        cx.set_global(UpdateState::Manual(
+            Version::new(42, 10, 0),
+            ReleaseNotes::GitHub("Release notes".into()),
+        ));
         cx.refresh_windows();
     })
     .unwrap();
@@ -73,6 +112,7 @@ async fn title_bar_and_about_share_the_available_release(cx: &mut gpui_kit::Test
             win.find("manual-update").bounds().right() <= win.find("search.files").bounds().left()
         );
         assert!(win.find("about-release").visible());
+        assert!(win.find("update-notes").visible());
         cx.set_global(UpdateState::Unavailable("update.check_error"));
         cx.refresh_windows();
     })
@@ -81,6 +121,7 @@ async fn title_bar_and_about_share_the_available_release(cx: &mut gpui_kit::Test
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert!(win.try_find("manual-update").is_none());
+        assert!(win.try_find("update-notes").is_none());
         assert!(win.try_find("install-update").is_none());
         assert!(win.find("update-repository").visible());
         assert!(win.find("about-release").visible());
@@ -119,11 +160,32 @@ async fn title_bar_and_about_share_the_available_release(cx: &mut gpui_kit::Test
         assert!(win.try_find("about-update").is_none());
         assert!(win.try_find("install-update").is_none());
         assert!(win.find("check-updates").visible());
+        notification::check_at_startup(Some(env!("CARGO_PKG_VERSION").parse().unwrap()), cx);
+        win.render_frame(cx);
+        assert!(win.find("dismiss-installed").visible());
+        notification::check_at_startup(Some(Version::new(42, 0, 0)), cx);
+        win.render_frame(cx);
+        assert!(win.try_find("dismiss-installed").is_none());
+        assert!(win.find("retry-update").visible());
     })
     .unwrap();
 }
 
 const MSI: &str = "x86_64-pc-windows-msvc.msi";
+
+#[test]
+fn release_notes_preserve_github_formatting_and_fall_back_to_english_on_the_site() {
+    let body = "    example.txt\n\n- English\n- Русский\n";
+    let github = ReleaseNotes::GitHub(body.into());
+    let website = ReleaseNotes::Website {
+        en: "New tabs".into(),
+        ru: "  ".into(),
+    };
+    for locale in ["ru", "en"] {
+        assert_eq!(github.text(locale), body);
+        assert_eq!(website.text(locale), "New tabs");
+    }
+}
 
 #[test]
 fn a_website_only_failure_does_not_link_to_an_unknown_github_tag() {
@@ -155,6 +217,7 @@ fn update(suffix: &'static str) -> Update {
         size: 7,
         signature: vec![0; 64],
         source: Source::GitHub,
+        notes: ReleaseNotes::GitHub("Changes\nИзменения\n".repeat(12)),
         mirror: false,
     }
 }

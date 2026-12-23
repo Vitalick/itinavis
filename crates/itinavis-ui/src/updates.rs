@@ -18,8 +18,8 @@ use releases::{Offer, Source, check};
 #[cfg(test)]
 mod tests;
 pub(super) use notification::{
-    check_at_startup, check_now, has_update_action, render_about_updates, render_error,
-    render_update_action,
+    check_at_startup, check_now, has_update_action, render_about_updates, render_update_action,
+    render_update_result,
 };
 #[cfg(target_os = "linux")]
 mod linux;
@@ -39,6 +39,7 @@ const KEY: &[u8; 32] = include_bytes!("../../../packaging/update.pub");
 const REPOSITORY: &str = "Vitalick/itinavis";
 const WORKER: &str = "--itinavis-apply-update";
 const FAILURE: &str = "ITINAVIS_UPDATE_FAILED";
+pub(super) const UPDATED: &str = "--itinavis-updated";
 const MAX_PACKAGE: u64 = 512 * 1024 * 1024;
 
 #[derive(Clone, Debug)]
@@ -79,11 +80,29 @@ impl Platform for Native {
 }
 
 #[derive(Clone)]
+enum ReleaseNotes {
+    GitHub(String),
+    Website { en: String, ru: String },
+}
+
+impl ReleaseNotes {
+    fn text(&self, language: &str) -> &str {
+        match self {
+            Self::GitHub(body) => return body,
+            Self::Website { ru, .. } if language.starts_with("ru") && !ru.trim().is_empty() => ru,
+            Self::Website { en, .. } => en,
+        }
+        .trim()
+    }
+}
+
+#[derive(Clone)]
 pub(super) struct Update {
     target: Installation,
     version: Version,
     size: u64,
     source: Source,
+    notes: ReleaseNotes,
     signature: Vec<u8>,
     mirror: bool,
 }
@@ -253,7 +272,11 @@ impl Job {
         if result.is_err() {
             app.env(FAILURE, version.to_string());
         } else {
-            app.env_remove(FAILURE);
+            // Only this restart should announce the result. Child processes
+            // (including terminals) would inherit an environment marker.
+            app.env_remove(FAILURE)
+                .arg(UPDATED)
+                .arg(version.to_string());
         }
         let _ = fs::remove_file(path);
         let _ = fs::remove_dir(&self.directory);

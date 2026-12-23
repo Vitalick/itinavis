@@ -142,6 +142,7 @@ pub fn explicit_folder() -> bool {
 struct Launch {
     workspace: Option<PathBuf>,
     folder: Option<PathBuf>,
+    expected_update: Option<semver::Version>,
 }
 
 fn parse(mut args: impl Iterator<Item = OsString>) -> io::Result<Launch> {
@@ -151,6 +152,18 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> io::Result<Launch> {
     while let Some(arg) = args.next() {
         if options && arg == "--" {
             options = false;
+        } else if options && arg == crate::updates::UPDATED {
+            if launch.expected_update.is_some() {
+                return Err(invalid());
+            }
+            let version = args.next().ok_or_else(invalid)?;
+            launch.expected_update = Some(
+                version
+                    .to_str()
+                    .ok_or_else(invalid)?
+                    .parse()
+                    .map_err(|_| invalid())?,
+            );
         } else if options && (arg == "--portable" || arg == "--workspace") {
             if launch.workspace.is_some() {
                 return Err(invalid());
@@ -176,11 +189,14 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> io::Result<Launch> {
     Ok(launch)
 }
 
-pub fn configure() -> io::Result<PathBuf> {
+pub fn configure() -> io::Result<(PathBuf, Option<semver::Version>)> {
     let launch = parse(std::env::args_os().skip(1))?;
     itinavis_config::configure_workspace(launch.workspace)?;
     let _ = EXPLICIT.set(launch.folder.is_some());
-    launch.folder.map_or_else(std::env::current_dir, Ok)
+    Ok((
+        launch.folder.map_or_else(std::env::current_dir, Ok)?,
+        launch.expected_update,
+    ))
 }
 
 #[test]
@@ -195,7 +211,13 @@ fn startup_flags_do_not_override_the_selected_tab_on_restore() {
     let launch = args(&["--workspace", "team data", "--", "--folder"]).unwrap();
     assert!(launch.workspace.unwrap().ends_with("team data"));
     assert!(launch.folder.unwrap().ends_with("--folder"));
+    let launch = args(&["--workspace", "team data", crate::updates::UPDATED, "0.5.1"]).unwrap();
+    assert!(launch.workspace.unwrap().ends_with("team data"));
+    assert_eq!(launch.expected_update, Some(semver::Version::new(0, 5, 1)));
+    assert!(launch.folder.is_none());
     for values in [
+        &[crate::updates::UPDATED, "invalid"][..],
+        &[crate::updates::UPDATED],
         &["--workspace"][..],
         &["--workspace", "--portable"],
         &["--portable", "--workspace", "a"],

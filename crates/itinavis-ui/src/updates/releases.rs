@@ -28,7 +28,7 @@ impl Source {
 
 pub(super) enum Offer {
     Automatic(Update),
-    Manual(Version),
+    Manual(Version, ReleaseNotes),
 }
 
 pub(super) fn repository_url() -> String {
@@ -62,6 +62,7 @@ impl Package {
 
 struct Candidate {
     version: Version,
+    notes: ReleaseNotes,
     package: Option<Package>,
 }
 
@@ -139,18 +140,22 @@ fn probe(
     http: &Http,
     key: &[u8],
 ) -> Check {
-    let Candidate { version, package } = candidate;
+    let Candidate {
+        version,
+        package,
+        notes,
+    } = candidate;
     let newer = version > Version::parse(env!("CARGO_PKG_VERSION")).expect("Cargo version");
     // An unverified package may only be viewed on the public releases page.
-    let unavailable = || {
+    let unavailable = |notes| {
         if source == Source::GitHub && newer {
-            Ok(Some(Offer::Manual(version.clone())))
+            Ok(Some(Offer::Manual(version.clone(), notes)))
         } else {
             Err(CHECK_ERROR)
         }
     };
     let Some((package, target)) = package.zip(target) else {
-        return unavailable();
+        return unavailable(notes);
     };
     let name = asset_name(&version, target);
     let url = source.url(&version, &name);
@@ -158,7 +163,7 @@ fn probe(
         verify_hash(&package.sha256, &name, sig, key).is_ok() && http.available(&url, package.size)
     });
     let Some(signature) = verified else {
-        return unavailable();
+        return unavailable(notes);
     };
     Ok(newer.then(|| {
         Offer::Automatic(Update {
@@ -167,6 +172,7 @@ fn probe(
             size: package.size,
             signature,
             source,
+            notes,
             mirror: false,
         })
     }))

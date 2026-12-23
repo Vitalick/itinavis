@@ -1224,7 +1224,7 @@ impl Render for Workspace {
                 }))
             })
             .child(self.menu_bar(window, cx))
-            .children(updates::render_error(cx))
+            .children(updates::render_update_result(cx))
             .when(
                 !self.expanded && self.settings.bars.top && self.has_toolbar(menus::Bar::Top),
                 |d| d.child(self.toolbar(menus::Bar::Top, window, cx)),
@@ -1522,12 +1522,12 @@ fn main() {
     let mut restart = administrator::incoming().unwrap_or_else(|_| std::process::exit(2));
     #[cfg(windows)]
     let launch = match restart.as_ref() {
-        Some(restart) => restart.configure(),
+        Some(restart) => restart.configure().map(|path| (path, None)),
         None => startup::configure(),
     };
     #[cfg(not(windows))]
     let launch = startup::configure();
-    let path = launch.unwrap_or_else(|error| {
+    let (path, expected_update) = launch.unwrap_or_else(|error| {
         eprintln!("Itinavis [--portable | --workspace DIR] [--] [FOLDER]\n{error}");
         std::process::exit(2)
     });
@@ -1567,7 +1567,7 @@ fn main() {
             if let Some(error) = initial_error {
                 workspace.update(cx, |w, _| w.settings_error = Some(error));
             }
-            updates::check_at_startup(cx);
+            updates::check_at_startup(expected_update, cx);
             let closing = workspace.downgrade();
             window.on_window_should_close(cx, move |win, cx| {
                 closing

@@ -48,17 +48,30 @@ fn feed(site: &str, github: &str) -> Routes {
         routes.insert(format!("{url}.sig"), (200, sign(bytes, name)));
         routes.insert(url.clone(), (200, bytes.to_vec()));
         if source == Source::Website {
-            let index = json!({"schema":1,"versions":[
-                {"version":"88.0.0-rc.1","assets":[]},
-                {"version":version,"assets":[{"name":name,"size":7,"sha256":sha(bytes)}]},
-                {"version":"0.0.1","assets":[]}
+            let branch = format!("{}.x", version.rsplit_once('.').unwrap().0);
+            let index = json!({"schema":2,"versions":[
+                {"version":"88.0.0-rc.1","branch":"88.0.x"},
+                {"version":version,"branch":branch},
+                {"version":"0.0.1","branch":"0.0.x"}
             ]})
             .to_string()
             .into_bytes();
             routes.insert(format!("{INDEX}.sig"), (200, sign(&index, "index.json")));
             routes.insert(INDEX.into(), (200, index));
+            let path = format!("/itinavis.com/updates/v{version}/metadata.json");
+            let metadata = json!({"schema":1, "version":version, "branch":branch,
+                "notes":{"en":"New tabs","ru":"Новые вкладки"},
+                "assets":[{"name":name,"size":7,"sha256":sha(bytes)}]})
+            .to_string()
+            .into_bytes();
+            routes.insert(
+                format!("{path}.sig"),
+                (200, sign(&metadata, "metadata.json")),
+            );
+            routes.insert(path, (200, metadata));
         } else {
             let mut item = release(version, MSI);
+            item["body"] = json!("New tabs\n\nНовые вкладки");
             item["assets"][0]["digest"] = json!(format!("sha256:{}", sha(bytes)));
             routes.insert(GITHUB.into(), (200, json!([item]).to_string().into_bytes()));
         }
@@ -160,9 +173,14 @@ fn compares_both_signed_sources_by_version_and_prefers_website_on_ties() {
     let site = automatic(feed("42.10.0", "42.9.9"));
     assert_eq!(site.source, Source::Website);
     assert_eq!(site.version, Version::new(42, 10, 0));
+    assert_eq!(site.notes.text("ru"), "Новые вкладки");
+    assert_eq!(site.notes.text("en"), "New tabs");
     assert!(!site.mirror);
     let gh = automatic(feed("42.1.0", "42.2.0"));
     assert_eq!(gh.source, Source::GitHub);
+    for locale in ["ru", "en"] {
+        assert_eq!(gh.notes.text(locale), "New tabs\n\nНовые вкладки");
+    }
     let same = automatic(feed("42.1.0", "42.1.0"));
     assert_eq!(same.source, Source::Website);
     assert!(same.mirror);
@@ -210,10 +228,10 @@ fn each_source_works_alone_and_rejects_bad_signatures_and_http_failures() {
 #[test]
 fn empty_or_unsupported_signed_indexes_cannot_displace_github() {
     for index in [
-        json!({"schema":1,"versions":[]}),
-        json!({"schema":2,"versions":[{"version":"88.0.0","assets":[]}]}),
-        json!({"schema":1,"versions":[{"version":"88.0.0","assets":[]}]}),
-        json!({"schema":1,"versions":[{"version":"88.0.0-preview","assets":[]}]}),
+        json!({"schema":2,"versions":[]}),
+        json!({"schema":3,"versions":[{"version":"44.0.0","branch":"44.0.x"}]}),
+        json!({"schema":2,"versions":[{"version":"44.0.0","branch":"43.0.x"}]}),
+        json!({"schema":2,"versions":[{"version":"88.0.0-preview","branch":"88.0.x"}]}),
     ] {
         let mut routes = feed("44.0.0", "42.0.0");
         let body = index.to_string().into_bytes();
@@ -224,5 +242,29 @@ fn empty_or_unsupported_signed_indexes_cannot_displace_github() {
     let mut incomplete = feed("44.0.0", "42.0.0");
     incomplete.remove(INDEX);
     incomplete.remove(&format!("{}.sig", package(Source::GitHub, "42.0.0")));
-    assert!(matches!(run(incomplete),Ok(Some(Offer::Manual(v))) if v == Version::new(42,0,0)));
+    assert!(
+        matches!(run(incomplete),Ok(Some(Offer::Manual(v, notes))) if v == Version::new(42,0,0) && notes.text("ru")=="New tabs\n\nНовые вкладки")
+    );
+}
+
+#[test]
+fn rejects_missing_modified_or_misplaced_release_metadata() {
+    let path = "/itinavis.com/updates/v44.0.0/metadata.json";
+    let signature = format!("{path}.sig");
+    let other = feed("43.0.0", "42.0.0");
+    for invalid in ["missing", "modified", "another version"] {
+        let mut routes = feed("44.0.0", "42.0.0");
+        match invalid {
+            "missing" => {
+                routes.remove(&signature);
+            }
+            "modified" => routes.get_mut(path).unwrap().1.push(b' '),
+            _ => {
+                for key in [path, &signature] {
+                    routes.insert(key.into(), other[&key.replace("44.0.0", "43.0.0")].clone());
+                }
+            }
+        }
+        assert_eq!(automatic(routes).source, Source::GitHub, "{invalid}");
+    }
 }

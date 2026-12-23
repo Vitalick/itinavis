@@ -167,7 +167,7 @@ fn unusable_newest_release_never_disappears_or_installs_an_older_package() {
     for newest in examples {
         let list = json!([release("42.9.0", MSI), newest]);
         assert!(
-            matches!(select(list, Some(target(MSI))), Some(Candidate {version, package:None}) if version == Version::new(42,10,0))
+            matches!(select(list, Some(target(MSI))), Some(Candidate {version, package:None, ..}) if version == Version::new(42,10,0))
         );
     }
     assert!(matches!(

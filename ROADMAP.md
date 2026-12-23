@@ -88,16 +88,17 @@ On the publishing computer, `verify` signs all four packages in temporary storag
 - [x] Windows, Linux and macOS - 0.5.0 packaging tests verified all four temporary signatures, rejected a missing or mismatched key and checked existing signatures with the public key alone. A corrupted DMG signature in the simulated GitHub download blocked publication.
 - [ ] Release host - once the 0.5.0 tag and builds are ready, run `uv run packaging/distribute.py verify v0.5.0` and look for `4 update signatures`. During the release, confirm that `publish` verifies the GitHub draft automatically before making it public.
 
-### Checking stable releases and installing an update in one click
+### Checking stable releases and confirming an update
 
 **CHECKING**
 
 Check the primary update server and [GitHub releases](https://github.com/Vitalick/itinavis/releases) in parallel at startup and through **Help > Check for updates**. Show the installed version and a permanent link to the repository in **About Itinavis**.
 
-- Use the newest verified release. Prefer the primary server when versions match. If one source fails, use the other. Require HTTP 2xx, a nonempty stable release list, a matching package and a valid signature. Also verify the signature of the primary server's index.
+- Use the newest verified release. Prefer the primary server when versions match. If one source fails, use the other. Require HTTP 2xx, a nonempty stable release list, a matching package and a valid signature. On the primary server, sign the compact version and branch index and each release's metadata separately.
 
 - Compare stable `vX.Y.Z` versions numerically across release branches and pages. Ignore drafts, prereleases, Preview, RC and unrelated names, regardless of GitHub's Latest label or publication date.
-- Offer **Update to {version}** next to Search for the newest stable release. With a matching package and signature, show the same button in **About Itinavis**. Download, verify, install and restart in one click.
+- Show what changed before installation. Display the full GitHub release description or the signed website notes in the selected language. Let the user scroll and copy the notes.
+- Offer **Update to {version}** next to Search for the newest stable release. With a matching package and signature, show the same button in **About Itinavis**. Open the change list from either button. Download only after **Install and restart**. After restart, show success only when the running version matches the confirmed version.
 - If the package layout changes or files are unavailable, show the version and **Open release**. Never silently substitute a different build. If the check itself fails, offer a retry and **GitHub releases**. Keep the existing installation if verification fails.
 
 | Platform | Update method |
@@ -129,6 +130,9 @@ Check the primary update server and [GitHub releases](https://github.com/Vitalic
 - [x] macOS Apple Silicon - in `4bb548f`, a portable profile inside the app blocked startup and manual checks before either server was contacted. The warning was accessible, no installation action appeared and all 25 app files were unchanged.
 - [x] macOS Apple Silicon - with GitHub returning HTTP 503, `4bb548f` rejected a bad index signature and a modified DMG without changing the app. Retrying in About installed the signed test DMG over HTTPS and restarted 0.5.1 with the same external profile, both tabs and all 29 module states. The macOS accessibility tree exposed the error, progress and final status.
 - [x] macOS Apple Silicon - 0.5.0 moved the embedded portable profile beside the app. The backup and migrated files matched the original. With GitHub unavailable, the signed test DMG restarted 0.5.1 with both tabs and all 29 module states unchanged. FTP was still disabled in Settings and the CLI. A conflict test preserved both profiles.
+- [x] macOS Apple Silicon - in 0.5.0, scrolled the full bilingual GitHub description and cancelled without downloading the DMG. An invalid metadata signature hid the install action. With signed metadata, About showed English notes in the dark theme and Russian notes in the light theme. Confirmed from About and next to Search. Both restarts reported 0.5.1 and matched the binary in the image. A simulated version mismatch showed an error.
+- [ ] Windows - check the signed per-version metadata, localized website notes and full GitHub description in English and Russian. On portable and MSI installations, cancel before download, then confirm and verify the success message after restart.
+- [ ] Linux - check the signed per-version metadata, localized website notes and full GitHub description in English and Russian. Cancel before download, then confirm the AppImage update and verify the success message after restart.
 
 ## 0.5.1 - Workspace layout
 
