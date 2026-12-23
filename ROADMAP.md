@@ -266,11 +266,11 @@ Group the remaining actions by purpose and show only those that apply to the sel
 
 ## 0.5.3 - Terminal controls
 
-### Emoji in terminal output
+### Special symbols and emoji in the terminal
 
-Some emoji are missing from terminal output on macOS. Use a suitable system fallback when the selected font lacks a glyph. Keep adjacent characters aligned to the grid, the cursor in place and the original text intact when copied.
+On macOS, the Itinavis shell prompt shows a boxed question mark instead of the Git branch icon before `master`. Some emoji are also missing. Check Powerline symbols, shell font icons, arrows and emoji. Use a suitable installed fallback when the selected font lacks a glyph. Keep adjacent characters aligned to the grid, the cursor in place and the original text intact when copied.
 
-**Verification.** In local and SSH terminals, print single emoji and joined sequences between letters, for example `A🙂B` and `A👩‍💻B`. Check the display at different font sizes and compare the copied text with the original.
+**Verification.** Open the same Git directory in Itinavis and macOS Terminal with the same shell settings, prompt theme and font. Compare the icon before `master` and the prompt separators. In local and SSH terminals, check `AB`, `A🙂B` and `A👩‍💻B` at different font sizes. Compare the copied text with the original.
 
 ### Fewer buttons in local and SSH terminals
 
