@@ -11,7 +11,7 @@ update:
   open_releases: "GitHub releases"
   manual: "Version {version} is available. Automatic updates are unavailable. Open the release page on GitHub."
   unsupported: "You can check for updates manually for this installation."
-  profile_in_bundle: "Updating would erase a profile inside the app. Quit Itinavis, move the profile folder outside the app and reopen it with --workspace."
+  profile_in_bundle: "Update paused. Your settings are still inside the app. Quit Itinavis and move the profile to a separate folder next to the app."
   check_error: "Could not check for updates. Try again or view releases on GitHub."
   dismiss: "Dismiss"
   downloading: "Downloading and verifying the update…"

@@ -102,7 +102,7 @@ Check the primary update server and [GitHub releases](https://github.com/Vitalic
 
 | Platform | Update method |
 | --- | --- |
-| macOS | On Apple silicon, download the ARM64 DMG and replace the installed `.app` bundle in place. |
+| macOS | On Apple silicon, download the ARM64 DMG and replace the installed `.app` bundle in place. Keep portable data beside the bundle. Back up the old embedded portable profile before moving it, without overwriting another profile. |
 | Linux | Replace the current AppImage with the build for the detected architecture and preserve execute permissions. |
 | Windows portable | Extract the portable ZIP and update the application files in the same folder, preserving the portable profile and user data. |
 | Windows MSI | Run the MSI upgrade automatically without repeating the setup wizard. Keep the installation scope, folder, plugin selection and both shortcut preferences. Windows may request elevation for an all-users installation. |
@@ -128,6 +128,7 @@ Check the primary update server and [GitHub releases](https://github.com/Vitalic
 - [ ] Linux - with the updated 0.5.0 UI, use a screen reader in About to check the installed version, the update result and the error for an invalid signature.
 - [x] macOS Apple Silicon - in `4bb548f`, a portable profile inside the app blocked startup and manual checks before either server was contacted. The warning was accessible, no installation action appeared and all 25 app files were unchanged.
 - [x] macOS Apple Silicon - with GitHub returning HTTP 503, `4bb548f` rejected a bad index signature and a modified DMG without changing the app. Retrying in About installed the signed test DMG over HTTPS and restarted 0.5.1 with the same external profile, both tabs and all 29 module states. The macOS accessibility tree exposed the error, progress and final status.
+- [x] macOS Apple Silicon - 0.5.0 moved the embedded portable profile beside the app. The backup and migrated files matched the original. With GitHub unavailable, the signed test DMG restarted 0.5.1 with both tabs and all 29 module states unchanged. FTP was still disabled in Settings and the CLI. A conflict test preserved both profiles.
 
 ## 0.5.1 - Workspace layout
 

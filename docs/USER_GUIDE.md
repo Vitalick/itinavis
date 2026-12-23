@@ -37,7 +37,7 @@ The [plugin guide](../PLUGINS.md) covers installation, dependencies and the two 
 - **macOS** - open the DMG and drag Itinavis from the left onto the **Applications** shortcut on the right. Check that Itinavis appears in `/Applications`, then eject the image. This build lacks Developer ID signing and Apple notarization. Find the CLI in `Itinavis.app/Contents/MacOS/`.
 - **Linux** - allow execution in file properties or run `chmod +x Itinavis-*.AppImage`, then open the AppImage. Pass `--cli` for the command line. If FUSE is unavailable, pass `--appimage-extract-and-run` first.
 
-The portable ZIP selects its own profile automatically. When running from an ordinary writable directory, `--portable` keeps data beside the executable. Use `itinavis-ui --workspace "D:\Itinavis\Lab"` to select a separate directory. Both options also work in [Itinavis CLI](../crates/itinavis-cli/README.md). Custom workspaces keep their own SSH host trust file, settings, connections, bookmarks and viewer associations. External AWS profiles, rclone connections and SSH agents belong to the operating system.
+The portable ZIP selects its own profile automatically. When running from an ordinary writable directory, `--portable` keeps data beside the application. Use `itinavis-ui --workspace "D:\Itinavis\Lab"` to select a separate directory. Both options also work in [Itinavis CLI](../crates/itinavis-cli/README.md). Custom workspaces keep their own SSH host trust file, settings, connections, bookmarks and viewer associations. External AWS profiles, rclone connections and SSH agents belong to the operating system.
 
 On macOS, use **⌘T** and **⌘W** for tabs, **⌘N** for a new window, **⌥⌘W** to detach a tab, **⌘1** through **⌘0** to select a tab, **⌘F** for search, **Ctrl+Q** or **⌘Y** for quick view and **⌥⌘S** for servers. **⌘↑** opens the parent folder, **⌘[** goes back and **⌘]** goes forward. Press **⌘,** for settings, **⌘M** to minimize the window and **⌘Q** to quit Itinavis. You can cancel quitting if a window has unsaved edits, live sessions or active transfers. In the terminal, **⌘C** copies a selection and **⌘V** pastes. Control sequences such as **⌃C** and Tab go to the shell.
 
@@ -45,11 +45,13 @@ On macOS, use **⌘T** and **⌘W** for tabs, **⌘N** for a new window, **⌥�
 
 Use an installed MSI, an extracted portable ZIP, a writable AppImage or an installed Apple Silicon app. Connect to the internet. Itinavis checks for stable releases at startup. The example shows a test update from 0.5.0 to 0.5.1.
 
-**If your profile is inside the Mac app**, move it before updating, including before replacing the app manually. An update replaces the entire `.app`. The default Mac profile is already outside it.
+**Portable profiles on Mac**
 
-1. Quit Itinavis and back up the profile. For `--portable`, open **Show Package Contents** in the Finder context menu for Itinavis and locate `Contents/MacOS/data`. For `--workspace`, locate the folder you specified.
-2. Move the entire profile folder outside the app, for example to `~/Itinavis Data`. Choose a new location so you do not overwrite another profile.
-3. Start the app with the new path, for example `/Applications/Itinavis.app/Contents/MacOS/itinavis-ui --workspace "$HOME/Itinavis Data"`. Check your tabs, then press **⌘,** and select **Plugins**. Use the same command for subsequent launches.
+The default profile is already outside the app. These steps apply only if you use `--portable`.
+
+1. Quit other copies of Itinavis. In a writable folder, launch `Itinavis.app/Contents/MacOS/itinavis-ui --portable`. The app and CLI share `Itinavis Data` next to `Itinavis.app`. Keep that folder when moving the app.
+2. If the old profile is still in `Contents/MacOS/data`, the first portable launch makes and verifies a backup in `Itinavis Backup-…/data` beside the app, then moves the original profile to `Itinavis Data`. Check your tabs and **Settings > Plugins** before updating. To restore a backup, quit the app, rename the current data folder and copy the backed-up `data` folder to `Itinavis Data`.
+3. If both profiles exist or the backup fails, Itinavis keeps the embedded profile and pauses updates. Quit the app, move the other folder aside or check write access and disk space, then retry. Before replacing an older app manually in Finder, use **Show Package Contents** and move any embedded profile outside the app first. For a custom profile, select its new location with `--workspace`.
 
 **To check for and install an update**
 

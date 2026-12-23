@@ -1,6 +1,8 @@
 //! Storage for Itinavis preferences, connection profiles and folder bookmarks.
 
 pub mod bookmarks;
+mod portable;
+pub use portable::portable_dir;
 
 use std::{
     fs,
@@ -56,15 +58,6 @@ pub fn configure_workspace(explicit: Option<PathBuf>) -> io::Result<()> {
         set_workspace(root.join("data"))?;
     }
     Ok(())
-}
-
-/// Return the data directory beside the portable launcher.
-pub fn portable_dir() -> io::Result<PathBuf> {
-    let exe = std::env::current_exe()?;
-    let dir = portable_root(&exe)
-        .or_else(|| exe.parent())
-        .ok_or(io::ErrorKind::NotFound)?;
-    Ok(dir.join("data"))
 }
 
 #[test]

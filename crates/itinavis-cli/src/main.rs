@@ -46,7 +46,7 @@ fn cli() -> Command {
         .version(env!("CARGO_PKG_VERSION"))
         .about("File operations and synchronization. All output is JSON. Review changes before applying.")
         .arg(Arg::new("workspace").long("workspace").value_name("DIRECTORY").global(true).conflicts_with("portable"))
-        .arg(flag("portable","Use the workspace next to this executable").global(true))
+        .arg(flag("portable","Use the portable profile beside the application").global(true))
         .subcommand_required(true)
         .subcommand(api::command())
         .subcommand(Command::new("plugins").about("List installed modules, dependencies and load errors"))
