@@ -84,7 +84,7 @@ Publish a signature for each update package (DMG, AppImage, portable ZIP and MSI
 
 Verify the signatures of all four packages in the GitHub release draft before publication. For MSI, verify the update signature independently of whether Windows trusts the installer certificate.
 
-- [x] Windows and Linux - 0.5.0 packaging tests rejected missing or incorrect signatures for all four draft packages and a renamed signed MSI.
+- [x] Windows, Linux and macOS - 0.5.0 packaging tests rejected missing or incorrect signatures for all four draft packages and a renamed signed MSI.
 - [ ] Release host - before publication, download the real GitHub draft and verify all four assets and their signatures. Requires the tag and release authorization.
 
 ### Checking GitHub releases and installing an update in one click
@@ -110,7 +110,8 @@ Check [GitHub Releases](https://github.com/Vitalick/itinavis/releases) in the ba
 - [x] Windows Sandbox - the per-user MSI update worker installed a signed local 0.5.1 over 0.5.0 and restarted in the same custom folder with 18 modules, private desktop shortcut and unchanged profile data.
 - [x] Windows Sandbox - all-users 0.5.0 upgraded to a signed local 0.5.1, preserving the custom folder, 18 modules, public Start shortcut and profile. Both MSI tests invoked the update worker from the test build.
 - [x] Windows Sandbox - portable 0.4.6 to 0.5.0 to 0.5.1 without a system runtime kept data and disabled FTP. Search and Help > Check for updates > Update both restarted the portable app. Missing and invalid signatures left the installation unchanged.
-- [ ] macOS Apple Silicon - replace the previous app with 0.5.0, update from a signed test DMG, confirm restart, path, version, profile and plugins. Try missing and invalid signatures and confirm the current app still opens.
+- [x] macOS Apple Silicon - manually replacing 0.4.6 with 0.5.0 kept both tabs, the external profile and all 29 module states, including disabled FTP.
+- [x] macOS Apple Silicon - 0.5.0 blocked an update with a portable profile inside the app. After moving the profile outside and launching with `--workspace`, About installed a signed local 0.5.1 DMG. The same path, two tabs, marker file, plugin settings and disabled FTP survived the restart.
 
 ## 0.5.1 - Workspace layout
 

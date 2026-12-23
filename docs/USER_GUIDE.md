@@ -45,6 +45,14 @@ On macOS, use **⌘T** and **⌘W** for tabs, **⌘N** for a new window, **⌥�
 
 Use an installed MSI, an extracted portable ZIP, a writable AppImage or an installed Apple Silicon app. Connect to the internet. Itinavis checks for stable releases on GitHub at startup. The example shows a test update from 0.5.0 to 0.5.1.
 
+**If your profile is inside the Mac app**, move it before updating, including before replacing the app manually. An update replaces the entire `.app`. The default Mac profile is already outside it.
+
+1. Quit Itinavis and back up the profile. For `--portable`, open **Show Package Contents** in the Finder context menu for Itinavis and locate `Contents/MacOS/data`. For `--workspace`, locate the folder you specified.
+2. Move the entire profile folder outside the app, for example to `~/Itinavis Data`. Choose a new location so you do not overwrite another profile.
+3. Start the app with the new path, for example `/Applications/Itinavis.app/Contents/MacOS/itinavis-ui --workspace "$HOME/Itinavis Data"`. Check your tabs, then press **⌘,** and select **Plugins**. Use the same command for subsequent launches.
+
+**To check for and install an update**
+
 1. Open **Help > About Itinavis** to see the installed version. Click **Check for updates** there or choose **Help > Check for updates**.
 2. Save your changes, finish transfers and close active sessions. Click **Update to 0.5.1** next to Search or in **About Itinavis**. The button appears only when a newer package is available. Windows may request administrator rights for an all-users installation.
 3. After the automatic restart, check the version in **About Itinavis** and the selection in **Settings > Plugins**. The installation location and profile stay the same. If the signature is missing or invalid, Itinavis explains the problem and keeps the current installation.

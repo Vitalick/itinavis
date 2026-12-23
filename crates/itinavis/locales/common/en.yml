@@ -6,6 +6,7 @@ update:
   updating: "Updating…"
   current: "No updates available."
   unsupported: "Automatic updates are unavailable for this installation."
+  profile_in_bundle: "Updating would erase a profile inside the app. Quit Itinavis, move the profile folder outside the app and reopen it with --workspace."
   check_error: "Could not check for updates. Check your connection and try again."
   dismiss: "Dismiss"
   downloading: "Downloading and verifying the update…"
