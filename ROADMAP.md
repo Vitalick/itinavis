@@ -6,172 +6,11 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.4.x | Confirmation and terminal settings | [0.4.6](#046---confirmation-and-terminal-settings) **CHECKING** |
 | 0.5.x | Installation, updates, workspace, connections, editor and disk usage | [0.5.0](#050---installation-and-updates) · [0.5.1](#051---workspace-layout) · [0.5.2](#052---server-management) · [0.5.3](#053---terminal-controls) · [0.5.4](#054---editor-and-disk-usage-improvements) · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 
 [Possible issues](#possible-issues) · [Plans without a target version](#plans-without-a-target-version)
-
-## 0.4.6 - Confirmation and terminal settings
-
-**CHECKING**
-
-- [x] Windows 11 - 0.4.6 passed 989 workspace tests and seven additional tests with loopback OpenSSH, including PowerShell and SSH scrollback. All 20 external plugins were ready.
-- [x] Linux - 0.4.6 on Debian 12 under X11 in Docker passed 961 workspace tests and six loopback OpenSSH tests. All 18 external plugins were ready.
-- [x] Windows 11 and Linux - 0.4.6 passed 22 packaging tests, including a check for every local screenshot linked from both installed guides.
-- [x] macOS 26.3.1 (Apple silicon) - on `baa95f5`, `cargo test --locked --workspace --all-features` passed 971 distinct tests, including all six new terminal tests. They covered SSH profile settings, encoding changes, wrapped selections and prompt position after resizing. The suite marked 38 tests as ignored.
-- [x] macOS - `baa95f5` passed all 23 packaging tests, including the native AppKit check for the Applications alias and verification of all screenshots linked from the installed English and Russian guides.
-- [x] macOS 26.3.1 (Apple silicon) - 0.4.6 passed 966 workspace tests and 23 packaging tests, including Foundation and AppKit. **Settings > Plugins** showed all 18 external modules loaded, including SSH and SFTP.
-- [x] macOS - 0.4.6 passed six additional tests against an isolated local OpenSSH server. They covered port forwarding, output on disconnect, SSH channel modes, SFTP transfers and deletion confirmation. Verified the preview DMG, its checksum and the app’s ad hoc signature.
-
-### Dim inline suggestions from command history
-
-**DONE**
-
-In PowerShell, the suggested suffix from command history blends into the typed text in the light theme and looks even brighter than the input in the dark theme. Honor reduced intensity (`SGR 2`) and its reset (`SGR 22`) when rendering text from any shell. PowerShell suggestions should appear muted gray and remain readable. Preserve colors that shells set explicitly. Once accepted, the text should use normal command highlighting.
-
-**Verification.** In both light and dark themes, run `echo itinavis-history`, then type only `echo itin`. Compare the suggested `avis-history` suffix with another terminal using the same shell settings. Accept the suggestion, then repeat and dismiss it. In both cases, subsequent input should appear at normal intensity.
-
-| Shell | Test setup | Rendering before the fix |
-| --- | --- | --- |
-| PowerShell on Windows | PSReadLine 2.4.5 with inline history predictions (`History`, `InlineView`) | The terminal receives the dim attribute but drops it when rendering. |
-| Bash on Linux | History suggestions via `ble.sh` | The suggestion has distinct text and background colors. |
-| Zsh on Linux | History suggestions via `zsh-autosuggestions` | The suggestion appears gray in both themes. |
-
-- [x] Windows 11 - 0.4.6 received the PSReadLine 2.4.5 inline history sequence through ConPTY. Rendering tests verified dim text and the return to normal intensity in both themes.
-- [x] Linux - on Debian 12 with `ble.sh` in Bash and `zsh-autosuggestions` in Zsh, the suggested suffix stayed distinct from typed text in both themes. The 0.4.6 tests covered SGR 2 and 22.
-- [x] macOS - in 0.4.6 Zsh showed a readable gray `avis-history` on both light and dark backgrounds. Accepting it with **Right** or clearing the line with **Ctrl+U** restored normal intensity. Tests covered SGR 2 and 22.
-
-### Reason a terminal session ended
-
-**DONE**
-
-An unexpected disconnect can leave the user with only “Shell disconnected”. Keep an explanation of why the session ended in the terminal tab alongside its last output.
-
-- When the shell exits, show the exit code and distinguish a normal exit from an error. If a signal terminated the process, name it when known.
-- When a connection drops, show the reported reason, such as a timeout or a disconnect initiated by the server. If the cause is unknown, identify what closed and which details are missing, for example “SSH channel closed. The server provided no reason or exit code.”
-
-**Verification.** Run `exit 0` and `exit 7` in separate local sessions. The first should indicate a normal exit and the second an error with code `7`. In a test SSH session, compare a shell exit with a connection loss that provides no exit status. After the disconnect, keep the last output visible and show the available details about the connection loss.
-
-- [x] Windows 11 - 0.4.6 showed the exit code for local shells. On loopback OpenSSH, `exit 23` reported code 23. After a connection loss, the last output remained visible and the exit code was unknown.
-- [x] Linux - 0.4.6 distinguished normal exit, error and signal. The OpenSSH test preserved the final line when the connection dropped.
-- [x] macOS - in 0.4.6 separate local tabs retained `final-output` and distinguished exit codes 0 and 7 from signal 9. OpenSSH returned 23 on exit. Interrupting the connection preserved `last-output` without an exit code.
-
-### Confirmations for closing a tab, closing a window and quitting
-
-**DONE**
-
-Itinavis currently asks for confirmation each time users click × on a terminal tab or close a window with active sessions. In **Settings > Tabs and shortcuts**, let users turn three prompts off and back on independently. Keep all three enabled by default.
-
-| Setting | When it applies |
-| --- | --- |
-| **Confirm closing a tab** | Closing one tab. Keep the separate confirmation for closing several tabs together. |
-| **Confirm closing a window** | Closing one window while other Itinavis windows remain open. |
-| **Confirm quitting the application** | Closing the last window or choosing **Quit Itinavis**. Ask once when quitting, even with multiple windows open. |
-
-Add a **Don't ask again** checkbox to each of the three dialogs. If the user ticks it and confirms the action, disable only that prompt. Keep the choice across restarts. Cancelling leaves the setting unchanged.
-
-Preserve the protections for pinned tabs and locked terminals. Even with window or quit confirmation disabled, warn separately before discarding unsaved edits or cancelling unfinished transfers.
-
-**Verification.** On macOS, open two windows with active SSH sessions. Disable window close confirmation and press `⌘Q`. The quit prompt should appear once. Tick the checkbox and cancel. Both windows should remain open and pressing `⌘Q` again should bring back the prompt.
-
-- [x] Windows 11 and Linux - 0.4.6 GPUI tests verified independent prompts, cancellation, persistence, the separate multiple-tab prompt and protections for pinned tabs, locked terminals, unsaved edits and active transfers.
-- [x] macOS - in 0.4.6 with two SSH windows and window confirmation off, **⌘Q** showed one prompt. After ticking **Don't ask again** and pressing **Esc**, both shells kept their process IDs. **⌘Q** showed a single prompt again.
-- [x] macOS - in 0.4.6 GPUI verified that each [close action](docs/USER_GUIDE.md#close-confirmations) saves its own choice and preserves the safeguards for multiple tabs, pinned tabs, locked terminals, unsaved edits and transfers. After an application restart all three saved choices appeared in settings. Re-enabling them restored the quit prompt.
-
-### Focus the close confirmation in an inactive window
-
-**DONE**
-
-Clicking the red close button in an inactive macOS window can show the confirmation while another app still has keyboard focus. When a user clicks the window's close button and confirmation is required, activate that Itinavis window and focus the dialog immediately. Keep the existing confirmation settings and return focus to the previous control on cancellation.
-
-**Verification.** On macOS, leave a session open, switch to another application and click the red close button without first activating Itinavis. Press `Esc` immediately. The dialog should close and the session should remain open. Repeat with two Itinavis windows and check that only the targeted window receives focus. Check the equivalent title bar action on Windows and Linux.
-
-- [x] Windows 11 - in 0.4.6 with two CMD windows, `WM_CLOSE` activated the requested window and its dialog. **Esc** dismissed the dialog and kept both sessions open.
-- [x] Linux - on Debian 12 under X11, closing an inactive window focused its dialog. After **Esc** the terminal accepted input again. The 0.4.6 GPUI tests also verified focus restoration.
-- [x] macOS - `fed6ee6`, manual verification passed. Closing an inactive window focused the dialog. **Esc** preserved the session and restored focus, including with two windows.
-
-### Confirming permanent deletion with the keyboard
-
-**DONE**
-
-After pressing `F8` or `Delete`, users currently have to tick a checkbox to confirm permanent deletion. Remove that requirement.
-
-- Show the dialog by default and list the affected files and folders. Make the **Confirm** button and the warning that deletion cannot be undone prominent. Once the list is ready, focus **Confirm** so a single press of `Enter` confirms deletion. `Esc` cancels.
-- Add an optional **Don't ask again for permanent deletion** checkbox, initially unchecked. Let users reach it with `Tab` and toggle it with `Space`. Save the choice only when they confirm.
-- Add **Confirm permanent deletion** to **Settings > Transfers and deletion**. Selecting **Don't ask again** turns this setting off. Users can turn it off or back on in settings. Save the choice across restarts.
-- When confirmation is off, skip the dialog for permanent deletion. Keep the current choice of deletion method and the preflight checks. If moving items to the trash fails, stop the operation.
-
-**Verification.** On an SFTP server without trash support, select a disposable test file, press `F8`, tick the checkbox and press `Esc`. The file should remain and the next attempt should still prompt. Tick the checkbox again and confirm with `Enter`. After restarting Itinavis, press `F8` on another test file. It should be deleted without a prompt. Turn confirmation back on in settings and check that the prompt returns.
-
-- [x] Windows 11 and Linux - 0.4.6 with loopback OpenSSH verified **Tab**, **Space**, **Esc**, **Enter**, persistence and restoring the SFTP prompt. Preflight still ran with confirmation off.
-- [x] macOS - in 0.4.6 on loopback SFTP, **F8**, **Tab**, **Space**, **Esc** kept the file and prompt. Repeating with **Enter** deleted the file and saved the choice. After restarting, **F8** deleted a second test file without prompting. Re-enabling confirmation restored the prompt for a third file.
-- [x] macOS - in 0.4.6 **F8** offered the trash for a local file. With `.Trash` unavailable in a temporary home folder, the operation stopped and the file remained in place.
-
-### Default terminal font size
-
-**DONE**
-
-On macOS, large terminal text can leave too few rows and columns visible. Users need a shared font size with optional overrides for SSH.
-
-- Keep one **Font size** control in **Settings > Terminal > Terminal profiles > Font**. Let users choose a size from 8 to 96 pixels, preview sample text and restore the default. Save the choice across restarts.
-- Apply the size to open and new local and SSH terminals without reconnecting. An explicit size in an SSH profile takes precedence over the server list defaults, which take precedence over the application setting. Show which setting determines the size when an override applies.
-
-- [x] Windows 11 and Linux - 0.4.6 tests checked the 8 to 96 pixel limits, persistence, reset to 14 pixels and the precedence of profile, server list and application settings.
-- [x] macOS - before system size detection was added to 0.4.6, the preview followed the 8 and 96 px limits, reset returned to 14 px and 12 px persisted across restart. Open and new tabs showed 10 px from application settings, 15 px from server list defaults and 20 px from the SSH profile. Changing the sizes preserved the SSH shell process IDs.
-
-### Quick font size changes in a terminal tab
-
-**CHECKING**
-
-Let users enlarge, reduce or reset text directly in the active terminal. Show these actions, their shortcuts and the current size in the terminal context menu. Changes apply only to that tab. Reset restores the size from the profile or settings.
-
-| Action | macOS | Windows and Linux |
-| --- | --- | --- |
-| Increase font size | `⌘+` or `⌘=` | `Ctrl++` or `Ctrl+=` |
-| Decrease font size | `⌘-` | `Ctrl+-` |
-| Reset font size | `⇧⌘0` | `Ctrl+0` |
-| Adjust with the mouse wheel or trackpad | Hold `⌘` and scroll | Hold `Ctrl` and scroll |
-| Pinch on a trackpad without modifier keys | Spread two fingers to enlarge, pinch to reduce | Same on Windows when the trackpad reports the gesture |
-
-After a long `history` listing, fill newly available rows with earlier output when the font gets smaller. Keep the prompt at the bottom when following live output and retain the visible line while reading scrollback. Rewrap long lines to the new width and restore them when the size is reset. Preserve redraws in full-screen programs such as `htop`.
-
-Keep `⌘0` for tab selection on macOS. Handle zoom gestures locally without sending input to the shell or scrolling terminal history. Recalculate rows and columns so the cursor and selection stay aligned with the text.
-
-**Verification.** On macOS, open a local terminal and an SSH tab with a profile-specific size side by side. Reduce the application font size. More text should fit in the local pane while the SSH tab keeps its size. Zoom the SSH tab and reset it. The profile size should return without interrupting the session or changing the local pane.
-
-- [x] Windows 11 and Linux - 0.4.6 tests verified shortcuts, scrolling with a modifier, grid size, selection, cursor position and reset. In a Linux terminal, `stty size` changed from 10 × 112 to 9 × 98 after zooming in and returned to 10 × 112 after reset.
-- [x] macOS - `fed6ee6`, scrolling with **⌘** on the trackpad resized only the current terminal. GPUI tested pixel and wheel events in 0.4.6. In the app **⌘=**, **⌘+**, **⌘-** and **⇧⌘0** changed `stty size` from 22 × 46 to 21 × 43, 21 × 41, 21 × 43 and back to 22 × 46. The selection, cursor and local pane stayed intact. **⌘0** selected the tenth tab without resetting its size.
-- [x] Windows 11 - in 0.4.6 after 200 lines in CMD, shrinking the font showed earlier lines above the prompt. After enlarging and resetting the grid, lines 180 to 200 appeared once, the colored last line wrapped and the prompt stayed at the bottom. The last line and prompt returned from the alternate screen. Tests kept the selection on the same text through reflow.
-- [x] Linux - 0.4.6 on Debian 12 under X11 kept the selection on `1234` in a wrapped line after zooming from 14 to 12 to 21 pixels and resetting. Earlier lines filled the extra space. The last line and prompt returned after resizing in `htop` and pressing **q**.
-- [x] macOS - in 0.4.6, after `history 1` in Zsh, reducing the font from 14 to 12 pixels filled the available rows with earlier commands. Long lines wrapped at 24 pixels. Reset kept entry 100 and the prompt at the bottom without further input. After resizing in `htop`, pressing `q` restored the shell history.
-- [x] macOS - in 0.4.6 a GPUI test with pinch events for macOS and Windows verified small movements, cancellation, reset, the visible history line and no input in a full-screen application with mouse capture.
-- [x] macOS - `fed6ee6`, manual checks passed for pinching in both directions and resetting. Only the selected terminal resized, without scrolling history or sending input.
-- [x] Windows 11 - 0.4.6 handled simulated pinch events in both directions in live PowerShell and SSH sessions. **Ctrl+0** restored the original grid. History stayed at the bottom and `echo zoom-ok` ran in both sessions.
-- [ ] Windows 11 - the physical gesture is still unverified. On a compatible touchpad, pinch over an SSH tab in both directions. Only that tab should resize without scrolling history or sending input. Reset with **Ctrl+0**.
-
-### Terminal appearance profiles
-
-**DONE**
-
-Pick a preset or save a custom design for the application and individual SSH connections. Preview the background, image, font, spacing, text, selection, normal and bright ANSI colors and cursor together. On macOS use the system terminal font size at first launch and on reset. Keep explicit values and fall back to 14 if unavailable.
-
-Group controls under **Colors**, **Font** and **Cursor**. Users can edit or remove built-in profiles. **Default profiles** restores the original list and clears custom profiles. Users can cancel before applying changes.
-
-- [x] macOS - in 0.4.6 the system font panel changed Fira Code 16 to Menlo 18. Reset restored the deleted Solid Colors profile and the system size of 11. Zoom changed the Zsh grid. The SSH editor test verified applying and cancelling changes in a single dialog.
-- [x] Windows 11 - 0.4.6 used the default size of 14 px. CMD displayed Consolas, the selected image, a bar cursor and normal and bright ANSI red. A profile test restored a separate SSH font, image, cursor and ANSI palette without changing the defaults.
-- [x] Linux - 0.4.6 on X11 started at 14 px. Applying Liberation Mono at 15 px, a background image and a bar cursor updated the active terminal. Both ANSI reds were visible. The SSH profile kept its own appearance after reload.
-
-### Terminal encodings
-
-**DONE**
-
-Choose which encodings appear in the terminal profile menu. Decode output and encode input for local and SSH sessions. Keep UTF-8 as the default and preserve control sequences and raw recording bytes.
-
-- [x] macOS - in 0.4.6 checked Windows-1251 selection, menu reset and round-trip Cyrillic text with ANSI in a loopback test session.
-- [x] Windows 11 - in 0.4.6 the settings test saved IBM866, kept UTF-8 available and restored the default list. A terminal test switched encodings in both directions and preserved the Cyrillic text.
-- [x] Linux - in 0.4.6 the SSH profile retained Shift JIS after reload. The terminal test received UTF-8, IBM866 and Shift JIS one byte at a time and preserved the earlier text.
 
 ## 0.5.0 - Installation and updates
 
@@ -453,6 +292,14 @@ Let agents list saved commands, run a command in one or more explicitly selected
 **Verification.** Open three terminals. Ask an agent to run `hostname` in two of them and switch to the third tab before confirming. The agent should receive two results labeled by session. The third terminal should receive no input. Repeat and decline the request to check that no command runs.
 
 ## Possible issues
+
+### Pinch to zoom in a terminal on Windows
+
+**CHECKING**
+
+Simulated pinch gestures worked in both directions in live PowerShell and SSH sessions. Pressing `Ctrl+0` restored the original grid. The manual check requires a touchpad that supports pinch to zoom.
+
+- [ ] Windows 11 - open a local terminal and an SSH tab side by side. Point at the SSH terminal and pinch and spread two fingers without modifier keys. Only the SSH text should resize, without scrolling history or sending input to the shell. Press `Ctrl+0` and check that the profile font size returns.
 
 ### Terminal scrolling on Windows trackpads
 
