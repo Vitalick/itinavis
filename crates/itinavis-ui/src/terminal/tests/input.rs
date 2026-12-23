@@ -152,6 +152,86 @@ async fn terminal_font_size_wheel_stays_local_with_scrollback_and_mouse_capture(
 }
 
 #[gpui_kit::test]
+async fn terminal_pinch_reflows_history_without_sending_input(cx: &mut TestAppContext) {
+    use gpui_kit::{PinchEvent, PlatformInput, TouchPhase};
+    let term = focused_terminal(cx, OperatingSystem::Mac).await;
+    for os in [OperatingSystem::Mac, OperatingSystem::Windows] {
+        cx.set_platform_info(PlatformInfo { os, ..MAC });
+        cx.update_window(term.window, |_, win, cx| {
+            win.render_frame(cx);
+            win.simulate_next_frame(cx);
+            let position = win.find("terminal-screen").bounds().center();
+            let pinch = |win: &mut gpui_kit::Window, cx: &mut gpui_kit::App, phase, delta| {
+                win.dispatch_event(
+                    PlatformInput::Pinch(PinchEvent {
+                        position,
+                        delta,
+                        phase,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                win.render_frame(cx);
+                win.simulate_next_frame(cx);
+            };
+            term.shell.update(cx, |s, _| {
+                for n in 1..=100 {
+                    s.parser.process(format!("line {n}\r\n").as_bytes());
+                }
+                s.parser.process(b"$ ");
+                s.parser.screen_mut().set_scrollback(20);
+            });
+            let pixels = |cx: &gpui_kit::App| term.shell.read(cx).appearance.size.pixels();
+            let screen = |cx: &gpui_kit::App| term.shell.read(cx).parser.screen().clone();
+            let before = screen(cx);
+            let first = before.rows(0, 20).next();
+            assert_eq!(pixels(cx), 14);
+            pinch(win, cx, TouchPhase::Started, 0.);
+            for _ in 0..10 {
+                pinch(win, cx, TouchPhase::Moved, 0.02);
+            }
+            pinch(win, cx, TouchPhase::Ended, 0.);
+            assert_eq!(pixels(cx), 17);
+            let smaller = screen(cx).size();
+            assert!(
+                smaller.0 < before.size().0 && smaller.1 < before.size().1,
+                "{:?} -> {smaller:?} on {os:?}",
+                before.size()
+            );
+            assert_eq!(screen(cx).rows(0, 20).next(), first);
+            term.shell
+                .update(cx, |s, _| s.parser.screen_mut().set_scrollback(0));
+            pinch(win, cx, TouchPhase::Started, -0.3);
+            pinch(win, cx, TouchPhase::Ended, 0.);
+            assert_eq!(pixels(cx), 12);
+            let resized = screen(cx);
+            assert!(resized.size().0 > before.size().0);
+            assert_eq!(resized.cursor_position(), (resized.size().0 - 1, 2));
+            assert!(resized.contents().ends_with("line 100\n$ "));
+            term.shell
+                .update(cx, |s, _| s.parser.process(b"\x1b[?1049h\x1b[?1000h"));
+            pinch(win, cx, TouchPhase::Started, 0.5);
+            assert_eq!(pixels(cx), 18);
+            pinch(win, cx, TouchPhase::Cancelled, 0.);
+            assert_eq!(pixels(cx), 12);
+            term.shell
+                .update(cx, |s, _| s.parser.process(b"\x1b[?1000l\x1b[?1049l"));
+            win.press(
+                if os == OperatingSystem::Mac {
+                    "cmd-shift-0"
+                } else {
+                    "ctrl-0"
+                },
+                cx,
+            );
+            assert_eq!(pixels(cx), 14);
+            assert!(term.received.is_empty());
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
 async fn horizontal_shortcuts_reach_only_the_focused_shell(cx: &mut TestAppContext) {
     let term = focused_terminal(cx, OperatingSystem::Mac).await;
     for os in [

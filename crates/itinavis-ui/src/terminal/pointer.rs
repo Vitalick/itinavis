@@ -32,7 +32,15 @@ pub(super) struct Pointer {
     speed: ScrollSpeed,
     remainder: f64,
     zoom_remainder: f32,
+    pinch: Option<Pinch>,
     alternate: bool,
+}
+
+struct Pinch {
+    initial: u16,
+    // Keep fractional pixels across events. Rounding each small delta
+    // separately makes a slow pinch appear to do nothing.
+    pixels: f32,
 }
 
 impl Pointer {
@@ -263,6 +271,45 @@ impl Shell {
                 event.modifiers,
                 cx,
             );
+        }
+    }
+
+    pub(super) fn pinch(&mut self, event: &PinchEvent, win: &mut Window, cx: &mut Context<Self>) {
+        win.prevent_default();
+        cx.stop_propagation();
+        self.pointer.remainder = 0.;
+        self.pointer.zoom_remainder = 0.;
+        if self.locked() {
+            self.pointer.pinch = None;
+            return;
+        }
+        let current = self.appearance.size.pixels();
+        let mut pinch = self
+            .pointer
+            .pinch
+            .take()
+            .filter(|_| event.phase != TouchPhase::Started)
+            .unwrap_or(Pinch {
+                initial: current,
+                pixels: f32::from(current),
+            });
+        let target = if event.phase == TouchPhase::Cancelled {
+            pinch.initial
+        } else {
+            if event.delta.is_finite() {
+                pinch.pixels = (pinch.pixels * (1. + event.delta)).clamp(
+                    f32::from(*FontSize::RANGE.start()),
+                    f32::from(*FontSize::RANGE.end()),
+                );
+            }
+            let target = pinch.pixels.round() as u16;
+            if event.phase != TouchPhase::Ended {
+                self.pointer.pinch = Some(pinch);
+            }
+            target
+        };
+        if target != current {
+            self.zoom(Zoom::Step(target as i16 - current as i16), cx);
         }
     }
 

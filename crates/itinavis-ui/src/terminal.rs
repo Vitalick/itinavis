@@ -1046,6 +1046,7 @@ impl Render for Shell {
             .on_mouse_move(cx.listener(Self::motion))
             .on_key_down(cx.listener(Self::key))
             .on_scroll(cx.listener(Self::scroll))
+            .on_pinch(cx.listener(Self::pinch))
             .child(if closed {
                 self.final_output(output, line_height).into_any_element()
             } else {

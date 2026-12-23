@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.4.x | Confirmation and terminal settings | [0.4.6](#046---confirmation-and-terminal-settings) **IN PROGRESS** |
+| 0.4.x | Confirmation and terminal settings | [0.4.6](#046---confirmation-and-terminal-settings) **CHECKING** |
 | 0.5.x | Installation, updates, workspace, connections, editor and disk usage | [0.5.0](#050---installation-and-updates) · [0.5.1](#051---workspace-layout) · [0.5.2](#052---server-management) · [0.5.3](#053---terminal-controls) · [0.5.4](#054---editor-and-disk-usage-improvements) · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
@@ -15,11 +15,11 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 ## 0.4.6 - Confirmation and terminal settings
 
-**IN PROGRESS**
+**CHECKING**
 
 - [x] Windows 11 - 0.4.6 passed 963 workspace tests and 21 packaging tests. All 20 external plugins were ready.
 - [x] Linux - 0.4.6 on Debian 12 under X11 in Docker passed 935 workspace tests and 21 packaging tests. All 18 external plugins were ready.
-- [x] macOS 26.3.1 (Apple silicon) - 0.4.6 passed 945 workspace tests and 22 packaging tests, including Foundation and AppKit. **Settings > Plugins** showed all 18 external modules loaded, including SSH and SFTP.
+- [x] macOS 26.3.1 (Apple silicon) - 0.4.6 passed 951 workspace tests and 23 packaging tests, including Foundation and AppKit. **Settings > Plugins** showed all 18 external modules loaded, including SSH and SFTP.
 
 ### Dim inline suggestions from command history
 
@@ -119,7 +119,7 @@ On macOS, large terminal text can leave too few rows and columns visible. **Sett
 
 ### Quick font size changes in a terminal tab
 
-**IN PROGRESS**
+**CHECKING**
 
 Let users enlarge, reduce or reset text directly in the active terminal. Show these actions, their shortcuts and the current size in the terminal context menu. Changes apply only to that tab. Reset restores the size from the profile or settings.
 
@@ -129,6 +129,7 @@ Let users enlarge, reduce or reset text directly in the active terminal. Show th
 | Decrease font size | `⌘-` | `Ctrl+-` |
 | Reset font size | `⇧⌘0` | `Ctrl+0` |
 | Adjust with the mouse wheel or trackpad | Hold `⌘` and scroll | Hold `Ctrl` and scroll |
+| Pinch on a trackpad without modifier keys | Spread two fingers to enlarge, pinch to reduce | Same on Windows when the trackpad reports the gesture |
 
 After a long `history` listing, fill newly available rows with earlier output when the font gets smaller. Keep the prompt at the bottom when following live output and retain the visible line while reading scrollback. Rewrap long lines to the new width and restore them when the size is reset. Preserve redraws in full-screen programs such as `htop`.
 
@@ -140,6 +141,9 @@ Keep `⌘0` for tab selection on macOS. Handle zoom gestures locally without sen
 - [ ] macOS - on a physical trackpad, hold **⌘** and scroll in an SSH tab. Only that tab should resize, without scrolling history or sending input. GPUI tested pixel and wheel events in 0.4.6. In the app **⌘=**, **⌘+**, **⌘-** and **⇧⌘0** changed `stty size` from 22 × 46 to 21 × 43, 21 × 41, 21 × 43 and back to 22 × 46. The selection, cursor and local pane stayed intact. **⌘0** selected the tenth tab without resetting its size.
 - [ ] Windows 11 and Linux - zoom in and out after long output, then reset. Check the last line, wrapping, selection and return from a full-screen application.
 - [x] macOS - in 0.4.6, after `history 1` in Zsh, reducing the font from 14 to 12 pixels filled the available rows with earlier commands. Long lines wrapped at 24 pixels. Reset kept entry 100 and the prompt at the bottom without further input. After resizing in `htop`, pressing `q` restored the shell history.
+- [x] macOS - in 0.4.6 a GPUI test with pinch events for macOS and Windows verified small movements, cancellation, reset, the visible history line and no input in a full-screen application with mouse capture.
+- [ ] macOS - on a physical trackpad, spread and pinch two fingers over an SSH terminal without pressing any keys. Only that tab should resize. Check that the gesture neither scrolls history nor sends input, then reset with **⇧⌘0**.
+- [ ] Windows 11 - on a touchpad with pinch support, repeat the gesture over an SSH tab. Only that tab should resize without scrolling history or sending input. Reset with **Ctrl+0**.
 
 ## 0.5.0 - Installation and updates
 

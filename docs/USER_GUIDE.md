@@ -88,6 +88,7 @@ Start a local terminal and, if available, open an SSH terminal alongside it.
 1. In **Settings > Terminal**, choose **Font size** under **Terminal font**. Enter 8 to 96 pixels or use the plus and minus buttons. Check the preview and click **OK**. **Restore default** returns the size to 14 pixels.
 2. Compare the open terminals. The size changes without reconnecting and persists across restarts. An explicit size in the SSH profile takes priority over the server list defaults. Both take priority over the application setting.
 3. Right-click the terminal to see the current size and its source. Use **Increase font size** or **Decrease font size**. Only this tab changes. **Reset font size** restores the latest configured size.
+4. On a Mac or a Windows PC with a compatible trackpad, point at the terminal. Spread two fingers to enlarge the text or pinch them together to reduce it. No modifier key is needed. Right-click inside the terminal to check the size.
 
 ![Terminal font size set to 16 pixels and the Restore default button](images/font-en.png)
 
