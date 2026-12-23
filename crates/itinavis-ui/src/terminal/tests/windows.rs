@@ -12,6 +12,10 @@ use std::{
 #[gpui_kit::test]
 #[ignore = "Use testing/docker/Test-OpenSSH.ps1 -WithUI on Windows"]
 async fn live_windows_scrollback(cx: &mut TestAppContext) {
+    cx.set_platform_info(gpui_kit::PlatformInfo {
+        os: gpui_kit::OperatingSystem::Windows,
+        ..MAC
+    });
     // Both live readers wake GPUI from their own worker threads.
     cx.background_executor.allow_parking();
     let root = PathBuf::from(env::var_os("ITINAVIS_WORKSPACE").unwrap());
@@ -59,25 +63,28 @@ async fn check_scrollback(cx: &mut TestAppContext, session: impl Session, title:
         })
         .await
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(15);
-    loop {
-        cx.run_until_parked();
-        let ready = cx.update(|cx| {
-            let view = shell.read(cx);
-            let text = view.parser.screen().contents();
-            assert!(
-                !view.closed && Instant::now() < deadline,
-                "{title} did not reach the prompt"
-            );
-            text.trim_end().ends_with("200\nready>")
-        });
-        if ready {
-            break;
+    let wait_for_prompt = |cx: &mut TestAppContext, suffix: &str| {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            cx.run_until_parked();
+            let ready = cx.update(|cx| {
+                let view = shell.read(cx);
+                let text = view.parser.screen().contents();
+                assert!(
+                    !view.closed && Instant::now() < deadline,
+                    "{title} did not reach the prompt"
+                );
+                text.trim_end().ends_with(suffix)
+            });
+            if ready {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+            cx.background_executor
+                .advance_clock(Duration::from_millis(10));
         }
-        std::thread::sleep(Duration::from_millis(10));
-        cx.background_executor
-            .advance_clock(Duration::from_millis(10));
-    }
+    };
+    wait_for_prompt(cx, "200\nready>");
     let (height, initial) = cx
         .update_window(window, |_, win, cx| {
             win.activate_window();
@@ -144,7 +151,68 @@ async fn check_scrollback(cx: &mut TestAppContext, session: impl Session, title:
             "{title} {speed:?} row={height}px wheel={wheel_rows} slow={slow_rows} fast={fast_rows} returned to {initial}"
         );
     }
-    cx.update(|cx| shell.read(cx).terminal.send(b"exit\r".to_vec()).unwrap());
+    // The transport and output are live. Only the touchpad gesture is synthetic.
+    cx.update_window(window, |_, win, cx| {
+        win.focus(&shell.read(cx).focus.clone(), cx);
+        win.render_frame(cx);
+        win.simulate_next_frame(cx);
+        let position = win.find("terminal-screen").bounds().center();
+        let pixels = |cx: &gpui_kit::App| shell.read(cx).appearance.size.pixels();
+        let original = pixels(cx);
+        let original_size = shell.read(cx).parser.screen().size();
+        for (delta, expected) in [
+            (0.25, std::cmp::Ordering::Greater),
+            (-0.5, std::cmp::Ordering::Less),
+        ] {
+            for (phase, delta) in [
+                (TouchPhase::Started, 0.),
+                (TouchPhase::Moved, delta),
+                (TouchPhase::Ended, 0.),
+            ] {
+                win.dispatch_event(
+                    PlatformInput::Pinch(gpui_kit::PinchEvent {
+                        position,
+                        delta,
+                        phase,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+            }
+            win.render_frame(cx);
+            win.simulate_next_frame(cx);
+            assert_eq!(pixels(cx).cmp(&original), expected, "{title}");
+            let screen = shell.read(cx).parser.screen();
+            assert_eq!(screen.scrollback(), 0, "{title}");
+            assert!(
+                screen.contents().trim_end().ends_with("200\nready>"),
+                "{title}"
+            );
+        }
+        win.press("ctrl-0", cx);
+        win.render_frame(cx);
+        win.simulate_next_frame(cx);
+        assert_eq!(pixels(cx), original, "{title}");
+        assert_eq!(shell.read(cx).parser.screen().size(), original_size);
+        shell
+            .read(cx)
+            .terminal
+            .send(b"echo zoom-ok\r".to_vec())
+            .unwrap();
+    })
+    .unwrap();
+    wait_for_prompt(cx, "zoom-ok\nready>");
+    cx.update(|cx| {
+        let view = shell.read(cx);
+        let screen = view.parser.screen();
+        assert_eq!(screen.scrollback(), 0, "{title}");
+        assert_eq!(
+            screen.display_cursor_position().0,
+            screen.size().0 - 1,
+            "{title}"
+        );
+        view.terminal.send(b"exit\r".to_vec()).unwrap();
+    });
 }
 
 fn first_line(view: &Shell) -> usize {

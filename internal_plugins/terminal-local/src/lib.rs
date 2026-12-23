@@ -255,6 +255,10 @@ impl Session for Terminal {
         !self.input.is_closed() && !self.input.is_full()
     }
 
+    fn repaints_viewport_on_resize(&self) -> bool {
+        cfg!(windows)
+    }
+
     fn resize(&self, cols: u16, rows: u16) -> io::Result<()> {
         let size = PtySize {
             rows: rows.clamp(1, 32767),

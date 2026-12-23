@@ -30,8 +30,39 @@ impl Anchor {
 }
 
 impl Grid {
+    pub(super) fn reset_history_fill(&mut self) {
+        if self.scrollback_offset == self.history_fill {
+            self.scrollback_offset = 0;
+        }
+        self.history_fill = 0;
+        self.fill_limit = 0;
+    }
+
+    // Host repaints may span multiple reads and temporarily move the
+    // cursor to the last row. Only cover unused cells below the cursor.
+    pub(crate) fn update_history_fill(&mut self) {
+        if self.fill_limit == 0 {
+            return;
+        }
+        let below = self.rows.len() - usize::from(self.pos.row) - 1;
+        let fill = self
+            .rows
+            .iter()
+            .rev()
+            .take(self.fill_limit.min(below))
+            .take_while(|r| r.cells.iter().all(|c| *c == Cell::new()))
+            .count();
+        if self.scrollback_offset == self.history_fill {
+            self.scrollback_offset = fill;
+        } else {
+            self.scrollback_offset = self.scrollback_offset.max(fill);
+        }
+        self.history_fill = fill;
+    }
+
     pub(crate) fn reflow(&mut self, size: Size, positions: &mut [Option<(u16, u16)>]) {
         if size.cols < 2 {
+            self.reset_history_fill();
             self.set_size(size);
             positions.fill(None);
             return;
@@ -53,9 +84,10 @@ impl Grid {
         );
 
         let mut rows = std::mem::take(&mut self.scrollback);
+        self.rows.truncate(self.rows.len() - self.history_fill);
         rows.extend(self.rows.drain(..));
         if size.cols != self.size.cols {
-            rows = wrap_lines(rows, size.cols, &mut anchors);
+            rows = wrap_lines(rows, size.cols, &mut anchors, self.repaint_on_resize);
         }
 
         let [cursor, saved, viewport, live, tracked @ ..] = anchors.as_slice() else {
@@ -72,12 +104,20 @@ impl Grid {
         {
             rows.pop_back();
         }
-        let live_top = rows.len().saturating_sub(height).min(cursor.row);
-        let first = live_top.saturating_sub(self.scrollback_len);
-        let visible_top = if self.scrollback_offset == 0 {
-            live_top
+        let bottom = rows.len().saturating_sub(height).min(cursor.row);
+        // ConPTY redraws from its old top line. Keep those coordinates
+        // intact and show earlier lines from history above the host grid.
+        let live_top = if self.repaint_on_resize {
+            bottom.max(live.row).min(cursor.row)
         } else {
-            viewport.row.clamp(first, live_top)
+            bottom
+        };
+        let first = live_top.saturating_sub(self.scrollback_len);
+        let following = bottom.max(first);
+        let visible_top = if self.scrollback() == 0 {
+            following
+        } else {
+            viewport.row.clamp(first, following)
         };
         for (position, at) in positions.iter_mut().filter(|p| p.is_some()).zip(tracked) {
             *position = (visible_top..rows.len().min(visible_top + height))
@@ -92,6 +132,8 @@ impl Grid {
         self.pos = cursor.cursor(live_top, size);
         self.saved_pos = saved.cursor(live_top, size);
         self.scrollback_offset = live_top - visible_top;
+        self.history_fill = live_top - following;
+        self.fill_limit = self.history_fill;
         rows.drain(..first);
         self.rows = rows.drain(live_top - first..).take(height).collect();
         self.scrollback = rows;
@@ -107,7 +149,12 @@ impl Grid {
     }
 }
 
-fn wrap_lines(rows: VecDeque<Row>, cols: u16, anchors: &mut [Anchor]) -> VecDeque<Row> {
+fn wrap_lines(
+    rows: VecDeque<Row>,
+    cols: u16,
+    anchors: &mut [Anchor],
+    repaint_on_resize: bool,
+) -> VecDeque<Row> {
     let width = usize::from(cols);
     let mut output = VecDeque::with_capacity(rows.len());
     let mut input = rows.into_iter().enumerate();
@@ -131,13 +178,21 @@ fn wrap_lines(rows: VecDeque<Row>, cols: u16, anchors: &mut [Anchor]) -> VecDequ
             line.cells.append(&mut next.cells);
         }
 
-        // Keep real spaces and styled blanks, discard only unused padding.
+        // ConPTY erases to the right margin with the last glyph's colors.
+        // Wrapping this padding would push extra rows into history before
+        // the host repaints. Keep real spaces and wide continuations.
         let len = if line.cells.len() <= width {
             line.cells.len()
         } else {
             line.cells
                 .iter()
-                .rposition(|c| *c != Cell::new())
+                .rposition(|c| {
+                    if repaint_on_resize {
+                        c.has_contents() || c.is_wide_continuation()
+                    } else {
+                        *c != Cell::new()
+                    }
+                })
                 .map_or(0, |i| i + 1)
         };
         let mut start = 0;

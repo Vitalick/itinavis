@@ -511,7 +511,7 @@ impl Palette {
         selected: Option<Selection>,
     ) -> (String, Vec<(Range<usize>, Style)>) {
         let (rows, cols) = screen.size();
-        let (y, x) = screen.cursor_position();
+        let (y, x) = screen.display_cursor_position();
         let x = x.min(cols.saturating_sub(1));
         let cursor = connected && !screen.hide_cursor() && screen.scrollback() == 0;
         let mut text = String::with_capacity(

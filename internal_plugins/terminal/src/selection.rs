@@ -167,6 +167,53 @@ mod tests {
     use super::*;
 
     #[test]
+    fn host_repaint_does_not_duplicate_rows_after_colored_line_erasure() {
+        let mut p = vt100::Parser::new(4, 10, 10);
+        p.screen_mut().set_resize_repaint(true);
+        p.process(b"1\r\n2\r\n3\r\n4\r\n\x1b[31mred\x1b[K\x1b[m\r\n$ ");
+        p.screen_mut().set_size(3, 8);
+        p.process(b"\x1b[H4\x1b[K\r\n\x1b[31mred\x1b[K\x1b[m\r\n$ ");
+        p.screen_mut().set_size(6, 10);
+        assert_eq!(p.screen().contents(), "1\n2\n3\n4\nred\n$ ");
+        assert_eq!(p.screen().display_cursor_position(), (5, 2));
+    }
+
+    #[test]
+    fn host_repaint_keeps_history_above_the_live_prompt() {
+        let mut p = vt100::Parser::new(3, 10, 10);
+        p.screen_mut().set_resize_repaint(true);
+        p.process(b"1\r\n2\r\n3\r\n4\r\n5\r\n$ ");
+        let selection = Some(Selection::new((1, 0), (1, 0), false));
+        let mut selected = Selection::resize_screen(p.screen_mut(), 5, 12, selection);
+        // A host repaint can be split between clearing the last row
+        // and moving the cursor back to the original prompt.
+        p.process(b"\x1b[H4\x1b[K\r\n5\x1b[K\r\n$ \x1b[K\r\n\x1b[K\r\n\x1b[K");
+        p.process(b"\x1b[3;3H");
+        assert_eq!(p.screen().cursor_position(), (2, 2));
+        assert_eq!(p.screen().display_cursor_position(), (4, 2));
+        assert_eq!(p.screen().host_row(4), Some(2));
+        assert_eq!(p.screen().host_row(1), None);
+        assert_eq!(p.screen().scrollback(), 0);
+        assert_eq!(p.screen().contents(), "2\n3\n4\n5\n$ ");
+        p.screen_mut().set_scrollback(1);
+        assert_eq!(p.screen().contents(), "1\n2\n3\n4\n5");
+        p.screen_mut().set_scrollback(0);
+        for rows in [6, 3, 5] {
+            selected = Selection::resize_screen(p.screen_mut(), rows, 12, selected);
+            assert_eq!(selected.unwrap().text(p.screen()), "5");
+            assert_eq!(p.screen().display_cursor_position(), (rows - 1, 2));
+        }
+        p.process(b"\x1b[?1049h\x1b[Happ");
+        assert_eq!(p.screen().display_cursor_position(), (0, 3));
+        p.process(b"\x1b[?1049lcmd\r\nnext");
+        assert_eq!(p.screen().contents(), "3\n4\n5\n$ cmd\nnext");
+        p.process(b"\x1b[5;1Hlast\x1b[1;1H");
+        assert!(p.screen().contents().ends_with("next\nlast"));
+        p.process(b"\x1b[2J\x1b[Hclear");
+        assert_eq!(p.screen().contents(), "clear");
+    }
+
+    #[test]
     fn resize_moves_selection_with_its_text_and_drops_offscreen_ends() {
         let mut p = vt100::Parser::new(4, 20, 40);
         p.process(b"first\r\nsecond\r\n12345678selected\r\n$ ");

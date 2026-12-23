@@ -15,6 +15,11 @@ pub struct Grid {
     scrollback: std::collections::VecDeque<crate::row::Row>,
     scrollback_len: usize,
     scrollback_offset: usize,
+    pub(crate) repaint_on_resize: bool,
+    // Part of the visible history belongs to the live view. The host can
+    // still address the entire grid, including the blank rows below it.
+    pub(crate) history_fill: usize,
+    fill_limit: usize,
 }
 
 impl Grid {
@@ -31,6 +36,9 @@ impl Grid {
             scrollback: std::collections::VecDeque::new(),
             scrollback_len,
             scrollback_offset: 0,
+            repaint_on_resize: false,
+            history_fill: 0,
+            fill_limit: 0,
         }
     }
 
@@ -194,11 +202,12 @@ impl Grid {
     }
 
     pub fn scrollback(&self) -> usize {
-        self.scrollback_offset
+        self.scrollback_offset - self.history_fill
     }
 
     pub fn set_scrollback(&mut self, rows: usize) {
-        self.scrollback_offset = rows.min(self.scrollback.len());
+        self.scrollback_offset =
+            rows.saturating_add(self.history_fill).min(self.scrollback.len());
     }
 
     pub fn write_contents(&self, contents: &mut String) {
@@ -455,6 +464,7 @@ impl Grid {
     }
 
     pub fn erase_all(&mut self, attrs: crate::attrs::Attrs) {
+        self.reset_history_fill();
         for row in self.drawing_rows_mut() {
             row.clear(attrs);
         }
@@ -566,6 +576,7 @@ impl Grid {
                 .insert(usize::from(self.scroll_bottom) + 1, self.new_row());
             let removed = self.rows.remove(usize::from(self.scroll_top));
             if self.scrollback_len > 0 && !self.scroll_region_active() {
+                self.reset_history_fill();
                 self.scrollback.push_back(removed);
                 while self.scrollback.len() > self.scrollback_len {
                     self.scrollback.pop_front();

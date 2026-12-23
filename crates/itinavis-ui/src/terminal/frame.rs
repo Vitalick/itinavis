@@ -83,7 +83,7 @@ impl Display {
         let visible = connected && !screen.hide_cursor() && screen.scrollback() == 0;
         let show = visible && !(options.blink_cursor && hidden);
         let cursor = (show && options.cursor != design::Cursor::Block).then(|| {
-            let (y, x) = screen.cursor_position();
+            let (y, x) = screen.display_cursor_position();
             (
                 y,
                 x.min(screen.size().1.saturating_sub(1)),

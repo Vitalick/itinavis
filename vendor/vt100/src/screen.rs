@@ -89,6 +89,15 @@ impl Screen {
         self.resize_with_positions(rows, cols, &mut []);
     }
 
+    /// Preserve host row coordinates when the host repaints on resize.
+    pub fn set_resize_repaint(&mut self, enabled: bool) {
+        self.grid.repaint_on_resize = enabled;
+    }
+
+    pub(crate) fn update_history_fill(&mut self) {
+        self.grid.update_history_fill();
+    }
+
     /// Reflow the primary grid and map visible (row, column) positions.
     /// Positions outside the new viewport become None. Applications on
     /// the alternate screen control their own layout.
@@ -511,6 +520,21 @@ impl Screen {
     pub fn cursor_position(&self) -> (u16, u16) {
         let pos = self.grid().pos();
         (pos.row, pos.col)
+    }
+
+    /// Cursor in the live view, including history above the host viewport.
+    /// Use cursor_position instead for device status reports.
+    #[must_use]
+    pub fn display_cursor_position(&self) -> (u16, u16) {
+        let (row, col) = self.cursor_position();
+        (row + self.grid().history_fill as u16, col)
+    }
+
+    /// Map a displayed row to the host grid for mouse reports. History
+    /// shown above a repainted viewport has no host coordinates.
+    #[must_use]
+    pub fn host_row(&self, row: u16) -> Option<u16> {
+        row.checked_sub(self.grid().history_fill as u16)
     }
 
     /// Returns terminal escape sequences sufficient to set the current

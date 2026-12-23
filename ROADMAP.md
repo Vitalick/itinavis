@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.4.x | Confirmation and terminal settings | [0.4.6](#046---confirmation-and-terminal-settings) **IN PROGRESS** |
+| 0.4.x | Confirmation and terminal settings | [0.4.6](#046---confirmation-and-terminal-settings) **CHECKING** |
 | 0.5.x | Installation, updates, workspace, connections, editor and disk usage | [0.5.0](#050---installation-and-updates) · [0.5.1](#051---workspace-layout) · [0.5.2](#052---server-management) · [0.5.3](#053---terminal-controls) · [0.5.4](#054---editor-and-disk-usage-improvements) · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
@@ -15,12 +15,12 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 ## 0.4.6 - Confirmation and terminal settings
 
-**IN PROGRESS**
+**CHECKING**
 
-- [x] Windows 11 - 0.4.6 passed 983 workspace tests. All 20 external plugins were ready.
-- [x] Linux - 0.4.6 on Debian 12 under X11 in Docker passed 959 workspace tests and six loopback OpenSSH tests. All 18 external plugins were ready.
+- [x] Windows 11 - 0.4.6 passed 989 workspace tests and seven additional tests with loopback OpenSSH, including PowerShell and SSH scrollback. All 20 external plugins were ready.
+- [x] Linux - 0.4.6 on Debian 12 under X11 in Docker passed 961 workspace tests and six loopback OpenSSH tests. All 18 external plugins were ready.
 - [x] Windows 11 and Linux - 0.4.6 passed 22 packaging tests, including a check for every local screenshot linked from both installed guides.
-- [ ] macOS - rerun `uv run packaging/test_packages.py -v` after adding the profile and encoding screenshots. Check all 23 tests, including the native AppKit test.
+- [ ] macOS - run `cargo test --locked --workspace --all-features` with the new terminal regression tests. After adding the profile and encoding screenshots, run `uv run packaging/test_packages.py -v` and check all 23 tests, including the native AppKit test.
 - [x] macOS 26.3.1 (Apple silicon) - 0.4.6 passed 966 workspace tests and 23 packaging tests, including Foundation and AppKit. **Settings > Plugins** showed all 18 external modules loaded, including SSH and SFTP.
 - [x] macOS - 0.4.6 passed six additional tests against an isolated local OpenSSH server. They covered port forwarding, output on disconnect, SSH channel modes, SFTP transfers and deletion confirmation. Verified the preview DMG, its checksum and the app’s ad hoc signature.
 
@@ -122,7 +122,7 @@ On macOS, large terminal text can leave too few rows and columns visible. Users 
 
 ### Quick font size changes in a terminal tab
 
-**IN PROGRESS**
+**CHECKING**
 
 Let users enlarge, reduce or reset text directly in the active terminal. Show these actions, their shortcuts and the current size in the terminal context menu. Changes apply only to that tab. Reset restores the size from the profile or settings.
 
@@ -142,12 +142,13 @@ Keep `⌘0` for tab selection on macOS. Handle zoom gestures locally without sen
 
 - [x] Windows 11 and Linux - 0.4.6 tests verified shortcuts, scrolling with a modifier, grid size, selection, cursor position and reset. In a Linux terminal, `stty size` changed from 10 × 112 to 9 × 98 after zooming in and returned to 10 × 112 after reset.
 - [x] macOS - `fed6ee6`, scrolling with **⌘** on the trackpad resized only the current terminal. GPUI tested pixel and wheel events in 0.4.6. In the app **⌘=**, **⌘+**, **⌘-** and **⇧⌘0** changed `stty size` from 22 × 46 to 21 × 43, 21 × 41, 21 × 43 and back to 22 × 46. The selection, cursor and local pane stayed intact. **⌘0** selected the tenth tab without resetting its size.
-- [ ] Windows 11 - zoom in and out after long output, then reset. Check the last line, wrapping, selection and return from a full-screen application. In 0.4.6 CMD left blank rows below the prompt after **Ctrl+-**.
+- [x] Windows 11 - in 0.4.6 after 200 lines in CMD, shrinking the font showed earlier lines above the prompt. After enlarging and resetting the grid, lines 180 to 200 appeared once, the colored last line wrapped and the prompt stayed at the bottom. The last line and prompt returned from the alternate screen. Tests kept the selection on the same text through reflow.
 - [x] Linux - 0.4.6 on Debian 12 under X11 kept the selection on `1234` in a wrapped line after zooming from 14 to 12 to 21 pixels and resetting. Earlier lines filled the extra space. The last line and prompt returned after resizing in `htop` and pressing **q**.
 - [x] macOS - in 0.4.6, after `history 1` in Zsh, reducing the font from 14 to 12 pixels filled the available rows with earlier commands. Long lines wrapped at 24 pixels. Reset kept entry 100 and the prompt at the bottom without further input. After resizing in `htop`, pressing `q` restored the shell history.
 - [x] macOS - in 0.4.6 a GPUI test with pinch events for macOS and Windows verified small movements, cancellation, reset, the visible history line and no input in a full-screen application with mouse capture.
 - [x] macOS - `fed6ee6`, manual checks passed for pinching in both directions and resetting. Only the selected terminal resized, without scrolling history or sending input.
-- [ ] Windows 11 - on a touchpad with pinch support, repeat the gesture over an SSH tab. Only that tab should resize without scrolling history or sending input. Reset with **Ctrl+0**.
+- [x] Windows 11 - 0.4.6 handled simulated pinch events in both directions in live PowerShell and SSH sessions. **Ctrl+0** restored the original grid. History stayed at the bottom and `echo zoom-ok` ran in both sessions.
+- [ ] Windows 11 - the physical gesture is still unverified. On a compatible touchpad, pinch over an SSH tab in both directions. Only that tab should resize without scrolling history or sending input. Reset with **Ctrl+0**.
 
 ### Terminal appearance profiles
 

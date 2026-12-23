@@ -22,6 +22,10 @@ pub trait Session: Send + Sync + 'static {
     fn output(&self) -> Receiver<Vec<u8>>;
     fn send(&self, bytes: Vec<u8>) -> io::Result<()>;
     fn resize(&self, cols: u16, rows: u16) -> io::Result<()>;
+    /// The host repaints its own viewport from row zero after a resize.
+    fn repaints_viewport_on_resize(&self) -> bool {
+        false
+    }
     fn can_send(&self) -> bool;
     fn emulation(&self) -> Emulation;
     fn end_reason(&self) -> Option<&SessionEnd> {

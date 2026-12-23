@@ -172,7 +172,10 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let code = code | (8 * u8::from(modifiers.alt)) | (16 * u8::from(modifiers.control));
-        if let Some(data) = encode(self.parser.screen().mouse_protocol_encoding(), code, up, at) {
+        let screen = self.parser.screen();
+        if let Some(row) = screen.host_row(at.0)
+            && let Some(data) = encode(screen.mouse_protocol_encoding(), code, up, (row, at.1))
+        {
             self.report(data, cx);
         }
         cx.stop_propagation();

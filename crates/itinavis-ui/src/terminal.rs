@@ -1073,6 +1073,9 @@ impl Render for Shell {
                             {
                                 return;
                             }
+                            s.parser
+                                .screen_mut()
+                                .set_resize_repaint(s.terminal.repaints_viewport_on_resize());
                             s.pointer.selected = Selection::resize_screen(
                                 s.parser.screen_mut(),
                                 lines,
