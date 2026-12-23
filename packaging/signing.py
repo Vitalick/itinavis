@@ -33,15 +33,19 @@ def message(path):
     return f"{digest(path)}  {path.name}\n".encode("ascii")
 
 
-def verify_signature(path):
-    signature = path.with_name(path.name + ".sig").read_bytes()
+def signature_path(path, directory=None):
+    return (directory or path.parent) / (path.name + ".sig")
+
+
+def verify_signature(path, *, signature_dir=None):
+    signature = signature_path(path, signature_dir).read_bytes()
     try:
         Ed25519PublicKey.from_public_bytes(PUBLIC.read_bytes()).verify(signature, message(path))
     except InvalidSignature as error:
         raise ValueError(f"Invalid update signature for {path.name}") from error
 
 
-def sign_packages(packages):
+def sign_packages(packages, *, signature_dir=None):
     secret = os.environ.get("ITINAVIS_UPDATE_KEY")
     if not secret and not PRIVATE.is_file():
         raise ValueError("Set ITINAVIS_UPDATE_KEY on the release host")
@@ -49,8 +53,8 @@ def sign_packages(packages):
     if key.public_key().public_bytes_raw() != PUBLIC.read_bytes():
         raise ValueError("Signing key does not match packaging/update.pub")
     for path in packages:
-        path.with_name(path.name + ".sig").write_bytes(key.sign(message(path)))
-        verify_signature(path)
+        signature_path(path, signature_dir).write_bytes(key.sign(message(path)))
+        verify_signature(path, signature_dir=signature_dir)
 
 
 if __name__ == "__main__":

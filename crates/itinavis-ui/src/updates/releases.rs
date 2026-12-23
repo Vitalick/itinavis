@@ -195,7 +195,9 @@ pub(super) fn check(at_startup: bool) -> Check {
     let target = itinavis_config::installation_exe()
         .ok()
         .and_then(|exe| Native::detect(&exe));
-    if at_startup && target.is_none() {
+    if let Some(target) = target.as_ref() {
+        Native::validate_profile(target, itinavis_config::workspace())?;
+    } else if at_startup {
         return Err("update.unsupported");
     }
     let http = Http::new(Duration::from_secs(20)).map_err(|_| CHECK_ERROR)?;

@@ -44,6 +44,10 @@ def assets(target, version, channel):
     return [asset for name in filenames(target, version, channel) for asset in (name, name + ".sha256")]
 
 
+def release_packages(directory, version, channel):
+    return sorted(directory / name for target in TARGETS for name in filenames(target, version, channel))
+
+
 def bundle(path, source, commit, version, channel, target):
     # One file per machine. Never transfer a whole target/ or packages/ directory.
     with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
@@ -119,7 +123,7 @@ def publish(directory, commit, version, channel):
         subprocess.run(["gh", "release", *args], check=True, cwd=ROOT)
 
     check_remote()
-    packages = sorted(directory / name for target in TARGETS for name in filenames(target, version, channel))
+    packages = release_packages(directory, version, channel)
     try:
         draft = output("gh", "release", "view", tag, "--json", "isDraft", "--jq", ".isDraft").strip()
     except subprocess.CalledProcessError:
@@ -129,7 +133,7 @@ def publish(directory, commit, version, channel):
         if draft != "true":
             raise ValueError(f"{tag} is already published")
     signing.sign_packages(packages)
-    files = [file for path in packages for file in (path, path.with_name(path.name + ".sig"))]
+    files = [file for path in packages for file in (path, signing.signature_path(path))]
     if draft:
         release("upload", tag, "--clobber", *files)
     else:
@@ -138,6 +142,7 @@ def publish(directory, commit, version, channel):
     with tempfile.TemporaryDirectory() as tmp:
         release("download", tag, "--dir", tmp)
         verify_assets(Path(tmp), version, channel, reference=directory, checksums=False, signed=True)
+    print(f"Verified {len(packages)} update signatures and matched all {len(files)} GitHub draft files")
     check_remote()
     flags = ["--prerelease", "--latest=false"] if channel == "preview" else ["--prerelease=false", "--latest"]
     release("edit", tag, "--draft=false", *flags)
@@ -154,9 +159,13 @@ def main():
         elif command == "plan":
             sub.add_argument("--platform", choices=["all", *PLATFORMS], default="all")
         else:
-            sub.add_argument("--macos", type=Path, help="Transferred macOS bundle")
             sub.add_argument("--commit", help="Expected commit from the CI plan")
-            sub.add_argument("--packages", type=Path, help="Raw CI packages verified by the artifact download step")
+            source = sub.add_mutually_exclusive_group()
+            source.add_argument("--macos", type=Path, help="Transferred macOS bundle")
+            source.add_argument("--packages", type=Path, help="Raw CI packages verified by the artifact download step")
+            if command == "verify":
+                source.add_argument("--signed-packages", type=Path,
+                                    help="Check all packages and .sig files using only the public key")
     args = parser.parse_args()
     commit, version, channel = tag_info(args.tag)
     if args.command == "plan":
@@ -167,13 +176,17 @@ def main():
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as file:
                 print(values, file=file)
         return
+    if args.command in ("verify", "publish", "website") and args.commit and args.commit != commit:
+        raise ValueError("The tag moved after the build started")
+    if args.command == "verify" and args.signed_packages:
+        verify_assets(args.signed_packages, version, channel, checksums=False, signed=True)
+        print(f"Verified existing update signatures for {args.tag}")
+        return
     out = ROOT / "target/releases" / args.tag
     out.mkdir(parents=True, exist_ok=True)
     if args.command == "build":
         build(out, commit, version, channel, args.platform)
         return
-    if args.commit and args.commit != commit:
-        raise ValueError("The tag moved after the build started")
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         directory = args.packages or Path(tmp)
         if not args.packages:
@@ -181,6 +194,10 @@ def main():
                 path = args.macos if target == MACOS and args.macos else out / f"{args.tag}-{target}.zip"
                 collect(path, directory, commit, version, channel, target)
         verify_assets(directory, version, channel, checksums=not args.packages)
+        if args.command == "verify":
+            packages = release_packages(directory, version, channel)
+            signing.sign_packages(packages, signature_dir=Path(tmp))
+            print(f"Created and verified {len(packages)} update signatures in temporary storage")
         print(f"Verified {args.tag} ({commit}) for {', '.join(PLATFORMS)}")
         if args.command == "publish":
             publish(directory, commit, version, channel)

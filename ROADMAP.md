@@ -82,10 +82,11 @@ Add a Windows code signature to the MSI. Until a publicly trusted code signing c
 
 Publish a signature for each update package (DMG, AppImage, portable ZIP and MSI) on GitHub Releases. Before installation, verify the signature against a trusted Itinavis key. If the signature is missing or invalid, keep the current installation and explain why the update stopped.
 
-Verify the signatures of all four packages in the GitHub release draft before publication. For MSI, verify the update signature independently of whether Windows trusts the installer certificate.
+On the publishing computer, `verify` signs all four packages in temporary storage and checks the signatures offline. Before publishing, `publish` automatically downloads the GitHub draft, verifies each signature and compares all eight files with the local copies. For MSI, verify the update signature independently of whether Windows trusts the installer certificate.
 
-- [x] Windows and Linux - 0.5.0 packaging tests rejected missing or incorrect signatures for all four draft packages and a renamed signed MSI.
-- [ ] Release host - before publication, download the real GitHub draft and verify all four assets and their signatures. Requires the tag and release authorization.
+- [x] Windows, Linux and macOS - 0.5.0 packaging tests rejected missing or incorrect signatures for all four draft packages and a renamed signed MSI.
+- [x] Windows, Linux and macOS - 0.5.0 packaging tests verified all four temporary signatures, rejected a missing or mismatched key and checked existing signatures with the public key alone. A corrupted DMG signature in the simulated GitHub download blocked publication.
+- [ ] Release host - once the 0.5.0 tag and builds are ready, run `uv run packaging/distribute.py verify v0.5.0` and look for `4 update signatures`. During the release, confirm that `publish` verifies the GitHub draft automatically before making it public.
 
 ### Checking stable releases and installing an update in one click
 
@@ -119,7 +120,13 @@ Check the primary update server and [GitHub releases](https://github.com/Vitalic
 - [x] Linux x64 - the 0.5.0 AppImage showed Update to 0.5.1 for both a complete and an incomplete test release. Confirmed the repository, release and releases list URLs, recovery after a malformed response, and an unchanged image after an invalid signature.
 - [x] Windows and Linux - 0.5.0 tests used two local HTTP sources. The higher signed version won, the primary server won ties, and an identical package on GitHub covered a failed download. Empty indexes, HTTP errors, missing assets and bad signatures never enabled an unverified installation.
 - [x] Linux x64 - with a simulated GitHub HTTP 503 response, the 0.5.0 AppImage verified the test server's signed index and package, installed 0.5.1 from the title bar and relaunched with mode 0751 and FTP disabled.
-- [ ] macOS Apple Silicon - replace the previous app with 0.5.0, update from a signed test DMG, confirm restart, path, version, profile and plugins. Try missing and invalid signatures and confirm the current app still opens.
+- [x] macOS Apple Silicon - manually replacing 0.4.6 with 0.5.0 kept both tabs, the external profile and all 29 module states, including disabled FTP.
+- [x] macOS Apple Silicon - in 0.5.0 installed from the DMG, Help > Check for updates reported no newer GitHub release. The accessibility tree exposed the installed version and status. No update button appeared next to Search.
+- [x] macOS Apple Silicon - 0.5.0 blocked an update with a portable profile inside the app. After moving the profile outside and launching with `--workspace`, About installed a signed local 0.5.1 DMG. The same path, two tabs, marker file, plugin settings and disabled FTP survived the restart.
+- [x] macOS Apple Silicon - the title bar also updated 0.5.0 to the signed local 0.5.1. The English interface, dark theme and all 29 module states persisted. Missing and invalid signatures left all 25 app files unchanged and the errors were accessible in macOS.
+- [ ] Windows - with the updated 0.5.0 UI, use a screen reader in About to check the installed version, the update result and the error for an invalid signature.
+- [ ] Linux - with the updated 0.5.0 UI, use a screen reader in About to check the installed version, the update result and the error for an invalid signature.
+- [ ] macOS Apple Silicon - in the merged 0.5.0 build with both sources enabled, confirm that a profile inside the app blocks the update. With an external profile and GitHub offline, check the signed DMG update from the test server, restart and accessible status.
 
 ## 0.5.1 - Workspace layout
 

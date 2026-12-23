@@ -97,7 +97,7 @@ For a local build without optional plugins, add `-CoreOnly` in PowerShell or `--
 
 1. On Windows, packaging signs the MSI with a build-specific self-signed Itinavis certificate before computing SHA-256. To reuse a code signing certificate with a private key in `CurrentUser\My`, set `ITINAVIS_CERT_THUMBPRINT` to its thumbprint. Inspect **Properties > Digital Signatures**. A self-signed certificate does not establish public trust.
 2. Build all platforms with the same 32-byte `packaging/update.pub`. Only the publishing host needs its Ed25519 private key. Keep a secure backup of `private/update.key` or supply its Base64 contents as `ITINAVIS_UPDATE_KEY`. For Actions, configure that secret for the release job. Never include it in a build, archive or commit. For an independent distribution, remove the public key in your fork and run `uv run packaging/signing.py init` once before building. Existing clients only accept their original key.
-3. Publication signs each final file's SHA-256 checksum line (lowercase hex, two spaces, exact filename, LF). It downloads the draft and checks all four files and their binary `.sig` files before publishing. To verify a local pair, place the signature alongside the package and run `uv run packaging/signing.py verify PATH_TO_PACKAGE`. A changed filename, content or signature must fail.
+3. Each update signature covers the final file's SHA-256 checksum line (lowercase hex, two spaces, exact filename, LF). To verify an existing signature, place the binary `.sig` file alongside the package and run `uv run packaging/signing.py verify PATH_TO_PACKAGE`. This requires only the public key. A changed filename, content or signature must fail.
 
 ## Release a tag
 
@@ -162,13 +162,19 @@ uv run packaging/distribute.py build v0.5.0 --platform macos
 
 Copy `target/releases/v0.5.0/v0.5.0-aarch64-apple-darwin.zip` from the Mac into the same folder on Windows. Leave it zipped. For a single rebuild choose `--platform windows`, `linux` or `macos`. Linux also builds natively on Linux x64.
 
+On the publishing computer, configure the [signing key](#signing-packages) and run the offline check before publishing.
+
 ```powershell
 uv run packaging/distribute.py verify v0.5.0
 gh auth login
 uv run packaging/distribute.py publish v0.5.0
 ```
 
-Verification works offline. Publication requires an existing remote tag and GitHub CLI with write access. Both commands also accept `--macos PATH` for a bundle in another folder. They check the commit, package formats and SHA-256 sums. Publication creates or updates a draft, downloads the four packages and signatures for verification and publishes only after a match. Existing published releases are protected. A prerelease tag such as `v0.5.0-rc.1` produces a preview.
+Both commands check the commit, package formats and SHA-256 sums in the build bundles. Use `--macos PATH` for a Mac bundle in another folder.
+
+- `verify` signs all four packages in a temporary directory, verifies each signature with `packaging/update.pub` and reports `4 update signatures`. It leaves the bundles unchanged and does not contact GitHub.
+- To check existing signatures, run `uv run packaging/distribute.py verify v0.5.0 --signed-packages PATH` with a directory containing the four packages and their four `.sig` files. This needs only the public key. A missing or invalid signature stops the check without signing anything.
+- `publish` requires the remote tag and GitHub CLI with write access. It signs and verifies the packages again, creates or updates a draft, then automatically downloads all eight files. It verifies the signatures and compares the files with the local copies before making the release public. A failed check leaves the draft unpublished. Existing published releases are protected. A tag such as `v0.5.0-rc.1` produces a preview.
 
 ## Components and tests
 

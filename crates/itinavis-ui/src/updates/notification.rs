@@ -1,6 +1,8 @@
 use super::*;
 use gpui_kit::{
-    component::{ActiveTheme, Disableable, Sizable, button::ButtonVariants},
+    component::{
+        ActiveTheme, Disableable, Sizable, button::ButtonVariants, live_region::LiveRegion,
+    },
     prelude::FluentBuilder,
     *,
 };
@@ -157,10 +159,9 @@ pub(crate) fn render_update_action(cx: &Context<Workspace>) -> Option<AnyElement
                 .into_any_element(),
         ),
         UpdateState::Downloading => Some(
-            div()
+            LiveRegion::new("update-progress", label("update.updating"))
                 .text_xs()
                 .whitespace_nowrap()
-                .child(label("update.updating"))
                 .into_any_element(),
         ),
         _ => None,
@@ -232,7 +233,7 @@ pub(crate) fn render_about_updates(cx: &App) -> Div {
                         .on_click(|_, _, cx| cx.open_url(&releases::repository_url())),
                 ),
         )
-        .child(div().text_sm().child(message))
+        .child(LiveRegion::new("about-update-status", message).text_sm())
         .child(
             div()
                 .flex()
@@ -251,6 +252,8 @@ pub(crate) fn render_about_updates(cx: &App) -> Div {
                     UpdateState::Available(update) => {
                         d.child(install_button("about-update", update))
                     }
+                    // Replacing the app manually would erase the profile too.
+                    UpdateState::Unavailable("update.profile_in_bundle") => d,
                     UpdateState::Manual(_)
                     | UpdateState::Failed { .. }
                     | UpdateState::Unavailable(_) => {
@@ -280,11 +283,10 @@ pub(crate) fn render_error(cx: &App) -> Option<Div> {
             .py_2()
             .bg(cx.theme().muted)
             .child(
-                div()
+                LiveRegion::new("update-error", failed_message(version.as_ref(), message))
                     .min_w_0()
                     .flex_1()
-                    .text_sm()
-                    .child(failed_message(version.as_ref(), message)),
+                    .text_sm(),
             )
             .child(release_button("error-release", github_version.as_ref()).small())
             .child(

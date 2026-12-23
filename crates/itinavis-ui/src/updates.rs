@@ -51,6 +51,13 @@ trait Platform {
     fn detect(exe: &Path) -> Option<Installation>;
     fn install(target: &Installation, package: &Path) -> io::Result<()>;
 
+    fn validate_profile(
+        _target: &Installation,
+        _workspace: Option<&Path>,
+    ) -> Result<(), &'static str> {
+        Ok(())
+    }
+
     fn helper(_directory: &Path) -> io::Result<PathBuf> {
         std::env::current_exe()
     }
@@ -234,6 +241,8 @@ impl Job {
         let path = self.directory.join(&name);
         let result = File::open(&path).and_then(|file| {
             verify(&file, &name, &self.signature, KEY)?;
+            Native::validate_profile(&target, self.workspace.as_deref())
+                .map_err(io::Error::other)?;
             Native::install(&target, &path)
         });
         let mut app = Command::new(&self.launcher);
