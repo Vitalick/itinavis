@@ -4,6 +4,7 @@ English | [Русский](USER_GUIDE.ru.md)
 
 [Itinavis](../README.md) · [Build from source](BUILD.md) · [Roadmap](../ROADMAP.md)
 
+- [Install on Windows](#install-on-windows) · [Update Itinavis](#update-itinavis)
 - [Profiles, portable use and installation](#profiles-portable-use-and-installation) · [Set up the workspace](#set-up-the-workspace) · [Terminals, windows and analysis](#terminals-windows-and-analysis) · [Terminal input and scrolling](#terminal-input-and-scrolling)
 - [Terminal profiles](#terminal-profiles) · [Terminal encodings](#terminal-encodings) · [Terminal font size](#terminal-font-size) · [Why a terminal ended](#why-a-terminal-ended) · [Close confirmations](#close-confirmations)
 - [File panes](#file-panes) · [Drive context menu](#drive-context-menu) · [Open the system trash](#open-the-system-trash)
@@ -17,16 +18,38 @@ To copy between folders, press **Ctrl+Shift+T** to add a pane, open the destinat
 
 The [plugin guide](../PLUGINS.md) covers installation, dependencies and the two SDKs. The core package includes local files and shells, search, transfers, editing and a text and hex viewer with syntax highlighting. The full package also includes network, viewer and tool modules in `plugins/`. In **Settings > Plugins**, review the loaded providers and enable or disable them for the next launch. Run `itinavis-cli plugins` to see the same information as JSON.
 
-Choose the package for your system. Before updating, close Itinavis and compare the download with a trusted SHA-256 digest.
+### Install on Windows
 
-- **Windows installation** - open the MSI. If Itinavis is running, save your work, close it and click **Retry**. Choose the installation folder, plugins and optional desktop shortcut. Setup always adds a Start menu shortcut. You can launch Itinavis on the last page. Uninstall from Installed apps.
-- **Windows portable** - extract `portable.zip` to a writable folder and open `Itinavis.exe`. Keep the adjacent `app` folder with the plugins and `itinavis-cli.exe`. The first launch creates a `data` folder. Keep it when updating.
+1. Download the x64 MSI from [Itinavis releases](https://github.com/Vitalick/itinavis/releases). Save your work and close Itinavis. Open the MSI. For an existing installation, setup reuses the folder, scope, plugins and shortcuts automatically. A self-signed installer may appear as an unknown publisher.
+2. On a new installation, select **Quick installation** for all included plugins and a Start menu shortcut, or **Custom installation** to choose components. Use **Русский** to change languages and **Dark** or **Light** to change the theme. Click **Next**.
+3. Choose **Just for me** (no administrator rights, `%LOCALAPPDATA%\Programs\Itinavis`) or **For all users** (administrator rights, `%ProgramFiles%\Itinavis`). Click **Next**. If Windows requests elevation, approve to return to the same selection and click **Next** again. Cancelling leaves the original wizard open.
+4. For a custom installation, enter the folder or click **Browse…**. Select plugins. A dependency marked **(required)** stays selected while another plugin needs it. Set **Create a Start menu shortcut** and **Create a desktop shortcut** independently. Click **Next**.
+5. Check the folder and components. If **Install Microsoft Visual C++ x64** appears, the required runtime is missing. Select it and click **Install**. Follow the Microsoft installer. This step requires internet access and may require administrator rights even for **Just for me**. If you skip it, install the [x64 runtime](https://aka.ms/vc14/vc_redist.x64.exe) before opening Itinavis.
+6. Wait for Windows Installer to verify the MSI signature and security policy. The elapsed time keeps counting while Windows checks the package. Setup then checks free space, copies files and registers the installation. During an upgrade it also removes the previous version.
+7. With the runtime installed, select **Launch Itinavis** to open the app when you click **Finish**. Leave it unchecked to close setup without starting the app.
+8. In Itinavis, check **Settings > Plugins** and the selected shortcuts. To uninstall, use Windows **Installed apps**.
+
+![Custom installation with separate Start menu and desktop shortcuts](images/installer-en.png)
+
+### Portable and Unix packages
+
+- **Windows portable** - extract `portable.zip` to a writable folder and open `Itinavis.exe`. Keep both copies of `vcruntime140.dll` in place. No separate Visual C++ installation is required. Keep the adjacent `app` folder with the plugins and `itinavis-cli.exe`. The first launch creates a `data` folder. Keep it when updating.
 - **macOS** - open the DMG and drag Itinavis from the left onto the **Applications** shortcut on the right. Check that Itinavis appears in `/Applications`, then eject the image. This build lacks Developer ID signing and Apple notarization. Find the CLI in `Itinavis.app/Contents/MacOS/`.
 - **Linux** - allow execution in file properties or run `chmod +x Itinavis-*.AppImage`, then open the AppImage. Pass `--cli` for the command line. If FUSE is unavailable, pass `--appimage-extract-and-run` first.
 
 The portable ZIP selects its own profile automatically. When running from an ordinary writable directory, `--portable` keeps data beside the executable. Use `itinavis-ui --workspace "D:\Itinavis\Lab"` to select a separate directory. Both options also work in [Itinavis CLI](../crates/itinavis-cli/README.md). Custom workspaces keep their own SSH host trust file, settings, connections, bookmarks and viewer associations. External AWS profiles, rclone connections and SSH agents belong to the operating system.
 
 On macOS, use **⌘T** and **⌘W** for tabs, **⌘N** for a new window, **⌥⌘W** to detach a tab, **⌘1** through **⌘0** to select a tab, **⌘F** for search, **Ctrl+Q** or **⌘Y** for quick view and **⌥⌘S** for servers. **⌘↑** opens the parent folder, **⌘[** goes back and **⌘]** goes forward. Press **⌘,** for settings, **⌘M** to minimize the window and **⌘Q** to quit Itinavis. You can cancel quitting if a window has unsaved edits, live sessions or active transfers. In the terminal, **⌘C** copies a selection and **⌘V** pastes. Control sequences such as **⌃C** and Tab go to the shell.
+
+### Update Itinavis
+
+Use an installed MSI, an extracted portable ZIP, a writable AppImage or an installed Apple Silicon app. Connect to the internet. Itinavis checks for stable releases on GitHub at startup. The example shows a test update from 0.5.0 to 0.5.1.
+
+1. Open **Help > About Itinavis** to see the installed version. Click **Check for updates** there or choose **Help > Check for updates**.
+2. Save your changes, finish transfers and close active sessions. Click **Update to 0.5.1** next to Search or in **About Itinavis**. The button appears only when a newer package is available. Windows may request administrator rights for an all-users installation.
+3. After the automatic restart, check the version in **About Itinavis** and the selection in **Settings > Plugins**. The installation location and profile stay the same. If the signature is missing or invalid, Itinavis explains the problem and keeps the current installation.
+
+![Installed version and update buttons in About Itinavis and next to Search](images/update-en.png)
 
 ## Connect a storage service
 

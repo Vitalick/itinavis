@@ -194,10 +194,12 @@ class PackageTests(unittest.TestCase):
         self.assertEqual([Path(n).suffix for n in names], [".msi", ".zip"])
         self.assertEqual(len(distribute.assets(distribute.WINDOWS, "1.2.3", "stable")), 4)
         files = native.portable_files(modules)
-        self.assertEqual({name.split("/")[1] for name in files.values()}, {"Itinavis.exe", "app"})
-        self.assertEqual(len(files), 24)
+        self.assertEqual({name.split("/")[1] for name in files.values()},
+                         {"Itinavis.exe", "app", "vcruntime140.dll"})
+        self.assertIn("Itinavis/app/vcruntime140.dll", files.values())
+        self.assertEqual(len(files), 26)
         _, cabinet = native.wix_source(self.package, "1.2.3-rc.2", modules)
-        self.assertEqual(set(cabinet.values()), set(files))
+        self.assertEqual(set(cabinet.values()), set(files) - {"vcruntime140.dll", "app/vcruntime140.dll"})
         path = self.root / names[1]
         with zipfile.ZipFile(path, "w") as archive:
             for name in files.values():
@@ -213,19 +215,16 @@ class PackageTests(unittest.TestCase):
             tree, _ = native.wix_source(self.package, "1.2.3", modules)
             self.assertIsNotNone(tree.find(".//Shortcut[@Directory='ProgramMenuFolder']"))
             self.assertIsNotNone(tree.find(".//Feature[@Id='Desktop'][@Level='2']/ComponentRef[@Id='DesktopShortcut']"))
-            self.assertIsNotNone(tree.find(".//InstallUISequence/Custom[@Before='CostInitialize']"))
-            self.assertIsNotNone(tree.find(".//Publish[@Dialog='InstallDirDlg'][@Value='OptionsDlg']"))
-            self.assertIsNotNone(tree.find(".//Publish[@Dialog='ExitDialog'][@Value='LaunchItinavis']"))
-            choices = tree.find(".//Dialog[@Id='OptionsDlg']")
-            self.assertEqual(len(choices.findall("Control[@Type='CheckBox']")), len(modules) + 1)
-            for event in ("AddLocal", "Remove"):
-                actions = choices.findall(f"Control[@Id='Next']/Publish[@Event='{event}']")
-                self.assertEqual({a.get("Value") for a in actions},
-                                 {"Desktop"} | {"PLUGIN_" + name.upper() for name in modules})
+            self.assertEqual(tree.find("Package").get("Scope"), "perUserOrMachine")
+            self.assertIsNotNone(tree.find(".//UI/EmbeddedUI[@SourceFile='Setup.dll']"))
+            self.assertIsNotNone(tree.find(".//Feature[@Id='StartMenu'][@Level='1']/ComponentRef[@Id='StartMenuShortcut']"))
+            for sequence in ["InstallUISequence", "InstallExecuteSequence"]:
+                self.assertIsNotNone(tree.find(f".//{sequence}/Custom[@Action='RestoreInstallation'][@Before='FindRelatedProducts']"))
+            self.assertEqual({value.get("Name") for value in tree.findall(".//RegistryValue[@Root='HKMU']")},
+                             {"DesktopShortcut", "StartMenuShortcut", "InstallFolder"})
+            self.assertIsNotNone(tree.find(".//SetProperty[@Id='ARPINSTALLLOCATION'][@Value='[INSTALLFOLDER]']"))
         feature = tree.find(".//Feature[@Id='PLUGIN_SFTP']")
         self.assertEqual(len(feature.findall("ComponentRef")), 2)
-        self.assertIsNotNone(choices.find("Control[@Id='PLUGIN_SFTP']/Publish[@Property='PLUGIN_SSH'][@Value='1']"))
-        self.assertIsNotNone(choices.find("Control[@Id='PLUGIN_SSH']/Publish[@Property='PLUGIN_SFTP'][@Value='{}']"))
 
     def test_appdir_only_ships_runtime_and_notices(self):
         modules = self.stage()

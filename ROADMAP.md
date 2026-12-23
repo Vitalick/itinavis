@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.5.x | Installation, updates, workspace, connections, editor and disk usage | [0.5.0](#050---installation-and-updates) **IN PROGRESS** · [0.5.1](#051---workspace-layout) · [0.5.2](#052---server-management) · [0.5.3](#053---terminal-controls) · [0.5.4](#054---editor-and-disk-usage-improvements) · [0.5.5](#055---documentation-and-screenshots) |
+| 0.5.x | Installation, updates, workspace, connections, editor and disk usage | [0.5.0](#050---installation-and-updates) **CHECKING** · [0.5.1](#051---workspace-layout) · [0.5.2](#052---server-management) · [0.5.3](#053---terminal-controls) · [0.5.4](#054---editor-and-disk-usage-improvements) · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 
@@ -14,11 +14,11 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 ## 0.5.0 - Installation and updates
 
-**IN PROGRESS**
+**CHECKING**
 
 ### Windows installation scope
 
-**IN PROGRESS**
+**CHECKING**
 
 The MSI currently installs Itinavis for all users. For a new installation, start the wizard without elevation and offer two options before choosing a folder.
 
@@ -33,54 +33,65 @@ Show the rights requirement next to each option. Request elevation through Windo
 
 Run the 0.5.0 MSI over an existing 0.4.x installation for all users. The **Just for me** default applies only to new installations. Check that there is still one copy and that another account can launch the updated version.
 
+- [x] Windows Sandbox - 0.5.0 quick install used the current user's Programs folder and private Start menu. An all-users 0.4.6 in a custom folder upgraded in place with one registered 0.5.0 and the same SSH and SFTP plugins. A second non-admin account ran the upgraded 0.5.1 test UI and the CLI reported 18 available modules.
+- [ ] Windows - with a non-elevated account, cancel and approve UAC on the all-users screen, confirm the selection survives and the next step needs no second prompt. UAC is disabled in this sandbox.
+
 ### Windows installer
 
-**IN PROGRESS**
+**DONE**
 
 Give the installer a consistent Itinavis design, from the welcome screen through completion. Use the Itinavis logo, readable headings and consistent spacing. Make the primary action easy to find on each screen. Support light and dark themes and localize the installer in English and Russian.
 
 - Offer a quick installation with recommended settings and a custom installation. Show the proposed folder and components before installation starts.
 - In the custom installer, briefly describe each plugin and identify dependencies selected automatically.
-- Show the current step and progress during installation.
+- During setup explain what Windows Installer is checking, display elapsed time while waiting and show the current file and actual progress when copying.
+- Include the Visual C++ runtime in the portable ZIP. In the MSI wizard, offer to install the system runtime only if it is missing.
+- Offer **Launch Itinavis** on the final screen, unchecked by default. In-app updates restart automatically.
 - Let MSI upgrades reuse the installation scope, folder, plugin selection and user settings without repeating the setup wizard.
 
 **Verification.** Test quick and custom installation in both languages and themes. Install to a custom folder with a subset of plugins, then upgrade. Check the installation scope, folder, installed plugins, shortcut choice and profile after launch.
 
+- [x] Windows Sandbox - 0.5.0 quick and custom screens in English and Russian, both themes, folder, components, progress and finish. The selected launch option started the installed executable.
+- [x] Windows Sandbox - on a clean system the 0.5.0 wizard downloaded and verified Visual C++ x64. Microsoft setup completed, the offer disappeared and Finish without Launch left Itinavis closed.
+- [x] Windows Sandbox - the 0.5.1 test upgrade showed elapsed time during a two-minute Windows policy check, then disk checks, removal, filenames, shortcut creation, registration and Finish. No MSI placeholders appeared.
+
 ### Optional Start menu shortcut
 
-**IN PROGRESS**
+**DONE**
 
 The Windows installer currently always adds Itinavis to the Start menu. Add a **Create a Start menu shortcut** checkbox next to the desktop shortcut option. Keep it checked by default and let users choose each shortcut independently. Preserve both choices during MSI upgrades.
 
 **Verification.** For both **Just for me** and **For all users**, install Itinavis with a desktop shortcut only. Upgrading should leave the Start menu shortcut absent. Repeat with only the Start menu shortcut selected.
 
+- [x] Windows Sandbox - a per-user 0.5.0 to 0.5.1 test upgrade kept only the desktop shortcut. A repeat per-user 0.5.0 install kept only the Start menu shortcut. The all-users 0.5.0 to 0.5.1 upgrade kept only the shared Start menu entry.
+- [x] Windows Sandbox - reinstalling the all-users test MSI 0.5.1 with a new product code preserved just the public desktop shortcut, the custom folder, SSH and SFTP. Both Start menus remained empty.
+
 ### Signing the Windows installer
 
-**CHECKING**
+**DONE**
 
 Add a Windows code signature to the MSI. Until a publicly trusted code signing certificate is available, use a self-signed Itinavis code signing certificate. Sign the MSI before calculating its SHA-256 checksum and generating the update signature. Both must cover the final file.
 
 **Verification.** Build the MSI and open **Properties > Digital Signatures**. Check that the Itinavis signature is present and that Windows validates it on a test PC that trusts the certificate.
 
-- [x] Windows - 0.5.0 signing script on a copy of the 0.4.6 MSI. Windows reported CN=Itinavis and Windows Installer validated the signed hash.
-- [ ] Windows - check the 0.5.0 MSI in Properties > Digital Signatures on a test PC that trusts its certificate. This host has no such trust.
+- [x] Windows Sandbox - 0.5.0 MSI Properties > Digital Signatures showed Itinavis and SHA-256. After trusting the test certificate only in the sandbox, Windows reported a valid signature.
 
 ### Signed builds
 
-**IN PROGRESS**
+**CHECKING**
 
 Publish a signature for each update package (DMG, AppImage, portable ZIP and MSI) on GitHub Releases. Before installation, verify the signature against a trusted Itinavis key. If the signature is missing or invalid, keep the current installation and explain why the update stopped.
 
 Verify the signatures of all four packages in the GitHub release draft before publication. For MSI, verify the update signature independently of whether Windows trusts the installer certificate.
 
-- [x] Windows - 0.5.0 packaging tests rejected a missing or invalid signature for each of the four draft assets and a renamed signed MSI.
-- [ ] Release host - before publishing, download the real GitHub draft and verify all four packages and signatures. Requires the release tag and permission to publish.
+- [x] Windows and Linux - 0.5.0 packaging tests rejected missing or incorrect signatures for all four draft packages and a renamed signed MSI.
+- [ ] Release host - before publication, download the real GitHub draft and verify all four assets and their signatures. Requires the tag and release authorization.
 
 ### Checking GitHub releases and installing an update in one click
 
-**IN PROGRESS**
+**CHECKING**
 
-Check [GitHub Releases](https://github.com/Vitalick/itinavis/releases) in the background and notify the user when a newer version is available. One click on **Update** should start the entire process. Itinavis will detect the operating system, CPU architecture and installation type, download and verify the matching package, then launch the updater. The updater will install the new version and restart Itinavis without requiring the user to select a package, unpack files or launch an installer manually.
+Check [GitHub Releases](https://github.com/Vitalick/itinavis/releases) in the background and notify the user when a newer version is available. Show **Update to {version}** next to Search only when an update is available. Include **Help > Check for updates** and show the installed version and both controls in **About Itinavis**. One click on **Update** should start the entire process. Itinavis will detect the operating system, CPU architecture and installation type, download and verify the matching package, then launch the updater. The updater will install the new version and restart Itinavis without requiring the user to select a package, unpack files or launch an installer manually.
 
 | Platform | Update method |
 | --- | --- |
@@ -93,6 +104,13 @@ Check [GitHub Releases](https://github.com/Vitalick/itinavis/releases) in the ba
 
 - Repeat the in-app update from fresh 0.5.0 MSI installations for **Just for me** and **For all users**. Choose a custom folder and a subset of plugins. Check that the scope, folder, plugin selection and both shortcut preferences stay the same.
 - Try a package with a missing signature and one with an invalid signature. In both cases the updater must stop before replacing files and the installed version must still start.
+
+- [x] Linux x64 - 0.4.6 to 0.5.0 AppImage, then a signed local 0.5.1 from Search and About under Xvfb. Both relaunched with mode 0751, the same profile and FTP disabled. Missing and bad signatures left the image unchanged.
+- [x] Linux x64 - the 0.5.0 AppImage checked GitHub via Help, reported no update in About and left the area next to Search empty.
+- [x] Windows Sandbox - the per-user MSI update worker installed a signed local 0.5.1 over 0.5.0 and restarted in the same custom folder with 18 modules, private desktop shortcut and unchanged profile data.
+- [x] Windows Sandbox - all-users 0.5.0 upgraded to a signed local 0.5.1, preserving the custom folder, 18 modules, public Start shortcut and profile. Both MSI tests invoked the update worker from the test build.
+- [x] Windows Sandbox - portable 0.4.6 to 0.5.0 to 0.5.1 without a system runtime kept data and disabled FTP. Search and Help > Check for updates > Update both restarted the portable app. Missing and invalid signatures left the installation unchanged.
+- [ ] macOS Apple Silicon - replace the previous app with 0.5.0, update from a signed test DMG, confirm restart, path, version, profile and plugins. Try missing and invalid signatures and confirm the current app still opens.
 
 ## 0.5.1 - Workspace layout
 

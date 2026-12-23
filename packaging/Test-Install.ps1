@@ -30,6 +30,8 @@ foreach ($doc in 'README.md','README.ru.md','ROADMAP.md','ROADMAP.ru.md',
     'docs\images\confirm-en.png','docs\images\confirm-ru.png',
     'docs\images\delete-en.png','docs\images\delete-ru.png',
     'docs\images\font-en.png','docs\images\font-ru.png',
+    'docs\images\installer-en.png','docs\images\installer-ru.png',
+    'docs\images\update-en.png','docs\images\update-ru.png',
     'docs\images\terminal-encodings-en.png','docs\images\terminal-encodings-ru.png',
     'docs\images\terminal-profiles-en.png','docs\images\terminal-profiles-ru.png',
     'docs\USER_GUIDE.md','docs\USER_GUIDE.ru.md','docs\BUILD.md','docs\BUILD.ru.md') {

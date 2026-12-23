@@ -11,6 +11,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from install import MAC_BIN, digest, resolve
+from windows_setup import compile_setup
 
 HERE = Path(__file__).resolve().parent
 NOTICES = ("LICENSE", "ThirdPartyNotices.txt")
@@ -47,23 +48,52 @@ def windows_files(modules):
             *("plugins/" + info["file"] for info in modules.values())]
 
 
+VC_RUNTIME = "vcruntime140.dll"
+
+
 def portable_files(modules):
-    return {name: "Itinavis/Itinavis.exe" if name == "itinavis-ui.exe" else "Itinavis/app/" + name
-            for name in windows_files(modules)}
+    files = {name: "Itinavis/Itinavis.exe" if name == "itinavis-ui.exe" else "Itinavis/app/" + name
+             for name in windows_files(modules)}
+    for folder in ("", "app/"):
+        files[folder + VC_RUNTIME] = "Itinavis/" + folder + VC_RUNTIME
+    return files
+
+
+def portable_runtime():
+    # Use the redistributable supplied by Visual Studio, never a DLL from PATH.
+    if "VCToolsRedistDir" in os.environ:
+        roots = [Path(os.environ["VCToolsRedistDir"])]
+    else:
+        vswhere = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio/Installer/vswhere.exe"
+        vs = subprocess.check_output([vswhere, "-latest", "-prerelease", "-products", "*",
+                                      "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+                                      "-property", "installationPath", "-utf8"], encoding="utf-8").strip()
+        if not vs:
+            raise ValueError("Install Visual Studio C++ x64 build tools or set VCToolsRedistDir")
+        redist = Path(vs) / "VC/Redist/MSVC"
+        roots = sorted((p for p in redist.iterdir() if p.name[0].isdigit()),
+                       key=lambda p: tuple(map(int, p.name.split("."))), reverse=True)
+    for root in roots:
+        for dll in root.glob("x64/Microsoft.VC*.CRT/" + VC_RUNTIME):
+            return dll
+    raise ValueError("Missing x64 Visual C++ redistributable in VCToolsRedistDir")
 
 
 def portable(stage, path, modules):
     files = portable_files(modules)
+    runtime = portable_runtime()
+    sources = {dst: runtime if Path(src).name == VC_RUNTIME else stage / src
+               for src, dst in files.items()}
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
-        for src, dst in files.items():
-            archive.write(stage / src, dst)
+        for dst, src in sources.items():
+            archive.write(src, dst)
     unpack = stage.parent / "portable test"
     with zipfile.ZipFile(path) as archive:
         if sorted(archive.namelist()) != sorted(files.values()):
             raise ValueError("Unexpected portable files")
         archive.extractall(unpack)
-    for src, dst in files.items():
-        if digest(unpack / dst) != digest(stage / src):
+    for dst, src in sources.items():
+        if digest(unpack / dst) != digest(src):
             raise ValueError(f"Incorrect portable file: {dst}")
     root = unpack / "Itinavis"
     cli = root / "app/itinavis-cli.exe"
@@ -85,112 +115,63 @@ PLUGIN_NAMES = {
 }
 
 
-def installer_ui(package, modules):
+def installer_ui(package):
     add = ET.SubElement
-    add(package, "ui:WixUI", Id="WixUI_InstallDir", InstallDirectory="INSTALLFOLDER")
-    add(package, "util:CloseApplication", Id="CheckItinavis", Target="itinavis-ui.exe",
-        PromptToContinue="yes", CloseMessage="no", RebootPrompt="no",
-        Description="Itinavis is running. Save your work, close Itinavis and click Retry.")
-    sequence = add(package, "InstallUISequence")
-    add(sequence, "Custom", Action="Wix4CloseApplications_X64", Before="CostInitialize",
-        Condition="NOT Installed AND UILevel = 5")
-
-    add(package, "Property", Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT", Value="Launch Itinavis")
-    add(package, "Property", Id="WixUnelevatedShellExecTarget", Value="[#F_itinavis_ui.exe]")
-    add(package, "CustomAction", Id="LaunchItinavis", BinaryRef="Wix4UtilCA_X64",
-        DllEntry="WixUnelevatedShellExec", Execute="immediate", Return="ignore", Impersonate="yes")
-    ui = add(package, "UI")
-    add(ui, "Publish", Dialog="ExitDialog", Control="Finish", Event="DoAction", Value="LaunchItinavis",
-        Condition='WIXUI_EXITDIALOGOPTIONALCHECKBOX = "1" AND NOT Installed', Order="1")
-    # Override the stock dialog routes after their path validation events.
-    for source, button, target, condition in [
-        ("WelcomeDlg", "Next", "InstallDirDlg", "NOT Installed"),
-        ("InstallDirDlg", "Back", "WelcomeDlg", "1"),
-        ("InstallDirDlg", "Next", "OptionsDlg", 'WIXUI_DONTVALIDATEPATH OR WIXUI_INSTALLDIR_VALID="1"'),
-        ("VerifyReadyDlg", "Back", "OptionsDlg", "NOT Installed"),
-    ]:
-        add(ui, "Publish", Dialog=source, Control=button, Event="NewDialog", Value=target,
-            Order="10", Condition=condition)
-
-    dialog = add(ui, "Dialog", Id="OptionsDlg", Width="370", Height="270", Title="[ProductName] Setup")
-
-    def control(key, kind, x, y, width, height, text="", **attrs):
-        if text:
-            attrs["Text"] = text
-        return add(dialog, "Control", Id=key, Type=kind, X=str(x), Y=str(y),
-                   Width=str(width), Height=str(height), **attrs)
-
-    control("Heading", "Text", 15, 10, 340, 15, "{\\WixUI_Font_Title}Installation options")
-    control("Hint", "Text", 15, 26, 340, 18, "Select plugins. Required dependencies are included automatically."
-            if modules else "This package includes the core application only.")
-    control("Separator", "Line", 0, 198, 370, 1)
-    control("Desktop", "CheckBox", 15, 205, 340, 14, "Create a desktop shortcut", Property="DESKTOP_ICON",
-            CheckBoxValue="1")
-    control("Start", "Text", 15, 221, 340, 12, "Setup always adds Itinavis to the Start menu.")
-    control("Bottom", "Line", 0, 234, 370, 1)
-    back = control("Back", "PushButton", 180, 243, 56, 17, "< &Back")
-    add(back, "Publish", Event="NewDialog", Value="InstallDirDlg")
-    forward = control("Next", "PushButton", 236, 243, 56, 17, "&Next >", Default="yes")
-    cancel = control("Cancel", "PushButton", 304, 243, 56, 17, "Cancel", Cancel="yes")
-    add(cancel, "Publish", Event="SpawnDialog", Value="CancelDlg")
-    # Resolve transitive dependencies both on screen and in the MSI feature
-    # graph so unattended ADDLOCAL installations get the same providers.
-    needs = {key: resolve(modules, [key]) for key in modules}
-    for i, key in enumerate(modules):
-        prop = "PLUGIN_" + key.upper().replace("-", "_")
-        add(package, "Property", Id=prop, Value="1")
-        box = control(prop, "CheckBox", 15 + i // 10 * 172, 44 + i % 10 * 15, 167, 14,
-                      PLUGIN_NAMES.get(key, key.upper()), Property=prop, CheckBoxValue="1")
-        for other in modules:
-            if other == key:
-                continue
-            target = "PLUGIN_" + other.upper().replace("-", "_")
-            if other in needs[key]:
-                add(box, "Publish", Property=target, Value="1", Condition=prop)
-            if key in needs[other]:
-                add(box, "Publish", Property=target, Value="{}", Condition="NOT " + prop)
-        add(forward, "Publish", Event="AddLocal", Value=prop, Condition=prop)
-        add(forward, "Publish", Event="Remove", Value=prop, Condition="NOT " + prop)
-    add(forward, "Publish", Event="AddLocal", Value="Desktop", Condition="DESKTOP_ICON")
-    add(forward, "Publish", Event="Remove", Value="Desktop", Condition="NOT DESKTOP_ICON")
-    add(forward, "Publish", Event="NewDialog", Value="VerifyReadyDlg")
+    add(add(package, "UI"), "EmbeddedUI", Id="Setup", SourceFile="Setup.dll")
+    add(package, "Binary", Id="UpgradeActions", SourceFile="UpgradeActions.dll")
+    add(package, "CustomAction", Id="RestoreInstallation", BinaryRef="UpgradeActions",
+        DllEntry="RestoreInstallation", Execute="immediate", Return="check")
+    # Silent installs skip the embedded UI. Restore the original context before
+    # FindRelatedProducts so a machine installation cannot become a second copy.
+    for sequence in ("InstallUISequence", "InstallExecuteSequence"):
+        add(add(package, sequence), "Custom", Action="RestoreInstallation",
+            Before="FindRelatedProducts", Condition="NOT Installed AND NOT REMOVE")
+    add(package, "SetProperty", Id="ARPINSTALLLOCATION", Value="[INSTALLFOLDER]",
+        After="CostFinalize", Sequence="execute")
+    add(package, "Property", Id="INSTALLFOLDER", Secure="yes")
+    add(package, "Property", Id="ARPNOMODIFY", Value="1")
+    add(package, "Property", Id="ARPNOREPAIR", Value="1")
 
 
 def wix_source(stage, version, modules):
-    root = ET.Element("Wix", xmlns=WIX, **{"xmlns:ui": WIX + "/ui", "xmlns:util": WIX + "/util"})
+    root = ET.Element("Wix", xmlns=WIX)
     add = ET.SubElement
     package = add(root, "Package", Name="Itinavis", Manufacturer="Itinavis",
-                  Version=version.split("-")[0], Scope="perMachine", InstallerVersion="500",
+                  Version=version.split("-")[0], Scope="perUserOrMachine", InstallerVersion="500",
                   UpgradeCode="F19E820C-52A5-49A8-BB76-0D0B7D52A7AE")
-    add(package, "MajorUpgrade", AllowSameVersionUpgrades="yes",
+    add(package, "MajorUpgrade", AllowSameVersionUpgrades="yes", Schedule="afterInstallInitialize",
         DowngradeErrorMessage="A newer version of Itinavis is already installed.")
     add(package, "MediaTemplate", EmbedCab="yes", CompressionLevel="high")
     add(package, "Icon", Id="Itinavis.ico", SourceFile=str(HERE / "itinavis.ico"))
     add(package, "Property", Id="ARPPRODUCTICON", Value="Itinavis.ico")
-    installer_ui(package, modules)
+    installer_ui(package)
     add(package, "StandardDirectory", Id="ProgramMenuFolder")
     add(package, "StandardDirectory", Id="DesktopFolder")
     base = add(package, "StandardDirectory", Id="ProgramFiles64Folder")
     app = add(base, "Directory", Id="INSTALLFOLDER", Name="Itinavis")
     plugins = add(app, "Directory", Id="PluginFolder", Name="plugins") if modules else None
     feature = add(package, "Feature", Id="Main", Title="Itinavis", Level="1", AllowAbsent="no")
-    desktop = add(app, "Component", Id="DesktopShortcut", Guid="*")
-    add(desktop, "Shortcut", Id="ItinavisDesktop", Name="Itinavis", Directory="DesktopFolder",
-        WorkingDirectory="INSTALLFOLDER", Target="[#F_itinavis_ui.exe]", Icon="Itinavis.ico")
-    add(desktop, "RegistryValue", Root="HKLM", Key=r"Software\Itinavis", Name="DesktopShortcut",
-        Type="integer", Value="1", KeyPath="yes")
-    shortcut = add(package, "Feature", Id="Desktop", Title="Desktop shortcut", Level="2", AllowAdvertise="no")
-    add(shortcut, "ComponentRef", Id="DesktopShortcut")
+    for key, directory, title, level in [
+        ("Desktop", "DesktopFolder", "Desktop shortcut", "2"),
+        ("StartMenu", "ProgramMenuFolder", "Start menu shortcut", "1"),
+    ]:
+        shortcut = add(app, "Component", Id=key + "Shortcut", Guid="*")
+        add(shortcut, "Shortcut", Id="Itinavis" + key, Name="Itinavis", Directory=directory,
+            WorkingDirectory="INSTALLFOLDER", Target="[#F_itinavis_ui.exe]", Icon="Itinavis.ico")
+        add(shortcut, "RegistryValue", Root="HKMU", Key=r"Software\Itinavis", Name=key + "Shortcut",
+            Type="integer", Value="1", KeyPath="yes")
+        option = add(package, "Feature", Id=key, Title=title, Level=level, AllowAdvertise="no")
+        add(option, "ComponentRef", Id=key + "Shortcut")
     files = {}
     for name in windows_files(modules):
         key = Path(name).name.replace("-", "_")
         directory = plugins if name.startswith("plugins/") else app
         component = add(directory, "Component", Id="C_" + key, Guid="*")
-        file = add(component, "File", Id="F_" + key, Source=str(stage / name), KeyPath="yes")
-        files["F_" + key] = name
+        add(component, "File", Id="F_" + key, Source=str(stage / name), KeyPath="yes")
         if name == "itinavis-ui.exe":
-            add(file, "Shortcut", Id="ItinavisStart", Name="Itinavis", Directory="ProgramMenuFolder",
-                WorkingDirectory="INSTALLFOLDER", Advertise="yes", Icon="Itinavis.ico")
+            add(component, "RegistryValue", Root="HKMU", Key=r"Software\Itinavis", Name="InstallFolder",
+                Type="string", Value="[INSTALLFOLDER]")
+        files["F_" + key] = name
         if directory is app:
             add(feature, "ComponentRef", Id="C_" + key)
     for key in modules:
@@ -246,8 +227,9 @@ def ensure_wix(target):
     return wix, extensions
 
 
-def msi(stage, path, modules, version, wix, extensions):
+def msi(stage, path, modules, version, wix, extensions, logo):
     scratch = stage.parent
+    compile_setup(scratch, wix.parent, modules, logo)
     source, files = wix_source(stage, version, modules)
     source.write(scratch / "package.wxs", encoding="utf-8", xml_declaration=True)
     subprocess.run([wix, "build", "-arch", "x64", *extensions, "-o", path, "-intermediateFolder", "obj",
