@@ -78,7 +78,7 @@ Preserve the protections for pinned tabs and locked terminals. Even with window 
 
 ### Focus the close confirmation in an inactive window
 
-**CHECKING**
+**DONE**
 
 Clicking the red close button in an inactive macOS window can show the confirmation while another app still has keyboard focus. When a user clicks the window's close button and confirmation is required, activate that Itinavis window and focus the dialog immediately. Keep the existing confirmation settings and return focus to the previous control on cancellation.
 
@@ -86,7 +86,7 @@ Clicking the red close button in an inactive macOS window can show the confirmat
 
 - [x] Windows 11 - in 0.4.6 with two CMD windows, `WM_CLOSE` activated the requested window and its dialog. **Esc** dismissed the dialog and kept both sessions open.
 - [x] Linux - on Debian 12 under X11, closing an inactive window focused its dialog. After **Esc** the terminal accepted input again. The 0.4.6 GPUI tests also verified focus restoration.
-- [ ] macOS - GPUI in 0.4.6 verified activation of the requested window and focus restoration after **Esc**. Native window controls were unavailable to the test driver. Switch to another app, click the inactive Itinavis window’s red close button and immediately press **Esc**. Check that the session stays open and the previous control accepts input. Repeat with two Itinavis windows.
+- [x] macOS - `fed6ee6`, manual verification passed. Closing an inactive window focused the dialog. **Esc** preserved the session and restored focus, including with two windows.
 
 ### Confirming permanent deletion with the keyboard
 
@@ -138,11 +138,11 @@ Keep `⌘0` for tab selection on macOS. Handle zoom gestures locally without sen
 **Verification.** On macOS, open a local terminal and an SSH tab with a profile-specific size side by side. Reduce the application font size. More text should fit in the local pane while the SSH tab keeps its size. Zoom the SSH tab and reset it. The profile size should return without interrupting the session or changing the local pane.
 
 - [x] Windows 11 and Linux - 0.4.6 tests verified shortcuts, scrolling with a modifier, grid size, selection, cursor position and reset. In a Linux terminal, `stty size` changed from 10 × 112 to 9 × 98 after zooming in and returned to 10 × 112 after reset.
-- [ ] macOS - on a physical trackpad, hold **⌘** and scroll in an SSH tab. Only that tab should resize, without scrolling history or sending input. GPUI tested pixel and wheel events in 0.4.6. In the app **⌘=**, **⌘+**, **⌘-** and **⇧⌘0** changed `stty size` from 22 × 46 to 21 × 43, 21 × 41, 21 × 43 and back to 22 × 46. The selection, cursor and local pane stayed intact. **⌘0** selected the tenth tab without resetting its size.
+- [x] macOS - `fed6ee6`, scrolling with **⌘** on the trackpad resized only the current terminal. GPUI tested pixel and wheel events in 0.4.6. In the app **⌘=**, **⌘+**, **⌘-** and **⇧⌘0** changed `stty size` from 22 × 46 to 21 × 43, 21 × 41, 21 × 43 and back to 22 × 46. The selection, cursor and local pane stayed intact. **⌘0** selected the tenth tab without resetting its size.
 - [ ] Windows 11 and Linux - zoom in and out after long output, then reset. Check the last line, wrapping, selection and return from a full-screen application.
 - [x] macOS - in 0.4.6, after `history 1` in Zsh, reducing the font from 14 to 12 pixels filled the available rows with earlier commands. Long lines wrapped at 24 pixels. Reset kept entry 100 and the prompt at the bottom without further input. After resizing in `htop`, pressing `q` restored the shell history.
 - [x] macOS - in 0.4.6 a GPUI test with pinch events for macOS and Windows verified small movements, cancellation, reset, the visible history line and no input in a full-screen application with mouse capture.
-- [ ] macOS - on a physical trackpad, spread and pinch two fingers over an SSH terminal without pressing any keys. Only that tab should resize. Check that the gesture neither scrolls history nor sends input, then reset with **⇧⌘0**.
+- [x] macOS - `fed6ee6`, manual checks passed for pinching in both directions and resetting. Only the selected terminal resized, without scrolling history or sending input.
 - [ ] Windows 11 - on a touchpad with pinch support, repeat the gesture over an SSH tab. Only that tab should resize without scrolling history or sending input. Reset with **Ctrl+0**.
 
 ## 0.5.0 - Installation and updates
