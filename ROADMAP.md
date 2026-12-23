@@ -6,8 +6,8 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.4.x | Confirmations, terminal, editor and disk usage | [0.4.6](#046---confirmation-and-terminal-settings) **CHECKING** · [0.4.7](#047---editor-and-disk-usage-improvements) |
-| 0.5.x | Installation, updates, workspace and connections | [0.5.0](#050---installation-and-updates) · [0.5.1](#051---workspace-layout) · [0.5.2](#052---server-management) · [0.5.3](#053---terminal-controls) · [0.5.4](#054---documentation-and-screenshots) |
+| 0.4.x | Confirmation and terminal settings | [0.4.6](#046---confirmation-and-terminal-settings) **CHECKING** |
+| 0.5.x | Installation, updates, editor, disk usage, workspace and connections | [0.5.0](#050---installation-and-updates) · [0.5.1](#051---editor-and-disk-usage-improvements) · [0.5.2](#052---workspace-layout) · [0.5.3](#053---server-management) · [0.5.4](#054---terminal-controls) · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 
@@ -137,20 +137,6 @@ Keep `⌘0` for tab selection on macOS. Handle zoom gestures locally without sen
 - [x] Windows 11 and Linux - 0.4.6 tests verified shortcuts, scrolling with a modifier, grid size, selection, cursor position and reset. In a Linux terminal, `stty size` changed from 10 × 112 to 9 × 98 after zooming in and returned to 10 × 112 after reset.
 - [ ] macOS - test the menu, **⌘+**, **⌘=**, **⌘-** and trackpad scrolling with **⌘** in an SSH tab. Check the grid with `stty size`, the selection and cursor. Only that tab should resize. Check that the shell receives no input and history stays in place. **⇧⌘0** should restore the profile size and **⌘0** should select a tab.
 
-## 0.4.7 - Editor and disk usage improvements
-
-### Text editor toolbar
-
-- Make the top toolbar more compact. Use familiar icons for common actions such as saving, undoing and searching. Keep short labels where an icon alone could be ambiguous. Show the command name and keyboard shortcut in each tooltip.
-- Group related actions, use consistent icon sizes and spacing, and make active modes easy to spot. In narrow panes, keep frequent actions visible and move secondary commands into a **More** menu. Restore them without duplicates when the pane widens.
-
-### Disk usage analyzer
-
-- Choose one name for the analyzer in each language and use it in menus, tabs, the plugin list, plugin settings and the user guide. For example, the Russian interface currently uses “Анализ места” in the menu and “Использование диска” in the plugin list.
-- Add **Rescan selected folders** to the context menu in the analysis results. Let users select one or more folders at any depth and rescan only those folders and their contents. Refresh the size map, file and folder counts, and totals for all parent folders up to the scan root. Keep the results for other branches and the user's place in the tree.
-
-**Verification.** Change files in two branches, rescan those folders, then compare the counts and sizes with a full scan. On APFS, include a directory reachable through two paths and check that it still counts once.
-
 ## 0.5.0 - Installation and updates
 
 ### Windows installation scope
@@ -213,7 +199,21 @@ Check [GitHub Releases](https://github.com/Vitalick/itinavis/releases) in the ba
 - Repeat the in-app update from fresh 0.5.0 MSI installations for **Just for me** and **For all users**. Choose a custom folder and a subset of plugins. Check that the scope, folder, plugin selection and both shortcut preferences stay the same.
 - Try a package with a missing signature and one with an invalid signature. In both cases the updater must stop before replacing files and the installed version must still start.
 
-## 0.5.1 - Workspace layout
+## 0.5.1 - Editor and disk usage improvements
+
+### Text editor toolbar
+
+- Make the top toolbar more compact. Use familiar icons for common actions such as saving, undoing and searching. Keep short labels where an icon alone could be ambiguous. Show the command name and keyboard shortcut in each tooltip.
+- Group related actions, use consistent icon sizes and spacing, and make active modes easy to spot. In narrow panes, keep frequent actions visible and move secondary commands into a **More** menu. Restore them without duplicates when the pane widens.
+
+### Disk usage analyzer
+
+- Choose one name for the analyzer in each language and use it in menus, tabs, the plugin list, plugin settings and the user guide. For example, the Russian interface currently uses “Анализ места” in the menu and “Использование диска” in the plugin list.
+- Add **Rescan selected folders** to the context menu in the analysis results. Let users select one or more folders at any depth and rescan only those folders and their contents. Refresh the size map, file and folder counts, and totals for all parent folders up to the scan root. Keep the results for other branches and the user's place in the tree.
+
+**Verification.** Change files in two branches, rescan those folders, then compare the counts and sizes with a full scan. On APFS, include a directory reachable through two paths and check that it still counts once.
+
+## 0.5.2 - Workspace layout
 
 ### Pane layout and dividers
 
@@ -246,7 +246,7 @@ Allow selecting a group of files and folders by dragging from empty space in a f
 - Start the rectangle only with the left mouse button on empty space. Update the selection as the rectangle grows or shrinks. On release, hide the rectangle and keep the selected items marked.
 - Keep dragging files from an item and preserve the configured right-button behavior for context menus and marking.
 
-## 0.5.2 - Server management
+## 0.5.3 - Server management
 
 ### Default username and SSH key for new servers
 
@@ -278,7 +278,7 @@ Group the remaining actions by purpose and show only those that apply to the sel
 - **Profiles and folders** - cut, copy, export selected profiles and create a desktop shortcut where supported.
 - **Search and tree view** - find, find next, expand or collapse all folders, refresh, sort the tree and toggle profile descriptions.
 
-## 0.5.3 - Terminal controls
+## 0.5.4 - Terminal controls
 
 ### Fewer buttons in local and SSH terminals
 
@@ -326,7 +326,7 @@ Remove the preview of recent keystrokes from the command bar. Keep the field emp
 
 Let users add a prompt to a saved command explaining what to enter before inserting it into the draft. For example, a command that changes directories could ask for a folder path. Keep existing templates without prompts working.
 
-## 0.5.4 - Documentation and screenshots
+## 0.5.5 - Documentation and screenshots
 
 ### README - a first look at Itinavis
 
