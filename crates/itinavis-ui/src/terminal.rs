@@ -986,12 +986,13 @@ impl Render for Shell {
                             {
                                 return;
                             }
-                            s.parser.screen_mut().set_size(lines, columns);
+                            s.pointer.selected = Selection::resize_screen(
+                                s.parser.screen_mut(),
+                                lines,
+                                columns,
+                                s.pointer.selected,
+                            );
                             s.display.invalidate();
-                            s.pointer.selected = s
-                                .pointer
-                                .selected
-                                .filter(|selection| selection.fits(lines, columns));
                             if let Err(e) = s.terminal.resize(columns, lines) {
                                 s.error = Some(e.to_string());
                             }

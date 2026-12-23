@@ -2,6 +2,73 @@ use super::*;
 use vt100::Parser;
 
 #[test]
+fn resize_keeps_the_prompt_at_the_bottom_and_restores_history() {
+    let mut p = Parser::new(4, 20, 100);
+    for i in 1..=12 {
+        p.process(format!("{i:02} history line\r\n").as_bytes());
+    }
+    p.process(b"$ ");
+    let original = history::History::capture(p.screen_mut()).text();
+    p.screen_mut().set_size(7, 24);
+    assert_eq!(p.screen().cursor_position(), (6, 2));
+    assert!(p.screen().contents().starts_with("07 history line\n"));
+    p.screen_mut().set_size(3, 10);
+    assert_eq!(p.screen().contents(), "12 history line\n$ ");
+    assert!(p.screen().row_wrapped(0));
+    p.screen_mut().set_size(4, 20);
+    assert_eq!(history::History::capture(p.screen_mut()).text(), original);
+    assert_eq!(p.screen().cursor_position(), (3, 2));
+}
+
+#[test]
+fn resize_uses_spare_rows_and_keeps_a_pending_wrap() {
+    let mut p = Parser::new(4, 20, 2);
+    p.process(b"12345678901234567890");
+    p.screen_mut().set_size(4, 10);
+    assert_eq!(p.screen().contents(), "12345678901234567890");
+    assert_eq!(p.screen().cursor_position(), (1, 10));
+    p.process(b"!");
+    assert_eq!(p.screen().contents(), "12345678901234567890!");
+    assert_eq!(p.screen().cursor_position(), (2, 1));
+    p.process(b"\r\n1\r\n2\r\n3\r\n4\r\n5");
+    p.screen_mut().set_size(2, 12);
+    p.screen_mut().set_scrollback(usize::MAX);
+    assert_eq!(p.screen().scrollback(), 2);
+    assert_eq!(p.screen().contents(), "2\n3");
+}
+
+#[test]
+fn resize_preserves_the_top_of_scrollback_and_the_hidden_shell() {
+    let mut p = Parser::new(3, 20, 20);
+    p.process(b"one\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\n$ ");
+    p.screen_mut().set_scrollback(3);
+    p.screen_mut().set_size(4, 14);
+    assert_eq!(p.screen().contents(), "two\nthree\nfour\nfive");
+    p.screen_mut().set_scrollback(0);
+    p.process(b"\x1b[?1049h\x1b[?1000htop\x1b[3;1Hbottom");
+    p.screen_mut().set_size(3, 10);
+    assert!(p.screen().alternate_screen());
+    assert_eq!(p.screen().contents(), "top\n\nbottom");
+    p.process(b"\x1b[?1000l\x1b[?1049lcmd");
+    assert_eq!(p.screen().contents(), "five\nsix\n$ cmd");
+}
+
+#[test]
+fn resize_rejoins_soft_wraps_and_keeps_styled_wide_cells_and_pending_input() {
+    let mut p = Parser::new(5, 12, 20);
+    p.process("123456789\x1b[31m界a\u{301}bcdef\x1b[m\r\n$ \x1b[".as_bytes());
+    p.screen_mut().set_size(5, 10);
+    assert_eq!(p.screen().cell(1, 0).unwrap().contents(), "界");
+    assert!(p.screen().cell(1, 1).unwrap().is_wide_continuation());
+    assert_eq!(p.screen().cell(1, 2).unwrap().fgcolor(), Color::Idx(1));
+    p.screen_mut().set_size(5, 24);
+    p.process(b"32mok");
+    assert_eq!(p.screen().contents(), "123456789界a\u{301}bcdef\n$ ok");
+    assert_eq!(p.screen().cell(1, 2).unwrap().fgcolor(), Color::Idx(2));
+    assert_eq!(p.screen().cursor_position(), (1, 4));
+}
+
+#[test]
 fn history_prediction_is_dim_until_reset_or_repainted() {
     for scheme in [Scheme::Light, Scheme::Dark] {
         let palette = scheme.palette(0, 0, false);

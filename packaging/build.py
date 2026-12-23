@@ -140,7 +140,7 @@ def notices(packages):
     texts = ["Itinavis", (ROOT / "LICENSE").read_text("utf-8"), "Third-party components",
              "Itinavis application icon", (HERE / "itinavis-icon.LICENSE").read_text("utf-8")]
     for package in sorted(packages, key=lambda p: (p["name"], p["version"])):
-        if not package["source"]:
+        if not package["source"] and not Path(package["manifest_path"]).is_relative_to(ROOT / "vendor"):
             continue
         key, version = package["name"], package["version"]
         texts.extend([f"{key} {version}  {package['license'] or ''}", f"https://crates.io/crates/{key}/{version}"])

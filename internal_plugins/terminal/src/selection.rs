@@ -18,9 +18,21 @@ impl Selection {
         }
     }
 
-    /// True if both ends are still visible after resizing the terminal.
-    pub fn fits(self, rows: u16, cols: u16) -> bool {
-        self.end.0 < rows && self.start.1.max(self.end.1) < cols
+    /// Resize the screen and follow the selected cells through soft wraps.
+    /// A selection that no longer fits in the viewport is cleared.
+    pub fn resize_screen(
+        screen: &mut Screen,
+        rows: u16,
+        cols: u16,
+        selection: Option<Self>,
+    ) -> Option<Self> {
+        let Some(selection) = selection else {
+            screen.set_size(rows, cols);
+            return None;
+        };
+        let mut ends = [Some(selection.start), Some(selection.end)];
+        screen.resize_with_positions(rows, cols, &mut ends);
+        Some(Self::new(ends[0]?, ends[1]?, selection.block))
     }
 
     /// Select the run of non-blank characters under the pointer.
@@ -152,6 +164,20 @@ impl Selection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resize_moves_selection_with_its_text_and_drops_offscreen_ends() {
+        let mut p = vt100::Parser::new(4, 20, 40);
+        p.process(b"first\r\nsecond\r\n12345678selected\r\n$ ");
+        let s = p.screen_mut();
+        let mut selection = Some(Selection::new((2, 8), (2, 15), false));
+        for (height, width) in [(4, 10), (6, 12), (4, 20)] {
+            selection = Selection::resize_screen(s, height, width, selection);
+            assert_eq!(selection.unwrap().text(s), "selected");
+        }
+        assert!(Selection::resize_screen(s, 2, 10, selection).is_none());
+    }
+
     #[test]
     fn reversed_rectangle_and_wide_chars() {
         let mut p = vt100::Parser::new(4, 8, 0);

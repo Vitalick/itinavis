@@ -98,7 +98,7 @@ Start a local terminal and, if available, open an SSH terminal alongside it.
 | Reset | `Ctrl+0` | `⌘⇧0` |
 | Wheel or trackpad | Hold **Ctrl** and scroll | Hold **⌘** and scroll |
 
-These shortcuts adjust the terminal grid without typing into the shell or scrolling history. On macOS **⌘0** still selects a tab.
+After a long listing such as `history` in Zsh, decrease the font size to see earlier lines above the prompt. Long lines wrap when you increase the size and rejoin when you reset it. If you are reading scrollback, the terminal keeps your place. The shortcuts send no input to the shell. On macOS **⌘0** still selects a tab.
 
 ### Why a terminal ended
 

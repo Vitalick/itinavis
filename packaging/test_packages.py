@@ -53,6 +53,12 @@ class PackageTests(unittest.TestCase):
             build.stage_package(self.package, self.release, target, "1.2.3", [], modules)
         return modules
 
+    def test_vendored_terminal_license_is_included(self):
+        manifest = build.ROOT / "vendor/vt100/Cargo.toml"
+        notices = build.notices([{"name": "vt100", "version": "0.16.2", "license": "MIT",
+                                  "manifest_path": str(manifest), "source": None}])
+        self.assertIn(manifest.with_name("LICENSE").read_text("utf-8"), notices)
+
     def test_native_catalog_and_dependency_order(self):
         for ext, count in (("dll", 20), ("so", 18), ("dylib", 18)):
             modules = build.catalog(ext)
