@@ -435,8 +435,12 @@ class PackageTests(unittest.TestCase):
         source = self.release_packages("1.2.9")
         names = website.packages("1.2.9")
         web = self.root / "updates"
-        website.prepare(source, "1.2.9", web)
-        website.prepare(source, "1.2.9", web)
+        notes = website.release_notes(
+            "Changes since v1.2.8\n--------------------\n\n- One\n- Two\n\n"
+            "Изменения с v1.2.8\n------------------\n\n- Один\n- Два\n")
+        self.assertEqual(notes, {"en": "- One\n- Two", "ru": "- Один\n- Два"})
+        website.prepare(source, "1.2.9", web, notes)
+        website.prepare(source, "1.2.9", web, notes)
         for name in names:
             (source / name).rename(source / name.replace("1.2.9", "1.2.10"))
         website.prepare(source, "1.2.10", web)
@@ -444,17 +448,30 @@ class PackageTests(unittest.TestCase):
         signing.verify_signature(index)
         original = index.read_bytes()
         data = json.loads(original)
-        self.assertEqual(data["schema"], 1)
+        self.assertEqual(data["schema"], 2)
         self.assertEqual([v["version"] for v in data["versions"]], ["1.2.10", "1.2.9"])
         for entry in data["versions"]:
-            self.assertEqual(len(entry["assets"]), 4)
-            for asset in entry["assets"]:
+            self.assertEqual(entry, {"version": entry["version"], "branch": "1.2.x"})
+            path = web / ("v" + entry["version"]) / "metadata.json"
+            signing.verify_signature(path)
+            metadata = json.loads(path.read_bytes())
+            self.assertEqual(metadata["version"], entry["version"])
+            self.assertEqual(metadata["notes"], notes if entry["version"] == "1.2.9" else {})
+            self.assertEqual(len(metadata["assets"]), 4)
+            for asset in metadata["assets"]:
                 path = web / ("v" + entry["version"]) / asset["name"]
                 signing.verify_signature(path)
                 self.assertEqual(asset["size"], path.stat().st_size)
                 self.assertEqual(asset["sha256"], install.digest(path))
         with self.assertRaisesRegex(ValueError, "stable"):
             website.prepare(source, "1.2.11-rc.1", web)
+        previous = web / "v1.2.9/metadata.json"
+        signed = previous.read_bytes()
+        previous.write_bytes(signed + b" ")
+        with self.assertRaisesRegex(ValueError, "Invalid update signature"):
+            website.prepare(source, "1.2.10", web)
+        self.assertEqual(index.read_bytes(), original)
+        previous.write_bytes(signed)
         with (source / names[0].replace("1.2.9", "1.2.10")).open("ab") as file:
             file.write(b"changed")
         with self.assertRaisesRegex(ValueError, "different bytes"):

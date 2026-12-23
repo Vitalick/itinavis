@@ -202,7 +202,8 @@ def main():
         if args.command == "publish":
             publish(directory, commit, version, channel)
         elif args.command == "website":
-            print(website.prepare(directory, version, ROOT / "target/releases/updates"))
+            body = output("git", "for-each-ref", "--format=%(contents:body)", f"refs/tags/{args.tag}")
+            print(website.prepare(directory, version, ROOT / "target/releases/updates", website.release_notes(body)))
 
 
 if __name__ == "__main__":

@@ -52,14 +52,20 @@ def verify_payload(path):
     raise ValueError(f"Invalid native package: {path}")
 
 
-def verify_assets(directory, version, channel, targets=TARGETS, reference=None, *, checksums=True, signed=False):
+def verify_assets(directory, version, channel, targets=TARGETS, reference=None, *, checksums=True, signed=False,
+                  signed_metadata=None):
     names = {name for target in targets for name in filenames(target, version, channel)}
     expected = names | {name + ".sha256" for name in names} if checksums else names
     if signed:
         expected = expected | {name + ".sig" for name in names}
+    if signed_metadata:
+        expected = expected | {signed_metadata, signed_metadata + ".sig"}
     found = {file.name for file in directory.iterdir()}
     if expected != found:
         raise ValueError(f"Missing or unexpected release assets: {expected ^ found}")
+    if signed_metadata:
+        from signing import verify_signature
+        verify_signature(directory / signed_metadata)
     for name in names:
         sha = digest(directory / name)
         if checksums:
