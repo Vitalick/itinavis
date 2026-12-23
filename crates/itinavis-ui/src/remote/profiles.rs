@@ -412,6 +412,19 @@ impl Manager {
         let content = form.clone();
         let id = win.open_dialog(cx, move |dialog, win, cx| {
             let m = content.read(cx);
+            if m.appearance.editor.is_some() {
+                let owner = content.downgrade();
+                return dialog
+                    .title(label("terminal.design.title"))
+                    .centered()
+                    .width((win.viewport_size().width - px(32.)).min(win.rem_size() * 60.))
+                    .overlay_closable(false)
+                    .on_cancel(move |_, win, cx| {
+                        let _ = owner.update(cx, |m, cx| m.finish_design(false, win, cx));
+                        false
+                    })
+                    .child(content.clone());
+            }
             let title = match m.page {
                 Page::Summary => "ssh.sidebar.servers",
                 Page::Batch => "server.catalog.batch_title",
@@ -1100,7 +1113,7 @@ impl Manager {
                             s.checked_groups.clear();
                         }
                         s.can_undo_import = importing;
-                        data.publish_terminal_font_sizes(&s.data, cx);
+                        data.publish_terminal_appearance(&s.data, cx);
                         s.replace_data(data, cx);
                     }
                     Err(error) => s.error = Some(error),
@@ -1199,6 +1212,35 @@ impl Workspace {
 impl Render for Manager {
     fn render(&mut self, win: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let height = (win.viewport_size().height - px(165.)).clamp(px(205.), win.rem_size() * 54.);
+        if let Some((_, editor)) = &self.appearance.editor {
+            return div()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .h(height)
+                .child(div().min_h_0().flex_1().child(editor.clone()))
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap_2()
+                        .child(
+                            Button::new("design-cancel")
+                                .label(label("common.cancel"))
+                                .on_click(
+                                    cx.listener(|m, _, win, cx| m.finish_design(false, win, cx)),
+                                ),
+                        )
+                        .child(
+                            Button::new("design-apply")
+                                .primary()
+                                .label(label("common.apply"))
+                                .on_click(
+                                    cx.listener(|m, _, win, cx| m.finish_design(true, win, cx)),
+                                ),
+                        ),
+                );
+        }
         let error = self.error.or(self.store.read(cx).error);
         div()
             .flex()

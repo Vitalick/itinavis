@@ -76,17 +76,21 @@ impl Alerts {
 }
 
 impl Shell {
+    pub(super) fn configure_new_terminal(&mut self, settings: &Settings, cx: &mut Context<Self>) {
+        self.scheme = settings.scheme;
+        self.appearance.inherit_colors(settings);
+        self.appearance
+            .options
+            .clone_from(&settings.terminal_style.options);
+        self.configure_terminal(settings, cx);
+    }
+
     pub(crate) fn configure_terminal(&mut self, settings: &Settings, cx: &mut Context<Self>) {
         self.alerts.mode = settings.terminal_bell;
         self.pointer.set_speed(settings.terminal_scroll_speed);
-        self.appearance.size = self
-            .appearance
-            .size
-            .with_application(settings.terminal_font_size);
-        if !self.appearance.profile_font {
-            self.appearance.family =
-                Appearance::resolve(settings.terminal_font.as_deref(), self.appearance.face, cx);
-        }
+        // Keep the palette, cursor, wallpaper and encoding together until
+        // the user explicitly applies a profile to this running session.
+        self.appearance.inherit_font(settings, cx);
         cx.notify();
     }
 }

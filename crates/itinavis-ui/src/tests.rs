@@ -554,10 +554,21 @@ async fn startup_current_view_and_terminal_defaults_are_independent(cx: &mut Tes
         assert_eq!(w.mode, WorkMode::Files);
         assert_eq!(w.active_pane(cx).navigation(), Navigation::Columns);
     });
-    actions(cx, &["ctrl-shift-p", "terminal_amber", "escape"]);
+    actions(
+        cx,
+        &[
+            "ctrl-shift-p",
+            "design-switch",
+            "design-profile-0",
+            "escape",
+        ],
+    );
     cx.update(|cx| assert_eq!(workspace.read(cx).settings.scheme, Scheme::default()));
-    actions(cx, &["ctrl-shift-p", "terminal_amber", "ok"]);
-    cx.update(|cx| assert_eq!(workspace.read(cx).settings.scheme, Scheme::Amber));
+    actions(
+        cx,
+        &["ctrl-shift-p", "design-switch", "design-profile-0", "ok"],
+    );
+    cx.update(|cx| assert_eq!(workspace.read(cx).settings.scheme, Scheme::Light));
     actions(
         cx,
         &[
@@ -590,7 +601,7 @@ async fn startup_current_view_and_terminal_defaults_are_independent(cx: &mut Tes
         win.render_frame(cx);
         let w = root.read(cx);
         assert_eq!(w.files.len(), 2);
-        assert_eq!(w.settings.scheme, Scheme::Amber);
+        assert_eq!(w.settings.scheme, Scheme::Light);
         assert!(win.try_find("startup.mode.files").is_none());
         assert!(win.try_find("ssh.host").is_none());
     })

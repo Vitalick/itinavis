@@ -6,6 +6,7 @@ mod session;
 pub use selection::Selection;
 pub use session::{Emulation, Session, SessionEnd};
 
+use serde::{Deserialize, Serialize};
 use std::{ops::Range, sync::LazyLock};
 use vt100::{Color, Screen};
 
@@ -41,7 +42,8 @@ pub struct Colors {
 }
 
 /// Optional per-session replacements for the selected scheme, in 0xRRGGBB.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct PaletteOverrides {
     pub foreground: Option<u32>,
     pub background: Option<u32>,
@@ -178,6 +180,25 @@ impl Scheme {
         dark: bool,
         overrides: PaletteOverrides,
     ) -> Palette {
+        self.styled_palette(
+            foreground,
+            background,
+            dark,
+            overrides,
+            TextOptions::default(),
+        )
+    }
+
+    /// Resolve colors and text attributes for a terminal profile.
+    pub fn styled_palette(
+        self,
+        foreground: u32,
+        background: u32,
+        dark: bool,
+        overrides: PaletteOverrides,
+        options: TextOptions,
+    ) -> Palette {
+        let canvas = background;
         let (foreground, background, ansi) = match self {
             Self::Theme => (foreground, background, if dark { &DARK } else { &LIGHT }),
             Self::Light => (0x1b1c22, 0xffffff, &LIGHT),
@@ -197,12 +218,25 @@ impl Scheme {
             ),
         };
         let foreground = overrides.foreground.unwrap_or(foreground);
-        let background = overrides.background.unwrap_or(background);
+        let mut background = overrides.background.unwrap_or(background);
+        if options.background_opacity < 100 {
+            let percent = u32::from(options.background_opacity);
+            let from = background.to_be_bytes();
+            let to = canvas.to_be_bytes();
+            background = u32::from_be_bytes(std::array::from_fn(|i| {
+                ((u32::from(from[i]) * percent + u32::from(to[i]) * (100 - percent) + 50) / 100)
+                    as u8
+            }));
+        }
         let ansi = overrides.ansi.unwrap_or(*ansi);
         // PSReadLine and ConPTY often send ANSI white (7 or 15) without a
         // background. Resolve those common single colors once per palette.
         let bg = luminance(background);
-        let foreground = adjusted(foreground, bg, MIN_TEXT);
+        let foreground = if options.dynamic {
+            adjusted(foreground, bg, MIN_TEXT)
+        } else {
+            foreground
+        };
         let fg = luminance(foreground);
         let mut ink = ansi;
         let mut on_fill = [foreground; 16];
@@ -226,6 +260,8 @@ impl Scheme {
             }
         }
         Palette {
+            options,
+            blink_hidden: false,
             plain: Style {
                 foreground,
                 background,
@@ -253,9 +289,51 @@ const SOLARIZED: [u32; 16] = [
     0xcb4b16, 0x586e75, 0x657b83, 0x839496, 0x6c71c4, 0x93a1a1, 0xfdf6e3,
 ];
 
+/// Text rendering controls applied after VT color selection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TextOptions {
+    /// Background coverage over the application canvas, in percent.
+    pub background_opacity: u8,
+    /// Allow SGR bold weight.
+    pub bold: bool,
+    /// Map bold indexed colors 0–7 to 8–15.
+    pub bright_bold: bool,
+    /// Respect terminal foreground and background colors.
+    pub ansi: bool,
+    /// Increase contrast on low-contrast pairs.
+    pub dynamic: bool,
+    /// Enable SGR 5 and 6.
+    pub blink: bool,
+    /// Color for bold text with default ink.
+    pub bold_color: Option<u32>,
+    /// Selection background.
+    pub selection: Option<u32>,
+    /// Cursor color.
+    pub cursor: Option<u32>,
+}
+
+impl Default for TextOptions {
+    fn default() -> Self {
+        Self {
+            bold: true,
+            background_opacity: 100,
+            bright_bold: false,
+            ansi: true,
+            dynamic: true,
+            blink: false,
+            bold_color: None,
+            selection: None,
+            cursor: None,
+        }
+    }
+}
+
 /// Resolved screen colors, independent of the window and transport.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Palette {
+    options: TextOptions,
+    blink_hidden: bool,
     plain: Style,
     ansi: [u32; 16],
     ink: [u32; 16],
@@ -310,6 +388,11 @@ impl Palette {
         self.plain
     }
 
+    /// Set the animation phase for blinking characters.
+    pub fn set_blink_hidden(&mut self, hidden: bool) {
+        self.blink_hidden = self.options.blink && hidden;
+    }
+
     fn color(&self, color: Color, default: u32) -> u32 {
         match color {
             Color::Default => default,
@@ -324,9 +407,31 @@ impl Palette {
         }
     }
 
-    fn style(&self, cell: &vt100::Cell, cursor: bool) -> Style {
-        let mut background = self.color(cell.bgcolor(), self.plain.background);
-        let mut foreground = match (cell.fgcolor(), cell.bgcolor()) {
+    /// Resolve colors and font attributes for painting or styled copying.
+    pub fn style(&self, cell: &vt100::Cell, cursor: bool) -> Style {
+        let options = self.options;
+        let (mut fg, bg) = if options.ansi {
+            (cell.fgcolor(), cell.bgcolor())
+        } else {
+            (Color::Default, Color::Default)
+        };
+        if cell.bold()
+            && options.bright_bold
+            && let Color::Idx(i @ 0..=7) = fg
+        {
+            fg = Color::Idx(i + 8);
+        }
+        let mut background = self.color(bg, self.plain.background);
+        let mut foreground = match (fg, bg) {
+            (Color::Default, _) if cell.bold() && options.bold_color.is_some() => {
+                let ink = options.bold_color.unwrap_or(self.plain.foreground);
+                if options.dynamic {
+                    adjusted(ink, luminance(background), MIN_TEXT)
+                } else {
+                    ink
+                }
+            }
+            (fg, _) if !options.dynamic => self.color(fg, self.plain.foreground),
             (Color::Default, Color::Default) => self.plain.foreground,
             // A solid Powerline arrow extends an adjacent background into
             // this cell. Adjusting its contrast would break that seam.
@@ -359,7 +464,10 @@ impl Palette {
             let muted = std::array::from_fn(|i| {
                 ((u16::from(ink[i]) * 3 + u16::from(fill[i]) * 2) / 5) as u8
             });
-            foreground = adjusted(u32::from_be_bytes(muted), luminance(background), MIN_TEXT);
+            foreground = u32::from_be_bytes(muted);
+            if options.dynamic {
+                foreground = adjusted(foreground, luminance(background), MIN_TEXT);
+            }
         }
         if cell.inverse() {
             std::mem::swap(&mut foreground, &mut background);
@@ -367,7 +475,9 @@ impl Palette {
         if cursor {
             let concealed = foreground == background;
             let fill = luminance(background);
-            background = if contrast(luminance(self.plain.foreground), fill) >= 3. {
+            background = if let Some(color) = options.cursor {
+                color
+            } else if contrast(luminance(self.plain.foreground), fill) >= 3. {
                 self.plain.foreground
             } else {
                 adjusted(self.ink[4], fill, 3.)
@@ -381,7 +491,7 @@ impl Palette {
         Style {
             foreground,
             background,
-            bold: cell.bold(),
+            bold: options.bold && cell.bold(),
             italic: cell.italic(),
             underline: cell.underline(),
         }
@@ -438,16 +548,22 @@ impl Palette {
                 if selected.is_some_and(|s| {
                     s.contains(row, col) || cell.is_wide() && s.contains(row, col + 1)
                 }) {
+                    let selection = self.options.selection.unwrap_or(self.ink[4]);
                     style.foreground = if style.foreground == style.background {
-                        self.ink[4]
+                        selection
+                    } else if self.options.selection.is_some() {
+                        contrasting_ink(luminance(selection))
                     } else {
                         self.plain.background
                     };
-                    style.background = self.ink[4];
+                    style.background = selection;
                     style.underline |= here;
                 }
                 let start = text.len();
-                if cell.has_contents() {
+                if self.blink_hidden && cell.blink() {
+                    style.underline = false;
+                    text.push_str(if cell.is_wide() { "  " } else { " " });
+                } else if cell.has_contents() {
                     text.push_str(cell.contents());
                 } else {
                     text.push(' ');

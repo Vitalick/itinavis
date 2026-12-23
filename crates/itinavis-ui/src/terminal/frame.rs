@@ -1,23 +1,30 @@
 //! A terminal is already laid out on a fixed grid. For a compatible face,
 //! resolve its printable ASCII glyphs once instead of shaping every changed
 //! number, space and coloured meter in a full-screen application.
+mod aliased;
 use super::*;
 use gpui_kit::{LineLayout, ShapedGlyphs, ShapedLine, ShapedRun, StrikethroughStyle};
 use itinavis_terminal::Style as CellStyle;
+use std::cell::RefCell;
 use std::{ops::Range, rc::Rc};
 
 #[derive(Default)]
 pub(super) struct Display {
     screen: Option<Rc<Frame>>,
     faces: Option<Rc<Faces>>,
+    blink: Option<Task<()>>,
+    hidden: Rc<std::cell::Cell<bool>>,
 }
 
 struct Frame {
     size: (u16, u16),
     offset: usize,
     connected: bool,
+    block: bool,
     selected: Option<Selection>,
     palette: Palette,
+    cursor: Option<(u16, u16, design::Cursor, u32)>,
+    blinking: bool,
     text: SharedString,
     runs: Vec<(Range<usize>, CellStyle)>,
     columns: Vec<Vec<u16>>,
@@ -35,6 +42,31 @@ impl Display {
         self.screen = None;
     }
 
+    pub(super) fn animate<T: 'static>(
+        &mut self,
+        active: bool,
+        options: &design::Options,
+        cx: &mut Context<T>,
+    ) {
+        let needed = active
+            && self.screen.as_ref().is_some_and(|frame| {
+                (frame.connected && options.blink_cursor && frame.offset == 0) || frame.blinking
+            });
+        if !needed {
+            self.hidden.set(false);
+            self.blink = None;
+        } else if self.blink.as_ref().is_none_or(Task::is_ready) {
+            let hidden = self.hidden.clone();
+            self.blink = Some(cx.spawn(async move |owner, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(550))
+                    .await;
+                hidden.set(!hidden.get());
+                let _ = owner.update(cx, |_, cx| cx.notify());
+            }));
+        }
+    }
+
     pub(super) fn view(
         &mut self,
         screen: &vt100::Screen,
@@ -44,14 +76,36 @@ impl Display {
         appearance: &Appearance,
         window: &Window,
     ) -> Div {
+        let options = &appearance.options;
+        let mut palette = palette.clone();
+        let hidden = self.hidden.get();
+        palette.set_blink_hidden(hidden);
+        let visible = connected && !screen.hide_cursor() && screen.scrollback() == 0;
+        let show = visible && !(options.blink_cursor && hidden);
+        let cursor = (show && options.cursor != design::Cursor::Block).then(|| {
+            let (y, x) = screen.cursor_position();
+            (
+                y,
+                x.min(screen.size().1.saturating_sub(1)),
+                options.cursor,
+                options.text.cursor.unwrap_or(palette.plain().foreground()),
+            )
+        });
         if self.screen.as_ref().is_none_or(|old| {
             old.size != screen.size()
                 || old.offset != screen.scrollback()
-                || old.connected != connected
+                || old.connected != visible
+                || old.cursor != cursor
+                || old.block != (show && options.cursor == design::Cursor::Block)
                 || old.selected != selected
-                || &old.palette != palette
+                || old.palette != palette
         }) {
-            let (text, runs) = palette.render_selected(screen, connected, selected);
+            let block = show && options.cursor == design::Cursor::Block;
+            let (text, runs) = palette.render_selected(screen, block, selected);
+            let (rows, cols) = screen.size();
+            let blinking = options.text.blink
+                && (0..rows)
+                    .any(|r| (0..cols).any(|c| screen.cell(r, c).is_some_and(|cell| cell.blink())));
             let columns = if text.is_ascii() {
                 Vec::new()
             } else {
@@ -63,9 +117,12 @@ impl Display {
             self.screen = Some(Rc::new(Frame {
                 size: screen.size(),
                 offset: screen.scrollback(),
-                connected,
+                connected: visible,
+                cursor,
+                blinking,
+                block,
                 selected,
-                palette: palette.clone(),
+                palette,
                 text: text.into(),
                 runs,
                 columns,
@@ -77,17 +134,29 @@ impl Display {
         let size = size.to_pixels(window.rem_size());
         let height = height.to_pixels(window.rem_size());
         let font = appearance.font();
-        if self
-            .faces
-            .as_ref()
-            .is_none_or(|f| f.font != font || f.size != size)
-        {
-            self.faces = Some(Rc::new(Faces::new(font, size, window)));
+        if self.faces.as_ref().is_none_or(|f| {
+            f.font != font
+                || f.size != size
+                || f.spacing != options.character_spacing
+                || f.scale != window.scale_factor()
+                || f.raster.is_none() != options.smooth
+        }) {
+            let mut faces = Faces::new(font, size, window);
+            faces.spacing = options.character_spacing;
+            faces.width *= f32::from(faces.spacing) / 100.;
+            if !options.smooth {
+                faces.raster = Some(RefCell::new(aliased::Raster::new(
+                    &faces.font,
+                    size,
+                    faces.scale,
+                )));
+            }
+            self.faces = Some(Rc::new(faces));
         }
         let faces = self.faces.as_ref().unwrap();
         let frame = frame.clone();
         let faces = faces.clone();
-        div().overflow_hidden().child(
+        div().overflow_hidden().children(options.wallpaper()).child(
             canvas(
                 |_, _, _| (),
                 move |bounds, _, win, cx| frame.paint(bounds, height, &faces, face, win, cx),
@@ -102,6 +171,9 @@ struct Faces {
     font: Font,
     size: Pixels,
     width: Pixels,
+    spacing: u16,
+    scale: f32,
+    raster: Option<RefCell<aliased::Raster>>,
     glyphs: [Option<Glyphs>; 4],
     powerline: [[bool; 4]; 4],
 }
@@ -179,6 +251,9 @@ impl Faces {
             font,
             size,
             width,
+            spacing: 100,
+            scale: win.scale_factor(),
+            raster: None,
             glyphs,
             powerline,
         }
@@ -259,7 +334,13 @@ fn cell_columns(screen: &vt100::Screen, row: u16, line: &str) -> Vec<u16> {
         let Some(cell) = screen.cell(row, col) else {
             break;
         };
-        columns.extend(std::iter::repeat_n(col, cell.contents().len().max(1)));
+        // A hidden blinking glyph occupies one space per grid column.
+        let bytes = if cell.blink() && line.as_bytes().get(columns.len()) == Some(&b' ') {
+            1 + usize::from(cell.is_wide())
+        } else {
+            cell.contents().len().max(1)
+        };
+        columns.extend(std::iter::repeat_n(col, bytes));
         col += 1 + u16::from(cell.is_wide());
     }
     columns.push(col);
@@ -386,7 +467,56 @@ impl Frame {
                     let origin = point(row.left() + shaped.x_for_index(separator.byte), y);
                     separator.paint(Bounds::new(origin, size(faces.width, height)), win);
                 }
-                let _ = shaped.paint(row.origin, height, TextAlign::Left, None, win, cx);
+                if let Some(raster) = &faces.raster {
+                    let mut raster = raster.borrow_mut();
+                    let baseline =
+                        y + (height - shaped.ascent - shaped.descent) / 2. + shaped.ascent;
+                    for run in &shaped.runs {
+                        for g in &run.glyphs {
+                            let at = point(row.left() + g.position.x, baseline + g.position.y);
+                            let byte = start + g.index;
+                            let style = pieces
+                                .iter()
+                                .find(|(r, _)| r.contains(&byte))
+                                .map_or(plain, |(_, s)| *s);
+                            let ch = shaped.text[g.index..].chars().next().unwrap_or(' ');
+                            if g.is_emoji {
+                                let _ = win.paint_emoji(at, run.font_id, g.id, faces.size);
+                            } else if !ch.is_whitespace() && !raster.paint(ch, style, at, win) {
+                                let _ = win.paint_glyph(
+                                    at,
+                                    run.font_id,
+                                    g.id,
+                                    faces.size,
+                                    rgb(style.foreground()).into(),
+                                );
+                            }
+                        }
+                    }
+                    for_each_run(start..end, pieces, plain, |range, style| {
+                        let left = shaped.x_for_index(range.start - start);
+                        let right = shaped.x_for_index(range.end - start);
+                        for (enabled, y) in [
+                            (
+                                face.underline || style.is_underlined(),
+                                row.bottom() - px(2.),
+                            ),
+                            (face.strike, row.center().y),
+                        ] {
+                            if enabled {
+                                win.paint_quad(fill(
+                                    Bounds::new(
+                                        point(row.left() + left, y),
+                                        size(right - left, px(1.)),
+                                    ),
+                                    rgb(style.foreground()),
+                                ));
+                            }
+                        }
+                    });
+                } else {
+                    let _ = shaped.paint(row.origin, height, TextAlign::Left, None, win, cx);
+                }
                 start = end + 1;
                 y += height;
                 continue;
@@ -413,6 +543,16 @@ impl Frame {
                     for (i, &byte) in self.text.as_bytes()[range].iter().enumerate() {
                         if let b'!'..=b'~' = byte {
                             let x = bounds.left() + faces.width * (offset + i - start) as f32;
+                            if let Some(raster) = &faces.raster
+                                && raster.borrow_mut().paint(
+                                    char::from(byte),
+                                    style,
+                                    point(x, baseline),
+                                    win,
+                                )
+                            {
+                                continue;
+                            }
                             let id = glyphs.ids[usize::from(byte - b' ')];
                             let _ = win.paint_glyph(
                                 point(x, baseline),
@@ -427,6 +567,16 @@ impl Frame {
             });
             start = end + 1;
             y += height;
+        }
+        if let Some((row, col, shape, color)) = self.cursor {
+            let x = bounds.left() + faces.width * f32::from(col);
+            let y = bounds.top() + height * f32::from(row);
+            let area = if shape == design::Cursor::Underline {
+                Bounds::new(point(x, y + height - px(2.)), size(faces.width, px(2.)))
+            } else {
+                Bounds::new(point(x, y), size(px(2.), height))
+            };
+            win.paint_quad(fill(area, rgb(color)));
         }
     }
 }

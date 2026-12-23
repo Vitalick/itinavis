@@ -11,6 +11,7 @@ build = "../../packaging/windows-icon.rs"
 embed-resource.workspace = true
 
 [dependencies]
+encoding_rs = "0.8"
 tempfile = "3"
 itinavis-ui-components.workspace = true
 itinavis-plugins.workspace = true
@@ -26,6 +27,9 @@ ring = "0.17"
 regex = "1"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 gpui-kit.workspace = true
+fontdb = "0.24"
+swash = "0.2.10"
+image.workspace = true
 itinavis-config = { version = "0.4.6", path = "../itinavis-config" }
 itinavis-cli = { path = "../itinavis-cli" }
 serde = { version = "1", features = ["derive"] }
@@ -51,8 +55,8 @@ async-process = "2"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
 block2 = "0.6.2"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSCell", "NSEvent", "NSGraphics", "NSMenu", "NSMenuItem", "NSPasteboard", "NSPasteboardItem", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSImage", "NSResponder", "NSView", "NSWindow", "NSWorkspace", "block2"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSEnumerator", "NSString", "NSURL", "NSGeometry", "NSObject"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSFont", "NSFontManager", "NSFontPanel", "NSPanel", "objc2-core-foundation", "NSCell", "NSEvent", "NSGraphics", "NSMenu", "NSMenuItem", "NSPasteboard", "NSPasteboardItem", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSImage", "NSResponder", "NSView", "NSWindow", "NSWorkspace", "block2"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSEnumerator", "NSString", "NSURL", "NSGeometry", "NSObject", "NSUserDefaults", "NSPropertyList", "NSDictionary", "NSData", "NSError", "NSValue"] }
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"

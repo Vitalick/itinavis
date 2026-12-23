@@ -66,6 +66,8 @@ pub(super) struct Preferences {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub face: Option<terminal::Face>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub terminal_style: Option<terminal::design::Options>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub keymap: Option<terminal::Keymap>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub logging: Option<terminal::Logging>,
@@ -131,6 +133,10 @@ impl Preferences {
             font_size: self.font_size.or(defaults.font_size),
             server_font_size: None,
             face: self.face.or(defaults.face),
+            terminal_style: self
+                .terminal_style
+                .clone()
+                .or_else(|| defaults.terminal_style.clone()),
             keymap: self.keymap.clone().or_else(|| defaults.keymap.clone()),
             logging: self.logging.or(defaults.logging),
             foreground: self
@@ -179,6 +185,9 @@ impl Preferences {
         }
         if !matches!(self.address_family, None | Some(0 | 4 | 6)) {
             return Err("server.transport.ip_family");
+        }
+        if self.terminal_style.as_ref().is_some_and(|s| !s.valid()) {
+            return Err("server.font.style_error");
         }
         if self.face.is_some_and(|f| !(1..=1000).contains(&f.weight)) {
             return Err("server.font.style_error");

@@ -54,7 +54,8 @@ impl Selection {
         Self::new((row, first), (row, last), false)
     }
 
-    pub(crate) fn contains(self, row: u16, col: u16) -> bool {
+    /// Whether this grid position belongs to the selection.
+    pub fn contains(self, row: u16, col: u16) -> bool {
         if self.block {
             (self.start.0..=self.end.0).contains(&row)
                 && (self.start.1.min(self.end.1)..=self.start.1.max(self.end.1)).contains(&col)

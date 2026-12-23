@@ -19,7 +19,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 - [x] Windows 11 - 0.4.6 passed 963 workspace tests and 21 packaging tests. All 20 external plugins were ready.
 - [x] Linux - 0.4.6 on Debian 12 under X11 in Docker passed 935 workspace tests and 21 packaging tests. All 18 external plugins were ready.
-- [x] macOS 26.3.1 (Apple silicon) - 0.4.6 passed 951 workspace tests and 23 packaging tests, including Foundation and AppKit. **Settings > Plugins** showed all 18 external modules loaded, including SSH and SFTP.
+- [x] macOS 26.3.1 (Apple silicon) - 0.4.6 passed 966 workspace tests and 23 packaging tests, including Foundation and AppKit. **Settings > Plugins** showed all 18 external modules loaded, including SSH and SFTP.
 
 ### Dim inline suggestions from command history
 
@@ -109,13 +109,13 @@ After pressing `F8` or `Delete`, users currently have to tick a checkbox to conf
 
 **DONE**
 
-On macOS, large terminal text can leave too few rows and columns visible. **Settings > Terminal** lets users choose a font, but the size control is only available in SSH settings.
+On macOS, large terminal text can leave too few rows and columns visible. Users need a shared font size with optional overrides for SSH.
 
-- Add **Font size** next to **Terminal font**. Let users choose a size from 8 to 96 pixels, preview sample text and restore the default. Save the choice across restarts.
+- Keep one **Font size** control in **Settings > Terminal > Terminal profiles > Font**. Let users choose a size from 8 to 96 pixels, preview sample text and restore the default. Save the choice across restarts.
 - Apply the size to open and new local and SSH terminals without reconnecting. An explicit size in an SSH profile takes precedence over the server list defaults, which take precedence over the application setting. Show which setting determines the size when an override applies.
 
 - [x] Windows 11 and Linux - 0.4.6 tests checked the 8 to 96 pixel limits, persistence, reset to 14 pixels and the precedence of profile, server list and application settings.
-- [x] macOS - in 0.4.6 the preview followed the 8 and 96 px limits, reset returned to 14 px and 12 px persisted across restart. Open and new tabs showed 10 px from application settings, 15 px from server list defaults and 20 px from the SSH profile. Changing the sizes preserved the SSH shell process IDs.
+- [x] macOS - before system size detection was added to 0.4.6, the preview followed the 8 and 96 px limits, reset returned to 14 px and 12 px persisted across restart. Open and new tabs showed 10 px from application settings, 15 px from server list defaults and 20 px from the SSH profile. Changing the sizes preserved the SSH shell process IDs.
 
 ### Quick font size changes in a terminal tab
 
@@ -144,6 +144,28 @@ Keep `⌘0` for tab selection on macOS. Handle zoom gestures locally without sen
 - [x] macOS - in 0.4.6 a GPUI test with pinch events for macOS and Windows verified small movements, cancellation, reset, the visible history line and no input in a full-screen application with mouse capture.
 - [x] macOS - `fed6ee6`, manual checks passed for pinching in both directions and resetting. Only the selected terminal resized, without scrolling history or sending input.
 - [ ] Windows 11 - on a touchpad with pinch support, repeat the gesture over an SSH tab. Only that tab should resize without scrolling history or sending input. Reset with **Ctrl+0**.
+
+### Terminal appearance profiles
+
+**CHECKING**
+
+Pick a preset or save a custom design for the application and individual SSH connections. Preview the background, image, font, spacing, text, selection, normal and bright ANSI colors and cursor together. On macOS use the system terminal font size at first launch and on reset. Keep explicit values and fall back to 14 if unavailable.
+
+Group controls under **Colors**, **Font** and **Cursor**. Users can edit or remove built-in profiles. **Default profiles** restores the original list and clears custom profiles. Users can cancel before applying changes.
+
+- [x] macOS - in 0.4.6 the system font panel changed Fira Code 16 to Menlo 18. Reset restored the deleted Solid Colors profile and the system size of 11. Zoom changed the Zsh grid. The SSH editor test verified applying and cancelling changes in a single dialog.
+- [ ] Windows - check the default size of 14, font, image, ANSI, cursor and independent SSH appearance.
+- [ ] Linux - check the default size of 14, font, image, ANSI, cursor and independent SSH appearance.
+
+### Terminal encodings
+
+**CHECKING**
+
+Choose which encodings appear in the terminal profile menu. Decode output and encode input for local and SSH sessions. Keep UTF-8 as the default and preserve control sequences and raw recording bytes.
+
+- [x] macOS - in 0.4.6 checked Windows-1251 selection, menu reset and round-trip Cyrillic text with ANSI in a loopback test session.
+- [ ] Windows - switch between UTF-8 and IBM866 in the terminal and check menu persistence.
+- [ ] Linux - check the saved SSH choice and multibyte output split across reads.
 
 ## 0.5.0 - Installation and updates
 

@@ -385,3 +385,40 @@ fn repaint_keeps_truecolor_and_marks_the_whole_wide_cursor_cell() {
     assert_ne!(runs[2].1.background(), day.plain.background());
     assert_ne!(runs[2].1.background(), day.plain.foreground());
 }
+
+#[test]
+fn profile_colors_and_blinks_are_independent_of_terminal_contents() {
+    let mut p = Parser::new(1, 24, 0);
+    p.process(b"\x1b[1mA\x1b[31mB\x1b[5mC\x1b[25mD\x1b[0mE");
+    let screen = p.screen();
+    let options = TextOptions {
+        bold: false,
+        bright_bold: true,
+        blink: true,
+        dynamic: false,
+        bold_color: Some(0x123456),
+        selection: Some(0xbadbee),
+        cursor: Some(0x112233),
+        ..Default::default()
+    };
+    let mut palette = Scheme::Dark.styled_palette(0, 0, true, Default::default(), options);
+    let cell = |x| screen.cell(0, x).unwrap();
+    assert_eq!(palette.style(cell(0), false).foreground, 0x123456);
+    assert_eq!(palette.style(cell(1), false).foreground, DARK[9]);
+    assert!(!palette.style(cell(1), false).bold);
+    assert_eq!(palette.style(cell(0), true).background, 0x112233);
+    let selected =
+        palette.render_selected(screen, false, Some(Selection::new((0, 0), (0, 1), false)));
+    assert_eq!(selected.1[0].1.background, 0xbadbee);
+    palette.set_blink_hidden(true);
+    assert_eq!(palette.render(screen, false).0, "AB DE");
+    assert_eq!(screen.contents(), "ABCDE");
+    palette.set_blink_hidden(false);
+    assert_eq!(palette.render(screen, false).0, "ABCDE");
+    let mut copied = Parser::new(1, 24, 0);
+    copied.process(&screen.contents_formatted());
+    assert!(copied.screen().cell(0, 2).unwrap().blink());
+    assert!(!copied.screen().cell(0, 3).unwrap().blink());
+    palette.options.ansi = false;
+    assert_eq!(palette.style(cell(1), false).foreground, 0x123456);
+}

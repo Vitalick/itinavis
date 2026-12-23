@@ -117,6 +117,7 @@ pub struct Attrs {
     fgcolor: Option<crate::Color>,
     bgcolor: Option<crate::Color>,
     intensity: Option<Intensity>,
+    blink: Option<bool>,
     italic: Option<bool>,
     underline: Option<bool>,
     inverse: Option<bool>,
@@ -135,6 +136,11 @@ impl Attrs {
 
     pub fn intensity(mut self, intensity: Intensity) -> Self {
         self.intensity = Some(intensity);
+        self
+    }
+
+    pub fn blink(mut self, blink: bool) -> Self {
+        self.blink = Some(blink);
         self
     }
 
@@ -161,6 +167,7 @@ impl BufWrite for Attrs {
         if self.fgcolor.is_none()
             && self.bgcolor.is_none()
             && self.intensity.is_none()
+            && self.blink.is_none()
             && self.italic.is_none()
             && self.underline.is_none()
             && self.inverse.is_none()
@@ -255,6 +262,14 @@ impl BufWrite for Attrs {
                 write_param!(4);
             } else {
                 write_param!(24);
+            }
+        }
+
+        if let Some(blink) = self.blink {
+            if blink {
+                write_param!(5);
+            } else {
+                write_param!(25);
             }
         }
 

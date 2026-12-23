@@ -79,6 +79,13 @@ impl Dispatch {
             let bytes = message
                 .encode(session.read(cx))
                 .ok_or_else(|| label("terminal.unsupported_key"))?;
+            if session.read(cx).encoding().encode(bytes.clone()).is_none() {
+                return Err(format!(
+                    "{} · {}",
+                    r.name,
+                    label("terminal.encoding.invalid")
+                ));
+            }
             if !bytes.is_empty() {
                 batch.push_back(Packet {
                     recipient: r.clone(),

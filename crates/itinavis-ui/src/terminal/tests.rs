@@ -26,6 +26,37 @@ struct Loopback {
 }
 
 #[gpui_kit::test]
+async fn session_encoding_converts_cyrillic_in_both_directions_and_keeps_ansi(
+    cx: &mut TestAppContext,
+) {
+    use super::encoding::Encoding;
+    let terminal = focused_terminal(cx, MAC.os).await;
+    cx.update(|cx| {
+        terminal.shell.update(cx, |s, cx| {
+            let mut settings = Settings::default();
+            settings.terminal_style.options.encoding = Encoding::Windows1251;
+            s.configure_new_terminal(&settings, cx);
+            s.configure_terminal(&Settings::default(), cx);
+            s.send("Привет\r".as_bytes().to_vec(), cx);
+        })
+    });
+    assert_eq!(
+        terminal.received.try_recv().unwrap(),
+        b"\xcf\xf0\xe8\xe2\xe5\xf2\r"
+    );
+    terminal
+        ._live
+        .try_send(b"\x1b[31m\xcf\xf0\xe8\xe2\xe5\xf2\x1b[m".to_vec())
+        .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let screen = terminal.shell.read(cx).parser.screen();
+        assert_eq!(screen.contents(), "Привет");
+        assert_eq!(screen.cell(0, 0).unwrap().fgcolor(), vt100::Color::Idx(1));
+    });
+}
+
+#[gpui_kit::test]
 async fn hidden_terminal_marks_new_output_and_shows_reconnect_after_loss(cx: &mut TestAppContext) {
     use crate::remote::{Live, channels::terminal_location};
     use std::sync::atomic::{AtomicBool, Ordering};

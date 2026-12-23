@@ -66,11 +66,6 @@ impl Preferences {
                     ),
                 );
             }
-            Section::Terminal => {
-                let appearance = terminal::Appearance::preferred(&self.draft, cx);
-                let palette = appearance.palette(self.draft.scheme, cx);
-                terminal::preview_with(&appearance, &palette, cx)
-            }
             _ => return None,
         };
         Some(

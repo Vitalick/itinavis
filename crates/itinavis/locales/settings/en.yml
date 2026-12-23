@@ -55,7 +55,7 @@ settings:
   russian: "Русский"
   search: "Find a setting"
   selection: "Selection"
-  session: "Also apply to the active SSH session"
+  session: "Also apply to the active terminal"
   skipped: "Unavailable plugin settings skipped"
   stale: "Settings changed while this dialog was open. Reopen Settings to review the latest values."
   theme: "Appearance"

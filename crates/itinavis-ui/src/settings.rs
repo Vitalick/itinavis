@@ -160,6 +160,16 @@ pub struct Settings {
         deserialize_with = "read_terminal_font_size"
     )]
     pub terminal_font_size: u16,
+    #[serde(default, deserialize_with = "read_style")]
+    pub terminal_style: crate::terminal::design::Style,
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "read_profiles"
+    )]
+    pub terminal_profiles: crate::terminal::design::Profiles,
+    #[serde(default = "crate::terminal::encoding::defaults")]
+    pub terminal_encodings: crate::terminal::encoding::Menu,
     #[serde(default)]
     pub terminal_bell: crate::terminal::Bell,
     #[serde(default)]
@@ -243,11 +253,38 @@ fn enabled() -> bool {
     true
 }
 
-fn default_terminal_font_size() -> u16 {
-    crate::terminal::FontSize::DEFAULT
+fn read_style<'de, D: Deserializer<'de>>(
+    input: D,
+) -> Result<crate::terminal::design::Style, D::Error> {
+    let style = crate::terminal::design::Style::deserialize(input)?;
+    style
+        .valid()
+        .then_some(style)
+        .ok_or_else(|| serde::de::Error::custom("invalid terminal appearance"))
 }
 
-fn read_terminal_font_size<'de, D: Deserializer<'de>>(input: D) -> Result<u16, D::Error> {
+fn read_profiles<'de, D: Deserializer<'de>>(
+    input: D,
+) -> Result<crate::terminal::design::Profiles, D::Error> {
+    let profiles = crate::terminal::design::Profiles::deserialize(input)?;
+    if profiles.iter().any(|(name, p)| {
+        name.trim().is_empty()
+            || name.chars().count() > 80
+            || name.contains(char::is_control)
+            || p.as_ref().is_some_and(|p| !p.style.valid())
+    }) {
+        return Err(serde::de::Error::custom("invalid terminal profile"));
+    }
+    Ok(profiles)
+}
+
+fn default_terminal_font_size() -> u16 {
+    crate::terminal::FontSize::system_default()
+}
+
+pub(crate) fn read_terminal_font_size<'de, D: Deserializer<'de>>(
+    input: D,
+) -> Result<u16, D::Error> {
     let size = u16::deserialize(input)?;
     if crate::terminal::FontSize::RANGE.contains(&size) {
         Ok(size)
@@ -274,7 +311,7 @@ fn read_language<'de, D: Deserializer<'de>>(input: D) -> Result<Language, D::Err
         .ok_or_else(|| serde::de::Error::custom("unsupported language"))
 }
 
-fn write_scheme<S: Serializer>(scheme: &Scheme, output: S) -> Result<S::Ok, S::Error> {
+pub(crate) fn write_scheme<S: Serializer>(scheme: &Scheme, output: S) -> Result<S::Ok, S::Error> {
     if let Some((fg, bg)) = scheme.custom_rgb() {
         output.serialize_str(&format!("terminal_custom:{fg:06X}:{bg:06X}"))
     } else {
@@ -282,7 +319,7 @@ fn write_scheme<S: Serializer>(scheme: &Scheme, output: S) -> Result<S::Ok, S::E
     }
 }
 
-fn read_scheme<'de, D: Deserializer<'de>>(input: D) -> Result<Scheme, D::Error> {
+pub(crate) fn read_scheme<'de, D: Deserializer<'de>>(input: D) -> Result<Scheme, D::Error> {
     let key = String::deserialize(input)?;
     if let Some(colors) = key.strip_prefix("terminal_custom:") {
         return colors
@@ -431,6 +468,9 @@ impl Settings {
             viewers: Default::default(),
             scheme: Scheme::default(),
             terminal_font: None,
+            terminal_style: Default::default(),
+            terminal_profiles: Default::default(),
+            terminal_encodings: crate::terminal::encoding::defaults(),
             terminal_font_size: default_terminal_font_size(),
             terminal_bell: Default::default(),
             terminal_scroll_speed: Default::default(),

@@ -1,6 +1,9 @@
 //! The profile, defaults and bulk editors share the same color and font controls.
 use super::*;
-use crate::terminal::{Face, Keymap, Logging};
+use crate::terminal::{
+    Face, Keymap, Logging,
+    design::{self, Design, Scope},
+};
 use gpui_kit::component::color_picker::{
     ColorPicker, ColorPickerEvent, ColorPickerState, ColorSelect,
 };
@@ -14,15 +17,17 @@ mod library;
 type Color = Entity<ColorPickerState>;
 
 impl Catalog {
-    fn terminal_font_size(&self, session: &Live) -> Option<terminal::FontSize> {
-        let profile = match session.profile {
-            Some(id) => self.profile(id)?.prefs.font_size,
-            None => session.prefs.font_size,
-        };
-        Some(terminal::FontSize::ssh(profile, self.defaults.font_size))
+    fn terminal_preferences(&self, session: &Live) -> Option<Preferences> {
+        if let Some(id) = session.profile {
+            return Some(self.profile(id)?.connection_prefs(&self.defaults));
+        }
+        let mut prefs = session.prefs.resolved(&self.defaults);
+        prefs.font_size = session.prefs.font_size;
+        prefs.server_font_size = self.defaults.font_size;
+        Some(prefs)
     }
 
-    pub(super) fn publish_terminal_font_sizes(&self, previous: &Self, cx: &mut App) {
+    pub(super) fn publish_terminal_appearance(&self, previous: &Self, cx: &mut App) {
         let windows = Workspace::workspaces(cx).collect::<Vec<_>>();
         for window in windows {
             let updates = window
@@ -32,13 +37,22 @@ impl Catalog {
                 .filter_map(|slot| {
                     let shell = slot.shell.as_ref()?;
                     let session = slot.session.as_ref()?;
-                    let size = self.terminal_font_size(session)?;
-                    (previous.terminal_font_size(session) != Some(size))
-                        .then(|| (shell.clone(), size))
+                    let prefs = self.terminal_preferences(session)?;
+                    let changed = previous.terminal_preferences(session).is_none_or(|old| {
+                        old.terminal_font_size() != prefs.terminal_font_size()
+                            || old.design(&window.read(cx).settings)
+                                != prefs.design(&window.read(cx).settings)
+                            || old.terminal_style.is_some() != prefs.terminal_style.is_some()
+                            || old.font_family.is_some() != prefs.font_family.is_some()
+                            || old.face != prefs.face
+                    });
+                    changed.then(|| (shell.clone(), prefs))
                 })
                 .collect::<Vec<_>>();
-            for (shell, size) in updates {
-                shell.update(cx, |s, cx| s.set_ssh_font_size(size, cx));
+            for (shell, prefs) in updates {
+                let settings = &window.read(cx).settings;
+                let (scheme, appearance) = prefs.resolved_appearance(settings, cx);
+                shell.update(cx, |s, cx| s.set_appearance(scheme, appearance, cx));
             }
         }
     }
@@ -46,18 +60,84 @@ impl Catalog {
 
 impl ServerStore {
     /// An additional channel can reuse a connection that predates a profile edit.
-    pub(in crate::remote) fn terminal_font_size(
+    pub(in crate::remote) fn terminal_preferences(
         &self,
         session: &Live,
         cx: &App,
-    ) -> Option<terminal::FontSize> {
-        self.0.get()?.read(cx).data.terminal_font_size(session)
+    ) -> Option<Preferences> {
+        self.0.get()?.read(cx).data.terminal_preferences(session)
     }
 }
 
 impl Preferences {
+    fn design(&self, settings: &Settings) -> Design {
+        let mut current = Design::application(settings);
+        if let Some(scheme) = self.scheme() {
+            current.scheme = scheme;
+            current.style.colors = PaletteOverrides::default();
+        }
+        let colors = &mut current.style.colors;
+        colors.foreground = self.foreground.or(colors.foreground);
+        colors.background = self.background.or(colors.background);
+        colors.ansi = self.ansi_colors.or(colors.ansi);
+        if let Some(family) = &self.font_family {
+            current.family = Some(family.clone());
+        }
+        current.size = self
+            .font_size
+            .or(self.server_font_size)
+            .unwrap_or(current.size);
+        if let Some(face) = self.face {
+            current.style.face = face;
+        }
+        if let Some(style) = &self.terminal_style {
+            current.style.options = style.clone();
+        }
+        current
+    }
+
+    fn set_design(&mut self, before: &Design, next: Design) {
+        if next.size != before.size {
+            self.font_size = Some(next.size);
+        }
+        if next.family != before.family {
+            self.font_family = next.family;
+        }
+        if next.style.face != before.style.face {
+            self.face = Some(next.style.face);
+        }
+        if next.style.options != before.style.options {
+            self.terminal_style = Some(next.style.options);
+        }
+        if next.scheme != before.scheme || next.style.colors != before.style.colors {
+            let colors = next.style.colors;
+            self.terminal_scheme = Some(next.scheme.key().to_owned());
+            self.foreground = colors.foreground;
+            self.background = colors.background;
+            self.ansi_colors = colors.ansi;
+            if let Some((fg, bg)) = next.scheme.custom_rgb() {
+                self.terminal_scheme = Some(Scheme::Dark.key().to_owned());
+                self.foreground = colors.foreground.or(Some(fg));
+                self.background = colors.background.or(Some(bg));
+            }
+        }
+    }
+
     fn terminal_font_size(&self) -> terminal::FontSize {
         terminal::FontSize::ssh(self.font_size, self.server_font_size)
+    }
+
+    pub(in crate::remote) fn resolved_appearance(
+        &self,
+        settings: &Settings,
+        cx: &App,
+    ) -> (Scheme, terminal::Appearance) {
+        let mut appearance = self.appearance(cx);
+        appearance.inherit(settings, cx);
+        if self.scheme().is_none() {
+            appearance.inherit_colors(settings);
+        }
+        (self.scheme().unwrap_or(settings.scheme), appearance)
     }
 
     pub(in crate::remote) fn appearance(&self, cx: &App) -> terminal::Appearance {
@@ -76,6 +156,7 @@ impl Preferences {
             },
             cx,
         )
+        .with_options(self.terminal_style.as_ref())
     }
 }
 
@@ -83,6 +164,9 @@ pub(super) struct Form {
     font: Field,
     size: Field,
     face: Option<Face>,
+    options: Option<design::Options>,
+    show_overrides: bool,
+    pub(super) editor: Option<(Design, Entity<design::Editor>)>,
     logging: Option<Logging>,
     keymap: Option<Keymap>,
     nodelay: Option<bool>,
@@ -141,6 +225,9 @@ impl Form {
             size: field(),
             keepalive_max: field(),
             face: None,
+            options: None,
+            show_overrides: false,
+            editor: None,
             logging: None,
             keymap: None,
             nodelay: None,
@@ -154,6 +241,7 @@ impl Form {
 
     pub(super) fn load(&mut self, p: &Preferences, win: &mut Window, cx: &mut Context<Manager>) {
         self.face = p.face;
+        self.options.clone_from(&p.terminal_style);
         self.logging = p.logging;
         self.keymap.clone_from(&p.keymap);
         self.compression = p.compression;
@@ -209,6 +297,7 @@ impl Form {
             font_family: (!family.is_empty()).then_some(family),
             font_size: (!size.is_empty()).then(|| size.parse().unwrap_or(0)),
             face: self.face,
+            terminal_style: self.options.clone(),
             logging: self.logging,
             keymap: self.keymap.clone(),
             nodelay: self.nodelay,
@@ -291,6 +380,68 @@ impl Manager {
             })
     }
 
+    fn edit_design(&mut self, _: &ClickEvent, win: &mut Window, cx: &mut Context<Self>) {
+        let Some(workspace) = self.owner.upgrade() else {
+            return;
+        };
+        let settings = &workspace.read(cx).settings;
+        let draft = self.appearance.draft(value(&self.scheme, cx), cx);
+        let current = if self.page == Page::Defaults {
+            draft.design(settings)
+        } else {
+            draft
+                .resolved(&self.store.read(cx).data.defaults)
+                .design(settings)
+        };
+
+        let settings = settings.clone();
+        let editor =
+            cx.new(|cx| design::Editor::new(current.clone(), &settings, Scope::Server, win, cx));
+        self.appearance.editor = Some((current, editor));
+        cx.notify();
+    }
+
+    pub(super) fn finish_design(&mut self, apply: bool, win: &mut Window, cx: &mut Context<Self>) {
+        if let Some((before, editor)) = self.appearance.editor.take()
+            && apply
+        {
+            let (next, profiles) = editor.read(cx).snapshot();
+            let mut draft = self.appearance.draft(value(&self.scheme, cx), cx);
+            draft.set_design(&before, next);
+            self.load_design(&draft, win, cx);
+            let _ = self.owner.update(cx, |w, cx| {
+                if w.settings.terminal_profiles != profiles {
+                    w.settings.terminal_profiles = profiles;
+                    w.save_settings(cx);
+                }
+            });
+        }
+        cx.notify();
+    }
+
+    fn load_design(&mut self, draft: &Preferences, win: &mut Window, cx: &mut Context<Self>) {
+        let scheme = draft.scheme().map_or("server.inherit", Scheme::key);
+        self.scheme
+            .update(cx, |f, cx| f.set_selected_value(&scheme, win, cx));
+        self.appearance.load(draft, win, cx);
+        self.error = None;
+        cx.notify();
+    }
+
+    fn reset_design(&mut self, _: &ClickEvent, win: &mut Window, cx: &mut Context<Self>) {
+        let p = self.appearance.draft("server.inherit", cx);
+        let draft = Preferences {
+            logging: p.logging,
+            keymap: p.keymap,
+            nodelay: p.nodelay,
+            compression: p.compression,
+            address_family: p.address_family,
+            keepalive_max: p.keepalive_max,
+            ..Default::default()
+        };
+        self.load_design(&draft, win, cx);
+    }
+
     pub(super) fn appearance_rows(
         &self,
         row: impl Fn(&'static str, AnyElement) -> Div,
@@ -321,14 +472,83 @@ impl Manager {
         if prefs.font_family.is_none() {
             prefs.font_family = settings.and_then(|s| s.terminal_font.clone());
         }
-        let appearance = prefs.appearance_for_size(size, cx);
+        let mut appearance = prefs.appearance_for_size(size, cx);
+        if let Some(settings) = settings {
+            appearance.inherit(settings, cx);
+            if prefs.scheme().is_none() {
+                appearance.inherit_colors(settings);
+            }
+        }
         let palette = appearance.palette(scheme, cx);
         let colors = palette.ansi_colors();
         let mut rows = div().flex().flex_col().flex_shrink_0().gap_1();
+        if self.page != Page::Batch {
+            let edit = "terminal.design.title";
+            let inherit = "terminal.design.inherit";
+            let overrides = "terminal.design.overrides";
+            rows = rows.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .child(
+                        Button::new(edit)
+                            .small()
+                            .label(label(edit))
+                            .disabled(busy)
+                            .on_click(cx.listener(Self::edit_design)),
+                    )
+                    .child(
+                        Button::new(inherit)
+                            .small()
+                            .ghost()
+                            .label(label(inherit))
+                            .disabled(busy)
+                            .on_click(cx.listener(Self::reset_design)),
+                    )
+                    .child(
+                        Button::new(overrides)
+                            .small()
+                            .ghost()
+                            .label(label(overrides))
+                            .selected(form.show_overrides)
+                            .on_click(cx.listener(|m, _, _, cx| {
+                                m.appearance.show_overrides = !m.appearance.show_overrides;
+                                cx.notify();
+                            })),
+                    ),
+            );
+            if !form.show_overrides {
+                return rows
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(size.description()),
+                    )
+                    .child(terminal::preview_with(&appearance, &palette, cx).max_h(rems(8.)));
+            }
+        }
         for (name, field) in [
             ("server.font.title", &form.font),
             ("server.font.size", &form.size),
         ] {
+            if name == "server.font.size" && self.page != Page::Batch {
+                if !text(field, cx).is_empty() {
+                    let field = field.clone();
+                    rows = rows.child(
+                        Button::new("server-inherit-size")
+                            .small()
+                            .ghost()
+                            .label(label("terminal.design.inherit_size"))
+                            .on_click(cx.listener(move |_, _, win, cx| {
+                                field.update(cx, |f, cx| f.set_value("", win, cx));
+                                cx.notify();
+                            })),
+                    );
+                }
+                continue;
+            }
             rows = rows.child(row(
                 name,
                 Input::new(field)
@@ -492,10 +712,45 @@ pub(super) fn apply_changes(
 #[cfg(test)]
 mod tests {
     use super::{Manager, Page, Preferences, Scheme, Store, apply_changes, editor};
-    use crate::{Workspace, bind_keys};
+    use crate::{Settings, Workspace, bind_keys, terminal::design};
     use gpui_kit::{AppContext, TestAppContext, WindowOptions, px, size, test::TestWindowExt};
     use itinavis_files::{LocalFiles, Location};
     use std::sync::Arc;
+
+    #[test]
+    fn editing_a_palette_preserves_font_inheritance_and_connection_options() {
+        let settings = Settings::default();
+        let defaults = Preferences {
+            font_size: Some(19),
+            ..Default::default()
+        };
+        let mut profile = Preferences {
+            keepalive_secs: Some(15),
+            ..Default::default()
+        };
+        let current = profile.resolved(&defaults).design(&settings);
+        assert_eq!(current.size, 19);
+        let mut edited = current.clone();
+        edited.style.options.cursor = design::Cursor::Bar;
+        edited.style.options.line_spacing = 130;
+        edited.style.colors.background = Some(0x102030);
+        profile.set_design(&current, edited.clone());
+        assert_eq!(profile.font_size, None);
+        assert_eq!(profile.keepalive_secs, Some(15));
+        let saved = serde_json::to_string(&profile).unwrap();
+        let restored: Preferences = serde_json::from_str(&saved).unwrap();
+        assert_eq!(restored.resolved(&defaults).design(&settings), edited);
+        assert_eq!(
+            restored
+                .resolved(&Preferences {
+                    font_size: Some(23),
+                    ..defaults
+                })
+                .design(&settings)
+                .size,
+            23
+        );
+    }
 
     fn custom() -> Preferences {
         Preferences {
@@ -611,6 +866,56 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    async fn ssh_design_reuses_one_dialog_and_respects_cancel(cx: &mut TestAppContext) {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("profiles.json");
+        let (window, workspace) = test_window(cx, temp.path()).await;
+        let form = cx
+            .update_window(window, |_, win, cx| {
+                let store = Store::open(Ok(path), cx);
+                workspace.update(cx, |w, cx| {
+                    Manager::dialog(store, w.active, Page::Options, None, win, cx)
+                })
+            })
+            .unwrap();
+        cx.run_until_parked();
+        let click = |cx: &mut TestAppContext, key: &'static str| {
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                assert_eq!(win.find_all("surface").len(), 1);
+                assert!(win.find(key).visible(), "{key}");
+                win.click(key, cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        };
+        for action in ["design-cancel", "design-apply"] {
+            click(cx, "terminal.design.title");
+            click(cx, "design-profile-0");
+            click(cx, "terminal.design.bright_bold");
+            click(cx, action);
+            cx.update(|cx| {
+                let p = form.read(cx).profile(cx).prefs;
+                assert_eq!(
+                    p.foreground,
+                    if action == "design-apply" {
+                        Some(0x000000)
+                    } else {
+                        None
+                    }
+                );
+                assert_eq!(
+                    p.terminal_style.is_some_and(|s| s.text.bright_bold),
+                    action == "design-apply"
+                );
+                assert!(p.font_size.is_none());
+            });
+        }
+        click(cx, "terminal.design.inherit");
+        cx.update(|cx| assert_eq!(form.read(cx).profile(cx).prefs, Preferences::default()));
+    }
+
+    #[gpui_kit::test]
     async fn edit_terminal_and_transport_in_a_v1_profile_without_new_fields(
         cx: &mut TestAppContext,
     ) {
@@ -666,6 +971,7 @@ mod tests {
             cx.run_until_parked();
         };
         click(cx, "server.options");
+        click(cx, "terminal.design.overrides");
         choose(cx, "server-face-weight", &label("server.font.bold"));
         click(cx, "server.font.italic");
         click(cx, "server.font.strike");
@@ -757,6 +1063,7 @@ mod tests {
         })
         .unwrap();
         cx.run_until_parked();
+        click(cx, "terminal.design.overrides");
         click(cx, "server-palette-save");
         click(cx, "server-palette-name");
         cx.update_window(window, |_, win, cx| win.input("Indigo", cx))
@@ -778,6 +1085,7 @@ mod tests {
         .unwrap();
         cx.run_until_parked();
         let form = open(cx);
+        click(cx, "terminal.design.overrides");
         click(cx, "server-palettes");
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);

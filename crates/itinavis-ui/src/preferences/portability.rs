@@ -75,6 +75,7 @@ impl Preferences {
     }
 
     fn export_file(&mut self, parts: &BTreeSet<Part>, win: &mut Window, cx: &mut Context<Self>) {
+        self.collect_terminal_design(cx);
         if parts.contains(&Part::Startup) && !self.save_startup_paths(cx) {
             return;
         }
@@ -148,6 +149,7 @@ impl Preferences {
         win: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<String, String> {
+        self.collect_terminal_design(cx);
         let draft = data
             .adapt(&self.draft, parts)
             .map_err(|e| format!("{} · {e}", label("settings.backup.import_error")))?;
@@ -171,7 +173,7 @@ impl Preferences {
             0
         };
         self.draft = draft;
-        self.set_terminal_font_size(self.draft.terminal_font_size, win, cx);
+        self.terminal_design = None;
         self.sync_scroll_speed(win, cx);
         if parts.contains(&Part::Terminal)
             && !terminal::Appearance::preferred(&self.draft, cx).uses_custom_font()

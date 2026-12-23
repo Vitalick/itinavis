@@ -38,6 +38,12 @@ impl Cell {
         }
     }
 
+    /// Whether this cell requests blinking (SGR 5 or 6).
+    #[must_use]
+    pub fn blink(&self) -> bool {
+        self.attrs.blink()
+    }
+
     fn len(&self) -> usize {
         usize::from(self.len & LEN_BITS)
     }

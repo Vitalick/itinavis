@@ -6,8 +6,11 @@ use std::{path::Path, sync::LazyLock};
 
 mod alerts;
 pub(crate) use alerts::Bell;
+mod clipboard;
 mod colors;
+pub(crate) mod design;
 mod dispatch;
+pub(crate) mod encoding;
 pub(crate) use dispatch::{Dispatch, Library};
 mod font_size;
 mod frame;
@@ -15,7 +18,7 @@ pub(crate) use font_size::FontSize;
 use font_size::Zoom;
 mod output;
 mod paste;
-pub(super) use colors::{custom_button, scheme_label};
+pub(super) use colors::scheme_label;
 mod hex;
 mod history;
 #[cfg(test)]
@@ -75,6 +78,9 @@ const FONT: &str = if cfg!(windows) {
 pub(crate) struct Appearance {
     family: Option<SharedString>,
     profile_font: bool,
+    profile_face: bool,
+    profile_options: bool,
+    options: design::Options,
     face: Face,
     size: FontSize,
     colors: PaletteOverrides,
@@ -99,14 +105,48 @@ impl Appearance {
     ) -> Self {
         // A missing font can resolve to the platform's proportional UI face.
         // Keep the requested name in the profile and use a fixed grid locally.
+        let profile_face = face.is_some();
         let face = face.unwrap_or_default();
         Self {
             profile_font: family.is_some(),
+            profile_face,
+            profile_options: false,
+            options: Default::default(),
             family: Self::resolve(family, face, cx),
             size,
             face,
             colors,
         }
+    }
+
+    pub(crate) fn with_options(mut self, options: Option<&design::Options>) -> Self {
+        self.profile_options = options.is_some();
+        self.options = options.cloned().unwrap_or_default();
+        self
+    }
+
+    pub(crate) fn inherit(&mut self, settings: &Settings, cx: &App) {
+        self.inherit_font(settings, cx);
+        if !self.profile_options {
+            self.options.clone_from(&settings.terminal_style.options);
+        }
+    }
+
+    fn inherit_font(&mut self, settings: &Settings, cx: &App) {
+        self.size = self.size.with_application(settings.terminal_font_size);
+        if !self.profile_face {
+            self.face = settings.terminal_style.face;
+        }
+        if !self.profile_font {
+            self.family = Self::resolve(settings.terminal_font.as_deref(), self.face, cx);
+        }
+    }
+
+    pub(crate) fn inherit_colors(&mut self, settings: &Settings) {
+        let base = settings.terminal_style.colors;
+        self.colors.foreground = self.colors.foreground.or(base.foreground);
+        self.colors.background = self.colors.background.or(base.background);
+        self.colors.ansi = self.colors.ansi.or(base.ansi);
     }
 
     fn monospaced(name: &str, face: Face, cx: &App) -> bool {
@@ -145,10 +185,11 @@ impl Appearance {
         Self::new(
             settings.terminal_font.as_deref(),
             FontSize::default().with_application(settings.terminal_font_size),
-            None,
-            PaletteOverrides::default(),
+            Some(settings.terminal_style.face),
+            settings.terminal_style.colors,
             cx,
         )
+        .with_options(Some(&settings.terminal_style.options))
     }
 
     pub(crate) fn uses_custom_font(&self) -> bool {
@@ -165,16 +206,20 @@ impl Appearance {
     // Both text drawing and pointer/PTY geometry must use the same cell size.
     fn metrics(&self) -> (AbsoluteLength, AbsoluteLength) {
         let size = f32::from(self.size.pixels());
-        (px(size).into(), px((size * 1.4).ceil()).into())
+        (
+            px(size).into(),
+            px((size * 1.4 * f32::from(self.options.line_spacing) / 100.).ceil()).into(),
+        )
     }
 
     pub(crate) fn palette(&self, scheme: Scheme, cx: &App) -> Palette {
         let theme = cx.theme();
-        scheme.palette_with(
+        scheme.styled_palette(
             packed(theme.foreground),
             packed(theme.background),
             theme.is_dark(),
-            self.colors,
+            self.options.surface(self.colors),
+            self.options.text,
         )
     }
 }
@@ -488,6 +533,8 @@ pub(super) struct Shell {
     stream: Option<itinavis_local::transport::Profile>,
     parser: vt100::Parser<Directory>,
     display: frame::Display,
+    decoder: encoding::Stream,
+    tab_encoding: Option<encoding::Encoding>,
     scrollback: usize,
     scheme: Scheme,
     appearance: Appearance,
@@ -587,6 +634,8 @@ impl Shell {
             focus: cx.focus_handle(),
             scrollback: dimensions.scrollback,
             display: frame::Display::default(),
+            decoder: Default::default(),
+            tab_encoding: None,
             parser: vt100::Parser::new_with_callbacks(
                 dimensions.rows,
                 dimensions.cols,
@@ -625,10 +674,6 @@ impl Shell {
         self.closed && self.terminal.exit_code().is_some()
     }
 
-    pub(super) fn scheme(&self) -> Scheme {
-        self.scheme
-    }
-
     pub(crate) fn rebind(
         &mut self,
         owner: WeakEntity<Workspace>,
@@ -661,21 +706,14 @@ impl Shell {
         self.stream.is_none()
     }
 
-    pub(super) fn set_scheme(&mut self, scheme: Scheme, cx: &mut Context<Self>) {
-        if self.scheme != scheme || self.appearance.colors != PaletteOverrides::default() {
-            self.scheme = scheme;
-            self.appearance.colors = PaletteOverrides::default();
-            cx.notify();
-        }
-    }
-
     pub(crate) fn set_appearance(
         &mut self,
         scheme: Scheme,
-        appearance: Appearance,
+        mut appearance: Appearance,
         cx: &mut Context<Self>,
     ) {
         self.scheme = scheme;
+        appearance.size = appearance.size.preserve_zoom(self.appearance.size);
         self.appearance = appearance;
         cx.notify();
     }
@@ -685,6 +723,11 @@ impl Shell {
         self.log_offer = logging.filter(|mode| *mode != Logging::Off);
     }
 
+    fn encoding(&self) -> encoding::Encoding {
+        self.tab_encoding
+            .unwrap_or(self.appearance.options.encoding)
+    }
+
     fn send(&mut self, data: Vec<u8>, cx: &mut Context<Self>) {
         if self.locked() {
             return;
@@ -692,6 +735,15 @@ impl Shell {
         self.pointer.selected = None;
         self.parser.screen_mut().set_scrollback(0);
         let submitted = data.iter().any(|b| matches!(b, b'\r' | b'\n'));
+        let Some(data) = self.encoding().encode(data) else {
+            self.error = Some(format!(
+                "{} · {}",
+                self.encoding().name(),
+                label("terminal.encoding.invalid")
+            ));
+            cx.notify();
+            return;
+        };
         self.error = self.terminal.send(data).err().map(|e| e.to_string());
         if self.error.is_none() && submitted {
             self.parser.callbacks_mut().stale = true;
@@ -729,6 +781,22 @@ impl Shell {
             (CopyMode::Normal, None) => screen.contents(),
         };
         if !text.is_empty() {
+            if self.appearance.options.copy_style && clipboard::supported() {
+                let selected = match mode {
+                    CopyMode::Block => self.pointer.selected.map(Selection::as_block),
+                    _ => self.pointer.selected,
+                };
+                let html = clipboard::html(
+                    &text,
+                    screen,
+                    selected,
+                    &self.appearance.palette(self.scheme, cx),
+                    &self.appearance,
+                );
+                if clipboard::copy(&text, &html) {
+                    return;
+                }
+            }
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
     }
@@ -798,10 +866,12 @@ pub(crate) fn packed(color: Hsla) -> u32 {
     u32::from_be_bytes([0, r, g, b])
 }
 
+#[cfg(test)]
 fn palette(scheme: Scheme, cx: &App) -> Palette {
     Appearance::default().palette(scheme, cx)
 }
 
+#[cfg(test)]
 fn screen_text(
     screen: &vt100::Screen,
     connected: bool,
@@ -813,6 +883,7 @@ fn screen_text(
     styled_text(text.into(), &runs, palette, appearance)
 }
 
+#[cfg(test)]
 fn styled_text(
     text: SharedString,
     runs: &[(std::ops::Range<usize>, itinavis_terminal::Style)],
@@ -847,20 +918,32 @@ fn styled_text(
         .child(StyledText::new(text).with_highlights(highlights))
 }
 
-pub(super) fn preview(scheme: Scheme, cx: &App) -> impl IntoElement + use<> {
-    preview_with(&Appearance::default(), &palette(scheme, cx), cx)
+#[derive(IntoElement)]
+struct Sample(Appearance, Palette);
+
+impl RenderOnce for Sample {
+    fn render(self, win: &mut Window, _: &mut App) -> impl IntoElement {
+        static SAMPLE: LazyLock<vt100::Parser> = LazyLock::new(|| {
+            let mut parser = vt100::Parser::new(3, 32, 0);
+            parser.process(
+                b"\x1b[32mPS\x1b[0m ~/src> \x1b[93mGet-Item \x1b[37m'file.txt'\x1b[0m\r\n\
+            \x1b[34massets/\x1b[0m  \x1b[97mfile.txt  \x1b[31mlog.tar\x1b[0m\r\nPS ~/src> ",
+            );
+            parser
+        });
+        let (_, line) = self.0.metrics();
+        frame::Display::default()
+            .view(SAMPLE.screen(), true, &self.1, None, &self.0, win)
+            .relative()
+            .w_full()
+            .h(line.to_pixels(win.rem_size()) * 3.)
+    }
 }
 
 pub(crate) fn preview_with(appearance: &Appearance, palette: &Palette, cx: &App) -> Div {
-    static SAMPLE: LazyLock<vt100::Parser> = LazyLock::new(|| {
-        let mut parser = vt100::Parser::new(3, 32, 0);
-        parser.process(
-            b"\x1b[32mPS\x1b[0m ~/src> \x1b[93mGet-Item \x1b[37m'file.txt'\x1b[0m\r\n\
-            \x1b[34massets/\x1b[0m  \x1b[97mfile.txt  \x1b[31mlog.tar\x1b[0m\r\nPS ~/src> ",
-        );
-        parser
-    });
-    screen_text(SAMPLE.screen(), true, palette, None, appearance)
+    div()
+        .overflow_hidden()
+        .child(Sample(appearance.clone(), palette.clone()))
         .px_3()
         .py_2()
         .rounded(cx.theme().radius)
@@ -931,6 +1014,8 @@ impl Render for Shell {
         let palette = self.appearance.palette(self.scheme, cx);
         let view = cx.weak_entity();
         let menu_owner = view.clone();
+        let encoding = self.encoding();
+        let workspace = self.owner.clone();
         let menu_size = self.appearance.size;
         let mac = cx.platform_info().is_mac();
         let muted = self.alerts.muted;
@@ -948,6 +1033,7 @@ impl Render for Shell {
         let can_follow = self.has_files();
         let auto_files = self.auto_files;
         let grid = self.pointer.grid.clone();
+        let spacing = f32::from(self.appearance.options.character_spacing) / 100.;
         let terminal_font = self.appearance.font();
         let (font_size, line_height) = self.appearance.metrics();
         let font_size = font_size.to_pixels(window.rem_size());
@@ -961,7 +1047,8 @@ impl Render for Shell {
                     .map(f32::from)
                     .ok()
                     .filter(|w| *w > 0.)
-                    .unwrap_or(f32::from(font_size) * 0.63);
+                    .unwrap_or(f32::from(font_size) * 0.63)
+                    * spacing;
                 let height = f32::from(line_height);
                 grid.set(pointer::Grid {
                     origin: bounds.origin,
@@ -1017,6 +1104,11 @@ impl Render for Shell {
             )
             .relative()
             .child(measure);
+        self.display.animate(
+            window.is_window_active() && focused,
+            &self.appearance.options,
+            cx,
+        );
         div()
             .id("terminal-screen")
             .relative()
@@ -1094,7 +1186,7 @@ impl Render for Shell {
                     ),
                 )
             })
-            .context_menu(move |menu, win, _| {
+            .context_menu(move |menu, win, cx| {
                 let copy = menu_owner.clone();
                 let block = menu_owner.clone();
                 let rows = menu_owner.clone();
@@ -1185,6 +1277,32 @@ impl Render for Shell {
                             });
                         }),
                     );
+                let shell = menu_owner.clone();
+                let encodings = workspace
+                    .upgrade()
+                    .map(|w| w.read(cx).settings.terminal_encodings.clone())
+                    .unwrap_or_default();
+                let menu = menu.submenu(
+                    format!("{} · {}", label("terminal.encoding.title"), encoding.name()),
+                    win,
+                    cx,
+                    move |mut m, _, _| {
+                        for id in encoding.choices(&encodings) {
+                            let shell = shell.clone();
+                            m = m.item(
+                                PopupMenuItem::new(id.name())
+                                    .checked(id == encoding)
+                                    .on_click(move |_, _, cx| {
+                                        let _ = shell.update(cx, |s, cx| {
+                                            s.tab_encoding = Some(id);
+                                            cx.notify();
+                                        });
+                                    }),
+                            );
+                        }
+                        m.scrollable(true)
+                    },
+                );
                 let menu = Self::font_size_menu(menu, &menu_owner, menu_size, mac);
                 let menu = Self::history_menu(menu, &menu_owner, alternate);
                 Self::log_menu(menu, &menu_owner, closed, recording, selected)

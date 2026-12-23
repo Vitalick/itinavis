@@ -38,10 +38,14 @@ async fn terminal_sound_and_scroll_speed_can_be_changed_and_reset(cx: &mut TestA
         win.render_frame(cx);
         win.click("settings.sections.terminal", cx);
         win.render_frame(cx);
+        win.click("terminal.design.font", cx);
+        win.render_frame(cx);
         win.click("terminal.font_size.title", cx);
         win.press(crate::tests::SELECT_ALL_TEXT, cx);
         win.input("23", cx);
         win.press("up", cx);
+        win.render_frame(cx);
+        win.click("terminal.design.behavior", cx);
         win.render_frame(cx);
         let before = SIGNAL_COUNT.get();
         win.click("terminal.options.test", cx);
@@ -101,6 +105,10 @@ async fn terminal_sound_and_scroll_speed_can_be_changed_and_reset(cx: &mut TestA
         );
         win.render_frame(cx);
         win.click("terminal.options.system", cx);
+        win.render_frame(cx);
+        assert!(win.try_find("scroll-speed-thumb").is_none());
+        win.click("terminal.design.title", cx);
+        win.render_frame(cx);
         win.click("terminal.font_size.restore", cx);
         win.render_frame(cx);
         assert!(win.try_find("scroll-speed-thumb").is_none());
@@ -111,7 +119,12 @@ async fn terminal_sound_and_scroll_speed_can_be_changed_and_reset(cx: &mut TestA
             Settings::default().terminal_font_size
         );
         win.render_frame(cx);
+        win.click("terminal.design.behavior", cx);
+        win.render_frame(cx);
         win.click("terminal.options.manual", cx);
+        win.render_frame(cx);
+        win.click("terminal.design.title", cx);
+        win.render_frame(cx);
         win.click("terminal.font_size.title", cx);
         win.press("down", cx);
         win.render_frame(cx);
@@ -730,8 +743,8 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
             "settings.sections.transfer",
             "transfer.serial",
             "settings.sections.terminal",
-            "terminal.colors.title",
-            "terminal.colors.amber",
+            "design-profile-0",
+            "terminal.design.bright_bold",
             "startup.view",
             "startup.open",
             "startup.here",
@@ -742,7 +755,8 @@ async fn settings_search_scope_apply_cancel_reset_and_failure(cx: &mut TestAppCo
     assert!(saved.options.parent_at_root && saved.options.always_root);
     assert!(saved.options.system_context_menu);
     assert!(saved.serial && saved.legacy_pane_keys && !saved.show_tabs && !saved.restore_layout);
-    assert_eq!(saved.scheme, itinavis_terminal::Scheme::Amber);
+    assert_eq!(saved.scheme, itinavis_terminal::Scheme::Light);
+    assert!(saved.terminal_style.options.text.bright_bold);
     assert!(saved.pane_options(0).selection.cursor.mono && saved.pane_options(0).always_root);
     actions(cx, &["ctrl-,"]);
     cx.simulate_window_resize(window, size(px(760.), px(480.)));

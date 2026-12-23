@@ -1,3 +1,4 @@
+mod system;
 use super::*;
 use gpui_kit::component::menu::PopupMenu;
 
@@ -33,6 +34,16 @@ impl FontSize {
 
     pub(crate) fn bounded(size: u16) -> u16 {
         size.clamp(*Self::RANGE.start(), *Self::RANGE.end())
+    }
+
+    pub(super) fn with_tab_size(mut self, pixels: u16) -> Self {
+        self.tab = (pixels != self.configured().0).then_some(Self::bounded(pixels));
+        self
+    }
+
+    pub(super) fn preserve_zoom(mut self, old: Self) -> Self {
+        self.tab = old.tab;
+        self
     }
 
     pub(crate) fn with_application(mut self, size: u16) -> Self {
@@ -126,6 +137,7 @@ impl Zoom {
 }
 
 impl Shell {
+    #[cfg(test)]
     pub(crate) fn set_ssh_font_size(&mut self, size: FontSize, cx: &mut Context<Self>) {
         if self.appearance.size.ssh != size.ssh {
             self.appearance.size.ssh = size.ssh;
@@ -186,7 +198,7 @@ mod tests {
         let mut old = serde_json::to_value(Settings::default()).unwrap();
         old.as_object_mut().unwrap().remove("terminal_font_size");
         let loaded: Settings = serde_json::from_value(old.clone()).unwrap();
-        assert_eq!(loaded.terminal_font_size, 14);
+        assert_eq!(loaded.terminal_font_size, FontSize::system_default());
         for size in [7, 8, 96, 97] {
             old["terminal_font_size"] = size.into();
             assert_eq!(

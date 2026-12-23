@@ -54,6 +54,8 @@ impl Shell {
             if let Some(hex) = &self.hex {
                 hex.update(cx, |view, cx| view.append(&data, cx));
             }
+            bytes += data.len();
+            self.decoder.decode(self.encoding(), &mut data);
             self.parser
                 .callbacks_mut()
                 .cursor_sequence
@@ -61,11 +63,11 @@ impl Shell {
             self.parser.process(&data);
             let replies = std::mem::take(&mut self.parser.callbacks_mut().replies);
             if !replies.is_empty()
-                && let Err(error) = self.terminal.send(replies)
+                && let Some(packet) = self.encoding().encode(replies)
+                && let Err(error) = self.terminal.send(packet)
             {
                 self.error = Some(error.to_string());
             }
-            bytes += data.len();
             chunks += 1;
             if bytes >= BATCH_BYTES
                 || chunks >= BATCH_CHUNKS

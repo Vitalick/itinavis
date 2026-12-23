@@ -18,7 +18,7 @@ activity:
 
 layout:
   change_hint: "Change these choices later in the Window menu."
-  colors: "Terminal colors…"
+  colors: "Terminal profiles…"
   current: "Change now…"
   launch_hint: "These choices take effect next time you open Itinavis."
   remember: "Also use this layout at startup"

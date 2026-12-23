@@ -5,7 +5,6 @@ use crate::{settings::Appearance, view::WorkMode};
 use gpui_kit::component::menu::PopupMenuItem;
 use itinavis_files_ui::{DriveLabels, FileDesign, FileLayout, FolderSpace};
 use itinavis_files_ui::{Fill, Ink, Navigation, RowStyle, SelectionStyle, Weight};
-use itinavis_terminal::Scheme;
 use itinavis_ui_components::DropdownMenu;
 
 #[derive(IntoElement)]
@@ -481,41 +480,6 @@ impl Preferences {
         )
     }
 
-    fn terminal_font_size_field(&self, cx: &Context<Self>) -> Field {
-        use gpui_kit::component::input::NumberInput;
-
-        let title = "terminal.font_size.title";
-        let reset = "terminal.font_size.restore";
-        let row = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .child(label(title))
-            .child(
-                div().id(title).test_support().w(rems(7.)).child(
-                    NumberInput::new(&self.terminal_font_size)
-                        .small()
-                        .accessibility_label(label(title))
-                        .placeholder(FontSize::DEFAULT.to_string()),
-                ),
-            )
-            .child(label("terminal.font_size.unit"))
-            .child(
-                Button::new(reset)
-                    .small()
-                    .ghost()
-                    .label(label(reset))
-                    .on_click(cx.listener(|form, _, win, cx| {
-                        form.set_terminal_font_size(FontSize::DEFAULT, win, cx);
-                    })),
-            );
-        Field {
-            keys: vec![title, reset],
-            element: row.into_any_element(),
-        }
-    }
-
     fn scroll_speed_field(&self, cx: &Context<Self>) -> Field {
         let speed = self.draft.terminal_scroll_speed;
         let manual = speed != ScrollSpeed::System;
@@ -970,53 +934,7 @@ impl Preferences {
             ],
             Section::Terminal => {
                 use terminal::Bell;
-                let owner = cx.weak_entity();
-                let selected = draft.terminal_font.clone();
-                let name = selected
-                    .clone()
-                    .unwrap_or_else(|| label("terminal.options.default"));
-                let mut fields = vec![
-                    Field::new(
-                        "terminal.options.font",
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(label("terminal.options.font"))
-                            .child(
-                                Button::new("terminal.options.font")
-                                    .small()
-                                    .w_full()
-                                    .accessibility_label(format!(
-                                        "{} · {name}",
-                                        label("terminal.options.font")
-                                    ))
-                                    .label(name)
-                                    .dropdown_caret(true)
-                                    .dropdown_menu(move |mut menu, _, cx| {
-                                        let names = terminal::Appearance::installed(cx);
-                                        for value in
-                                            std::iter::once(None).chain(names.into_iter().map(Some))
-                                        {
-                                            let owner = owner.clone();
-                                            menu = menu.item(
-                                                PopupMenuItem::new(value.clone().unwrap_or_else(
-                                                    || label("terminal.options.default"),
-                                                ))
-                                                .checked(selected == value)
-                                                .on_click(move |_, _, cx| {
-                                                    let _ = owner.update(cx, |p, cx| {
-                                                        p.draft.terminal_font.clone_from(&value);
-                                                        cx.notify();
-                                                    });
-                                                }),
-                                            );
-                                        }
-                                        menu
-                                    }),
-                            ),
-                    ),
-                    self.terminal_font_size_field(cx),
+                vec![
                     self.scroll_speed_field(cx),
                     self.check(
                         "terminal.options.alerts",
@@ -1034,32 +952,7 @@ impl Preferences {
                             .disabled(draft.terminal_bell == Bell::Off)
                             .on_click(cx.listener(|p, _, _, cx| p.draft.terminal_bell.ring(cx))),
                     ),
-                    self.choice(
-                        "terminal.colors.title",
-                        Scheme::ALL.map(|s| (terminal::scheme_label(s), s)),
-                        draft.scheme,
-                        |p, v| p.draft.scheme = v,
-                        cx,
-                    )
-                    .hint("terminal.colors.hint", cx),
-                    Field::new(
-                        "terminal.colors.custom",
-                        terminal::custom_button(
-                            draft.scheme,
-                            |p, scheme| p.draft.scheme = scheme,
-                            cx,
-                        ),
-                    ),
-                ];
-                if self.session.is_some() {
-                    fields.push(self.check(
-                        "settings.session",
-                        self.update_session,
-                        |p, v| p.update_session = v,
-                        cx,
-                    ));
-                }
-                fields
+                ]
             }
         }
     }

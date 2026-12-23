@@ -5,7 +5,7 @@ English | [Русский](USER_GUIDE.ru.md)
 [Itinavis](../README.md) · [Build from source](BUILD.md) · [Roadmap](../ROADMAP.md)
 
 - [Profiles, portable use and installation](#profiles-portable-use-and-installation) · [Set up the workspace](#set-up-the-workspace) · [Terminals, windows and analysis](#terminals-windows-and-analysis) · [Terminal input and scrolling](#terminal-input-and-scrolling)
-- [Terminal font size](#terminal-font-size) · [Why a terminal ended](#why-a-terminal-ended) · [Close confirmations](#close-confirmations)
+- [Terminal profiles](#terminal-profiles) · [Terminal encodings](#terminal-encodings) · [Terminal font size](#terminal-font-size) · [Why a terminal ended](#why-a-terminal-ended) · [Close confirmations](#close-confirmations)
 - [File panes](#file-panes) · [Drive context menu](#drive-context-menu) · [Open the system trash](#open-the-system-trash)
 - [Editing and comparison](#editing-and-comparison) · [Viewers and analysis](#viewers-and-analysis) · [Transfers](#transfers) · [Permanent deletion](#permanent-deletion)
 - [Connect a storage service](#connect-a-storage-service) · [SSH profiles and bookmarks](#ssh-profiles-and-bookmarks) · [Port forwarding](#port-forwarding) · [SSH terminal](#ssh-terminal)
@@ -81,11 +81,37 @@ When you enter a remote folder, its path appears immediately. A spinner replaces
 
 Install `viewer-table` to filter and sort CSV, TSV and JSON Lines in formatted view. In formatted Markdown, table columns follow the alignment in the source. Wide tables scroll horizontally and repeat their header after filtering or paging. Click a row to jump to the source. Markdown plugin settings can start on the outline and show line numbers.
 
+### Terminal profiles
+
+Open **Settings > Terminal > Terminal profiles**. Install any additional fixed-width fonts on this computer first.
+
+1. Select **Basic**, **Ocean** or another profile on the left. The preview shows a selected file, different text styles, all 16 ANSI colors and the cursor. In a narrow window click **Choose profile…** to see the list.
+2. On **Colors**, set the background color and opacity. **Choose image…** adds a local PNG, JPEG or WebP file with its own opacity. Keep it in place. If it is unavailable the background color remains visible. **Solid Colors** includes a removable pink backdrop over a white fill.
+3. Edit the text, bold and selection swatches and both ANSI rows. **Adjust text contrast automatically** helps keep foreground colors legible. Open **Font** to change the typeface, size, weight, text styles, smoothing and spacing. On macOS **System fonts…** opens the system font panel. Choose a fixed-width family. Open **Cursor** for the shape, color and blinking.
+4. To keep a copy, click **+** or **••• > Duplicate profile**, enter a name below the list and click **Save**. You can edit any profile, including a built-in one. Click **−** to remove the selected profile. **••• > Default profiles** restores the original list and clears custom profiles and edits. Export copies you want to keep first. Click **Cancel** to discard changes before applying.
+5. To make this selection the default, click **Set as default**. Click **OK** in Settings. Reopen the editor to check the default and open a new terminal to check the result.
+
+![Terminal profiles with the preview, background, text and ANSI colors](images/terminal-profiles-en.png)
+
+Use **••• > Export…** to save the current design as an Itinavis JSON file. On another computer choose **••• > Import…**, select the file and give the copy a unique name. Images and fonts are not embedded. On macOS **Copy with formatting** adds text styles and colors for applications that accept HTML. Plain text remains available.
+
+To style one SSH connection, open its **Profile** tab, choose **Terminal profiles**, edit and click **Apply**, then **Save**. **Inherit appearance** clears this connection’s overrides. Use **Individual overrides** for a single field or a saved color scheme. The same controls in **Default settings** apply to servers that inherit their appearance. Compare two connections to verify which one changed.
+
+### Terminal encodings
+
+Check the character encoding used by the shell or device. A new profile starts with UTF-8.
+
+1. Open **Settings > Terminal > Encodings**. Check the entries you need, for example **Windows-1251**. **Enable all**, **Disable all** and **Restore defaults** change the menu list. UTF-8 and the current choice stay accessible.
+2. Under **Terminal profiles** use the encoding menu beside **Cursor**. Click **OK**. To save an independent choice for SSH, use the same menu in the connection’s **Terminal profiles**, then click **Apply** and **Save**.
+3. To change only the active tab, right-click the terminal and open **Encodings**. Check newly printed text and type a few familiar characters. Existing output stays unchanged. If a character cannot be represented, the terminal rejects that input. Recording and hex inspection preserve the original bytes.
+
+![Selecting encodings for the terminal menu](images/terminal-encodings-en.png)
+
 ### Terminal font size
 
 Start a local terminal and, if available, open an SSH terminal alongside it.
 
-1. In **Settings > Terminal**, choose **Font size** under **Terminal font**. Enter 8 to 96 pixels or use the plus and minus buttons. Check the preview and click **OK**. **Restore default** returns the size to 14 pixels.
+1. In **Settings > Terminal > Terminal profiles**, click **Font** and set **Font size**. Enter 8 to 96 pixels or use the plus and minus buttons. Check the preview and click **OK**. On macOS, **Restore default** and the first launch use the font size of the default system terminal profile when available. Otherwise the default is 14 pixels. Previously saved sizes remain in effect until changed.
 2. Compare the open terminals. The size changes without reconnecting and persists across restarts. An explicit size in the SSH profile takes priority over the server list defaults. Both take priority over the application setting.
 3. Right-click the terminal to see the current size and its source. Use **Increase font size** or **Decrease font size**. Only this tab changes. **Reset font size** restores the latest configured size.
 4. On a Mac or a Windows PC with a compatible trackpad, point at the terminal. Spread two fingers to enlarge the text or pinch them together to reduce it. No modifier key is needed. Right-click inside the terminal to check the size.
@@ -140,7 +166,7 @@ On macOS, **Option+←** and **Option+→** move by word. The shell decides wher
 To adjust how quickly you scroll through previous output, use a terminal with scrollback enabled.
 
 1. Run `seq 1 200` on macOS or Linux, or `1..200` in PowerShell. Wait for the prompt and scroll up with the wheel or trackpad.
-2. Open **Settings > Terminal**. Under **Scrollback speed**, select **Manual**. Drag the slider or focus it and use the arrow keys to adjust the value in steps of 1%. The number beside it shows the speed as a percentage of the system speed, from 10% to 300%.
+2. Open **Settings > Terminal > Scrolling and sound**. Under **Scrollback speed**, select **Manual**. Drag the slider or focus it and use the arrow keys to adjust the value in steps of 1%. The number beside it shows the speed as a percentage of the system speed, from 10% to 300%.
 3. Set 50% and click **OK**. Repeat the same movement from the same line. In open terminals the view should move half as far, with the same history limit. Select **System** and click **OK** to restore the original speed.
 
 Programs that handle mouse input receive wheel events directly. On the alternate screen, programs with mouse input off receive **↑** or **↓** instead. Back at the prompt, scrolling moves through history without changing the command.
@@ -436,7 +462,7 @@ If the XML specifies an unknown sign-in method, the session stays checked. Choos
 
 Use **Import settings** to choose fields for all servers or a subset, independently of which sessions you are importing. Open **Details** to change one entry. Clear **All terminal appearance settings** to skip fonts, styles and colors together. You can also keep your own colors while importing the font, keyboard layout and connection settings. The summary counts unsupported fields and manual exclusions separately for checked sessions, including flags set to zero.
 
-In the SSH profile editor, choose a fixed-width font, size, weight, italic, underline or strikethrough. Set the text, background and 16 ANSI colors or copy them from another profile. **Save scheme as** saves these colors immediately. Apply, replace or delete a named copy under **My schemes**. Changing the library leaves previously applied colors intact.
+In the SSH profile editor, open [Terminal profiles](#terminal-profiles) or expand **Individual overrides**. Set the text, background and 16 ANSI colors or copy them from another profile. **Save scheme as** saves these colors immediately. Apply, replace or delete a named copy under **My schemes**. Changing the library leaves previously applied colors intact.
 
 You can remap individual function and navigation keys, Backspace, Delete, Tab and Escape. XML import accepts recognized keyboard layouts and simple named key pairs. Scripts, arbitrary strings and unsupported bindings stay out of the profile. **Offer recording** adds a text or raw output recording option to the SSH tab. Confirm and choose a new file to start. Imported log paths are ignored. Output can include sensitive text echoed by the server.
 
@@ -482,9 +508,9 @@ With the **import** plugin enabled, open **Settings > Import settings > Open INI
 
 ## SSH terminal
 
-**Settings > Terminal** lists installed monospaced fonts. The system default is Consolas on Windows, Menlo on macOS and monospace on Linux. An SSH profile can override it. A missing or proportional font falls back to the system default, including after import.
+**Settings > Terminal > Terminal profiles > Font** lists installed monospaced fonts. The system default is Consolas on Windows, Menlo on macOS and monospace on Linux. An SSH profile can override it. A missing or proportional font falls back to the system default, including after import.
 
-Local and SSH terminals play the system sound when a program sends a bell. If the terminal rings again during playback, the sound restarts immediately. In **Settings > Terminal**, use **Test sound** to listen or clear **Play the system sound for the terminal bell** to turn it off. To mute just one tab, right-click the terminal and choose **Mute sound for this tab**. On Linux, playback uses the desktop sound theme and `canberra-gtk-play`, `paplay` or `pw-play`.
+Local and SSH terminals play the system sound when a program sends a bell. If the terminal rings again during playback, the sound restarts immediately. In **Settings > Terminal > Scrolling and sound**, use **Test sound** to listen or clear **Play the system sound for the terminal bell** to turn it off. To mute just one tab, right-click the terminal and choose **Mute sound for this tab**. On Linux, playback uses the desktop sound theme and `canberra-gtk-play`, `paplay` or `pw-play`.
 
 [Scroll up](#terminal-input-and-scrolling) to read previous lines. As output arrives, **New output ↓** takes you back to the latest line.
 
@@ -494,7 +520,7 @@ The terminal menu can save the selection or screen as text. The optional HEX/ASC
 
 **Ctrl+Shift+B** copies a rectangular block of terminal cells. The terminal menu can also preserve screen line breaks. For command-line work, see [interactive SFTP and the JSON Lines API](../crates/itinavis-cli/README.md).
 
-**Tools > Terminal colors** (Ctrl+Shift+P) previews the preset schemes and custom colors. Follow the application theme or choose a separate palette. With a terminal active, **Apply** changes that session. Check **Also use for new sessions** to make it the default. From a local pane the choice applies to future sessions.
+**Tools > Terminal profiles** (Ctrl+Shift+P) opens the [profile editor](#terminal-profiles). Follow the application theme or choose a separate palette. With a terminal active, **Apply** changes that session. Check **Also use for new sessions** to make it the default. From a local pane the choice applies to future sessions.
 
 Use the tab menu to open an independent terminal on the same SSH connection. Each terminal has its own shell. Switching tabs does not send shell commands. Closing a session lists the affected tabs and transfers. Confirmed jobs can continue while the app stays open.
 

@@ -1,6 +1,8 @@
 //! Modal settings editor. Only a successful Apply or OK publishes the draft.
 mod associations;
+mod encodings;
 mod extras;
+use encodings::TerminalPage;
 mod icons;
 mod pages;
 mod plugins;
@@ -17,7 +19,7 @@ use crate::controls::{Radio, RadioGroup};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use itinavis_files_ui::PaneOptions;
-use terminal::{FontSize, ScrollSpeed};
+use terminal::{ScrollSpeed, design};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Section {
@@ -127,7 +129,8 @@ struct Preferences {
     pending_import: portability::Pending,
     owner: WeakEntity<Workspace>,
     draft: Settings,
-    terminal_font_size: Entity<InputState>,
+    terminal_design: Option<Entity<design::Editor>>,
+    terminal_page: TerminalPage,
     scroll_speed: Entity<SliderState>,
     original: Option<Vec<u8>>,
     patterns: BTreeMap<&'static str, Entity<InputState>>,
@@ -149,12 +152,25 @@ struct Preferences {
 }
 
 impl Preferences {
-    fn set_terminal_font_size(&mut self, size: u16, win: &mut Window, cx: &mut Context<Self>) {
-        self.draft.terminal_font_size = size;
-        self.terminal_font_size.update(cx, |input, cx| {
-            input.set_value(size.to_string(), win, cx);
-        });
-        cx.notify();
+    fn terminal_design(
+        &mut self,
+        win: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<design::Editor> {
+        self.terminal_design
+            .get_or_insert_with(|| {
+                let d = design::Design::application(&self.draft);
+                cx.new(|cx| design::Editor::new(d, &self.draft, design::Scope::Settings, win, cx))
+            })
+            .clone()
+    }
+
+    fn collect_terminal_design(&mut self, cx: &App) {
+        if let Some(editor) = &self.terminal_design {
+            let (design, profiles) = editor.read(cx).snapshot();
+            design.apply(&mut self.draft);
+            self.draft.terminal_profiles = profiles;
+        }
     }
 
     fn sync_scroll_speed(&self, win: &mut Window, cx: &mut Context<Self>) {
@@ -312,7 +328,10 @@ impl Preferences {
             Section::Terminal => {
                 self.draft.scheme = defaults.scheme;
                 self.draft.terminal_font = None;
-                self.set_terminal_font_size(defaults.terminal_font_size, win, cx);
+                self.draft.terminal_style = Default::default();
+                self.draft.terminal_encodings = defaults.terminal_encodings;
+                self.draft.terminal_font_size = defaults.terminal_font_size;
+                self.terminal_design = None;
                 self.draft.terminal_bell = defaults.terminal_bell;
                 self.draft.terminal_scroll_speed = defaults.terminal_scroll_speed;
                 self.sync_scroll_speed(win, cx);
@@ -322,6 +341,7 @@ impl Preferences {
     }
 
     fn apply(&mut self, win: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.collect_terminal_design(cx);
         let Some(owner) = self.owner.upgrade() else {
             return false;
         };
@@ -381,7 +401,8 @@ impl Preferences {
             if self.update_session
                 && let Some(shell) = &self.session
             {
-                shell.update(cx, |s, cx| s.set_scheme(self.draft.scheme, cx));
+                let design = terminal::design::Design::application(&self.draft);
+                shell.update(cx, |s, cx| s.apply_design(&design, cx));
             }
             if self.reset_layout && !w.groups.is_empty() {
                 w.reset_layout(cx);
@@ -395,6 +416,9 @@ impl Preferences {
         self.error = None;
         self.transfer_notice = None;
         self.reset_layout = false;
+        if let Some(editor) = &self.terminal_design {
+            editor.update(cx, |e, cx| e.applied(cx));
+        }
         self.update_session = false;
         cx.notify();
         true
@@ -479,6 +503,25 @@ impl Render for Preferences {
                     && !label(group).to_lowercase().contains(&query)
                     && !label(section.key()).to_lowercase().contains(&query)
                 {
+                    if section == Section::Terminal
+                        && [
+                            "terminal.encoding.title",
+                            "terminal.design.title",
+                            "terminal.options.font",
+                            "terminal.font_size.title",
+                            "terminal.colors.title",
+                            "terminal.design.palette",
+                            "terminal.design.cursor",
+                            "terminal.design.background",
+                            "terminal.design.smooth",
+                        ]
+                        .iter()
+                        .any(|key| label(key).to_lowercase().contains(&query))
+                    {
+                        fields.clear();
+                        pages.push((group, section, fields));
+                        continue;
+                    }
                     if !fields.iter().any(|field| field.matches(&query)) {
                         continue;
                     }
@@ -644,8 +687,73 @@ impl Render for Preferences {
                             })),
                     )
                 });
+            let terminal_page = self.section == Section::Terminal;
+            let tab_page =
+                if query.is_empty() || label(self.section.key()).to_lowercase().contains(&query) {
+                    self.terminal_page
+                } else if label("terminal.encoding.title")
+                    .to_lowercase()
+                    .contains(&query)
+                {
+                    TerminalPage::Encodings
+                } else if rows.is_empty() {
+                    TerminalPage::Profiles
+                } else {
+                    TerminalPage::Behavior
+                };
+            let heading = heading.when(terminal_page, |d| {
+                d.child(
+                    div().flex().flex_wrap().gap_1().children(
+                        [
+                            ("terminal.design.title", TerminalPage::Profiles),
+                            ("terminal.encoding.title", TerminalPage::Encodings),
+                            ("terminal.design.behavior", TerminalPage::Behavior),
+                        ]
+                        .map(|(key, tab)| {
+                            Button::new(key)
+                                .small()
+                                .ghost()
+                                .selected(tab_page == tab)
+                                .label(label(key))
+                                .on_click(cx.listener(move |p, _, win, cx| {
+                                    p.terminal_page = tab;
+                                    if let Some(editor) = &p.terminal_design {
+                                        editor.update(cx, |e, cx| {
+                                            e.set_encodings(&p.draft.terminal_encodings, cx)
+                                        });
+                                    }
+                                    if !p.search.read(cx).value().is_empty() {
+                                        p.search
+                                            .update(cx, |search, cx| search.set_value("", win, cx));
+                                    }
+                                    cx.notify();
+                                }))
+                        }),
+                    ),
+                )
+            });
             body = body.child(heading);
-            if self.section.plugin_page() {
+            if terminal_page && tab_page == TerminalPage::Encodings {
+                body = body.child(self.encodings(cx));
+            } else if terminal_page && tab_page == TerminalPage::Profiles {
+                body = body.child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .child(self.terminal_design(win, cx)),
+                );
+                if self.session.is_some() {
+                    body = body.child(
+                        crate::controls::Checkbox::new("settings.session")
+                            .label(label("settings.session"))
+                            .checked(self.update_session)
+                            .on_change(cx.listener(|p, v, _, cx| {
+                                p.update_session = *v;
+                                cx.notify();
+                            })),
+                    );
+                }
+            } else if self.section.plugin_page() {
                 body = body.child(self.plugin_page(plugin_query, compact, cx));
             } else {
                 let fields = div()
@@ -835,22 +943,6 @@ impl Workspace {
                 }
             })
             .detach();
-            let terminal_font_size = cx.new(|cx| {
-                InputState::new(window, cx)
-                    .default_value(self.settings.terminal_font_size.to_string())
-                    .validate(|s, _| s.len() <= 2 && s.bytes().all(|c| c.is_ascii_digit()))
-                    .min(f64::from(*FontSize::RANGE.start()))
-                    .max(f64::from(*FontSize::RANGE.end()))
-                    .step(1.)
-            });
-            cx.subscribe(&terminal_font_size, |form, input, event, cx| {
-                if matches!(event, InputEvent::Change) {
-                    let value = input.read(cx).value().parse().unwrap_or(FontSize::DEFAULT);
-                    form.draft.terminal_font_size = FontSize::bounded(value);
-                    cx.notify();
-                }
-            })
-            .detach();
             let scroll_speed = cx.new(|_| {
                 SliderState::new()
                     .min(f32::from(ScrollSpeed::MIN))
@@ -866,7 +958,8 @@ impl Workspace {
             })
             .detach();
             Preferences {
-                terminal_font_size,
+                terminal_design: None,
+                terminal_page: TerminalPage::Profiles,
                 scroll_speed,
                 transfer_notice: None,
                 pending_import: Default::default(),

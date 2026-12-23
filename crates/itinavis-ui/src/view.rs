@@ -1,7 +1,6 @@
 use super::*;
 use crate::controls::{Checkbox, Radio, RadioGroup};
 use itinavis_files_ui::Navigation;
-use itinavis_terminal::Scheme;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -129,58 +128,6 @@ impl Render for LayoutForm {
                     "layout.switch_hint"
                 },
             )))
-    }
-}
-
-struct ColorsForm {
-    scheme: Scheme,
-    has_session: bool,
-    remember: bool,
-}
-
-impl Render for ColorsForm {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .text_sm()
-            .child(terminal::preview(self.scheme, cx))
-            .child(
-                RadioGroup::vertical("terminal-schemes")
-                    .selected_index(Scheme::ALL.iter().position(|&s| s == self.scheme))
-                    .children(
-                        Scheme::ALL
-                            .map(|s| Radio::new(s.key()).label(label(terminal::scheme_label(s)))),
-                    )
-                    .on_change(cx.listener(|form, ix, _, cx| {
-                        form.scheme = Scheme::ALL[*ix];
-                        cx.notify();
-                    })),
-            )
-            .child(terminal::custom_button(
-                self.scheme,
-                |form, scheme| form.scheme = scheme,
-                cx,
-            ))
-            .when(self.has_session, |d| {
-                d.child(
-                    Checkbox::new("remember-scheme")
-                        .checked(self.remember)
-                        .label(label("layout.remember_colors"))
-                        .on_change(cx.listener(|form, checked, _, cx| {
-                            form.remember = *checked;
-                            cx.notify();
-                        })),
-                )
-            })
-            .when(!self.has_session, |d| {
-                d.child(
-                    div()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(label("terminal.colors.hint")),
-                )
-            })
     }
 }
 
@@ -365,37 +312,37 @@ impl Workspace {
 
     pub(super) fn colors_dialog(&self, win: &mut Window, cx: &mut Context<Self>) {
         let shell = self.shell();
-        let scheme = shell
-            .as_ref()
-            .map_or(self.settings.scheme, |s| s.read(cx).scheme());
-        let form = cx.new(|_| ColorsForm {
-            scheme,
-            has_session: shell.is_some(),
-            remember: shell.is_none(),
-        });
+        use terminal::design::{self, Design, Scope};
+        let current = shell.as_ref().map_or_else(
+            || Design::application(&self.settings),
+            |s| s.read(cx).design(),
+        );
+        let scope = if shell.is_some() {
+            Scope::Tab
+        } else {
+            Scope::Application
+        };
         let owner = cx.weak_entity();
-        win.open_alert_dialog(cx, move |dialog, _, _| {
-            let form = form.clone();
-            let shell = shell.clone();
-            let owner = owner.clone();
-            dialog
-                .confirm()
-                .title(label("terminal.colors.title"))
-                .child(form.clone())
-                .footer(commands::buttons("common.apply"))
-                .on_ok(move |_, _, cx| {
-                    let scheme = form.read(cx).scheme;
-                    if form.read(cx).remember {
-                        let _ = owner.update(cx, |w, cx| {
-                            w.settings.scheme = scheme;
-                            w.save_settings(cx);
-                        });
+        design::open(
+            current,
+            &self.settings,
+            scope,
+            win,
+            cx,
+            move |design, profiles, remember, _, cx| {
+                let _ = owner.update(cx, |w, cx| {
+                    if remember || w.settings.terminal_profiles != profiles {
+                        if remember {
+                            design.apply(&mut w.settings);
+                        }
+                        w.settings.terminal_profiles = profiles;
+                        w.save_settings(cx);
                     }
                     if let Some(shell) = &shell {
-                        shell.update(cx, |s, cx| s.set_scheme(scheme, cx));
+                        shell.update(cx, |s, cx| s.apply_design(&design, cx));
                     }
-                    true
-                })
-        });
+                });
+            },
+        );
     }
 }

@@ -171,8 +171,7 @@ impl Workspace {
                 cx,
             )
         });
-        let scheme = session.prefs.scheme().unwrap_or(self.settings.scheme);
-        let appearance = session.prefs.appearance(cx);
+        let (scheme, appearance) = session.prefs.resolved_appearance(&self.settings, cx);
         shell.update(cx, |s, cx| {
             s.set_terminal_options(session.prefs.keymap.clone(), session.prefs.logging);
             s.set_appearance(scheme, appearance, cx);
@@ -728,8 +727,10 @@ impl Workspace {
                         }
                         let shell = shell.map(|t| {
                             let shell = w.session_shell(t, &live, cx);
-                            if let Some(size) = w.server_store.terminal_font_size(&live, cx) {
-                                shell.update(cx, |s, cx| s.set_ssh_font_size(size, cx));
+                            if let Some(prefs) = w.server_store.terminal_preferences(&live, cx) {
+                                let (scheme, appearance) =
+                                    prefs.resolved_appearance(&w.settings, cx);
+                                shell.update(cx, |s, cx| s.set_appearance(scheme, appearance, cx));
                             }
                             shell
                         });
