@@ -111,7 +111,11 @@ Check [GitHub Releases](https://github.com/Vitalick/itinavis/releases) in the ba
 - [x] Windows Sandbox - all-users 0.5.0 upgraded to a signed local 0.5.1, preserving the custom folder, 18 modules, public Start shortcut and profile. Both MSI tests invoked the update worker from the test build.
 - [x] Windows Sandbox - portable 0.4.6 to 0.5.0 to 0.5.1 without a system runtime kept data and disabled FTP. Search and Help > Check for updates > Update both restarted the portable app. Missing and invalid signatures left the installation unchanged.
 - [x] macOS Apple Silicon - manually replacing 0.4.6 with 0.5.0 kept both tabs, the external profile and all 29 module states, including disabled FTP.
+- [x] macOS Apple Silicon - in 0.5.0 installed from the DMG, Help > Check for updates reported no newer GitHub release. The accessibility tree exposed the installed version and status. No update button appeared next to Search.
 - [x] macOS Apple Silicon - 0.5.0 blocked an update with a portable profile inside the app. After moving the profile outside and launching with `--workspace`, About installed a signed local 0.5.1 DMG. The same path, two tabs, marker file, plugin settings and disabled FTP survived the restart.
+- [x] macOS Apple Silicon - the title bar also updated 0.5.0 to the signed local 0.5.1. The English interface, dark theme and all 29 module states persisted. Missing and invalid signatures left all 25 app files unchanged and the errors were accessible in macOS.
+- [ ] Windows - with the updated 0.5.0 UI, use a screen reader in About to check the installed version, the update result and the error for an invalid signature.
+- [ ] Linux - with the updated 0.5.0 UI, use a screen reader in About to check the installed version, the update result and the error for an invalid signature.
 
 ## 0.5.1 - Workspace layout
 

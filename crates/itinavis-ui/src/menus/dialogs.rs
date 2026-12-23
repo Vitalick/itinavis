@@ -1,5 +1,5 @@
 use super::{bars::Launcher, *};
-use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::component::{label::Label, scroll::ScrollableElement};
 
 impl Workspace {
     pub(super) fn mask_dialog(&self, cmd: Item, win: &mut Window, cx: &mut Context<Self>) {
@@ -112,8 +112,11 @@ impl Workspace {
                 .width((win.viewport_size().width - px(32.)).min(win.rem_size() * 38.));
             if cmd == Item::About {
                 return dialog
-                    .child(format!("Itinavis {}", env!("CARGO_PKG_VERSION")))
-                    .child(label("menu.about_text"))
+                    .child(
+                        Label::new(concat!("Itinavis ", env!("CARGO_PKG_VERSION")))
+                            .id("about-version"),
+                    )
+                    .child(Label::new(label("menu.about_text")))
                     .child(updates::render_about_updates(cx));
             }
             let mut rows = div()

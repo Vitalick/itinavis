@@ -1,6 +1,8 @@
 use super::*;
 use gpui_kit::{
-    component::{ActiveTheme, Disableable, Sizable, button::ButtonVariants},
+    component::{
+        ActiveTheme, Disableable, Sizable, button::ButtonVariants, live_region::LiveRegion,
+    },
     prelude::FluentBuilder,
     *,
 };
@@ -103,10 +105,9 @@ pub(crate) fn render_update_action(cx: &App) -> Option<AnyElement> {
                 .into_any_element(),
         ),
         UpdateState::Downloading => Some(
-            div()
+            LiveRegion::new("update-progress", label("update.updating"))
                 .text_xs()
                 .whitespace_nowrap()
-                .child(label("update.updating"))
                 .into_any_element(),
         ),
         _ => None,
@@ -128,7 +129,7 @@ pub(crate) fn render_about_updates(cx: &App) -> Div {
         .flex()
         .flex_col()
         .gap_3()
-        .child(div().text_sm().child(message))
+        .child(LiveRegion::new("about-update-status", message).text_sm())
         .child(
             div()
                 .flex()
@@ -164,7 +165,12 @@ pub(crate) fn render_error(cx: &App) -> Option<Div> {
             .px_3()
             .py_2()
             .bg(cx.theme().muted)
-            .child(div().min_w_0().flex_1().text_sm().child(label(message)))
+            .child(
+                LiveRegion::new("update-error", label(message))
+                    .min_w_0()
+                    .flex_1()
+                    .text_sm(),
+            )
             .child(
                 Button::new("retry-update")
                     .small()

@@ -51,6 +51,12 @@ async fn title_bar_and_about_share_the_available_release(cx: &mut gpui_kit::Test
     cx.update_window(window, |_, win, cx| {
         workspace.update(cx, |w, cx| w.perform(Item::About, win, cx));
         win.render_frame(cx);
+        let version = win.find("about-version");
+        assert_eq!(version.role(), Some(gpui_kit::Role::Label));
+        assert_eq!(
+            version.value(),
+            Some(concat!("Itinavis ", env!("CARGO_PKG_VERSION")))
+        );
         assert!(win.find("check-updates").visible());
         assert!(win.find("about-update").visible());
         cx.set_global(UpdateState::Current);
