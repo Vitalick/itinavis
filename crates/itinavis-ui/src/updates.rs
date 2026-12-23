@@ -13,6 +13,8 @@ use std::{
 };
 
 mod notification;
+mod releases;
+use releases::{Offer, check, download_url};
 #[cfg(test)]
 mod tests;
 pub(super) use notification::{
@@ -34,8 +36,7 @@ use macos::Native;
 use windows::Native;
 
 const KEY: &[u8; 32] = include_bytes!("../../../packaging/update.pub");
-const REPOSITORY: &str = "https://github.com/Vitalick/itinavis/releases/download";
-const LATEST: &str = "https://api.github.com/repos/Vitalick/itinavis/releases/latest";
+const REPOSITORY: &str = "Vitalick/itinavis";
 const WORKER: &str = "--itinavis-apply-update";
 const FAILURE: &str = "ITINAVIS_UPDATE_FAILED";
 const MAX_PACKAGE: u64 = 512 * 1024 * 1024;
@@ -70,26 +71,11 @@ impl Platform for Native {
     }
 }
 
-#[derive(Deserialize)]
-struct Release {
-    tag_name: String,
-    draft: bool,
-    prerelease: bool,
-    assets: Vec<Asset>,
-}
-
-#[derive(Deserialize)]
-struct Asset {
-    name: String,
-    size: u64,
-}
-
 #[derive(Clone)]
 pub(super) struct Update {
     target: Installation,
     version: Version,
     size: u64,
-    signed: bool,
 }
 
 fn newer(version: &str) -> Option<Version> {
@@ -104,25 +90,6 @@ fn asset_name(version: &Version, target: &Installation) -> String {
     format!("Itinavis-{version}-stable-{}", target.suffix)
 }
 
-impl Release {
-    fn select(self, target: Installation) -> Option<Update> {
-        if self.draft || self.prerelease {
-            return None;
-        }
-        let version = newer(self.tag_name.strip_prefix('v')?)?;
-        let name = asset_name(&version, &target);
-        let size = self.assets.iter().find(|asset| asset.name == name)?.size;
-        let sig = format!("{name}.sig");
-        let signed = self.assets.iter().any(|asset| asset.name == sig);
-        Some(Update {
-            target,
-            version,
-            size,
-            signed,
-        })
-    }
-}
-
 fn client() -> reqwest::Result<reqwest::blocking::Client> {
     reqwest::blocking::Client::builder()
         .https_only(true)
@@ -130,23 +97,6 @@ fn client() -> reqwest::Result<reqwest::blocking::Client> {
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(300))
         .build()
-}
-
-fn check() -> Result<Option<Update>, &'static str> {
-    let target = itinavis_config::installation_exe()
-        .ok()
-        .and_then(|exe| Native::detect(&exe))
-        .ok_or("update.unsupported")?;
-    let response = client()
-        .map_err(|_| "update.check_error")?
-        .get(LATEST)
-        .timeout(Duration::from_secs(20))
-        .send()
-        .and_then(|r| r.error_for_status())
-        .map_err(|_| "update.check_error")?;
-    let release = serde_json::from_reader::<_, Release>(response.take(1024 * 1024))
-        .map_err(|_| "update.check_error")?;
-    Ok(release.select(target))
 }
 
 fn verify(mut file: &File, name: &str, sig: &[u8], key: &[u8]) -> io::Result<()> {
@@ -187,21 +137,18 @@ struct Download {
 
 impl Update {
     fn download(&self) -> Result<Download, &'static str> {
-        if !self.signed {
-            return Err("update.unsigned");
-        }
         if !(1..=MAX_PACKAGE).contains(&self.size) {
             return Err("update.download_error");
         }
         let name = asset_name(&self.version, &self.target);
-        let url = format!("{REPOSITORY}/v{}/{name}", self.version);
+        let url = download_url(&self.version, &name);
         let client = client().map_err(|_| "update.download_error")?;
         let mut sig = Vec::new();
         client
             .get(format!("{url}.sig"))
             .send()
             .and_then(|r| r.error_for_status())
-            .map_err(|_| "update.unsigned")?
+            .map_err(|_| "update.download_error")?
             .take(65)
             .read_to_end(&mut sig)
             .map_err(|_| "update.download_error")?;
@@ -292,7 +239,7 @@ impl Job {
             app.arg("--workspace").arg(workspace);
         }
         if result.is_err() {
-            app.env(FAILURE, "1");
+            app.env(FAILURE, version.to_string());
         } else {
             app.env_remove(FAILURE);
         }

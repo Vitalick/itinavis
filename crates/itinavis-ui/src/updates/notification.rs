@@ -14,7 +14,11 @@ pub(super) enum UpdateState {
     Unavailable(&'static str),
     Available(Update),
     Downloading,
-    Failed(&'static str),
+    Manual(Version),
+    Failed {
+        version: Option<Version>,
+        message: &'static str,
+    },
 }
 
 impl Global for UpdateState {}
@@ -25,14 +29,24 @@ fn set(state: UpdateState, cx: &mut App) {
 }
 
 pub(crate) fn check_at_startup(cx: &mut App) {
-    if std::env::var_os(FAILURE).is_some() {
-        set(UpdateState::Failed("update.install_error"), cx);
+    if let Ok(version) = std::env::var(FAILURE) {
+        set(
+            UpdateState::Failed {
+                version: newer(&version),
+                message: "update.install_error",
+            },
+            cx,
+        );
     } else {
-        check_now(cx);
+        check_releases(true, cx);
     }
 }
 
 pub(crate) fn check_now(cx: &mut App) {
+    check_releases(false, cx);
+}
+
+fn check_releases(at_startup: bool, cx: &mut App) {
     if matches!(
         cx.try_global::<UpdateState>(),
         Some(UpdateState::Checking | UpdateState::Downloading)
@@ -40,10 +54,11 @@ pub(crate) fn check_now(cx: &mut App) {
         return;
     }
     set(UpdateState::Checking, cx);
-    let task = cx.background_spawn(async { check() });
+    let task = cx.background_spawn(async move { check(at_startup) });
     cx.spawn(async move |cx| {
         let state = match task.await {
-            Ok(Some(update)) => UpdateState::Available(update),
+            Ok(Some(Offer::Automatic(update))) => UpdateState::Available(update),
+            Ok(Some(Offer::Manual(version))) => UpdateState::Manual(version),
             Ok(None) => UpdateState::Current,
             Err(message) => UpdateState::Unavailable(message),
         };
@@ -57,6 +72,7 @@ fn start_update(cx: &mut App) {
         return;
     };
     let update = update.clone();
+    let version = update.version.clone();
     set(UpdateState::Downloading, cx);
     let task = cx.background_spawn(async move { update.download() });
     cx.spawn(async move |cx| {
@@ -70,36 +86,56 @@ fn start_update(cx: &mut App) {
             });
             match result {
                 Ok(()) => Workspace::quit_all(cx),
-                Err(message) => set(UpdateState::Failed(message), cx),
+                Err(message) => set(
+                    UpdateState::Failed {
+                        version: Some(version),
+                        message,
+                    },
+                    cx,
+                ),
             }
         });
     })
     .detach();
 }
 
-fn install_button(id: &'static str, update: &Update) -> Button {
-    let version = update.version.to_string();
+fn update_button(id: &'static str, version: &Version) -> Button {
     Button::new(id)
         .primary()
-        .label(label("update.install").replace("{version}", &version))
-        .tooltip(label("update.available").replace("{version}", &version))
+        .label(label("update.install").replace("{version}", &version.to_string()))
+}
+
+fn install_button(id: &'static str, update: &Update) -> Button {
+    update_button(id, &update.version)
+        .tooltip(label("update.available").replace("{version}", &update.version.to_string()))
         .on_click(|_, _, cx| start_update(cx))
 }
 
 pub(crate) fn has_update_action(cx: &App) -> bool {
     matches!(
         cx.try_global::<UpdateState>(),
-        Some(UpdateState::Available(_) | UpdateState::Downloading)
+        Some(UpdateState::Available(_) | UpdateState::Manual(_) | UpdateState::Downloading)
     )
 }
 
-pub(crate) fn render_update_action(cx: &App) -> Option<AnyElement> {
+pub(crate) fn render_update_action(cx: &Context<Workspace>) -> Option<AnyElement> {
     match cx.try_global::<UpdateState>()? {
         UpdateState::Available(update) => Some(
             install_button("install-update", update)
                 .small()
                 .compact()
                 .occlude()
+                .into_any_element(),
+        ),
+        UpdateState::Manual(version) => Some(
+            update_button("manual-update", version)
+                .small()
+                .compact()
+                .occlude()
+                .tooltip(manual_message(version))
+                .on_click(
+                    cx.listener(|w, _, win, cx| w.perform(crate::menus::Item::About, win, cx)),
+                )
                 .into_any_element(),
         ),
         UpdateState::Downloading => Some(
@@ -112,6 +148,34 @@ pub(crate) fn render_update_action(cx: &App) -> Option<AnyElement> {
         _ => None,
     }
 }
+
+fn manual_message(version: &Version) -> String {
+    label("update.manual").replace("{version}", &version.to_string())
+}
+
+fn failed_message(version: Option<&Version>, message: &'static str) -> String {
+    match version {
+        Some(version) => format!(
+            "{}. {}",
+            label("update.new_version").replace("{version}", &version.to_string()),
+            label(message),
+        ),
+        None => label(message),
+    }
+}
+
+fn release_button(id: &'static str, version: Option<&Version>) -> Button {
+    let url = releases::release_url(version);
+    Button::new(id)
+        .label(label(if version.is_some() {
+            "update.open_release"
+        } else {
+            "update.open_releases"
+        }))
+        .tooltip(url.clone())
+        .on_click(move |_, _, cx| cx.open_url(&url))
+}
+
 pub(crate) fn render_about_updates(cx: &App) -> Div {
     let state = cx.try_global::<UpdateState>();
     let message = match state {
@@ -121,13 +185,32 @@ pub(crate) fn render_about_updates(cx: &App) -> Div {
         Some(UpdateState::Checking) => label("update.checking"),
         Some(UpdateState::Current) => label("update.current"),
         Some(UpdateState::Downloading) => label("update.downloading"),
-        Some(UpdateState::Unavailable(key) | UpdateState::Failed(key)) => label(key),
+        Some(UpdateState::Unavailable(key)) => label(key),
+        Some(UpdateState::Manual(version)) => manual_message(version),
+        Some(UpdateState::Failed { version, message }) => failed_message(version.as_ref(), message),
         None => String::new(),
     };
     div()
         .flex()
         .flex_col()
         .gap_3()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_sm()
+                .child(label("update.repository"))
+                .child(
+                    Button::new("update-repository")
+                        .small()
+                        .link()
+                        .compact()
+                        .label(format!("github.com/{REPOSITORY}"))
+                        .tooltip(releases::repository_url())
+                        .on_click(|_, _, cx| cx.open_url(&releases::repository_url())),
+                ),
+        )
         .child(div().text_sm().child(message))
         .child(
             div()
@@ -147,15 +230,24 @@ pub(crate) fn render_about_updates(cx: &App) -> Div {
                     UpdateState::Available(update) => {
                         d.child(install_button("about-update", update))
                     }
+                    UpdateState::Manual(version) => {
+                        d.child(release_button("about-release", Some(version)))
+                    }
+                    UpdateState::Failed { version, .. } => {
+                        d.child(release_button("about-release", version.as_ref()))
+                    }
+                    UpdateState::Unavailable(_) => d.child(release_button("about-release", None)),
                     _ => d,
                 }),
         )
 }
 
 pub(crate) fn render_error(cx: &App) -> Option<Div> {
-    let UpdateState::Failed(message) = cx.try_global::<UpdateState>()? else {
+    let UpdateState::Failed { version, message } = cx.try_global::<UpdateState>()? else {
         return None;
     };
+    let version = version.clone();
+    let message = *message;
     Some(
         div()
             .flex()
@@ -164,7 +256,14 @@ pub(crate) fn render_error(cx: &App) -> Option<Div> {
             .px_3()
             .py_2()
             .bg(cx.theme().muted)
-            .child(div().min_w_0().flex_1().text_sm().child(label(message)))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .text_sm()
+                    .child(failed_message(version.as_ref(), message)),
+            )
+            .child(release_button("error-release", version.as_ref()).small())
             .child(
                 Button::new("retry-update")
                     .small()
@@ -176,7 +275,15 @@ pub(crate) fn render_error(cx: &App) -> Option<Div> {
                     .small()
                     .ghost()
                     .label(label("update.dismiss"))
-                    .on_click(|_, _, cx| set(UpdateState::Unavailable(message), cx)),
+                    .on_click(move |_, _, cx| {
+                        set(
+                            match version.clone() {
+                                Some(version) => UpdateState::Manual(version),
+                                None => UpdateState::Unavailable(message),
+                            },
+                            cx,
+                        )
+                    }),
             ),
     )
 }

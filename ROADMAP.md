@@ -91,7 +91,11 @@ Verify the signatures of all four packages in the GitHub release draft before pu
 
 **CHECKING**
 
-Check [GitHub Releases](https://github.com/Vitalick/itinavis/releases) in the background and notify the user when a newer version is available. Show **Update to {version}** next to Search only when an update is available. Include **Help > Check for updates** and show the installed version and both controls in **About Itinavis**. One click on **Update** should start the entire process. Itinavis will detect the operating system, CPU architecture and installation type, download and verify the matching package, then launch the updater. The updater will install the new version and restart Itinavis without requiring the user to select a package, unpack files or launch an installer manually.
+Check the published [GitHub releases](https://github.com/Vitalick/itinavis/releases) in the background and through **Help > Check for updates**. Show the installed version and a permanent link to the project repository in **About Itinavis**.
+
+- Compare stable `vX.Y.Z` versions numerically across release branches and pages. Ignore drafts, prereleases, Preview, RC and unrelated names, regardless of GitHub's Latest label or publication date.
+- Offer **Update to {version}** next to Search for the newest stable release. With a matching package and signature, show the same button in **About Itinavis**. Download, verify, install and restart in one click.
+- If the package layout changes or files are unavailable, show the version and **Open release**. Never silently substitute a different build. If the check itself fails, offer a retry and **GitHub releases**. Keep the existing installation if verification fails.
 
 | Platform | Update method |
 | --- | --- |
@@ -110,6 +114,8 @@ Check [GitHub Releases](https://github.com/Vitalick/itinavis/releases) in the ba
 - [x] Windows Sandbox - the per-user MSI update worker installed a signed local 0.5.1 over 0.5.0 and restarted in the same custom folder with 18 modules, private desktop shortcut and unchanged profile data.
 - [x] Windows Sandbox - all-users 0.5.0 upgraded to a signed local 0.5.1, preserving the custom folder, 18 modules, public Start shortcut and profile. Both MSI tests invoked the update worker from the test build.
 - [x] Windows Sandbox - portable 0.4.6 to 0.5.0 to 0.5.1 without a system runtime kept data and disabled FTP. Search and Help > Check for updates > Update both restarted the portable app. Missing and invalid signatures left the installation unchanged.
+- [x] Windows and Linux - 0.5.0 tests selected the highest stable version across pages, skipped drafts, Preview and RC, and offered a manual link for missing, mismatched or unsigned assets. Incomplete queries did not produce an install action.
+- [x] Linux x64 - the 0.5.0 AppImage showed Update to 0.5.1 for both a complete and an incomplete test release. Confirmed the repository, release and releases list URLs, recovery after a malformed response, and an unchanged image after an invalid signature.
 - [ ] macOS Apple Silicon - replace the previous app with 0.5.0, update from a signed test DMG, confirm restart, path, version, profile and plugins. Try missing and invalid signatures and confirm the current app still opens.
 
 ## 0.5.1 - Workspace layout

@@ -28,8 +28,7 @@ async fn title_bar_and_about_share_the_available_release(cx: &mut gpui_kit::Test
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert!(win.try_find("install-update").is_none());
-        let update = select("v42.10.0", "x86_64-pc-windows-msvc.msi").unwrap();
-        cx.set_global(UpdateState::Available(update));
+        cx.set_global(UpdateState::Available(update(MSI)));
         cx.refresh_windows();
     })
     .unwrap();
@@ -53,6 +52,44 @@ async fn title_bar_and_about_share_the_available_release(cx: &mut gpui_kit::Test
         win.render_frame(cx);
         assert!(win.find("check-updates").visible());
         assert!(win.find("about-update").visible());
+        assert!(win.find("update-repository").visible());
+        assert!(win.try_find("about-release").is_none());
+        cx.set_global(UpdateState::Manual(Version::new(42, 10, 0)));
+        cx.refresh_windows();
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("about-update").is_none());
+        assert!(win.try_find("install-update").is_none());
+        assert!(
+            win.find("manual-update").bounds().right() <= win.find("search.files").bounds().left()
+        );
+        assert!(win.find("about-release").visible());
+        cx.set_global(UpdateState::Unavailable("update.check_error"));
+        cx.refresh_windows();
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("manual-update").is_none());
+        assert!(win.try_find("install-update").is_none());
+        assert!(win.find("update-repository").visible());
+        assert!(win.find("about-release").visible());
+        cx.set_global(UpdateState::Failed {
+            version: Some(Version::new(42, 10, 0)),
+            message: "update.invalid",
+        });
+        cx.refresh_windows();
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.find("error-release").visible());
+        assert!(win.find("about-release").visible());
         cx.set_global(UpdateState::Current);
         cx.refresh_windows();
     })
@@ -67,46 +104,25 @@ async fn title_bar_and_about_share_the_available_release(cx: &mut gpui_kit::Test
     .unwrap();
 }
 
-fn select(tag: &str, suffix: &'static str) -> Option<Update> {
-    let release = Release {
-        tag_name: tag.into(),
-        draft: false,
-        prerelease: false,
-        assets: [
-            "x86_64-pc-windows-msvc.portable.zip",
-            "x86_64-pc-windows-msvc.msi",
-            "x86_64-unknown-linux-gnu.AppImage",
-            "aarch64-apple-darwin.dmg",
-        ]
-        .into_iter()
-        .flat_map(|platform| {
-            ["", ".sig"].map(|end| Asset {
-                name: format!("Itinavis-42.10.0-stable-{platform}{end}"),
-                size: 7,
-            })
-        })
-        .collect(),
-    };
-    release.select(Installation {
+const MSI: &str = "x86_64-pc-windows-msvc.msi";
+
+fn target(suffix: &'static str) -> Installation {
+    Installation {
         launcher: "app".into(),
         suffix,
-    })
+    }
+}
+
+fn update(suffix: &'static str) -> Update {
+    Update {
+        target: target(suffix),
+        version: Version::new(42, 10, 0),
+        size: 7,
+    }
 }
 
 #[test]
-fn selects_exact_package_for_a_new_stable_version() {
-    for suffix in [
-        "x86_64-pc-windows-msvc.portable.zip",
-        "x86_64-pc-windows-msvc.msi",
-        "x86_64-unknown-linux-gnu.AppImage",
-        "aarch64-apple-darwin.dmg",
-    ] {
-        let update = select("v42.10.0", suffix).unwrap();
-        assert_eq!(update.target.suffix, suffix);
-        assert!(update.signed);
-        assert_eq!(update.size, 7);
-    }
-    assert!(select("v42.10.0", "aarch64-unknown-linux-gnu.AppImage").is_none());
+fn rejects_versions_other_than_newer_stable_builds_in_the_worker() {
     for version in [
         env!("CARGO_PKG_VERSION"),
         "0.0.1",
@@ -135,13 +151,11 @@ fn verification_binds_the_final_bytes_and_name_to_the_pinned_key() {
 }
 
 #[test]
-fn missing_invalid_and_truncated_updates_leave_the_launcher_intact() {
+fn invalid_and_truncated_updates_leave_the_launcher_intact() {
     let dir = tempfile::tempdir().unwrap();
-    let mut update = select("v42.10.0", "x86_64-pc-windows-msvc.msi").unwrap();
+    let mut update = update(MSI);
     update.target.launcher = dir.path().join("old");
     fs::write(&update.target.launcher, b"old").unwrap();
-    update.signed = false;
-    assert_eq!(update.download().err(), Some("update.unsigned"));
     assert_eq!(
         update.stage(&b"package"[..], vec![0; 64]).err(),
         Some("update.invalid")
