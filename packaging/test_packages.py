@@ -342,6 +342,25 @@ class PackageTests(unittest.TestCase):
         native.dmg_artwork("shortcut", link)
         verify_failure(b"does not open /Applications")
 
+    def test_dmg_detach_retries_only_temporary_busy_errors(self):
+        mount = self.root / "mounted"
+        busy = subprocess.CalledProcessError(native.errno.EBUSY, "hdiutil")
+        denied = subprocess.CalledProcessError(native.errno.EACCES, "hdiutil")
+        with patch("native.time.sleep"), patch("native.subprocess.run") as run:
+            run.side_effect = [busy, None]
+            native.detach_dmg(mount)
+            self.assertEqual(run.call_count, 2)
+            run.reset_mock()
+            run.side_effect = denied
+            with self.assertRaises(subprocess.CalledProcessError):
+                native.detach_dmg(mount)
+            self.assertEqual(run.call_count, 1)
+            run.reset_mock()
+            run.side_effect = busy
+            with self.assertRaises(subprocess.CalledProcessError):
+                native.detach_dmg(mount)
+            self.assertEqual(run.call_count, 4)
+
     def test_dmg_layout_and_detach_on_failed_launch(self):
         modules = self.stage(mac=True)
         volume = self.root / "volume"

@@ -1,4 +1,5 @@
 """Create native packages from the verified release staging directory."""
+import errno
 import hashlib
 import json
 import os
@@ -6,6 +7,7 @@ from pathlib import Path
 import shutil
 import struct
 import subprocess
+import time
 from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 import zipfile
@@ -289,6 +291,17 @@ def verify_finder_layout(mount):
     dmg_artwork("verify", mount / "Applications")
 
 
+def detach_dmg(mount):
+    for attempt in range(4):
+        try:
+            subprocess.run(["hdiutil", "detach", mount], check=True)
+            return
+        except subprocess.CalledProcessError as error:
+            if error.returncode != errno.EBUSY or attempt == 3:
+                raise
+            time.sleep(0.5)
+
+
 def dmg(stage, path, modules):
     from dmgbuild import build_dmg
 
@@ -325,7 +338,7 @@ def dmg(stage, path, modules):
         subprocess.run(["codesign", "--verify", "--deep", "--strict", mount / app.name], check=True)
         check_cli([mount / MAC_BIN / "itinavis-cli"], modules, scratch)
     finally:
-        subprocess.run(["hdiutil", "detach", mount], check=True)
+        detach_dmg(mount)
 
 
 def appdir(stage, icon):

@@ -22,6 +22,26 @@ fn verify_bundle(bundle: &Path) -> io::Result<()> {
         .arg(bundle))
 }
 
+fn detach_image(mount: &Path) -> io::Result<()> {
+    let mut command = Command::new("/usr/bin/hdiutil");
+    command.arg("detach").arg(mount);
+    for _ in 0..3 {
+        let status = command.status()?;
+        if status.success() {
+            return Ok(());
+        }
+        let error = status
+            .code()
+            .map(io::Error::from_raw_os_error)
+            .unwrap_or_else(|| io::Error::other("hdiutil interrupted"));
+        if error.kind() != io::ErrorKind::ResourceBusy {
+            return Err(error);
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    run(&mut command)
+}
+
 impl Platform for Native {
     fn detect(exe: &Path) -> Option<Installation> {
         let bundle = app_bundle(exe)?;
@@ -65,9 +85,7 @@ impl Platform for Native {
         let copy = run(Command::new("/usr/bin/ditto")
             .arg(mount.path().join("Itinavis.app"))
             .arg(&next));
-        let detach = run(Command::new("/usr/bin/hdiutil")
-            .arg("detach")
-            .arg(mount.path()));
+        let detach = detach_image(mount.path());
         if detach.is_err() {
             let _ = mount.keep();
         }
