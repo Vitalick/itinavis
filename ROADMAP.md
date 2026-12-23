@@ -218,6 +218,19 @@ Group the remaining actions by purpose and show only those that apply to the sel
 
 ## 0.5.2 - Terminal controls
 
+### Fewer buttons in local and SSH terminals
+
+- Remove **New tab** and **Expand terminal** from the toolbar inside each terminal. Keep **+** on the tab strip and **File > New tab**. Leave the file navigation controls in place.
+- To give a terminal its own window, drag its tab outside the window or choose **Move to new window** from the tab menu. Move the running session with its scrollback intact, without restarting the shell or reconnecting over SSH.
+
+**Verification.** With the tab strip hidden in an SSH terminal, open the new tab menu from the keyboard. Dismiss the menu, restore the panes and drag the tab outside the window. The same SSH session and its output should appear in the new window.
+
+### Show the Windows shell name before launch
+
+Local terminal tabs already show the shell name. The **+** and **File > New tab** menus only say **Local terminal**. Show which shell will launch, for example **Windows PowerShell**, **PowerShell 7** or **CMD**. If the saved shell is unavailable, show the name of the shell that will open instead. Keep the shell picker available through **Ctrl+Alt+P**.
+
+**Verification.** On Windows, use **Ctrl+Alt+P** to select **CMD**, enable **Remember the shell and emulation** and start the terminal. Check that both menus show **CMD** and that choosing it opens a **CMD** tab. Repeat with PowerShell.
+
 ### Command bar and recipient picker
 
 - Keep three labeled controls visible in the bottom bar even with one terminal open. Right-clicking the bar should also open a menu with the same settings.
