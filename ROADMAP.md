@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.5.x | Installation, updates, workspace, connections, editor and disk usage | [0.5.0](#050---installation-and-updates) · [0.5.1](#051---workspace-layout) · [0.5.2](#052---server-management) · [0.5.3](#053---terminal-controls) · [0.5.4](#054---editor-and-disk-usage-improvements) · [0.5.5](#055---documentation-and-screenshots) |
+| 0.5.x | Installation, updates, workspace, connections, editor and disk usage | [0.5.0](#050---installation-and-updates) **IN PROGRESS** · [0.5.1](#051---workspace-layout) · [0.5.2](#052---server-management) · [0.5.3](#053---terminal-controls) · [0.5.4](#054---editor-and-disk-usage-improvements) · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 
@@ -14,7 +14,11 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 ## 0.5.0 - Installation and updates
 
+**IN PROGRESS**
+
 ### Windows installation scope
+
+**IN PROGRESS**
 
 The MSI currently installs Itinavis for all users. For a new installation, start the wizard without elevation and offer two options before choosing a folder.
 
@@ -31,6 +35,8 @@ Run the 0.5.0 MSI over an existing 0.4.x installation for all users. The **Just 
 
 ### Windows installer
 
+**IN PROGRESS**
+
 Give the installer a consistent Itinavis design, from the welcome screen through completion. Use the Itinavis logo, readable headings and consistent spacing. Make the primary action easy to find on each screen. Support light and dark themes and localize the installer in English and Russian.
 
 - Offer a quick installation with recommended settings and a custom installation. Show the proposed folder and components before installation starts.
@@ -42,11 +48,15 @@ Give the installer a consistent Itinavis design, from the welcome screen through
 
 ### Optional Start menu shortcut
 
+**IN PROGRESS**
+
 The Windows installer currently always adds Itinavis to the Start menu. Add a **Create a Start menu shortcut** checkbox next to the desktop shortcut option. Keep it checked by default and let users choose each shortcut independently. Preserve both choices during MSI upgrades.
 
 **Verification.** For both **Just for me** and **For all users**, install Itinavis with a desktop shortcut only. Upgrading should leave the Start menu shortcut absent. Repeat with only the Start menu shortcut selected.
 
 ### Signing the Windows installer
+
+**IN PROGRESS**
 
 Add a Windows code signature to the MSI. Until a publicly trusted code signing certificate is available, use a self-signed Itinavis code signing certificate. Sign the MSI before calculating its SHA-256 checksum and generating the update signature. Both must cover the final file.
 
@@ -54,11 +64,15 @@ Add a Windows code signature to the MSI. Until a publicly trusted code signing c
 
 ### Signed builds
 
+**IN PROGRESS**
+
 Publish a signature for each update package (DMG, AppImage, portable ZIP and MSI) on GitHub Releases. Before installation, verify the signature against a trusted Itinavis key. If the signature is missing or invalid, keep the current installation and explain why the update stopped.
 
 Verify the signatures of all four packages in the GitHub release draft before publication. For MSI, verify the update signature independently of whether Windows trusts the installer certificate.
 
 ### Checking GitHub releases and installing an update in one click
+
+**IN PROGRESS**
 
 Check [GitHub Releases](https://github.com/Vitalick/itinavis/releases) in the background and notify the user when a newer version is available. One click on **Update** should start the entire process. Itinavis will detect the operating system, CPU architecture and installation type, download and verify the matching package, then launch the updater. The updater will install the new version and restart Itinavis without requiring the user to select a package, unpack files or launch an installer manually.
 
