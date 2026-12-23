@@ -87,11 +87,13 @@ Verify the signatures of all four packages in the GitHub release draft before pu
 - [x] Windows and Linux - 0.5.0 packaging tests rejected missing or incorrect signatures for all four draft packages and a renamed signed MSI.
 - [ ] Release host - before publication, download the real GitHub draft and verify all four assets and their signatures. Requires the tag and release authorization.
 
-### Checking GitHub releases and installing an update in one click
+### Checking stable releases and installing an update in one click
 
 **CHECKING**
 
-Check the published [GitHub releases](https://github.com/Vitalick/itinavis/releases) in the background and through **Help > Check for updates**. Show the installed version and a permanent link to the project repository in **About Itinavis**.
+Check the primary update server and [GitHub releases](https://github.com/Vitalick/itinavis/releases) in parallel at startup and through **Help > Check for updates**. Show the installed version and a permanent link to the repository in **About Itinavis**.
+
+- Use the newest verified release. Prefer the primary server when versions match. If one source fails, use the other. Require HTTP 2xx, a nonempty stable release list, a matching package and a valid signature. Also verify the signature of the primary server's index.
 
 - Compare stable `vX.Y.Z` versions numerically across release branches and pages. Ignore drafts, prereleases, Preview, RC and unrelated names, regardless of GitHub's Latest label or publication date.
 - Offer **Update to {version}** next to Search for the newest stable release. With a matching package and signature, show the same button in **About Itinavis**. Download, verify, install and restart in one click.
@@ -110,12 +112,13 @@ Check the published [GitHub releases](https://github.com/Vitalick/itinavis/relea
 - Try a package with a missing signature and one with an invalid signature. In both cases the updater must stop before replacing files and the installed version must still start.
 
 - [x] Linux x64 - 0.4.6 to 0.5.0 AppImage, then a signed local 0.5.1 from Search and About under Xvfb. Both relaunched with mode 0751, the same profile and FTP disabled. Missing and bad signatures left the image unchanged.
-- [x] Linux x64 - the 0.5.0 AppImage checked GitHub via Help, reported no update in About and left the area next to Search empty.
 - [x] Windows Sandbox - the per-user MSI update worker installed a signed local 0.5.1 over 0.5.0 and restarted in the same custom folder with 18 modules, private desktop shortcut and unchanged profile data.
 - [x] Windows Sandbox - all-users 0.5.0 upgraded to a signed local 0.5.1, preserving the custom folder, 18 modules, public Start shortcut and profile. Both MSI tests invoked the update worker from the test build.
 - [x] Windows Sandbox - portable 0.4.6 to 0.5.0 to 0.5.1 without a system runtime kept data and disabled FTP. Search and Help > Check for updates > Update both restarted the portable app. Missing and invalid signatures left the installation unchanged.
 - [x] Windows and Linux - 0.5.0 tests selected the highest stable version across pages, skipped drafts, Preview and RC, and offered a manual link for missing, mismatched or unsigned assets. Incomplete queries did not produce an install action.
 - [x] Linux x64 - the 0.5.0 AppImage showed Update to 0.5.1 for both a complete and an incomplete test release. Confirmed the repository, release and releases list URLs, recovery after a malformed response, and an unchanged image after an invalid signature.
+- [x] Windows and Linux - 0.5.0 tests used two local HTTP sources. The higher signed version won, the primary server won ties, and an identical package on GitHub covered a failed download. Empty indexes, HTTP errors, missing assets and bad signatures never enabled an unverified installation.
+- [x] Linux x64 - with a simulated GitHub HTTP 503 response, the 0.5.0 AppImage verified the test server's signed index and package, installed 0.5.1 from the title bar and relaunched with mode 0751 and FTP disabled.
 - [ ] macOS Apple Silicon - replace the previous app with 0.5.0, update from a signed test DMG, confirm restart, path, version, profile and plugins. Try missing and invalid signatures and confirm the current app still opens.
 
 ## 0.5.1 - Workspace layout

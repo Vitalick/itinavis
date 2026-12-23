@@ -80,6 +80,7 @@ async fn title_bar_and_about_share_the_available_release(cx: &mut gpui_kit::Test
         assert!(win.find("about-release").visible());
         cx.set_global(UpdateState::Failed {
             version: Some(Version::new(42, 10, 0)),
+            has_github_release: false,
             message: "update.invalid",
         });
         cx.refresh_windows();
@@ -106,6 +107,22 @@ async fn title_bar_and_about_share_the_available_release(cx: &mut gpui_kit::Test
 
 const MSI: &str = "x86_64-pc-windows-msvc.msi";
 
+#[test]
+fn a_website_only_failure_does_not_link_to_an_unknown_github_tag() {
+    let version = Version::new(42, 10, 0);
+    for has_github_release in [false, true] {
+        let state = notification::UpdateState::Failed {
+            version: Some(version.clone()),
+            has_github_release,
+            message: "update.download_error",
+        };
+        assert_eq!(
+            state.github_version(),
+            has_github_release.then_some(&version)
+        );
+    }
+}
+
 fn target(suffix: &'static str) -> Installation {
     Installation {
         launcher: "app".into(),
@@ -118,6 +135,9 @@ fn update(suffix: &'static str) -> Update {
         target: target(suffix),
         version: Version::new(42, 10, 0),
         size: 7,
+        signature: vec![0; 64],
+        source: Source::GitHub,
+        mirror: false,
     }
 }
 
@@ -157,11 +177,11 @@ fn invalid_and_truncated_updates_leave_the_launcher_intact() {
     update.target.launcher = dir.path().join("old");
     fs::write(&update.target.launcher, b"old").unwrap();
     assert_eq!(
-        update.stage(&b"package"[..], vec![0; 64]).err(),
+        update.stage(&b"package"[..], KEY).err(),
         Some("update.invalid")
     );
     assert_eq!(
-        update.stage(&b"abc"[..], vec![0; 64]).err(),
+        update.stage(&b"abc"[..], KEY).err(),
         Some("update.download_error")
     );
     assert_eq!(fs::read(&update.target.launcher).unwrap(), b"old");

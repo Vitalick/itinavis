@@ -17,6 +17,7 @@ import zipfile
 
 import legacy
 import signing
+import website
 from build import ROOT, host, output
 from native import ensure_wix, filenames
 from release import TARGETS, plan, verify_assets
@@ -145,7 +146,7 @@ def publish(directory, commit, version, channel):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for command in ["build", "plan", "verify", "publish"]:
+    for command in ["build", "plan", "verify", "publish", "website"]:
         sub = commands.add_parser(command)
         sub.add_argument("tag")
         if command == "build":
@@ -183,6 +184,8 @@ def main():
         print(f"Verified {args.tag} ({commit}) for {', '.join(PLATFORMS)}")
         if args.command == "publish":
             publish(directory, commit, version, channel)
+        elif args.command == "website":
+            print(website.prepare(directory, version, ROOT / "target/releases/updates"))
 
 
 if __name__ == "__main__":

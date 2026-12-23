@@ -14,7 +14,7 @@ use std::{
 
 mod notification;
 mod releases;
-use releases::{Offer, check, download_url};
+use releases::{Offer, Source, check};
 #[cfg(test)]
 mod tests;
 pub(super) use notification::{
@@ -76,6 +76,9 @@ pub(super) struct Update {
     target: Installation,
     version: Version,
     size: u64,
+    source: Source,
+    signature: Vec<u8>,
+    mirror: bool,
 }
 
 fn newer(version: &str) -> Option<Version> {
@@ -99,7 +102,7 @@ fn client() -> reqwest::Result<reqwest::blocking::Client> {
         .build()
 }
 
-fn verify(mut file: &File, name: &str, sig: &[u8], key: &[u8]) -> io::Result<()> {
+fn verify(mut file: impl Read, name: &str, sig: &[u8], key: &[u8]) -> io::Result<()> {
     let mut sha = digest::Context::new(&digest::SHA256);
     let mut block = [0; 65536];
     loop {
@@ -115,6 +118,10 @@ fn verify(mut file: &File, name: &str, sig: &[u8], key: &[u8]) -> io::Result<()>
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
+    verify_hash(&hex, name, sig, key)
+}
+
+fn verify_hash(hex: &str, name: &str, sig: &[u8], key: &[u8]) -> io::Result<()> {
     let message = format!("{hex}  {name}\n");
     signature::UnparsedPublicKey::new(&signature::ED25519, key)
         .verify(message.as_bytes(), sig)
@@ -137,33 +144,29 @@ struct Download {
 
 impl Update {
     fn download(&self) -> Result<Download, &'static str> {
+        let http =
+            releases::Http::new(Duration::from_secs(300)).map_err(|_| "update.download_error")?;
+        self.download_with(&http, KEY)
+    }
+
+    fn download_with(&self, http: &releases::Http, key: &[u8]) -> Result<Download, &'static str> {
         if !(1..=MAX_PACKAGE).contains(&self.size) {
             return Err("update.download_error");
         }
         let name = asset_name(&self.version, &self.target);
-        let url = download_url(&self.version, &name);
-        let client = client().map_err(|_| "update.download_error")?;
-        let mut sig = Vec::new();
-        client
-            .get(format!("{url}.sig"))
-            .send()
-            .and_then(|r| r.error_for_status())
-            .map_err(|_| "update.download_error")?
-            .take(65)
-            .read_to_end(&mut sig)
-            .map_err(|_| "update.download_error")?;
-        if sig.len() != 64 {
-            return Err("update.invalid");
+        let fetch = |source: Source| {
+            let response = http
+                .get(&source.url(&self.version, &name))
+                .map_err(|_| "update.download_error")?;
+            self.stage(response, key)
+        };
+        match fetch(self.source) {
+            Err("update.download_error") if self.mirror => fetch(Source::GitHub),
+            result => result,
         }
-        let response = client
-            .get(url)
-            .send()
-            .and_then(|r| r.error_for_status())
-            .map_err(|_| "update.download_error")?;
-        self.stage(response, sig)
     }
 
-    fn stage(&self, source: impl Read, signature: Vec<u8>) -> Result<Download, &'static str> {
+    fn stage(&self, source: impl Read, key: &[u8]) -> Result<Download, &'static str> {
         let directory = tempfile::Builder::new()
             .prefix("itinavis-update-")
             .tempdir()
@@ -178,13 +181,13 @@ impl Update {
             return Err("update.download_error");
         }
         let file = File::open(path).map_err(|_| "update.download_error")?;
-        verify(&file, &name, &signature, KEY).map_err(|_| "update.invalid")?;
+        verify(&file, &name, &self.signature, key).map_err(|_| "update.invalid")?;
         Ok(Download {
             job: Job {
                 version: self.version.to_string(),
                 launcher: self.target.launcher.clone(),
                 directory: directory.path().to_owned(),
-                signature,
+                signature: self.signature.clone(),
                 workspace: itinavis_config::workspace().map(Path::to_owned),
             },
             directory,

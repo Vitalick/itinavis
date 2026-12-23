@@ -43,7 +43,7 @@ On macOS, use **⌘T** and **⌘W** for tabs, **⌘N** for a new window, **⌥�
 
 ### Update Itinavis
 
-Use an installed MSI, an extracted portable ZIP, a writable AppImage or an installed Apple Silicon app. Connect to the internet. Itinavis checks for stable releases on GitHub at startup. The example shows a test update from 0.5.0 to 0.5.1.
+Use an installed MSI, an extracted portable ZIP, a writable AppImage or an installed Apple Silicon app. Connect to the internet. Itinavis checks for stable releases at startup. The example shows a test update from 0.5.0 to 0.5.1.
 
 1. Open **Help > About Itinavis** to see the installed version. Click **Check for updates** there or choose **Help > Check for updates**.
 2. Save your changes, finish transfers and close active sessions. Click **Update to 0.5.1** next to Search or in **About Itinavis**. The button appears next to Search only for a newer stable release. Windows may request administrator rights for an all-users installation.
@@ -53,8 +53,10 @@ Use an installed MSI, an extracted portable ZIP, a writable AppImage or an insta
 
 Itinavis compares stable `vX.Y.Z` versions across release branches. Drafts, Preview builds and release candidates are excluded. **About Itinavis** always links to the [project repository](https://github.com/Vitalick/itinavis).
 
+The app checks the primary update server and GitHub in parallel. It picks the newest verified version for your installation. If both have that version, the primary server takes priority. If either source is unavailable, the other can still provide the update.
+
 - If automatic installation is unavailable, **Update to 0.5.1** opens an explanation. Choose **Open release** to read the instructions for your platform on GitHub, or close the dialog to keep your current version.
-- If the check fails, choose **Check for updates** again or **GitHub releases**. If the download fails, **Open release** takes you to the version you selected.
+- If the check fails, choose **Check for updates** again or **GitHub releases**. If the download fails, **Open release** takes you to the selected version on GitHub. If the app could not confirm that page, **GitHub releases** opens the full list.
 - If verification fails, the current installation stays in place. Do not run the downloaded file. Check for updates again later.
 
 ## Connect a storage service

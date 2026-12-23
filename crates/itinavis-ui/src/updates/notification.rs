@@ -17,11 +17,26 @@ pub(super) enum UpdateState {
     Manual(Version),
     Failed {
         version: Option<Version>,
+        has_github_release: bool,
         message: &'static str,
     },
 }
 
 impl Global for UpdateState {}
+
+impl UpdateState {
+    pub(super) fn github_version(&self) -> Option<&Version> {
+        match self {
+            Self::Manual(version)
+            | Self::Failed {
+                version: Some(version),
+                has_github_release: true,
+                ..
+            } => Some(version),
+            _ => None,
+        }
+    }
+}
 
 fn set(state: UpdateState, cx: &mut App) {
     cx.set_global(state);
@@ -33,6 +48,7 @@ pub(crate) fn check_at_startup(cx: &mut App) {
         set(
             UpdateState::Failed {
                 version: newer(&version),
+                has_github_release: false,
                 message: "update.install_error",
             },
             cx,
@@ -73,6 +89,7 @@ fn start_update(cx: &mut App) {
     };
     let update = update.clone();
     let version = update.version.clone();
+    let has_github_release = update.source == Source::GitHub || update.mirror;
     set(UpdateState::Downloading, cx);
     let task = cx.background_spawn(async move { update.download() });
     cx.spawn(async move |cx| {
@@ -89,6 +106,7 @@ fn start_update(cx: &mut App) {
                 Err(message) => set(
                     UpdateState::Failed {
                         version: Some(version),
+                        has_github_release,
                         message,
                     },
                     cx,
@@ -177,6 +195,7 @@ fn release_button(id: &'static str, version: Option<&Version>) -> Button {
 }
 
 pub(crate) fn render_about_updates(cx: &App) -> Div {
+    // TODO: Add a public website link next to the repository once the site is ready.
     let state = cx.try_global::<UpdateState>();
     let message = match state {
         Some(UpdateState::Available(update)) => {
@@ -187,7 +206,9 @@ pub(crate) fn render_about_updates(cx: &App) -> Div {
         Some(UpdateState::Downloading) => label("update.downloading"),
         Some(UpdateState::Unavailable(key)) => label(key),
         Some(UpdateState::Manual(version)) => manual_message(version),
-        Some(UpdateState::Failed { version, message }) => failed_message(version.as_ref(), message),
+        Some(UpdateState::Failed {
+            version, message, ..
+        }) => failed_message(version.as_ref(), message),
         None => String::new(),
     };
     div()
@@ -230,23 +251,25 @@ pub(crate) fn render_about_updates(cx: &App) -> Div {
                     UpdateState::Available(update) => {
                         d.child(install_button("about-update", update))
                     }
-                    UpdateState::Manual(version) => {
-                        d.child(release_button("about-release", Some(version)))
+                    UpdateState::Manual(_)
+                    | UpdateState::Failed { .. }
+                    | UpdateState::Unavailable(_) => {
+                        d.child(release_button("about-release", state.github_version()))
                     }
-                    UpdateState::Failed { version, .. } => {
-                        d.child(release_button("about-release", version.as_ref()))
-                    }
-                    UpdateState::Unavailable(_) => d.child(release_button("about-release", None)),
                     _ => d,
                 }),
         )
 }
 
 pub(crate) fn render_error(cx: &App) -> Option<Div> {
-    let UpdateState::Failed { version, message } = cx.try_global::<UpdateState>()? else {
+    let state = cx.try_global::<UpdateState>()?;
+    let UpdateState::Failed {
+        version, message, ..
+    } = state
+    else {
         return None;
     };
-    let version = version.clone();
+    let github_version = state.github_version().cloned();
     let message = *message;
     Some(
         div()
@@ -263,7 +286,7 @@ pub(crate) fn render_error(cx: &App) -> Option<Div> {
                     .text_sm()
                     .child(failed_message(version.as_ref(), message)),
             )
-            .child(release_button("error-release", version.as_ref()).small())
+            .child(release_button("error-release", github_version.as_ref()).small())
             .child(
                 Button::new("retry-update")
                     .small()
@@ -277,7 +300,7 @@ pub(crate) fn render_error(cx: &App) -> Option<Div> {
                     .label(label("update.dismiss"))
                     .on_click(move |_, _, cx| {
                         set(
-                            match version.clone() {
+                            match github_version.clone() {
                                 Some(version) => UpdateState::Manual(version),
                                 None => UpdateState::Unavailable(message),
                             },

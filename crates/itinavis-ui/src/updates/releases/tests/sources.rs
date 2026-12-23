@@ -1,0 +1,228 @@
+use super::*;
+use ring::signature::{Ed25519KeyPair, KeyPair};
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader};
+use std::net::TcpListener;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+type Routes = HashMap<String, (u16, Vec<u8>)>;
+
+const INDEX: &str = "/itinavis.com/updates/index.json";
+const GITHUB: &str = "/api.github.com/repos/Vitalick/itinavis/releases?per_page=100&page=1";
+
+fn key() -> Ed25519KeyPair {
+    Ed25519KeyPair::from_seed_unchecked(&[42; 32]).unwrap()
+}
+
+fn sha(bytes: &[u8]) -> String {
+    digest::digest(&digest::SHA256, bytes)
+        .as_ref()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn sign(bytes: &[u8], name: &str) -> Vec<u8> {
+    key()
+        .sign(format!("{}  {name}\n", sha(bytes)).as_bytes())
+        .as_ref()
+        .to_vec()
+}
+
+fn package(source: Source, version: &str) -> String {
+    let name = format!("Itinavis-{version}-stable-{MSI}");
+    match source {
+        Source::GitHub => {
+            format!("/github.com/Vitalick/itinavis/releases/download/v{version}/{name}")
+        }
+        Source::Website => format!("/itinavis.com/updates/v{version}/{name}"),
+    }
+}
+
+fn feed(site: &str, github: &str) -> Routes {
+    let mut routes = Routes::new();
+    for (source, version) in [(Source::Website, site), (Source::GitHub, github)] {
+        let bytes = b"package";
+        let url = package(source, version);
+        let name = url.rsplit('/').next().unwrap();
+        routes.insert(format!("{url}.sig"), (200, sign(bytes, name)));
+        routes.insert(url.clone(), (200, bytes.to_vec()));
+        if source == Source::Website {
+            let index = json!({"schema":1,"versions":[
+                {"version":"88.0.0-rc.1","assets":[]},
+                {"version":version,"assets":[{"name":name,"size":7,"sha256":sha(bytes)}]},
+                {"version":"0.0.1","assets":[]}
+            ]})
+            .to_string()
+            .into_bytes();
+            routes.insert(format!("{INDEX}.sig"), (200, sign(&index, "index.json")));
+            routes.insert(INDEX.into(), (200, index));
+        } else {
+            let mut item = release(version, MSI);
+            item["assets"][0]["digest"] = json!(format!("sha256:{}", sha(bytes)));
+            routes.insert(GITHUB.into(), (200, json!([item]).to_string().into_bytes()));
+        }
+    }
+    routes
+}
+
+// Serve independent responses for both origins on a disposable loopback port.
+// Production clients are HTTPS-only and never read an endpoint from user data.
+fn run(routes: Routes) -> Check {
+    serve(routes, |http| {
+        check_sources(http, Some(&target(MSI)), key().public_key().as_ref())
+    })
+}
+
+fn serve<T>(routes: Routes, test: impl FnOnce(&Http) -> T) -> T {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let http = Http {
+        client: Client::builder().no_proxy().build().unwrap(),
+        deadline: Instant::now() + Duration::from_secs(8),
+        local_server: Some(format!("http://{address}")),
+    };
+    let done = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            for incoming in listener.incoming() {
+                let mut stream = incoming.unwrap();
+                if done.load(Ordering::Acquire) {
+                    break;
+                }
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(3)))
+                    .unwrap();
+                let mut request = BufReader::new(&stream);
+                let mut first = String::new();
+                request.read_line(&mut first).unwrap();
+                for line in request.lines() {
+                    if line.unwrap().is_empty() {
+                        break;
+                    }
+                }
+                let path = first.split_whitespace().nth(1).unwrap();
+                let missing = (404, vec![]);
+                let (code, body) = routes.get(path).unwrap_or(&missing);
+                write!(
+                    stream,
+                    "HTTP/1.1 {code} Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                )
+                .unwrap();
+                if !first.starts_with("HEAD ") {
+                    stream.write_all(body).unwrap();
+                }
+            }
+        });
+        let result = test(&http);
+        done.store(true, Ordering::Release);
+        std::net::TcpStream::connect(address).unwrap();
+        result
+    })
+}
+
+#[test]
+fn download_uses_only_the_chosen_version_and_checks_the_actual_bytes() {
+    let download = |update: &Update, routes| {
+        serve(routes, |http| {
+            update.download_with(http, key().public_key().as_ref())
+        })
+    };
+    let update = automatic(feed("42.1.0", "42.1.0"));
+    let mut routes = feed("42.1.0", "42.1.0");
+    let site = package(Source::Website, "42.1.0");
+    let github = package(Source::GitHub, "42.1.0");
+    routes.remove(&github);
+    let staged = download(&update, routes.clone()).unwrap();
+    assert_eq!(staged.job.version, "42.1.0");
+    routes.insert(github, (200, b"package".to_vec()));
+    routes.insert(site.clone(), (503, vec![]));
+    assert!(download(&update, routes.clone()).is_ok());
+    routes.insert(site, (200, b"changed".to_vec()));
+    assert_eq!(download(&update, routes).err(), Some("update.invalid"));
+    let newer_site = automatic(feed("42.2.0", "42.1.0"));
+    assert_eq!(
+        download(&newer_site, feed("42.1.0", "42.1.0")).err(),
+        Some("update.download_error")
+    );
+}
+
+fn automatic(routes: Routes) -> Update {
+    let Ok(Some(Offer::Automatic(update))) = run(routes) else {
+        panic!("expected verified update")
+    };
+    update
+}
+
+#[test]
+fn compares_both_signed_sources_by_version_and_prefers_website_on_ties() {
+    let site = automatic(feed("42.10.0", "42.9.9"));
+    assert_eq!(site.source, Source::Website);
+    assert_eq!(site.version, Version::new(42, 10, 0));
+    assert!(!site.mirror);
+    let gh = automatic(feed("42.1.0", "42.2.0"));
+    assert_eq!(gh.source, Source::GitHub);
+    let same = automatic(feed("42.1.0", "42.1.0"));
+    assert_eq!(same.source, Source::Website);
+    assert!(same.mirror);
+    assert!(matches!(run(feed("0.0.2", "0.0.1")), Ok(None)));
+}
+
+#[test]
+fn each_source_works_alone_and_rejects_bad_signatures_and_http_failures() {
+    for source in [Source::Website, Source::GitHub] {
+        let other = if source == Source::Website {
+            Source::GitHub
+        } else {
+            Source::Website
+        };
+        let index = if source == Source::Website {
+            INDEX
+        } else {
+            GITHUB
+        };
+        let path = package(source, "42.1.0");
+        for (url, status, body) in [
+            (index.to_string(), 503, vec![]),
+            (index.to_string(), 200, b"<html>parked</html>".to_vec()),
+            (format!("{path}.sig"), 200, vec![0; 64]),
+            (format!("{path}.sig"), 404, vec![]),
+            (path.clone(), 403, b"package".to_vec()),
+            (path.clone(), 200, b"wrong size".to_vec()),
+        ] {
+            let mut routes = feed("42.1.0", "42.1.0");
+            routes.insert(url, (status, body));
+            let update = automatic(routes);
+            assert_eq!(update.source, other);
+            assert!(!update.mirror);
+        }
+    }
+    assert!(run(Routes::new()).is_err());
+    let mut routes = feed("44.0.0", "42.0.0");
+    routes.insert(format!("{INDEX}.sig"), (200, vec![0; 64]));
+    assert_eq!(automatic(routes).source, Source::GitHub);
+    let mut routes = feed("42.0.0", "44.0.0");
+    routes.remove(&format!("{}.sig", package(Source::GitHub, "44.0.0")));
+    assert_eq!(automatic(routes).source, Source::Website);
+}
+
+#[test]
+fn empty_or_unsupported_signed_indexes_cannot_displace_github() {
+    for index in [
+        json!({"schema":1,"versions":[]}),
+        json!({"schema":2,"versions":[{"version":"88.0.0","assets":[]}]}),
+        json!({"schema":1,"versions":[{"version":"88.0.0","assets":[]}]}),
+        json!({"schema":1,"versions":[{"version":"88.0.0-preview","assets":[]}]}),
+    ] {
+        let mut routes = feed("44.0.0", "42.0.0");
+        let body = index.to_string().into_bytes();
+        routes.insert(format!("{INDEX}.sig"), (200, sign(&body, "index.json")));
+        routes.insert(INDEX.into(), (200, body));
+        assert_eq!(automatic(routes).source, Source::GitHub);
+    }
+    let mut incomplete = feed("44.0.0", "42.0.0");
+    incomplete.remove(INDEX);
+    incomplete.remove(&format!("{}.sig", package(Source::GitHub, "42.0.0")));
+    assert!(matches!(run(incomplete),Ok(Some(Offer::Manual(v))) if v == Version::new(42,0,0)));
+}

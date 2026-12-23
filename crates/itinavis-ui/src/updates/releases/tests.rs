@@ -1,4 +1,6 @@
 use super::*;
+use github::{latest, read_page};
+mod sources;
 use serde_json::{Value, json};
 
 const MSI: &str = "x86_64-pc-windows-msvc.msi";
@@ -18,17 +20,17 @@ fn release(number: &str, suffix: &str) -> Value {
         "tag_name": format!("v{number}"),
         "prerelease": false, "draft": false,
         "assets": [
-            {"name": name, "size": 7, "state": "uploaded", "browser_download_url": url},
+            {"name": name, "size": 7, "digest":format!("sha256:{}", "a".repeat(64)), "state": "uploaded", "browser_download_url": url},
             {"name": format!("{name}.sig"), "size": 64, "state": "uploaded", "browser_download_url": format!("{url}.sig")}
         ]
     })
 }
 
-fn select(entries: Value, target: Option<Installation>) -> Option<Offer> {
-    latest(target, |_| {
+fn select(entries: Value, target: Option<Installation>) -> Option<Candidate> {
+    latest(target.as_ref(), |_| {
         Ok((read_page(entries.to_string().as_bytes())?, false))
     })
-    .unwrap()
+    .ok()
 }
 
 #[test]
@@ -40,12 +42,12 @@ fn selects_only_the_installations_exact_signed_package() {
         "aarch64-apple-darwin.dmg",
     ] {
         let releases = json!([release("42.10.0", suffix)]);
-        let Some(Offer::Automatic(update)) = select(releases, Some(target(suffix))) else {
+        let Some(update) = select(releases, Some(target(suffix))) else {
             panic!("Expected an automatic update for {suffix}");
         };
-        assert_eq!(update.target.suffix, suffix);
+
         assert_eq!(update.version, Version::new(42, 10, 0));
-        assert_eq!(update.size, 7);
+        assert_eq!(update.package.unwrap().size, 7);
     }
 }
 
@@ -93,10 +95,16 @@ fn ignores_drafts_prereleases_and_nonstandard_tags_or_titles_even_without_flags(
             .replace("-stable-", &format!("-{channel}-"));
         list.push(serde_json::from_str(&item).unwrap());
     }
-    assert!(select(json!(list), Some(target(MSI))).is_none());
+    assert_eq!(
+        select(json!(list), Some(target(MSI)))
+            .unwrap()
+            .version
+            .to_string(),
+        env!("CARGO_PKG_VERSION")
+    );
     list.push(release("42.9.0", MSI));
     assert!(
-        matches!(select(json!(list), Some(target(MSI))), Some(Offer::Automatic(update)) if update.version == Version::new(42,9,0))
+        matches!(select(json!(list), Some(target(MSI))), Some(update) if update.version == Version::new(42,9,0))
     );
 }
 
@@ -105,7 +113,7 @@ fn selects_by_version_across_pages_independent_of_branches_and_publish_order() {
     let mut newest = release("42.10.0", MSI);
     newest["name"] = json!("Itinavis v42.10.0 (Stable)");
     newest["target_commitish"] = json!("release/42");
-    let result = latest(Some(target(MSI)), |page| {
+    let result = latest(Some(&target(MSI)), |page| {
         let list = match page {
             1 => json!([release("42.9.9", MSI)]),
             2 => json!([newest, release("41.0.5", MSI)]),
@@ -113,9 +121,7 @@ fn selects_by_version_across_pages_independent_of_branches_and_publish_order() {
         };
         Ok((read_page(list.to_string().as_bytes())?, page == 1))
     });
-    assert!(
-        matches!(result, Ok(Some(Offer::Automatic(update))) if update.version == Version::new(42,10,0))
-    );
+    assert!(matches!(result, Ok(update) if update.version == Version::new(42,10,0)));
 }
 
 #[test]
@@ -153,15 +159,20 @@ fn unusable_newest_release_never_disappears_or_installs_an_older_package() {
         }
     }
     examples.push(release("42.10.0", "x86_64-pc-windows-msvc.portable.zip"));
+    for digest in [Value::Null, json!("sha1:abc"), json!("sha256:xxx")] {
+        let mut item = release("42.10.0", MSI);
+        item["assets"][0]["digest"] = digest;
+        examples.push(item);
+    }
     for newest in examples {
         let list = json!([release("42.9.0", MSI), newest]);
         assert!(
-            matches!(select(list, Some(target(MSI))), Some(Offer::Manual(version)) if version == Version::new(42,10,0))
+            matches!(select(list, Some(target(MSI))), Some(Candidate {version, package:None}) if version == Version::new(42,10,0))
         );
     }
     assert!(matches!(
         select(json!([release("42.10.0", MSI)]), None),
-        Some(Offer::Manual(_))
+        Some(Candidate { package: None, .. })
     ));
 }
 
@@ -170,7 +181,7 @@ fn failed_or_truncated_queries_never_report_current_or_install_partial_results()
     assert!(read_page(&b"not json"[..]).is_err());
     assert!(read_page(&b"[{}]"[..]).is_err());
     assert!(read_page(io::repeat(b' ')).is_err());
-    let partial = latest(Some(target(MSI)), |page| {
+    let partial = latest(Some(&target(MSI)), |page| {
         if page == 1 {
             Ok((
                 read_page(json!([release("42.9.0", MSI)]).to_string().as_bytes())?,

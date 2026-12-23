@@ -1,14 +1,30 @@
-//! A release is discoverable independently of whether it can be installed.
-//! Only the repository and a validated version are ever used to build URLs.
+//! Only version numbers and known filenames participate in URL construction.
+//! Check both sources in parallel. Never cross versions after the user clicks.
 use super::*;
+use reqwest::blocking::{Client, Response};
 use std::time::Instant;
 
+mod github;
 #[cfg(test)]
 mod tests;
+mod website;
 
 const CHECK_ERROR: &str = "update.check_error";
-const MAX_PAGES: usize = 10;
-const MAX_PAGE_BYTES: u64 = 8 * 1024 * 1024;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Source {
+    Website,
+    GitHub,
+}
+
+impl Source {
+    pub(super) fn url(self, version: &Version, name: &str) -> String {
+        match self {
+            Self::Website => format!("{}/v{version}/{name}", website::BASE),
+            Self::GitHub => format!("{}/download/v{version}/{name}", release_url(None)),
+        }
+    }
+}
 
 pub(super) enum Offer {
     Automatic(Update),
@@ -27,168 +43,173 @@ pub(super) fn release_url(version: Option<&Version>) -> String {
     }
 }
 
-pub(super) fn download_url(version: &Version, name: &str) -> String {
-    format!("{}/download/v{version}/{name}", release_url(None))
+struct Package {
+    size: u64,
+    sha256: String,
 }
 
-#[derive(Deserialize)]
-struct Release {
-    tag_name: String,
-    name: Option<String>,
-    draft: bool,
-    prerelease: bool,
-    // A changed asset schema must not hide a newer stable release.
-    #[serde(default)]
-    assets: serde_json::Value,
-}
-
-impl Release {
-    fn stable_version(&self) -> Option<Version> {
-        if self.draft || self.prerelease {
-            return None;
-        }
-        let number = self.tag_name.strip_prefix('v')?;
-        let version = Version::parse(number).ok()?;
-        if !version.pre.is_empty() || !version.build.is_empty() {
-            return None;
-        }
-        // Keep this allowlist in sync with distribute.py. A preview with a
-        // plain tag and a missing GitHub prerelease flag must also be ignored.
-        let title = self.name.as_deref().unwrap_or_default().trim();
-        if !title.is_empty() {
-            let title = title.strip_prefix("Itinavis ").unwrap_or(title);
-            let title = title
-                .strip_suffix(" (Stable)")
-                .or_else(|| title.strip_suffix(" Stable"))
-                .unwrap_or(title);
-            if title != number && title != self.tag_name {
-                return None;
-            }
-        }
-        // A release can be mislabelled on GitHub while the packages still
-        // carry the preview channel. Never advertise those as stable.
-        let prefix = format!("Itinavis-{number}-");
-        let mut preview = false;
-        for asset in self.assets.as_array().into_iter().flatten() {
-            if let Some(channel) = asset["name"].as_str().and_then(|s| s.strip_prefix(&prefix)) {
-                let channel = channel.to_ascii_lowercase();
-                if channel.starts_with("stable-") {
-                    return Some(version);
-                }
-                preview |= [
-                    "preview",
-                    "rc",
-                    "release-candidate",
-                    "alpha",
-                    "beta",
-                    "nightly",
-                ]
-                .iter()
-                .any(|marker| channel.starts_with(marker));
-            }
-        }
-        (!preview).then_some(version)
-    }
-
-    fn package_size(&self, version: &Version, target: &Installation) -> Option<u64> {
-        let assets = self.assets.as_array()?;
-        let size = |name: &str| {
-            let mut matching = assets.iter().filter(|asset| asset["name"] == name);
-            let asset = matching.next()?;
-            if matching.next().is_some()
-                || asset["state"] != "uploaded"
-                || asset["browser_download_url"] != download_url(version, name)
-            {
-                return None;
-            }
-            asset["size"].as_u64()
-        };
-        let name = asset_name(version, target);
-        let bytes = size(&name)?;
-        ((1..=MAX_PACKAGE).contains(&bytes) && size(&format!("{name}.sig"))? == 64).then_some(bytes)
+impl Package {
+    fn new(size: u64, hash: &str) -> Option<Self> {
+        ((1..=MAX_PACKAGE).contains(&size)
+            && hash.len() == 64
+            && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| Self {
+            size,
+            sha256: hash.to_ascii_lowercase(),
+        })
     }
 }
 
-fn read_page(source: impl Read) -> Result<Vec<Release>, &'static str> {
-    let mut bytes = Vec::new();
-    source
-        .take(MAX_PAGE_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| CHECK_ERROR)?;
-    if bytes.len() as u64 > MAX_PAGE_BYTES {
-        return Err(CHECK_ERROR);
-    }
-    serde_json::from_slice(&bytes).map_err(|_| CHECK_ERROR)
+struct Candidate {
+    version: Version,
+    package: Option<Package>,
 }
 
-fn latest(
-    target: Option<Installation>,
-    mut fetch: impl FnMut(usize) -> Result<(Vec<Release>, bool), &'static str>,
-) -> Result<Option<Offer>, &'static str> {
-    let mut best: Option<(Version, Release)> = None;
-    for page in 1..=MAX_PAGES {
-        let (releases, more) = fetch(page)?;
-        for release in releases {
-            if let Some(version) = release.stable_version()
-                && best.as_ref().is_none_or(|(current, _)| version > *current)
-            {
-                best = Some((version, release));
-            }
-        }
-        if !more {
-            let Some((version, release)) = best else {
-                return Ok(None);
-            };
-            if version <= Version::parse(env!("CARGO_PKG_VERSION")).expect("Cargo version") {
-                return Ok(None);
-            }
-            // Never install an older release just because it has a matching asset.
-            return Ok(Some(
-                if let Some(target) = target
-                    && let Some(size) = release.package_size(&version, &target)
-                {
-                    Offer::Automatic(Update {
-                        version,
-                        target,
-                        size,
-                    })
-                } else {
-                    Offer::Manual(version)
-                },
-            ));
-        }
-    }
-    // A partial response cannot establish which stable release is newest.
-    Err(CHECK_ERROR)
+pub(super) struct Http {
+    client: Client,
+    deadline: Instant,
+    #[cfg(test)]
+    local_server: Option<String>,
 }
 
-pub(super) fn check(at_startup: bool) -> Result<Option<Offer>, &'static str> {
+impl Http {
+    pub(super) fn new(timeout: Duration) -> reqwest::Result<Self> {
+        Ok(Self {
+            client: client()?,
+            deadline: Instant::now() + timeout,
+            #[cfg(test)]
+            local_server: None,
+        })
+    }
+
+    fn request(&self, method: reqwest::Method, url: &str) -> Result<Response, &'static str> {
+        #[cfg(test)]
+        let url = self.local_server.as_ref().map_or_else(
+            || url.to_owned(),
+            |base| format!("{base}/{}", url.trim_start_matches("https://")),
+        );
+        let timeout = self
+            .deadline
+            .checked_duration_since(Instant::now())
+            .ok_or(CHECK_ERROR)?;
+        let response = self
+            .client
+            .request(method, url)
+            .timeout(timeout)
+            .send()
+            .map_err(|_| CHECK_ERROR)?;
+        if !response.status().is_success() {
+            return Err(CHECK_ERROR);
+        }
+        Ok(response)
+    }
+
+    pub(super) fn get(&self, url: &str) -> Result<Response, &'static str> {
+        self.request(reqwest::Method::GET, url)
+    }
+
+    fn bytes(&self, url: &str, limit: u64) -> Result<Vec<u8>, &'static str> {
+        let mut bytes = Vec::new();
+        self.get(url)?
+            .take(limit + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| CHECK_ERROR)?;
+        if bytes.is_empty() || bytes.len() as u64 > limit {
+            return Err(CHECK_ERROR);
+        }
+        Ok(bytes)
+    }
+
+    // Only read the headers. Static servers and GitHub both support HEAD.
+    fn available(&self, url: &str, size: u64) -> bool {
+        self.request(reqwest::Method::HEAD, url).is_ok_and(|r| {
+            r.headers()
+                .get(reqwest::header::CONTENT_LENGTH)
+                .is_none_or(|length| length == size.to_string().as_str())
+        })
+    }
+}
+
+type Check = Result<Option<Offer>, &'static str>;
+
+fn probe(
+    source: Source,
+    candidate: Candidate,
+    target: Option<&Installation>,
+    http: &Http,
+    key: &[u8],
+) -> Check {
+    let Candidate { version, package } = candidate;
+    let newer = version > Version::parse(env!("CARGO_PKG_VERSION")).expect("Cargo version");
+    // An unverified package may only be viewed on the public releases page.
+    let unavailable = || {
+        if source == Source::GitHub && newer {
+            Ok(Some(Offer::Manual(version.clone())))
+        } else {
+            Err(CHECK_ERROR)
+        }
+    };
+    let Some((package, target)) = package.zip(target) else {
+        return unavailable();
+    };
+    let name = asset_name(&version, target);
+    let url = source.url(&version, &name);
+    let verified = http.bytes(&format!("{url}.sig"), 64).ok().filter(|sig| {
+        verify_hash(&package.sha256, &name, sig, key).is_ok() && http.available(&url, package.size)
+    });
+    let Some(signature) = verified else {
+        return unavailable();
+    };
+    Ok(newer.then(|| {
+        Offer::Automatic(Update {
+            version,
+            target: target.clone(),
+            size: package.size,
+            signature,
+            source,
+            mirror: false,
+        })
+    }))
+}
+
+fn choose(website: Check, github: Check) -> Check {
+    use Offer::Automatic;
+    match (website, github) {
+        (Ok(Some(Automatic(mut site))), Ok(Some(Automatic(gh)))) => {
+            if gh.version > site.version {
+                return Ok(Some(Automatic(gh)));
+            }
+            site.mirror = site.version == gh.version
+                && site.size == gh.size
+                && site.signature == gh.signature;
+            Ok(Some(Automatic(site)))
+        }
+        (Ok(Some(Automatic(site))), _) => Ok(Some(Automatic(site))),
+        (_, Ok(Some(offer))) => Ok(Some(offer)),
+        (Ok(None), _) | (_, Ok(None)) => Ok(None),
+        _ => Err(CHECK_ERROR),
+    }
+}
+
+pub(super) fn check(at_startup: bool) -> Check {
     let target = itinavis_config::installation_exe()
         .ok()
         .and_then(|exe| Native::detect(&exe));
     if at_startup && target.is_none() {
         return Err("update.unsupported");
     }
-    let client = client().map_err(|_| CHECK_ERROR)?;
-    let deadline = Instant::now() + Duration::from_secs(20);
-    latest(target, |page| {
-        let remaining = deadline
-            .checked_duration_since(Instant::now())
-            .ok_or(CHECK_ERROR)?;
-        let response = client
-            .get(format!(
-                "https://api.github.com/repos/{REPOSITORY}/releases?per_page=100&page={page}"
-            ))
-            .header(reqwest::header::ACCEPT, "application/vnd.github+json")
-            .timeout(remaining)
-            .send()
-            .and_then(|r| r.error_for_status())
-            .map_err(|_| CHECK_ERROR)?;
-        let more = response
-            .headers()
-            .get_all(reqwest::header::LINK)
-            .iter()
-            .any(|link| link.to_str().is_ok_and(|s| s.contains(r#"rel="next""#)));
-        Ok((read_page(response)?, more))
+    let http = Http::new(Duration::from_secs(20)).map_err(|_| CHECK_ERROR)?;
+    check_sources(&http, target.as_ref(), KEY)
+}
+
+fn check_sources(http: &Http, target: Option<&Installation>, key: &[u8]) -> Check {
+    std::thread::scope(|scope| {
+        let site = scope.spawn(|| {
+            website::query(http, target, key)
+                .and_then(|candidate| probe(Source::Website, candidate, target, http, key))
+        });
+        let github = github::query(http, target)
+            .and_then(|candidate| probe(Source::GitHub, candidate, target, http, key));
+        choose(site.join().unwrap_or(Err(CHECK_ERROR)), github)
     })
 }

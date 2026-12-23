@@ -5,6 +5,7 @@
 import contextlib
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -24,6 +25,7 @@ import native
 import distribute
 import release
 import signing
+import website
 
 
 class PackageTests(unittest.TestCase):
@@ -398,7 +400,7 @@ class PackageTests(unittest.TestCase):
                          (self.package / "ThirdPartyNotices.txt").read_bytes())
         self.assertEqual({p.name for p in resources.iterdir()}, {*native.NOTICES, "Itinavis.icns"})
 
-    def test_draft_requires_all_four_signatures_bound_to_the_asset_names(self):
+    def update_packages(self, version):
         self.enterContext(patch("signing.PUBLIC", self.root / "update.pub"))
         self.enterContext(patch("signing.PRIVATE", self.root / "update.key"))
         self.enterContext(patch.dict(os.environ, ITINAVIS_UPDATE_KEY=""))
@@ -406,20 +408,57 @@ class PackageTests(unittest.TestCase):
         out = self.root / "downloads"
         out.mkdir()
         windows, linux, mac = release.TARGETS
-        msi, portable = native.filenames(windows, "1.2.3", "stable")
+        msi, portable = native.filenames(windows, version, "stable")
         (out / msi).write_bytes(bytes.fromhex("D0CF11E0A1B11AE1"))
         with zipfile.ZipFile(out / portable, "w") as archive:
             for name in native.portable_files(build.catalog("dll")).values():
                 archive.writestr(name, "fixture")
-        dmg, = native.filenames(mac, "1.2.3", "stable")
+        dmg, = native.filenames(mac, version, "stable")
         (out / dmg).write_bytes(b"koly" + bytes(508))
-        image, = native.filenames(linux, "1.2.3", "stable")
+        image, = native.filenames(linux, version, "stable")
         runtime = bytes(native.RUNTIME_SIZE)
         (out / image).write_bytes(runtime + b"hsqs")
+        self.enterContext(patch("release.RUNTIME_SHA256", hashlib.sha256(runtime).hexdigest()))
+        return out, (msi, portable, dmg, image)
+
+    def test_website_index_is_signed_stable_and_preserves_previous_versions(self):
+        source, names = self.update_packages("1.2.9")
+        web = self.root / "updates"
+        website.prepare(source, "1.2.9", web)
+        website.prepare(source, "1.2.9", web)
+        for name in names:
+            (source / name).rename(source / name.replace("1.2.9", "1.2.10"))
+        website.prepare(source, "1.2.10", web)
+        index = web / "index.json"
+        signing.verify_signature(index)
+        original = index.read_bytes()
+        data = json.loads(original)
+        self.assertEqual(data["schema"], 1)
+        self.assertEqual([v["version"] for v in data["versions"]], ["1.2.10", "1.2.9"])
+        for entry in data["versions"]:
+            self.assertEqual(len(entry["assets"]), 4)
+            for asset in entry["assets"]:
+                path = web / ("v" + entry["version"]) / asset["name"]
+                signing.verify_signature(path)
+                self.assertEqual(asset["size"], path.stat().st_size)
+                self.assertEqual(asset["sha256"], install.digest(path))
+        with self.assertRaisesRegex(ValueError, "stable"):
+            website.prepare(source, "1.2.11-rc.1", web)
+        with (source / names[0].replace("1.2.9", "1.2.10")).open("ab") as file:
+            file.write(b"changed")
+        with self.assertRaisesRegex(ValueError, "different bytes"):
+            website.prepare(source, "1.2.10", web)
+        self.assertEqual(index.read_bytes(), original)
+        index.write_bytes(original + b" ")
+        with self.assertRaisesRegex(ValueError, "Invalid update signature"):
+            signing.verify_signature(index)
+
+    def test_draft_requires_all_four_signatures_bound_to_the_asset_names(self):
+        out, (msi, portable, dmg, image) = self.update_packages("1.2.3")
         signing.sign_packages(list(out.iterdir()))
         reference = self.root / "original"
         shutil.copytree(out, reference)
-        with patch("release.RUNTIME_SHA256", hashlib.sha256(runtime).hexdigest()):
+        with self.subTest("verify draft signatures"):
             def verify():
                 release.verify_assets(out, "1.2.3", "stable", reference=reference, checksums=False, signed=True)
 
