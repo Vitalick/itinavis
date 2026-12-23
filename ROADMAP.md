@@ -116,9 +116,9 @@ Check the primary update server and [GitHub releases](https://github.com/Vitalic
 - [x] Windows Sandbox - the per-user MSI update worker installed a signed local 0.5.1 over 0.5.0 and restarted in the same custom folder with 18 modules, private desktop shortcut and unchanged profile data.
 - [x] Windows Sandbox - all-users 0.5.0 upgraded to a signed local 0.5.1, preserving the custom folder, 18 modules, public Start shortcut and profile. Both MSI tests invoked the update worker from the test build.
 - [x] Windows Sandbox - portable 0.4.6 to 0.5.0 to 0.5.1 without a system runtime kept data and disabled FTP. Search and Help > Check for updates > Update both restarted the portable app. Missing and invalid signatures left the installation unchanged.
-- [x] Windows and Linux - 0.5.0 tests selected the highest stable version across pages, skipped drafts, Preview and RC, and offered a manual link for missing, mismatched or unsigned assets. Incomplete queries did not produce an install action.
+- [x] Windows, Linux and macOS - 0.5.0 tests selected the highest stable version across pages, skipped drafts, Preview and RC, and offered a manual link for missing, mismatched or unsigned assets. Incomplete queries did not produce an install action.
 - [x] Linux x64 - the 0.5.0 AppImage showed Update to 0.5.1 for both a complete and an incomplete test release. Confirmed the repository, release and releases list URLs, recovery after a malformed response, and an unchanged image after an invalid signature.
-- [x] Windows and Linux - 0.5.0 tests used two local HTTP sources. The higher signed version won, the primary server won ties, and an identical package on GitHub covered a failed download. Empty indexes, HTTP errors, missing assets and bad signatures never enabled an unverified installation.
+- [x] Windows, Linux and macOS - 0.5.0 tests used two local HTTP sources. The higher signed version won, the primary server won ties, and an identical package on GitHub covered a failed download. Empty indexes, HTTP errors, missing assets and bad signatures never enabled an unverified installation.
 - [x] Linux x64 - with a simulated GitHub HTTP 503 response, the 0.5.0 AppImage verified the test server's signed index and package, installed 0.5.1 from the title bar and relaunched with mode 0751 and FTP disabled.
 - [x] macOS Apple Silicon - manually replacing 0.4.6 with 0.5.0 kept both tabs, the external profile and all 29 module states, including disabled FTP.
 - [x] macOS Apple Silicon - in 0.5.0 installed from the DMG, Help > Check for updates reported no newer GitHub release. The accessibility tree exposed the installed version and status. No update button appeared next to Search.
@@ -126,7 +126,8 @@ Check the primary update server and [GitHub releases](https://github.com/Vitalic
 - [x] macOS Apple Silicon - the title bar also updated 0.5.0 to the signed local 0.5.1. The English interface, dark theme and all 29 module states persisted. Missing and invalid signatures left all 25 app files unchanged and the errors were accessible in macOS.
 - [ ] Windows - with the updated 0.5.0 UI, use a screen reader in About to check the installed version, the update result and the error for an invalid signature.
 - [ ] Linux - with the updated 0.5.0 UI, use a screen reader in About to check the installed version, the update result and the error for an invalid signature.
-- [ ] macOS Apple Silicon - in the merged 0.5.0 build with both sources enabled, confirm that a profile inside the app blocks the update. With an external profile and GitHub offline, check the signed DMG update from the test server, restart and accessible status.
+- [x] macOS Apple Silicon - in `4bb548f`, a portable profile inside the app blocked startup and manual checks before either server was contacted. The warning was accessible, no installation action appeared and all 25 app files were unchanged.
+- [x] macOS Apple Silicon - with GitHub returning HTTP 503, `4bb548f` rejected a bad index signature and a modified DMG without changing the app. Retrying in About installed the signed test DMG over HTTPS and restarted 0.5.1 with the same external profile, both tabs and all 29 module states. The macOS accessibility tree exposed the error, progress and final status.
 
 ## 0.5.1 - Workspace layout
 
