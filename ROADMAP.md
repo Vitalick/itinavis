@@ -17,8 +17,10 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 **CHECKING**
 
-- [x] Windows 11 - 0.4.6 passed 963 workspace tests and 21 packaging tests. All 20 external plugins were ready.
-- [x] Linux - 0.4.6 on Debian 12 under X11 in Docker passed 935 workspace tests and 21 packaging tests. All 18 external plugins were ready.
+- [x] Windows 11 - 0.4.6 passed 983 workspace tests. All 20 external plugins were ready.
+- [x] Linux - 0.4.6 on Debian 12 under X11 in Docker passed 955 workspace tests. All 18 external plugins were ready.
+- [x] Windows 11 and Linux - 0.4.6 passed 22 packaging tests, including a check for every local screenshot linked from both installed guides.
+- [ ] macOS - rerun `uv run packaging/test_packages.py -v` after adding the profile and encoding screenshots. Check all 23 tests, including the native AppKit test.
 - [x] macOS 26.3.1 (Apple silicon) - 0.4.6 passed 966 workspace tests and 23 packaging tests, including Foundation and AppKit. **Settings > Plugins** showed all 18 external modules loaded, including SSH and SFTP.
 - [x] macOS - 0.4.6 passed six additional tests against an isolated local OpenSSH server. They covered port forwarding, output on disconnect, SSH channel modes, SFTP transfers and deletion confirmation. Verified the preview DMG, its checksum and the app’s ad hoc signature.
 
@@ -140,7 +142,8 @@ Keep `⌘0` for tab selection on macOS. Handle zoom gestures locally without sen
 
 - [x] Windows 11 and Linux - 0.4.6 tests verified shortcuts, scrolling with a modifier, grid size, selection, cursor position and reset. In a Linux terminal, `stty size` changed from 10 × 112 to 9 × 98 after zooming in and returned to 10 × 112 after reset.
 - [x] macOS - `fed6ee6`, scrolling with **⌘** on the trackpad resized only the current terminal. GPUI tested pixel and wheel events in 0.4.6. In the app **⌘=**, **⌘+**, **⌘-** and **⇧⌘0** changed `stty size` from 22 × 46 to 21 × 43, 21 × 41, 21 × 43 and back to 22 × 46. The selection, cursor and local pane stayed intact. **⌘0** selected the tenth tab without resetting its size.
-- [ ] Windows 11 and Linux - zoom in and out after long output, then reset. Check the last line, wrapping, selection and return from a full-screen application.
+- [ ] Windows 11 - zoom in and out after long output, then reset. Check the last line, wrapping, selection and return from a full-screen application.
+- [x] Linux - 0.4.6 on Debian 12 under X11 kept the selection on `1234` in a wrapped line after zooming from 14 to 12 to 21 pixels and resetting. Earlier lines filled the extra space. The last line and prompt returned after resizing in `htop` and pressing **q**.
 - [x] macOS - in 0.4.6, after `history 1` in Zsh, reducing the font from 14 to 12 pixels filled the available rows with earlier commands. Long lines wrapped at 24 pixels. Reset kept entry 100 and the prompt at the bottom without further input. After resizing in `htop`, pressing `q` restored the shell history.
 - [x] macOS - in 0.4.6 a GPUI test with pinch events for macOS and Windows verified small movements, cancellation, reset, the visible history line and no input in a full-screen application with mouse capture.
 - [x] macOS - `fed6ee6`, manual checks passed for pinching in both directions and resetting. Only the selected terminal resized, without scrolling history or sending input.

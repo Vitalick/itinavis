@@ -8,6 +8,7 @@ import io
 import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -105,6 +106,10 @@ class PackageTests(unittest.TestCase):
         for doc in build.DOCUMENTS:
             if doc.endswith((".md", ".png")):
                 self.assertEqual((root / doc).read_bytes(), (build.ROOT / doc).read_bytes(), doc)
+        for guide in ("USER_GUIDE.md", "USER_GUIDE.ru.md"):
+            text = (root / "docs" / guide).read_text("utf-8")
+            for image in re.findall(r"!\[[^\]]*\]\((images/[^)]+)\)", text):
+                self.assertTrue((root / "docs" / image).is_file(), f"{guide} references missing {image}")
 
     def test_core_archive(self):
         self.stage(core=True)

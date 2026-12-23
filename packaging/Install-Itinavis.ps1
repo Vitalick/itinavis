@@ -59,6 +59,8 @@ $files = @('itinavis-ui.exe', 'itinavis-cli.exe') + $pluginFiles + @(
     'docs\images\confirm-en.png', 'docs\images\confirm-ru.png',
     'docs\images\delete-en.png', 'docs\images\delete-ru.png',
     'docs\images\font-en.png', 'docs\images\font-ru.png',
+    'docs\images\terminal-encodings-en.png', 'docs\images\terminal-encodings-ru.png',
+    'docs\images\terminal-profiles-en.png', 'docs\images\terminal-profiles-ru.png',
     'crates\itinavis-cli\README.md', 'crates\itinavis-cli\README.ru.md',
     'sdk\itinavis-viewer-sdk\README.md','sdk\itinavis-viewer-sdk\README.ru.md','sdk\itinavis-viewer-sdk\src\languages.rs',
     'sdk\itinavis-viewer-sdk\examples\flow-syntax.rs','sdk\itinavis-viewer-sdk\examples\plugin.json',
