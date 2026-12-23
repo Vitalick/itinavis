@@ -6,9 +6,9 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.4.x | Confirmations, terminal, editor and disk usage | [0.4.6](#046---confirmation-and-terminal-settings) **CHECKING** · [0.4.7](#047---editor-and-disk-usage-improvements) |
-| 0.5.x | Workspace, connections and installation | [0.5.0](#050---workspace-layout) · [0.5.1](#051---server-management) · [0.5.2](#052---terminal-controls) · [0.5.3](#053---documentation-and-screenshots) · [0.5.4](#054---application-installation) |
-| 0.6.x | Distribution, updates and refactoring | [0.6.0](#060---in-app-updates) · [0.6.1](#061---update-channels) · [0.6.2](#062---project-refactoring) |
+| 0.4.x | Confirmation and terminal settings | [0.4.6](#046---confirmation-and-terminal-settings) **CHECKING** |
+| 0.5.x | Installation, updates, workspace, connections, editor and disk usage | [0.5.0](#050---installation-and-updates) · [0.5.1](#051---workspace-layout) · [0.5.2](#052---server-management) · [0.5.3](#053---terminal-controls) · [0.5.4](#054---editor-and-disk-usage-improvements) · [0.5.5](#055---documentation-and-screenshots) |
+| 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 
 [Possible issues](#possible-issues) · [Plans without a target version](#plans-without-a-target-version)
@@ -137,21 +137,69 @@ Keep `⌘0` for tab selection on macOS. Handle zoom gestures locally without sen
 - [x] Windows 11 and Linux - 0.4.6 tests verified shortcuts, scrolling with a modifier, grid size, selection, cursor position and reset. In a Linux terminal, `stty size` changed from 10 × 112 to 9 × 98 after zooming in and returned to 10 × 112 after reset.
 - [ ] macOS - on a physical trackpad, hold **⌘** and scroll in an SSH tab. Only that tab should resize, without scrolling history or sending input. GPUI tested pixel and wheel events in 0.4.6. In the app **⌘=**, **⌘+**, **⌘-** and **⇧⌘0** changed `stty size` from 22 × 46 to 21 × 43, 21 × 41, 21 × 43 and back to 22 × 46. The selection, cursor and local pane stayed intact. **⌘0** selected the tenth tab without resetting its size.
 
-## 0.4.7 - Editor and disk usage improvements
+## 0.5.0 - Installation and updates
 
-### Text editor toolbar
+### Windows installation scope
 
-- Make the top toolbar more compact. Use familiar icons for common actions such as saving, undoing and searching. Keep short labels where an icon alone could be ambiguous. Show the command name and keyboard shortcut in each tooltip.
-- Group related actions, use consistent icon sizes and spacing, and make active modes easy to spot. In narrow panes, keep frequent actions visible and move secondary commands into a **More** menu. Restore them without duplicates when the pane widens.
+The MSI currently installs Itinavis for all users. For a new installation, start the wizard without elevation and offer two options before choosing a folder.
 
-### Disk usage analyzer
+| Option | Administrator rights | Default folder |
+| --- | --- | --- |
+| **Just for me** (default) | Not required | `%LOCALAPPDATA%\Programs\Itinavis` |
+| **For all users** | Required | `%ProgramFiles%\Itinavis` |
 
-- Choose one name for the analyzer in each language and use it in menus, tabs, the plugin list, plugin settings and the user guide. For example, the Russian interface currently uses “Анализ места” in the menu and “Использование диска” in the plugin list.
-- Add **Rescan selected folders** to the context menu in the analysis results. Let users select one or more folders at any depth and rescan only those folders and their contents. Refresh the size map, file and folder counts, and totals for all parent folders up to the scan root. Keep the results for other branches and the user's place in the tree.
+Show the rights requirement next to each option. Request elevation through Windows User Account Control (UAC) only when the user selects **For all users** and clicks **Next**. On approval, restart the wizard with administrator rights on the same screen, keeping **For all users** selected. If the user cancels the prompt, leave the original wizard open so they can choose **Just for me**.
 
-**Verification.** Change files in two branches, rescan those folders, then compare the counts and sizes with a full scan. On APFS, include a directory reachable through two paths and check that it still counts once.
+**Verification.** On a clean system, complete the default installation without a UAC prompt. Check that only the current user sees the shortcuts. Start again on a clean system, select **For all users** and click **Next**. Cancel the prompt, then retry and approve it. Check that the wizard returns to the same screen with the selection intact and that **Next** proceeds without a second prompt. After installation, launch Itinavis from another account.
 
-## 0.5.0 - Workspace layout
+Run the 0.5.0 MSI over an existing 0.4.x installation for all users. The **Just for me** default applies only to new installations. Check that there is still one copy and that another account can launch the updated version.
+
+### Windows installer
+
+Give the installer a consistent Itinavis design, from the welcome screen through completion. Use the Itinavis logo, readable headings and consistent spacing. Make the primary action easy to find on each screen. Support light and dark themes and localize the installer in English and Russian.
+
+- Offer a quick installation with recommended settings and a custom installation. Show the proposed folder and components before installation starts.
+- In the custom installer, briefly describe each plugin and identify dependencies selected automatically.
+- Show the current step and progress during installation.
+- Let MSI upgrades reuse the installation scope, folder, plugin selection and user settings without repeating the setup wizard.
+
+**Verification.** Test quick and custom installation in both languages and themes. Install to a custom folder with a subset of plugins, then upgrade. Check the installation scope, folder, installed plugins, shortcut choice and profile after launch.
+
+### Optional Start menu shortcut
+
+The Windows installer currently always adds Itinavis to the Start menu. Add a **Create a Start menu shortcut** checkbox next to the desktop shortcut option. Keep it checked by default and let users choose each shortcut independently. Preserve both choices during MSI upgrades.
+
+**Verification.** For both **Just for me** and **For all users**, install Itinavis with a desktop shortcut only. Upgrading should leave the Start menu shortcut absent. Repeat with only the Start menu shortcut selected.
+
+### Signing the Windows installer
+
+Add a Windows code signature to the MSI. Until a publicly trusted code signing certificate is available, use a self-signed Itinavis code signing certificate. Sign the MSI before calculating its SHA-256 checksum and generating the update signature. Both must cover the final file.
+
+**Verification.** Build the MSI and open **Properties > Digital Signatures**. Check that the Itinavis signature is present and that Windows validates it on a test PC that trusts the certificate.
+
+### Signed builds
+
+Publish a signature for each update package (DMG, AppImage, portable ZIP and MSI) on GitHub Releases. Before installation, verify the signature against a trusted Itinavis key. If the signature is missing or invalid, keep the current installation and explain why the update stopped.
+
+Verify the signatures of all four packages in the GitHub release draft before publication. For MSI, verify the update signature independently of whether Windows trusts the installer certificate.
+
+### Checking GitHub releases and installing an update in one click
+
+Check [GitHub Releases](https://github.com/Vitalick/itinavis/releases) in the background and notify the user when a newer version is available. One click on **Update** should start the entire process. Itinavis will detect the operating system, CPU architecture and installation type, download and verify the matching package, then launch the updater. The updater will install the new version and restart Itinavis without requiring the user to select a package, unpack files or launch an installer manually.
+
+| Platform | Update method |
+| --- | --- |
+| macOS | On Apple silicon, download the ARM64 DMG and replace the installed `.app` bundle in place. |
+| Linux | Replace the current AppImage with the build for the detected architecture and preserve execute permissions. |
+| Windows portable | Extract the portable ZIP and update the application files in the same folder, preserving the portable profile and user data. |
+| Windows MSI | Run the MSI upgrade automatically without repeating the setup wizard. Keep the installation scope, folder, plugin selection and both shortcut preferences. Windows may request elevation for an all-users installation. |
+
+**Verification.** For each package type, install 0.5.0 manually over the previous release, then use **Update** to install a newer test build. After restart, check the version, profile and plugin selection.
+
+- Repeat the in-app update from fresh 0.5.0 MSI installations for **Just for me** and **For all users**. Choose a custom folder and a subset of plugins. Check that the scope, folder, plugin selection and both shortcut preferences stay the same.
+- Try a package with a missing signature and one with an invalid signature. In both cases the updater must stop before replacing files and the installed version must still start.
+
+## 0.5.1 - Workspace layout
 
 ### Pane layout and dividers
 
@@ -184,7 +232,7 @@ Allow selecting a group of files and folders by dragging from empty space in a f
 - Start the rectangle only with the left mouse button on empty space. Update the selection as the rectangle grows or shrinks. On release, hide the rectangle and keep the selected items marked.
 - Keep dragging files from an item and preserve the configured right-button behavior for context menus and marking.
 
-## 0.5.1 - Server management
+## 0.5.2 - Server management
 
 ### Default username and SSH key for new servers
 
@@ -216,7 +264,29 @@ Group the remaining actions by purpose and show only those that apply to the sel
 - **Profiles and folders** - cut, copy, export selected profiles and create a desktop shortcut where supported.
 - **Search and tree view** - find, find next, expand or collapse all folders, refresh, sort the tree and toggle profile descriptions.
 
-## 0.5.2 - Terminal controls
+## 0.5.3 - Terminal controls
+
+### Fewer buttons in local and SSH terminals
+
+- Remove **New tab** and **Expand terminal** from the toolbar inside each terminal. Keep **+** on the tab strip and **File > New tab**. Leave the file navigation controls in place.
+- To give a terminal its own window, drag its tab outside the window or choose **Move to new window** from the tab menu. Move the running session with its scrollback intact, without restarting the shell or reconnecting over SSH.
+
+**Verification.** With the tab strip hidden in an SSH terminal, open the new tab menu from the keyboard. Dismiss the menu, restore the panes and drag the tab outside the window. The same SSH session and its output should appear in the new window.
+
+### Shell names in local terminal tab titles
+
+Use the name of the shell launched for each local terminal as its default tab title. Keep custom tab titles and the numbering of tabs that run the same shell.
+
+- On macOS and Linux, launching the shell specified by `$SHELL` can leave the tab labeled `SHELL`. Use the executable name from the path, for example `zsh` for `/bin/zsh` or `bash` for `/bin/bash`.
+- On Windows, keep distinct titles such as **Windows PowerShell**, **PowerShell 7** and **CMD**.
+
+**Verification.** On macOS or Linux, launch Itinavis with `SHELL=/bin/zsh` or `SHELL=/bin/bash` pointing to an installed shell. With no saved shell preference, open a local terminal and restore the tab after restarting Itinavis. The tab should show `zsh` or `bash` both times.
+
+### Show the Windows shell name before launch
+
+The **+** and **File > New tab** menus only say **Local terminal**. Show which shell will launch, using the same name as the default tab title. If the saved shell is unavailable, show the name of the shell that will open instead. Keep the shell picker available through **Ctrl+Alt+P**.
+
+**Verification.** On Windows, use **Ctrl+Alt+P** to select **CMD**, enable **Remember the shell and emulation** and start the terminal. Check that both menus show **CMD** and that choosing it opens a **CMD** tab. Repeat with PowerShell.
 
 ### Command bar and recipient picker
 
@@ -242,7 +312,21 @@ Remove the preview of recent keystrokes from the command bar. Keep the field emp
 
 Let users add a prompt to a saved command explaining what to enter before inserting it into the draft. For example, a command that changes directories could ask for a folder path. Keep existing templates without prompts working.
 
-## 0.5.3 - Documentation and screenshots
+## 0.5.4 - Editor and disk usage improvements
+
+### Text editor toolbar
+
+- Make the top toolbar more compact. Use familiar icons for common actions such as saving, undoing and searching. Keep short labels where an icon alone could be ambiguous. Show the command name and keyboard shortcut in each tooltip.
+- Group related actions, use consistent icon sizes and spacing, and make active modes easy to spot. In narrow panes, keep frequent actions visible and move secondary commands into a **More** menu. Restore them without duplicates when the pane widens.
+
+### Disk usage analyzer
+
+- Choose one name for the analyzer in each language and use it in menus, tabs, the plugin list, plugin settings and the user guide. For example, the Russian interface currently uses “Анализ места” in the menu and “Использование диска” in the plugin list.
+- Add **Rescan selected folders** to the context menu in the analysis results. Let users select one or more folders at any depth and rescan only those folders and their contents. Refresh the size map, file and folder counts, and totals for all parent folders up to the scan root. Keep the results for other branches and the user's place in the tree.
+
+**Verification.** Change files in two branches, rescan those folders, then compare the counts and sizes with a full scan. On APFS, include a directory reachable through two paths and check that it still counts once.
+
+## 0.5.5 - Documentation and screenshots
 
 ### README - a first look at Itinavis
 
@@ -262,70 +346,13 @@ Show what readers can do with two short examples. Give each a task heading, one 
 
 **Verification.** Follow both README examples in English and Russian using the current build. Check the links to the relevant steps and back to the contents. Match each screenshot and caption to the controls visible in that language.
 
-## 0.5.4 - Application installation
-
-### Windows installation scope
-
-The MSI currently installs Itinavis for all users. For a new installation, start the wizard without elevation and offer two options before choosing a folder.
-
-| Option | Administrator rights | Default folder |
-| --- | --- | --- |
-| **Just for me** (default) | Not required | `%LOCALAPPDATA%\Programs\Itinavis` |
-| **For all users** | Required | `%ProgramFiles%\Itinavis` |
-
-Show the rights requirement next to each option. Request elevation through Windows User Account Control (UAC) only when the user selects **For all users** and clicks **Next**. On approval, restart the wizard with administrator rights on the same screen, keeping **For all users** selected. If the user cancels the prompt, leave the original wizard open so they can choose **Just for me**.
-
-**Verification.** On a clean system, complete the default installation without a UAC prompt. Check that only the current user sees the shortcuts. Start again on a clean system, select **For all users** and click **Next**. Cancel the prompt, then retry and approve it. Check that the wizard returns to the same screen with the selection intact and that **Next** proceeds without a second prompt. After installation, launch Itinavis from another account.
-
-### Windows installer
-
-Give the installer a consistent Itinavis design, from the welcome screen through completion. Use the Itinavis logo, readable headings and consistent spacing. Make the primary action easy to find on each screen. Support light and dark themes and localize the installer in English and Russian.
-
-- Offer a quick installation with recommended settings and a custom installation. Show the proposed folder and components before installation starts.
-- In the custom installer, briefly describe each plugin and identify dependencies selected automatically.
-- Show the current step and progress during installation.
-- Let MSI upgrades reuse the installation scope, folder, plugin selection and user settings without repeating the setup wizard.
-
-**Verification.** Test quick and custom installation in both languages and themes. Install to a custom folder with a subset of plugins, then upgrade. Check the installation scope, folder, installed plugins, shortcut choice and profile after launch.
-
-### Optional Start menu shortcut
-
-The Windows installer currently always adds Itinavis to the Start menu. Add a **Create a Start menu shortcut** checkbox next to the desktop shortcut option. Keep it checked by default and let users choose each shortcut independently. Preserve both choices during MSI upgrades.
-
-**Verification.** For both **Just for me** and **For all users**, install Itinavis with a desktop shortcut only. Upgrading should leave the Start menu shortcut absent. Repeat with only the Start menu shortcut selected.
-
-### Signing the Windows installer
-
-The MSI is currently unsigned. Until a publicly trusted code signing certificate is available, sign the finished MSI with a self-signed Itinavis code signing certificate before calculating its SHA-256 checksum.
-
-**Verification.** Build the MSI and open **Properties > Digital Signatures**. Check that the Itinavis signature is present and that Windows validates it on a test PC that trusts the certificate.
-
-## 0.6.0 - In-app updates
-
-### Signed builds
-
-Sign release builds and check the signature before installing an update. If the signature is missing or invalid for a package that requires one, keep the current installation and explain why the update stopped.
-
-### Checking GitHub releases and installing an update in one click
-
-Check [GitHub Releases](https://github.com/Vitalick/itinavis/releases) in the background and notify the user when a newer version is available. One click on **Update** should start the entire process. Itinavis will detect the operating system, CPU architecture and installation type, download and verify the matching package, then launch the updater. The updater will install the new version and restart Itinavis without requiring the user to select a package, unpack files or launch an installer manually.
-
-| Platform | Update method |
-| --- | --- |
-| macOS | On Apple silicon, download the ARM64 DMG and replace the installed `.app` bundle in place. |
-| Linux | Replace the current AppImage with the build for the detected architecture and preserve execute permissions. |
-| Windows portable | Extract the portable ZIP and update the application files in the same folder, preserving the portable profile and user data. |
-| Windows MSI | Run the MSI installer automatically to upgrade the existing installation, keeping the installation folder and plugin selection. |
-
-**Verification.** Upgrade from the previous release for each package type. After restart, check the version, profile and plugin selection. Repeat with a missing required signature and with an invalid signature. In both cases the updater must stop before replacing files and the installed version must still start.
-
-## 0.6.1 - Update channels
+## 0.6.0 - Update channels
 
 ### Stable and preview updates
 
 Let users choose an update channel in settings. The stable channel should offer only stable releases. The preview channel should also offer newer prereleases. Show the version and channel before the user starts an update.
 
-## 0.6.2 - Project refactoring
+## 0.6.1 - Project refactoring
 
 ### Review existing code against the project rules
 
