@@ -20,6 +20,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 - [x] Windows 11 - 0.4.6 passed 963 workspace tests and 21 packaging tests. All 20 external plugins were ready.
 - [x] Linux - 0.4.6 on Debian 12 under X11 in Docker passed 935 workspace tests and 21 packaging tests. All 18 external plugins were ready.
 - [x] macOS 26.3.1 (Apple silicon) - 0.4.6 passed 966 workspace tests and 23 packaging tests, including Foundation and AppKit. **Settings > Plugins** showed all 18 external modules loaded, including SSH and SFTP.
+- [x] macOS - 0.4.6 passed six additional tests against an isolated local OpenSSH server. They covered port forwarding, output on disconnect, SSH channel modes, SFTP transfers and deletion confirmation. Verified the preview DMG, its checksum and the app’s ad hoc signature.
 
 ### Dim inline suggestions from command history
 

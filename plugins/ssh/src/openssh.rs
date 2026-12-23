@@ -322,6 +322,9 @@ fn check_forwarding(options: &Options) {
                 Err(e) => panic!("forwarded connection did not reach the fixture: {e}"),
             }
         };
+        // Accepted sockets can inherit the listener's nonblocking mode on macOS.
+        // Use the read timeout below while the first forwarded packet arrives.
+        receiver.set_nonblocking(false).unwrap();
         receiver
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
