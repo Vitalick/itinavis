@@ -7,7 +7,7 @@ $previousProfile=$env:ITINAVIS_WORKER_PROFILE
 Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
     $bin = if ($Release) { 'target/release' } else { 'target/debug' }
-    $stage = Join-Path $PWD ("target/compat-tests/" + [guid]::NewGuid().ToString('N'))
+    $stage = Join-Path $PWD $bin 'compat-tests' ([guid]::NewGuid().ToString('N'))
     $plugins = Join-Path $stage 'plugins'
     $folder = Join-Path $plugins 'sample provider'
     [IO.Directory]::CreateDirectory($folder) | Out-Null

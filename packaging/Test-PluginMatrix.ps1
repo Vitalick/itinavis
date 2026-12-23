@@ -19,7 +19,7 @@ try {
         Where-Object { $_.reason -eq 'compiler-artifact' -and $_.executable -and $_.profile.test -and $_.target.name -in 'itinavis-ui','itinavis_files_ui','itinavis_ssh','itinavis_viewer','itinavis_viewer_ui' })
     if ($programs.Count -ne 5) {throw 'Expected five test programs'}
     $metadata = cargo metadata --format-version 1 --no-deps --locked | ConvertFrom-Json -AsHashtable
-    $base = Join-Path $metadata.target_directory "plugin-tests" ([guid]::NewGuid().ToString('N'))
+    $base = Join-Path $metadata.target_directory "debug/plugin-tests" ([guid]::NewGuid().ToString('N'))
     $ext = if ($IsWindows) { 'dll' } elseif ($IsMacOS) { 'dylib' } else { 'so' }
     . "$PSScriptRoot/PluginNames.ps1"
     if (!$PluginDirectory) { $PluginDirectory = Join-Path $metadata.target_directory "debug/plugins" }

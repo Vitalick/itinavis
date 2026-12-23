@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'MacBundle.ps1')
 $root = Split-Path -Parent $PSScriptRoot
-$work = Join-Path $root 'target/mac-bundle-test' ([guid]::NewGuid().ToString('N'))
+$work = Join-Path $root 'target/debug/mac-bundle-test' ([guid]::NewGuid().ToString('N'))
 $release = Join-Path $work 'release'
 $stage = Join-Path $work 'stage'
 [IO.Directory]::CreateDirectory($release) | Out-Null

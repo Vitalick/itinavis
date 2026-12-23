@@ -4,8 +4,8 @@
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
-    $bin = Join-Path $PWD 'target/sdk-examples'
-    $stage = Join-Path $bin ([guid]::NewGuid().ToString('N'))
+    $bin = Join-Path $PWD 'target'
+    $stage = Join-Path $bin 'debug/sdk-examples' ([guid]::NewGuid().ToString('N'))
     $suffix = if ($IsWindows) { '.exe' } else { '' }
     foreach ($example in 'zip','virtual-files') {
         $manifest = "sdk/examples/$example/Cargo.toml"
