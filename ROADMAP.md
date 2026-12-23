@@ -20,7 +20,8 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 - [x] Windows 11 - 0.4.6 passed 989 workspace tests and seven additional tests with loopback OpenSSH, including PowerShell and SSH scrollback. All 20 external plugins were ready.
 - [x] Linux - 0.4.6 on Debian 12 under X11 in Docker passed 961 workspace tests and six loopback OpenSSH tests. All 18 external plugins were ready.
 - [x] Windows 11 and Linux - 0.4.6 passed 22 packaging tests, including a check for every local screenshot linked from both installed guides.
-- [ ] macOS - run `cargo test --locked --workspace --all-features` with the new terminal regression tests. After adding the profile and encoding screenshots, run `uv run packaging/test_packages.py -v` and check all 23 tests, including the native AppKit test.
+- [x] macOS 26.3.1 (Apple silicon) - on `baa95f5`, `cargo test --locked --workspace --all-features` passed 971 distinct tests, including all six new terminal tests. They covered SSH profile settings, encoding changes, wrapped selections and prompt position after resizing. The suite marked 38 tests as ignored.
+- [x] macOS - `baa95f5` passed all 23 packaging tests, including the native AppKit check for the Applications alias and verification of all screenshots linked from the installed English and Russian guides.
 - [x] macOS 26.3.1 (Apple silicon) - 0.4.6 passed 966 workspace tests and 23 packaging tests, including Foundation and AppKit. **Settings > Plugins** showed all 18 external modules loaded, including SSH and SFTP.
 - [x] macOS - 0.4.6 passed six additional tests against an isolated local OpenSSH server. They covered port forwarding, output on disconnect, SSH channel modes, SFTP transfers and deletion confirmation. Verified the preview DMG, its checksum and the app’s ad hoc signature.
 
