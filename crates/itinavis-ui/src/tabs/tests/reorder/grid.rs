@@ -142,6 +142,33 @@ async fn pane_tools_follow_the_pane_menu_without_moving_the_sidebar(cx: &mut Tes
 }
 
 #[gpui_kit::test]
+async fn single_pane_and_grid_offer_file_actions_from_the_pane_menu(cx: &mut TestAppContext) {
+    let single = Strip::new(cx, 1).await;
+    single.frame(cx, 0, |_, cx| {
+        single.workspace.update(cx, |w, cx| {
+            w.settings.bars.vertical = true;
+            cx.notify();
+        });
+    });
+    let grid = four_panes(cx).await;
+    for (strip, id) in [(&single, 0usize), (&grid, 1)] {
+        strip.frame(cx, 0, |win, cx| {
+            win.activate_window();
+            assert!(win.try_find("side-tools").is_none());
+            win.click(("tab-list", id), cx);
+        });
+        cx.run_until_parked();
+        strip.frame(cx, 150, |win, cx| {
+            assert_eq!(strip.workspace.read(cx).active, id);
+            let menu = win.within("popup-menu");
+            for key in ["shortcut-F5", "shortcut-F6", "shortcut-F7", "shortcut-F8"] {
+                assert!(menu.find(key).visible());
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
 async fn grid_dividers_move_both_axes_and_split_or_snap_a_held_segment(cx: &mut TestAppContext) {
     let strip = four_panes(cx).await;
     let panes = |cx: &mut TestAppContext| {

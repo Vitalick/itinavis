@@ -126,7 +126,7 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
     };
     let path = crate::settings::config_file("terminal-commands.json").unwrap();
     std::fs::write(
-        path,
+        &path,
         r#"{"A":"echo 1","B":"echo 2","C":"echo 3","D":"echo 4","Tools/Echo":"echo 5"}"#,
     )
     .unwrap();
@@ -172,7 +172,16 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
         .unwrap();
     };
     check(cx, true);
+    cx.update_window(window, |_, win, cx| {
+        win.press("ctrl-a", cx);
+        win.input("echo updated", cx);
+    })
+    .unwrap();
     click(cx, "pin-library");
+    click(cx, "editor.save");
+    click(cx, "ok");
+    let saved: serde_json::Value = crate::settings::read_json(&path).unwrap();
+    assert_eq!(saved["Tools/Echo"], "echo updated");
     click(cx, "empty-files");
     check(cx, false);
     let layout = |cx: &mut TestAppContext, editing| {

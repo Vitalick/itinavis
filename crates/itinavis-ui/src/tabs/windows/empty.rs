@@ -499,8 +499,45 @@ mod tests {
 
     #[gpui_kit::test]
     async fn mac_reopens_folders_in_the_active_pane_across_layouts(cx: &mut TestAppContext) {
+        check_reopen(
+            cx,
+            gpui_kit::OperatingSystem::Mac,
+            "cmd-shift-t",
+            "cmd-alt-t",
+        )
+        .await;
+    }
+
+    #[gpui_kit::test]
+    async fn windows_reopens_folders_in_the_active_pane(cx: &mut TestAppContext) {
+        check_reopen(
+            cx,
+            gpui_kit::OperatingSystem::Windows,
+            "ctrl-alt-t",
+            "ctrl-shift-t",
+        )
+        .await;
+    }
+
+    #[gpui_kit::test]
+    async fn linux_reopens_folders_in_the_active_pane(cx: &mut TestAppContext) {
+        check_reopen(
+            cx,
+            gpui_kit::OperatingSystem::Linux,
+            "ctrl-alt-t",
+            "ctrl-shift-t",
+        )
+        .await;
+    }
+
+    async fn check_reopen(
+        cx: &mut TestAppContext,
+        os: gpui_kit::OperatingSystem,
+        reopen: &str,
+        split: &str,
+    ) {
         cx.set_platform_info(gpui_kit::PlatformInfo {
-            os: gpui_kit::OperatingSystem::Mac,
+            os,
             target: gpui_kit::PlatformTarget::Native,
         });
         let dir = tempfile::tempdir().unwrap();
@@ -548,7 +585,7 @@ mod tests {
             cx.run_until_parked();
         };
         for (index, expected) in [2, 1, 0, 0].into_iter().enumerate() {
-            press("cmd-shift-t", cx);
+            press(reopen, cx);
             cx.update(|cx| {
                 let w = workspace.read(cx);
                 assert_eq!(w.active_pane(cx).folder().path, paths[expected]);
@@ -557,7 +594,7 @@ mod tests {
                 assert_eq!(w.closed.len(), expected);
             });
         }
-        press("cmd-alt-t", cx);
+        press(split, cx);
         cx.update_window(window, |_, win, cx| {
             workspace.update(cx, |w, cx| {
                 assert_eq!(w.groups.len(), 2);
@@ -571,7 +608,7 @@ mod tests {
             });
         })
         .unwrap();
-        press("cmd-shift-t", cx);
+        press(reopen, cx);
         cx.update(|cx| {
             let w = workspace.read(cx);
             assert_eq!(w.active_pane(cx).folder().path, paths[1]);

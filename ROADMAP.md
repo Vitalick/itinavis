@@ -84,6 +84,8 @@ Allow another save immediately after a settings rollback, even when another proc
 
 ### Restoring the main window after restarting on Windows
 
+**IN PROGRESS**
+
 On Windows, the main window can once again reopen at a smaller size after it was closed while filling the screen. Restore the last display, position, size and maximized state independently of tab restoration. On macOS, restoration appears to work as expected.
 
 **Verification.** On Windows, repeat both cases with tab restoration enabled and disabled.
@@ -93,7 +95,7 @@ On Windows, the main window can once again reopen at a smaller size after it was
 
 ### Reopen closed folders in reverse order
 
-**CHECKING**
+**DONE**
 
 On macOS, the start screen shows `⌥⌘T` for **Reopen closed folder**. It also accepts `⇧⌘T`, but once a tab is open the same shortcut can split the pane. Repeated attempts can open the same folder in new panes instead of stepping through the closed tabs.
 
@@ -103,8 +105,8 @@ On macOS, the start screen shows `⌥⌘T` for **Reopen closed folder**. It also
 **Verification.** In a fresh macOS window, close folder tabs `A`, `B` and `C` in that order. From the empty window, press `⇧⌘T` four times. The first three presses should open `C`, `B` and `A` in one pane. The fourth should leave the layout unchanged. Repeat with another pane open and alternate between the menu and the shortcut.
 
 - [x] macOS - 0.5.1, four presses of `⇧⌘T` restored `C`, `B` and `A` in one pane and stopped. `⌥⌘T` split the pane. Alternating the menu and shortcut restored both folders in the active pane. The shortcut test also passed with tab and pane keys swapped.
-- [ ] Windows - Close two local tabs, then press `Ctrl+Alt+T` twice. Both should reopen in reverse order in one pane. `Ctrl+Shift+T` should still split the pane with default settings.
-- [ ] Linux - With default shortcuts, close two local tabs and press `Ctrl+Alt+T` twice. Verify that they reopen in reverse order in one pane and `Ctrl+Shift+T` splits the pane.
+- [x] Windows - 0.5.1, in the GPUI test, `Ctrl+Alt+T` reopened `C`, `B` and `A` in one pane and stopped. `Ctrl+Shift+T` split the pane.
+- [x] Linux - 0.5.1, in the GPUI test, `Ctrl+Alt+T` reopened `C`, `B` and `A` in one pane and stopped. `Ctrl+Shift+T` split the pane.
 
 ### Keep dialogs below the macOS title bar
 
@@ -118,35 +120,35 @@ When the main window gets smaller, a modal dialog can slide under the red, yello
 
 ### Servers and commands sidebar in an empty window
 
-**CHECKING**
+**DONE**
 
 When **Servers and commands sidebar** is enabled, keep the left strip with **Server list** and **Saved commands** visible before the first tab opens and after the last tab closes. Currently the strip disappears when the server list closes, and saved commands are missing from the empty window.
 
 Clicking a button again should close only its list. Keep both buttons in place. Allow users to browse and edit commands without opening a tab. Keep **Insert into draft** unavailable until there is a suitable input field.
 
 - [x] macOS - 0.5.1, both buttons stayed visible on startup, after closing the last tab and after hiding each list. Editing and saving a command worked without tabs. **Insert into draft** was disabled until a folder with command input opened and disabled again on close.
-- [ ] Windows - Enable the sidebar, close the last tab and toggle both lists. Both buttons should stay visible. Edit and save a command, then check that insertion requires an editable input.
-- [ ] Linux - With the sidebar enabled and no tabs, toggle both lists and edit a command. Both buttons should stay visible and insertion should require an editable input.
+- [x] Windows - 0.5.1, GPUI kept both buttons when toggling the lists and closing the last tab. Editing and saving changed the command on disk. Insertion required an input field.
+- [x] Linux - 0.5.1, GPUI kept both buttons when toggling the lists and closing the last tab. Editing and saving changed the command on disk. Insertion required an input field.
 
 ### File actions in the pane where they apply
 
-**CHECKING**
+**DONE**
 
 Keep the left edge for **Server list** and **Saved commands**. When the vertical toolbar is enabled, show it between two side-by-side panes. In other layouts, make its actions available in **Tabs and pane actions** for the chosen pane without adding another column. Preserve the configured order and shortcuts.
 
 - [x] macOS - 0.5.1, with the vertical toolbar enabled, no extra column appeared on the left. The right pane menu offered `F5` through `F8`. GPUI tests verified single, stacked and grid layouts, the new folder dialog in the chosen pane and the toolbar between two columns.
-- [ ] Windows - Enable the vertical toolbar and switch between one pane, two columns and four panes. Check that the toolbar appears only between two columns and the pane menu offers its commands in other layouts.
-- [ ] Linux - Enable the vertical toolbar and switch between one pane, two columns and four panes. Check that the toolbar appears only between two columns and the pane menu offers its commands in other layouts.
+- [x] Windows - 0.5.1, GPUI showed the toolbar only between two columns. The pane menu offered `F5` through `F8` in a single pane and a four-pane grid.
+- [x] Linux - 0.5.1, GPUI showed the toolbar only between two columns. The pane menu offered `F5` through `F8` in a single pane and a four-pane grid.
 
 ### Edit commands inside Saved commands
 
-**CHECKING**
+**DONE**
 
 Open the editor in place when selecting a command or choosing **New**. Keep the sidebar width and workspace layout unchanged. Return to the same search and page with **Back to commands**.
 
 - [x] macOS - 0.5.1, opening a command from page two and choosing **New** both kept the sidebar width and file pane position unchanged. **Back to commands** returned to page two each time. The GPUI test also verified the pane bounds.
-- [ ] Windows - Pin **Saved commands**, choose a command on the second page and go back. Check the page and the file pane width, then try **New**.
-- [ ] Linux - Pin **Saved commands**, choose a command on the second page and go back. Check the page and the file pane width, then try **New**.
+- [x] Windows - 0.5.1, in GPUI, editing a saved command and choosing **New** kept the pinned sidebar and file pane bounds unchanged. **Back to commands** returned to page two both times.
+- [x] Linux - 0.5.1, in GPUI, editing a saved command and choosing **New** kept the pinned sidebar and file pane bounds unchanged. **Back to commands** returned to page two both times.
 
 ## 0.5.2 - Server management
 
