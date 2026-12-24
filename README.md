@@ -12,16 +12,6 @@ Itinavis is a file manager for Windows, macOS and Linux. Work with local folders
 
 If a build for your platform isn’t available yet, [build Itinavis from source](docs/BUILD.md).
 
-## Star History
-
-<a href="https://www.star-history.com/?type=date&repos=Vitalick%2Fitinavis">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=Vitalick/itinavis&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=Vitalick/itinavis&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=Vitalick/itinavis&type=date&legend=top-left" />
- </picture>
-</a>
-
 ## License
 
 Copyright © 2026 Vitalii Neumoin and Itinavis contributors.

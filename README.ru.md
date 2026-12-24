@@ -12,16 +12,6 @@ Itinavis - файловый менеджер для Windows, macOS и Linux. О�
 
 Если готовой сборки для вашей системы пока нет, [соберите Itinavis из исходников](docs/BUILD.ru.md).
 
-## История звёзд
-
-<a href="https://www.star-history.com/?type=date&repos=Vitalick%2Fitinavis">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=Vitalick/itinavis&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=Vitalick/itinavis&type=date&legend=top-left" />
-   <img alt="График истории звёзд" src="https://api.star-history.com/chart?repos=Vitalick/itinavis&type=date&legend=top-left" />
- </picture>
-</a>
-
 ## Лицензия
 
 Copyright © 2026 Vitalii Neumoin и участники проекта Itinavis.
