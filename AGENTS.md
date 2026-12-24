@@ -15,6 +15,10 @@ Before starting any task, read `private/AGENTS.md` if it exists and apply its ad
 - Name booleans for the precise state or decision they represent. Use `show_close_button` for visibility, `can_close_tab` for permission and `close_tab` for the action. Avoid ambiguous names such as `close` for a visibility flag.
 - When moving or extending existing code, check that searching by the feature's name leads to its implementation and that callers can tell what each option controls.
 
+## Interface changes
+
+Follow the [Itinavis UI style reference](docs/STYLE_REFERENCE.md) when designing or changing the interface. Preserve existing actions, settings, shortcuts and platform behavior unless a change is explicitly requested. A control missing from a mockup still needs a place in the working interface.
+
 ## Markdown
 
 - Maintain public documentation for readers in English and Russian. English is the primary version and uses the plain `.md` suffix. The full Russian version uses the same base name and ends in `.ru.md`.
