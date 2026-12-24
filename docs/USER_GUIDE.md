@@ -288,7 +288,20 @@ Click the **×** on a selected tab, middle-click it or choose **Close selected t
 
 Click **+** or choose **File > New tab** for local files, all drives, a local shell or the server list. A live SSH session also offers SFTP and SSH on the same connection. Right-click a tab or open the arrow menu to choose a local folder, connect to SSH, duplicate, name, pin or lock a tab. Pinning prevents closing. Locking keeps the folder in place. Each tab keeps its own selection, filter, navigation history and command draft.
 
-Drag a tab along the bar to reorder it, onto another pane to move it, or to an edge to split the pane. Adjacent tabs move aside to show where the tab will land. Release to commit the change. Over a tab bar, the tab itself previews its new position. Over the pane, shading shows where the content will open. Drag the dotted handle next to the tabs to move a whole pane. Drop it in the center to swap panes or at an edge to dock it. Esc cancels the drag. Drag the divider to resize. Automatic snapshots keep window positions, panes, tabs, active folders, cursor, scroll position, filters and list settings. Each restored local terminal starts a fresh shell in its last reported folder. Commands are never replayed. Saved remote tabs stay disconnected unless you select a startup profile.
+Drag a tab along the bar to reorder it, onto another pane to move it, or to an edge to split the pane. Adjacent tabs move aside to show where the tab will land. Release to commit the change. Over a tab bar, the tab itself previews its new position. Over the pane, shading shows where the content will open. Drag the dotted handle next to the tabs to move a whole pane. Drop it in the center to swap panes or at an edge to dock it. If you release a pane over the gap between panes, it stays in place. Press **Esc** to cancel a drag.
+
+**Resize four panes**
+
+If the vertical toolbar is enabled, it sits between two side-by-side panes. When you add a third pane, the toolbar moves to the left of the grid.
+
+1. Start with one pane. Choose **Window > Split side by side**, then **Local files**. Click inside each pane in turn and choose **Window > Split top and bottom**, then **Local files** or **Local terminal**.
+2. Drag the left edge of the bottom-right pane to the left, or its top edge up. The whole divider moves, resizing all four panes.
+3. To resize just two neighbors, hold the left mouse button on their shared edge until that segment lights up. Drag it and release. The other two panes keep their sizes.
+4. Hold and drag the segment back close to the adjacent divider. It snaps into line to restore the four-way junction. Double-click a divider to give adjacent panes equal space.
+
+![The highlighted divider will resize only the two panes on the right](images/workspace-en.png)
+
+Automatic snapshots keep window positions, panes, tabs, active folders, cursor, scroll position, filters and list settings. Each restored local terminal starts a fresh shell in its last reported folder. Commands are never replayed. Saved remote tabs stay disconnected unless you select a startup profile.
 
 On a restored server tab, choose **Connect** to reopen that tab using its saved profile and mode. An SFTP tab also keeps its last folder. Use **Review settings** if the profile is missing or needs changes. Other tabs stay offline.
 

@@ -17,7 +17,7 @@ impl Gestures {
         drag.hold.as_ref()?;
         let ring = gpui_kit::component::progress::ProgressCircle::new("context-progress")
             .small()
-            .with_animation("context-hold", Animation::new(HOLD), |d, t| {
+            .with_animation("context-hold", Animation::new(CONTEXT_HOLD), |d, t| {
                 d.value(t * 100.)
             });
         Some(deferred(
@@ -34,7 +34,7 @@ impl Gestures {
     }
 }
 
-const HOLD: Duration = Duration::from_millis(550);
+pub const CONTEXT_HOLD: Duration = Duration::from_millis(550);
 
 struct RightDrag {
     position: Point<Pixels>,
@@ -243,7 +243,7 @@ impl FilePane {
         self.select(i, cx);
         // Delay the first toggle until a release or a drag. A long press
         // opens the same menu as Shift+F10 without modifying any marks.
-        let timer = cx.background_executor().timer(HOLD);
+        let timer = cx.background_executor().timer(CONTEXT_HOLD);
         let path = self.entries[i].path.clone();
         let hold = cx.spawn_in(win, async move |pane, cx| {
             timer.await;

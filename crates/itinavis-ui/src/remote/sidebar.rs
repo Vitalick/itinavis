@@ -369,19 +369,6 @@ impl Workspace {
             ))
     }
 
-    pub(crate) fn server_width(&self, window: &Window) -> Pixels {
-        let bar = if self.settings.bars.rail {
-            window.rem_size() * 2.
-        } else {
-            px(0.)
-        };
-        if self.sidebar_pinned() {
-            bar + self.panel_width(window)
-        } else {
-            bar
-        }
-    }
-
     pub(crate) fn with_servers(
         &self,
         body: AnyElement,

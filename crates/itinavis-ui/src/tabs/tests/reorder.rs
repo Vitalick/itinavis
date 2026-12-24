@@ -6,6 +6,8 @@ use gpui_kit::{
 };
 use std::time::Duration;
 
+mod grid;
+
 struct Strip {
     window: AnyWindowHandle,
     workspace: Entity<Workspace>,

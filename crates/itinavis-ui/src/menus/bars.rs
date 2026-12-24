@@ -377,12 +377,12 @@ impl Workspace {
         self.settings.bars.vertical
             && self.has_toolbar(Bar::Side)
             && !self.solo
+            // A grid has no fixed center seam. Moving a segment can change
+            // the outer split axis, so keep its toolbar outside the grid.
             && matches!(
-                self.layout,
-                Layout::Split {
-                    axis: SplitAxis::Columns,
-                    ..
-                }
+                &self.layout,
+                Layout::Split { axis: SplitAxis::Columns, children }
+                    if matches!(children.as_ref(), [Layout::Pane(_), Layout::Pane(_)])
             )
     }
 

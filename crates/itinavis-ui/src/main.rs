@@ -38,7 +38,6 @@ use std::path::PathBuf;
 use terminal::Shell;
 
 use gpui_kit::{
-    base::{h_resizable, resizable_panel, v_resizable},
     component::{ActiveTheme, Disableable, IconName, Selectable, Sizable, button::ButtonVariants},
     prelude::FluentBuilder,
     *,
@@ -190,6 +189,7 @@ struct Workspace {
     layout_writer: tabs::LayoutWriter,
     closed_windows: Vec<tabs::SavedLayout>,
     layout_epoch: usize,
+    divider: Option<tabs::DividerDrag>,
     active: PaneId,
     next_id: PaneId,
     preview: Option<QuickView>,
@@ -262,6 +262,9 @@ impl Workspace {
         cx.observe_window_activation(window, |workspace, win, cx| {
             workspace.menus.cancel_alt();
             if !win.is_window_active() {
+                if workspace.divider.take().is_some() {
+                    cx.notify();
+                }
                 Self::cancel_tab_capture(win, cx);
             } else {
                 workspace.transfers.attention.clear(win);
@@ -295,6 +298,7 @@ impl Workspace {
             layout_writer: Default::default(),
             closed_windows: Vec::new(),
             layout_epoch: 0,
+            divider: None,
             active: 0,
             next_id: 1,
             preview: None,
@@ -650,6 +654,7 @@ impl Workspace {
     fn split_leaf(&mut self, id: PaneId, axis: SplitAxis) -> PaneId {
         let new_id = self.next_id;
         self.next_id += 1;
+        self.divider = None;
         self.layout.split(self.group(id), new_id, axis);
         self.groups.insert(new_id, tabs::Group::new(new_id));
         new_id
@@ -657,6 +662,7 @@ impl Workspace {
 
     fn dismiss_preview(&mut self) -> Option<PaneId> {
         let link = self.preview.take()?;
+        self.divider = None;
         if link.temporary {
             self.layout.close(link.target);
         }
@@ -688,6 +694,7 @@ impl Workspace {
     ) {
         let source = self.active;
         let group = self.group(source);
+        self.divider = None;
         // A preview belongs beside its source. Preserve any panes above or
         // below it and create a temporary column if the nearest split is rows.
         let neighbor = self
@@ -834,7 +841,8 @@ impl Workspace {
         if self.dismiss_sidebar(window, cx) {
             return;
         }
-        if cx.stop_active_drag(window) {
+        if cx.stop_active_drag(window) || self.divider.is_some() {
+            self.divider = None;
             cx.notify();
             return;
         }
@@ -863,15 +871,6 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mut area = window.viewport_size();
-        area.height -= window.rem_size() * 6.;
-        area.width -= self.server_width(window);
-        if self.settings.bars.vertical
-            && self.has_toolbar(menus::Bar::Side)
-            && !self.divider_toolbar()
-        {
-            area.width -= window.rem_size() * 2.5;
-        }
         div()
             .size_full()
             .min_h_0()
@@ -1091,17 +1090,12 @@ impl Workspace {
                 if let Some(preview) = &self.preview {
                     visible.split(self.group(self.active), preview.target, SplitAxis::Columns);
                 }
-                self.layout_view(&visible, area, None, aura, window, cx)
+                self.layout_view(&visible, None, aura, window, cx)
             } else {
                 self.layout_view(
                     &self.layout,
-                    area,
-                    self.divider_toolbar().then(|| {
-                        (
-                            self.toolbar(menus::Bar::Side, window, cx),
-                            window.rem_size() * 2.5,
-                        )
-                    }),
+                    self.divider_toolbar()
+                        .then(|| self.toolbar(menus::Bar::Side, window, cx)),
                     aura,
                     window,
                     cx,

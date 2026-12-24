@@ -59,6 +59,7 @@ pub use filter::FilterMode;
 mod context;
 mod navigation;
 mod selection;
+pub use selection::CONTEXT_HOLD;
 #[cfg(windows)]
 mod shell_menu;
 pub use navigation::Navigation;

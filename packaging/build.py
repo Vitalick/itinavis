@@ -33,6 +33,7 @@ DOCUMENTS = (
     "docs/images/font-en.png", "docs/images/font-ru.png",
     "docs/images/installer-en.png", "docs/images/installer-ru.png",
     "docs/images/update-en.png", "docs/images/update-ru.png",
+    "docs/images/workspace-en.png", "docs/images/workspace-ru.png",
     "docs/images/terminal-encodings-en.png", "docs/images/terminal-encodings-ru.png",
     "docs/images/terminal-profiles-en.png", "docs/images/terminal-profiles-ru.png",
     "crates/itinavis-cli/README.md", "crates/itinavis-cli/README.ru.md",

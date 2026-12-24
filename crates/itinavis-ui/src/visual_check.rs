@@ -1,6 +1,7 @@
 //! Manual Windows checks. The snapshot test reads a hidden D3D11 target.
 //! The input test opens one visible sample window and lets Windows paint it.
 mod browser;
+mod grid;
 mod input;
 mod strip;
 use crate::{Settings, Workspace, bind_keys, settings::Appearance};
@@ -27,7 +28,45 @@ impl FileSource for Examples {
     }
 
     fn list(&self, path: &Path) -> io::Result<Vec<Entry>> {
-        let names = if path.starts_with("/Материалы") {
+        let names = if path.starts_with("/Projects") {
+            [
+                "Assets",
+                "Design",
+                "Notes",
+                "Tests",
+                "CHANGELOG.md",
+                "Cargo.toml",
+                "README.md",
+                "build.rs",
+                "config.json",
+                "index.html",
+                "layout.rs",
+                "main.rs",
+                "palette.css",
+                "report.pdf",
+                "settings.toml",
+                "test.py",
+            ]
+        } else if path.starts_with("/Assets") {
+            [
+                "Archive",
+                "Photos",
+                "Sources",
+                "Templates",
+                "Brief.pdf",
+                "Budget.xlsx",
+                "Cover.png",
+                "Design.fig",
+                "Docs.pdf",
+                "Logo.svg",
+                "Notes.md",
+                "Palette.json",
+                "Plan.xlsx",
+                "Project.zip",
+                "Slides.pdf",
+                "Tasks.md",
+            ]
+        } else if path.starts_with("/Материалы") {
             [
                 "Архив",
                 "Исходники",

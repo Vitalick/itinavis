@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.5.x | Workspace, connections, editor and disk usage | [0.5.1](#051---workspace-layout) **IN PROGRESS** · [0.5.2](#052---server-management) · [0.5.3](#053---terminal-controls) · [0.5.4](#054---editor-and-disk-usage-improvements) · [0.5.5](#055---documentation-and-screenshots) |
+| 0.5.x | Workspace, connections, editor and disk usage | [0.5.1](#051---workspace-layout) **CHECKING** · [0.5.2](#052---server-management) · [0.5.3](#053---terminal-controls) · [0.5.4](#054---editor-and-disk-usage-improvements) · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 
@@ -14,13 +14,18 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 ## 0.5.1 - Workspace layout
 
-**IN PROGRESS**
+**CHECKING**
 
 ### Pane layout and dividers
+
+**DONE**
 
 - Arrange file panes and terminals in a single grid with uniform spacing and aligned dividers. Use [GPUI Kit Grid Layout](https://gpui-kit.com/component/grid-layout/) as a reference. Panes must fill the workspace. Reject drops that would leave a gap and restore the original layout on release.
 - Where four panes meet, dragging a divider should move the whole line and resize all four panes by default. Allow the lower-right pane to grow leftward or upward by dragging its left or top edge.
 - Briefly hold the left mouse button before dragging to highlight and move only the divider segment between two panes. Use the same hold gesture as for the context menu in right-button selection mode. When the segment comes close to the adjoining divider, snap them back into alignment to restore the four-way junction.
+
+- [x] Windows - 0.5.1, with the vertical toolbar enabled, moved both lines of a four-pane grid and snapped a held segment back into place. A drop in a gap and Escape preserved the layout. Splitting during a drag kept the new pane.
+- [x] Linux - 0.5.1, with the vertical toolbar enabled, moved both lines of a four-pane grid and snapped a held segment back into place. A drop in a gap and Escape preserved the layout. Splitting during a drag kept the new pane.
 
 ### Smooth scrolling for tabs and drive tiles
 

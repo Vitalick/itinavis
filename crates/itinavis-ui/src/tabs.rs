@@ -16,6 +16,7 @@ pub(crate) use persistence::{
     LayoutWriter, Resume, ResumeView, SavedLayout, WindowPlacement, initial_bounds,
 };
 mod strip;
+pub(crate) use strip::DividerDrag;
 #[cfg(test)]
 mod tests;
 mod windows;

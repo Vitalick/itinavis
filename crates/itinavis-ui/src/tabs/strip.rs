@@ -21,7 +21,10 @@ struct Badge {
 }
 
 mod crossing;
+mod divider;
 mod equalize;
+mod grid;
+pub(crate) use divider::DividerDrag;
 #[cfg(windows)]
 mod placeholder;
 mod receive;
@@ -32,9 +35,9 @@ use surface::TabFace;
 
 struct LayoutFrame<'a> {
     aura: Option<&'a Arc<RenderImage>>,
-    root: &'a Layout,
-    extent: Entity<Cell<Option<Size<Pixels>>>>,
-    ratios: Rc<RefCell<BTreeMap<PaneId, f32>>>,
+    grid: Rc<grid::Grid>,
+    viewport: Rc<Cell<Bounds<Pixels>>>,
+    ratios: &'a grid::Ratios,
     isolated: bool,
 }
 
@@ -1518,34 +1521,39 @@ impl Workspace {
     pub(crate) fn layout_view(
         &self,
         layout: &Layout,
-        area: Size<Pixels>,
-        toolbar: Option<(AnyElement, Pixels)>,
+        toolbar: Option<AnyElement>,
         aura: Option<&Arc<RenderImage>>,
         win: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        // The viewport estimate excludes neither all toolbars nor all optional
-        // panels. Use the actual split bounds when rebuilding after a reset.
-        let extent = win.use_keyed_state("workspace-split-extent", cx, |_, _| Cell::new(None));
-        if matches!(layout, Layout::Pane(_)) {
-            extent.read(cx).set(None);
-        }
-        let area = extent.read(cx).get().unwrap_or(area);
+        let isolated = self.solo || self.active_pane(cx).activity_expanded(cx);
+        let (layout, ratios) = self
+            .divider
+            .as_ref()
+            .filter(|drag| drag.applies(self.layout_epoch, isolated))
+            .and_then(|drag| drag.preview.as_ref())
+            .map_or((layout, &self.ratios), |(layout, ratios, _)| {
+                (layout, ratios)
+            });
         let frame = LayoutFrame {
             aura,
-            root: layout,
-            extent,
-            ratios: Rc::default(),
-            isolated: self.solo || self.active_pane(cx).activity_expanded(cx),
+            ratios,
+            isolated,
+            grid: Rc::new(grid::Grid::new(layout, ratios)),
+            viewport: Rc::default(),
         };
-        self.layout_branch(layout, area, toolbar, &frame, win, cx)
+        let body = self.layout_branch(layout, toolbar, &frame, win, cx);
+        if matches!(layout, Layout::Pane(_)) {
+            body
+        } else {
+            self.grid_surface(&frame, body, cx)
+        }
     }
 
     fn layout_branch(
         &self,
         layout: &Layout,
-        area: Size<Pixels>,
-        mut toolbar: Option<(AnyElement, Pixels)>,
+        toolbar: Option<AnyElement>,
         frame: &LayoutFrame<'_>,
         win: &mut Window,
         cx: &mut Context<Self>,
@@ -1554,151 +1562,45 @@ impl Workspace {
         match layout {
             Layout::Split { axis, children } => {
                 let key = children[1].first();
-                let id = SharedString::from(format!("split-{}-{key}", self.layout_epoch));
-                let horizontal = *axis == SplitAxis::Columns;
-                let group = if horizontal {
-                    h_resizable(id)
-                } else {
-                    v_resizable(id)
+                let columns = *axis == SplitAxis::Columns;
+                let ratio = frame.ratios.get(&key).copied().unwrap_or(0.5);
+                let mut child = |index: usize| {
+                    let pane = &children[index];
+                    div()
+                        .size_full()
+                        .min_w_0()
+                        .min_h_0()
+                        .overflow_hidden()
+                        .when(matches!(pane, Layout::Pane(_)), |d| d.p_0p5())
+                        .child(self.layout_branch(pane, None, frame, win, cx))
                 };
-                let ratio = self.ratios.get(&key).copied();
-                let edge = Rc::new(Cell::new(None));
-                let measured = edge.clone();
-                let owner = cx.weak_entity();
-                let panels = group
-                    .on_resize(move |state, _, cx| {
-                        if let [a, b] = state.read(cx).sizes().as_slice()
-                            && *a + *b > px(0.)
-                        {
-                            let frac = f32::from(*a) / f32::from(*a + *b);
-                            let _ = owner.update(cx, |w, _| {
-                                w.ratios.insert(key, frac.clamp(0.05, 0.95));
-                            });
-                        }
-                    })
-                    .children(children.iter().enumerate().map(|(ix, child)| {
-                        let mut area = area;
-                        let fraction = ratio.unwrap_or(0.5);
-                        let share = if ix == 0 { fraction } else { 1. - fraction };
-                        let span = if horizontal {
-                            &mut area.width
-                        } else {
-                            &mut area.height
-                        };
-                        *span *= share;
-                        let initial = *span;
-                        let tools = if ix == 1 { toolbar.take() } else { None };
-                        let child =
-                            if let Some((tools, width)) = tools {
-                                area.width = (area.width - width).max(px(0.));
-                                div()
-                                    .size_full()
-                                    .flex()
-                                    .child(tools)
-                                    .child(div().min_w_0().flex_1().h_full().child(
-                                        self.layout_branch(child, area, None, frame, win, cx),
-                                    ))
-                                    .into_any_element()
-                            } else {
-                                self.layout_branch(child, area, None, frame, win, cx)
-                            };
-                        let child = if ix == 1 {
-                            let measured = measured.clone();
-                            div()
-                                .id(("split-second", key))
-                                .test_support()
-                                .size_full()
-                                .on_prepaint(move |bounds, _, _| {
-                                    measured.set(Some(if horizontal {
-                                        bounds.left()
-                                    } else {
-                                        bounds.top()
-                                    }));
-                                })
-                                .child(child)
-                                .into_any_element()
-                        } else {
-                            child
-                        };
-                        resizable_panel()
-                            .when(
-                                ix == 0 && ratio.is_some_and(|r| (r - 0.5).abs() > f32::EPSILON),
-                                |panel| panel.size(initial),
-                            )
-                            .child(child)
-                    }));
-                // The native handle occludes its parent. Install a normal (non-blocking)
-                // hitbox just over the seam after the panels have prepainted. Dragging
-                // still reaches the handle and later popups retain priority.
-                let workspace = cx.weak_entity();
-                let outer = std::ptr::eq(frame.root, layout).then(|| frame.extent.clone());
-                let measured_ratios = frame.ratios.clone();
-                let current = frame.ratios.clone();
-                let isolated = frame.isolated;
-                let reset = canvas(
-                    move |mut bounds, win, cx| {
-                        if let Some(extent) = outer {
-                            extent.read(cx).set(Some(bounds.size));
-                        }
-                        let coord = edge.get()?;
-                        let (offset, span) = if horizontal {
-                            (coord - bounds.left(), bounds.size.width)
-                        } else {
-                            (coord - bounds.top(), bounds.size.height)
-                        };
-                        if span > px(0.) {
-                            let ratio = f32::from(offset) / f32::from(span);
-                            measured_ratios
-                                .borrow_mut()
-                                .insert(key, ratio.clamp(0.05, 0.95));
-                        }
-                        if horizontal {
-                            bounds.origin.x = coord - px(4.);
-                            bounds.size.width = px(9.);
-                        } else {
-                            bounds.origin.y = coord - px(4.);
-                            bounds.size.height = px(9.);
-                        }
-                        Some(win.insert_hitbox(bounds, HitboxBehavior::Normal))
-                    },
-                    move |_, hit, win, _| {
-                        let Some(hit) = hit else {
-                            return;
-                        };
-                        win.on_mouse_event(move |event: &MouseDownEvent, phase, win, cx| {
-                            if phase.capture()
-                                && event.button == MouseButton::Left
-                                && event.click_count == 2
-                                && hit.is_hovered_at(event.position, win)
-                            {
-                                let _ = workspace.update(cx, |w, cx| {
-                                    if isolated {
-                                        // The temporary viewer seam can be the reverse
-                                        // of a split in the hidden workspace.
-                                        w.ratios.insert(key, 0.5);
-                                    } else {
-                                        w.ratios.extend(current.borrow().iter());
-                                        equalize::adjacent(&w.layout, key, &mut w.ratios);
-                                    }
-                                    w.layout_epoch += 1;
-                                    cx.notify();
-                                });
-                                win.prevent_default();
-                                cx.stop_propagation();
-                            }
-                        });
-                    },
-                )
-                .absolute()
-                .inset_0()
-                .size_full();
+                let first = child(0);
+                let second = child(1);
                 div()
-                    .relative()
-                    .size_full()
                     .id(("workspace-split", key))
                     .test_support()
-                    .child(panels)
-                    .child(reset)
+                    .size_full()
+                    .relative()
+                    .flex()
+                    .when(!columns, |d| d.flex_col())
+                    .child(
+                        first
+                            .flex_none()
+                            .when(columns, |d| d.w(relative(ratio)))
+                            .when(!columns, |d| d.h(relative(ratio))),
+                    )
+                    .child(
+                        div()
+                            .id(("split-second", key))
+                            .test_support()
+                            .min_w_0()
+                            .min_h_0()
+                            .flex_1()
+                            .flex()
+                            .children(toolbar)
+                            .child(second.flex_1()),
+                    )
+                    .child(self.divider_handle(key, *axis, ratio, frame, cx))
                     .into_any_element()
             }
             Layout::Pane(group) => {
@@ -1797,7 +1699,7 @@ impl Workspace {
                 let slot = &self.files[&id];
                 let areas = self.window_areas.clone();
                 let dragging = Badge::active(group, win, cx);
-                // Split ratios are committed on mouse-up. The actual pane width
+                // The actual pane width
                 // already reflects the live divider, sidebar and toolbar layout.
                 let owner = cx.entity();
                 let strip = || {
