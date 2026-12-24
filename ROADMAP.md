@@ -100,17 +100,23 @@ On macOS, the start screen shows `⌥⌘T` for **Reopen closed folder**. It also
 
 **Verification.** In a fresh macOS window, close folder tabs `A`, `B` and `C` in that order. From the empty window, press `⇧⌘T` four times. The first three presses should open `C`, `B` and `A` in one pane. The fourth should leave the layout unchanged. Repeat with another pane open and alternate between the menu and the shortcut.
 
+- [ ] macOS - 0.5.1, four presses of `⇧⌘T` opened four panes showing `C`. **Window → Reopen closed folder** then restored `B`, but the next press opened another pane showing `B`. Retest the order and pane count after the fix.
+
 ### Keep dialogs below the macOS title bar
 
 When the main window gets smaller, a modal dialog can slide under the red, yellow and green window controls. Keep the dialog within the area below the title bar as the window resizes. Leave the system controls visible. If space runs out, scroll the dialog content and keep the title and action buttons in reach.
 
 **Verification.** On macOS, open **Settings**, reduce the window height to the minimum and enlarge it again. Repeat with the window already small when opening the dialog. The title and buttons should stay clear of the system controls, and the last setting should remain reachable.
 
+- [ ] macOS - 0.5.1, at 760 × 480 the top edge of **Settings** overlapped the title bar both after resizing and on reopening. **Tabs and shortcuts** scrolled to the last row with the action buttons visible. Retest the top edge in both cases.
+
 ### Servers and commands sidebar in an empty window
 
 When **Servers and commands sidebar** is enabled, keep the left strip with **Server list** and **Saved commands** visible before the first tab opens and after the last tab closes. Currently the strip disappears when the server list closes, and saved commands are missing from the empty window.
 
 Clicking a button again should close only its list. Keep both buttons in place. Allow users to browse and edit commands without opening a tab. Keep **Insert into draft** unavailable until there is a suitable input field.
+
+- [ ] macOS - 0.5.1, closing the last tab with the sidebar enabled hid both buttons. Opening **Server list** from the start screen restored only its own button. Closing the list hid the strip again. Check that both buttons stay visible throughout.
 
 ## 0.5.2 - Server management
 
