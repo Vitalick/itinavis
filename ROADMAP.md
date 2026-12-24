@@ -18,7 +18,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 ### Windows installation scope
 
-**CHECKING**
+**DONE**
 
 The MSI currently installs Itinavis for all users. For a new installation, start the wizard without elevation and offer two options before choosing a folder.
 
@@ -34,7 +34,7 @@ Show the rights requirement next to each option. Request elevation through Windo
 Run the 0.5.0 MSI over an existing 0.4.x installation for all users. The **Just for me** default applies only to new installations. Check that there is still one copy and that another account can launch the updated version.
 
 - [x] Windows Sandbox - 0.5.0 quick install used the current user's Programs folder and private Start menu. An all-users 0.4.6 in a custom folder upgraded in place with one registered 0.5.0 and the same SSH and SFTP plugins. A second non-admin account ran the upgraded 0.5.1 test UI and the CLI reported 18 available modules.
-- [ ] Windows - with a non-elevated account, cancel and approve UAC on the all-users screen, confirm the selection survives and the next step needs no second prompt. UAC is disabled in this sandbox.
+- [x] Windows - in a 0.5.0 test MSI with a separate upgrade code and installation blocked, declining UAC kept the original wizard open. Approving the next prompt restored **For all users**. **Next** opened the folder and component page without another prompt.
 
 ### Windows installer
 
@@ -90,7 +90,7 @@ On the publishing computer, `verify` signs all four packages in temporary storag
 
 ### Checking stable releases and confirming an update
 
-**CHECKING**
+**DONE**
 
 Check the primary update server and [GitHub releases](https://github.com/Vitalick/itinavis/releases) in parallel at startup and through **Help > Check for updates**. Show the installed version and a permanent link to the repository in **About Itinavis**.
 
@@ -125,14 +125,14 @@ Check the primary update server and [GitHub releases](https://github.com/Vitalic
 - [x] macOS Apple Silicon - in 0.5.0 installed from the DMG, Help > Check for updates reported no newer GitHub release. The accessibility tree exposed the installed version and status. No update button appeared next to Search.
 - [x] macOS Apple Silicon - 0.5.0 blocked an update with a portable profile inside the app. After moving the profile outside and launching with `--workspace`, About installed a signed local 0.5.1 DMG. The same path, two tabs, marker file, plugin settings and disabled FTP survived the restart.
 - [x] macOS Apple Silicon - the title bar also updated 0.5.0 to the signed local 0.5.1. The English interface, dark theme and all 29 module states persisted. Missing and invalid signatures left all 25 app files unchanged and the errors were accessible in macOS.
-- [ ] Windows - with the updated 0.5.0 UI, use a screen reader in About to check the installed version, the update result and the error for an invalid signature.
-- [ ] Linux - with the updated 0.5.0 UI, use a screen reader in About to check the installed version, the update result and the error for an invalid signature.
+- [x] Windows Sandbox - in the 0.5.0 portable test build from `fb309f9`, Narrator navigated to the installed version, available update and signature error in About. The UI Automation tree exposed the complete messages.
+- [x] Linux x64 - with the 0.5.0 AppImage from `fb309f9`, Orca generated speech for the installed version, the update result and the verification error in About using the live AT-SPI tree.
 - [x] macOS Apple Silicon - in `4bb548f`, a portable profile inside the app blocked startup and manual checks before either server was contacted. The warning was accessible, no installation action appeared and all 25 app files were unchanged.
 - [x] macOS Apple Silicon - with GitHub returning HTTP 503, `4bb548f` rejected a bad index signature and a modified DMG without changing the app. Retrying in About installed the signed test DMG over HTTPS and restarted 0.5.1 with the same external profile, both tabs and all 29 module states. The macOS accessibility tree exposed the error, progress and final status.
 - [x] macOS Apple Silicon - 0.5.0 moved the embedded portable profile beside the app. The backup and migrated files matched the original. With GitHub unavailable, the signed test DMG restarted 0.5.1 with both tabs and all 29 module states unchanged. FTP was still disabled in Settings and the CLI. A conflict test preserved both profiles.
 - [x] macOS Apple Silicon - in 0.5.0, scrolled the full bilingual GitHub description and cancelled without downloading the DMG. An invalid metadata signature hid the install action. With signed metadata, About showed English notes in the dark theme and Russian notes in the light theme. Confirmed from About and next to Search. Both restarts reported 0.5.1 and matched the binary in the image. A simulated version mismatch showed an error.
-- [ ] Windows - check the signed per-version metadata, localized website notes and full GitHub description in English and Russian. On portable and MSI installations, cancel before download, then confirm and verify the success message after restart.
-- [ ] Linux - check the signed per-version metadata, localized website notes and full GitHub description in English and Russian. Cancel before download, then confirm the AppImage update and verify the success message after restart.
+- [x] Windows Sandbox - in 0.5.0 test builds from `fb309f9`, checked signed website notes in English and Russian, both languages together on GitHub, and rejected invalid metadata and modified ZIP contents. Cancelling skipped the package download. Portable ZIP and per-user MSI updates restarted 0.5.1 and confirmed success. The profile, custom MSI folder, SSH and SFTP plugins and desktop-only shortcut were preserved.
+- [x] Linux x64 - the 0.5.0 AppImage test build from `fb309f9` showed signed website notes in English and Russian and both languages together for GitHub. Cancellation skipped the package download. Invalid metadata blocked installation. Both sources restarted the signed 0.5.1 build with the success message, mode 0751 and unchanged profile and FTP selection.
 
 ## 0.5.1 - Workspace layout
 
