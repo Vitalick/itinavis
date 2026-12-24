@@ -71,13 +71,13 @@ Allow selecting a group of files and folders by dragging from empty space in a f
 
 ### Retry saving file associations after a rollback
 
-**CHECKING**
+**DONE**
 
 Allow another save immediately after a settings rollback, even when another process still holds a duplicate of the lock file handle. Keep concurrent saves blocked until the first change is complete and preserve edits made outside Itinavis.
 
 - [x] Windows - 0.5.1, all eight association tests passed. A second save was blocked during the change and succeeded immediately after rollback with a duplicate handle still open.
 - [x] Linux - 0.5.1, reproduced `WouldBlock` after rollback with a duplicate handle. All eight association tests passed after explicitly releasing the lock.
-- [ ] macOS - run `cargo test --locked -p itinavis-ui preferences::associations::tests`. Check that all eight tests pass, including the immediate retry after rollback with a duplicate handle.
+- [x] macOS - 0.5.1, all eight association tests passed. A concurrent save was blocked until rollback and succeeded immediately afterward while a duplicate handle remained open.
 
 ### Restoring the main window after restarting on Windows
 
