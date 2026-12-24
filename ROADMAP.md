@@ -6,133 +6,11 @@ For features available today, see the [user guide](docs/USER_GUIDE.md).
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.5.x | Installation, updates, workspace, connections, editor and disk usage | [0.5.0](#050---installation-and-updates) **CHECKING** · [0.5.1](#051---workspace-layout) · [0.5.2](#052---server-management) · [0.5.3](#053---terminal-controls) · [0.5.4](#054---editor-and-disk-usage-improvements) · [0.5.5](#055---documentation-and-screenshots) |
+| 0.5.x | Workspace, connections, editor and disk usage | [0.5.1](#051---workspace-layout) · [0.5.2](#052---server-management) · [0.5.3](#053---terminal-controls) · [0.5.4](#054---editor-and-disk-usage-improvements) · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 
 [Possible issues](#possible-issues) · [Plans without a target version](#plans-without-a-target-version)
-
-## 0.5.0 - Installation and updates
-
-**CHECKING**
-
-### Windows installation scope
-
-**DONE**
-
-The MSI currently installs Itinavis for all users. For a new installation, start the wizard without elevation and offer two options before choosing a folder.
-
-| Option | Administrator rights | Default folder |
-| --- | --- | --- |
-| **Just for me** (default) | Not required | `%LOCALAPPDATA%\Programs\Itinavis` |
-| **For all users** | Required | `%ProgramFiles%\Itinavis` |
-
-Show the rights requirement next to each option. Request elevation through Windows User Account Control (UAC) only when the user selects **For all users** and clicks **Next**. On approval, restart the wizard with administrator rights on the same screen, keeping **For all users** selected. If the user cancels the prompt, leave the original wizard open so they can choose **Just for me**.
-
-**Verification.** On a clean system, complete the default installation without a UAC prompt. Check that only the current user sees the shortcuts. Start again on a clean system, select **For all users** and click **Next**. Cancel the prompt, then retry and approve it. Check that the wizard returns to the same screen with the selection intact and that **Next** proceeds without a second prompt. After installation, launch Itinavis from another account.
-
-Run the 0.5.0 MSI over an existing 0.4.x installation for all users. The **Just for me** default applies only to new installations. Check that there is still one copy and that another account can launch the updated version.
-
-- [x] Windows Sandbox - 0.5.0 quick install used the current user's Programs folder and private Start menu. An all-users 0.4.6 in a custom folder upgraded in place with one registered 0.5.0 and the same SSH and SFTP plugins. A second non-admin account ran the upgraded 0.5.1 test UI and the CLI reported 18 available modules.
-- [x] Windows - in a 0.5.0 test MSI with a separate upgrade code and installation blocked, declining UAC kept the original wizard open. Approving the next prompt restored **For all users**. **Next** opened the folder and component page without another prompt.
-
-### Windows installer
-
-**DONE**
-
-Give the installer a consistent Itinavis design, from the welcome screen through completion. Use the Itinavis logo, readable headings and consistent spacing. Make the primary action easy to find on each screen. Support light and dark themes and localize the installer in English and Russian.
-
-- Offer a quick installation with recommended settings and a custom installation. Show the proposed folder and components before installation starts.
-- In the custom installer, briefly describe each plugin and identify dependencies selected automatically.
-- During setup explain what Windows Installer is checking, display elapsed time while waiting and show the current file and actual progress when copying.
-- Include the Visual C++ runtime in the portable ZIP. In the MSI wizard, offer to install the system runtime only if it is missing.
-- Offer **Launch Itinavis** on the final screen, unchecked by default. In-app updates restart automatically.
-- Let MSI upgrades reuse the installation scope, folder, plugin selection and user settings without repeating the setup wizard.
-
-**Verification.** Test quick and custom installation in both languages and themes. Install to a custom folder with a subset of plugins, then upgrade. Check the installation scope, folder, installed plugins, shortcut choice and profile after launch.
-
-- [x] Windows Sandbox - 0.5.0 quick and custom screens in English and Russian, both themes, folder, components, progress and finish. The selected launch option started the installed executable.
-- [x] Windows Sandbox - on a clean system the 0.5.0 wizard downloaded and verified Visual C++ x64. Microsoft setup completed, the offer disappeared and Finish without Launch left Itinavis closed.
-- [x] Windows Sandbox - the 0.5.1 test upgrade showed elapsed time during a two-minute Windows policy check, then disk checks, removal, filenames, shortcut creation, registration and Finish. No MSI placeholders appeared.
-
-### Optional Start menu shortcut
-
-**DONE**
-
-The Windows installer currently always adds Itinavis to the Start menu. Add a **Create a Start menu shortcut** checkbox next to the desktop shortcut option. Keep it checked by default and let users choose each shortcut independently. Preserve both choices during MSI upgrades.
-
-**Verification.** For both **Just for me** and **For all users**, install Itinavis with a desktop shortcut only. Upgrading should leave the Start menu shortcut absent. Repeat with only the Start menu shortcut selected.
-
-- [x] Windows Sandbox - a per-user 0.5.0 to 0.5.1 test upgrade kept only the desktop shortcut. A repeat per-user 0.5.0 install kept only the Start menu shortcut. The all-users 0.5.0 to 0.5.1 upgrade kept only the shared Start menu entry.
-- [x] Windows Sandbox - reinstalling the all-users test MSI 0.5.1 with a new product code preserved just the public desktop shortcut, the custom folder, SSH and SFTP. Both Start menus remained empty.
-
-### Signing the Windows installer
-
-**DONE**
-
-Add a Windows code signature to the MSI. Until a publicly trusted code signing certificate is available, use a self-signed Itinavis code signing certificate. Sign the MSI before calculating its SHA-256 checksum and generating the update signature. Both must cover the final file.
-
-**Verification.** Build the MSI and open **Properties > Digital Signatures**. Check that the Itinavis signature is present and that Windows validates it on a test PC that trusts the certificate.
-
-- [x] Windows Sandbox - 0.5.0 MSI Properties > Digital Signatures showed Itinavis and SHA-256. After trusting the test certificate only in the sandbox, Windows reported a valid signature.
-
-### Signed builds
-
-**CHECKING**
-
-Publish a signature for each update package (DMG, AppImage, portable ZIP and MSI) on GitHub Releases. Before installation, verify the signature against a trusted Itinavis key. If the signature is missing or invalid, keep the current installation and explain why the update stopped.
-
-On the publishing computer, `verify` signs all four packages in temporary storage and checks the signatures offline. Before publishing, `publish` automatically downloads the GitHub draft, verifies each signature and compares all eight files with the local copies. For MSI, verify the update signature independently of whether Windows trusts the installer certificate.
-
-- [x] Windows, Linux and macOS - 0.5.0 packaging tests rejected missing or incorrect signatures for all four draft packages and a renamed signed MSI.
-- [x] Windows, Linux and macOS - 0.5.0 packaging tests verified all four temporary signatures, rejected a missing or mismatched key and checked existing signatures with the public key alone. A corrupted DMG signature in the simulated GitHub download blocked publication.
-- [ ] Release host - once the 0.5.0 tag and builds are ready, run `uv run packaging/distribute.py verify v0.5.0` and look for `4 update signatures`. During the release, confirm that `publish` verifies the GitHub draft automatically before making it public.
-
-### Checking stable releases and confirming an update
-
-**DONE**
-
-Check the primary update server and [GitHub releases](https://github.com/Vitalick/itinavis/releases) in parallel at startup and through **Help > Check for updates**. Show the installed version and a permanent link to the repository in **About Itinavis**.
-
-- Use the newest verified release. Prefer the primary server when versions match. If one source fails, use the other. Require HTTP 2xx, a nonempty stable release list, a matching package and a valid signature. On the primary server, sign the compact version and branch index and each release's metadata separately.
-
-- Compare stable `vX.Y.Z` versions numerically across release branches and pages. Ignore drafts, prereleases, Preview, RC and unrelated names, regardless of GitHub's Latest label or publication date.
-- Show what changed before installation. Display the full GitHub release description or the signed website notes in the selected language. Let the user scroll and copy the notes.
-- Offer **Update to {version}** next to Search for the newest stable release. With a matching package and signature, show the same button in **About Itinavis**. Open the change list from either button. Download only after **Install and restart**. After restart, show success only when the running version matches the confirmed version.
-- If the package layout changes or files are unavailable, show the version and **Open release**. Never silently substitute a different build. If the check itself fails, offer a retry and **GitHub releases**. Keep the existing installation if verification fails.
-
-| Platform | Update method |
-| --- | --- |
-| macOS | On Apple silicon, download the ARM64 DMG and replace the installed `.app` bundle in place. Keep portable data beside the bundle. Back up the old embedded portable profile before moving it, without overwriting another profile. |
-| Linux | Replace the current AppImage with the build for the detected architecture and preserve execute permissions. |
-| Windows portable | Extract the portable ZIP and update the application files in the same folder, preserving the portable profile and user data. |
-| Windows MSI | Run the MSI upgrade automatically without repeating the setup wizard. Keep the installation scope, folder, plugin selection and both shortcut preferences. Windows may request elevation for an all-users installation. |
-
-**Verification.** For each package type, install 0.5.0 manually over the previous release, then use **Update** to install a newer test build. After restart, check the version, profile and plugin selection.
-
-- Repeat the in-app update from fresh 0.5.0 MSI installations for **Just for me** and **For all users**. Choose a custom folder and a subset of plugins. Check that the scope, folder, plugin selection and both shortcut preferences stay the same.
-- Try a package with a missing signature and one with an invalid signature. In both cases the updater must stop before replacing files and the installed version must still start.
-
-- [x] Linux x64 - 0.4.6 to 0.5.0 AppImage, then a signed local 0.5.1 from Search and About under Xvfb. Both relaunched with mode 0751, the same profile and FTP disabled. Missing and bad signatures left the image unchanged.
-- [x] Windows Sandbox - the per-user MSI update worker installed a signed local 0.5.1 over 0.5.0 and restarted in the same custom folder with 18 modules, private desktop shortcut and unchanged profile data.
-- [x] Windows Sandbox - all-users 0.5.0 upgraded to a signed local 0.5.1, preserving the custom folder, 18 modules, public Start shortcut and profile. Both MSI tests invoked the update worker from the test build.
-- [x] Windows Sandbox - portable 0.4.6 to 0.5.0 to 0.5.1 without a system runtime kept data and disabled FTP. Search and Help > Check for updates > Update both restarted the portable app. Missing and invalid signatures left the installation unchanged.
-- [x] Windows, Linux and macOS - 0.5.0 tests selected the highest stable version across pages, skipped drafts, Preview and RC, and offered a manual link for missing, mismatched or unsigned assets. Incomplete queries did not produce an install action.
-- [x] Linux x64 - the 0.5.0 AppImage showed Update to 0.5.1 for both a complete and an incomplete test release. Confirmed the repository, release and releases list URLs, recovery after a malformed response, and an unchanged image after an invalid signature.
-- [x] Windows, Linux and macOS - 0.5.0 tests used two local HTTP sources. The higher signed version won, the primary server won ties, and an identical package on GitHub covered a failed download. Empty indexes, HTTP errors, missing assets and bad signatures never enabled an unverified installation.
-- [x] Linux x64 - with a simulated GitHub HTTP 503 response, the 0.5.0 AppImage verified the test server's signed index and package, installed 0.5.1 from the title bar and relaunched with mode 0751 and FTP disabled.
-- [x] macOS Apple Silicon - manually replacing 0.4.6 with 0.5.0 kept both tabs, the external profile and all 29 module states, including disabled FTP.
-- [x] macOS Apple Silicon - in 0.5.0 installed from the DMG, Help > Check for updates reported no newer GitHub release. The accessibility tree exposed the installed version and status. No update button appeared next to Search.
-- [x] macOS Apple Silicon - 0.5.0 blocked an update with a portable profile inside the app. After moving the profile outside and launching with `--workspace`, About installed a signed local 0.5.1 DMG. The same path, two tabs, marker file, plugin settings and disabled FTP survived the restart.
-- [x] macOS Apple Silicon - the title bar also updated 0.5.0 to the signed local 0.5.1. The English interface, dark theme and all 29 module states persisted. Missing and invalid signatures left all 25 app files unchanged and the errors were accessible in macOS.
-- [x] Windows Sandbox - in the 0.5.0 portable test build from `fb309f9`, Narrator navigated to the installed version, available update and signature error in About. The UI Automation tree exposed the complete messages.
-- [x] Linux x64 - with the 0.5.0 AppImage from `fb309f9`, Orca generated speech for the installed version, the update result and the verification error in About using the live AT-SPI tree.
-- [x] macOS Apple Silicon - in `4bb548f`, a portable profile inside the app blocked startup and manual checks before either server was contacted. The warning was accessible, no installation action appeared and all 25 app files were unchanged.
-- [x] macOS Apple Silicon - with GitHub returning HTTP 503, `4bb548f` rejected a bad index signature and a modified DMG without changing the app. Retrying in About installed the signed test DMG over HTTPS and restarted 0.5.1 with the same external profile, both tabs and all 29 module states. The macOS accessibility tree exposed the error, progress and final status.
-- [x] macOS Apple Silicon - 0.5.0 moved the embedded portable profile beside the app. The backup and migrated files matched the original. With GitHub unavailable, the signed test DMG restarted 0.5.1 with both tabs and all 29 module states unchanged. FTP was still disabled in Settings and the CLI. A conflict test preserved both profiles.
-- [x] macOS Apple Silicon - in 0.5.0, scrolled the full bilingual GitHub description and cancelled without downloading the DMG. An invalid metadata signature hid the install action. With signed metadata, About showed English notes in the dark theme and Russian notes in the light theme. Confirmed from About and next to Search. Both restarts reported 0.5.1 and matched the binary in the image. A simulated version mismatch showed an error.
-- [x] Windows Sandbox - in 0.5.0 test builds from `fb309f9`, checked signed website notes in English and Russian, both languages together on GitHub, and rejected invalid metadata and modified ZIP contents. Cancelling skipped the package download. Portable ZIP and per-user MSI updates restarted 0.5.1 and confirmed success. The profile, custom MSI folder, SSH and SFTP plugins and desktop-only shortcut were preserved.
-- [x] Linux x64 - the 0.5.0 AppImage test build from `fb309f9` showed signed website notes in English and Russian and both languages together for GitHub. Cancellation skipped the package download. Invalid metadata blocked installation. Both sources restarted the signed 0.5.1 build with the success message, mode 0751 and unchanged profile and FTP selection.
 
 ## 0.5.1 - Workspace layout
 
@@ -352,6 +230,12 @@ Let agents list saved commands, run a command in one or more explicitly selected
 **Verification.** Open three terminals. Ask an agent to run `hostname` in two of them and switch to the third tab before confirming. The agent should receive two results labeled by session. The third terminal should receive no input. Repeat and decline the request to check that no command runs.
 
 ## Possible issues
+
+### Signature checks before publication
+
+**CHECKING**
+
+- [ ] Release host - once the 0.5.0 tag and builds are ready, run `uv run packaging/distribute.py verify v0.5.0` and look for `4 update signatures`. During the release, confirm that `publish` verifies the GitHub draft automatically before making it public.
 
 ### Pinch to zoom in a terminal on Windows
 
