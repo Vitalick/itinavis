@@ -529,6 +529,22 @@ Click a server to select it. Double-click its name or press **Enter** to open an
 
 Right-click a server to edit its profile. Ctrl-click to toggle a server or Shift-click to select a range of servers or groups. A selected collapsed group includes its contents. Expand it to select individual servers. Clicking a selected server keeps the selection. Double-click it to open all selected servers in folder order using each profile’s launch mode. Clicking an unselected server clears the selection. Delete and the trash button show the same confirmation list. Click the checkmark above the list for separate checkboxes. **Manage > Show login and address** adds a second line to each profile. Use the cross in the search field to clear the filter. The editor’s **Connect** button keeps its own connection mode, including any imported setting.
 
+**Work with several saved servers**
+
+1. In **Server list**, drag over the rows with the right mouse button held down. Release it and check the number of selected servers at the top of the menu. Right-click a selected row to keep the selection or a different row to select only that server.
+2. With the corresponding plugins enabled, choose **Connect in tabs** for SSH terminals or **Open SFTP tabs** for files in the current pane. **Connect in a new window** and **Connect in a new tab group** use the saved launch actions in one new window or one adjacent pane. Check that the tabs follow folder order. Each command skips incompatible profiles.
+3. To move or duplicate profiles, choose **Profiles and folders > Cut** or **Copy**. In the same list, right-click a folder or the empty area at the root and choose **Paste into this folder**. Check the destination. Copies get new IDs, and a number distinguishes duplicate names.
+4. To save only the marked profiles and their parent folders, choose **Profiles and folders > Export selected profiles…**. Open the JSON file with **Import JSON** in settings to review it. The file omits passwords and private key paths. On Windows and Linux with a desktop directory, **Create desktop shortcuts** in the same submenu creates one shortcut per available profile. Open a shortcut to check that it uses the saved server. Some Linux desktops require you to allow launching the shortcut.
+5. Under **Search and tree view**, use **Find** to focus the search field. Enter a query and choose **Find next** to cycle through visible matches. **Expand all** and **Collapse all** apply to folders. **Refresh** reloads saved profiles. Choose **By name** or **Manual** and toggle **Show login and address** to check the list layout.
+
+![Server folders, two selected profiles and the context menu](images/server-menu-en.png)
+
+**Restore the default terminal appearance**
+
+1. Select the SSH servers whose font or colors should follow the defaults.
+2. Right-click a selected server and choose **Reset appearance**. This clears manual appearance fields and disconnects the terminal profile. Saved designs and other connection settings stay intact.
+3. Open a new SSH tab and compare it with an unselected server. Check **Default settings** if a server-list font still overrides the application font.
+
 To prefill new SSH profiles, have the path to your private key ready if you use one.
 
 1. Open **Settings > Server manager**. Fill in **Default SSH username** and use **Choose key file** for **Default private key file**. Either field can stay empty. Click **OK**.

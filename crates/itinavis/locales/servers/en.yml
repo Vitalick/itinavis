@@ -20,6 +20,26 @@ server:
   preview: "Review changes"
   show_details: "Show login and address"
 
+  actions:
+    collapse: "Collapse all"
+    copy: "Copy"
+    cut: "Cut"
+    expand: "Expand all"
+    export: "Export selected profiles…"
+    find: "Find"
+    group: "Connect in a new tab group"
+    next: "Find next"
+    paste: "Paste into this folder"
+    profiles: "Profiles and folders"
+    reset: "Reset appearance"
+    selected: "Selected servers"
+    sftp: "Open SFTP tabs"
+    shortcut_error: "Could not create a desktop shortcut"
+    shortcuts: "Create desktop shortcuts"
+    tabs: "Connect in tabs"
+    tree: "Search and tree view"
+    window: "Connect in a new window"
+
   catalog:
     active: "Current tab"
     all: "All servers"

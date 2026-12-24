@@ -133,16 +133,75 @@ impl FileSource for Examples {
 #[test]
 #[ignore = "Manual D3D11 render check on a Windows desktop"]
 fn neutral_theme_snapshots() {
-    workspace_snapshots(false);
+    workspace_snapshots(Sample::Workspace);
 }
 
 #[test]
 #[ignore = "Manual D3D11 check of the settings pages on a Windows desktop"]
 fn plugin_settings_snapshots() {
-    workspace_snapshots(true);
+    workspace_snapshots(Sample::Plugins);
 }
 
-fn workspace_snapshots(plugins: bool) {
+#[test]
+#[ignore = "Run alone on a Windows desktop with D3D11"]
+fn server_menu_en() {
+    workspace_snapshots(Sample::Servers("en"));
+}
+
+#[test]
+#[ignore = "Run alone on a Windows desktop with D3D11"]
+fn server_menu_ru() {
+    workspace_snapshots(Sample::Servers("ru"));
+}
+
+#[derive(Clone, Copy)]
+enum Sample {
+    Workspace,
+    Plugins,
+    Servers(&'static str),
+}
+
+fn server_samples() {
+    use crate::settings::{config_file, write_json};
+    use serde_json::json;
+    let servers = [
+        ("Cloud/West", "Build"),
+        ("Cloud/West", "Logs"),
+        ("Cloud/East", "Build"),
+        ("Cloud/East", "Database"),
+    ];
+    let profiles = servers
+        .iter()
+        .enumerate()
+        .map(|(i, (group, name))| {
+            json!({
+                "group":group,"name":name,"id":i+11,"user":"dev","private_key":"",
+                "host":format!("vm-{}.test",i+1),"port":22,"favorite":false,
+                "prefs":{"font_size":20}
+            })
+        })
+        .collect::<Vec<_>>();
+    let groups = ["Cloud", "Cloud/West", "Cloud/East"];
+    write_json(&config_file("ssh-profiles.json").unwrap(), &json!({
+        "version":1,"profiles":profiles,"groups":groups,"defaults":{},"recent":[],"alphabetic":false
+    })).unwrap();
+    write_json(
+        &config_file("ssh-profiles.tree.json").unwrap(),
+        &json!({
+            "expanded":groups,"alphabetic":false,"show_details":true
+        }),
+    )
+    .unwrap();
+    write_json(
+        &config_file("terminal-commands.json").unwrap(),
+        &json!({
+            "Git/Status":"git status","Git/History":"git log","System/Memory":"free -h"
+        }),
+    )
+    .unwrap();
+}
+
+fn workspace_snapshots(sample: Sample) {
     let (send, receive) = mpsc::channel::<Result<(), String>>();
     application().with_assets(assets::AllAssets).run(move |cx| {
         gpui_kit::init(cx);
@@ -150,7 +209,13 @@ fn workspace_snapshots(plugins: bool) {
         cx.set_reduce_motion(true);
         // settings::config_file is a thread-local temporary profile under cfg(test).
         let mut settings = Settings::read();
-        settings.language = "ru";
+        settings.language = match sample {
+            Sample::Servers(language) => {
+                server_samples();
+                language
+            }
+            _ => "ru",
+        };
         settings.appearance = Appearance::Light;
         settings.configured = true;
         settings.restore_layout = false;
@@ -166,21 +231,23 @@ fn workspace_snapshots(plugins: bool) {
             ))),
             ..Default::default()
         };
-        let opened = gpui_kit::open_window(options, cx, |win, cx| {
+        let english = matches!(sample,Sample::Servers("en"));
+        let opened = gpui_kit::open_window(options, cx, move |win, cx| {
             let source = Arc::new(Examples);
             let folder = |path: &str| Location {
                 source: source.clone(),
                 path: path.into(),
             };
             // Secondary windows never restore the main layout or recovery queue.
-            let w =
-                cx.new(|cx| Workspace::open_workspace(folder("/Проекты/Редактор"), true, win, cx));
+            let root = if english {"/Projects/Editor"} else {"/Проекты/Редактор"};
+            let w = cx.new(|cx| Workspace::open_workspace(folder(root),true,win,cx));
             w.update(cx, |w, cx| {
                 let right = w.split_leaf(0, Axis::Columns);
                 w.ratios.insert(right, 0.54);
                 w.add_files(right, folder("/Материалы/Дизайн"), win, cx);
+                let left = if english {(0, "/Projects/Library","/Projects/Build")} else {(0, "/Проекты/Библиотека", "/Проекты/Сборка")};
                 for (id, first, second) in [
-                    (0, "/Проекты/Библиотека", "/Проекты/Сборка"),
+                    left,
                     (right, "/Материалы/Шрифты", "/Материалы/Экспорт"),
                 ] {
                     w.create_tab(id, Some(folder(second)), win, cx);
@@ -195,6 +262,8 @@ fn workspace_snapshots(plugins: bool) {
                 for (&id, slot) in &w.files {
                     let server = if id == active {
                         "Atlas"
+                    } else if english {
+                        "Demo"
                     } else {
                         "Демонстрация"
                     };
@@ -210,7 +279,8 @@ fn workspace_snapshots(plugins: bool) {
                 let (window, workspace) = opened.await.map_err(|e| e.to_string())?;
                 // Hidden windows don't receive the initial Windows size
                 // notification until a resize creates the D3D render target.
-                cx.update_window(window, |_, win, _| win.resize(size(px(1400.), px(860.))))
+                let height = if matches!(sample, Sample::Servers(_)) { 1000. } else { 860. };
+                cx.update_window(window, |_, win, _| win.resize(size(px(1400.), px(height))))
                     .map_err(|e| e.to_string())?;
                 let mut ready = false;
                 for _ in 0..100 {
@@ -241,7 +311,10 @@ fn workspace_snapshots(plugins: bool) {
                     });
                 });
                 let output = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
-                if plugins {
+                if let Sample::Servers(language) = sample {
+                    return server_snapshots(cx, window, &workspace, &output, language).await;
+                }
+                if matches!(sample, Sample::Plugins) {
                     cx.update_window(window, |_, win, cx| {
                         workspace.update(cx, |w, cx| {
                             let view = serde_json::from_str(
@@ -538,4 +611,77 @@ fn workspace_snapshots(plugins: bool) {
         .try_recv()
         .expect("renderer exited unexpectedly")
         .unwrap();
+}
+
+async fn server_snapshots(
+    cx: &mut gpui_kit::AsyncApp,
+    window: gpui_kit::AnyWindowHandle,
+    workspace: &gpui_kit::Entity<Workspace>,
+    output: &Path,
+    language: &str,
+) -> Result<(), String> {
+    cx.update_window(window, |_,win,cx|{
+                        workspace.update(cx,|w,cx|{
+                            let view=serde_json::from_str(r#"{"visible":true,"pinned":true,"width":23,"commands_visible":true,"commands_pinned":true}"#).unwrap();
+                            w.restore_servers(view,false,win,cx);
+                            cx.notify();
+                        });
+                        win.render_frame(cx);
+                    }).map_err(|e|e.to_string())?;
+    for _ in 0..50 {
+        cx.background_executor()
+            .timer(Duration::from_millis(40))
+            .await;
+        if cx
+            .update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                win.try_find(("server", 13usize)).is_some()
+            })
+            .map_err(|e| e.to_string())?
+        {
+            break;
+        }
+    }
+    cx.update_window(window, |_, win, cx| {
+        if language == "ru" {
+            Appearance::Dark.apply(win, cx);
+        }
+        win.render_frame(cx);
+        win.click("server-check-mode", cx);
+        win.render_frame(cx);
+        win.click(("check-server", 11usize), cx);
+        win.click(("check-server", 12usize), cx);
+        win.render_frame(cx);
+        win.right_click(("server-both", 12usize), cx);
+    })
+    .map_err(|e| e.to_string())?;
+    for _ in 0..5 {
+        cx.background_executor()
+            .timer(Duration::from_millis(50))
+            .await;
+        cx.update_window(window, |_, win, cx| win.render_frame(cx))
+            .map_err(|e| e.to_string())?;
+    }
+    cx.update_window(window, |_, win, _| {
+        use image::GenericImageView;
+        let menu = win.find("popup-menu").bounds();
+        let panel = win.find("server-list").bounds();
+        let commands = win.find("saved-command-2").bounds();
+        win.within("popup-menu")
+            .find_by_label(&itinavis::label("server.actions.reset"));
+        let image = win.render_to_image().map_err(|e| e.to_string())?;
+        let scale = win.scale_factor();
+        let edge = |value: gpui_kit::Pixels| (f32::from(value) * scale).round() as u32;
+        let x = edge(panel.left());
+        let y = edge(panel.top().min(menu.top()));
+        let right = (edge(panel.right().max(menu.right())) + 14).min(image.width());
+        let bottom = (edge(commands.bottom().max(menu.bottom())) + 24).min(image.height());
+        image
+            .view(x, y, right - x, bottom - y)
+            .to_image()
+            .save(output.join(format!("debug/server-menu-{language}.png")))
+            .map_err(|e| e.to_string())
+    })
+    .map_err(|e| e.to_string())??;
+    Ok(())
 }

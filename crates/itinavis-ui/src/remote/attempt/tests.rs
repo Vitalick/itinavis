@@ -188,7 +188,9 @@ async fn shared_sftp_transport_signals_loss_only_once(cx: &mut TestAppContext) {
 // event channel open at the handshake for UI-only cancellation tests. Live SSH
 // tests exercise the real transport independently.
 #[derive(Default)]
-struct PendingHandshake(std::cell::RefCell<Vec<async_channel::Sender<LoginEvent>>>);
+pub(in crate::remote) struct PendingHandshake(
+    std::cell::RefCell<Vec<async_channel::Sender<LoginEvent>>>,
+);
 impl gpui_kit::Global for PendingHandshake {}
 
 pub(super) fn pending_handshake(

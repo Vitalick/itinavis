@@ -11,6 +11,8 @@ mod render;
 pub(super) use render::stage_name;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(super) use tests::PendingHandshake;
 
 struct Question {
     prompt: Prompt,

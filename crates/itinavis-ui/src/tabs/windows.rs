@@ -78,7 +78,7 @@ impl Workspace {
         Self::open_native_window(folder, None, None, false, cx)
     }
 
-    pub(super) fn open_native_window(
+    pub(crate) fn open_native_window(
         folder: Location,
         bounds: Option<WindowBounds>,
         display_id: Option<DisplayId>,

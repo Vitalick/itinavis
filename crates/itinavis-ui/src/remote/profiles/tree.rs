@@ -4,7 +4,9 @@ use gpui_kit::component::{
     menu::{ContextMenuExt, PopupMenuItem},
     tooltip::Tooltip,
 };
+mod context;
 mod panel;
+pub(super) use context::ServerContext;
 
 enum Row<'a> {
     Group(&'a str, usize),
@@ -162,6 +164,9 @@ impl Manager {
         let reason = profile.disabled_reason();
         let unavailable = reason.is_some();
         let storage = profile.storage.is_some();
+        let show_hint = (unavailable || !storage)
+            && self.server_context.drag.is_none()
+            && self.server_context.popup.is_none();
         let primary = profile.list_action(&store.data.defaults);
         let hint = match reason {
             Some(key) => format!("{} · {}", profile.name, label(key)),
@@ -173,9 +178,28 @@ impl Manager {
             ),
         };
         let manager = cx.weak_entity();
-        let reorder = self.filter == Filter::All && !self.store.read(cx).alphabetic;
         div()
             .id(("server-row", id as usize))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |m, _, _, cx| {
+                    m.start_context_selection(id, cx);
+                    cx.stop_propagation();
+                }),
+            )
+            .on_mouse_move(cx.listener(move |m, e: &MouseMoveEvent, _, cx| {
+                if e.pressed_button == Some(MouseButton::Right) {
+                    m.extend_context_selection(id, cx);
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Right,
+                cx.listener(move |m, e: &MouseUpEvent, win, cx| {
+                    m.extend_context_selection(id, cx);
+                    m.open_server_menu(e.position, win, cx);
+                    cx.stop_propagation();
+                }),
+            )
             .test_support()
             .on_key_down(cx.listener(move |m, event: &KeyDownEvent, win, cx| {
                 if event.keystroke.key == "delete" {
@@ -224,7 +248,7 @@ impl Manager {
                     } else {
                         hint.clone()
                     })
-                    .when(unavailable || !storage, |d| {
+                    .when(show_hint, |d| {
                         d.tooltip(move |win, cx| Tooltip::new(hint.clone()).build(win, cx))
                     })
                     .when(unavailable, |d| d.text_color(cx.theme().muted_foreground))
@@ -298,61 +322,7 @@ impl Manager {
             .when(!unavailable, |d| {
                 d.child(self.launch_buttons(profile, primary, cx))
             })
-            .context_menu(move |menu, win, cx| {
-                let edit = manager.clone();
-                let mut menu = menu.item(
-                    PopupMenuItem::new(label("ssh.prompt.edit"))
-                        .disabled(unavailable)
-                        .on_click(move |_, win, cx| {
-                            let _ = edit.update(cx, |m, cx| m.open_profile(Some(id), win, cx));
-                        }),
-                );
-                let Some(entity) = manager.upgrade() else {
-                    return menu;
-                };
-                let store = entity.read(cx).store.read(cx);
-                let busy = store.busy || store.path.is_none();
-                if !busy && !unavailable && !storage {
-                    menu = Self::launch_menu(menu, &manager, Some(id), win, cx);
-                }
-                if reorder {
-                    for (up, key) in [(true, "bookmarks.up"), (false, "bookmarks.down")] {
-                        let owner = manager.clone();
-                        menu = menu.item(PopupMenuItem::new(label(key)).on_click(
-                            move |_, win, cx| {
-                                let _ = owner.update(cx, |m, cx| m.reorder(id, up, win, cx));
-                            },
-                        ));
-                    }
-                }
-                let store = entity.read(cx).store.read(cx);
-                if let Some(profile) = store.data.profile(id) {
-                    menu = Self::creation_items(menu.separator(), &manager, &profile.group, busy);
-                }
-                let owner = manager.clone();
-                menu = menu.separator().item(
-                    PopupMenuItem::new(label("ssh.profile.remove"))
-                        .icon(assets::IconName::Trash)
-                        .disabled(busy)
-                        .on_click(move |_, win, cx| {
-                            let _ = owner.update(cx, |m, cx| m.remove_profiles(Some(id), win, cx));
-                        }),
-                );
-                if store.checked.contains(&id) && store.mark_count() > 1 {
-                    let owner = manager.clone();
-                    let caption = format!(
-                        "{} ({})",
-                        label("server.edit.remove_many"),
-                        store.mark_count()
-                    );
-                    menu = menu.item(PopupMenuItem::new(caption).disabled(busy).on_click(
-                        move |_, win, cx| {
-                            let _ = owner.update(cx, |m, cx| m.remove_profiles(None, win, cx));
-                        },
-                    ));
-                }
-                menu
-            })
+            .context_menu(move |menu, win, cx| Self::server_menu(menu, &manager, id, win, cx))
             .into_any_element()
     }
 
@@ -498,7 +468,7 @@ impl Manager {
                         }
                     })),
             )
-            .context_menu(move |menu, _, cx| {
+            .context_menu(move |menu, win, cx| {
                 let Some(manager) = owner.upgrade() else {
                     return menu;
                 };
@@ -514,7 +484,8 @@ impl Manager {
                         .groups
                         .iter()
                         .any(|g| g != path.as_ref() && group_contains(&path, g));
-                let menu = Self::creation_items(menu, &owner, &path, busy).separator();
+                let menu = Self::creation_items(menu, &owner, &path, busy, cx).separator();
+                let menu = Self::tree_menu(menu, &owner, win, cx);
                 let rename = owner.clone();
                 let group = path.clone();
                 let menu = menu.item(
@@ -541,6 +512,7 @@ impl Manager {
                             remove.update(cx, |m, cx| m.remove_group(group.to_string(), win, cx));
                     }),
                 );
+                let store = manager.read(cx).store.read(cx);
                 if store.checked_groups.contains(path.as_ref()) && store.mark_count() > 1 {
                     let owner = owner.clone();
                     menu = menu.item(
@@ -1029,6 +1001,17 @@ impl Manager {
             .child(
                 div()
                     .id("ssh-profiles")
+                    .track_scroll(&self.server_context.scroll)
+                    .on_mouse_up(
+                        MouseButton::Right,
+                        cx.listener(|m, e: &MouseUpEvent, win, cx| {
+                            m.open_server_menu(e.position, win, cx);
+                        }),
+                    )
+                    .on_mouse_up_out(
+                        MouseButton::Right,
+                        cx.listener(|m, _, _, _| m.server_context.drag = None),
+                    )
                     .bg(cx.theme().table)
                     .border_1()
                     .rounded_md()
@@ -1059,6 +1042,17 @@ impl Manager {
                 d.child(self.selection_actions(cx))
             })
             .child(self.list_actions(cx))
+            .when_some(
+                self.server_context.popup.as_ref(),
+                |d, (position, menu, _)| {
+                    d.child(deferred(
+                        anchored()
+                            .position(*position)
+                            .snap_to_window_with_margin(px(6.))
+                            .child(menu.clone()),
+                    ))
+                },
+            )
             .into_any_element()
     }
 }

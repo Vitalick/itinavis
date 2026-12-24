@@ -877,8 +877,9 @@ async fn server_list_selects_edits_and_opens_only_the_requested_channels(cx: &mu
     cx.update_window(window, |_, win, cx| {
         win.render_frame(cx);
         assert!(win.try_find("ssh.host").is_none());
-        win.press("down", cx);
-        win.press("enter", cx);
+        let mut menu = win.within("popup-menu");
+        let entry = menu.find_by_label(&itinavis::label("ssh.prompt.edit"));
+        menu.click(entry.path().last().unwrap().clone(), cx);
     })
     .unwrap();
     cx.run_until_parked();

@@ -79,6 +79,17 @@ fn fields(parts: &BTreeSet<Part>) -> impl Iterator<Item = &'static str> + '_ {
 }
 
 impl Backup {
+    pub(super) fn servers(servers: remote::ServerBackup) -> Self {
+        Self {
+            format: FORMAT.into(),
+            preferences: Map::new(),
+            installed: BTreeSet::new(),
+            plugins: None,
+            servers: Some(servers),
+            keys: None,
+        }
+    }
+
     pub(super) fn new(
         settings: &Settings,
         parts: &BTreeSet<Part>,

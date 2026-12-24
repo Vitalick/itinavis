@@ -133,6 +133,11 @@ impl Workspace {
 }
 
 static EXPLICIT: OnceLock<bool> = OnceLock::new();
+static SERVER: OnceLock<u64> = OnceLock::new();
+
+pub(super) fn server() -> Option<u64> {
+    SERVER.get().copied()
+}
 
 pub fn explicit_folder() -> bool {
     EXPLICIT.get().copied().unwrap_or(false)
@@ -140,6 +145,7 @@ pub fn explicit_folder() -> bool {
 
 #[derive(Default)]
 struct Launch {
+    server: Option<u64>,
     workspace: Option<PathBuf>,
     folder: Option<PathBuf>,
     expected_update: Option<semver::Version>,
@@ -152,6 +158,18 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> io::Result<Launch> {
     while let Some(arg) = args.next() {
         if options && arg == "--" {
             options = false;
+        } else if options && arg == "--server" {
+            if launch.server.is_some() || launch.folder.is_some() {
+                return Err(invalid());
+            }
+            let value = args.next().ok_or_else(invalid)?;
+            launch.server = Some(
+                value
+                    .to_str()
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .filter(|id| *id != 0)
+                    .ok_or_else(invalid)?,
+            );
         } else if options && arg == crate::updates::UPDATED {
             if launch.expected_update.is_some() {
                 return Err(invalid());
@@ -178,6 +196,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> io::Result<Launch> {
                 std::path::absolute(root)?
             });
         } else if launch.folder.is_some()
+            || launch.server.is_some()
             || arg.is_empty()
             || (options && arg.to_string_lossy().starts_with("--"))
         {
@@ -192,6 +211,9 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> io::Result<Launch> {
 pub fn configure() -> io::Result<(PathBuf, Option<semver::Version>)> {
     let launch = parse(std::env::args_os().skip(1))?;
     itinavis_config::configure_workspace(launch.workspace)?;
+    if let Some(id) = launch.server {
+        let _ = SERVER.set(id);
+    }
     let _ = EXPLICIT.set(launch.folder.is_some());
     Ok((
         launch.folder.map_or_else(std::env::current_dir, Ok)?,
@@ -215,7 +237,17 @@ fn startup_flags_do_not_override_the_selected_tab_on_restore() {
     assert!(launch.workspace.unwrap().ends_with("team data"));
     assert_eq!(launch.expected_update, Some(semver::Version::new(0, 5, 1)));
     assert!(launch.folder.is_none());
+    assert_eq!(
+        args(&["--workspace", "team data", "--server", "42"])
+            .unwrap()
+            .server,
+        Some(42)
+    );
     for values in [
+        &["--server", "0"][..],
+        &["--server", "1", "--server", "2"],
+        &["--server", "1", "folder"],
+        &["--server"],
         &[crate::updates::UPDATED, "invalid"][..],
         &[crate::updates::UPDATED],
         &["--workspace"][..],

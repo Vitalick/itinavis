@@ -33,7 +33,25 @@ impl ServerBackup {
     pub(crate) fn export() -> Result<Self, &'static str> {
         let path =
             settings::config_file("ssh-profiles.json").map_err(|_| "ssh.profile.read_error")?;
-        let mut data = catalog::load(&path).map_err(|_| "ssh.profile.read_error")?;
+        let data = catalog::load(&path).map_err(|_| "ssh.profile.read_error")?;
+        Ok(Self::from_catalog(data))
+    }
+
+    pub(super) fn selected(data: &Catalog, ids: &BTreeSet<u64>) -> Self {
+        let mut selected = data.clone();
+        selected
+            .profiles
+            .retain(|p| ids.contains(&p.id) && !matches!(p.storage, Some(Storage::Unavailable(_))));
+        selected.groups.retain(|g| {
+            selected
+                .profiles
+                .iter()
+                .any(|p| tree::group_contains(g, &p.group))
+        });
+        Self::from_catalog(selected)
+    }
+
+    fn from_catalog(mut data: Catalog) -> Self {
         // Unknown storage plugins may have embedded secrets in their opaque payload.
         data.profiles
             .retain(|p| !matches!(p.storage, Some(Storage::Unavailable(_))));
@@ -41,10 +59,10 @@ impl ServerBackup {
             p.prefs = p.prefs.resolved(&data.defaults);
             portable_profile(p);
         }
-        Ok(Self {
+        Self {
             groups: data.groups,
             profiles: data.profiles,
-        })
+        }
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -242,6 +260,27 @@ mod tests {
         assert!(result.profiles[2].private_key.is_empty());
         assert_eq!(result.profiles[2].agent, None);
         assert_eq!(catalog::before_import(&path, &result).unwrap(), local);
+    }
+
+    #[test]
+    fn selected_backup_includes_only_ancestors_and_portable_fields() {
+        let mut data = Catalog::default();
+        data.ensure_group("Other").unwrap();
+        data.save_profile(profile("First", 1)).unwrap();
+        data.save_profile(profile("Second", 2)).unwrap();
+        let selection = ServerBackup::selected(&data, &[2].into());
+        assert_eq!(selection.groups, ["Office", "Office/Linux"]);
+        assert_eq!(selection.len(), 1);
+        assert_eq!(selection.profiles[0].name, "Second");
+        assert!(selection.profiles[0].private_key.is_empty());
+        assert!(selection.profiles[0].prefs.last_identity.is_none());
+        let path = settings::config_file("selection.json").unwrap();
+        crate::preferences::write_server_backup(selection, &path).unwrap();
+        let document: serde_json::Value = settings::read_json(&path).unwrap();
+        assert_eq!(document["format"], "itinavis-preferences-v2");
+        assert!(document.get("keys").is_none());
+        let profiles: ServerBackup = serde_json::from_value(document["servers"].clone()).unwrap();
+        assert_eq!(profiles.prepare().unwrap().after.profiles.len(), 1);
     }
 
     #[test]

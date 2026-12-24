@@ -6,7 +6,7 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 | Series | Focus | Releases |
 | --- | --- | --- |
-| 0.5.x | Servers, terminals, settings, tools and documentation | [0.5.2](#052---server-management) **IN PROGRESS** · [0.5.3](#053---terminal-controls) · [0.5.4](#054---settings-and-tools) · [0.5.5](#055---documentation-and-screenshots) |
+| 0.5.x | Servers, terminals, settings, tools and documentation | [0.5.2](#052---server-management) **CHECKING** · [0.5.3](#053---terminal-controls) · [0.5.4](#054---settings-and-tools) · [0.5.5](#055---documentation-and-screenshots) |
 | 0.6.x | Update channels and project refactoring | [0.6.0](#060---update-channels) · [0.6.1](#061---project-refactoring) |
 | 0.7.x | AI agents and plugins | [0.7.0](#070---ai-agent-integration) · [0.7.1](#071---mcp-tools-for-file-operations) · [0.7.2](#072---mcp-tools-for-terminals) |
 
@@ -14,7 +14,11 @@ For features available today, see the [user guide](docs/USER_GUIDE.md). The [UI 
 
 ## 0.5.2 - Server management
 
-**IN PROGRESS**
+**CHECKING**
+
+- [x] Windows - 0.5.2 debug build, 31 plugins ready. The workspace suite with all features passed 1,040 tests and skipped 62. Separate checks passed against OpenSSH and SFTP, and both languages rendered correctly with D3D11.
+- [x] Linux - 0.5.2 debug build, 29 plugins ready. The workspace suite with all features passed 1,011 tests and skipped 40. Separate OpenSSH and SFTP checks passed. In Debian 12 with Xvfb, the menu opened on release and the reset affected only the two selected servers. Mesa 25.0.7 worked with default settings. Mesa 22.3.6 showed a black window with software Vulkan and worked with OpenGL.
+- [ ] macOS - build 0.5.2 with its plugins, run `cargo test --locked --workspace --all-features` and complete the macOS checks below.
 
 ### In-place updates on Windows
 
@@ -87,7 +91,7 @@ In **Server list**, indentation alone makes it hard to tell which folder contain
 
 ### Server list context menu
 
-**IN PROGRESS**
+**CHECKING**
 
 Allow users to select several servers by dragging across rows in the sidebar with the right mouse button held down. Open the context menu on release.
 
@@ -108,15 +112,23 @@ Group the remaining actions by purpose and show only those that apply to the sel
 - **Reset appearance** - restore the default terminal appearance for one or more selected servers in a single action.
 - **Search and tree view** - find, find next, expand or collapse all folders, refresh, sort the tree and toggle profile descriptions.
 
+- [x] Windows - 0.5.2, dragging with the right button opened the menu on release. Tests checked SSH and SFTP tab order, a single new window or pane, search, refresh, copying, moving, export and the arguments read back from a `.lnk` file.
+- [x] Linux - 0.5.2, the same menu and selection tests passed. A `.desktop` file kept the workspace path and profile ID. Starting with `--server 42` opened the matching SSH tab.
+- [ ] macOS - drag across two servers with the secondary button. Check the count on release, SSH and SFTP tab order, one new window and one new pane. Copy a profile to a folder, export it and verify that the desktop shortcut command is hidden.
+
 ### Resetting terminal appearance for several servers
 
-**IN PROGRESS**
+**CHECKING**
 
 A server can keep using a large font after the user reduces the default font size. It may be unclear why this happens. The font size set manually or in the assigned terminal profile takes precedence. Today the user has to open each server’s settings separately and choose **Inherit appearance**.
 
 In **Server list**, let users select the affected servers, right-click any of them and choose **Reset appearance**. Clear the terminal profile assignment and manual appearance overrides for the entire selection. Keep the saved terminal profiles, unselected servers and all other connection settings unchanged.
 
 **Verification.** Set a large font manually on five servers and through a shared terminal profile on two more. Reset all five and one of the two that share the profile. Open new sessions and check that the six selected servers use the default font and follow subsequent changes to its size. The seventh should still use the large font from the shared profile.
+
+- [x] Windows - 0.5.2, after saving and reloading seven servers, all six reset profiles followed the global font size from 14 to 18. The seventh stayed at 31. The shared design and connection settings were unchanged.
+- [x] Linux - 0.5.2, after saving and reloading seven servers, all six reset profiles followed the global font size from 14 to 18. The seventh stayed at 31. The shared design and connection settings were unchanged.
+- [ ] macOS - repeat the seven-server check above. Reopen the sessions after changing the default font size and verify that only six follow the new size.
 
 ## 0.5.3 - Terminal controls
 

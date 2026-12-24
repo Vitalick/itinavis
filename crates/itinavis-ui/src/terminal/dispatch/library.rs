@@ -398,11 +398,11 @@ impl Library {
                             .small()
                             .ghost()
                             .w_full()
-                            .justify_start()
+                            .px_0()
                             .aria_expanded(!hidden)
                             .accessibility_label(key.1.clone())
                             .child(sidebar_tree::folder(!hidden, cx))
-                            .child(div().truncate().child(title))
+                            .child(div().flex_1().min_w_0().truncate().child(title))
                             .on_click(cx.listener(move |s, _, _, cx| {
                                 if !s.collapsed.remove(&key) {
                                     s.collapsed.insert(key.clone());
@@ -430,11 +430,11 @@ impl Library {
                 .small()
                 .ghost()
                 .w_full()
-                .justify_start()
+                .px_0()
                 .selected(self.name.read(cx).value().as_str() == name)
                 .accessibility_label(name.clone())
                 .child(sidebar_tree::leaf(true, cx))
-                .child(div().truncate().child(caption))
+                .child(div().flex_1().min_w_0().truncate().child(caption))
                 .disabled(self.busy)
                 .on_click(
                     cx.listener(move |s, _, win, cx| s.choose(name.clone(), legacy, win, cx)),

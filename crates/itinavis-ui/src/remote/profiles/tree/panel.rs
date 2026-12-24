@@ -66,7 +66,9 @@ impl Manager {
         owner: &WeakEntity<Self>,
         group: &str,
         disabled: bool,
+        cx: &App,
     ) -> PopupMenu {
+        let menu = Self::paste_item(menu, owner, group, disabled, cx);
         let add = owner.clone();
         let create = owner.clone();
         let group = group.to_owned();
@@ -114,13 +116,14 @@ impl Manager {
                     })
             };
         let side = m.sidebar;
+        let show_tree = include_import && m.filter != Filter::Live;
         let right = m
             .owner
             .upgrade()
             .is_some_and(|w| w.read(cx).server_view.right);
         let can_undo = store.can_undo_import;
         let details = store.show_details;
-        menu = Self::creation_items(menu, owner, "", disabled);
+        menu = Self::creation_items(menu, owner, "", disabled, cx);
         if include_import && !disabled && enabled(Plugin::Import) {
             let weak = owner.clone();
             menu = menu.submenu(label("legacy.menu"), win, cx, move |menu, _, _| {
@@ -154,6 +157,9 @@ impl Manager {
                     m.keyring(false, w, cx)
                 }))
             });
+        if show_tree {
+            menu = Self::tree_menu(menu, owner, win, cx);
+        }
         if side {
             menu = menu
                 .separator()
@@ -298,7 +304,7 @@ impl Manager {
         cx.notify();
     }
 
-    fn order(&self, alphabetic: bool, cx: &mut Context<Self>) {
+    pub(super) fn order(&self, alphabetic: bool, cx: &mut Context<Self>) {
         self.store.update(cx, |s, cx| {
             if s.alphabetic == alphabetic || s.path.is_none() {
                 return;

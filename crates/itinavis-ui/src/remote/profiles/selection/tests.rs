@@ -373,6 +373,361 @@ async fn filtered_branches_collapse_independently_in_both_themes(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
+async fn right_drag_selects_until_release_and_routes_ordered_tabs(cx: &mut TestAppContext) {
+    use super::{Destination, Mode, SplitAxis};
+    use gpui_kit::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput};
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    let mut before = three_profiles();
+    before.profiles.swap(0, 2);
+    catalog::save(&path, &Catalog::default(), before).unwrap();
+    let (window, panel) = open_sidebar(cx, &path).await;
+    let owner = cx.update(|cx| panel.read(cx).owner.upgrade().unwrap());
+    owner.update(cx, |w, _| w.connecting = true);
+    let button = MouseButton::Right;
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let position = win.find(("server", 3usize)).bounds().center();
+        win.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent {
+                button,
+                position,
+                click_count: 1,
+                ..Default::default()
+            }),
+            cx,
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        assert!(win.try_find("popup-menu").is_none());
+        let position = win.find(("server", 1usize)).bounds().center();
+        win.dispatch_event(
+            PlatformInput::MouseMove(MouseMoveEvent {
+                pressed_button: Some(button),
+                position,
+                ..Default::default()
+            }),
+            cx,
+        );
+        win.render_frame(cx);
+        assert_eq!(panel.read(cx).store.read(cx).checked, [1, 2, 3].into());
+        assert!(win.try_find("popup-menu").is_none());
+        win.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                button,
+                position,
+                click_count: 1,
+                ..Default::default()
+            }),
+            cx,
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for (i, key) in [
+        "server.actions.tabs",
+        "server.actions.sftp",
+        "server.actions.group",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if i > 0 {
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                win.right_click(("server", 2usize), cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert_eq!(win.find_all("popup-menu").len(), 1);
+            let mut menu = win.within("popup-menu");
+            let entry = menu.find_by_label(&itinavis::label(key));
+            menu.click(entry.path().last().unwrap().clone(), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        owner.update(cx, |w, _| {
+            let requests = w.server_queue.drain(..).collect::<Vec<_>>();
+            assert_eq!(
+                requests.iter().map(|r| r.original.id).collect::<Vec<_>>(),
+                [3, 2, 1]
+            );
+            for (j, r) in requests.iter().enumerate() {
+                assert_eq!(
+                    r.prefs.mode,
+                    Some(if i == 1 { Mode::Files } else { Mode::Terminal })
+                );
+                assert_eq!(r.follow_previous, j > 0);
+                assert!(
+                    r.target
+                        == if i == 2 && j == 0 {
+                            Destination::Split(SplitAxis::Columns)
+                        } else {
+                            Destination::Tab
+                        }
+                );
+            }
+        });
+    }
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click_with_modifiers(
+            ("server", 1usize),
+            gpui_kit::Modifiers {
+                control: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        win.render_frame(cx);
+        win.right_click(("server", 1usize), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| assert_eq!(panel.read(cx).store.read(cx).checked, [1].into()));
+}
+
+#[gpui_kit::test]
+async fn context_launch_creates_one_window_or_one_neighbor_for_the_selection(
+    cx: &mut TestAppContext,
+) {
+    cx.update(|cx| cx.set_global(crate::remote::attempt::PendingHandshake::default()));
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    catalog::save(&path, &Catalog::default(), three_profiles()).unwrap();
+    let (window, panel) = open_sidebar(cx, &path).await;
+    let owner = cx.update(|cx| panel.read(cx).owner.upgrade().unwrap());
+    for key in ["server.actions.window", "server.actions.group"] {
+        let groups = cx.update(|cx| owner.read(cx).groups.len());
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            panel.update(cx, |m, cx| m.check(cx, |set| *set = [1, 3].into()));
+            win.render_frame(cx);
+            win.right_click(("server", 3usize), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            let mut menu = win.within("popup-menu");
+            let entry = menu.find_by_label(&itinavis::label(key));
+            menu.click(entry.path().last().unwrap().clone(), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let other: Vec<_> = Workspace::workspaces(cx).filter(|w| w != &owner).collect();
+            assert_eq!(other.len(), 1);
+            let split = key == "server.actions.group";
+            assert_eq!(owner.read(cx).groups.len(), groups + usize::from(split));
+            let w = if split {
+                owner.read(cx)
+            } else {
+                other[0].read(cx)
+            };
+            let tabs: Vec<_> = w.groups[&w.group(w.active)]
+                .tabs
+                .iter()
+                .filter_map(|id| w.files[id].attempt.as_ref()?.read(cx).profile())
+                .collect();
+            assert_eq!(tabs, [1, 3]);
+        });
+    }
+}
+
+#[gpui_kit::test]
+async fn server_menu_copies_and_moves_only_the_marked_profiles(cx: &mut TestAppContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    let mut before = three_profiles();
+    before.ensure_group("Team").unwrap();
+    catalog::save(&path, &Catalog::default(), before).unwrap();
+    let (window, panel) = open_sidebar(cx, &path).await;
+    let click = |cx: &mut TestAppContext, key: &'static str| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            match key {
+                "open" => win.right_click(("server", 1usize), cx),
+                "folder" => win.right_click("server-group-Team", cx),
+                _ => {
+                    let mut menu = win.within(
+                        if matches!(key, "server.actions.cut" | "server.actions.copy") {
+                            "submenu"
+                        } else {
+                            "popup-menu"
+                        },
+                    );
+                    let entry = menu.find_by_label(&itinavis::label(key));
+                    menu.click(entry.path().last().unwrap().clone(), cx);
+                }
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    for key in ["server.actions.copy", "server.actions.cut"] {
+        panel.update(cx, |m, cx| m.check(cx, |set| *set = [1, 3].into()));
+        cx.run_until_parked();
+        for step in [
+            "open",
+            "server.actions.profiles",
+            key,
+            "folder",
+            "server.actions.paste",
+        ] {
+            click(cx, step);
+        }
+        let after = catalog::load(&path).unwrap();
+        assert_eq!(after.profiles.len(), 5);
+        assert!(after.profile(2).unwrap().group.is_empty());
+        for id in [1, 3] {
+            let item = after.profile(id).unwrap();
+            assert_eq!(item.group == "Team", key == "server.actions.cut");
+            assert_eq!(item.name.ends_with(" (2)"), key == "server.actions.cut");
+        }
+    }
+}
+
+#[gpui_kit::test]
+async fn server_menu_navigates_search_and_refreshes_the_tree(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("profiles.json");
+    let mut before = three_profiles();
+    before.ensure_group("Team").unwrap();
+    before.profiles[2].group = "Team".into();
+    let saved = catalog::save(&path, &Catalog::default(), before).unwrap();
+    let (window, panel) = open_sidebar(cx, &path).await;
+    let choose = |cx: &mut TestAppContext, key: &'static str| {
+        for step in ["open", "server.actions.tree", key] {
+            cx.update_window(window, |_, win, cx| {
+                win.render_frame(cx);
+                if step == "open" {
+                    win.right_click(("server", 1usize), cx);
+                    return;
+                }
+                let mut menu = win.within(if step == key { "submenu" } else { "popup-menu" });
+                let entry = menu.find_by_label(&itinavis::label(step));
+                menu.click(entry.path().last().unwrap().clone(), cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+    };
+    choose(cx, "server.actions.expand");
+    cx.update(|cx| assert_eq!(panel.read(cx).visible_servers(cx), [3, 1, 2]));
+    choose(cx, "server.actions.collapse");
+    cx.update(|cx| assert_eq!(panel.read(cx).visible_servers(cx), [1, 2]));
+    choose(cx, "server.catalog.by_name");
+    choose(cx, "server.show_details");
+    cx.update(|cx| {
+        let store = panel.read(cx).store.read(cx);
+        assert!(store.alphabetic && store.show_details);
+    });
+    choose(cx, "server.actions.find");
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.input("Server", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    choose(cx, "server.actions.next");
+    cx.update(|cx| assert_eq!(panel.read(cx).tree_cursor(cx), Some(2)));
+    let mut edited = saved.clone();
+    edited.profiles[0].name = "Edited".to_string();
+    catalog::save(&path, &saved, edited).unwrap();
+    choose(cx, "common.refresh");
+    cx.update(|cx| {
+        assert_eq!(
+            panel.read(cx).store.read(cx).data.profile(1).unwrap().name,
+            "Edited"
+        )
+    });
+}
+
+#[gpui_kit::test]
+async fn reset_selected_appearance_preserves_unselected_profile_and_other_fields(
+    cx: &mut TestAppContext,
+) {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("profiles.json");
+    let mut before = three_profiles();
+    let mut settings = crate::settings::Settings::default();
+    let mut design = before.profiles[0].prefs.design(&settings);
+    design.size = 31;
+    settings
+        .terminal_profiles
+        .insert("Shared".into(), Some(design));
+    for id in 1..=7 {
+        let mut p = before.profiles[0].clone();
+        p.id = id;
+        p.name = format!("Build {id}");
+        p.prefs.keepalive_secs = Some(33);
+        p.prefs.font_size = (id <= 5).then_some(29);
+        p.prefs.terminal_profile = (id >= 6).then(|| "Shared".into());
+        p.prefs.foreground = (id <= 5).then_some(0x123456);
+        before.save_profile(p).unwrap();
+    }
+    catalog::save(&path, &Catalog::default(), before).unwrap();
+    let mut before = catalog::load(&path).unwrap();
+    let (window, panel) = open_sidebar(cx, &path).await;
+    let owner = cx.update(|cx| panel.read(cx).owner.upgrade().unwrap());
+    owner.update(cx, |w, _| w.settings = settings.clone());
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        win.click(("server", 1usize), cx);
+        win.click_with_modifiers(
+            ("server", 6usize),
+            gpui_kit::Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        win.render_frame(cx);
+        win.right_click(("server", 2usize), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, win, cx| {
+        win.render_frame(cx);
+        let mut menu = win.within("popup-menu");
+        let entry = menu.find_by_label(&itinavis::label("server.actions.reset"));
+        menu.click(entry.path().last().unwrap().clone(), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let after = catalog::load(&path).unwrap();
+    for p in &mut before.profiles[..6] {
+        p.prefs.font_size = None;
+        p.prefs.foreground = None;
+        p.prefs.terminal_profile = None;
+    }
+    assert_eq!(before, after);
+    cx.update(|cx| {
+        assert_eq!(
+            owner.read(cx).settings.terminal_profiles,
+            settings.terminal_profiles
+        )
+    });
+    for size in [14, 18] {
+        settings.terminal_font_size = size;
+        for server in &after.profiles {
+            let prefs = server.connection_prefs(&after.defaults);
+            assert_eq!(
+                prefs.design(&settings).size,
+                if server.id == 7 { 31 } else { size }
+            );
+        }
+    }
+}
+
+#[gpui_kit::test]
 async fn shift_stops_at_the_clicked_child_in_an_open_or_filtered_group(cx: &mut TestAppContext) {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("profiles.json");

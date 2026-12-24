@@ -133,6 +133,10 @@ impl Render for LayoutForm {
 
 impl Workspace {
     pub(super) fn startup(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = startup::server() {
+            self.open_saved_profile(id, win, cx);
+            return;
+        }
         if startup::explicit_folder() || self.files.is_empty() {
             return;
         }

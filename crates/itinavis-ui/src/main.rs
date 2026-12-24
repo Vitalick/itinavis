@@ -1522,7 +1522,7 @@ fn main() {
     #[cfg(not(windows))]
     let launch = startup::configure();
     let (path, expected_update) = launch.unwrap_or_else(|error| {
-        eprintln!("Itinavis [--portable | --workspace DIR] [--] [FOLDER]\n{error}");
+        eprintln!("Itinavis [--portable | --workspace DIR] [--server ID | [--] FOLDER]\n{error}");
         std::process::exit(2)
     });
     let initial_error = startup::initialize_profile().err().map(|e| e.to_string());

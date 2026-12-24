@@ -10,6 +10,13 @@ use chooser::Part;
 use std::collections::BTreeSet;
 use std::io;
 
+pub(crate) fn write_server_backup(
+    servers: remote::ServerBackup,
+    path: &std::path::Path,
+) -> io::Result<()> {
+    Backup::servers(servers).write(path)
+}
+
 #[derive(Default)]
 pub(super) struct Pending {
     pub(super) servers: Option<remote::ServerImport>,

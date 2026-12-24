@@ -7,6 +7,7 @@ mod icons;
 mod pages;
 mod plugins;
 mod portability;
+pub(crate) use portability::write_server_backup;
 mod samples;
 mod start_folders;
 mod transfers;

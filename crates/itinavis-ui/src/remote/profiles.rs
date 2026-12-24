@@ -292,6 +292,7 @@ pub(crate) struct Manager {
     page: Page,
     search: Field,
     collapsed_search_groups: BTreeSet<String>,
+    server_context: tree::ServerContext,
     selected: Option<u64>,
     name: Field,
     host: Field,
@@ -617,6 +618,7 @@ impl Manager {
                 Page::Account
             },
             collapsed_search_groups: BTreeSet::new(),
+            server_context: Default::default(),
             search: cx
                 .new(|cx| InputState::new(win, cx).placeholder(label("server.catalog.search"))),
             selected,
