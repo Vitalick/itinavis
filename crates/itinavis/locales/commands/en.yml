@@ -35,7 +35,8 @@ command:
     visible: "Visible"
 
 snippet:
-  empty: "Enter a name and command, then select Save or open a TOML file."
+  back: "Back to commands"
+  empty: "Choose New to create a command or open a TOML file."
   error: "Cannot read or update saved commands. Check the file for changes and refresh the list."
   example: "For example, Git/Status"
   help: "Select a command to insert it into the input. Include {{value}} to substitute a parameter."

@@ -603,7 +603,8 @@ Local and SSH terminals play the system sound when a program sends a bell. If th
 
 1. In **Settings > Toolbars**, enable **Servers and commands sidebar** and click **OK**.
 2. Close the last tab. Click **Saved commands** below **Server list** on the left. Click either button again to hide just its list.
-3. Choose a command, edit it and click **Save**. Confirm the replacement, then reopen the list and check the saved text.
+3. Select a command or click **New**. The editor takes the place of the list. Edit the name and command, then click **Save**. Confirm if you are replacing an existing entry.
+4. If the sidebar closed, open **Saved commands** again. Click **Back to commands** to return to the same search and page. Select the command to verify the saved text.
 
 **Insert into draft** becomes available when a folder or terminal has an editable command field.
 

@@ -125,7 +125,11 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
         path: temp.path().into(),
     };
     let path = crate::settings::config_file("terminal-commands.json").unwrap();
-    std::fs::write(path, r#"{"Tools/Echo":"echo 1"}"#).unwrap();
+    std::fs::write(
+        path,
+        r#"{"A":"echo 1","B":"echo 2","C":"echo 3","D":"echo 4","Tools/Echo":"echo 5"}"#,
+    )
+    .unwrap();
     let (window, workspace) = cx
         .update(|cx| {
             gpui_kit::init(cx);
@@ -154,7 +158,8 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
     click(cx, "server-button");
     click(cx, "commands-library");
     click(cx, "server-button");
-    click(cx, "saved-command-0");
+    click(cx, "snippet-next");
+    click(cx, "saved-command-4");
     let check = |cx: &mut TestAppContext, empty: bool| {
         cx.update_window(window, |_, win, cx| {
             win.render_frame(cx);
@@ -170,6 +175,30 @@ async fn empty_window_keeps_both_tools_and_requires_a_draft_for_insertion(cx: &m
     click(cx, "pin-library");
     click(cx, "empty-files");
     check(cx, false);
+    let layout = |cx: &mut TestAppContext, editing| {
+        cx.update_window(window, |_, win, cx| {
+            win.render_frame(cx);
+            assert_eq!(win.try_find("snippet.back").is_some(), editing);
+            assert_eq!(win.try_find("snippet.insert").is_some(), editing);
+            assert_eq!(win.try_find("saved-command-4").is_none(), editing);
+            let w = workspace.read(cx);
+            (
+                win.find("library-panel").bounds(),
+                win.find(("pane", w.group(w.active))).bounds(),
+            )
+        })
+        .unwrap()
+    };
+    let before = layout(cx, true);
+    for (button, editing) in [
+        ("snippet.back", false),
+        ("snippet.new", true),
+        ("snippet.back", false),
+        ("saved-command-4", true),
+    ] {
+        click(cx, button);
+        assert_eq!(layout(cx, editing), before);
+    }
     cx.update_window(window, |_, win, cx| {
         workspace.update(cx, |w, cx| w.close_tab(w.active, win, cx));
     })

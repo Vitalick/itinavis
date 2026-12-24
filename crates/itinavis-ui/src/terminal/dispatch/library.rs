@@ -14,6 +14,7 @@ pub(crate) struct Library {
     text: Entity<TextareaState>,
     variable: Entity<InputState>,
     page: usize,
+    editing: bool,
     busy: bool,
     status: Option<&'static str>,
 }
@@ -32,7 +33,13 @@ impl Workspace {
         if self.server_view.commands_visible {
             self.ensure_library(win, cx);
             if let Some(view) = &self.command_library {
-                win.focus(&view.read(cx).filter.focus_handle(cx), cx);
+                let library = view.read(cx);
+                let focus = if library.editing {
+                    library.name.focus_handle(cx)
+                } else {
+                    library.filter.focus_handle(cx)
+                };
+                win.focus(&focus, cx);
             }
         } else {
             self.focus_after_tool_closed(win, cx);
@@ -105,9 +112,11 @@ fn expand(body: &str, value: &str) -> Option<String> {
 impl Library {
     fn new(owner: WeakEntity<Workspace>, win: &mut Window, cx: &mut Context<Self>) -> Self {
         let filter = cx.new(|cx| InputState::new(win, cx).placeholder(label("snippet.search")));
-        cx.subscribe(&filter, |s, _, _: &InputEvent, cx| {
-            s.page = 0;
-            cx.notify()
+        cx.subscribe(&filter, |s, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                s.page = 0;
+                cx.notify();
+            }
         })
         .detach();
         let name = cx.new(|cx| InputState::new(win, cx).placeholder(label("snippet.example")));
@@ -135,6 +144,7 @@ impl Library {
             saved: Entries::new(),
             imported: Entries::new(),
             page: 0,
+            editing: false,
             busy: true,
             status: None,
             name,
@@ -173,6 +183,7 @@ impl Library {
     }
 
     fn new_command(&mut self, win: &mut Window, cx: &mut Context<Self>) {
+        self.editing = true;
         self.name.update(cx, |input, cx| {
             input.set_value("", win, cx);
             input.focus(win, cx);
@@ -188,7 +199,9 @@ impl Library {
     fn choose(&mut self, name: String, import: bool, win: &mut Window, cx: &mut Context<Self>) {
         let map = if import { &self.imported } else { &self.saved };
         let Some(body) = map.get(&name) else { return };
+        self.editing = true;
         self.name.update(cx, |s, cx| s.set_value(name, win, cx));
+        win.focus(&self.text.focus_handle(cx), cx);
         self.text
             .update(cx, |s, cx| s.set_value(body.clone(), win, cx));
         self.variable.update(cx, |s, cx| s.set_value("", win, cx));
@@ -252,7 +265,7 @@ impl Library {
             next.insert(name.clone(), body).is_some()
         };
         if !confirm {
-            self.commit(next, cx);
+            self.commit(next, remove, cx);
             return;
         }
         let weak = cx.weak_entity();
@@ -268,13 +281,13 @@ impl Library {
                 .child(name.clone())
                 .footer(commands::buttons("common.apply"))
                 .on_ok(move |_, _, cx| {
-                    let _ = weak.update(cx, |s, cx| s.commit(next.clone(), cx));
+                    let _ = weak.update(cx, |s, cx| s.commit(next.clone(), remove, cx));
                     true
                 })
         });
     }
 
-    fn commit(&mut self, next: Entries, cx: &mut Context<Self>) {
+    fn commit(&mut self, next: Entries, remove: bool, cx: &mut Context<Self>) {
         let Some(path) = self.path.clone() else {
             self.status = Some("snippet.error");
             cx.notify();
@@ -291,8 +304,10 @@ impl Library {
                 s.busy = false;
                 s.status = Some(match result {
                     Ok(saved) => {
+                        if remove {
+                            s.editing = false;
+                        }
                         s.saved = saved;
-                        s.page = 0;
                         "editor.versions.saved"
                     }
                     Err(_) => "snippet.error",
@@ -326,27 +341,9 @@ impl Library {
     }
 }
 
-impl Render for Library {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl Library {
+    fn command_list(&mut self, cx: &Context<Self>) -> Div {
         let query = self.filter.read(cx).value().trim().to_lowercase();
-        let owner = self.owner.upgrade();
-        let pinned = owner
-            .as_ref()
-            .is_some_and(|w| w.read(cx).server_view.commands_pinned);
-        let has_target = owner
-            .as_ref()
-            .is_some_and(|w| w.read(cx).command_insert_target(cx).is_some());
-        let name = self.name.read(cx).value();
-        let body = self.text.read(cx).value();
-        let parameterized = body.contains("{{value}}");
-        let can_insert = has_target
-            && !body.trim().is_empty()
-            && (!parameterized || !self.variable.read(cx).value().is_empty());
-        let pin_label = label(if pinned {
-            "snippet.unpin"
-        } else {
-            "snippet.pin"
-        });
         let mut list = div()
             .flex()
             .flex_col()
@@ -409,9 +406,187 @@ impl Render for Library {
                 .disabled(self.busy)
                 .label(label(key))
         };
+        let import = btn("snippet.import").on_click(cx.listener(Self::import));
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                Input::new(&self.filter)
+                    .small()
+                    .cleanable(true)
+                    .aria_label(label("snippet.search")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap_1()
+                    .items_center()
+                    .flex_wrap()
+                    .when(pages > 1, |d| {
+                        d.child(
+                            Button::new("snippet-prev")
+                                .small()
+                                .label("‹")
+                                .disabled(self.page == 0)
+                                .on_click(cx.listener(|s, _, _, cx| {
+                                    s.page = s.page.saturating_sub(1);
+                                    cx.notify()
+                                })),
+                        )
+                        .child(format!("{}/{pages}", self.page + 1))
+                        .child(
+                            Button::new("snippet-next")
+                                .small()
+                                .label("›")
+                                .disabled(self.page + 1 >= pages)
+                                .on_click(cx.listener(move |s, _, _, cx| {
+                                    s.page = (s.page + 1).min(pages - 1);
+                                    cx.notify()
+                                })),
+                        )
+                    })
+                    .child(
+                        btn("snippet.new")
+                            .icon(crate::assets::IconName::Plus)
+                            .on_click(cx.listener(|s, _, win, cx| s.new_command(win, cx))),
+                    )
+                    .child(
+                        Button::new("snippet-refresh")
+                            .small()
+                            .compact()
+                            .ghost()
+                            .icon(crate::assets::IconName::RefreshCw)
+                            .tooltip(label("common.refresh"))
+                            .disabled(self.busy)
+                            .on_click(cx.listener(|s, _, _, cx| {
+                                s.busy = true;
+                                Self::reload(cx);
+                                cx.notify();
+                            })),
+                    )
+                    .child(import),
+            )
+            .child(list)
+    }
+
+    fn command_editor(&self, cx: &Context<Self>) -> Div {
+        let owner = self.owner.upgrade();
+        let help = match owner.as_ref().map(|w| w.read(cx)) {
+            Some(w) if !w.settings.command => "menu.requires.command",
+            Some(w) if w.command_insert_target(cx).is_some() => "snippet.help",
+            _ => "snippet.no_target",
+        };
+        let parameterized = self.text.read(cx).value().contains("{{value}}");
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(label("snippet.name")),
+            )
+            .child(
+                Input::new(&self.name)
+                    .small()
+                    .aria_label(label("snippet.name")),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(label("command.title")),
+            )
+            .child(
+                Textarea::new(&self.text)
+                    .small()
+                    .aria_label(label("command.title")),
+            )
+            .when(parameterized, |d| {
+                d.child(
+                    Input::new(&self.variable)
+                        .small()
+                        .aria_label(label("snippet.param")),
+                )
+            })
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(label(help)),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(label("snippet.warning")),
+            )
+    }
+
+    fn editor_actions(&self, cx: &Context<Self>) -> Div {
+        let has_target = self
+            .owner
+            .upgrade()
+            .as_ref()
+            .is_some_and(|w| w.read(cx).command_insert_target(cx).is_some());
+        let name = self.name.read(cx).value();
+        let body = self.text.read(cx).value();
+        let parameterized = body.contains("{{value}}");
+        let can_insert = has_target
+            && !body.trim().is_empty()
+            && (!parameterized || !self.variable.read(cx).value().is_empty());
+        div()
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .pt_2()
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .gap_1()
+            .flex_wrap()
+            .child(
+                Button::new("editor.save")
+                    .small()
+                    .label(label("editor.save"))
+                    .disabled(self.busy || name.trim().is_empty() || body.trim().is_empty())
+                    .on_click(cx.listener(|s, _, win, cx| s.modify(false, win, cx))),
+            )
+            .child(
+                Button::new("delete")
+                    .small()
+                    .ghost()
+                    .icon(crate::assets::IconName::Trash)
+                    .tooltip(label("common.delete"))
+                    .accessibility_label(label("common.delete"))
+                    .disabled(self.busy || !self.saved.contains_key(name.trim()))
+                    .on_click(cx.listener(|s, _, win, cx| s.modify(true, win, cx))),
+            )
+            .child(
+                Button::new("snippet.insert")
+                    .small()
+                    .label(label("snippet.insert"))
+                    .disabled(self.busy || !can_insert)
+                    .primary()
+                    .on_click(cx.listener(Self::insert)),
+            )
+    }
+}
+
+impl Render for Library {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let owner = self.owner.upgrade();
+        let pinned = owner
+            .as_ref()
+            .is_some_and(|w| w.read(cx).server_view.commands_pinned);
+        let pin_label = label(if pinned {
+            "snippet.unpin"
+        } else {
+            "snippet.pin"
+        });
         let pin = self.owner.clone();
         let close = self.owner.clone();
-        let import = btn("snippet.import").on_click(cx.listener(Self::import));
         div()
             .flex()
             .flex_col()
@@ -425,13 +600,27 @@ impl Render for Library {
                     .flex()
                     .gap_1()
                     .items_center()
+                    .when(self.editing, |header| {
+                        header.child(
+                            Button::new("snippet.back")
+                                .small()
+                                .ghost()
+                                .label(label("snippet.back"))
+                                .on_click(cx.listener(|s, _, win, cx| {
+                                    s.editing = false;
+                                    s.status = None;
+                                    win.focus(&s.filter.focus_handle(cx), cx);
+                                    cx.notify();
+                                })),
+                        )
+                    })
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .truncate()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(label("snippet.library")),
+                            .when(!self.editing, |d| d.child(label("snippet.library"))),
                     )
                     .child(
                         Button::new("pin-library")
@@ -466,156 +655,19 @@ impl Render for Library {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scrollbar()
-                    .id("library-content")
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(
-                                Input::new(&self.filter)
-                                    .small()
-                                    .cleanable(true)
-                                    .aria_label(label("snippet.search")),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .gap_1()
-                                    .items_center()
-                                    .flex_wrap()
-                                    .when(pages > 1, |d| {
-                                        d.child(
-                                            Button::new("snippet-prev")
-                                                .small()
-                                                .label("‹")
-                                                .disabled(self.page == 0)
-                                                .on_click(cx.listener(|s, _, _, cx| {
-                                                    s.page = s.page.saturating_sub(1);
-                                                    cx.notify()
-                                                })),
-                                        )
-                                        .child(format!("{}/{pages}", self.page + 1))
-                                        .child(
-                                            Button::new("snippet-next")
-                                                .small()
-                                                .label("›")
-                                                .disabled(self.page + 1 >= pages)
-                                                .on_click(cx.listener(move |s, _, _, cx| {
-                                                    s.page = (s.page + 1).min(pages - 1);
-                                                    cx.notify()
-                                                })),
-                                        )
-                                    })
-                                    .child(
-                                        btn("snippet.new")
-                                            .icon(crate::assets::IconName::Plus)
-                                            .on_click(
-                                                cx.listener(|s, _, win, cx| s.new_command(win, cx)),
-                                            ),
-                                    )
-                                    .child(
-                                        Button::new("snippet-refresh")
-                                            .small()
-                                            .compact()
-                                            .ghost()
-                                            .icon(crate::assets::IconName::RefreshCw)
-                                            .tooltip(label("common.refresh"))
-                                            .disabled(self.busy)
-                                            .on_click(cx.listener(|s, _, _, cx| {
-                                                s.busy = true;
-                                                Self::reload(cx);
-                                                cx.notify();
-                                            })),
-                                    )
-                                    .child(import),
-                            )
-                            .child(list)
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(label("snippet.name")),
-                            )
-                            .child(
-                                Input::new(&self.name)
-                                    .small()
-                                    .aria_label(label("snippet.name")),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(label("command.title")),
-                            )
-                            .child(
-                                Textarea::new(&self.text)
-                                    .small()
-                                    .aria_label(label("command.title")),
-                            )
-                            .when(parameterized, |d| {
-                                d.child(
-                                    Input::new(&self.variable)
-                                        .small()
-                                        .aria_label(label("snippet.param")),
-                                )
-                            })
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(label(if has_target {
-                                        "snippet.help"
-                                    } else if owner
-                                        .as_ref()
-                                        .is_some_and(|w| w.read(cx).settings.command)
-                                    {
-                                        "snippet.no_target"
-                                    } else {
-                                        "menu.requires.command"
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(label("snippet.warning")),
-                            ),
-                    ),
+                    .id(if self.editing {
+                        "command-editor"
+                    } else {
+                        "library-content"
+                    })
+                    .child(if self.editing {
+                        self.command_editor(cx)
+                    } else {
+                        self.command_list(cx)
+                    }),
             )
             .when_some(self.status, |d, k| d.child(div().text_xs().child(label(k))))
-            .child(
-                div()
-                    .border_t_1()
-                    .border_color(cx.theme().border)
-                    .pt_2()
-                    .flex()
-                    .items_center()
-                    .flex_shrink_0()
-                    .gap_1()
-                    .flex_wrap()
-                    .child(
-                        btn("editor.save")
-                            .disabled(self.busy || name.trim().is_empty() || body.trim().is_empty())
-                            .on_click(cx.listener(|s, _, win, cx| s.modify(false, win, cx))),
-                    )
-                    .child(
-                        Button::new("delete")
-                            .small()
-                            .ghost()
-                            .icon(crate::assets::IconName::Trash)
-                            .tooltip(label("common.delete"))
-                            .accessibility_label(label("common.delete"))
-                            .disabled(self.busy || !self.saved.contains_key(name.trim()))
-                            .on_click(cx.listener(|s, _, win, cx| s.modify(true, win, cx))),
-                    )
-                    .child(
-                        btn("snippet.insert")
-                            .disabled(self.busy || !can_insert)
-                            .primary()
-                            .on_click(cx.listener(Self::insert)),
-                    ),
-            )
+            .when(self.editing, |d| d.child(self.editor_actions(cx)))
     }
 }
 

@@ -138,6 +138,16 @@ Keep the left edge for **Server list** and **Saved commands**. When the vertical
 - [ ] Windows - Enable the vertical toolbar and switch between one pane, two columns and four panes. Check that the toolbar appears only between two columns and the pane menu offers its commands in other layouts.
 - [ ] Linux - Enable the vertical toolbar and switch between one pane, two columns and four panes. Check that the toolbar appears only between two columns and the pane menu offers its commands in other layouts.
 
+### Edit commands inside Saved commands
+
+**CHECKING**
+
+Open the editor in place when selecting a command or choosing **New**. Keep the sidebar width and workspace layout unchanged. Return to the same search and page with **Back to commands**.
+
+- [x] macOS - 0.5.1, in a GPUI test, editing a command on page two, going back and choosing **New** kept the sidebar and file pane bounds unchanged. **Back to commands** restored page two.
+- [ ] Windows - Pin **Saved commands**, choose a command on the second page and go back. Check the page and the file pane width, then try **New**.
+- [ ] Linux - Pin **Saved commands**, choose a command on the second page and go back. Check the page and the file pane width, then try **New**.
+
 ## 0.5.2 - Server management
 
 ### Default username and SSH key for new servers
@@ -255,9 +265,9 @@ Remove the preview of recent keystrokes from the command bar. Keep the field emp
 
 ### Saved commands sidebar design
 
-**Saved commands** currently shows four entries per page. Folder names are part of each label, and the editor shares the narrow sidebar with the list. Start with the [folder tree and separate preview](docs/images/roadmap/sidebar-trees.webp). Keep one row per command so a long script leaves room to browse other names.
+**Saved commands** currently shows four entries per page. Folder names are part of each label, and the editor opens in place of the list. Start with the [folder tree and separate preview](docs/images/roadmap/sidebar-trees.webp). Keep one row per command so a long script leaves room to browse other names.
 
-Before implementation, try the layout with **Server list** pinned above it, a multiline command and a parameter prompt. Compare editing in place with a separate editor. Keep the selected command and its folder visible while reading the command.
+Before implementation, try the layout with **Server list** pinned above it, a multiline command and a parameter prompt. Keep editing inside **Saved commands** without changing the workspace width. Keep the selected command and its folder visible while reading the command.
 
 ### Finding and using saved commands
 
